@@ -34,7 +34,7 @@ const endsLeadingFiller = (rest: string, word: string): boolean => {
  * follow it, so a greeting alone stays a greeting. "I think the photo is too yellow" is no opening: it says what is wrong.
  */
 const POLITE_OPENING = new RegExp(`^(?:${[
-  '(?:hello|hi|hey|good (?:morning|afternoon|evening)|excuse me|pardon me|sorry(?: (?:to|for|about) [^,.!]*)?)(?: there| again)?\\s*[,!.]+ (?:and |but |so )?|dear \\w+[,!] ',
+  '(?:hello|hi|hey|excuse me|pardon me|sorry(?: (?:to|for|about) [^,.!]*)?)(?: there| again)?\\s*[,!.]+ (?:and |but |so )?|dear \\w+[,!] ',
   '(?:would|could|can|will) (?:you|we) (?:be so (?:kind|good) as to|please|kindly|maybe|perhaps|possibly|help me(?: to)?(?= \\S+ (?:the|this|that|my|an?|it)\\b)) ',
   '(?:please )(?:would|could|can|will) you |(?:can|could|may) i please ',
   "(?:i was|i am|i'm) (?:just )?(?:wondering|hoping)(?: if| whether| that)? you (?:could|can|would|might) (?:please )?",
@@ -44,6 +44,9 @@ const POLITE_OPENING = new RegExp(`^(?:${[
   "(?:when|if) (?:you (?:have|get|can|could|don't mind)|it(?:'s| is) (?:possible|not too much))[^,.!]*, ",
   '(?:please )?(?:be so (?:good|kind) as to|kindly|allow me to|help me(?: to)?(?= \\S+ (?:the|this|that|my|an?|it)\\b)) ',
 ].join('|')})(?=\\S)`, 'iu');
+
+/** An opening cut off at its comma. It is filler like "thanks", or it would stand in the list of what was not done. */
+const OPENING_ALONE = /^(?:excuse me|pardon me|sorry (?:to|for) (?:bother|disturb|trouble|the trouble|bothering|disturbing)\b.*|dear \w+|(?:when|if) (?:you (?:have|get) (?:a|the|some) (?:moment|minute|second|time|chance)|(?:it(?:'s| is) )?not too much (?:trouble|work)|it(?:'s| is) possible))$/u;
 
 /** The words after every polite opening, in the person's own spelling. */
 export function stripPoliteOpening(text: string): string {
@@ -97,6 +100,7 @@ export function stripConversationalEdgesV1(raw: string, options?: Conversational
     .replace(/\s+/gu, ' ')
     .replace(EDGE_PUNCTUATION_LEADING, '')))
     .replace(EDGE_PUNCTUATION_TRAILING, '');
+  if (OPENING_ALONE.test(rest)) return '';
   let strippedMind = false;
   for (let changed = true; changed && rest.length > 0;) {
     changed = false;

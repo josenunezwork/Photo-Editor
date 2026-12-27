@@ -31,6 +31,10 @@ describe('spoken amounts', () => {
     expect(drafted('20 percent brighter').wordings).toEqual(['20 percent brighter']);
   });
 
+  it('makes no wish of an opening', () => {
+    expect(drafted('Sorry to bother you, but could you make it warmer').wordings).toHaveLength(1);
+  });
+
   it.each(['make 25 copies', 'crop 10 percent off the top', 'make the background 20% darker', 'temperature 5600', 'highlights 40', 'contrast 0.25', 'hue 20'])('does not touch "%s"', text => {
     expect(readSpokenAmounts(text)).toBe(text);
   });
