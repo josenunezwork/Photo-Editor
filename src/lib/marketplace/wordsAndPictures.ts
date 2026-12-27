@@ -18,8 +18,6 @@ const ON_GROUND = 0.6;
 /** From this many rows of words on the ground, together this many widths of the frame, a picture is a poster. A white pack on white came to 5 rows and 1.1. */
 const ROWS = 6, WIDTHS = 1.25;
 
-export interface GroundWords { readonly rows: number; readonly widths: number }
-
 function smallCopy({ width, height, data }: WorkingPhoto): WorkingPhoto {
   const by = Math.max(1, Math.max(width, height) / SIDE), w = Math.max(1, Math.round(width / by)), h = Math.max(1, Math.round(height / by));
   if (by === 1) return { width, height, data };
@@ -51,7 +49,7 @@ function groundOf({ width: w, height: h, data }: WorkingPhoto): Uint8Array {
 }
 
 /** Rows of words that stand on the photo's own ground, not on a thing in it: a label's words stand on the label. */
-export function wordsOnGround(photo: WorkingPhoto): GroundWords {
+function wordsOnGround(photo: WorkingPhoto): { readonly rows: number; readonly widths: number } {
   const small = smallCopy(photo), { width: w, height: h, data } = small, n = w * h, light = Float32Array.from({ length: n }, (_, i) => data[i * 4]! * 0.3 + data[i * 4 + 1]! * 0.59 + data[i * 4 + 2]! * 0.11);
   const sums = new Float64Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y += 1) for (let x = 0, row = 0; x < w; x += 1) { row += light[y * w + x]!; sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1]! + row; }
