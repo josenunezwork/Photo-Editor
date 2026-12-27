@@ -1,9 +1,14 @@
 import { fillSmooth } from '@/lib/fill/smoothFill';
-import { FILL_HOLE, FILL_IGNORED } from '@/lib/fill/textureFill';
 import type { ScratchCover } from './healScratch';
 import { rectOnImage, type HealRect } from './healRect';
 import { findFold } from './healShade';
 import { findStain } from './healStain';
+
+export type FoundFold = NonNullable<ReturnType<typeof findFold>>;
+
+/** Same role bytes as `textureFill.ts`, kept local so `healLineAlong` does not pull the fill bundle into callers. */
+const FILL_HOLE = 1;
+const FILL_IGNORED = 2;
 
 /**
  * A stroke along a scratch, healed once more when the pointer comes up. Dab by dab, each patch under the ring comes
@@ -54,7 +59,7 @@ const SMALL_RING = 32;
 /** A long scratch is filled in pieces of about this length, a wide stroke in pieces of so many radii; so many at once. */
 const PIECE = 200;
 const WIDE_PIECE = 8;
-const AT_ONCE = 4;
+const AT_ONCE = 8;
 /** A spot with more than this share of it outside the ring's path is one of its own, not a piece of the scratch. */
 const OWN_SPOT = 0.15;
 
@@ -71,21 +76,59 @@ export const cut = (data: Uint8Array, from: HealRect, part: HealRect): Uint8Arra
 function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[], long: number): Int16Array {
   const pieces = new Int16Array(cover.length).fill(-1);
   let length = 0;
-  const ofPoint = way.map((point, index) => {
-    const before = way[index - 1];
-    if (before) length += Math.hypot(point.x - before.x, point.y - before.y);
-    return length;
-  });
+  const ofPoint = new Float64Array(way.length);
+  for (let index = 1; index < way.length; index += 1) {
+    const point = way[index]!, before = way[index - 1]!;
+    length += Math.hypot(point.x - before.x, point.y - before.y);
+    ofPoint[index] = length;
+  }
   const count = Math.max(1, Math.round(length / long));
+  if (count === 1) {
+    for (let i = 0; i < cover.length; i += 1) if (cover[i]! > 0) pieces[i] = 0;
+    return pieces;
+  }
   // A point here and there is enough to tell the pieces apart.
   const every = Math.max(1, Math.floor(way.length / count / 16));
-  for (let i = 0; i < cover.length; i += 1) {
-    if (!(cover[i]! > 0)) continue;
-    if (count === 1) { pieces[i] = 0; continue; }
-    let nearest = Infinity;
-    for (let k = 0; k < way.length; k += every) {
-      const away = (way[k]!.x - i % rect.w) ** 2 + (way[k]!.y - Math.floor(i / rect.w)) ** 2;
-      if (away < nearest) { nearest = away; pieces[i] = Math.min(count - 1, Math.floor(ofPoint[k]! / length * count)); }
+  const samples = Math.ceil(way.length / every);
+  const sx = new Float64Array(samples), sy = new Float64Array(samples), sp = new Int16Array(samples);
+  let m = 0;
+  for (let k = 0; k < way.length; k += every) {
+    sx[m] = way[k]!.x; sy[m] = way[k]!.y;
+    sp[m] = Math.min(count - 1, Math.floor(ofPoint[k]! / length * count));
+    m += 1;
+  }
+  const { w, h } = rect;
+  // Bucket samples into 64 px cells so covered pixels check only nearby 3x3 cells; nearest < 64^2 guarantees bit-exactness.
+  const shift = 6, cellSq = 4096, gw = (w >> shift) + 1, gh = (h >> shift) + 1;
+  const head = new Int32Array(gw * gh).fill(-1), next = new Int32Array(m);
+  for (let k = m - 1; k >= 0; k -= 1) {
+    const cx = Math.min(gw - 1, Math.max(0, sx[k]! >> shift)), cy = Math.min(gh - 1, Math.max(0, sy[k]! >> shift));
+    const cell = cy * gw + cx;
+    next[k] = head[cell]!; head[cell] = k;
+  }
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w, cy = y >> shift, y0 = Math.max(0, cy - 1), y1 = Math.min(gh - 1, cy + 1);
+    for (let x = 0; x < w; x += 1) {
+      const i = row + x;
+      if (!(cover[i]! > 0)) continue;
+      let nearest = Infinity, best = -1;
+      const cx = x >> shift, x0 = Math.max(0, cx - 1), x1 = Math.min(gw - 1, cx + 1);
+      for (let gy = y0; gy <= y1; gy += 1) {
+        const gRow = gy * gw;
+        for (let gx = x0; gx <= x1; gx += 1) {
+          for (let k = head[gRow + gx]!; k >= 0; k = next[k]!) {
+            const dx = sx[k]! - x, dy = sy[k]! - y, away = dx * dx + dy * dy;
+            if (away < nearest || (away === nearest && k < best)) { nearest = away; best = k; }
+          }
+        }
+      }
+      if (nearest >= cellSq) {
+        for (let k = 0; k < m; k += 1) {
+          const dx = sx[k]! - x, dy = sy[k]! - y, away = dx * dx + dy * dy;
+          if (away < nearest) { nearest = away; best = k; }
+        }
+      }
+      pieces[i] = sp[best]!;
     }
   }
   return pieces;
@@ -94,11 +137,17 @@ function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[]
 /** The rectangle around each piece, in the pixels `line` is placed in. */
 function boundsOf(pieces: Int16Array, line: HealRect): Map<number, HealRect> {
   const bounds = new Map<number, { x: number; y: number; w: number; h: number }>();
-  for (let i = 0; i < pieces.length; i += 1) if (pieces[i]! >= 0) {
-    const [x, y] = [line.x + i % line.w, line.y + Math.floor(i / line.w)], box = bounds.get(pieces[i]!);
-    if (!box) { bounds.set(pieces[i]!, { x, y, w: 1, h: 1 }); continue; }
-    if (x < box.x) { box.w += box.x - x; box.x = x; } else if (x >= box.x + box.w) box.w = x - box.x + 1;
-    box.h = y - box.y + 1;
+  const { x: lx, y: ly, w: lw, h: lh } = line;
+  for (let py = 0; py < lh; py += 1) {
+    const row = py * lw, y = ly + py;
+    for (let px = 0; px < lw; px += 1) {
+      const id = pieces[row + px]!;
+      if (id < 0) continue;
+      const x = lx + px, box = bounds.get(id);
+      if (!box) { bounds.set(id, { x, y, w: 1, h: 1 }); continue; }
+      if (x < box.x) { box.w += box.x - x; box.x = x; } else if (x >= box.x + box.w) box.w = x - box.x + 1;
+      box.h = y - box.y + 1;
+    }
   }
   return bounds;
 }
@@ -164,6 +213,8 @@ interface Asked {
   readonly cover?: (photo: HealPixels, way: readonly ScratchPoint[]) => ScratchCover | null;
   /** The line is known to hide the photo under it: no stain and no fold is looked for. */
   readonly solid?: boolean;
+  /** Optional async fold detector so `healLineAlong` callers can offload `findFold` to a worker that already bundles it. */
+  readonly fold?: (photo: HealPixels, way: readonly ScratchPoint[], radius: number) => Promise<FoundFold | null>;
   /** Fills the pixels of `rect` marked as a hole from the others; several run side by side. */
   readonly fill: (rect: HealRect, pixels: Uint8ClampedArray<ArrayBuffer>, state: Uint8Array<ArrayBuffer>, kind: FillKind) => Promise<Uint8ClampedArray | null>;
 }
@@ -179,7 +230,15 @@ interface Under {
 }
 
 /** `beside` is how much more is read around the dabs themselves. Null where that is more than `largest`. */
-function layerUnder(stroke: HealedDabs, way: readonly ScratchPoint[], surround: number, beside: number, largest: number, { size, read, strengthAt }: Asked): Under | null {
+function layerUnder(
+  stroke: HealedDabs,
+  way: readonly ScratchPoint[],
+  surround: number,
+  beside: number,
+  largest: number,
+  { size, read, strengthAt }: Asked,
+  keepFirst?: typeof keepStart,
+): Under | null {
   const { kept } = stroke, reach = Math.ceil(stroke.radius) + surround;
   const x = Math.floor(Math.min(...way.map((point) => point.x - reach), ...kept.map((dab) => dab.rect.x - beside)));
   const y = Math.floor(Math.min(...way.map((point) => point.y - reach), ...kept.map((dab) => dab.rect.y - beside)));
@@ -190,7 +249,9 @@ function layerUnder(stroke: HealedDabs, way: readonly ScratchPoint[], surround: 
   }, size);
   const shown = rect && rect.w * rect.h <= largest ? read(rect) : null;
   if (!rect || !shown) return null;
-  const now = new Uint8Array(shown.data), before = now.slice();
+  const now = new Uint8Array(shown.data);
+  const needsCopy = kept.length > 0 || (keepFirst !== undefined && stroke.start !== null && way.length > 1);
+  const before = needsCopy ? now.slice() : now;
   // The last dab goes first: each one kept what the dabs before it had left.
   for (const { rect: dab, data } of [...kept].reverse()) {
     const part = rectOnImage({ ...dab, x: dab.x - rect.x, y: dab.y - rect.y }, { width: rect.w, height: rect.h });
@@ -200,19 +261,27 @@ function layerUnder(stroke: HealedDabs, way: readonly ScratchPoint[], surround: 
       before.set(data.subarray(start, start + part.w * 4), ((part.y + row) * rect.w + part.x) * 4);
     }
   }
-  if (way.length > 1) keepStart(stroke, before, rect, way);
+  if (keepFirst && way.length > 1) keepFirst(stroke, before, rect, way);
   return {
     rect, now, before,
     way: way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })),
     blend(to, from, part, share) {
-      for (let i = 0; i < part.w * part.h; i += 1) {
-        const px = part.x + i % part.w;
-        const py = part.y + Math.floor(i / part.w);
-        const offset = (py * rect.w + px) * 4;
-        const same = from[offset] === to[offset] && from[offset + 1] === to[offset + 1] && from[offset + 2] === to[offset + 2];
-        if (same || share?.[i] === 0 || before[offset + 3] === 0) continue;
-        const strength = (share?.[i] ?? 1) * strengthAt(rect.x + px, rect.y + py);
-        for (let c = 0; c < 3; c += 1) to[offset + c] = Math.round(to[offset + c]! + (from[offset + c]! - to[offset + c]!) * strength);
+      const { x: px0, y: py0, w: pw, h: ph } = part;
+      for (let dy = 0; dy < ph; dy += 1) {
+        const row = dy * pw, dstRow = (py0 + dy) * rect.w + px0, gy = rect.y + py0 + dy;
+        for (let dx = 0; dx < pw; dx += 1) {
+          const s = share ? share[row + dx]! : 1;
+          if (s === 0) continue;
+          const offset = (dstRow + dx) * 4;
+          if (before[offset + 3] === 0) continue;
+          const r0 = to[offset]!, g0 = to[offset + 1]!, b0 = to[offset + 2]!;
+          const r1 = from[offset]!, g1 = from[offset + 1]!, b1 = from[offset + 2]!;
+          if (r0 === r1 && g0 === g1 && b0 === b1) continue;
+          const strength = s * strengthAt(rect.x + px0 + dx, gy);
+          to[offset] = Math.round(r0 + (r1 - r0) * strength);
+          to[offset + 1] = Math.round(g0 + (g1 - g0) * strength);
+          to[offset + 2] = Math.round(b0 + (b1 - b0) * strength);
+        }
       }
       return to;
     },
@@ -253,7 +322,13 @@ interface ToFill {
   readonly surround: number;
 }
 
-async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cover }, pieceOf, ground, evened, kind, surround }: ToFill, { signal, fill }: Asked, draft?: Asked['draft']): Promise<Repair | null> {
+async function fillUnder(
+  { rect, now, blend }: Under,
+  { cover: { rect: line, cover }, pieceOf, ground, evened, kind, surround }: ToFill,
+  { signal, fill }: Asked,
+  draft?: Asked['draft'],
+  smoothFill?: typeof fillSmooth,
+): Promise<Repair | null> {
   const filled = ground.slice();
   const bounds = boundsOf(pieceOf, line), pieces = [...bounds.keys()].sort((a, b) => a - b);
   /** The photo with `filled` where the scratch was. */
@@ -263,26 +338,39 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
     const { x, y, w, h } = bounds.get(piece)!, own = rectOnImage({ x: x - around, y: y - around, w: w + around * 2, h: h + around * 2 }, { width: rect.w, height: rect.h })!;
     const state = new Uint8Array(own.w * own.h);
     const pixels = new Uint8ClampedArray(cut(filled, { ...rect, x: 0, y: 0 }, own));
-    for (let i = 0; i < state.length; i += 1) {
-      const px = own.x + i % own.w - line.x;
-      const py = own.y + Math.floor(i / own.w) - line.y;
-      const other = px < 0 || py < 0 || px >= line.w || py >= line.h ? -1 : pieceOf[py * line.w + px]!;
-      if (other === piece) state[i] = FILL_HOLE;
-      else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
+    for (let oy = 0; oy < own.h; oy += 1) {
+      const py = own.y + oy - line.y;
+      const inY = py >= 0 && py < line.h;
+      const lineRow = py * line.w, ownRow = oy * own.w;
+      for (let ox = 0; ox < own.w; ox += 1) {
+        const i = ownRow + ox, px = own.x + ox - line.x;
+        const other = inY && px >= 0 && px < line.w ? pieceOf[lineRow + px]! : -1;
+        if (other === piece) state[i] = FILL_HOLE;
+        else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
+      }
     }
+    // Reads `pieceOf` rather than `state` so callers may transfer `state.buffer` to a fill worker without copying.
     const put = (from: Uint8ClampedArray) => {
-      for (let i = 0; i < state.length; i += 1) if (state[i] === FILL_HOLE) {
-        const to = ((own.y + Math.floor(i / own.w)) * rect.w + own.x + i % own.w) * 4;
-        for (let c = 0; c < 3; c += 1) filled[to + c] = from[i * 4 + c]!;
+      const yStart = Math.max(0, line.y - own.y), yEnd = Math.min(own.h, line.y + line.h - own.y);
+      const xStart = Math.max(0, line.x - own.x), xEnd = Math.min(own.w, line.x + line.w - own.x);
+      for (let oy = yStart; oy < yEnd; oy += 1) {
+        const lineRow = (own.y + oy - line.y) * line.w + own.x - line.x;
+        const dstRow = (own.y + oy) * rect.w + own.x;
+        const srcRow = oy * own.w;
+        for (let ox = xStart; ox < xEnd; ox += 1) {
+          if (pieceOf[lineRow + ox] !== piece) continue;
+          const to = (dstRow + ox) * 4, at = (srcRow + ox) * 4;
+          filled[to] = from[at]!; filled[to + 1] = from[at + 1]!; filled[to + 2] = from[at + 2]!;
+        }
       }
     };
     return { own, state, pixels, put };
   };
   let shownNow = now;
-  if (draft) {
+  if (draft && smoothFill) {
     for (const piece of pieces) {
       const { own, state, pixels, put } = pieceAt(piece, DRAFT_SURROUND, (other) => other > piece);
-      const smooth = fillSmooth({ width: own.w, height: own.h, data: pixels }, state);
+      const smooth = smoothFill({ width: own.w, height: own.h, data: pixels }, state);
       if (smooth) put(smooth);
     }
     shownNow = blended();
@@ -298,36 +386,78 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
     put(result);
     return true;
   };
-  // Every other piece first, side by side; the ones between them then join filled ground at both ends.
-  for (const turn of [0, 1]) {
-    const waiting = pieces.filter((piece) => piece % 2 === turn);
-    const work = async (): Promise<boolean> => {
-      for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
-        if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
-      }
-      return true;
-    };
-    if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
+  // Every other piece first; each piece between them begins as soon as all even pieces within its surround have finished.
+  const evenPieces = pieces.filter((piece) => piece % 2 === 0);
+  const oddDeps = new Map<number, number[]>();
+  for (const odd of pieces) {
+    if (odd % 2 === 0) continue;
+    const b = bounds.get(odd)!;
+    oddDeps.set(odd, evenPieces.filter((p) => {
+      const o = bounds.get(p)!;
+      return o.x < b.x + b.w + surround && o.x + o.w > b.x - surround && o.y < b.y + b.h + surround && o.y + o.h > b.y - surround;
+    }));
   }
+  const finished = new Set<number>(), ready = [...evenPieces];
+  for (const [odd, deps] of oddDeps) if (!deps.length) { oddDeps.delete(odd); ready.push(odd); }
+  let failed = false, active = 0;
+  await new Promise<void>((resolve) => {
+    const launch = (): void => {
+      while (!failed && active < AT_ONCE && ready.length > 0) {
+        const piece = ready.shift()!;
+        active += 1;
+        void fillPiece(piece, (other) => piece % 2 === 1 && other % 2 === 0).then((ok) => {
+          active -= 1;
+          if (!ok) failed = true;
+          else {
+            finished.add(piece);
+            if (piece % 2 === 0) for (const [odd, deps] of oddDeps) {
+              if (deps.every((d) => finished.has(d))) { oddDeps.delete(odd); ready.push(odd); }
+            }
+          }
+          if (failed || (active === 0 && ready.length === 0)) resolve();
+          else launch();
+        });
+      }
+      if (!failed && active === 0 && ready.length === 0) resolve();
+    };
+    launch();
+  });
+  if (failed || oddDeps.size > 0) return null;
   return { rect, now: shownNow, healed: blended() };
 }
 
-/** Takes the stain off that a stroke was drawn along, or fills its scratch or fold. Null at once when there is none. */
-export function healLineAlong(stroke: HealedDabs, way: readonly ScratchPoint[], asked: Asked): Promise<Repair | null> | null {
-  // Nobody holds a brush and waits for it while a program heals a line.
-  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, asked.cover ? Infinity : LARGEST_STROKE, asked);
-  if (!under) return null;
-  const { rect, now, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
-  // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
-  const stain = asked.solid ? null : findStain(photo, under.way, radius);
-  if (stain) return Promise.resolve({ rect, now, healed: blend(before.slice(), stain.data, stain.rect) });
-  const fold = asked.solid ? null : findFold(photo, under.way, radius), evened = fold?.evened, ground = evened?.data ?? before;
+function finishLine(under: Under, fold: FoundFold | null, asked: Asked, smoothFill?: typeof fillSmooth): Promise<Repair | null> | null {
+  const { rect, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
+  const evened = fold?.evened, ground = evened?.data ?? before;
   const line = asked.cover?.({ ...photo, data: ground }, under.way) ?? fold?.line;
   if (!line) return null;
   return fillUnder(under, {
     cover: line, pieceOf: piecesAlong(line, under.way.map((point) => ({ x: point.x - line.rect.x, y: point.y - line.rect.y })), PIECE),
     ground, evened: evened ? blend(before.slice(), ground, evened.rect) : before, kind: 'texture', surround: SURROUND,
-  }, asked, asked.draft);
+  }, asked, asked.draft, smoothFill);
+}
+
+/** Takes the stain off that a stroke was drawn along, or fills its scratch or fold. Null at once when there is none. */
+export async function healLineAlong(stroke: HealedDabs, way: readonly ScratchPoint[], asked: Asked): Promise<Repair | null> {
+  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, asked.cover ? Infinity : LARGEST_STROKE, asked);
+  if (!under) return null;
+  const { rect, now, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
+  const stain = asked.solid ? null : findStain(photo, under.way, radius);
+  if (stain) return { rect, now, healed: blend(before.slice(), stain.data, stain.rect) };
+  const fold = asked.solid || !asked.fold ? null : await asked.fold(photo, under.way, radius);
+  return finishLine(under, fold, asked);
+}
+
+function healLineWith(stroke: HealedDabs, way: readonly ScratchPoint[], asked: Asked, smoothFill?: typeof fillSmooth, keepFirst?: typeof keepStart, detectFold?: typeof findFold): Promise<Repair | null> | null {
+  // Nobody holds a brush and waits for it while a program heals a line.
+  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, asked.cover ? Infinity : LARGEST_STROKE, asked, keepFirst);
+  if (!under) return null;
+  const { rect, now, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
+  // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
+  const stain = asked.solid ? null : findStain(photo, under.way, radius);
+  if (stain) return Promise.resolve({ rect, now, healed: blend(before.slice(), stain.data, stain.rect) });
+  const fold = asked.solid || !detectFold ? null : detectFold(photo, under.way, radius);
+  return finishLine(under, fold, asked, smoothFill);
 }
 
 /**
@@ -341,7 +471,7 @@ export function healAlong(stroke: HealedStroke, { rest, ...asked }: Asked & { re
   const way = clicked ? stroke.way : [...stroke.way, ...rest];
   const followed = !clicked && !isRubbed(way, radius);
   if (followed) {
-    const healed = stroke.searched ? null : healLineAlong(stroke, way, asked);
+    const healed = stroke.searched ? null : healLineWith(stroke, way, asked, fillSmooth, keepStart, findFold);
     stroke.searched = true;
     if (healed || !stroke.poor) return healed;
   }
@@ -350,10 +480,10 @@ export function healAlong(stroke: HealedStroke, { rest, ...asked }: Asked & { re
   if (early && radius < SMALL_RING) return null;
   const surround = Math.max(SURROUND, Math.min(Math.ceil(radius * WIDE_SURROUND), roomAround(stroke, way)));
   // A dab that grew to hold a whole spot reaches further than the ring: all it changed must lie inside.
-  const under = layerUnder(stroke, way, surround, surround, LARGEST_FILL, asked);
+  const under = layerUnder(stroke, way, surround, surround, LARGEST_FILL, asked, keepStart);
   if (!under) return null;
   const cover = ringCover(under, radius), pieceOf = piecesAlong(cover, followed ? under.way.filter((_, index) => index % 3 === 0) : under.way.slice(0, 1), radius * WIDE_PIECE);
   const quick = pieceOf.reduce((sum, piece) => sum + (piece < 0 ? 0 : 1), 0) < LARGEST_DRAFT;
   if (early && !quick) return null;
-  return fillUnder(under, { cover, pieceOf, ground: under.before, evened: under.before, kind: 'healing', surround }, asked, quick && (early || stroke.kept.length === 0) ? asked.draft : undefined);
+  return fillUnder(under, { cover, pieceOf, ground: under.before, evened: under.before, kind: 'healing', surround }, asked, quick && (early || stroke.kept.length === 0) ? asked.draft : undefined, fillSmooth);
 }

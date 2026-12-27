@@ -4,8 +4,12 @@ import { lookAt, type HandLook } from '@/lib/hand/look';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
+import type { HairStroke } from '@/lib/selection/hairBand';
 import type { Document } from '@/model/Document';
-import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
+import type { Selection } from '@/model/Selection';
+import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
+import type { SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
+import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
@@ -15,46 +19,274 @@ export interface HandCanvasPorts {
   /** What the strokes touch, for those that name a thing (`findHandThings`). */
   readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
   readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void) => Promise<readonly HandWork[] | null>;
+  readonly release?: () => void;
 }
 
 /** A close-up from so few pixels is made faster than a worker starts. */
 const LOOK_HERE = 1_500_000;
+/** Idle fill and hand workers are kept warm briefly so multi-piece cables and spots skip repeated WASM compilation. */
+const IDLE_MS = 12_000;
+const MAX_FILL_WORKERS = 8;
 
-/** The fill, in the worker that fills selections. */
-async function fill({ pixels, state, width, height }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal): Promise<Uint8ClampedArray | null> {
-  const result = await runSelectionFillWorker(createSelectionFillWorker, {
-    kind: 'texture', region: { x: 0, y: 0, w: width, h: height }, pixels: new Uint8ClampedArray(pixels), state: new Uint8Array(state),
-  }, { signal });
-  return result.kind === 'ok' ? result.pixels : null;
+const ownBuffer = (view: ArrayBufferView): ArrayBuffer | null => (
+  view.byteOffset === 0 && view.byteLength === view.buffer.byteLength && view.buffer instanceof ArrayBuffer ? view.buffer : null
+);
+
+interface PendingJob {
+  readonly signal: AbortSignal;
+  readonly over: AbortController;
+  readonly onMessage: (msg: HandWorkerAnswer) => void;
+  readonly settle: (failed: boolean) => void;
 }
 
-function run<T>(ask: Extract<HandWorkerAsk, { photo: HandPhoto }>, signal: AbortSignal, answer: (from: HandWorkerAnswer) => T | undefined): Promise<T | null> {
+let handWorker: Worker | null = null;
+let handIdle: ReturnType<typeof setTimeout> | null = null;
+let nextReq = 1;
+const jobs = new Map<number, PendingJob>();
+
+const idleFillWorkers: Worker[] = [];
+const busyFillWorkers = new Set<Worker>();
+let fillIdle: ReturnType<typeof setTimeout> | null = null;
+
+function clearTimers(): void {
+  if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
+  if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
+}
+
+function scheduleHandIdle(): void {
+  if (handIdle !== null) clearTimeout(handIdle);
+  if (jobs.size > 0 || !handWorker) return;
+  handIdle = setTimeout(() => { handIdle = null; if (jobs.size === 0 && handWorker) { handWorker.terminate(); handWorker = null; } }, IDLE_MS);
+}
+
+function scheduleFillIdle(): void {
+  if (fillIdle !== null) clearTimeout(fillIdle);
+  if (busyFillWorkers.size > 0 || idleFillWorkers.length === 0) return;
+  fillIdle = setTimeout(() => {
+    fillIdle = null;
+    if (busyFillWorkers.size === 0) while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
+  }, IDLE_MS);
+}
+
+function dropHandWorker(): void {
+  if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
+  if (handWorker) { handWorker.onmessage = null; handWorker.onerror = null; handWorker.onmessageerror = null; handWorker.terminate(); handWorker = null; }
+  const active = [...jobs.values()];
+  jobs.clear();
+  for (const job of active) job.settle(true);
+}
+
+function releaseAllWorkers(): void {
+  clearTimers();
+  if (jobs.size === 0 && handWorker) { handWorker.onmessage = null; handWorker.terminate(); handWorker = null; }
+  while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
+}
+
+/** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. */
+function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<Uint8ClampedArray | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
+  let worker = idleFillWorkers.pop();
+  if (!worker) {
+    try { worker = createSelectionFillWorker(); } catch { return Promise.resolve(null); }
+  }
+  const activeWorker = worker;
+  busyFillWorkers.add(activeWorker);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (out: Uint8ClampedArray | null, reusable: boolean): void => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', onAbort);
+      activeWorker.onmessage = null;
+      activeWorker.onerror = null;
+      activeWorker.onmessageerror = null;
+      busyFillWorkers.delete(activeWorker);
+      if (reusable && idleFillWorkers.length < MAX_FILL_WORKERS) {
+        idleFillWorkers.push(activeWorker);
+        scheduleFillIdle();
+      } else {
+        activeWorker.terminate();
+      }
+      resolve(out);
+    };
+    const onAbort = (): void => finish(null, false);
+    signal.addEventListener('abort', onAbort, { once: true });
+    activeWorker.onerror = () => finish(null, false);
+    activeWorker.onmessageerror = () => finish(null, false);
+    activeWorker.onmessage = ({ data }: MessageEvent<SelectionFillWorkerResponse>) => {
+      if (data.kind === 'progress') return;
+      if (data.kind === 'view') { activeWorker.postMessage({ kind: 'idea', picture: null }); return; }
+      if (data.kind === 'done' && data.pixels.byteLength === width * height * 4) finish(new Uint8ClampedArray(data.pixels), true);
+      else finish(null, data.kind === 'no-surround');
+    };
+    const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
+    const sBuf = ownBuffer(state) ?? state.slice().buffer;
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: false };
+    try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
+  });
+}
+
+/** Runs one hair refinement pass in the existing lazy `refinement.worker` so `hand.worker` does not bundle `hairBand.ts`. */
+function runHairRefine(
+  mask: Float32Array,
+  width: number,
+  height: number,
+  photo: HandPhoto,
+  strokes: readonly HairStroke[],
+  signal: AbortSignal,
+): Promise<Float32Array | null> {
   if (signal.aborted) return Promise.resolve(null);
   let worker: Worker;
-  try { worker = new HandWorker(); } catch { return Promise.resolve(null); }
-  // Fills that are still running end with the worker they were for.
+  try {
+    worker = new Worker(new URL('../selection-refinement-lazy/refinement.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (out: Float32Array | null): void => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', onAbort);
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
+      worker.terminate();
+      resolve(out);
+    };
+    const onAbort = (): void => finish(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    worker.onerror = () => finish(null);
+    worker.onmessageerror = () => finish(null);
+    worker.onmessage = ({ data }: MessageEvent<RefinementWorkerResponse>) => {
+      if (data.type === 'result') finish(data.result?.data ?? null);
+    };
+    const source: Selection = { id: 'hand-hair', width, height, data: mask, bounds: { x: 0, y: 0, w: width, h: height }, feather: 0 };
+    const req: RefinementWorkerRequest = {
+      type: 'refine',
+      requestId: 1,
+      sourceId: 'hand-hair',
+      source,
+      kind: 'edge',
+      radius: 0,
+      photo: { width: photo.width, height: photo.height, data: photo.data },
+      hair: strokes,
+    };
+    const transfer: Transferable[] = [];
+    const mBuf = ownBuffer(mask), pBuf = ownBuffer(photo.data);
+    if (mBuf) transfer.push(mBuf);
+    if (pBuf && pBuf !== mBuf) transfer.push(pBuf);
+    try { worker.postMessage(req, transfer); } catch { finish(null); }
+  });
+}
+
+function ensureHandWorker(): Worker | null {
+  if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
+  if (handWorker) return handWorker;
+  try { handWorker = new HandWorker(); } catch { return null; }
+  handWorker.onerror = dropHandWorker;
+  handWorker.onmessageerror = dropHandWorker;
+  handWorker.onmessage = ({ data }: MessageEvent<HandWorkerAnswer>) => {
+    const job = jobs.get(data.req);
+    if (!job) {
+      if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
+      if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
+      if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
+      return;
+    }
+    if (data.kind === 'fill') {
+      void runPooledFill(data.pixels, data.state, data.width, data.height, job.over.signal).then((pixels) => {
+        if (!handWorker) return;
+        const buf = pixels ? ownBuffer(pixels) : null;
+        handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
+      });
+      return;
+    }
+    if (data.kind === 'hair') {
+      void runHairRefine(data.mask, data.width, data.height, data.photo, data.strokes, job.over.signal).then((mask) => {
+        if (!handWorker) return;
+        const buf = mask ? ownBuffer(mask) : null;
+        handWorker.postMessage({ kind: 'haired', id: data.id, mask } satisfies HandWorkerAsk, buf ? [buf] : []);
+      });
+      return;
+    }
+    if (data.kind === 'fold') {
+      const pixels = ownBuffer(data.pixels) ?? data.pixels.slice().buffer;
+      void import('../restore-old-photo-lazy/restoreWorkerHost')
+        .then(({ findFoldInWorker }) => findFoldInWorker({ kind: 'fold', width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
+        .catch(() => null)
+        .then((fold) => {
+          if (!handWorker) return;
+          const transfer: Transferable[] = [];
+          const eBuf = fold?.evened ? ownBuffer(fold.evened.data) : null;
+          const lBuf = fold?.line ? ownBuffer(fold.line.cover) : null;
+          if (eBuf) transfer.push(eBuf);
+          if (lBuf && lBuf !== eBuf) transfer.push(lBuf);
+          handWorker.postMessage({ kind: 'folded', id: data.id, fold } satisfies HandWorkerAsk, transfer);
+        });
+      return;
+    }
+    job.onMessage(data);
+  };
+  return handWorker;
+}
+
+function run<T>(
+  build: (req: number) => Extract<HandWorkerAsk, { photo: HandPhoto }>,
+  signal: AbortSignal,
+  answer: (from: HandWorkerAnswer) => T | undefined,
+): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  const worker = ensureHandWorker();
+  if (!worker) return Promise.resolve(null);
+  const req = nextReq++;
+  const ask = build(req);
   const over = new AbortController();
   return new Promise((resolve) => {
-    const settle = (value: T | null): void => { signal.removeEventListener('abort', stop); worker.onmessage = null; worker.terminate(); over.abort(); resolve(value); };
-    const stop = (): void => settle(null);
-    signal.addEventListener('abort', stop, { once: true });
-    worker.onerror = stop;
-    worker.onmessageerror = stop;
-    worker.onmessage = ({ data }: MessageEvent<HandWorkerAnswer>) => {
-      if (data.kind === 'fill') void fill(data, over.signal).then((pixels) => { if (!over.signal.aborted) worker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk); });
-      else if (data.kind === 'failed') settle(null);
-      else { const value = answer(data); if (value !== undefined) settle(value); }
+    let settled = false;
+    const settle = (value: T | null, killWorker = false): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      jobs.delete(req);
+      over.abort();
+      if (killWorker && jobs.size === 0) dropHandWorker();
+      else scheduleHandIdle();
+      resolve(value);
     };
-    try { worker.postMessage(ask, [ask.photo.data.buffer]); } catch { settle(null); }
+    const onAbort = (): void => settle(null, true);
+    signal.addEventListener('abort', onAbort, { once: true });
+    jobs.set(req, {
+      signal,
+      over,
+      settle: () => settle(null, false),
+      onMessage(data) {
+        if (data.kind === 'failed') settle(null);
+        else { const value = answer(data); if (value !== undefined) settle(value); }
+      },
+    });
+    const transfer: Transferable[] = [];
+    const seen = new Set<ArrayBufferLike>();
+    const pushBuf = (view: ArrayBufferView) => { const b = ownBuffer(view); if (b && !seen.has(b)) { seen.add(b); transfer.push(b); } };
+    pushBuf(ask.photo.data);
+    if (ask.kind === 'play') {
+      for (const thing of ask.things) if (thing) {
+        for (const c of thing.on) pushBuf(c.data);
+        for (const c of thing.off) pushBuf(c.data);
+      }
+    }
+    try { worker.postMessage(ask, transfer); } catch { settle(null, true); }
   });
 }
 
 export const handCanvasPorts: HandCanvasPorts = {
   look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo)
-    : run({ kind: 'look', photo }, signal, (from) => (from.kind === 'looked' ? from.look : undefined))),
+    : run((req) => ({ kind: 'look', req, photo }), signal, (from) => (from.kind === 'looked' ? from.look : undefined))),
   find: async (...asked) => (await import('./handThings')).findHandThings(...asked).catch(() => []),
-  play: (photo, plan, things, signal, onStroke) => run({ kind: 'play', photo, plan, things }, signal, (from) => {
+  play: (photo, plan, things, signal, onStroke) => run((req) => ({ kind: 'play', req, photo, plan, things }), signal, (from) => {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
   }),
+  release: releaseAllWorkers,
 };
