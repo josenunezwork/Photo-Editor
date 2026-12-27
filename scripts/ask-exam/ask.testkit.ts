@@ -6,6 +6,7 @@ import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
@@ -38,16 +39,18 @@ const SAME_AS: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], reado
   exposure: TONE, curves: TONE, 'brightness-contrast': TONE, temperature: ['image.color-temperature'], vibrance: ['image.vibrance', 'image.hue-saturation'], clarity: ['image.clarity'],
   'gaussian-blur': ['filter.gaussian-blur'], sharpen: ['filter.sharpen', 'filter.unsharp-mask'], vignette: ['filter.vignette'], 'film-grain': ['filter.film-grain'], sepia: ['image.sepia', 'preset.look.sepia'],
   glow: ['filter.glow', 'preset.look.dreamy-glow'], invert: ['image.invert'], 'shadows-highlights': ['image.shadows-highlights'], crop: ['tool.crop'], straighten: ['tool-options.crop.straighten'], denoise: NOISE,
-  'frame-subject': ['tool.crop'], 'floor-shadow': ['layer.add-contact-shadow'], 'mark-removal': ['tool.heal'], 'color-fill': ['image.color-fill', 'edit.fill'], pixelate: ['filter.pixelize'], 'layer-from-area': ['layer.layer-via-copy', 'layer.layer-via-cut'],
+  'frame-subject': ['tool.crop', 'layer.center-layer-in-canvas'], 'floor-shadow': ['layer.add-contact-shadow'], 'mark-removal': ['tool.heal'], 'color-fill': ['image.color-fill', 'edit.fill'], pixelate: ['filter.pixelize'], 'layer-from-area': ['layer.layer-via-copy', 'layer.layer-via-cut'],
 };
 const RATIOS: readonly (readonly [string, number])[] = [['square', 1], ['4-3', 4 / 3], ['4-5', 4 / 5], ['3-2', 3 / 2], ['18-13', 18 / 13], ['16-9', 16 / 9], ['9-16', 9 / 16]];
 const RECIPES: Readonly<Record<string, readonly string[]>> = { 'Vintage feel': ['preset.look.vintage'], 'Cinematic feel': ['preset.look.cool-cinema'], 'Golden hour': ['preset.look.warm-sunset'], 'Film look': ['preset.look.portra-soft'] };
 /** What a button carries, by the plain names a list may use: the figures as they were said, the layer it chooses first, and what its window or the export starts with. */
 function valuesOn(command: PaletteCommand, words: string, commands: readonly PaletteCommand[]): Values {
   const read = readToolValues(command, words, { ...EXAM_PHOTO, dpi: 72 }, commands), { layerId } = readLayerCommandId(command.id), window = read?.window;
+  // A size of another shape stands beside the crop that gives it that shape, so both its figures are met.
+  const [, , height] = read?.beside && read.said.width ? /(\d+) ?(?:x|by|×) ?(\d+)/iu.exec(words) ?? [] : [];
   return { ...(layerId ? { layer: layerId } : {}), ...(window && window.window !== 'selection' ? { unit: window.unit } : {}),
     ...(window?.window === 'canvas-size' && window.margin ? { pixels: window.margin } : {}), ...(read?.export?.longEdge ? { pixels: read.export.longEdge } : {}),
-    ...(read?.export?.maxBytes ? { kilobytes: read.export.maxBytes / 1000 } : {}), ...read?.said };
+    ...(read?.export?.maxBytes ? { kilobytes: read.export.maxBytes / 1000 } : {}), ...(height ? { height: Number(height) } : {}), ...read?.said };
 }
 const step = (does: readonly string[], values: Values = {}): Step => ({ does: does.map(id => `editor.${id}`), values });
 
@@ -95,6 +98,14 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   if (size) return { steps: [step(['image.image-size'], { ...size, ...(resize.kind === 'scale' ? { percent: resize.factor * 100 } : {}) })], unmet: [], asks: false };
   const areas = before ? null : readSubjectBackgroundRequest(text, 'local', EXAM_PHOTO) ?? (readNamedObjectRequestV1(text) ? readSubjectBackgroundRequest(readNamedObjectRequestV1(text)!.wording, 'local', EXAM_PHOTO) : null);
   if (areas) return { steps: areas.flatMap(area => area.operations.map(operation => stepOf(operation, area.target))), unmet: [], asks: false };
+  // As the canvas does it (`interpretCompoundPhoto`): with an area among several steps, each step is read by itself.
+  const several = before ? [] : readCreativeAssignmentCompoundStepsV1(text, EXAM_PHOTO).steps;
+  if (several.length > 1 && several.some(one => readSubjectBackgroundRequest(one, 'local', EXAM_PHOTO))) {
+    const read = several.map(one => ({ one, does: readDevice(one, null, null) ?? { steps: [], unmet: [one], asks: false } }));
+    // A second background lies over the first, and the draft holds only the last.
+    const isBackdrop = (made: Step) => made.does.includes('editor.select.replace-background'), steps = read.flatMap(({ does }) => does.steps), last = steps.filter(isBackdrop).at(-1);
+    return { steps: steps.filter(made => !isBackdrop(made) || made === last), unmet: read.flatMap(({ does }) => does.unmet), asks: read.some(({ does }) => does.asks) };
+  }
   if (!before && readLocalFrameRequest(text)) return { steps: [step(['image.canvas-size', 'select.replace-background', 'tool-options.crop.square'])], unmet: [], asks: false };
   if (autoCorrectionKind(text)) return { steps: [step(['image.auto-levels', 'image.auto-color', 'image.auto-contrast', 'image.auto-white-balance'])], unmet: [], asks: false };
   const result = interpret(text, before, before && first ? { lastChange: { before: NO_EDITS, after: before.graph, wordings: [first] }, lastStep: { before: NO_EDITS, after: before.graph },

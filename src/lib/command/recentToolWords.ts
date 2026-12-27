@@ -166,6 +166,13 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:bottom|back)$/u, 'editor.layer.move-layer-to-bottom'],
   [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'editor.filter.lens-correction'],
   [/^crop (?:(?:it|this|the (?:photo|picture|image)) )?for (?:insta|instagram|ig|facebook|tiktok|a story|social media)$/u, 'tool:crop'],
+  [/^(?:rotate|turn|tilt) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:(?:just )?a (?:little|bit|touch|tiny bit)|slightly)(?: (?:to the )?(?:left|right|clockwise|counterclockwise))?$/u, 'tool-options:crop:straighten'],
+  [/^make (?:it|this|(?:the|this|my) (?:photo|picture|image)) (?:a )?(?:vertical|portrait|landscape|horizontal)(?: format| orientation)?$/u, 'tool:crop'],
+  [/^make (?:the |this |my )?(?:photo|picture|image) (?:small|smaller|less big)$/u, 'editor.image.image-size'],
+  [/^(?:send|share|mail|e-?mail) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:by|via|through|over|as an?|in an?) (?:e-?mail|mail|whatsapp|message|text message)$/u, 'editor.file.export-as'],
+  [/^make (?:the |those |these )?(?:vertical lines|verticals|walls|buildings?|lines) straight$/u, 'editor.filter.lens-correction'],
+  [/^(?:crop|cut) out (?:the |that |those )?(?:people|person|man|woman|stranger|edges?|border|bottom|top)\b.*$/u, 'tool:crop'],
+  [/^invert (?:the |this )?(?:layer )?mask$/u, 'editor.layer.invert-mask'],
   // "Our logo on it" is a file to bring in, though a layer may be called logo.
   [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
 ];

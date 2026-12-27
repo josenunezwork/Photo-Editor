@@ -2251,7 +2251,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
     || readCropIntentV1(text)
     || readMarkRemovalRequest(text)?.supported) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
-  const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
+  const replacementsHeld = text.replace(/(\b(?:replace|fill)\b[^,;\n]+?)(\s+with\s+)/giu,
     (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
   const productPhrasesHeld = replacementsHeld.replace(
     /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\s+(?:and|with)\s+(?:leave |leaving |add |give it )?(?:[a-z]+ ){0,4}(?:space|room) a?round (?:it|the [a-z]+)\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
