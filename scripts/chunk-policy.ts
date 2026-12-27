@@ -415,7 +415,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from it: the mark needs the panels, and the brush must not wait for them.
   'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
-  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts', 'src/ui/canvas/segmentation-lazy/wholeThingAsked.ts'],
   // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',

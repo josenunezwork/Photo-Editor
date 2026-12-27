@@ -58,6 +58,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/thingAtClick.ts',
   '../../src/ui/canvas/segmentation-lazy/thingByFinder.ts',
   '../../src/ui/canvas/segmentation-lazy/thingInRing.ts',
+  '../../src/ui/canvas/segmentation-lazy/wholeThingAsked.ts',
   '../../src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   '../../src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts',
