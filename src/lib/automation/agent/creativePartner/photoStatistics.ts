@@ -24,8 +24,8 @@ export interface PhotoStatistics {
   readonly conflictingWhiteBalance?: boolean;
   /** Light the open draft already adds: the other numbers are of the photo under it. */
   readonly draftExposureMilliEv?: number;
-  /** The open draft already takes haze away, so the same words want something else than the same again. */
-  readonly draftTakesVeilAway?: boolean;
+  /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
+  readonly draftBendsTones?: boolean;
   readonly nearWhiteNeutralFraction?: number;
   readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;

@@ -139,7 +139,7 @@ export function measuredColourCastCorrection(
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'faded';
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded';
 const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has faded)$/u;
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 export function readMeasuredWish(text: string): MeasuredWish | null {
@@ -148,7 +148,10 @@ export function readMeasuredWish(text: string): MeasuredWish | null {
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
   if (complaint === 'faded' && !/\bstill\b/u.test(words) || FADED_RE.test(words)) return 'faded';
   // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
-  if (complaint && PHOTO_FAULTS[complaint] === 'too dark' && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) return 'light';
+  if (complaint && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) {
+    if (PHOTO_FAULTS[complaint] === 'too dark') return 'light';
+    if (PHOTO_FAULTS[complaint] === 'too bright') return 'dim';
+  }
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';

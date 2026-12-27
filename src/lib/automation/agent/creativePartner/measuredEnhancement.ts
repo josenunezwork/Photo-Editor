@@ -1,7 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { whiteBalanceOf, type MeasuredWish } from './namedProblems';
 import { linear, type PhotoStatistics } from './photoStatistics';
-import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv } from './photoCorrection';
+import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv, safeNegativeExposureMilliEv } from './photoCorrection';
 
 const LIGHT_STEP = 350;
 /**
@@ -10,6 +10,8 @@ const LIGHT_STEP = 350;
  */
 function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const drafted = stats.draftExposureMilliEv ?? 0;
+  // Bright all over, down to the thing on a light backdrop: more would only wash it out.
+  if (drafted === 0 && stats.highlightChannel >= 0.95 && (stats.subjectMedianLuminance ?? stats.medianLuminance) >= 0.5 && (stats.darkFraction ?? 1) < 0.2) return [];
   const missing = Math.round(Math.log2(0.92 / Math.max(0.01, linear(stats.highlightChannel))) * 1000) - drafted;
   if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
   // The draft has given it already, and the person wants more.
@@ -22,6 +24,18 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
     { kind: 'brightness-contrast', brightnessPermille: liftsShadows ? 185 : 215, contrastPermille: 0 },
     ...(liftsShadows ? [{ kind: 'shadows-highlights', shadowsPermille: 200, highlightsPermille: 0 } as const] : []),
   ];
+}
+
+/**
+ * "It's too bright": where the photo's light is cut off, about three quarters of a stop too much fell on it. That comes off
+ * everything that still has its drawing; what is cut off cannot come back, and becomes a soft white rather than a flat gray.
+ */
+function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  // Curves are for whole photos, and only they have a `brightColor`.
+  if (stats.highlightChannel >= 0.99 && stats.brightColor && !stats.draftBendsTones) {
+    return [{ kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -110, shoulderPermille: -165, whitePermille: -124 }];
+  }
+  return [{ kind: 'exposure', exposureMilliEv: Math.min(-60, safeNegativeExposureMilliEv(stats.safeShadowByte, -LIGHT_STEP)) }];
 }
 
 /**
@@ -47,9 +61,9 @@ const YELLOWED = 0.07;
 function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const veil = veilOf(stats, 0.06), bright = stats.brightColor;
   // Nothing has faded, or the draft has mended it already: then the words ask for more color.
-  if (veil < LEAST_VEIL * 0.6 || !bright || stats.draftTakesVeilAway) {
+  if (veil < LEAST_VEIL * 0.6 || !bright || stats.draftBendsTones) {
     const vibrance = Math.min(300, stats.safeVibrancePermille ?? 300);
-    return [{ kind: 'vibrance', vibrancePermille: Math.max(150, vibrance), saturationPermille: 0 }];
+    return [{ kind: 'vibrance', vibrancePermille: Math.max(220, vibrance), saturationPermille: 0 }];
   }
   const curve = withoutVeil(stats, veil, -70);
   // A black-and-white print must not get a tint.
@@ -62,9 +76,10 @@ function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOpera
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
+  if (wish === 'dim') return lessLight(stats);
   if (wish === 'faded') return withoutFading(stats);
   // Curves and `brightColor` are for whole photos.
-  if (wish === 'vitality' && stats.brightColor && !stats.draftTakesVeilAway) {
+  if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
     const veil = veilOf(stats, 0.22);
     if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil)];
   }
