@@ -11,7 +11,7 @@ Ask found a command by the words in its tables. On 300 sentences nobody had tune
 - It runs nothing. Its answer is a button in Ask, as before; the person presses it. A command that cannot run now is shown with its reason, as before.
 - When it is unsure it offers two or three buttons or stays quiet. A wish for a new picture keeps its Send card, unless the words clearly mean a job the app does here for free. The paid card can therefore open less often, never more often.
 - The weights are one file of this app (`src/lib/command/learned/commandReader.bin`), fetched when Ask opens and never at start-up, and stored for offline use with the rest of Ask. Without the file Ask works as it did.
-- The sentences it learned from are in `scripts/command-reader/sentences`, written for this purpose. No person's words are collected. `npx vite-node scripts/command-reader/train.ts` makes the same file from the same sentences.
+- The sentences it learned from are in `scripts/command-reader/sentences`, written for this purpose. No person's words are collected; since 27 December the way real people talk is taken from a public dataset, without their sentences (see below). `npx vite-node scripts/command-reader/train.ts` makes the same file from the same sentences.
 
 ## Consequences
 A new command needs sentences; `commandSentences.test.ts` names the ones without. After sentences change, the file has to be trained again. The thresholds are set on sentences held back from training, and `scripts/ask-exam` is the proof.
@@ -38,3 +38,10 @@ A new command needs sentences; `commandSentences.test.ts` names the ones without
 - A button found for one scrap of a message needs at least 0.02 in the whole of it, and a message the reader knows as one job (0.9) is not cut at its "and".
 - A second button stands beside the first from 0.05 on: two to choose from are better than one that may be wrong.
 - What it brought, on 240 sentences by twelve new invented people, counted once: 111 right, 32 in part, 80 without an answer, 17 wrong, where the version before had 110, 32, 80 and 18. Of the wishes a tool can do, 12 instead of 19 still open the paid card. New voices gain from fewer paid cards, not from more right buttons.
+
+## Amended 2026-12-27 (lane `realvoices`)
+- The sentences so far were made up by a language model, and more of them gained nothing. The owner allowed one public dataset, RealEdit: photo wishes that people posted in a forum. 12,000 of them were sorted by a small language model, each twice; the 8,998 on which both readings agree were used, and 194 of 200 looked at were right. Sexual wishes, mockery, false papers, the dead and the seriously ill were left out first.
+- No sentence of a person is in this repository. `realFrames.txt` holds only frames that at least three people used, with gaps for the things ("remove the {person} in the background"), and words and pairs that at least five used. `realFrames.ts` fills the gaps from lists of our own, anew in every round.
+- What it brought, on 200 real wishes from another part of the dataset, counted once, same reader: 146 right and 8 wrong, where the same training without the frames has 118 and 16. On the lists of invented people nothing changed beyond what any new training changes (about three sentences either way).
+- Tried and not taken: what people put before and after a wish ("can someone please", "thanks in advance") and three times the weight for frames. It gave 157 right and 9 wrong on the same 200, but more wrong buttons on the two older lists than was allowed. The real sentences themselves gave 159 and 9, so the frames lose little.
+- Real people write longer than our sentences (15 words, ours 10), address a person instead of a program, name whom the photo shows and what it is for, and say "photoshop" and "edit out" for removing.
