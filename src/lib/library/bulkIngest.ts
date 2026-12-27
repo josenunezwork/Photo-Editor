@@ -670,6 +670,7 @@ async function ingestAsSnapshot(
     document: snap.document,
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
+    ...(snap.readLayerDeepPixels ? { readLayerDeepPixels: snap.readLayerDeepPixels } : {}),
     readMaskPixels: snap.readMaskPixels,
   }, createId('library-doc'), hashScope);
 
@@ -747,6 +748,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
     document: snap.document,
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
+    ...(snap.readLayerDeepPixels ? { readLayerDeepPixels: snap.readLayerDeepPixels } : {}),
     readMaskPixels: snap.readMaskPixels,
   }, createId('library-doc'), hashScope);
   return {

@@ -13,12 +13,13 @@ export interface ProjectGridViewState {
   square: boolean;
   squareExplicit?: boolean;
   groupByProduct: boolean;
+  groupSimilarShots: boolean;
   dismissedNewLookPhotos?: string;
   cullPhotoId?: string;
 }
 const PREFIX = PROJECT_GRID_VIEW_STORAGE_PREFIX;
 const defaults = (): ProjectGridViewState => ({ query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false,
-  sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false, groupByProduct: false });
+  sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false, groupByProduct: false, groupSimilarShots: false });
 
 /** True when at least 60% of valid-dimension photos are roughly square (0.9 <= w / h <= 1.1). */
 export function isMostlySquareProject(
@@ -50,7 +51,8 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
     if (saved.size === 0 || saved.size === 1 || saved.size === 2) state.size = saved.size;
     if (typeof saved.dismissedNewLookPhotos === 'string' && /^[0-9a-f]{64}$/.test(saved.dismissedNewLookPhotos)) state.dismissedNewLookPhotos = saved.dismissedNewLookPhotos;
     if (typeof saved.cullPhotoId === 'string' && saved.cullPhotoId.length <= 256) state.cullPhotoId = saved.cullPhotoId;
-    for (const key of ['expanded', 'square', 'selectionMode', 'groupByProduct'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
+    for (const key of ['expanded', 'square', 'selectionMode', 'groupByProduct', 'groupSimilarShots'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
+    if (state.groupSimilarShots) state.groupByProduct = false;
     if (typeof saved.squareExplicit === 'boolean') state.squareExplicit = saved.squareExplicit;
     else if (saved.square === true) state.squareExplicit = true;
     if (saved.query && typeof saved.query === 'object') {

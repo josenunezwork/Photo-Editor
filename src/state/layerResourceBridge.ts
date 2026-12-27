@@ -26,7 +26,7 @@ export interface ScopeSourceData {
 export interface LayerResourceBridge {
   /** Canvas-owned checked whole-document geometry host. A missing host refuses
    * manual geometry; it never permits an unchecked resource fallback. */
-  executeManualDocumentGeometry?: (operation: DocumentGeometryOperation) => void;
+  executeManualDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document, historyLabel?: string) => unknown;
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   /** Atomically allocate, upload, and attest pixels for a source that is not live yet. */
   installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;

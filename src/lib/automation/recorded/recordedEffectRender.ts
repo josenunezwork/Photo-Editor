@@ -5,8 +5,10 @@
  */
 
 import { Compositor } from '@/engine/Compositor';
-import { BUILTIN_LOOK_REVISION, getPreset, instantiateOpPresetNodes, loadCustomPresets, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
+import { getPreset, instantiateOpPresetNodes, isSupportedOpPresetNode, loadCustomPresets, opPresetInstanceKey, type OpPreset, type OpPresetNode } from '@/engine/ops/presets';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { FORMER_LOOKS } from '@/lib/effect/formerLooks';
 import { loadLookPhotoAdaptation } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
@@ -38,49 +40,66 @@ function asLeft(nodes: readonly AdjustmentNode[], parts: readonly RecordedLookPa
   });
 }
 
-/** Pre-retune definitions of built-in Looks whose settings changed at revision 2, kept so older recordings stay unchanged. */
-const LEGACY_BUILTIN_LOOKS = new Map<string, OpPreset>([
-  { id: 'vivid', label: 'Vivid', nodes: [{ type: 'vibrance', params: { vibrance: 0.4, saturation: 0.1 } }, { type: 'brightness-contrast', params: { contrast: 0.12 } }] },
-  { id: 'dramatic', label: 'Dramatic', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.22 } }, { type: 'vibrance', params: { vibrance: 0.25 } }, { type: 'sharpen', params: { stdDev: 0.9, scale: 0.8, threshold: 0 } }, { type: 'vignette', params: { amount: -0.4, midpoint: 0.55, roundness: 0.5, feather: 0.5 } }] },
-  { id: 'warm-sunset', label: 'Warm Sunset', nodes: [{ type: 'color-temperature', params: { temperature: 0.5, tint: 0.1 } }, { type: 'vibrance', params: { vibrance: 0.3 } }, { type: 'vignette', params: { amount: -0.3, feather: 0.6 } }] },
-  { id: 'cool-cinema', label: 'Cool Cinematic', nodes: [{ type: 'color-balance', params: { cyanRed: [-0.15, 0, 0.12], magentaGreen: [0, 0, 0], yellowBlue: [0.2, 0.05, -0.12], preserveLuminosity: true } }, { type: 'vibrance', params: { vibrance: 0.15, saturation: -0.1 } }, { type: 'vignette', params: { amount: -0.35, feather: 0.5 } }] },
-  { id: 'portra-soft', label: 'Portra Soft', nodes: [{ type: 'exposure', params: { exposure: 0.22, blackLevel: 0 }, opacity: 0.85 }, { type: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } }, { type: 'vibrance', params: { vibrance: 0.22, saturation: -0.04 } }, { type: 'clarity', params: { amount: -0.18, radius: 42 }, opacity: 0.75 }, { type: 'film-grain', params: { intensity: 0.08, size: 1.1, monochrome: true }, opacity: 0.7 }, { type: 'vignette', params: { amount: -0.18, midpoint: 0.58, roundness: 0.45, feather: 0.65 } }] },
-  { id: 'dreamy-glow', label: 'Dreamy Glow', nodes: [{ type: 'glow', params: { radius: 14, strength: 0.8, threshold: 0.35 } }, { type: 'vibrance', params: { vibrance: 0.2 } }] },
-  { id: 'cross-process', label: 'Cross Process', nodes: [{ type: 'color-balance', params: { cyanRed: [0.1, 0.05, -0.1], magentaGreen: [-0.05, 0.02, 0.06], yellowBlue: [-0.12, 0, 0.15], preserveLuminosity: true } }, { type: 'vibrance', params: { vibrance: 0.35, saturation: 0.1 } }, { type: 'brightness-contrast', params: { contrast: 0.15 } }] },
-  { id: 'teal-orange', label: 'Teal & Orange', nodes: [{ type: 'split-toning', opacity: 0.45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } }, { type: 'vibrance', params: { vibrance: 0.2 } }, { type: 'clarity', params: { amount: 0.25, radius: 40 } }, { type: 'vignette', params: { amount: -0.3, feather: 0.5 } }] },
-  { id: 'bleach-bypass', label: 'Bleach Bypass', nodes: [{ type: 'vibrance', params: { saturation: -0.55 } }, { type: 'brightness-contrast', params: { contrast: 0.3 } }, { type: 'clarity', params: { amount: 0.4, radius: 30 } }] },
-  { id: 'clarity-pop', label: 'Clarity Pop', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.12 } }, { type: 'clarity', params: { amount: 0.6, radius: 50 } }, { type: 'vibrance', params: { vibrance: 0.25 } }] },
-  { id: 'pencil-sketch', label: 'Pencil Sketch', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.1 } }, { type: 'sketch', params: { strength: 2.2 } }] },
-  { id: 'comic-book', label: 'Comic Book', nodes: [{ type: 'vibrance', params: { vibrance: 0.35, saturation: 0.12 } }, { type: 'comic', params: { levels: 5, edge: 2.4 } }] },
-  { id: 'oil-painting', label: 'Oil Painting', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.1 } }, { type: 'vibrance', params: { vibrance: 0.25 } }, { type: 'oil-paint', params: { radius: 6 } }, { type: 'clarity', params: { amount: 0.2, radius: 30 } }] },
-  { id: 'lomo', label: 'Lomo', nodes: [{ type: 'vibrance', params: { vibrance: 0.4, saturation: 0.12 } }, { type: 'brightness-contrast', params: { contrast: 0.18 } }, { type: 'light-leak', params: { angle: 35, intensity: 1, coverage: 0.5, color: '#ff7a3c' }, opacity: 0.8 }, { type: 'vignette', params: { amount: -0.6, midpoint: 0.5, feather: 0.55 } }] },
-  { id: 'tilt-shift-mini', label: 'Tilt-Shift Mini', nodes: [{ type: 'vibrance', params: { vibrance: 0.45, saturation: 0.25 } }, { type: 'brightness-contrast', params: { contrast: 0.16 } }, { type: 'tilt-shift', params: { blur: 16, center: 0.5, width: 0.24, orientation: 'horizontal' } }] },
-  { id: 'cinematic-flare', label: 'Cinematic Flare', nodes: [{ type: 'split-toning', opacity: 0.45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } }, { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc', posYFromTop: 1 }, opacity: 0.4 }, { type: 'vignette', params: { amount: -0.32, feather: 0.5 } }] },
-  { id: 'retro-dither', label: 'Retro Dither', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.12 } }, { type: 'vibrance', params: { vibrance: 0.2 } }, { type: 'dither', params: { levels: 4 } }] },
-].map((preset): [string, OpPreset] => [preset.id, preset]));
+/** One of the app's Looks, or a saved one. */
+const lookOf = (presetId: string) => getPreset(presetId) ?? loadCustomPresets().find((entry) => entry.id === presetId);
 
-/** One of the app's Looks (at the revision it was recorded with), or a saved one. */
-export function resolveRecordedLookPreset(presetId: string, revision?: number): OpPreset | undefined {
-  const builtIn = revision !== undefined && revision >= BUILTIN_LOOK_REVISION
-    ? getPreset(presetId)
-    : (LEGACY_BUILTIN_LOOKS.get(presetId) ?? getPreset(presetId));
-  return builtIn ?? loadCustomPresets().find((entry) => entry.id === presetId);
+const LOOK_COMPARE_BUDGET = { maxDepth: 16, maxNodes: 4_000, maxStringCodeUnits: 64_000, maxUtf8Bytes: 64_000 } as const;
+
+function normalizedLookNodes(nodes: readonly OpPresetNode[]): string | null {
+  try {
+    return canonicalStableJson(
+      nodes.filter(isSupportedOpPresetNode).map(({ enabled, opacity, params, type }) => ({
+        enabled: enabled ?? true,
+        opacity: opacity ?? 1,
+        params: params ?? {},
+        type,
+      })),
+      LOOK_COMPARE_BUDGET,
+    );
+  } catch {
+    return null;
+  }
 }
 
-/** Whether the step's Look was deleted, or was saved on another device. Opening the photo would not help then. */
-export function isRecordedLookMissing(step: RecordedEffectStepV1): boolean {
-  return step.type === 'apply-look-preset' && !resolveRecordedLookPreset(step.presetId);
+/**
+ * The Look to apply for a recorded step: uses the stored Look only if it is still the same
+ * (same name and settings), otherwise uses the copy carried with the step. A step without a copy is older than the
+ * Looks' present settings and keeps the former ones.
+ */
+export function resolveRecordedLookPreset(presetId: string, look?: RecordedLookLeftV1): OpPreset | undefined {
+  const stored = lookOf(presetId);
+  if (!look?.preset) return FORMER_LOOKS.find(({ id }) => id === presetId) ?? stored;
+  const carried: OpPreset = {
+    id: presetId,
+    label: look.preset.name,
+    nodes: look.preset.nodes.map(({ enabled, opacity, params, type }) => ({
+      type: type as OpPresetNode['type'],
+      params: structuredClone(params) as OpPresetNode['params'],
+      ...(opacity !== undefined ? { opacity } : {}),
+      ...(enabled !== undefined ? { enabled } : {}),
+    })),
+  };
+  if (stored && stored.label === carried.label) {
+    const storedNodes = normalizedLookNodes(stored.nodes);
+    if (storedNodes !== null && storedNodes === normalizedLookNodes(carried.nodes)) return stored;
+  }
+  return carried;
+}
+
+/** Whether the step's Look was deleted, or was saved on another device, with no carried copy. Opening the photo would not help then. */
+export function isRecordedLookMissing(step: RecordedEffectStepV1, look?: RecordedLookLeftV1): boolean {
+  return step.type === 'apply-look-preset' && !resolveRecordedLookPreset(step.presetId, look);
 }
 
 /** The step's adjustments as the editor puts them on a photo; a Look is fitted to the photo it lands on. */
 async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Document, look: RecordedLookLeftV1 | undefined): Promise<AdjustmentNode[]> {
   if (step.type === 'apply-look-preset') {
-    const preset = resolveRecordedLookPreset(step.presetId, look?.revision);
+    const preset = resolveRecordedLookPreset(step.presetId, look);
     if (!preset) return [];
     const { lookPhotoAdaptation } = await loadLookPhotoAdaptation();
     // One key for every photo, so grain and other chance patterns are the same each time a photo is drawn.
     const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey('recorded', 0, 'photo', preset.id),
-      lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)), look?.strength);
+      lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)), look?.strength, getPreset(preset.id) !== undefined);
     return look?.parts ? asLeft(nodes, look.parts) : nodes;
   }
   if (!hasOp(step.op)) return [];

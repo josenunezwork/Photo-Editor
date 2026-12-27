@@ -19,6 +19,7 @@ import type {
 } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
+import type { GeneralImageGateDisposition } from './generalImageTaskDelivery';
 
 type GeneralImageTaskTransition = Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }>;
 
@@ -61,7 +62,7 @@ interface GeneralImageTaskKeepPorts<RequestToken> {
     Readonly<{ scope: GeneralImageLocalProgramKeepScope; conditions: GeneralImageLocalProgramKeepConditions }> | null;
   readonly requiresKeepGate: (candidate: GeneralImageCandidate) => boolean;
   readonly gateOf: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
-  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => 'pass' | 'fail' | 'hold-people-unchecked';
+  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => GeneralImageGateDisposition;
   readonly candidateRequirements: (ids: readonly string[], candidateId: string) => readonly GeneralImageRequirement[];
   readonly set: (next: Partial<GeneralImageTaskView>) => void;
   readonly journal: (kind: GeneralImageJournalEntry['stage'], text: string, candidateId?: string, measurement?: GeneralImageMeasurement) => void;
@@ -185,7 +186,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
         return { status: 'invalid' };
       }
       const keepGateDisposition = ports.deliveryGateDisposition(candidate, gateResult);
-      if (keepGateDisposition === 'fail' || (keepGateDisposition === 'hold-people-unchecked' && !acceptedByHuman)) {
+      if (keepGateDisposition === 'fail' || (keepGateDisposition !== 'pass' && !acceptedByHuman)) {
         return { status: 'invalid' };
       }
       if (keepGateDisposition !== 'pass') memoryDraft = undefined;

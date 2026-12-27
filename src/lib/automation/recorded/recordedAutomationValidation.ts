@@ -48,6 +48,8 @@ import {
   type RecordedDocumentStepV1,
   type RecordedFindQueryV1,
   type RecordedLetteringV1,
+  type RecordedLookCopyNodeV1,
+  type RecordedLookCopyV1,
   type RecordedLookLeftV1,
   type RecordedLookPartV1,
   type RecordedPlaceV1,
@@ -392,19 +394,39 @@ function parsePutOn(value: unknown, path: string, step: AutomationRecipeStep): R
   };
 }
 
+function parseLookCopy(value: unknown, path: string): RecordedLookCopyV1 {
+  const rec = exact(value, path, ['name', 'nodes']);
+  const name = text(rec.name, path + '.name', LIMITS.maxNameChars);
+  const rawNodes = list(rec.nodes, path + '.nodes', LIMITS.maxLookParts);
+  if (rawNodes.length === 0) refuse(path + '.nodes', 'must have at least one adjustment.');
+  const nodes = rawNodes.map((entry, index): RecordedLookCopyNodeV1 => {
+    const here = path + '.nodes[' + index.toString() + ']';
+    const item = exact(entry, here, ['type', 'params'], ['opacity', 'enabled']);
+    if (item.enabled !== undefined && typeof item.enabled !== 'boolean') refuse(here + '.enabled', 'must be true or false.');
+    const layer = parseRoleLayerLiteral({
+      id: 'part', kind: 'adjust', intent: 'Part of a Look', where: { role: 'full-frame' },
+      node: { type: item.type, params: item.params, ...(item.opacity !== undefined ? { opacity: item.opacity } : {}) },
+    }, here);
+    if (layer.kind !== 'adjust' || layer.node.type === '3d-lut') refuse(here, 'is not a supported Look adjustment.');
+    return { ...layer.node, ...(item.enabled !== undefined ? { enabled: item.enabled } : {}) };
+  });
+  return { name, nodes };
+}
+
 function parseLookLeft(value: unknown, path: string, step: AutomationRecipeStep): RecordedLookLeftV1 {
   if (step.type !== 'apply-look-preset' || step.snapshot !== undefined) refuse(path, 'belongs to a Look.');
-  const rec = exact(value, path, [], ['strength', 'parts', 'revision']);
+  const rec = exact(value, path, [], ['strength', 'parts', 'preset']);
   const parts = rec.parts === undefined ? null : list(rec.parts, path + '.parts', LIMITS.maxLookParts).map((entry, index): RecordedLookPartV1 => {
     const here = path + '.parts[' + index.toString() + ']', part = exact(entry, here, ['at', 'node']), at = int(part.at, here + '.at', 0, LIMITS.maxLookParts - 1);
     if (part.node === null) return { at, node: null };
     const layer = parseRoleLayerLiteral({ id: 'part', kind: 'adjust', intent: 'Part of a Look', where: { role: 'full-frame' }, node: part.node }, here + '.node');
     return { at, node: layer.kind === 'adjust' ? layer.node : null };
   });
+  const preset = rec.preset === undefined ? null : parseLookCopy(rec.preset, path + '.preset');
   return {
     ...(rec.strength !== undefined ? { strength: finite(rec.strength, path + '.strength', 0, 1) } : {}),
     ...(parts ? { parts } : {}),
-    ...(rec.revision !== undefined ? { revision: int(rec.revision, path + '.revision', 1, 100) } : {}),
+    ...(preset ? { preset } : {}),
   };
 }
 

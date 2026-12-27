@@ -353,6 +353,15 @@ export const TOOL_DEFINITIONS = [
     families: ['essentials-group-end'],
   },
   {
+    id: 'measure',
+    label: 'Measure',
+    shortcut: { kind: 'key', key: 'i', shift: true },
+    toolbarGroup: 'more',
+    railFamily: 'view',
+    sharesSlot: true,
+    families: [],
+  },
+  {
     id: 'zoom',
     label: 'Zoom',
     shortcut: { kind: 'key', key: 'z' },

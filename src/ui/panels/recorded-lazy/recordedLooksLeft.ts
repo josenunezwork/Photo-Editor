@@ -6,7 +6,7 @@
  * or key changed them.
  */
 
-import { BUILTIN_LOOK_REVISION, getPreset, instantiateOpPresetNodes, loadCustomPresets, OP_PRESETS, opPresetInstanceKey } from '@/engine/ops/presets';
+import { instantiateOpPresetNodes, loadCustomPresets, OP_PRESETS, opPresetInstanceKey } from '@/engine/ops/presets';
 import { historyRecordedWitnessV1, readHistoryRecipeMintWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { HistoryRecipeRangeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { LOOK_AREA_LAYER_RULES } from '@/lib/automation/recipe/lookArea';
@@ -239,12 +239,8 @@ export function recordedLooksLeftV1(entries: readonly Command[], { endIndex, sta
     const parts = nodes.map((was, at) => { const { node } = looks.get(was.id)!; return isSeen(was.id) ? node !== null && partLeft(at, node, was) : { at, node: null }; });
     const lying = layer.effects.map(({ id }) => id).filter(isSeen), isWhole = seen.every((id, at) => lying[lying.indexOf(first) + at] === id) && !parts.includes(false);
     const changed = parts.filter((part): part is RecordedLookPartV1 => Boolean(part));
-    const look: RecordedLookLeftV1 = {
-      ...(strength < 1 - FAINT / 2 ? { strength: Math.round(strength * 1e4) / 1e4 } : {}),
-      ...(changed.length > 0 ? { parts: changed } : {}),
-      ...(getPreset(presetId) ? { revision: BUILTIN_LOOK_REVISION } : {}),
-    };
-    return { ids, turn, historyIndex: put!, literal: { type: 'apply-look-preset', presetId }, ...(look.strength !== undefined || look.parts || look.revision !== undefined ? { look } : {}), ...place,
+    const look: RecordedLookLeftV1 = { ...(strength < 1 - FAINT / 2 ? { strength: Math.round(strength * 1e4) / 1e4 } : {}), ...(changed.length > 0 ? { parts: changed } : {}) };
+    return { ids, turn, historyIndex: put!, literal: { type: 'apply-look-preset', presetId }, ...(look.strength !== undefined || look.parts ? { look } : {}), ...place,
       ...(seen.some((id) => here.get(id)!.node.area) ? { area: { kind: 'inexact', why: 'mask' } } : isWhole ? {} : { area: { kind: 'inexact', why: 'layer' } }) };
   };
   const left: Left[] = [], spoken = new Map<string, Left>();

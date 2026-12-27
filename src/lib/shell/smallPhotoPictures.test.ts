@@ -56,7 +56,7 @@ it('reuses a picture only while the photo pixels are the ones it was drawn from'
 });
 
 it('publishes nothing once it is cancelled, and lets the next request draw', async () => {
-  const { photo, request, shown } = setup();
+  const { document: doc, photo, request, shown } = setup();
   const controller = new AbortController();
   photo.onDraw = () => { controller.abort(); };
   expect(await request(controller.signal)).toBe('cancelled');
@@ -64,6 +64,36 @@ it('publishes nothing once it is cancelled, and lets the next request draw', asy
   expect(photo.open).toBe(0);
   expect(await request()).toBe('done');
   expect(shown).toEqual(['dark:1', 'light:1']);
+
+  // A single variant returning null must not blank or block healthy variants that follow it.
+  let missFirst = true;
+  const partialShown: string[] = [];
+  const partialSource: SmallPhotoSource = {
+    isBusy: () => false,
+    renderer: {
+      getSourceRevision: () => 1,
+      resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+      createDraftThumbnailSampler: () => ({
+        scale: 1, width: 1, height: 1,
+        sample: () => ({ width: 1, height: 1, data: new Uint8Array([9, 0, 0, 255]) }),
+        sampleAsync: async (variantDoc) => (missFirst && variantDoc.layers[0]?.blendMode === 'multiply' ? null : { width: 1, height: 1, data: new Uint8Array([9, 0, 0, 255]) }),
+        dispose: () => undefined,
+      }),
+    },
+  };
+  const outcome1 = await requestSmallPhotoPictures({
+    source: partialSource, document: doc, layerId: 'photo', variants, longEdge: 64, signal: new AbortController().signal,
+    onPicture: (key, picture) => { partialShown.push(`${key}:${picture?.data[0]}`); },
+  });
+  expect(outcome1).toBe('unavailable');
+  expect(partialShown).toEqual(['light:9']);
+  missFirst = false;
+  const outcome2 = await requestSmallPhotoPictures({
+    source: partialSource, document: doc, layerId: 'photo', variants, longEdge: 64, signal: new AbortController().signal,
+    onPicture: (key, picture) => { partialShown.push(`${key}:${picture?.data[0]}`); },
+  });
+  expect(outcome2).toBe('done');
+  expect(partialShown).toEqual(['light:9', 'light:9', 'dark:9']);
 });
 
 it('draws the filter that finds its own area, though a Look leaves it out', async () => {

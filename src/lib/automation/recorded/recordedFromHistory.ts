@@ -19,7 +19,7 @@
  * The result is then generalized by `generalizeRecordedV1`.
  */
 
-import { BUILTIN_LOOK_REVISION, getPreset, loadCustomPresets } from '@/engine/ops/presets';
+import { getPreset, isSupportedOpPresetNode, loadCustomPresets } from '@/engine/ops/presets';
 import type { GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -33,7 +33,7 @@ import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import {
-  isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedLookLeftV1, type RecordedPutOnV1, type RecordedStepProducerV1, type RecordedStepV1,
+  isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedLookCopyNodeV1, type RecordedLookCopyV1, type RecordedLookLeftV1, type RecordedPutOnV1, type RecordedStepProducerV1, type RecordedStepV1,
 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
@@ -298,14 +298,15 @@ export function recordedFromHistoryV1(
   };
   /** A Look is fitted to the whole photo it is put on, so it cannot be told where to stop. */
   const addLook = (literal: Extract<LookLiteral, { presetId: string }>, { area, layers }: RecordedLookPlaceV1, look: RecordedLookLeftV1 | undefined, from: RecordedStepV1['from']): void => {
-    const id = nextId(), say = historyStepSay(literal, look), refused = cannotRepeat(id, from.historyIndex, from.producer);
+    const carried = literal.snapshot === undefined ? withRecordedLookCopy(literal.presetId, look) : look;
+    const id = nextId(), say = historyStepSay(literal, carried), refused = cannotRepeat(id, from.historyIndex, from.producer);
     if (area.kind !== 'whole-photo') {
       steps.push({ ...refused, say: say + ': ' + INEXACT_SAY[area.kind === 'inexact' ? area.why : 'mask'] });
       for (const layer of layers) refusedOn.add(layer.id);
       return;
     }
     steps.push(documentStepOk(literal)
-      ? { id, say, from, kind: 'document', literal, ...(look ? { look } : {}), binding: { kind: 'literal' }, status: 'decided' } : refused);
+      ? { id, say, from, kind: 'document', literal, ...(carried ? { look: carried } : {}), binding: { kind: 'literal' }, status: 'decided' } : refused);
   };
 
   /** What takes its turn before this command: what was put on by hand, each on the photo as it lay before `at`, and the looks as they were left. */
@@ -359,10 +360,9 @@ export function recordedFromHistoryV1(
         steps.push({ ...cannotRepeat(id, historyIndex, producer), say: historyStepSay(step) + ': ' + INEXACT_SAY.layer });
         return;
       }
-      const builtInLook = step.type === 'apply-look-preset' && step.snapshot === undefined && getPreset(step.presetId)
-        ? { look: { revision: BUILTIN_LOOK_REVISION } } : {};
+      const look = step.type === 'apply-look-preset' && step.snapshot === undefined ? withRecordedLookCopy(step.presetId, undefined) : undefined;
       steps.push(documentStepOk(step)
-        ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, ...builtInLook, binding: { kind: 'literal' }, status: 'decided' }
+        ? { id, say: historyStepSay(step, look), from: { historyIndex, producer }, kind: 'document', literal: step, ...(look ? { look } : {}), binding: { kind: 'literal' }, status: 'decided' }
         : cannotRepeat(id, historyIndex, producer));
       return;
     }
@@ -435,6 +435,30 @@ export function recordedFromHistoryV1(
   };
 }
 
+function recordedLookCopyV1(presetId: string): RecordedLookCopyV1 | undefined {
+  const preset = getPreset(presetId) ?? loadCustomPresets().find((entry) => entry.id === presetId);
+  if (!preset) return undefined;
+  const nodes: RecordedLookCopyNodeV1[] = preset.nodes
+    .filter(isSupportedOpPresetNode)
+    .slice(0, RECORDED_AUTOMATION_LIMITS.maxLookParts)
+    .map((node) => ({
+      type: node.type as RecordedLookCopyNodeV1['type'],
+      params: JSON.parse(JSON.stringify(node.params ?? {})) as RecordedLookCopyNodeV1['params'],
+      ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
+      ...(node.enabled !== undefined ? { enabled: node.enabled } : {}),
+    }));
+  if (nodes.length === 0) return undefined;
+  // eslint-disable-next-line no-control-regex -- strips control characters so the Look's name passes validation
+  const name = preset.label.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, RECORDED_AUTOMATION_LIMITS.maxNameChars) || 'Look';
+  return { name, nodes };
+}
+
+function withRecordedLookCopy(presetId: string, look?: RecordedLookLeftV1): RecordedLookLeftV1 | undefined {
+  if (look?.preset) return look;
+  const preset = recordedLookCopyV1(presetId);
+  return preset ? { ...look, preset } : look;
+}
+
 function historyStepSay(step: AutomationRecipeStep, look?: RecordedLookLeftV1): string {
   if (step.type === 'add-text-layer') {
     const content = step.text.content.replace(/\s+/g, ' ').trim();
@@ -444,7 +468,7 @@ function historyStepSay(step: AutomationRecipeStep, look?: RecordedLookLeftV1): 
   if (step.type === 'minted-layer-property') return 'Change the layer';
   if (step.type === 'resize-canvas') return 'Resize the canvas';
   if (step.type === 'apply-look-preset') {
-    const label = getPreset(step.presetId)?.label ?? loadCustomPresets().find((entry) => entry.id === step.presetId)?.label ?? 'a Look';
+    const label = look?.preset?.name ?? getPreset(step.presetId)?.label ?? loadCustomPresets().find((entry) => entry.id === step.presetId)?.label ?? 'a Look';
     return 'Apply ' + label
       + (look?.strength !== undefined ? ' at ' + Math.round(look.strength * 100).toString() + '%' : '') + (look?.parts ? ', adjusted' : '');
   }
