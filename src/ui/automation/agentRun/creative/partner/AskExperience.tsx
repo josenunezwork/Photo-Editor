@@ -476,7 +476,9 @@ export function AskExperience(props: AskExperienceProps) {
   // Buttons that account for every part of the sentence answer it; only without them does Ask ask back.
   const mayAnswerAll = !engineRouted && !setReviewOpen && !view.currentDraft && !currentLocalFailure && view.decision?.kind !== 'constraint' && (view.refusal !== null || view.decision?.kind === 'clarification' || latestMessage?.reply === ASK_COPY.photoEditsOnly);
   const fullOffer = mayAnswerAll ? readAskToolOffer(props.editorCommands ?? [], [latestWords], latestWords, false, lastPressed) : null;
-  const toolsAnswerAll = fullOffer !== null && fullOffer.commands.length > 0 && (fullOffer.followsUp === true
+  // With nothing to undo, a gray Undo button says less than Ask's own hint.
+  const nothingToUndo = view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' && !fullOffer?.commands.some(command => command.enabled);
+  const toolsAnswerAll = fullOffer !== null && fullOffer.commands.length > 0 && !nothingToUndo && (fullOffer.followsUp === true
     || fullOffer.complete && (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification'));
   const offTopic = !engineRouted && !toolsAnswerAll && (withoutAnEdit === 'nothing' || isNonPhotoRequest(latestWords)) && props.projectRequest?.matches(latestWords) !== true;
   const [cableMissedKey, setCableMissedKey] = useState<string | null>(null);

@@ -150,7 +150,8 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], open: read
   const whole = ofMessage ? read(message).slice(0, 3) : [];
   if (whole[0] && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
   if (several && jobs.length > 0) return offer(jobs, jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
-  return offer(open.flatMap(words => read(words).map(command => [command, words] as const)).slice(0, 3), false);
+  // One wording is the message with some of its words left out, and a figure may be among those.
+  return offer(open.flatMap(words => read(words).map(command => [command, ofMessage && open.length === 1 ? message : words] as const)).slice(0, 3), false);
 }
 
 /**
