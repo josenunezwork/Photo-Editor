@@ -28,7 +28,6 @@ export function startPhotoHeadStart(ports: PhotoHeadStartPorts) {
   let isPressed = false, isHeld = false, isDisposed = false;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   const isQuiet = () => !isPressed && !isHeld && performance.now() >= quietFrom && ports.canRun();
-  const stop = () => { running?.abort.abort(); running = null; };
   const turn = (signal: AbortSignal) => new Promise<void>((resolve) => {
     const ask = () => { if (signal.aborted || isQuiet()) resolve(); else setTimeout(ask, LOOK_AGAIN_MS); };
     setTimeout(ask);
@@ -37,13 +36,15 @@ export function startPhotoHeadStart(ports: PhotoHeadStartPorts) {
     timer = undefined;
     if (isDisposed || document.hidden) return;
     const version = ports.version();
-    if (running && running.version !== version) stop();
+    // It ends within its step; the next one waits for that, so that two never run at a time.
+    if (running && running.version !== version) running.abort.abort();
     if (!running) {
       if (version === null || version === prepared) return;
       if (isQuiet()) {
-        const run = running = { version, abort: new AbortController() }, { signal } = run.abort;
+        running = { version, abort: new AbortController() };
+        const { signal } = running.abort;
         prepared = version;
-        void ports.prepare(signal, () => turn(signal)).catch(() => undefined).finally(() => { if (running === run) { running = null; wake(); } });
+        void ports.prepare(signal, () => turn(signal)).catch(() => undefined).finally(() => { running = null; wake(); });
       }
     }
     timer = setTimeout(look, LOOK_AGAIN_MS);
@@ -54,7 +55,7 @@ export function startPhotoHeadStart(ports: PhotoHeadStartPorts) {
   const release = () => { isPressed = false; activity(); };
   const hide = () => {
     // What it had begun is gone, so the photo is prepared from the start when the page is back.
-    if (document.hidden && running) { stop(); prepared = null; }
+    if (document.hidden && running) { running.abort.abort(); prepared = null; }
     release();
   };
   const removeKey = addCanvasKeyListener(window, 'keydown', activity, { capture: true, runsBehindHub: 'puts off work nobody waits for; changes nothing' });
@@ -70,7 +71,7 @@ export function startPhotoHeadStart(ports: PhotoHeadStartPorts) {
     dispose() {
       isDisposed = true;
       clearTimeout(timer);
-      stop();
+      running?.abort.abort();
       removeKey();
       for (const [name, listener] of heard) window.removeEventListener(name, listener, { capture: true });
       window.removeEventListener('blur', release);

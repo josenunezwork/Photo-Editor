@@ -152,6 +152,22 @@ it('prepares a photo once without a word, gives the press the same outline, and 
   for (const service of looks) service.dispose();
 });
 
+it('lets Ask wait for the cut-out that is being prepared, and make its own where that is stopped', async () => {
+  const f = fixture(), idle = new AbortController(), service = createSubjectSelection(f.ports), ask = createSubjectBackgroundPreparation(f.ports), { signal } = new AbortController();
+  const ahead = service.lookAhead(idle.signal, () => Promise.resolve());
+  expect((await ask.getWorking(signal))?.alpha).toBeDefined();
+  await ahead;
+  expect(f.cutout).toHaveBeenCalledOnce();
+  f.change({ versionKey: 'edited' });
+  f.cutout.mockImplementationOnce(() => new Promise(() => undefined));
+  void service.lookAhead(idle.signal, () => Promise.resolve());
+  await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledTimes(2));
+  const joined = ask.getWorking(signal);
+  setTimeout(() => idle.abort(), 20);
+  expect((await joined)?.alpha).toBeDefined();
+  service.dispose(); ask.dispose();
+});
+
 it('forgets a preparation that was stopped, and looks again when asked', async () => {
   const f = fixture(), idle = new AbortController(), service = createSubjectSelection(f.ports);
   const ahead = service.lookAhead(idle.signal, () => new Promise(resolve => { idle.signal.addEventListener('abort', () => resolve()); }));

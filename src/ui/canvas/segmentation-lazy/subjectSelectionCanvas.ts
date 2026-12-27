@@ -1,4 +1,4 @@
-import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import { isBackgroundDraftUnderWay, type SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Compositor } from '@/engine/Compositor';
 import { createSubjectSelection, type SubjectSelectionPorts } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
@@ -401,7 +401,7 @@ export function createCanvasSubjectSelectionController(readRenderer: () => Compo
   let selecting = false;
   const service = createCanvasSubjectSelection(readRenderer, () => ports().editIsActive(), message => ports().notify(message), () => ports().markDirty());
   const ahead = startPhotoHeadStart({
-    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && ports().canWarm(),
+    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && !isBackgroundDraftUnderWay() && ports().canWarm(),
     version: () => {
       const document = useEditorStore.getState().document, renderer = readRenderer();
       return document && renderer && document.width * document.height <= MOST_PIXELS ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;
