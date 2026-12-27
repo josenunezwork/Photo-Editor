@@ -1,3 +1,5 @@
+import { lightWitnesses } from './lightWitnesses';
+
 /**
  * What a gray thing in this photo looks like: `[red, green, blue]` of its encoded color with green at 1, so `[1, 1, 1]`
  * means the light is already neutral.
@@ -116,3 +118,26 @@ export function photoNeutral(pixels: ArrayLike<number>, weights: Uint8Array | nu
   const part = REDDEST_LIGHT / Math.max(REDDEST_LIGHT, bestU);
   return [Math.exp(bestU * part), 1, Math.exp(bestV * part)];
 }
+
+/** Less than this is no cast for either witness, and only two that point the same way are believed. */
+const SEEN_CAST = 0.1;
+const SAME_WAY = 0.8;
+
+/**
+ * `photoNeutral` with the light's own witnesses beside it, for a photo `width` pixels wide. Nobody has said there is a cast here,
+ * so they only confirm one: where the found gray is too weak it takes the paler of the two, and where none was found (blue shade
+ * in a room) they stand in for it. Warm light alone is not enough then, for that is what skin and candles look like.
+ */
+export function photoLightNeutral(pixels: ArrayLike<number>, width: number, weights: Uint8Array | null = null): PhotoNeutral {
+  const gray = photoNeutral(pixels, weights), seen = lightWitnesses(pixels, width, weights);
+  if (!seen) return gray;
+  const [found, edges, brightest] = ([[gray[0], gray[2]], seen.edges, seen.brightest] as const).map(([red, blue]) => [Math.log(red), Math.log(blue)] as const) as [LogColor, LogColor, LogColor];
+  const size = (color: LogColor) => Math.hypot(...color);
+  const agree = (a: LogColor, b: LogColor) => a[0] * b[0] + a[1] * b[1] > SAME_WAY * size(a) * size(b);
+  if (size(edges) <= SEEN_CAST || size(brightest) <= SEEN_CAST || !agree(edges, brightest)) return gray;
+  const confirmed = gray === UNCAST ? !(edges[0] > 0 && edges[1] < 0) : agree(found, edges) && size(found) < size(edges);
+  if (!confirmed) return gray;
+  const light = size(edges) < size(brightest) ? edges : brightest;
+  return [Math.exp(light[0]), 1, Math.exp(light[1])];
+}
+type LogColor = readonly [red: number, blue: number];

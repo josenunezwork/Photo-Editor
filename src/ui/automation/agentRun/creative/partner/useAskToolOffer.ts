@@ -1,16 +1,23 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { readLayerCommandId } from '@/lib/command/layerNames';
-import type { PressedCommand } from '@/lib/command/commandFollowUp';
+import { forgetOfferedCommand, rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { askToolsFor, readAskToolOffer, type AskToolOffer } from './askEnginePrompt';
 import type { AskExperienceProps } from './askPresentationTypes';
 
+/** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
+export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
+  return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+}
+
 /** Buttons that account for every part of the sentence answer it; only without them (null) does Ask ask back. */
 export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: string | null | undefined, commands: readonly PaletteCommand[], words: string, last: PressedCommand | null): AskToolOffer | null {
   const asksBack = view.decision?.kind === 'clarification';
-  // Ask has made nothing to undo; a command pressed here or in a menu may have.
-  const nothingOfAsks = view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo';
+  // A command pressed here or in a menu may have made something to undo.
+  const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
   if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || view.refusal !== null || asksBack || reply === ASK_COPY.photoEditsOnly)) return null;
   const offer = readAskToolOffer(commands, [words], words, false, last);
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
@@ -23,6 +30,12 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
  * (`takenUp`); the buttons then stay for the second press, as the menus have them now: enabled or not, under present titles.
  */
 export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
+  useEffect(() => {
+    if (read?.takesAway) forgetOfferedCommand(read.takesAway);
+    // While Ask still reads a message, the buttons of an earlier one stand under it.
+    const [first] = read?.answersMessage ? read.commands : [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
+    if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, command, read?.words.get(first!.id) ?? command.title);
+  }, [read, messageId, commands]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
   if (read && read.commands.length > 0) shown.current = { messageId, offer: read };
   else if (takenUp && messageId !== undefined && shown.current?.messageId === messageId) {

@@ -1,11 +1,14 @@
 import { COLOR_RANGES } from './colorTreatments';
 import { defaultCurveMap, getOpDefinition, isCurveMap } from '@/engine/ops/registry';
+import { evaluateNormalizedCurve } from '@/engine/ops/curveMath';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import { FORMER_LOOKS } from '@/lib/effect/formerLooks';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, CurveControlPoint } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { linearToSrgbChannel } from '@/lib/color/color';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { stretchedToneEnds, stretchToneEnds } from '@/lib/color/toneCurveEnds';
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
@@ -55,6 +58,26 @@ function recolorTritoneKnots(target: readonly [number, number, number], referenc
     shadow.push(s); midtone.push(m); highlight.push(h);
   }
   return { shadow, midtone, highlight };
+}
+
+/** Closer together at the dark end, where taking light away bends the curve most. */
+const STRETCHED_STEPS = [0, 0.02, 0.05, 0.1, 0.17, 0.26, 0.37, 0.5, 0.64, 0.8, 1];
+function toneCurvePoints(op: Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }>): CurveControlPoint[] {
+  const knots = [
+    { x: 0, y: clamp01(unit(op.blackPermille)) },
+    { x: 0.22, y: clamp01(unit(220 + op.toePermille)) },
+    { x: 0.5, y: clamp01(unit(500 + op.midPermille)) },
+    { x: 0.78, y: clamp01(unit(780 + op.shoulderPermille)) },
+    { x: 1, y: clamp01(unit(1000 + op.whitePermille)) },
+  ];
+  const ends = stretchedToneEnds(op);
+  if (!ends) return knots;
+  const from = linearToSrgbChannel(ends.black), to = linearToSrgbChannel(ends.white);
+  const inside = STRETCHED_STEPS.map(step => {
+    const x = from + (to - from) * step;
+    return { x, y: evaluateNormalizedCurve(knots, stretchToneEnds(ends, x)) };
+  });
+  return [...(from > 0 ? [knots[0]!] : []), ...inside, ...(to < 1 ? [knots[4]!] : [])];
 }
 
 /**
@@ -137,13 +160,7 @@ export function mapCreativeAssignmentTreatmentV1(
         space: 'perceptual',
         curves: {
           ...defaultCurveMap(),
-          value: [
-            { x: 0, y: clamp01(unit(admitted.blackPermille)) },
-            { x: 0.22, y: clamp01(unit(220 + admitted.toePermille)) },
-            { x: 0.5, y: clamp01(unit(500 + admitted.midPermille)) },
-            { x: 0.78, y: clamp01(unit(780 + admitted.shoulderPermille)) },
-            { x: 1, y: clamp01(unit(1000 + admitted.whitePermille)) },
-          ],
+          value: toneCurvePoints(admitted),
         },
       };
       break;

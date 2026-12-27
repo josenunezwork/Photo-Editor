@@ -19,7 +19,8 @@ import {
 import { describeParameters, describeRefusedParameters, OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
-import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
+import { isReceiptBesideDocument, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
+import { FILE_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/file';
 import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
@@ -75,7 +76,7 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
     );
   }
 
-  if (prepared.parameters !== null && !isViewParameterReceipt(prepared.descriptor.sideEffect, result) && (!isRecord(result)
+  if (prepared.parameters !== null && !isReceiptBesideDocument(prepared.descriptor.sideEffect, result) && (!isRecord(result)
     || result.sideEffect !== 'document'
     || typeof result.documentRevisionBefore !== 'number'
     || typeof result.documentRevisionAfter !== 'number'
@@ -220,9 +221,10 @@ export function prepareEditorCommandExecution(
   // unchanged: availability, then input, then confirmation.
   let parameters: EditorCommandParameters | null = null;
 
-  if (request.parameters !== undefined) {
-    const specs = found.descriptor.parameters;
+  const specs = found.descriptor.parameters;
 
+  // An empty list of values is none: a command that takes no values just runs.
+  if (request.parameters !== undefined && (specs || Object.keys(request.parameters ?? {}).length > 0)) {
     if (!specs) {
       // A command with a window says so below, whether or not values came with it.
       if (!found.descriptor.requiresInput) errors.push(found.descriptor.title + ' takes no values, and nothing was changed. Without parameters it runs with its starting settings; some adjustments start at 0 and change nothing until a person moves a slider, so look at the photo afterwards.');
@@ -332,6 +334,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   ...SELECTION_COMMAND_VALUES,
   ...CANVAS_COMMAND_VALUES,
   ...REPAIR_COMMAND_VALUES,
+  ...FILE_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.
