@@ -39,6 +39,8 @@ export interface AskSetScopeLineProps {
   readonly request: AskSetCompiledIntent | null;
   /** The words are for the photos that look this way; which those are is known once they are measured. */
   readonly looks?: 'dark' | 'bright' | 'blur' | null;
+  /** Reuse wording aimed at open photo tabs (`apply this to all open photos`, `do the same to the others`). */
+  readonly tabsReuse?: 'all' | 'others' | null;
   /** The live set takes the words as changes to its drafts, so the line names the drafts. */
   readonly changesDrafts: boolean;
   /** Unkept drafts the words would replace with a new set; 0 when they replace none. */
@@ -95,17 +97,17 @@ function Thumbnail({ photo, className }: { readonly photo: Pick<LibraryDocumentR
  * them as the request itself will (`resolveAskSetTargets`), typed words and remembered scope included, so it never
  * names photos the request would skip. Choosing here moves the grid's own selection: there is no second scope to keep.
  */
-export function AskSetScopeLine({ request, looks = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
+export function AskSetScopeLine({ request, looks = null, tabsReuse = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
   useAskScopeFacts();
   useLibraryStore(state => state.projects);
-  useDocumentTabsStore(state => state.tabs);
+  const openTabs = useDocumentTabsStore(state => state.tabs);
   useProjectTriageStore(state => state.view);
   useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const grid = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const [open, setOpen] = useState(false);
   const [, redraw] = useState(0);
   const hintId = useId();
-  const targets = resolveAskSetTargets({ words: looks ? 'auto' : request?.scope ?? 'auto', onDevice: !request || request.engineStepWords === null, facts: readAskSetBindingFacts(), via: 'typed', remembered: rememberedScope() });
+  const targets = resolveAskSetTargets({ words: looks ? 'auto' : tabsReuse ? 'tabs' : request?.scope ?? 'auto', onDevice: !request || request.engineStepWords === null, facts: readAskSetBindingFacts(), via: 'typed', remembered: rememberedScope(), excludeCurrentPhoto: request?.excludeCurrentPhoto });
   const { project, scope } = targets;
   const groups = useProductGroups(project, open);
   const needYou = useAskProjectStanding(project?.id ?? null)?.needYou;
@@ -139,6 +141,13 @@ export function AskSetScopeLine({ request, looks = null, changesDrafts, replaces
     return drafts > 0 ? <p data-ask-set-scope="drafts" className="px-3 pt-2 text-[12px] font-medium leading-4 text-primary">{COPY.drafts(drafts)}</p> : null;
   }
 
+  if (tabsReuse) {
+    const activeTabId = useDocumentTabsStore.getState().activeTabId;
+    const count = openTabs.filter(tab => tab.kind === 'document' && (tabsReuse === 'all' || tab.id !== activeTabId)).length;
+    if (count > 1) return <p data-ask-set-scope="tabs" className="px-3 pt-2 text-[12px] font-medium leading-4 text-primary">{tabsReuse === 'others' ? COPY.otherOpenTabs(count) : COPY.openTabs(count)}</p>;
+    return null;
+  }
+
   const photos: readonly { readonly id: string; readonly name: string; readonly thumbnail: string | null }[] = scope === 'tabs'
     ? targets.tabs.map(tab => ({ id: tab.tabId, name: tab.name, thumbnail: null }))
     : targets.photos.map(ref => ({ id: ref.id, name: ref.title, thumbnail: ref.thumbnail }));
@@ -147,11 +156,12 @@ export function AskSetScopeLine({ request, looks = null, changesDrafts, replaces
   const subject = looks ? ` · ${COPY.only[looks]}` : request && request.subjectFilter !== 'all' ? ` · ${COPY.only[request.subjectFilter]}` : '';
   // A filter or a photo review hides photos the request still changes, so the line says how many are on screen.
   const usableShown = project ? (shownGridPhotos(project.id, grid) ?? []).filter(id => usableIds.has(id)) : [];
-  const narrowed = scope === 'project' && usableShown.length > 0 && usableShown.length < usable.length;
-  const label = `${scope === 'tabs' ? COPY.openTabs(photos.length)
+  const narrowed = scope === 'project' && !request?.excludeCurrentPhoto && usableShown.length > 0 && usableShown.length < usable.length;
+  const label = `${scope === 'tabs' ? (request?.excludeCurrentPhoto ? COPY.otherOpenTabs(photos.length) : COPY.openTabs(photos.length))
+    : request?.excludeCurrentPhoto ? COPY.otherPhotos(photos.length)
     : photos.length === usable.length ? COPY.all(photos.length) : COPY.these(photos.length)}${subject}${narrowed ? ` · ${COPY.shownNow(usableShown.length)}` : ''}${replacesDrafts > 0 ? ` · ${COPY.replaces(replacesDrafts)}` : ''}`;
-  // Words that name the project or the open photos outrank the grid's selection, so no choice here would change them.
-  const fromWords = request?.scope === 'project' || request?.scope === 'tabs';
+  // Words that name the project, the other photos, or the open photos outrank the grid's selection, so no choice here would change them.
+  const fromWords = request?.scope === 'project' || request?.scope === 'tabs' || request?.excludeCurrentPhoto === true;
 
   const covered = new Set(photos.map(photo => photo.id));
   const need = (needYou ?? []).filter(id => usableIds.has(id));

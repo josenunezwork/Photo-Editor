@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { closeAllPhotos, useGiveEditStore } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { SHOP_READY_RUNNING_REFUSAL, writeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import { AllPhotosDialog } from './AllPhotosDialog';
 import type { PhotoAnswer } from './allPhotosSearch';
 
@@ -15,7 +16,7 @@ vi.mock('./allPhotosSearch', () => ({ searchAllPhotos: () => ({ dispose, look })
 const library = useLibraryStore.getState();
 const photo = (id: string): LibraryDocumentRef => ({ id, title: `${id} photo`, width: 2, height: 2, layerCount: 1, addedAt: 1,
   thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `tiles-${id}`, fidelity: 'editable' }, revisionAtAdd: 0 });
-afterEach(() => { cleanup(); closeAllPhotos(); useLibraryStore.setState(library, true); });
+afterEach(() => { cleanup(); closeAllPhotos(); writeProjectShopReady('p', null); useLibraryStore.setState(library, true); });
 
 it('opens no other photo once Cancel has closed it', async () => {
   let answer: (found: PhotoAnswer) => void = () => undefined;
@@ -30,4 +31,21 @@ it('opens no other photo once Cancel has closed it', async () => {
   expect(dispose).toHaveBeenCalledOnce();
   await act(async () => { answer({ thing: null }); });
   expect(look).toHaveBeenCalledOnce();
+});
+
+it('refuses to start while Make Shop-Ready is still running for the project', async () => {
+  look.mockImplementation(() => new Promise<PhotoAnswer>(() => undefined));
+  const project = { id: 'p', name: 'Set', createdAt: 1, updatedAt: 1, documents: ['a', 'b'].map(photo) };
+  useLibraryStore.setState({ projects: [project] });
+  writeProjectShopReady('p', {
+    project, refs: project.documents, skipped: 0,
+    progress: { done: 0, total: 2, phase: 'measuring' } as never,
+    outcome: null, endedAway: false, stopping: false, controller: new AbortController(),
+  });
+  render(<AllPhotosDialog />);
+  act(() => useGiveEditStore.setState({ allPhotos: { projectId: 'p', photoId: 'a', frame: { width: 2, height: 2, rgba: new Uint8Array(16) },
+    mark: { width: 2, height: 2, mask: new Float32Array(4).fill(1) }, ask: { outlinePath: () => '' } as never } }));
+  const submit = await screen.findByRole('button', { name: /Recolor/u });
+  expect(submit.getAttribute('aria-disabled')).toBe('true');
+  expect(submit.getAttribute('title')).toBe(SHOP_READY_RUNNING_REFUSAL);
 });

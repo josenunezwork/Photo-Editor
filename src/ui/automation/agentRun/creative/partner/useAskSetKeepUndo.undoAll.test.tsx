@@ -461,4 +461,27 @@ describe('One Undo for a whole Keep All', () => {
     expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
     expect(replies.at(-1)?.text).toBe('Undid 2 photos.');
   });
+
+  it('keeps remaining unkept drafts and individually kept photos intact when Undo All reverts a partial Keep Selected', async () => {
+    await installLibraryWrites();
+    const { hook } = mountController();
+    const intent = readAskSetRequest('make all photos warmer', { hasOpenDocument: false, availableSetCount: 6 });
+    await act(() => hook.result.current.startSetDraft(intent!));
+    // Keep photo-1 individually, untick photo-5 and photo-6, then Keep Selected (photos 2, 3, 4).
+    await act(() => hook.result.current.keepTile('photo-1'));
+    act(() => {
+      hook.result.current.toggleChecked('photo-5', false);
+      hook.result.current.toggleChecked('photo-6', false);
+    });
+    await act(() => hook.result.current.keepAll());
+    expect(hook.result.current.view.undoAllCount).toBe(3);
+
+    await act(() => hook.result.current.undoAll());
+    // Set stays open: photo-1 remains kept (with its Undo) and photo-5/photo-6 stay as drafts.
+    expect(hook.result.current.view.open).toBe(true);
+    expect(hook.result.current.view.tiles.find(t => t.id === 'photo-1')?.status).toBe('kept');
+    expect(hook.result.current.view.tiles.find(t => t.id === 'photo-1')?.canUndo).toBe(true);
+    expect(hook.result.current.view.tiles.find(t => t.id === 'photo-5')?.status).toBe('ready');
+    expect(hook.result.current.view.tiles.find(t => t.id === 'photo-6')?.status).toBe('ready');
+  });
 });

@@ -21,6 +21,11 @@ export type AskShownPhoto =
   | { readonly kind: 'none' }
   | { readonly kind: 'photo'; readonly documentId: string; readonly projectId: string | null };
 
+/** Where a settled set (every draft kept, nothing unresolved) finished: on the project page, or beside one open photo. */
+export type AskSetSettledPlace =
+  | { readonly kind: 'hub' }
+  | { readonly kind: 'photo'; readonly documentId: string };
+
 export interface AskScopeFacts {
   readonly hubOpen: boolean;
   /** The hub's project page on screen; null on Start or any other section. */
@@ -38,7 +43,9 @@ export interface AskScopeFacts {
    */
   readonly runtimeTransient?: boolean;
   /** The last place seen while not transient, as `useAskSetScope` records it. No rule reads it. */
-  readonly settled: Omit<AskScopeFacts, 'transient' | 'runtimeTransient' | 'settled' | 'liveProjectIds'> | null;
+  readonly settled: Omit<AskScopeFacts, 'transient' | 'runtimeTransient' | 'settled' | 'setSettledAt' | 'liveProjectIds'> | null;
+  /** Where the set became settled (every draft kept and nothing unresolved), or null while drafts or work remain. */
+  readonly setSettledAt?: AskSetSettledPlace | null;
   /** Projects that exist and are not deleted. */
   readonly liveProjectIds: ReadonlySet<string>;
 }
@@ -75,7 +82,9 @@ export type AskSetCloseReason =
   | 'photo-of-no-project'
   | 'other-project-page'
   /** A tabs set: Ask is seated on a project other than the one it was seated on when the set started. */
-  | 'seated-on-project';
+  | 'seated-on-project'
+  /** A settled set (every draft kept) left its project page or original photo for another single photo in the editor. */
+  | 'settled-photo';
 export type AskSetVerdict =
   | { readonly action: 'keep'; readonly reason: AskSetKeepReason }
   | { readonly action: 'close'; readonly reason: AskSetCloseReason };
@@ -160,8 +169,16 @@ export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, reader
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
   if (facts.transient) return judgeDuringOwnWork(binding.projectId, facts);
-  // How the set was started does not matter: a set started in the hub stays on any photo of its project.
-  if (photoInEditor(facts) && facts.shown.kind === 'photo') return judgeShownPhoto(binding.projectId, facts.shown);
+  // How the set was started does not matter: a set started in the hub stays on any photo of its project,
+  // unless every draft was already kept and the person left the project page (or original photo) for a single photo.
+  if (photoInEditor(facts) && facts.shown.kind === 'photo') {
+    const photoVerdict = judgeShownPhoto(binding.projectId, facts.shown);
+    if (photoVerdict.action === 'close') return photoVerdict;
+    if (facts.setSettledAt && (facts.setSettledAt.kind === 'hub' || facts.setSettledAt.documentId !== facts.shown.documentId)) {
+      return { action: 'close', reason: 'settled-photo' };
+    }
+    return photoVerdict;
+  }
   // The hub's project page decides, whatever photo sits behind the hub and whatever Ask's seat says.
   if (projectPageShown(facts)) {
     return facts.hubPageProjectId === binding.projectId

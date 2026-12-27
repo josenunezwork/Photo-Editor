@@ -822,6 +822,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           scope: compiled.scope,
           subjectFilter: compiled.subjectFilter,
           reuseCurrentLook: false,
+          ...(compiled.excludeCurrentPhoto ? { excludeCurrentPhoto: true } : {}),
           summaryLabel: ASK_DOCUMENT_COPY.setLookFrom(summary, reusable.sourceName, !reusable.portable),
           ...(reusable.portable ? { directAdjustmentWords: null, engineStepWords: null } : {}),
           ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
@@ -832,7 +833,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const bindVia: AskSetVia = only ? 'offer' : requestedScopeOverride ? 'scope-change' : 'typed';
       const offerProjectId = only ? { offerProjectId: only.projectId } : {};
       const targets = resolveAskSetTargets({ words: compiled.scope, onDevice: compiled.engineStepWords === null, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
-        override: requestedScopeOverride, only });
+        override: requestedScopeOverride, only, excludeCurrentPhoto: compiled.excludeCurrentPhoto });
       const { scope: chosenScope, project, photos: chosenProjectDocs, tabs: docTabs, selectedIds, hubFocusRequest } = targets;
       const tabsState = useDocumentTabsStore.getState();
       const sampling = Boolean(prepOptions?.firstOnly) && chosenProjectDocs.length > 1;

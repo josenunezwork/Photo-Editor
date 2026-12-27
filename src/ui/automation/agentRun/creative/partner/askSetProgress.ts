@@ -48,6 +48,39 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
   };
 }
 
+/**
+ * Whether every draft of the live set was kept and nothing remains unresolved (no unkept drafts, errors, product
+ * choices, scene photos, pending questions, engine work, sample, or active Keep/Undo).
+ */
+export function isAskSetSettled(state: {
+  readonly open: boolean;
+  readonly preparing: boolean;
+  readonly keepingAll: boolean;
+  readonly undoingAll: boolean;
+  readonly engineRunning: boolean;
+  readonly engineRepliesRunning: number;
+  readonly hasSample: boolean;
+  readonly hasPendingReference: boolean;
+  readonly tiles: readonly CountedTile[];
+}): boolean {
+  if (!state.open || state.preparing || state.keepingAll || state.undoingAll
+    || state.engineRunning || state.engineRepliesRunning > 0
+    || state.hasSample || state.hasPendingReference) {
+    return false;
+  }
+  if (state.tiles.some(tile => tile.busyAction !== null || tile.status === 'preparing' || tile.status === 'needs-engine' || tile.engineTaskOpen)) {
+    return false;
+  }
+  const counts = countAskSetOutcomes(state.tiles);
+  return counts.kept > 0
+    && counts.drafts === 0
+    && counts.waitingOnAnswer === 0
+    && counts.subjectChoices === 0
+    && counts.scenes === 0
+    && counts.unavailable === 0
+    && counts.withEngine === 0;
+}
+
 /** How many photos are past preparing: the one count behind every "Making drafts: N of M…". */
 export function askSetPreparedCount(tiles: readonly Pick<AskSetTileView, 'status'>[]): number {
   return tiles.filter(tile => tile.status !== 'preparing').length;
