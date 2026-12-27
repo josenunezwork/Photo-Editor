@@ -197,7 +197,12 @@ export async function finishFoundSubject(
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
-export interface ThingCutOut { readonly thing: Uint8Array; readonly larger: Uint8Array | null }
+export interface ThingCutOut {
+  readonly thing: Uint8Array;
+  readonly larger: Uint8Array | null;
+  /** Background openings cleared from `thing`, at the click finder's grid size, so mending does not fill them back in. */
+  readonly holes?: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null;
+}
 
 /** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
 export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
@@ -209,7 +214,11 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
   };
   const thing = await cut(found.seed);
-  return thing && { thing, larger: withLarger && found.larger ? await cut(found.larger) : null };
+  return thing && {
+    thing,
+    larger: withLarger && found.larger ? await cut(found.larger) : null,
+    holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
+  };
 }
 
 /** The place in `mask` that lies deepest inside it, from 0 to 1. */
