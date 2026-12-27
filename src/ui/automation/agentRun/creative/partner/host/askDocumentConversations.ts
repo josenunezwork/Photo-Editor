@@ -5,6 +5,7 @@ import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentFollowUpV1, creativeAssignmentUndoWordsV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { layerWithoutKeepV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -673,6 +674,8 @@ export function askEarlierKeepUndoTarget(input: Readonly<{
   if (input.keptUndoAvailable || input.hasDraft || askKeepInHistory(input.undoStack)) return null;
   const removal = askEarlierKeepRemoval(input.storageKey, input.document);
   const earlier = removal && input.document ? earlierKeepOn(removal.keep, input.document) : null;
-  if (!removal || !earlier?.onPhoto || !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier })) return null;
+  const takeBack = readTakeBackFollowUp(input.text);
+  const isTakeBack = takeBack?.kind === 'take-back' && takeBack.keepOpen === null;
+  if (!removal || !earlier?.onPhoto || (!isTakeBack && !creativeAssignmentUndoWordsV1(input.text, { lastChange: null, lastStep: null, earlierKeep: earlier }))) return null;
   return { nodes: removal.nodes, changed: removal.changed, visit: removal.keep.visit, words: earlier.wordings.at(-1) ?? null };
 }

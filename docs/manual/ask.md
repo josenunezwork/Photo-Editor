@@ -14,7 +14,8 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
 2. **Look at it.** The draft is on the photo. Drag the line across the photo, or press **Before**, to compare.
 3. **Change it.** Move the slider, or go on talking: "more", "a bit less", "twice as much", "a little cooler". A change
    you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
-   the right", "half of that", "back to how it was".
+   the right", "half of that", "back to how it was". Saying "change it back" or "I liked it before" drops an open draft
+   or undoes the last step, while "too much" lowers a step's strength by half.
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 

@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
@@ -10,6 +11,8 @@ import { repairAskSpellingV1 } from './spellingRepair';
 const AGAIN_RE = /^(?:(?:do|apply) (?:it|that|this|the same(?: thing)?) )?(?:again|once more|one more time)$|^(?:the )?same again$/u;
 const STRENGTH_MOD = '(?:(?:a (?:bit|little|touch|tad)|slightly|much|a lot|way|far) )?(?:less|more)';
 const BLUR_ADJUST_RE = new RegExp(`^(?<amount>${STRENGTH_MOD}) blur(?:ry)?$`, 'u');
+const BLUR_LESS_RE = /^(?:(?:it's|its|that's|thats|it is|that is) )?(?:(?:not (?:quite )?(?:so|that|as)|a (?:bit|little) )?blurry|too blurry)$/u;
+const BLUR_SOFTER_RE = /^(?:(?:a (?:bit|little|touch|tad)|slightly|even) )?softer$/u;
 const STRENGTH_ONLY_RE = new RegExp(`^${STRENGTH_MOD}$`, 'u');
 const SIDE_WORD = 'left|right|top|bottom|upper|lower';
 const SAME_SIDE_RE = new RegExp(
@@ -21,6 +24,7 @@ const KEEP_PART_RE = new RegExp(
   `^(?:undo (?:that|this|it|the rest|everything)(?:,? (?:but|and) |, )keep (?:the )?(?<keep>${TARGET_PHRASE})(?: part)?|(?:keep )?(?:only|just) (?:the )?(?<only>${TARGET_PHRASE}) part|keep (?:only|just) (?:the )?(?<keepOnly>${TARGET_PHRASE}))$`,
   'u',
 );
+const UNDO_ONLY_RE = new RegExp(`^(?:undo|remove|drop|take off|revert) (?:only |just )?(?:the )?(?<drop>${TARGET_PHRASE})(?: part)?$`, 'u');
 const OTHER_SIDE_RE = /^(?:do |apply |put )?(?:(?:the same|it|that|this) )?(?:(?:only|now) )?(?:(?:on|to|for|in) )?(?:the )?(?:other|opposite) (?:side|half|end)(?: instead)?(?<also>,? (?:too|as well|also))?$/u;
 const OPPOSITE: Readonly<Record<string, string>> = Object.freeze({
   left: 'right', right: 'left', top: 'bottom', bottom: 'top', upper: 'lower', lower: 'upper',
@@ -108,6 +112,14 @@ export function resolveAskBackReferenceV1(
     const anchor = earlier.find(item => !STRENGTH_ONLY_RE.test(stripConversationalEdgesV1(repairAskSpellingV1(item).text)));
     return anchor && isBackgroundBlurOnlyRequestV1(anchor, 'local') ? blur.groups!.amount! : text;
   }
+  if (BLUR_LESS_RE.test(words) && /^(?:(?:it's|its|that's|thats|it is|that is) )?(?:not |too )/u.test(words)) {
+    const anchor = earlier.find(item => !STRENGTH_ONLY_RE.test(stripConversationalEdgesV1(repairAskSpellingV1(item).text)));
+    if (anchor && isBackgroundBlurOnlyRequestV1(anchor, 'local')) return /\btoo blurry\b/u.test(words) ? 'half as much' : 'a bit less';
+  }
+  if (BLUR_SOFTER_RE.test(words)) {
+    const anchor = earlier.find(item => !STRENGTH_ONLY_RE.test(stripConversationalEdgesV1(repairAskSpellingV1(item).text)));
+    if (anchor && isBackgroundBlurOnlyRequestV1(anchor, 'local')) return 'a bit more';
+  }
   const sameSide = SAME_SIDE_RE.exec(words);
   if (sameSide) {
     return applyToSide(earlier, (sameSide.groups!.same ?? sameSide.groups!.also)!) ?? text;
@@ -129,8 +141,35 @@ export function resolveAskBackReferenceV1(
     const matched = compound.steps.filter(step => stepMatchesTarget(step, raw));
     return matched.length === 1 ? `undo that and ${matched[0]!}` : text;
   }
+  const undoOnly = UNDO_ONLY_RE.exec(stripConversationalEdgesV1(repaired, { keepLeadingJust: true }));
+  if (undoOnly) {
+    const unkeptCount = options?.unkeptCount ?? earlier.length;
+    if (unkeptCount > 0 && earlier[0]) {
+      const compound = readCreativeAssignmentCompoundStepsV1(earlier[0]);
+      const lead = compound.steps[0] ? creativeAssignmentFollowUpV1(compound.steps[0]) : null;
+      if (!compound.unboundProtection && !compound.exclusion && compound.steps.length >= 2
+        && !(lead && (lead.kind === 'undo' || lead.kind === 'first' || lead.kind === 'reset'))) {
+        const dropped = compound.steps.filter(step => stepMatchesTarget(step, undoOnly.groups!.drop!));
+        const kept = compound.steps.filter(step => !stepMatchesTarget(step, undoOnly.groups!.drop!));
+        if (dropped.length === 1 && kept.length >= 1) return `undo that and ${kept.join(' and ')}`;
+      }
+    }
+  }
   const other = OTHER_SIDE_RE.exec(words);
-  if (!other) return sayFollowUpInFull(text, earlier[0] ?? '') ?? text;
+  if (!other) {
+    // Known scope follow-ups ("only the left side", "only the background") stay as-is for `relocateDraftOperationsToScopeV1`.
+    if (readDraftScopeFollowUpV1(repaired, 'local') !== null) return text;
+    // "Keep only the mug" stays as-is; "just the legs" / "now the sky too" rewrites to the earlier job on that place.
+    if (/^keep (?:only|just) /u.test(stripConversationalEdgesV1(repaired, { keepLeadingJust: true }))) return text;
+    // "Too much" / "too much, she looks like a ghost now" after an unkept draft lowers strength by half.
+    if (earlier[0] && readTakeBackFollowUp(text)?.kind === 'too-much') {
+      return sayFollowUpInFull(text, earlier[0]) ?? 'half as much';
+    }
+    const direct = sayFollowUpInFull(text, earlier[0] ?? '');
+    if (direct) return direct;
+    const job = earlier.find(item => !isOnDeviceFollowUpSentence(item));
+    return job && job !== earlier[0] ? sayFollowUpInFull(text, job) ?? text : text;
+  }
   let currentSide: string | null = null;
   for (const rawItem of earlier) {
     const { any, side } = readSingleSide(rawItem);
