@@ -1,11 +1,11 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { linearToSrgb } from '@/lib/color/color';
 import { dilate } from '@/lib/marketplace/morphology';
 import { enlargeMask, ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 import type { RectShape } from '@/model/Selection';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
-import { darkBesideIn, FAINT, shadePlace, shadowIn, type Cells, type MayBeShadow } from './thingShadow';
+import { darkBesideIn, FAINT, LINEAR, shadePlace, shadowIn, type Cells, type MayBeShadow } from './thingShadow';
 
 /** Per-pixel fill role matching `FILL_KNOWN`, `FILL_HOLE`, `FILL_IGNORED` in `textureFill.ts` without pulling WASM fill code into this worker. */
 const FILL_KNOWN = 0, FILL_HOLE = 1, FILL_IGNORED = 2;
@@ -18,8 +18,6 @@ const SEEN = 0.02;
 const SOLID_ALPHA = 250;
 /** Less coverage than this cannot change a byte, matching selectionFill.ts. */
 const LEAST_COVERAGE = 0.5 / 255;
-
-const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 
 /** Same surround rule as `selectionFillMargin('texture', w, h)` (selectionFill.ts imports the store, so the worker cannot). */
 const fillMargin = (w: number, h: number): number => Math.min(768, Math.max(64, Math.round(0.8 * Math.max(w, h))));
@@ -112,7 +110,7 @@ function partOf({ data, width }: Pick<ReadbackPixels, 'data' | 'width'>, { h, w,
 }
 
 /** Shrinks `before` and `taken` (at `place` inside `before`) by whole `factor`: mean colors per block, and max coverage so any covered pixel puts the block in the hole. */
-export function shrunkForShadow(
+function shrunkForShadow(
   before: ReadbackPixels, taken: Float32Array, place: PixelBox, factor: number,
 ): { readonly pixels: ReadbackPixels; readonly taken: Float32Array; readonly place: PixelBox } {
   const ox = place.x % factor, oy = place.y % factor;
@@ -382,9 +380,9 @@ export function handleLiftThingRequest(
   for (let i = 0; i < fullTaken.length; i += 1) if (!fullTaken[i]) ground[i * 4 + 3] = 0;
   const moved = thingWithShadow(place, documentSize, cut, shadowStrength);
   const { h, w } = place;
-  const trim = (data: Uint8Array): TrimmedLayerPixels => {
+  const trim = (data: Uint8Array<ArrayBuffer>): TrimmedLayerPixels => {
     const seen = boxOf(w, h, (i) => data[i * 4 + 3]! > 255 * SEEN) ?? { x: 0, y: 0, w, h };
-    return { box: seen, data: partOf({ data, width: w }, seen) };
+    return { box: seen, data: seen.x === 0 && seen.y === 0 && seen.w === w && seen.h === h ? data : partOf({ data, width: w }, seen) };
   };
   const behind = trim(ground), thing = trim(moved);
   Object.assign(state, createLiftThingWorkerState());

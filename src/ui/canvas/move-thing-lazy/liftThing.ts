@@ -22,14 +22,13 @@ const LOOK_EDGE = 1024;
 /** How far round a thing its place is filled, as a share of the photo's long side: its rim has colored the ground there. */
 const RIM = 0.002;
 
+const ownsWholeBuffer = (view: ArrayBufferView | null | undefined): view is ArrayBufferView<ArrayBuffer> =>
+  Boolean(view && view.buffer instanceof ArrayBuffer && view.byteOffset === 0 && view.byteLength === view.buffer.byteLength);
+
 /** Whole buffers owned by `views`, deduplicated so `postMessage` hands them over without copying. */
 function transferable(...views: readonly (ArrayBufferView | null | undefined)[]): ArrayBuffer[] {
   const buffers = new Set<ArrayBuffer>();
-  for (const view of views) {
-    if (view && view.buffer instanceof ArrayBuffer && view.byteOffset === 0 && view.byteLength === view.buffer.byteLength) {
-      buffers.add(view.buffer);
-    }
-  }
+  for (const view of views) if (ownsWholeBuffer(view)) buffers.add(view.buffer);
   return [...buffers];
 }
 
@@ -63,8 +62,7 @@ export async function openPhotoHere(signal: AbortSignal): Promise<PhotoHere | nu
   const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(below, { x: 0, y: 0, w: width, h: height }, signal);
   canvas.markDirty();
   if (!pixels) return null;
-  const data = pixels.data.buffer instanceof ArrayBuffer && pixels.data.byteOffset === 0 && pixels.data.byteLength === pixels.data.buffer.byteLength
-    ? new Uint8Array(pixels.data.buffer) : new Uint8Array(pixels.data);
+  const data = ownsWholeBuffer(pixels.data) ? new Uint8Array(pixels.data.buffer) : new Uint8Array(pixels.data);
   const aiMade = aiMadeIn(below), photo = await holdPhoto({ width, height, data }, { name: document.name, origin: aiMade ? { aiMade } : {} }, signal);
   return { document, below, at, parentId: picture.parentId, photo, renderer };
 }

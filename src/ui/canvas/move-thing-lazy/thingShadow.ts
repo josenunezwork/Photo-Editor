@@ -22,7 +22,7 @@ const LIT = 0.97, DARKER = 0.85;
 /** The ground under a shadow is even: its darkest fifth has at least this share of the light of its lightest. On a rock or a towel dark places are no shadow. */
 const EVEN = 0.6;
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+export const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 const lightAt = (data: Uint8Array | Uint8ClampedArray, i: number) => linearLuma709(LINEAR[data[i * 4]!]!, LINEAR[data[i * 4 + 1]!]!, LINEAR[data[i * 4 + 2]!]!);
 
 /** Where a shadow may be, over a small picture of the photo. One pixel stands for `zoom` of the photo's. */
