@@ -5,6 +5,8 @@ export const AutoLevels = glyph('auto-levels', 'M2.25 12.75V9.25M5.25 12.75V3.25
 export const AutoContrast = glyph('auto-contrast', 'M12.18 7.91A5 5 0 1 0 7.91 12.18' + TICK, 'M7.25 4.25a3 3 0 0 1 0 6Z');
 export const AutoColor = glyph('auto-color', 'M7.5 13.5A4.5 4.5 0 0 1 2.75 9C2.75 6.25 5 4.25 7.25 1.75C9.25 4 11.25 5.75 11.7 7.75' + TICK);
 export const AutoWhiteBalance = glyph('auto-white-balance', 'M8.25 7.25V4a2.25 2.25 0 0 0-4.5 0V8.25a3.25 3.25 0 1 0 4.1 5' + TICK, disc(6, 10.75, 1.5));
+export const Warmth = glyph('warmth', 'M8 1.75C10.75 4.75 12.75 7.25 12.75 10A4.75 4.75 0 1 1 3.25 10C3.25 8.15 4.2 6.5 5.4 5.15C5.5 6.5 6.3 7.25 7.1 7.25C7.1 5.1 7.35 3.3 8 1.75Z', 'M8 8.75C9.1 9.85 9.6 10.65 9.6 11.4A1.6 1.6 0 1 1 6.4 11.4C6.4 10.65 6.9 9.85 8 8.75Z');
+export const Coolness = glyph('coolness', 'M8 1.75V14.25M1.75 8H14.25M3.75 3.75L12.25 12.25M12.25 3.75L3.75 12.25M6.25 3.25L8 4.75L9.75 3.25M6.25 12.75L8 11.25L9.75 12.75M3.25 6.25L4.75 8L3.25 9.75M12.75 6.25L11.25 8L12.75 9.75');
 
 /** An adjustment: a slider mark. */
 export const Adjustment = glyph('adjustment', 'M2.25 4.75H13.75M2.25 11.25H13.75', disc(10.25, 4.75, 2.25) + disc(5.75, 11.25, 2.25));

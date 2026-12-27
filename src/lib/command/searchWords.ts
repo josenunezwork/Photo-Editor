@@ -12,9 +12,12 @@ import { RECENT_TOOL_SEARCH_WORDS } from './recentToolWords';
  */
 const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
   ...RECENT_TOOL_SEARCH_WORDS,
+  [['Image > Make It Brighter', 'Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'brighten', 'lighten', 'brighter', 'lighter', 'too dark', 'brighten up', 'underexposed', 'dark photo', 'dark picture']],
+  [['Image > Make It Darker', 'Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'darken', 'darker', 'too bright', 'too light', 'overexposed']],
   [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
-    'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
-    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed', 'dark photo', 'dark picture']],
+    'more light', 'less light', 'less bright', 'less dark', 'more brightness', 'increase brightness']],
   [['Image > Darken the Top', 'Image > Darken the Bottom', 'Tool Options > Darken by Painting'], [
     'darker top', 'dark top', 'top darker', 'darken sky', 'darker sky', 'dark sky', 'sky darker', 'darken edge', 'darken one side', 'darken side', 'dark gradient', 'gradient overlay', 'dark overlay',
     'darken behind text', 'darken behind words', 'dark behind text', 'dark behind words', 'text hard to read', 'words hard to read', 'hard to read', 'readable text', 'text readable']],
@@ -22,28 +25,39 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Darken by Painting', 'Image > Darken the Top', 'Image > Exposure'], ['darken part', 'darken area', 'darken spot', 'darken corner', 'darken here', 'darken only part', 'paint darker', 'paint dark']],
   [['Tool Options > Lighten by Painting', 'Image > Shadows-Highlights'], ['lighten part', 'brighten part', 'lighten area', 'brighten area', 'lighten spot', 'brighten spot', 'paint lighter', 'paint light']],
   [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
+  [['Image > More Contrast', 'Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
+    'more contrast', 'increase contrast', 'add contrast', 'flat', 'looks flat', 'washed out']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
-    'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
+    'less contrast', 'reduce contrast']],
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
     'remove glare', 'less glare',
     'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
   [['Image > Hue-Saturation', 'Image > Selective Color', 'Image > Channel Mixer'], ['color mixer', 'hsl mixer']],
-  [['Image > Hue-Saturation', 'Image > Vibrance'], [
-    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
+  [['Image > More Color', 'Image > Hue-Saturation', 'Image > Vibrance'], [
+    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation']],
+  [['Image > Less Color', 'Image > Hue-Saturation', 'Image > Vibrance'], [
+    'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
   [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'no color', 'without color', 'colorless']],
+  [['Image > Make It Warmer', 'Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'warmer', 'too cold', 'too cool']],
+  [['Image > Make It Cooler', 'Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'cooler', 'colder', 'too warm']],
   [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
-    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool',
+    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue',
     'yellow light', 'yellow lamp', 'lamp light', 'yellow cast', 'orange light', 'blue light', 'color cast', 'same light']],
   [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
     'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
   [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
   [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color', 'Image > Choose by Eye'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
   [['Image > Choose by Eye'], ['variations', 'compare versions', 'which looks better', 'lighter or darker', 'warmer or cooler']],
+  [['Image > Make It Sharper', 'Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+    'sharper', 'crisper', 'more sharp']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
-    'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
+    'sharp', 'clearer', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
-  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
+  [['Image > Make It Softer', 'Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['softer']],
+  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'too sharp']],
   [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
   [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
