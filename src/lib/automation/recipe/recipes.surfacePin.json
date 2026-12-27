@@ -12595,7 +12595,7 @@
         ],
         "editor.image.brightness-contrast": [
           {
-            "about": "0.25 is 25 percent",
+            "about": "0.1 goes 5 percent of the way to white, -0.1 to black; pale areas get lighter only with larger values",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -15016,6 +15016,19 @@
             "name": "landLight"
           }
         ],
+        "editor.select.sky": [
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
         "editor.image.add-light": [
           {
             "kind": "number",
@@ -15681,19 +15694,6 @@
               "subtract",
               "intersect"
             ]
-          }
-        ],
-        "editor.select.sky": [
-          {
-            "kind": "enum",
-            "name": "mode",
-            "options": [
-              "replace",
-              "add",
-              "subtract",
-              "intersect"
-            ],
-            "default": "replace"
           }
         ],
         "editor.select.feather": [
