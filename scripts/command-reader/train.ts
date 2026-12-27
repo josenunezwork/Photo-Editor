@@ -13,13 +13,13 @@ import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
 const setting = (name: string, value: number): number => Number(process.env[name] ?? value);
-const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), TITLES = setting('TITLES', 1), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), RARE = setting('RARE', 0), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
+const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
 /** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
 const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast/u;
 
-let seed = 20_261_226;
+let seed = 20_261_226 + setting('SEED', 0) * 7919;
 /** Always the same row of numbers between 0 and 1. */
 function chance(): number {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -38,7 +38,11 @@ const BEFORE = ['please', 'can you', 'could you', 'hi,', 'hello, could you pleas
 const AFTER = ['please', 'thanks', 'thank you', 'pls', 'now', 'a bit', 'if you can', 'for me', 'again', 'for my website', 'thank you very much', 'when you have a moment'];
 const REASONS = ['because i want to show it to my boss', 'so i can post it later', 'for my shop', 'since the printer wants it like that', 'my mother asked for it', 'it is for a birthday card', 'because it looks strange like this', 'so that people can see it better', 'i need it for school',
   'my eyes hurt', 'it is really important to me', 'i have to send it today', 'for the front page of our newsletter', 'we want to hang it in the hallway', 'i am new to this', 'so the whole thing looks nicer', 'as it is for a client', 'my friend took this picture last summer'];
-const OPENINGS = ['sorry to bother you, but', 'i was wondering if you could', 'would it be possible to', 'it would be great if you could', 'i think it would be nice to', 'good morning, i would like to', 'dear helper, please', 'i am trying to', 'if it is not too much trouble,', 'my question is, can you', 'would you be so kind and', 'maybe you can', 'for this photo i want to', 'hey there, could you quickly'];
+const OPENINGS = ['sorry to bother you, but', 'it would be great if you could', 'i think it would be nice to', 'good morning, i would like to', 'dear helper, please', 'i am trying to', 'if it is not too much trouble,', 'my question is, can you', 'would you be so kind and', 'maybe you can',
+  'for this photo i want to', 'hey there, could you quickly', "i'd be grateful if you'd", "i'd be so happy if you could", 'i would appreciate it if you could', 'i would really appreciate it if you would', 'i wonder if you can', 'i wonder whether you could', 'would it be okay to', 'would it be possible to',
+  'would it be alright if you', 'may i ask you to', 'might i ask you to', 'can i ask you to', 'would you be able to', 'are you able to', 'any chance you could', 'is there any way to', 'is there a way to', 'what i would like is to', 'what i need is to', 'my wish is to', 'when you get a chance, please',
+  'when you have time, please', "i'm not good with computers,", 'i am new here,', 'i was hoping you could', 'i was wondering if you could', 'do you think we could', 'could we maybe', 'could you be so nice and', 'be so good and', 'the next thing i need is to', 'please, if you have time,', 'can you show me how to', 'i would love to',
+  'i would love it if you could', 'you would do me a big favor if you could'];
 function slip(text: string): string {
   const at = 1 + Math.floor(chance() * Math.max(1, text.length - 2)), letter = text[at] ?? '';
   const kind = Math.floor(chance() * 5);
@@ -78,10 +82,6 @@ function train(examples: readonly Said[]): CommandReader {
   // Adagrad: every number has its own step, which shrinks as it learns.
   const vectorsMoved = new Float32Array(vectors.length).fill(0.01), pullMoved = new Float32Array(PLACES).fill(0.01), answersMoved = new Float32Array(answers.length).fill(0.01), biasMoved = new Float32Array(ids.length).fill(0.01);
   const mean = new Float32Array(WIDTH), back = new Float32Array(WIDTH), scores = new Float32Array(ids.length);
-  // At the start a place counts by how few answers know it: "the" says little, "sepia" nearly everything.
-  const known = Array.from({ length: PLACES }, () => new Set<string>());
-  for (const { text, id } of examples) for (const place of readerPlaces(readerWords(text), PLACES)) known[place]!.add(id);
-  known.forEach((of, place) => { pull[place] = RARE * (Math.log(ids.length / Math.max(1, of.size)) - 3); });
   const order = examples.map((_, at) => at);
   for (let round = 0; round < ROUNDS; round += 1) {
     const rate = RATE * (1 - round / ROUNDS * 0.85);
@@ -149,7 +149,8 @@ function report(reader: CommandReader): void {
 
 console.log(`${taught.length} sentences, ${names.length} names, ${ids.length} answers`);
 const started = performance.now();
-const learned = train([...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...Array.from({ length: TITLES }, () => names).flat()]);
+const examples = [...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...names];
+const learned = train(examples);
 console.log(`${Math.round((performance.now() - started) / 1000)} s`);
 if (process.env.PLAIN) report(learned);
 const packed = packCommandReader(learned);

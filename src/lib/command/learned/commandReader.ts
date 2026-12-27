@@ -31,16 +31,19 @@ function place(text: string, places: number): number {
   return (Math.imul(hash, 0x2c1b3c6d) >>> 0) % places;
 }
 
+/** A number by its size, so "1200 wide" and "900 wide" are the same wish; quarter turns and ratios say more than an amount. */
+const amount = (word: string): string => /^(?:90|180|270)$|\d:\d/u.test(word) ? word : /^\d/u.test(word) ? `#${Math.min(4, /^\d+/u.exec(word)![0].length)}` : '#';
+
 /** Words, neighboring words and groups of letters; the letters still meet when a finger slipped. */
 export function readerPlaces(words: readonly string[], places: number): number[] {
   const found = new Set<number>();
-  const plain = words.map(word => /\d/u.test(word) ? '#' : word);
+  const plain = words.map(word => /\d/u.test(word) ? amount(word) : word);
   words.forEach((word, at) => {
     found.add(place(`w ${word}`, places));
-    if (plain[at] === '#') found.add(place('w #', places));
+    if (plain[at] !== word) found.add(place(`w ${plain[at]}`, places));
     if (at > 0) found.add(place(`p ${plain[at - 1]} ${plain[at]}`, places));
     if (at > 1) found.add(place(`s ${plain[at - 2]} ${plain[at]}`, places));
-    if (plain[at] === '#') return;
+    if (/\d/u.test(word)) return;
     const edged = `<${word}>`;
     for (let size = 3; size <= 5; size += 1) for (let from = 0; from + size <= edged.length; from += 1) found.add(place(edged.slice(from, from + size), places));
   });

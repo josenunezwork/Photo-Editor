@@ -3,7 +3,7 @@ import type { PaletteCommand } from './commandPaletteCore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { PHOTO_REGIONS } from './searchWords';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
-import { offerWithLearned, surelyMeansACommand } from './learned/learnedCommands';
+import { LIMITS, commandCertainty, offerWithLearned } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -39,7 +39,9 @@ const ASKING = new RegExp('^(?:(?:hello|hi|hey|dear \\w+|excuse me|sorry[^,]*|th
   + "|(?:please )?(?:be so (?:good|kind) as to|help me(?: to)?|kindly|let me|allow me to) |(?:if|when) [^,]+, |(?:i would|i'd) (?:really )?like (?:you )?to |i (?:want|need) (?:you )?to )", 'u');
 /** Why a person wants it says nothing about what is wanted. */
 const REASON = /[\s,]+(?:so (?:that|i|it|we|they)|because|since|as i|in case|for (?:my|our|the|a) (?:blog|shop|store|website|site|friend|mother|sister|brother|boss|post|album)|for a moment|for later|right now)\b.*$/u;
-const REFUSES = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|stop|without|leave|keep)\b/u;
+const FORBIDS = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|without)\b/u;
+/** "Leave the sky as it is", but "keep this selection for later" is a job. */
+const REFUSES = /^(?:stop|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */
 const ONE_MORE = /\b(?:another|new|better|different|second|next)(?: (?:one|picture|image|photo|shot|try))?$/u;
 const FILE_NAME = /_|\.(?:jpe?g|png|webp|heic|gif|tiff?|psd|pdf)\b/u;
@@ -159,8 +161,9 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');
-  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) && !surelyMeansACommand(sentence) || SENDS.test(plain) || FILE_NAME.test(plain)) return [];
-  return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain));
+  if (!plain || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.told) return [];
+  return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
 }
 
 /** The commands these words name in the tables. */
