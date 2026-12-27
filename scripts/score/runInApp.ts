@@ -9,7 +9,7 @@ export const option = (name: string): string | undefined => { const at = process
 /** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 export const fileOf = (photo: string): string => {
-  const found = [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync);
+  const found = [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`), join('src/ui/canvas/segmentation-lazy/__fixtures__/generated-products', `${photo}.jpg`)].find(existsSync);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
