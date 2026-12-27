@@ -10,9 +10,8 @@ import {
   runSelectionFillWorker,
 } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import { readSeenDocumentAsync, readSeenSampleAsync } from '@/ui/canvas/pixelOps/seenPixels';
-import { CLEARLY_WORDS } from '@/lib/text/changeWords/findLine';
 import { quadMetrics } from '@/lib/text/changeWords/layoutText';
-import { quadBounds } from '@/lib/text/changeWords/strokeMask';
+import { CLEARLY_WORDS, quadBounds } from '@/lib/text/changeWords/strokeMask';
 import type {
   FontMatches, FontOption, LineFindResult, PixelBox, Quad4, StrokeExtractionResult, WordAnalysisResult, WordStyleReading,
 } from '@/lib/text/changeWords/types';
