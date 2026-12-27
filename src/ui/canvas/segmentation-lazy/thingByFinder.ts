@@ -6,6 +6,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { touched } from '@/lib/hand/touched';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
+import { between } from '@/lib/selection/subjectByHue';
 import type { Document } from '@/model/Document';
 
 import { ASK_OBJECT_SELECTOR_EDGE, askObjectSelectorDeclined, askObjectSelectorWorkSize } from './askObjectSelector';
@@ -84,13 +85,16 @@ const BELONGS = 0.9;
 export async function wholeByFinder(photo: PhotoForFinder, { alpha, height, width }: ObjectOutline, within: ObjectOutline, signal: AbortSignal): Promise<ObjectOutline | null> {
   const [{ wholeThingAsked }, look] = await Promise.all([import('./wholeThingAsked'), photo.readAt(ASK_OBJECT_SELECTOR_EDGE)]);
   if (!look || signal.aborted) return null;
+  // What it has on three sides lies in it as well: the throw over an arm, of which it tells only patches.
+  const { height: tall, width: wide } = within, held = between(i => within.alpha[i]! >= 128, wide, tall), mask = within.alpha.map((v, i) => Number(v >= 128 || held(i % wide, Math.floor(i / wide))));
   const whole = await wholeThingAsked({ mark: alpha.map(v => Number(v >= 128)), width, height, pixels: { width: look.width, height: look.height, data: new Uint8ClampedArray(look.data) }, sampleKey: photo.name, signal,
+    within: { width: wide, height: tall, mask },
     client: { decode: async (options) => {
       const piece = await askHeld(photo, () => promptSegmentationClient().decode(options));
       if (!piece.ok) return piece;
       const { alpha: on, height: h, width: w } = piece.value;
       let area = 0, inside = 0;
-      on.forEach((v, i) => { if (v) { area += 1; inside += Number(within.alpha[Math.floor((Math.floor(i / w) + 0.5) * within.height / h) * within.width + Math.floor((i % w + 0.5) * within.width / w)]! >= 128); } });
+      on.forEach((v, i) => { if (v) { area += 1; inside += mask[Math.floor((Math.floor(i / w) + 0.5) * tall / h) * wide + Math.floor((i % w + 0.5) * wide / w)]!; } });
       return inside >= area * BELONGS ? piece : { ok: false, reason: 'no-object' };
     } } });
   return whole && { alpha: whole.map(v => v ? 255 : 0), width, height };
