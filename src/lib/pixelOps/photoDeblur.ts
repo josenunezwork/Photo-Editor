@@ -5,8 +5,9 @@
  * Plain Richardson-Lucy turns grain into worms and gives flat walls a crust. Here each step is damped (White 1994): where
  * the blurred estimate already agrees with the photo to within the photo's own noise, nothing more is changed.
  */
-import { decodeNoiseProfile, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
 import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
+import { photoDenoise } from './photoDenoise';
 import type { RgbaImage } from './rgbaImage';
 
 export interface PhotoDeblurOptions {
@@ -43,11 +44,27 @@ const LEAST_ROOM = 0.008;
 /**
  * Where the photo is calm within two pixels, the blur took nothing, and what the mend draws there is the echo of an edge
  * farther off. So a pixel may change by this many times what its surroundings vary beyond so many times their noise.
+ * A smear took nothing either from a pixel with calm ground on one side of it as far as the smear reaches.
  */
 const MOST_CHANGE = 3, CALM_NOISE = 6, LEAST_CHANGE = 0.003, CALM_REACH = 2;
 
+/** The pixels on either side of one along a smear, three wide, as steps across and down. Empty for a disk, which mixes in from all around. */
+function sidesOf(blur: PhotoBlur): number[][] {
+  if (blur.kind === 'disk') return [];
+  const turn = blur.degrees * Math.PI / 180, along = Math.cos(turn), aside = Math.sin(turn);
+  return [1, -1].map((way) => {
+    const cells = new Map<string, readonly [number, number]>();
+    for (let far = 0; far <= blur.length; far += 0.5) for (let wide = -1; wide <= 1; wide += 0.5) {
+      const dx = Math.round(way * far * along - wide * aside), dy = Math.round(way * far * aside + wide * along);
+      cells.set(`${String(dx)},${String(dy)}`, [dx, dy]);
+    }
+    return [...cells.values()].flat();
+  });
+}
+
 /** Holds `mended` to what `light` can answer for, both in linear light; `certain` is one over twice the noise there. Compared as square roots, which is about how they are seen. */
-function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, reach: number, certain: Float32Array): void {
+function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, blur: PhotoBlur, certain: Float32Array): void {
+  const reach = photoBlurReach(blur), sides = sidesOf(blur);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x, was = Math.sqrt(light[i]!);
     let now = Math.sqrt(mended[i]!);
@@ -59,7 +76,17 @@ function holdRims(mended: Float32Array, light: Float32Array, width: number, heig
       if (tone > high) high = tone;
       if (tone < low) low = tone;
     }
-    const change = MOST_CHANGE * Math.max(0, Math.sqrt(high) - Math.sqrt(low) - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
+    let varies = Math.sqrt(high) - Math.sqrt(low);
+    for (const side of sides) {
+      let most = 0, least = Infinity;
+      for (let k = 0; k < side.length; k += 2) {
+        const row = Math.min(height - 1, Math.max(0, y + side[k + 1]!)), tone = light[row * width + Math.min(width - 1, Math.max(0, x + side[k]!))]!;
+        if (tone > most) most = tone;
+        if (tone < least) least = tone;
+      }
+      varies = Math.min(varies, Math.sqrt(most) - Math.sqrt(least));
+    }
+    const change = MOST_CHANGE * Math.max(0, varies - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
     now = was + change * Math.tanh((now - was) / change);
     // Few pixels are still past the tones around them; most of those soon meet one as far as their own.
     for (let ring = CALM_REACH + 1; ring <= reach && (now * now > high || now * now < low); ring += 1) {
@@ -192,7 +219,7 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: Pho
       }
     }
   }
-  if (rims !== 'shown') holdRims(last, light, width, height, photoBlurReach(blur), certain);
+  if (rims !== 'shown') holdRims(last, light, width, height, blur, certain);
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < light.length; i += 1) {
     if (data[i * 4 + 3] === 0) continue;
@@ -200,4 +227,31 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: Pho
     for (let c = 0; c < 3; c += 1) out[i * 4 + c] = ENCODED[Math.min(ENCODED_STEPS, Math.round(LINEAR[data[i * 4 + c]!]! * gain * ENCODED_STEPS))]!;
   }
   return { width, height, data: out };
+}
+
+export interface PhotoMendOptions {
+  /** 1 takes out the noise that was measured, less keeps some of it, 0 all. */
+  readonly clean: number;
+  readonly blur: PhotoBlur | null;
+  readonly amount: number;
+  readonly noise?: string;
+}
+
+/**
+ * Takes the grain out first and then undoes the blur, both by the noise the photo had: what is left of the grain must not be
+ * sharpened with the rest. In strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like.
+ */
+export function mendPhoto(image: RgbaImage, { clean, blur, amount, noise = encodeNoiseProfile(measurePhotoNoise(image)) }: PhotoMendOptions): RgbaImage {
+  const profile = decodeNoiseProfile(noise), window = profile && isGrainyPhoto(profile) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 };
+  const quiet = clean > 0 ? photoDenoise(image, { ...window, strength: clean, noise }) : image;
+  return blur && amount > 0 ? photoDeblur(quiet, { blur, amount, noise }) : quiet;
+}
+
+/** Parts of one photo without their grain, by the noise of all of them. */
+export function cleanGrain(parts: readonly RgbaImage[]): RgbaImage[] {
+  const width = parts[0]?.width ?? 0, height = parts.reduce((sum, part) => sum + part.height, 0), data = new Uint8ClampedArray(width * height * 4);
+  let at = 0;
+  for (const part of parts) { data.set(part.data, at); at += part.data.length; }
+  const noise = encodeNoiseProfile(measurePhotoNoise({ width, height, data }));
+  return parts.map((part) => mendPhoto(part, { clean: 1, blur: null, amount: 0, noise }));
 }

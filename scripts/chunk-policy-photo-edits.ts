@@ -198,8 +198,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
-  // “Make it sharp” in Ask: how the photo is blurred, and a trial of undoing that on a few parts of it.
-  'menu-rare-ask-sharpen': ['src/lib/photoBlurReading.ts', 'src/lib/photoBlurSpectrum.ts', 'src/lib/pixelOps/photoBlurTrial.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.

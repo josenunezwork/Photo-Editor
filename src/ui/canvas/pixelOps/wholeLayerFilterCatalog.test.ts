@@ -1,3 +1,4 @@
+import { PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
 import { describe, expect, it } from 'vitest';
 
 import { PHOTO_LAYER_FILTERS, PHOTO_LAYER_NEWER_FILTERS } from './photoLayerFilterRegistry';
@@ -66,6 +67,6 @@ describe('the whole-layer filter tables agree', () => {
     const allMain = [...Object.keys(PHOTO_LAYER_FILTERS), ...Object.keys(CORE_WHOLE_LAYER_FILTERS)].sort();
     expect(allMain).toEqual(Object.keys(WHOLE_LAYER_FILTERS).sort());
     const allNewer = [...Object.keys(PHOTO_LAYER_NEWER_FILTERS), ...Object.keys(CORE_NEWER_FILTERS)].sort();
-    expect(allNewer).toEqual(Object.values(NEWER_KERNELS).sort());
+    expect(allNewer).toEqual([...Object.values(NEWER_KERNELS), PHOTO_MEND_METHOD].sort());
   });
 });

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { blurToUndo, readPhotoSharpness, withMeasuredSharpening } from './photoSharpness';
+import { readPhotoSharpness } from '@/lib/photoBlurReading';
+import { blurToUndo, withMeasuredSharpening } from './photoSharpness';
 
 /** Upright bars whose sides take `ramp` pixels. */
 function bars(ramp: number) {
@@ -13,10 +14,10 @@ function bars(ramp: number) {
 }
 const asked = (...scales: number[]) => {
   const values = scales.map((scalePermille) => ({ kind: 'sharpen', scalePermille, stdDevMilliPixels: 1500 })), scope = { kind: 'whole-photo' };
-  return { graph: { operations: values.map((value) => ({ ...value, scope })) }, brief: { clauses: values.map((operation) => ({ operation, scope })) } } as unknown as { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 };
+  return { graph: { regions: [], protection: null, operations: values.map((value, i) => ({ ...value, scope, instanceId: `step-${String(i)}` })) }, brief: { clauses: values.map((operation, i) => ({ operation, scope, clauseId: `clause-${String(i)}` })) } } as unknown as { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 };
 };
 const amount = async (words: string, read: () => number | null, before = asked()) => {
-  const { graph, brief } = await withMeasuredSharpening(asked(900), before.graph, words, () => Promise.resolve({ sharpness: read(), blur: 'sharp' }));
+  const { graph, brief } = await withMeasuredSharpening(asked(900), before.graph, words, () => Promise.resolve({ sharpness: read(), grain: false, blur: 'sharp' }));
   // The draft and what Keep checks it against name one amount.
   expect(brief.clauses[0]!.operation).toMatchObject({ scalePermille: (graph.operations[0] as unknown as { scalePermille: number }).scalePermille });
   return (graph.operations[0] as unknown as { scalePermille: number }).scalePermille;
@@ -36,9 +37,15 @@ it('leaves an amount the person named, and a second sharpening, as asked', async
   expect(read).not.toHaveBeenCalled();
 });
 
+it('takes the small step again when a sharp photo is asked to be sharp twice, and the full one while it is soft', async () => {
+  const twice = async (sharpness: number) => (await withMeasuredSharpening(asked(1050), asked(150).graph, 'make it sharp', () => Promise.resolve({ sharpness, grain: true, blur: 'sharp' }))).graph.operations;
+  expect(await twice(0.7)).toMatchObject([{ kind: 'sharpen', scalePermille: 300 }]);
+  expect(await twice(0.3)).toMatchObject([{ kind: 'sharpen', scalePermille: 1050 }]);
+});
+
 it('takes the gentle step where undoing a blur would leave rims, also when the person says the photo is blurry', async () => {
   for (const words of ['make it sharp', 'this photo is blurry']) {
-    const { graph } = await withMeasuredSharpening(asked(900), asked().graph, words, () => Promise.resolve({ sharpness: 0.3, blur: 'rims' }));
+    const { graph } = await withMeasuredSharpening(asked(900), asked().graph, words, () => Promise.resolve({ sharpness: 0.3, grain: false, blur: 'rims' }));
     expect(graph.operations[0]).toMatchObject({ scalePermille: 150 });
     expect(blurToUndo(graph.operations[0]!)).toBeNull();
   }
@@ -46,9 +53,24 @@ it('takes the gentle step where undoing a blur would leave rims, also when the p
 
 it('undoes a blur it can read, also when the person says how blurry the photo is', async () => {
   for (const [words, scale] of [['make it sharp', 900], ["it's a bit blurry", 300]] as const) {
-    const { graph, brief } = await withMeasuredSharpening(asked(scale), asked().graph, words, () => Promise.resolve({ sharpness: 0.4, blur: { blur: { kind: 'smear', length: 5.5, degrees: 70 }, amount: 1, heldBack: true } }));
+    const { graph, brief } = await withMeasuredSharpening(asked(scale), asked().graph, words, () => Promise.resolve({ sharpness: 0.4, grain: false, blur: { blur: { kind: 'smear', length: 5.5, degrees: 70 }, amount: 1, heldBack: true } }));
     expect(graph.operations[0]).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70, blurHeldBack: 1 });
     expect(brief.clauses[0]!.operation).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70, blurHeldBack: 1 });
     expect(blurToUndo(graph.operations[0]!)).toEqual({ amount: 1, heldBack: true, blur: { kind: 'smear', length: 5.5, degrees: 70 } });
   }
+});
+
+it('takes the grain out first, as a step of its own, and leaves it where the person named an amount of it', async () => {
+  const read = () => Promise.resolve({ sharpness: 0.4, grain: true, blur: { blur: { kind: 'disk', radius: 1.4 }, amount: 1, heldBack: false } } as const);
+  const { graph, brief } = await withMeasuredSharpening(asked(900), asked().graph, 'make it sharp', read);
+  expect(graph.operations.map(({ kind }) => kind)).toEqual(['sharpen', 'denoise']);
+  expect(graph.operations[0]).toMatchObject({ scalePermille: 900, blurMilliPixels: 1400 });
+  expect(new Set([...graph.operations.map(({ instanceId }) => instanceId), ...brief.clauses.map(({ clauseId }) => clauseId)]).size).toBe(4);
+  expect(brief.clauses.map(({ operation }) => operation?.kind).sort()).toEqual(['denoise', 'sharpen']);
+  // The plan's own check refuses an object that stands in it twice.
+  expect(graph.operations[0]!.scope).not.toBe(graph.operations[1]!.scope);
+  expect(brief.clauses[0]!.scope).not.toBe(brief.clauses[1]!.scope);
+  const both = asked(900), own = { kind: 'denoise', denoisePermille: 200, scope: { kind: 'whole-photo' }, instanceId: 'own' } as const;
+  const kept = await withMeasuredSharpening({ ...both, graph: { ...both.graph, operations: [...both.graph.operations, own] } }, asked().graph, 'a little less noise, make it sharp', read);
+  expect(kept.graph.operations.filter(({ kind }) => kind === 'denoise')).toEqual([own]);
 });
