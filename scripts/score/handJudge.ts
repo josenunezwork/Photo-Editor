@@ -52,14 +52,14 @@ const BARS: Readonly<Record<Damage['kind'], { readonly left: number; readonly wo
 };
 
 /** So much that got clearly worse, as a share of the damaged place, and a person would rather have the photo as it was. */
-const MUCH_HARM = 0.12;
+const MUCH_HARM = 0.06;
 
 export function judge(damage: Damage, photo: HandPhoto, result: HandPhoto, truth: HandPhoto): Judgement {
   const { kind } = damage;
   const [p, r, t] = [small(photo), small(result), small(truth)], { w, h } = p, blur = 2, fp = calm(p.v, w, h, blur), fr = calm(r.v, w, h, blur), ft = calm(t.v, w, h, blur), n = w * h;
   const off = (a: Float32Array, b: Float32Array, i: number) => (Math.abs(a[i * 3]! - b[i * 3]!) + Math.abs(a[i * 3 + 1]! - b[i * 3 + 1]!) + Math.abs(a[i * 3 + 2]! - b[i * 3 + 2]!)) / 3;
   const hurt = new Float32Array(n);
-  let x0 = w, y0 = h, x1 = 0, y1 = 0, before = 0, after = 0, changed = 0, harmed = 0;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0, before = 0, after = 0, changed = 0, harmed = 0, was = 0, is = 0;
   for (let i = 0; i < n; i += 1) {
     if (off(fp, ft, i) > 4) { hurt[i] = 1; const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     if (off(fp, fr, i) > 4) changed += 1;
@@ -67,8 +67,9 @@ export function judge(damage: Damage, photo: HandPhoto, result: HandPhoto, truth
   const near = calm(hurt, w, h, Math.round(LONG * 0.01), 1), inside: number[] = [], outside: number[] = [];
   let spoiled = 0;
   for (let i = 0; i < n; i += 1) {
-    // A place that is clearly farther from the true photo than it was, whether the damage lay there or not.
-    if (off(fr, ft, i) > off(fp, ft, i) + BARS[kind].worst / 2) harmed += 1;
+    // A place that is plainly farther from the true photo than it was, whether the damage lay there or not.
+    was += off(fp, ft, i); is += off(fr, ft, i);
+    if (off(fr, ft, i) > off(fp, ft, i) + BARS[kind].worst) harmed += 1;
     if (hurt[i]) { before += off(fp, ft, i); after += off(fr, ft, i); inside.push(off(fr, ft, i)); }
     else if (!near[i]) { const d = off(fr, fp, i); if (d > 1.5) outside.push(d); if (d > BARS[kind].away) spoiled += 1; }
   }
@@ -79,7 +80,7 @@ export function judge(damage: Damage, photo: HandPhoto, result: HandPhoto, truth
   const left = after / before, worst = share(inside, 0.97), away = spoiled / n * 1000, bar = BARS[kind];
   const why = left > bar.left ? 'damage still there' : worst > bar.worst ? 'a trace shows' : away > 0.4 ? 'something else changed' : '';
   const hurtAll = inside.length, harm = harmed / hurtAll;
-  return { verdict: why ? 'wrong' : 'right', outcome: !why ? 'right' : left >= 1 || harm > MUCH_HARM ? 'worse' : 'better', why, numbers: { left: round(left), worst: round(worst, 1), away: round(away), harm: round(harm), touched: outside.length }, box };
+  return { verdict: why ? 'wrong' : 'right', outcome: !why ? 'right' : is >= was || harm > MUCH_HARM ? 'worse' : 'better', why, numbers: { left: round(left), worst: round(worst, 1), away: round(away), harm: round(harm), all: round(is / was), touched: outside.length }, box };
 }
 
 /** For each column of the picture the row where the thing rests on the ground, or -1: a handle that hangs in the air rests nowhere. */
