@@ -7,7 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { outlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -55,7 +55,8 @@ import {
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   judgeGivenBackPlates,
-  LOCAL_OBJECT_ROUTE,
+  outlineWasSeen,
+  PERSON_OUTLINE_ROUTE,
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
@@ -137,6 +138,8 @@ export interface LocalMethodSource {
     readonly noiseCleared?: number;
     /** The outline check of this matte on the Look's background, when it was made to choose the matte. */
     readonly outline?: OutlineAnswer;
+    /** Where a person who showed the outline was asked to look and kept it: the last check of the edge takes their word there. */
+    readonly places?: readonly OutlinePlace[];
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -1129,7 +1132,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const refractiveTrimap = receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const toneLuts = localMethodToneLuts(receipt.derived.operations);
   const rendered = renderLocalMethodFrame(full, cleanSource, sweep, toneLuts, refractiveTrimap,
-    localMethodPixelOptions(cleanSource.rgba, full.mask, receipt.subject?.route === LOCAL_OBJECT_ROUTE));
+    localMethodPixelOptions(cleanSource.rgba, full.mask, outlineWasSeen(receipt.subject?.route)));
   const { outputPixelDigest: _reviewDigest, replacementLogoVisibility: _reviewVisibility, ...baseReceipt } = receipt;
   const cornerResidual = deferredRaster.removedMarkCorner
     ? measureLocalMethodCornerResidual(rendered, background, deferredRaster.removedMarkCorner) : undefined;
@@ -1704,7 +1707,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
       ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
-      : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour'
+      : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' || subject?.route === PERSON_OUTLINE_ROUTE
         ? 2
         : 1;
     // Base flecks this device's own cutout kept widen the framing box and hold the photo as ink islands. Only tiny pieces
@@ -1721,7 +1724,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // outline is a second witness beside the photo's colours. An answer kept with the matte is about the photo as it came.
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
       && artifact.helpers.some(h => h.op === 'background-fill')
-      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), subject.route === LOCAL_OBJECT_ROUTE, cleanedPixels ? undefined : input.evidence?.outline) : null;
+      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), outlineWasSeen(subject.route), cleanedPixels ? undefined : input.evidence?.outline, input.evidence?.places) : null;
     if (outline && outline.mask !== mask) mask.set(outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
@@ -1837,7 +1840,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (logo && !newReplacement && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
 
     const toneLuts = localMethodToneLuts(operations);
-    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE, outlineFound = subject?.route === LOCAL_OBJECT_ROUTE;
+    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE, outlineFound = outlineWasSeen(subject?.route);
     const pixelOptions = localMethodPixelOptions(cleanSource.rgba, mask, outlineFound);
     let preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       effects, ...(logo ? { logo } : {}) };

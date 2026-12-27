@@ -1929,6 +1929,48 @@ move the car 2 meters to the left
 move the red apple to the top corner
 move the clock above the door
 
+# editor.edit.paste-adjustments-to-other-photos
+do the same edits on the other open photos
+give all my open pictures the same adjustments as this one
+paste these settings onto the other photos
+apply this photo's edits to the rest of the open photos
+make the other photos look like this one with the same settings
+copy the adjustments from the first photo to the others
+use the same corrections on every open picture
+put the edits I just made on the other tabs
+the same brightness and contrast for all open photos
+sync the settings across my open photos
+transfer my adjustments to the other pictures
+I want what I did here on the other four photos too
+repeat these adjustments on photos two and three
+carry the look of this photo over to the others
+same settings for the rest please
+give the second photo the edits of the first
+batch apply these adjustments to the open photos
+now do that to the other pictures as well
+match the other photos to the settings I used here
+paste adjustments to other photos
+paste the edits to all the other tabs
+spread this edit over the whole row of open photos
+the other photos need the same treatment
+apply to all open photos
+can the rest of them get the same color changes
+I edited one and want the others edited the same way
+reuse this photo's adjustments on the others
+put my warm look on the other open pictures too
+all the open photos should have these adjustments
+the other shots should be corrected just like this one
+send these settings to the other photos
+duplicate the adjustments onto the other images
+take the settings from here and use them there and there
+hand these edits on to my other open images
+same edits everywhere
+one set of adjustments for all of my open pictures
+make the edits of photo one appear on photo three
+apply identical settings to the remaining photos
+bring the rest of the photos in line with these settings
+do to the others what I did to this one
+
 # editor.edit.paste-into
 paste into the selection
 paste inside the selected area

@@ -27,14 +27,15 @@ const portsFor = (req: number): HandPorts => ({
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
   exact: (ask) => { const data = ask.photo.data.slice(); return askHost((id) => ({ kind: 'exact', id, req, ask: { ...ask, photo: { ...ask.photo, data } } }), [data]); },
+  push: (photo, stroke, scale) => { const data = photo.data.slice(); return askHost((id) => ({ kind: 'push', id, req, photo: { ...photo, data }, stroke, scale }), [data]); },
   traces: (photo, patch) => askHost((id) => ({ kind: 'judge', id, req, photo, patch }), [photo.data, patch.data]),
 });
 
 scope.onmessage = async ({ data }) => {
-  if (data.kind === 'filled' || data.kind === 'colored' || data.kind === 'haired' || data.kind === 'folded' || data.kind === 'exacted' || data.kind === 'judged') {
+  if (data.kind === 'filled' || data.kind === 'colored' || data.kind === 'haired' || data.kind === 'folded' || data.kind === 'exacted' || data.kind === 'pushed' || data.kind === 'judged') {
     const done = waiting.get(data.id) as ((v: unknown) => void) | undefined;
     waiting.delete(data.id);
-    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'colored' ? data.patch : data.kind === 'haired' ? data.mask : data.kind === 'folded' ? data.fold : data.kind === 'exacted' ? data.done : data.shows);
+    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'colored' ? data.patch : data.kind === 'haired' ? data.mask : data.kind === 'folded' ? data.fold : data.kind === 'exacted' || data.kind === 'pushed' ? data.done : data.shows);
     return;
   }
   const { req } = data;

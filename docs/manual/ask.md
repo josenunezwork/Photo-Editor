@@ -13,7 +13,8 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
 1. **Say it.** Type "make it warmer and add a little grain" and press Enter. Shift+Enter starts a new line.
 2. **Look at it.** The draft is on the photo. Drag the line across the photo, or press **Before**, to compare.
 3. **Change it.** Move the slider, or go on talking: "more", "a bit less", "twice as much", "a little cooler". A change
-   you do not want goes away with the **×** beside its name.
+   you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
+   the right", "half of that", "back to how it was".
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -93,6 +94,8 @@ Ask tells you when it cannot do something, and does not do something else instea
 
 - **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand. Sizes, angles
   and file types you said are filled in already: "1200 wide" opens Image Size with 1200 in it.
+  Amounts and places work the same way: "blur the top third by 40 px" offers **Select the top third** and
+  **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
