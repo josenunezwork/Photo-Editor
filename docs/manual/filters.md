@@ -84,7 +84,7 @@ and the photo is sharp there again.
 
 - **Light and mood** (**Filter ▸ Light**): Vignette, Glow, Light Leak, Lens Flare.
 - **Print and drawing** (**Filter ▸ Make It Art**): Halftone, Color Halftone, Comic, Sketch, Ink Sketch, Crosshatch, Pen Dots.
-  Paint by Numbers turns a photo into numbered fields with their list of colors, and saves an A4 or Letter PDF.
+  Paint by Numbers turns a photo into numbered fields with their list of colors, and saves an A4 or Letter PDF. On portraits, small dark details such as eyes, nostrils and the mouth line are filled in dark gray instead of cramped with tiny numbers.
 - **Painting** (**Filter ▸ Make It Art**): Oil Paint, or Brush Painting to follow the shapes in the photo.
 - **Shapes and graphic** (**Filter ▸ Make It Art**): Low Poly, Cell Mosaic, Fewer Colors, Posterize, Threshold, Solarize.
 - **Grain, screen and pixels** (**Filter ▸ Texture & Pixels**): Film Grain, RGB Noise, HSV Noise, Spread, Pixelize, Pixel Art, Pixel Sort, Dither, CRT Scanlines, Glitch.
