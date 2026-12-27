@@ -327,7 +327,7 @@ export const ASK_SET_REVIEW_COPY = {
     if (hiddenPhotos > 0) {
       reasons.push(`${countNoun(hiddenPhotos, 'more photo')} ${hiddenPhotos === 1 ? 'was' : 'were'} not kept.`);
     }
-    return `${summary} ${reasons.join(' ')}`;
+    return kept === 0 && total === 1 ? reasons.join(' ') : `${summary} ${reasons.join(' ')}`;
   },
   /** The request's answer once its set closed with drafts nobody kept. */
   replyDiscardedSet: (kept: number, unconfirmed = 0, engineUsed = false) => [

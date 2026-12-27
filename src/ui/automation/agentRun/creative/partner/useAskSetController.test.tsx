@@ -1845,10 +1845,10 @@ it('names a refused photo and its reason in Keep All’s reply, clears stale kee
     expect.any(String),
     project.documents.slice(0, 2).map(ref => ({ projectId: project.id, photoId: ref.id })),
   );
-  // Single-photo Keep refusal also replies with the reason.
+  // Single-photo Keep refusal also replies with the reason, without a redundant "Kept 0 of 1 photo." prefix.
   await act(() => result.current.keepTile(result.current.view.tiles[2]!.id));
   expect(reply).toHaveBeenLastCalledWith(
-    `Kept 0 of 1 photo. Photo 3 was not kept: ${COPY.noteCropRefused}`,
+    `Photo 3 was not kept: ${COPY.noteCropRefused}`,
     false,
     expect.any(String),
   );
@@ -1878,6 +1878,9 @@ it('refuses an out-of-range reference photo match with the project count instead
   await act(() => result.current.startSetDraft(compile('make all photos warmer')));
   const openTiles = result.current.view.tiles;
   await act(() => result.current.startSetDraft(compile('match them to photo 9'), undefined, reply));
+  expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
+  expect(result.current.view.tiles).toBe(openTiles);
+  await act(() => result.current.startSetDraft(compile('match them to photo 0'), undefined, reply));
   expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
   expect(result.current.view.tiles).toBe(openTiles);
 });
