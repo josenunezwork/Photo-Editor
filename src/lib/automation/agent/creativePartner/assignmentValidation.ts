@@ -125,7 +125,7 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
       : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
         : value.kind === 'crop' ? 'outputSquarePixels' : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers'
-          : value.kind === 'sharpen' ? 'blurMilliPixels blurDegrees' : '';
+          : value.kind === 'sharpen' ? 'blurMilliPixels blurDegrees blurHeldBack' : '';
   return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
     && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
@@ -133,6 +133,7 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
     && (!Object.hasOwn(value, 'finishLayers') || value.finishLayers === 1 && Object.hasOwn(value, 'sourceFinishRgb24'))
     && (!Object.hasOwn(value, 'blurMilliPixels') || integer(value.blurMilliPixels, 500, 20_000))
     && (!Object.hasOwn(value, 'blurDegrees') || integer(value.blurDegrees, 0, 179) && Object.hasOwn(value, 'blurMilliPixels'))
+    && (!Object.hasOwn(value, 'blurHeldBack') || value.blurHeldBack === 1 && Object.hasOwn(value, 'blurMilliPixels'))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))

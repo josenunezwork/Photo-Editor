@@ -166,7 +166,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
-  blurUndone: (moved: boolean, strong: boolean) => `${moved ? 'Took out the shake and brought detail back' : 'Brought back detail the soft focus had taken'}.${strong ? ' The blur was strong, so some detail is gone for good.' : ''}`,
+  blurUndone: (moved: boolean, strong: boolean, heldBack: boolean) => `${moved ? 'Took out the shake and brought detail back' : 'Brought back detail the soft focus had taken'}.${heldBack ? ' More would have drawn rims beside the edges, so I stopped there.' : strong ? ' The blur was strong, so some detail is gone for good.' : ''}`,
   sharpenedLostFocus: (change: string) => `${change}. Sharpening helps a little, but it cannot bring back lost focus.`,
   /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
   backToKept: 'Back to what you kept.',
@@ -517,8 +517,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   if (changes.length === 0) return reply(copy.noChange);
   const undone = changes.length === 1 && changes[0]!.kind === 'sharpen' && changes[0]!.from === 0
-    ? after.operations.map(blurToUndo).find(blur => blur !== null)?.blur : undefined;
-  if (undone) return reply(copy.blurUndone(undone.kind === 'smear', undone.kind === 'smear' ? undone.length > 7 : undone.radius > 2.2));
+    ? after.operations.map(blurToUndo).find(blur => blur !== null) : undefined;
+  if (undone) return reply(copy.blurUndone(undone.blur.kind === 'smear', undone.blur.kind === 'smear' ? undone.blur.length > 7 : undone.blur.radius > 2.2, undone.heldBack));
   if (changes.length === 1 && changes[0]!.kind === 'sharpen' && changes[0]!.to > changes[0]!.from && complainsOfLostFocus(repairedInput.text)) {
     return reply(copy.sharpenedLostFocus(`${capitalise(listed[0]!.words)}, ${amount(changes[0]!)}`));
   }

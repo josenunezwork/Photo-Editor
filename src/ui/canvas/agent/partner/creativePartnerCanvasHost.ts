@@ -1716,7 +1716,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
         if (interpreted.code === 'interpreted') {
           const live = bound ?? read();
-          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSoftness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
+          if (request.attempt.origin === 'local' && live) interpreted = await withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSoftness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
+          if (signal.aborted) return refused('cancelled');
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
