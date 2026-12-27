@@ -47,14 +47,16 @@ impl Settings {
     }
 
     /// Measured with `scripts/score/export.ts` so that a number asks for the same look as it did with Annex K's tables:
-    /// those are too coarse for fine light and too fine for fine color. From 90 on color always keeps its full size.
+    /// those are too coarse for fine light and, at the lower numbers, too fine for fine color. From 90 on color always keeps its full size.
     pub fn for_quality(quality: u8) -> Self {
         // Close to 100 every step is one or two, and dropping a coefficient would be the largest error left.
         let bit = ((100 - quality) as f32 / 5.0).min(1.0);
-        let full = quality >= 90;
-        let (broad, light_fine, color_broad, color_fine) = if full { (1.05, 0.62, 1.05, 4.0) } else { (1.02, 0.54, 0.98, 2.2) };
+        let (full, print) = (quality >= 90, quality >= 95);
+        let (broad, light_fine) = if full { (1.05, 0.62) } else { (1.02, 0.54) };
+        // Coarser fine color saves little more and turns thin red letters brown.
+        let (bit_color, color_broad, color_fine) = if print { (0.06, 1.0, 1.0) } else if full { (0.08, 1.05, 1.5) } else { (0.1, 0.98, 2.0) };
         Settings {
-            bit_light: 0.08 * bit, bit_color: 0.1 * bit, broad, light_fine, color_broad, color_fine,
+            bit_light: 0.08 * bit, bit_color: bit_color * bit, broad, light_fine, color_broad, color_fine,
             low_light: 2, low_color: 0, half_color: if full { 0.0 } else { 9.0 },
         }
     }

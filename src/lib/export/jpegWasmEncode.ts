@@ -13,7 +13,7 @@
  */
 
 /** sha256 of native/jpeg-wasm/jpeg_encoder.wasm; equal to the CLI loader's `JPEG_WASM_SHA256` (pinned by a test). */
-export const JPEG_WASM_SHA256 = 'd8239b955fa168457fc1f89ad77ea3df36a8f03b427eda1d00b878ad848ff409';
+export const JPEG_WASM_SHA256 = 'c742174b1856f0d983de9e021c8a3531fbecf6a2e95b176a71ca5480dec2fb3b';
 
 /**
  * Mode bits for a quality (1-100): the smaller encoder, in progressive scans. From 95 on, the quality of the Print
