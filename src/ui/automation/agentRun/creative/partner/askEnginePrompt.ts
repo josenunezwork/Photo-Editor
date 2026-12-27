@@ -23,7 +23,7 @@ import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes'
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
-import { isHeardIn, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -108,7 +108,7 @@ export function engineWaitsForAPress(text: string): boolean {
 
 /** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
-  if (surelyMeansACommand(text)) return false;
+  if (surelyMeansACommand(text) || isProbablyAJob(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
@@ -126,7 +126,7 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  const surely = surelyMeansACommand(words);
+  const surely = surelyMeansACommand(words) || isProbablyAJob(words);
   if (!surely && !ordersTheAppItself(words)) return 'nothing';
   // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
   const offer = readAskToolOffer(commands, [words], words, false, null);
@@ -272,7 +272,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   if (whole[0] && !onlyAPart && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
   // Not sure of the whole wish: a button for one piece of it would be a guess, and most of those were wrong.
   if (ofMessage && whole.length === 0 && (jobs.length === 0 || jobs.length === 1 && several!.missed.length > 0 && !knowsAll(jobs[0]![0], jobs[0]![1]))) return offer([], false);
-  if (several && ofMessage && !drafted && several.missed.length > 0 && !onlyAPart && !jobs.some(([command]) => isForNamedLayer(command) || isHeardIn(message, command))) return offer(whole.map(command => [command, message]), false);
+  if (several && ofMessage && !drafted && several.missed.length > 0 && !onlyAPart && !jobs.some(([command]) => isForNamedLayer(command) || (jobs.length > 1 || whole.length === 0) && isHeardIn(message, command))) return offer(whole.map(command => [command, message]), false);
   if (several && jobs.length > 0) return offer(jobs, onlyAPart && jobs.length > 1 || drafted && several.missed.length === 0 || jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
   // These wordings are the message with some of its words left out, and a figure may be among those.
   return offer(open.flatMap(words => read(words).map(command => [command, ofMessage ? message : words] as const)).slice(0, 3), false);

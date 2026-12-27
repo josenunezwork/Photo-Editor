@@ -57,6 +57,13 @@ export const LIMITS = {
   noCard: 0.3, clearFirst: 0.3, clearNone: 0.1,
   /** So likely that it stands beside a button that is sure enough: two to choose from are better than one that may be wrong. */
   second: 0.05,
+  /** Two or three buttons: together at least this. The surest single clause is no measure; it is often sure of the wrong thing. */
+  row: 0.5,
+  /** The same for words that ask or tell something, for one part of a message, and where the paid card would open. */
+  rowAsked: 0.6, rowTold: 0.5, rowPart: 0.6, rowCard: 0.6,
+  /** A button stands in the row with this share, and this part of the first one's. */
+  inRow: 0.03, nearFirst: 0.05,
+  /** 1: clauses may speak for the whole */ byClause: 0,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -96,6 +103,7 @@ const TELLS_WHY = /^(?!(?:i|we)(?:'d| would)? (?:want|need|like|love|wish)\b)(?:
  */
 function clearestReading(opened: CommandReader, sentence: string): readonly CommandGuess[] {
   const whole = read(opened, sentence);
+  if (!LIMITS.byClause) return whole;
   const clauses = sentence.split(CLAUSE_ENDS).filter(clause => clause.trim().split(/\s+/u).length > 1 && clause !== sentence).map(words => ({ words, guesses: read(opened, words) }));
   if (clauses.some(({ guesses: [first] }) => first?.id === 'none.picture' && first.share >= LIMITS.clause)) return whole;
   const clear = clauses.filter(({ guesses: [first] }) => first && !isNone(first.id) && first.share >= LIMITS.clause);
@@ -108,6 +116,14 @@ function clearestReading(opened: CommandReader, sentence: string): readonly Comm
   }
   return wishes.reduce((best, { guesses }) => isNone(best[0]?.id ?? 'none.') || guesses[0]!.share > best[0]!.share ? guesses : best, whole);
 }
+
+/** The likeliest two or three jobs, when the right one is probably among them: `least` is what they hold together. */
+function likelyRow(opened: CommandReader, sentence: string, least: number): readonly CommandGuess[] {
+  const jobs = read(opened, sentence).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)).slice(0, 3), [first] = jobs;
+  return first && jobs.reduce((sum, { share }) => sum + share, 0) >= least ? jobs.filter(({ share }) => share >= Math.max(LIMITS.inRow, first.share * LIMITS.nearFirst)) : [];
+}
+/** Probably a job of the app, though the words are built like a question, a report or a refusal: "where is the zoom out thing", "the ink looks gray, make it stronger". */
+export const isProbablyAJob = (sentence: string): boolean => reader !== null && likelyRow(reader, sentence, LIMITS.rowAsked).length > 0;
 
 /** How surely the whole message means one of the app's own jobs: 0 when it means none, or two of them. */
 export function commandCertainty(sentence: string): number {
@@ -142,15 +158,9 @@ export function surelyMeansACommand(sentence: string): boolean {
  */
 export function nearestInsteadOfACard(commands: readonly PaletteCommand[], sentence: string, isPart = false): PaletteCommand[] {
   if (!reader) return [];
-  const isJob = ({ id }: CommandGuess) => !isNone(id) && mayOffer(id, sentence);
-  const likely = (guesses: readonly CommandGuess[], share: number, most: number) =>
-    (guesses.find(isJob)?.share ?? 0) >= share && guesses.reduce((sum, guess) => isNone(guess.id) ? sum + guess.share : sum, 0) <= most ? guesses : null;
-  const clear = clearestReading(reader, sentence), whole = read(reader, sentence);
-  const guesses = likely(clear, LIMITS.clearFirst, LIMITS.clearNone) ?? (isPart ? null : likely(whole, LIMITS.noCardFirst, LIMITS.noCard) ?? likely(clear, LIMITS.noCardFirst, LIMITS.noCard));
-  const jobs = guesses?.filter(isJob) ?? [], [first] = jobs, picture = guesses?.find(({ id }) => id === 'none.picture')?.share ?? 0;
-  if (!first || picture >= LIMITS.picture && picture > first.share) return [];
-  const least = Math.max(LIMITS.each, first.share * LIMITS.noCardNear);
-  return jobs.filter(({ share }) => share >= least).slice(0, 3).flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
+  const picture = read(reader, sentence).find(({ id }) => id === 'none.picture')?.share ?? 0, row = likelyRow(reader, sentence, isPart ? LIMITS.rowPart : LIMITS.rowCard);
+  if (!row[0] || picture >= LIMITS.picture && picture > row[0].share) return [];
+  return row.flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
 }
 
 /**
@@ -187,10 +197,9 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
     if (named.includes(first.command) || first.share < LIMITS.beside) return named;
     return first.share >= LIMITS.overrules ? [first.command] : [named[0]!, first.command];
   }
-  if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
+  const together = meant.reduce((sum, { share }) => sum + share, 0);
+  if (together < (told ? LIMITS.rowTold : LIMITS.row)) return [];
   const isSure = first.share >= first.sure;
   if (isSure && first.share - (second?.share ?? 0) >= LIMITS.lead) return second && second.share >= LIMITS.second ? [first.command, second.command] : [first.command];
-  const likely = meant.filter(({ share }) => share >= Math.max(LIMITS.each, first.share * LIMITS.near));
-  if (likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together) return likely.map(({ command }) => command);
-  return isSure ? [first.command] : [];
+  return meant.filter(({ share }) => share >= Math.max(LIMITS.inRow, first.share * LIMITS.nearFirst)).map(({ command }) => command);
 }

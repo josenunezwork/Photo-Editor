@@ -1,6 +1,6 @@
 import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
+import { isProbablyAJob, meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { hasOwnVerb, splitWishes } from '@/lib/command/steps/splitWishes';
 import { aboutTheThing } from '@/lib/command/steps/thingBefore';
@@ -29,7 +29,8 @@ export function askRequestParts(words: string): readonly string[] | null {
   const parts = pieces
     .map(part => part.replace(/\u0000(\d+)\u0000/gu, (_match, index: string) => kept[Number(index)] ?? '').trim())
     .filter(part => part.length > 0 && !FILLER.test(part.toLowerCase()));
-  return parts.length < 2 ? null : parts;
+  // "The headlights are too blurry, can you sharpen them" has a comma and one wish.
+  return parts.length < 2 || isProbablyAJob(words) && parts.filter(isProbablyAJob).length < 2 ? null : parts;
 }
 
 /** "Make the colors warmer" is said of the photo. */

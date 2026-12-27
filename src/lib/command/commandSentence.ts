@@ -4,7 +4,7 @@ import { normalizeMindGerundV1, stripConversationalEdgesV1, stripRequestReason }
 import { PHOTO_REGIONS } from './searchWords';
 import { readSpokenShape } from './spokenNumbers';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
-import { LIMITS, commandCertainty, offerWithLearned, surelyMeansACommand } from './learned/learnedCommands';
+import { isProbablyAJob, offerWithLearned } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -163,8 +163,8 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   plain = readSpokenShape(normalizeMindGerundV1(stripRequestReason(plain)));
   if (wordsIn(plain).length === 0 || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
   // "Where is the crop tool" wants the tool; "where was this taken" wants no button.
-  if (QUESTION.test(plain) && !surelyMeansACommand(sentence)) return [];
-  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.kept) return [];
+  if (QUESTION.test(plain) && !isProbablyAJob(sentence)) return [];
+  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && !isProbablyAJob(sentence)) return [];
   return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
 }
 
