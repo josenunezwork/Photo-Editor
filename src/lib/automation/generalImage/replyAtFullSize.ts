@@ -246,7 +246,7 @@ function readReply({ before, after }: Pick<OwnDetailJob, 'before' | 'after'>): C
     const into = new Float32Array(cells);
     for (let y = 0, i = 0; y < h; y += 1) {
       const row = Math.floor(y / cell) * width;
-      for (let x = 0; x < w; x += 1, i += 1) into[row + (x >> 2)]! += (right ? left[i]! * right[i]! : left[i]!) * (third ? third[i]! : 1);
+      for (let x = 0; x < w; x += 1, i += 1) into[row + Math.floor(x / cell)]! += (right ? left[i]! * right[i]! : left[i]!) * (third ? third[i]! : 1);
     }
     for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) into[i]! /= Math.min(cell, w - x * cell) * Math.min(cell, h - y * cell);
     return into;

@@ -20,6 +20,8 @@ sleeping cat on the sofa", "make her dress blue", "change the background to a be
 2. If you marked a place, the card also says what your mark does. **Only this part** sends just the part around it.
 3. Press **Send with photo**. The picture is there in about 15 seconds and costs about 6 cents. Only what Google changed
    is laid into your photo; the rest stays your photo, at its full size. A new scene changes all of it, and Ask says so.
+   Google's picture is smaller than most photos, so a new color or new light keeps your photo's own fine detail; only
+   what is really new, such as the cat, is a little softer.
 4. Press **Keep**, or say the next thing, such as "now the crumbs too". That keeps this picture first. **Undo** takes
    back one at a time. Keep it before you open another photo: a picture that still waits is not saved.
 
