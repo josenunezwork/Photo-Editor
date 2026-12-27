@@ -11,10 +11,13 @@ export type PersonScope = Readonly<{ piece: Uint8Array; pieces: readonly Uint8Ar
  * any other thing. Everything happens on this device, in workers; the model came with the app.
  */
 export async function personScope(
-  photo: PersonPhoto, mark: Uint8Array | null, points: readonly PiecePoint[], wish: PersonWish | null, signal: AbortSignal,
+  photo: PersonPhoto, mark: Uint8Array | null, picked: readonly PiecePoint[], wish: PersonWish | null, signal: AbortSignal, stroke: Float32Array | null = null,
 ): Promise<PersonScope> {
   if (typeof Worker === 'undefined') return null;
   const { runPeopleClassesWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+  // A stroke that stands for a larger thing points at it like a click: the garment under it, not all the person wears.
+  const under = mark && stroke && picked.length === 0 && covers(mark, 127) > covers(stroke, 0.5) * 1.3 ? middleOf(stroke, photo, 0.5) : null;
+  const points = under ? [under] : picked;
   const look = (point: PiecePoint | null) => lookAtPerson(photo, point, runPeopleClassesWorker, signal).catch(() => null);
   // Hair is named, never clicked: a mark only says whose. Clothes are named only without a mark.
   const named = wish !== null && (wish === 'hair' || !mark);
@@ -52,15 +55,21 @@ function strongest(a: Uint8Array, b: Uint8Array): Uint8Array {
   return a;
 }
 
+function covers(mark: Uint8Array | Float32Array, over: number): number {
+  let n = 0;
+  for (let i = 0; i < mark.length; i += 7) if (mark[i]! > over) n++;
+  return n;
+}
+
 /** A place inside the mark: the marked pixel nearest its middle. */
-function middleOf(mark: Uint8Array | null, { width }: PersonPhoto): PiecePoint | null {
+function middleOf(mark: Uint8Array | Float32Array | null, { width }: PersonPhoto, over = 127): PiecePoint | null {
   if (!mark) return null;
   let n = 0, sx = 0, sy = 0;
-  for (let i = 0; i < mark.length; i += 7) if (mark[i]! > 127) { n++; sx += i % width; sy += Math.floor(i / width); }
+  for (let i = 0; i < mark.length; i += 7) if (mark[i]! > over) { n++; sx += i % width; sy += Math.floor(i / width); }
   if (!n) return null;
   let best = Infinity, at: PiecePoint | null = null;
   for (let i = 0; i < mark.length; i += 7) {
-    if (mark[i]! <= 127) continue;
+    if (mark[i]! <= over) continue;
     const x = i % width, y = Math.floor(i / width), away = (x - sx / n) ** 2 + (y - sy / n) ** 2;
     if (away < best) { best = away; at = { x, y }; }
   }

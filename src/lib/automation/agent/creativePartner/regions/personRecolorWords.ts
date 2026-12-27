@@ -9,7 +9,7 @@ export type PersonGarmentRegion = 'any' | 'upper' | 'lower' | 'head' | 'feet';
 
 const CLOTHING_UPPER = 'dress(?:es)?|gowns?|shirts?|t-?shirts?|tees?|blouses?|tops?|sweaters?|jumpers?|cardigans?|hoodies?|sweatshirts?|pullovers?|jackets?|coats?|blazers?|suits?|vests?|waistcoats?|tunics?|rompers?|jumpsuits?|outfits?|clothes|clothing|garments?|swimsuits?|bikinis?';
 const CLOTHING_LOWER = 'skirts?|trousers|pants|jeans|shorts|leggings|slacks|chinos';
-const CLOTHING_HEAD = 'hats?|caps?|beanies?|berets?|helmets?|headbands?|bandanas?';
+const CLOTHING_HEAD = 'hats?|caps?|beanies?|berets?|headbands?|bandanas?';
 const CLOTHING_ACCESSORY = 'scarves|scarf|ties?|bow[- ]?ties?|belts?|gloves?|mittens?|socks?';
 const CLOTHING_FEET = 'shoes?|boots?|sneakers?|trainers?|heels?|sandals?|loafers?|flats?';
 const CLOTHING_ALL = `${CLOTHING_UPPER}|${CLOTHING_LOWER}|${CLOTHING_HEAD}|${CLOTHING_ACCESSORY}|${CLOTHING_FEET}`;

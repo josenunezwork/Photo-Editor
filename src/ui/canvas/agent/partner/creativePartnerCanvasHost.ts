@@ -1431,7 +1431,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ports.markDirty();
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (!sample) return refused('proof-unavailable');
-            const scope = await personScope(sample, confirmedTargetAlpha, askAreaPickPoints(confirmedTargetAlpha && activeAskArea?.featheredMask), target.recolor.person?.wish ?? null, signal);
+            const scope = await personScope(sample, confirmedTargetAlpha, askAreaPickPoints(confirmedTargetAlpha && activeAskArea?.featheredMask), target.recolor.person?.wish ?? null, signal, activeAskArea?.featheredMask ?? null);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (scope === 'who' || !scope && target.recolor.person && (target.target === 'hair' || !confirmedTargetAlpha && target.recolor.person.whose)) return needsAreaInterpretation();
             const subject = scope?.piece ?? confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;

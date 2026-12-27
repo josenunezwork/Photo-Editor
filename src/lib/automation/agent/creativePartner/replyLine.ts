@@ -867,7 +867,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.protectMarkedLettering)) {
     return hintOf('needs-area', copy.protectLettering);
   }
-  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.recolor?.namesPart)) {
+  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.recolor?.namesPart || request.target !== 'hair' && request.recolor?.person?.whose)) {
     return hintOf('needs-area', copy.markPartToRecolor);
   }
   if (targetClause && typeof targetClause.wording === 'string'
