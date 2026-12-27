@@ -562,12 +562,40 @@ function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, back
 
 /**
  * A model fades its outline out over many pixels where it is unsure, a dark bottle on its own shadow: the product's foot turns
- * half clear, and a few hundredths of white already show on black. Those pixels are solid. The same array when there are none.
+ * half clear, and a few hundredths of white already show on black. Such pixels are solid as far as the product's own colour
+ * runs on from the solid part. Past a step in colour lies its shadow, however tinted by it, and that stays soft. The same
+ * array when nothing is made solid.
  */
 function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineReading): Uint8Array {
   if (!faded.length) return alpha;
+  const { width: w } = photo, at = (k: number) => (box.y + Math.floor(k / box.width)) * w + box.x + k % box.width;
+  const waiting = new Set(faded.map(at)), from = new Map<number, number>();
+  const around = (i: number) => [i - 1, i + 1, i - w, i + w];
+  const runsOn = (i: number, seed: number) => [0, 1, 2].every(c => Math.abs(photo.rgba[i * 4 + c]! - photo.rgba[seed * 4 + c]!) <= RUNS_ON);
+  let front: number[] = [];
+  const take = (i: number, seed: number, next: number[]) => { if (waiting.has(i) && !from.has(i) && runsOn(i, seed)) { from.set(i, seed); next.push(i); } };
+  for (const i of waiting) for (const j of around(i)) if (alpha[j] === 255) take(i, j, front);
+  while (front.length) {
+    const next: number[] = [];
+    for (const i of front) for (const j of around(i)) take(j, from.get(i)!, next);
+    front = next;
+  }
+  // Decided evenly: each goes with most of the product round it, or single pixels stand out as specks, light or dark.
+  let solid = [...from.keys()];
+  for (let pass = 0; pass < 2; pass++) {
+    const now = new Set(solid);
+    solid = [...waiting].filter(i => {
+      let firm = 0, all = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const j = i + dy * w + dx, on = alpha[j] === 255 || now.has(j);
+        if (on || waiting.has(j)) { all++; if (on) firm++; }
+      }
+      return firm > all * 0.6;
+    });
+  }
+  if (!solid.length) return alpha;
   const out = alpha.slice();
-  for (const k of faded) out[(box.y + Math.floor(k / box.width)) * photo.width + box.x + k % box.width] = 255;
+  for (const i of solid) out[i] = 255;
   return out;
 }
 
