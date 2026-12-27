@@ -1,5 +1,5 @@
 import { readPlace } from '../values/places';
-import { amountOf, plainWords, readPlainWish, sayJob } from './plainWish';
+import { amountOf, isWrapped, plainWords, readPlainWish, sayJob } from './plainWish';
 
 /**
  * What people type when the last thing is not quite right: "that's too much, now her dress looks orange, bring it back a
@@ -8,7 +8,7 @@ import { amountOf, plainWords, readPlainWish, sayJob } from './plainWish';
  */
 
 const PUT_BACK = /\bundo\b|\b(?:put|change|bring|turn|switch|get|set) (?:it|that|this|her|him|them|everything|(?:the|my) [a-z]+) back(?: to)? (?:how|like|the way|to (?:how|what|the way)|as) (?:it|they|she|he|that|things) (?:was|were|looked)\b|\bback (?:to )?(?:how|the way) (?:it|they|she|he) (?:was|were)\b|\b(?:take|get) (?:it|that|this) (?:back |all )?(?:off|away)\b|\bgo back\b(?=.*\b(?:before|fine|better)\b)|\b(?:looked|was) (?:fine|better|nicer|good) before\b/u;
-const KEEPS_SOME = /\b(?:still (?:want|need|there)|not all of it|keep the [a-z]+ [a-z]+ in|only on|on the [a-z]+ only)\b/u;
+const KEEPS_SOME = /\b(?:still (?:want|need)|not all of it|keep the [a-z]+ [a-z]+ in|only on|on the [a-z]+ only)\b/u;
 const OTHER_WAY = /\b(?:other|opposite|wrong) (?:way|direction|side)\b/u;
 const TOO_MUCH = /\btoo (?:much|strong|heavy|intense|fake|harsh|blurry|thick|big|large|noisy|grainy|blocky|sharp|crunchy|soft|colorful)\b|\bnot (?:that|so|as) (?:much|strong|thick|blurry|heavy)\b|\b(?:dial|pull|bring|tone|take|knock|turn) (?:it|that|this) (?:way |right )?(?:back|down)\b|\bless (?:of (?:it|that)|strong|[a-z]+)\b|\bsofter\b|\bhalf (?:of )?that\b/u;
 const MORE = /\b(?:more of (?:it|that)|go on|keep going|even more|still (?:not enough|too (?:little|weak|small|dark)|(?:way |kinda |kind of |so |a bit |pretty )*(?:tiny|small|weak|little|tilted|crooked))|not enough|(?:way |much |even |go )?(?:bigger|stronger|larger|higher))\b|(?:^|, )more$/u;
@@ -24,7 +24,9 @@ const SOME_BACK = /\b(?:put|bring|leave|keep|give)\b.*\b(?:some|little|bit)\b.*\
 
 export function sayNextPlainly(message: string, last: string): string | null {
   const text = plainWords(message), before = plainWords(last);
-  if (!before || text.length > 400 || KEEPS_SOME.test(text)) return null;
+  if (!before || !isWrapped(message) && text.split(' ').length < 5 || text.length > 400) return null;
+  if (SOME_BACK.test(text) && !/\bonly\b/u.test(text)) return 'a little less';
+  if (KEEPS_SOME.test(text)) return null;
   const jobs = readPlainWish(message.replace(/\bundo (?:it|that|this)\b(?: and)?/giu, ','), true);
   if (PUT_BACK.test(text)) {
     const next = /\bundo\b/u.test(text) ? jobs?.filter(({ place }) => place === null) : null;
@@ -56,8 +58,11 @@ export function sayNextPlainly(message: string, last: string): string | null {
   if (/\bzoom/u.test(before)) { const to = /\b\d{2,4}\b/u.exec(text)?.[0]; return to ? `zoom to ${to}%` : null; }
   if (/^(?:hide|show)\b/u.test(before) && /\bstill (?:there|visible|showing|hidden|gone)\b/u.test(text)) return last;
   const thing = /^(?:move|put|place) ((?:the|my) [a-z]+(?: [a-z]+)?) (?:to|in|on|at)\b/u.exec(before)?.[1], corner = thing ? readPlace(text.replace(/^.*\b(?:i want|put|move|should be)\b/u, '')) : null;
-  if (thing && corner && /\b(?:i want|put|move|should be)\b/u.test(text)) return `move ${thing} to the ${corner.name}`;
-  if (SOME_BACK.test(text)) return 'a little less';
+  const wanted = /\b(?:i want|put|move|should be)\b.*$/u.exec(text)?.[0];
+  if (thing && corner && wanted) {
+    const down = /\b(?:up|top|upper)\b/u.test(wanted) ? 'top' : /\b(?:down|bottom|lower)\b/u.test(wanted) ? 'bottom' : null, across = /\b(left|right)\b/u.exec(wanted)?.[1];
+    return `move ${thing} to the ${/\bcorner\b/u.test(wanted) && down && across ? `${down} ${across}` : corner.name}`;
+  }
   if (jobs) return jobs.map(sayJob).join(', ');
   if (SIZE_BEFORE.test(before) && MORE.test(text)) return last;
   if (/\bstraight/u.test(before) && /\b(?:tilted|crooked|slanted)\b/u.test(text)) return last;

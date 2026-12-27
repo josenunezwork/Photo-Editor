@@ -52,19 +52,21 @@ function valuesOn(command: PaletteCommand, words: string, commands: readonly Pal
 const step = (does: readonly string[], values: Values = {}): Step => ({ does: does.map(id => `editor.${id}`), values });
 
 /** `goes` and `size`: which way a change turns the first amount it moves, and how far beside one plain step of it ("brighter"). */
-function strengthOf(operation: CreativeAssignmentOperationValueV1, before?: CreativeAssignmentOperationValueV1): Values {
+function strengthOf(operation: CreativeAssignmentOperationValueV1, before?: CreativeAssignmentOperationValueV1, inArea = false): Values {
   const at = (from: object, field: string) => Number((from as Readonly<Record<string, unknown>>)[field] ?? 0);
   const start = before ?? CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1[operation.kind];
   const field = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].find(one => at(operation, one) !== at(start, one));
   if (!field) return {};
   const by = at(operation, field) - at(start, field);
-  const plain = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).flatMap(({ steps }) => steps).find(([kind, name]) => kind === operation.kind && name === field)?.[2];
+  // A blur of one area is measured by the photo's size.
+  const areaBlur = inArea && operation.kind === 'gaussian-blur' ? draftedInMarkedAreaV1('blur')[0] : undefined;
+  const plain = areaBlur ? at(areaBlur, field) : Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).flatMap(({ steps }) => steps).find(([kind, name]) => kind === operation.kind && name === field)?.[2];
   const share = plain ? Math.abs(by / plain) : 1;
   return { goes: by > 0 ? 'up' : 'down', size: share <= 0.7 ? 'small' : share >= 1.4 ? 'large' : 'normal' };
 }
 
-function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string, before?: CreativeAssignmentOperationValueV1): Step {
-  const values: Record<string, string | number> = { ...(area ? { area } : {}), ...strengthOf(operation, before) };
+function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string, before?: CreativeAssignmentOperationValueV1, inArea = false): Step {
+  const values: Record<string, string | number> = { ...(area ? { area } : {}), ...strengthOf(operation, before, inArea) };
   let does = SAME_AS[operation.kind];
   if (operation.kind === 'crop') {
     const ratio = operation.aspectWidth / operation.aspectHeight;
@@ -105,7 +107,7 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   const resize = readLocalResizeRequest(text);
   const size = resize && localResizeDimensions(resize, EXAM_PHOTO);
   if (size) return { steps: [step(['image.image-size'], { ...size, ...(resize.kind === 'scale' ? { percent: resize.factor * 100 } : {}) })], unmet: [], asks: false };
-  const areas = before ? null : readSubjectBackgroundRequest(text, 'local', EXAM_PHOTO) ?? (readNamedObjectRequestV1(text) ? readSubjectBackgroundRequest(readNamedObjectRequestV1(text)!.wording, 'local', EXAM_PHOTO) : null);
+  const areas = before && before.graph.operations.length > 0 ? null : readSubjectBackgroundRequest(text, 'local', EXAM_PHOTO) ?? (readNamedObjectRequestV1(text) ? readSubjectBackgroundRequest(readNamedObjectRequestV1(text)!.wording, 'local', EXAM_PHOTO) : null);
   if (areas) return { steps: areas.flatMap(area => area.operations.map(operation => stepOf(operation, area.target))), unmet: [], asks: false };
   if (!before && readLocalFrameRequest(text)) return { steps: [step(['image.canvas-size', 'select.replace-background', 'tool-options.crop.square'])], unmet: [], asks: false };
   if (autoCorrectionKind(text)) return { steps: [step(['image.auto-levels', 'image.auto-color', 'image.auto-contrast', 'image.auto-white-balance'])], unmet: [], asks: false };
@@ -114,6 +116,9 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   if (!result) return null;
   const carried = new Set(before?.brief.clauses.map(clause => clause.clauseId));
   const clauses = result.brief.clauses.filter(clause => result.submittedClauseIds.includes(clause.clauseId) || !carried.has(clause.clauseId));
+  const open = clauses.filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied');
+  // The app lets the person brush the place for these.
+  const drawn = open.filter(clause => clause.support === 'needs-target' && draftedInMarkedAreaV1(clause.wording).length > 0);
   const named = creativeAssignmentNamedTreatmentV1(text);
   const old = new Map(before?.graph.operations.map(operation => [operation.instanceId, JSON.stringify(operation)]));
   const changed = result.graph.operations.filter(operation => old.get(operation.instanceId) !== JSON.stringify(operation));
@@ -121,19 +126,17 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   const takesBack = before !== null && (['undo', 'first', 'reset'].includes(creativeAssignmentFollowUpV1(text)?.kind ?? '') || namesCreativeAssignmentChangeToUndoV1(text) || gone.length > 0);
   const was = new Map(before?.graph.operations.map(operation => [operation.instanceId, operation]));
   let steps = changed.map(operation => stepOf(operation, undefined, was.get(operation.instanceId)));
-  if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])])];
-  else if (named && steps.length > 0) {
+  const fresh = gone.length > 0 ? changed.filter(operation => !was.has(operation.instanceId)) : [];
+  if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])]), ...fresh.map(operation => stepOf(operation))];
+  else if (named && steps.length > 0 && drawn.length === 0) {
     const look = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];
     steps = [step([...look, ...(named.kind === 'look' && look.length > 0 && !['sepia', 'bw-film'].includes(named.look.id) ? [] : changed.flatMap(operation => stepOf(operation).does.map(id => id.replace('editor.', ''))))])];
   }
-  const open = clauses.filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied');
   // The session measures the photo's tilt; without it the words alone say what Ask will draft.
   const straightens = open.filter(clause => readStraightenIntentV1(clause.wording) !== null);
   steps.push(...straightens.map(() => step(['tool-options.crop.straighten'])));
-  // The app lets the person brush the place for these.
-  const drawn = open.filter(clause => clause.support === 'needs-target' && draftedInMarkedAreaV1(clause.wording).length > 0);
   const unmet = open.filter(clause => !straightens.includes(clause));
-  const draws = drawn.flatMap(clause => draftedInMarkedAreaV1(clause.wording).map(operation => stepOf(operation)));
+  const draws = drawn.flatMap(clause => draftedInMarkedAreaV1(clause.wording).map(operation => stepOf(operation, undefined, undefined, true)));
   return { steps, draws, unmet: unmet.map(clause => clause.wording), asks: unmet.some(clause => clause.support === 'needs-clarification' || clause.support === 'needs-target') };
 }
 
@@ -158,7 +161,7 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const last = pressed && ran ? { id: ran.id, title: ran.title, group: ran.group, words: first!.words.get(pressed.id)! } : null;
   const followUp = last && device.steps.length === 0 ? readAskToolOffer(commands, [typed], typed, false, last) : null;
   if (followUp?.followsUp) return answer(followUp, false);
-  if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return nothing;
+  if (device.steps.length + draws.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return nothing;
   const drafted = device.steps.length > 0;
   const wordings = device.unmet.length > 0 && imageEngineFallbackKind(text) && !drafted ? [text] : device.unmet;
   const offer = readAskToolOffer(commands, wordings, text, drafted, last);
