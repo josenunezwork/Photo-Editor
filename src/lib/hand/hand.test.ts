@@ -94,6 +94,14 @@ describe('the hand plays strokes', () => {
     expect(after.data.slice(0, W * 40 * 4)).toEqual(before.slice(0, W * 40 * 4));
     expect(photo.data).toEqual(before);
   });
+  it('heals a line once more, wider, only where it shows, and keeps that only where far less does', async () => {
+    const photo = picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null)), line = plan([{ tool: 'heal', path: [40, 100, 160, 220, 280].map((x) => [x, wave(x)]) }]);
+    const healed = async (...shows: number[]) => { const { works } = await playHand(photo, line, { ...ports, traces: async () => shows.shift()! }); return { left: shows.length, size: works[0]!.patch!.data.filter((v, i) => i % 4 === 3 && v > 0).length }; };
+    const clean = await healed(1, 0), wider = await healed(5, 0), noBetter = await healed(5, 4);
+    expect([clean.left, wider.left, noBetter.left]).toEqual([1, 0, 0]);
+    expect(wider.size).toBeGreaterThan(clean.size * 1.3);
+    expect(noBetter.size).toBe(clean.size);
+  });
   it('covers a cable and the thin shade it throws, but not the pole that runs along it', () => {
     const photo = picture((x, y, under) => (Math.abs(y - 100) < 3 ? [240, 240, 238] : y > 100 && y < 107 ? [under * 0.8, under * 0.8, under * 0.75] : x > 110 && x < 230 && y > 84 && y < 97 ? [20, 20, 22] : null));
     const { rect, data } = coverOfCable(photo, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 6, 1)!, share = (x: number, y: number) => data[(y - rect.y) * rect.w + x - rect.x] ?? 0;

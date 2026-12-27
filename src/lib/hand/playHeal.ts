@@ -119,7 +119,7 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
     const result = await healLineAlong({ radius, kept: [], start: null }, way, {
       // A leash taken for a stain only loses its color and stays as a pale band.
       size: photo, strengthAt: () => 1, signal, solid,
-      fold: ports.fold ? async (p, w, r) => (seen.fold ??= await ports.fold!(p, w, r, signal)) : undefined,
+      fold: ports.fold ? async (p, w, r) => (seen.fold = seen.fold === undefined ? await ports.fold!(p, w, r, signal) : seen.fold) : undefined,
       read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
       cover: ({ width, height, data }, line) => {
         if (wide > 0) seen.covers ??= coversOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale);
