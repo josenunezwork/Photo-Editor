@@ -1,0 +1,14 @@
+{
+  "lane": "coloredground",
+  "files": [
+    "scripts/marketplaceBatch/localObjectModel.ts",
+    "src/lib/automation/generalImage/methodLocalCatalog.ts",
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/marketplace/plainPaper.ts",
+    "src/lib/segmentation/localObjectSubject.ts",
+    "src/lib/segmentation/thingOrPerson.ts",
+    "src/lib/selection/photoSteps.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. The step beside an outline is read in proportion to photos larger than 2000 px. 65 shop photos on white: same verdicts, same pixels."
+}

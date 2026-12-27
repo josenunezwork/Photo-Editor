@@ -770,6 +770,7 @@ const METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/plainPaper.ts',
 ];
 
 const MODES = ['standalone', 'hosted', 'agentic'] as const;

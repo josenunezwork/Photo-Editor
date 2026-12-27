@@ -16,6 +16,8 @@ export interface LocalObjectModelPorts {
    * person model, or null when it found none.
    */
   readonly segmentPeople: (working: Source) => Promise<Uint8Array | null>;
+  /** Hair and bare skin as a share of the person that model finds; absent where it cannot be asked for them. */
+  readonly readBodyShare?: ((working: Source) => Promise<number>) | undefined;
 }
 
 export interface LocalObjectAttempt {
