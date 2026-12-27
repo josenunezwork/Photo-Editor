@@ -31,7 +31,7 @@ export function findGray(photo: HandPhoto): OfferedPlace[] {
     }
     if (ring < 20 || colored < MOSTLY * ring) continue;
     // Shine, print and gaps between leaves are gray too, but thin or torn.
-    const line = rimOf((x, y) => x >= 0 && y >= 0 && x < w && y < h && own[y * w + x] === 1, at % w, Math.floor(at / w), 56);
+    const line = rimOf((x, y) => x >= 0 && y >= 0 && x < w && y < h && own[y * w + x] === 1, at % w, Math.floor(at / w), 110);
     let area = 0, about = 0;
     line.forEach((p, i) => { const q = line[(i + 1) % line.length]!; area += p.x * q.y - q.x * p.y; about += Math.hypot(q.x - p.x, q.y - p.y); });
     const round = Math.min(1, 2 * Math.PI * Math.abs(area) / about / about * 1.6), filled = Math.min(1, 2 * place.length / Math.max(1, Math.abs(area)));

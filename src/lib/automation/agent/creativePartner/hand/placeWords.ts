@@ -4,6 +4,9 @@ import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 const STAIN = /\b(?:stains?|spills?|splotch(?:es)?|blotch(?:es)?|spilled|spilt)\b/u, NO_STAIN = /\bstained[- ]glass\b|\bwood stain\b/u;
 /** A spot is a stain where it is on a thing; on skin it is a blemish, and in the light it is something else. */
 const SPOT = /\b(?:spots?|marks?|patch(?:es)?)\b.{0,20}\b(?:on|in|from|off) (?:the|his|her|its|my|our|their|your|this|that)\b/u, NO_SPOT = /\b(?:hot|sun|light|bald|bright|glare) ?spots?\b|\b(?:face|skin|nose|chin|cheeks?|forehead|neck|lens|logo|water ?marks?|corner|photo|picture|image)\b/u;
+/** Hair on a head is no fault, and cables have a tool of their own. */
+export const THIN_LINE = /\bscratch(?:es)?\b|\b(?:stray|loose|single) (?:hairs?|threads?)\b|\b(?:a|the) (?:thin )?(?:hair|crease) (?:on|across|over|in|from|off|that)\b(?! (?:his|her|their|my) head)/u;
+const NO_LINE = /\b(?:from scratch|scratch(?:ed|ing)|skin|face|cheeks?|forehead|arms?|legs?|hand|heads?|longer|shorter|darker|lighter)\b/u;
 const FACE = /\bfaces?\b/u, DARK = /\b(?:dark|shaded?|shadows?|underexposed|lighten|brighten|brighter|lighter|light up)\b/u, NO_FACE = /\b(?:darken|darker|dog|cat|horse|puppy|kitten|bird|animal|clock|watch)\b/u;
 const NO_SHADOW = /\b(?:no|without|missing|lost|lacks?|needs?|add|give|put|cast)\b[^.;!?]{0,40}\bshadow\b|\bfloat(?:s|ing)?\b/u, OTHER_SHADOW = /\b(?:remove|take|get rid|less|no more|drop shadow|inner shadow|text|letters?|logo|layer|eye ?shadow)\b/u;
 /** A place that lost its color, not a whole thing: that has nothing of its own color around it. */
@@ -16,6 +19,7 @@ const SAME = /^(?:(?:please|just|can you|could you) )*(?:(?:remove|clean|erase|f
 function faultOf(said: string): HandFault | null {
   if (GRAY_PLACE.test(said) && !MAKES.test(said) && !NO_SPOT.test(said)) return 'lost color';
   if (STAIN.test(said) && !NO_STAIN.test(said) && !MAKES.test(said)) return 'stain';
+  if (THIN_LINE.test(said) && !NO_LINE.test(said) && !MAKES.test(said)) return 'thin line';
   if (FACE.test(said) && DARK.test(said) && !NO_FACE.test(said)) return 'dark face';
   if (NO_SHADOW.test(said) && !OTHER_SHADOW.test(said)) return 'missing shadow';
   return SPOT.test(said) && !NO_SPOT.test(said) && !MAKES.test(said) ? 'stain' : null;

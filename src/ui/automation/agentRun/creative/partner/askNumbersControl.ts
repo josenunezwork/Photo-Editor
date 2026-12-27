@@ -31,7 +31,7 @@ const now = useEditorStore.getState;
 const NOTHING: AskNumbersView = { turn: null, what: 'stain', show: 'ended', rows: [], busy: null, note: null, again: false };
 
 /**
- * A stain, a dark face or a missing shadow, for a person without a model: the app finds the places on this device and
+ * A stain, a scratch, a dark face or a missing shadow, for a person without a model: the app finds the places on this device and
  * numbers them on the photo, and a click mends the one that was meant. Each click is one step in History; nothing is sent.
  */
 export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep: (command: Command, turn: { readonly id: string; readonly words: string }) => void }) {
@@ -119,18 +119,18 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
   }
   /** The place that was mended last: its size and its light can still be changed. */
   const newest = (): number => { const top = now().history.undoStack.at(-1); return top ? view.rows.findIndex((row) => row.command === top) : -1; };
-  const resize = (by: 1 | -1): void => { const at = newest(), size = (view.rows[at]?.size ?? 0) + by; if (at >= 0 && Math.abs(size) <= MOST) void mend(at, { size }); };
+  const resize = (by: 1 | -1): void => { const at = newest(), size = (view.rows[at]?.size ?? 0) + by; if (at >= 0 && view.what !== 'thin line' && Math.abs(size) <= MOST) void mend(at, { size }); };
 
   /** The brush for the same thing, in a size that fits what was found, or else the photo. */
   function byHand(): void {
-    const { document, setActiveTool, updateToolOptions } = now(), { what, rows } = view, count = mended();
+    const { document, setActiveTool, updateToolOptions } = now(), { what, rows } = view, count = mended(), heals = what === 'stain' || what === 'thin line';
     if (!document) return;
-    const sizes = rows.map(({ place }) => { const xs = place.outline.map((p) => p.x), ys = place.outline.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs); return what === 'missing shadow' ? w / 3 : Math.min(w, Math.max(...ys) - Math.min(...ys)) * 0.7; }).sort((a, b) => a - b);
-    const size = sizes[sizes.length >> 1] ?? Math.min(document.width, document.height) / (what === 'stain' ? 16 : 8), brushSize = Math.round(Math.min(what === 'stain' ? 384 : 1000, Math.max(12, size)));
+    const sizes = (what === 'thin line' ? [] : rows).map(({ place }) => { const xs = place.outline.map((p) => p.x), ys = place.outline.map((p) => p.y), w = Math.max(...xs) - Math.min(...xs); return what === 'missing shadow' ? w / 3 : Math.min(w, Math.max(...ys) - Math.min(...ys)) * 0.7; }).sort((a, b) => a - b);
+    const size = sizes[sizes.length >> 1] ?? Math.min(document.width, document.height) / (what === 'thin line' ? 80 : what === 'stain' ? 16 : 8), brushSize = Math.round(Math.min(what === 'stain' ? 384 : 1000, Math.max(12, size)));
     tell(count);
     end(rows.length ? count ? COPY.fault[what].done(count) : null : COPY.fault[what].none);
-    setActiveTool(what === 'stain' ? 'heal' : what === 'lost color' ? 'brush' : 'dodgeBurn');
-    updateToolOptions(what === 'stain' ? { healAutomatic: true, brushSize, brushOpacity: 100, cloneSourceArmed: false } : what === 'lost color' ? { brushSize } : { dodgeBurnMode: what === 'dark face' ? 'dodge' : 'burn', brushSize });
+    setActiveTool(heals ? 'heal' : what === 'lost color' ? 'brush' : 'dodgeBurn');
+    updateToolOptions(heals ? { healAutomatic: true, brushSize, brushOpacity: 100, cloneSourceArmed: false } : what === 'lost color' ? { brushSize } : { dodgeBurnMode: what === 'dark face' ? 'dodge' : 'burn', brushSize });
     globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
   }
 

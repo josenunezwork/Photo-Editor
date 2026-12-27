@@ -52,8 +52,8 @@ const BURNT = 250;
 /** Where so much of a place is burnt out, darkening it leaves a flat patch; less than that is only said, down to the second share. */
 const LOST = 0.25, WORTH_SAYING = 0.02;
 
-/** From this share of pure white on, a darkened place looks like gray paint. */
-const MUCH_GRAY = 0.1;
+/** From this share of pure white on, a darkened place looks like gray paint; where nearly all is white, that is what was asked for. */
+const MUCH_GRAY = 0.1, ALL_WHITE = 0.7;
 /** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
 const KNEE = 0.75;
 /** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
@@ -72,7 +72,7 @@ function isWashedOut(photo: HandPhoto, outline: readonly HandPoint[]): boolean {
     inside += 1;
     if (Math.min(photo.data[p]!, photo.data[p + 1]!, photo.data[p + 2]!) >= BURNT) white += 1;
   });
-  return white > inside * MUCH_GRAY;
+  return white > inside * MUCH_GRAY && white < inside * ALL_WHITE;
 }
 
 export async function playLight(task: HandTask): Promise<HandAnswer> {

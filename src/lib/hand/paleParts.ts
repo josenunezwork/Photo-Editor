@@ -34,8 +34,16 @@ export function withoutPale(photo: HandPhoto, { rect, data }: HandCover): ((i: n
   }
   if (!best) return null;
   // Only cells at a pale part ask each pixel for its own light: a bright thread elsewhere gets its color.
-  const near = new Uint8Array(w * h);
-  for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) if (light[j * w + i]! >= best) for (let y = Math.max(0, j - 1); y <= Math.min(h - 1, j + 1); y += 1) for (let x = Math.max(0, i - 1); x <= Math.min(w - 1, i + 1); x += 1) near[y * w + x] = 1;
+  const near = new Uint8Array(w * h), seen = new Uint8Array(w * h), parts: number[][] = [];
+  for (let at = 0; at < w * h; at += 1) {
+    if (seen[at] || light[at]! < best) continue;
+    const part = [at];
+    seen[at] = 1;
+    for (let k = 0; k < part.length; k += 1) { const i = part[k]!, x = i % w; for (const n of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (n >= 0 && n < w * h && !seen[n] && light[n]! >= best) { seen[n] = 1; part.push(n); } }
+    // A bright fold is no part of its own.
+    if (part.length > LEAST / 2 * all) parts.push(part);
+  }
+  for (const at of parts.flat()) { const i = at % w, j = (at - i) / w; for (let y = Math.max(0, j - 1); y <= Math.min(h - 1, j + 1); y += 1) for (let x = Math.max(0, i - 1); x <= Math.min(w - 1, i + 1); x += 1) near[y * w + x] = 1; }
   return (i) => {
     const x = i % rect.w, y = (i - x) / rect.w;
     if (!near[Math.min(h - 1, Math.floor(y / cell)) * w + Math.min(w - 1, Math.floor(x / cell))]) return 1;

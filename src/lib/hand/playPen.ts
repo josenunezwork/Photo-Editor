@@ -27,10 +27,14 @@ function atLight([r, g, b]: Rgb): (light: number) => Rgb {
   return (light) => { const k = Math.min(1.15, strengthAt(light) / named), cr = Math.exp(warm * k), cb = Math.exp(cold * k); return tinted(light, cr, 1, cb, lightOf(cr, 1, cb), Math.max(cr, 1, cb)); };
 }
 
+/** From this strength on a hue unlike the asked one is a color of its own. */
+const OWN = 0.14;
 /** How much of `color` a pixel lacks: all where it is gray, nothing where it has as much of any color. */
 function lacksOf(color: Rgb): (r: number, g: number, b: number) => number {
   const hue = (r: number, g: number, b: number): number => { const l = Math.log(g + 0.004); return Math.hypot(Math.log(r + 0.004) - l, Math.log(b + 0.004) - l); }, asked = Math.max(0.02, hue(...color));
-  return (r, g, b) => Math.min(1, Math.max(0, 2 * (1 - hue(r, g, b) / asked)));
+  const way = (r: number, g: number, b: number) => { const l = Math.log(g + 0.004); return [Math.log(r + 0.004) - l, Math.log(b + 0.004) - l] as const; }, [ax, ay] = way(...color), isOther = (r: number, g: number, b: number) => { const [x, y] = way(r, g, b); return x * ax + y * ay < 0.7 * asked * Math.hypot(x, y); };
+  // A pale green wall beside a red shoe has little color next to the red, but it has its own.
+  return (r, g, b) => { const own = hue(r, g, b); return Math.min(1, Math.max(0, 2 * (1 - own / (own > OWN && isOther(r, g, b) ? Math.min(asked, 2 * OWN) : asked)))); };
 }
 
 /** The middle light of the place under `cover`, 0 to 1. */

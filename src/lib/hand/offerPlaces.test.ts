@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { faultIn, withPicked } from '@/lib/automation/agent/creativePartner/hand/handOffer';
 import { readHandPlan } from './contract';
 import { offerPlaces } from './offerPlaces';
-import { middleOf } from './pickPlace';
+import { middleOf, strokePicked } from './pickPlace';
 import { findStains } from './placesStain';
 
 /** Gray cloth with a soft fold across it, and a brown stain at (260, 140). */
@@ -33,7 +33,15 @@ describe('places that the app finds and a model picks by number', () => {
     expect(Math.hypot(middleOf(places[0]!.outline, red).x - 120, middleOf(places[0]!.outline, red).y - 200)).toBeLessThan(4);
   });
 
+  it('finds a scratch from one end to the other and takes it out', async () => {
+    const near = (x: number, y: number) => Math.abs(y - 60 - x * 0.3) / 1.044, scratched = { ...photo, data: photo.data.map((v, i) => { const x = (i >> 2) % 400, y = Math.floor(i / 1600); return i % 4 < 3 && x > 40 && x < 360 && near(x, y) < 1.2 ? 40 : v; }) };
+    const places = await offerPlaces(scratched, 'thin line', () => Promise.resolve([])), at = places.findIndex(({ outline }) => outline.every((p) => near(p.x, p.y) < 7)), xs = places[at]?.outline.map((p) => p.x) ?? [0];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(280);
+    expect(strokePicked(places, { what: 'thin line', pick: at + 1 }, photo)).toMatchObject({ stroke: { tool: 'heal' } });
+    expect(strokePicked(places, { what: 'thin line', pick: at + 1, resize: 'larger' }, photo)).toHaveProperty('wrong');
+  });
+
   it('looks for something only when the wish says it plainly', () => {
-    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, null]);
+    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Take the scratch off the wall', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, 'thin line', null]);
   });
 });
