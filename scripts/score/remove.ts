@@ -17,37 +17,11 @@ import { saveHandImage } from '../hand/io';
 import { CASES } from './removeCases';
 import { askLargeFillAt, serveLargeFill } from './removeLarge.testkit';
 import { faultsOf, type Faults } from './removeMeasure';
-import { randomFrom, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
+import { roughMark, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
 import { takeOut } from './removeWays.testkit';
 
 /** The bar, set by looking at twenty results from bad to good before the first count (see `faultsOf`). */
 const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12 };
-
-/** What a person marks: the thing with all of its shadow that shows, a little wider, by an unsteady hand. */
-function roughMark({ mark, leftOut, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
-  const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, way.length ? radius / 3 : long / 200), margin = (way.length ? radius + 4 : Math.max(6, 0.035 * long)) / f, random = randomFrom(seed + 99);
-  const pad = Math.ceil(2 * margin) + 2, w = Math.ceil((box.x1 - box.x0) / f) + 2 * pad, h = Math.ceil((box.y1 - box.y0) / f) + 2 * pad;
-  const seen = new Uint8Array(w * h);
-  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (mark[y * width + x]! > 0.07 && !leftOut?.(x, y)) seen[(Math.floor((y - box.y0) / f) + pad) * w + Math.floor((x - box.x0) / f) + pad] = 1;
-  const waves = Array.from({ length: 6 }, () => [(random() - 0.5) * 0.12, (random() - 0.5) * 0.12, random() * 6.3] as const), near = new Float32Array(w * h).fill(Infinity), reach = Math.ceil(1.8 * margin);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (seen[y * w + x] && !(seen[y * w + x - 1] && seen[y * w + x + 1] && seen[(y - 1) * w + x] && seen[(y + 1) * w + x])) {
-    for (let v = -reach; v <= reach; v += 1) for (let u = -reach; u <= reach; u += 1) { const q = (y + v) * w + x + u; if (q >= 0 && q < near.length && x + u >= 0 && x + u < w) near[q] = Math.min(near[q]!, Math.hypot(u, v)); }
-  }
-  const depth = (x: number, y: number): number => {
-    const p = Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x));
-    let wobble = 0;
-    for (const [a, b, c] of waves) wobble += Math.sin(a * x + b * y + c) / 6;
-    return seen[p] ? 3 : Math.min(3, Math.max(-3, margin * (1.1 + 0.9 * wobble) - near[p]!));
-  };
-  const hole = new Uint8Array(width * height), out: Box = { x0: width, y0: height, x1: 0, y1: 0 };
-  for (let y = Math.max(0, Math.floor(box.y0 - pad * f)); y < Math.min(height, box.y1 + pad * f); y += 1) for (let x = Math.max(0, Math.floor(box.x0 - pad * f)); x < Math.min(width, box.x1 + pad * f); x += 1) {
-    const u = (x + 0.5 - box.x0) / f + pad - 0.5, v = (y + 0.5 - box.y0) / f + pad - 0.5, i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j;
-    if ((depth(i, j) * (1 - s) + depth(i + 1, j) * s) * (1 - t) + (depth(i, j + 1) * (1 - s) + depth(i + 1, j + 1) * s) * t <= 0) continue;
-    hole[y * width + x] = 1;
-    out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x + 1); out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y + 1);
-  }
-  return { hole, box: out };
-}
 
 /** What a careless mark can give at best: the ground where it was marked, and outside of it no more than what was left out. */
 function bestOf({ truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array): HandPhoto {
