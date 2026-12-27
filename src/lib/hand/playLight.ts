@@ -1,5 +1,5 @@
+import { applyLight } from './applyLight';
 import { feelFor, LEAST_SURE } from './feel';
-import { applyLight, matchLight } from './matchLight';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
@@ -85,7 +85,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
       const patch = await healBurnt(task, line);
       if (patch && patch !== 'too-large') return { say: 'The light has burnt out there and leaves nothing to darken, so the place was filled from its surroundings.', patch, path: line, numbers };
     }
-    const found = matchLight(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up });
+    const found = await task.ports.match(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up }, task.signal);
     if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even".`, patch: null, path: line, numbers };
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };
     applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h }, from: { x: found.from.x - found.rect.x, y: found.from.y - found.rect.y } }, amount);

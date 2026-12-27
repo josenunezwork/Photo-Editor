@@ -3,7 +3,8 @@ import { coverOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
-import { applyLight, matchLight } from './matchLight';
+import { applyLight } from './applyLight';
+import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
@@ -27,7 +28,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, match: async (...asked) => matchLight(asked[0], asked[1], asked[2]), fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -161,6 +162,14 @@ describe('the hand plays strokes', () => {
     const mean = (d: ArrayLike<number>, x0: number) => { let s = 0; for (let y = 90; y < 110; y++) for (let x = x0; x < x0 + 20; x++) s += d[(y * W + x) * 4]!; return s / 400; };
     expect(mean(photo.data, 150)).toBeLessThan(100);
     expect(Math.abs(mean(after.data, 150) - 139)).toBeLessThan(7);
+  });
+  it('takes out a coffee stain that dried darker along its rim, bay and all, though the outline cuts across the bay', async () => {
+    const inside = (x: number, y: number) => Math.min(62 - Math.hypot(x - 160, y - 100), Math.hypot(x - 226, y - 100) - 26);
+    const photo = picture((x, y, under) => { const deep = inside(x, y), share = Math.min(1, Math.max(0, deep / 2 + 0.5)) * (deep < 7 ? 1 : 0.78); return share > 0 ? [0.42, 0.56, 0.68].map((dark, c) => (under * (c === 2 ? 0.94 : 1)) * (1 - share * dark) ** (1 / 2.2)) : null; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', even: true, area: true, soft: 4, path: Array.from({ length: 16 }, (_, i) => [160 + 60 * Math.cos(i / 8 * Math.PI), 100 + 60 * Math.sin(i / 8 * Math.PI)]) }]), ports);
+    let off = 0, count = 0;
+    for (let y = 30; y < 170; y += 1) for (let x = 90; x < 230; x += 1) if (Math.abs(inside(x, y)) > 2) { off += Math.abs(after.data[(y * W + x) * 4 + 2]! - (120 + x * 0.12) * 0.94); count += 1; }
+    expect(off / count).toBeLessThan(4);
   });
   it('takes a very soft shadow away without a line where its measuring ends', async () => {
     const share = (x: number, y: number) => 1 / (1 + Math.exp((Math.hypot(x - 160, y - 100) - 46) / 9));

@@ -1,6 +1,7 @@
 import type { HandPlan } from '@/lib/hand/contract';
 import type { ExactAsk } from '@/lib/hand/exactRun';
 import type { HandLook } from '@/lib/hand/look';
+import type { MatchedLight, MatchLightOptions, RoughStroke } from '@/lib/hand/matchLight';
 import type { NaturalTintOptions } from '@/lib/hand/naturalTint';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandAnswer, HandWork } from '@/lib/hand/play';
@@ -15,6 +16,7 @@ export type HandWorkerAsk =
   | { readonly kind: 'play'; readonly req: number; readonly photo: HandPhoto; readonly plan: HandPlan; readonly things: readonly (HandThing | null)[] }
   | { readonly kind: 'filled'; readonly id: number; readonly pixels: Uint8ClampedArray | null }
   | { readonly kind: 'colored'; readonly id: number; readonly patch: HandPatch | null }
+  | { readonly kind: 'matched'; readonly id: number; readonly light: MatchedLight | null }
   | { readonly kind: 'haired'; readonly id: number; readonly mask: Float32Array | null }
   | { readonly kind: 'folded'; readonly id: number; readonly fold: FoundFold | null }
   | { readonly kind: 'exacted'; readonly id: number; readonly done: HandAnswer | null }
@@ -25,11 +27,15 @@ export type HandWorkerAnswer =
   | { readonly kind: 'played'; readonly req: number; readonly works: readonly HandWork[] }
   | { readonly kind: 'fill'; readonly id: number; readonly req: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly isThing?: boolean }
   | { readonly kind: 'natural'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly cover: HandCover; readonly options: NaturalTintOptions }
+  | { readonly kind: 'match'; readonly id: number; readonly req: number; readonly ask: HandLightAsk }
   | { readonly kind: 'hair'; readonly id: number; readonly req: number; readonly mask: Float32Array; readonly width: number; readonly height: number; readonly photo: HandPhoto; readonly strokes: readonly HairStroke[] }
   | { readonly kind: 'fold'; readonly id: number; readonly req: number; readonly pixels: Uint8Array; readonly width: number; readonly height: number; readonly way: readonly HandPoint[]; readonly radius: number }
   | { readonly kind: 'exact'; readonly id: number; readonly req: number; readonly ask: ExactAsk }
   | { readonly kind: 'judge'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly patch: HandPatch }
   | { readonly kind: 'failed'; readonly req: number };
+
+/** What `handLight.worker` is asked; it answers once, with the light it found or null. */
+export interface HandLightAsk { readonly photo: HandPhoto; readonly strokes: readonly RoughStroke[]; readonly options: MatchLightOptions }
 
 /** What `handLook.worker` is asked, and what it answers; neither field when it failed. */
 export type HandLookAsk = { readonly id: number; readonly photo: HandPhoto } & ({ readonly kind: 'look' } | { readonly kind: 'traces'; readonly patch: HandPatch });

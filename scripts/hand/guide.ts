@@ -52,7 +52,7 @@ select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,
 Which stroke for what
 Face or thing too dark: lighten, area, "like" on the same stuff in good light (a lit ear, hand or neck), wide "soft". Then look: too little or too much, redo with your own "amount".
 Window, mirror or corner washed out by light: darken, area, "corners": true, "keep": "white", "amount": 1.8 (white stays white). Outline all of the pale part, not only the panes: also the frame, curtain and wall that look too pale, and where it meets the photo's border put the points a fifth of the picture outside it. "soft" a sixteenth of the picture's longer side.
-Shadow or stain on one surface: lighten, area, "even": true: it measures missing light and color cast across the rim. In a close-up put a point on the rim at every bend, 16 to 28 of them; "soft" as wide as the rim is (3 for a sharp stain).
+Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures missing light and color cast across the rim. In a close-up put a point on the rim at every bend, 16 to 28 of them; "soft" as wide as the rim is (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
 Missing shadow: darken, area, on the ground away from the light: one side runs exactly along the thing's foot, not over the thing; at least a quarter as high as the thing is wide; "amount" 0.8, "soft" a third of its height.

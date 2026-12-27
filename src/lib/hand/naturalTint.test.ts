@@ -6,7 +6,7 @@ import { playHand, type HandPorts } from './play';
 import type { HandPhoto } from './snapPath';
 
 const W = 200, H = 200;
-const ports: HandPorts = { fill: async () => null, natural: async (...asked) => renderNaturalTintPatch(asked[0], asked[1], asked[2]) };
+const ports: HandPorts = { fill: async () => null, match: async () => null, natural: async (...asked) => renderNaturalTintPatch(asked[0], asked[1], asked[2]) };
 
 function grayPhoto(fn: (x: number, y: number) => number, w = W, h = H): HandPhoto {
   const data = new Uint8ClampedArray(w * h * 4);

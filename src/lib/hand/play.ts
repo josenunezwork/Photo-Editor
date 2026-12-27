@@ -9,6 +9,7 @@ import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playPush } from './playPush';
 import { playSelect } from './playSelect';
+import type { MatchedLight, MatchLightOptions, RoughStroke } from './matchLight';
 import type { NaturalTintOptions } from './naturalTint';
 import { layPatch, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
@@ -47,6 +48,8 @@ export interface HandPorts {
   readonly traces?: (photo: HandPhoto, patch: HandPatch, signal: AbortSignal) => Promise<number | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
+  /** Finds the shape of a shadow, a stain or a glare under rough strokes and what light it takes (`matchLight`). Null where there is none. */
+  readonly match: (photo: HandPhoto, strokes: readonly RoughStroke[], options: MatchLightOptions, signal: AbortSignal) => Promise<MatchedLight | null>;
   /** Colors what lies under `cover` as its material would be (`renderNaturalTintPatch`). Null where nothing opaque lies there. */
   readonly natural: (photo: HandPhoto, cover: HandCover, options: NaturalTintOptions, signal: AbortSignal) => Promise<HandPatch | null>;
   /** Runs one of the app's own tools where it lives, in a worker of its own, and says what came of it. */

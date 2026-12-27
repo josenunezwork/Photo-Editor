@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { HandPlan } from '@/lib/hand/contract';
 import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
+import type { MatchedLight } from '@/lib/hand/matchLight';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
@@ -15,8 +16,9 @@ import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWor
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
+import HandLightWorker from './handLight.worker?worker';
 import HandLookWorker from './handLook.worker?worker';
-import type { HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import type { HandLightAsk, HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -247,6 +249,19 @@ async function runNaturalColor({ photo, cover, options }: Extract<HandWorkerAnsw
   }).finally(() => worker.terminate());
 }
 
+/** The shape of a shadow, a stain or a glare, in a worker of its own. Rejects when it stopped or failed. */
+async function runMatch(ask: HandLightAsk, signal: AbortSignal): Promise<MatchedLight | null> {
+  signal.throwIfAborted();
+  const worker = new HandLightWorker();
+  return new Promise<MatchedLight | null>((resolve, reject) => {
+    const stop = (): void => reject(new Error('The light could not be measured.'));
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onerror = worker.onmessageerror = stop;
+    worker.onmessage = ({ data }: MessageEvent<MatchedLight | null>) => resolve(data);
+    worker.postMessage(ask, [ask.photo.data.buffer as ArrayBuffer]);
+  }).finally(() => worker.terminate());
+}
+
 function ensureHandWorker(): Worker | null {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (handWorker) return handWorker;
@@ -258,6 +273,7 @@ function ensureHandWorker(): Worker | null {
     if (!job) {
       if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
       if (data.kind === 'natural' && handWorker) handWorker.postMessage({ kind: 'colored', id: data.id, patch: null } satisfies HandWorkerAsk);
+      if (data.kind === 'match' && handWorker) handWorker.postMessage({ kind: 'matched', id: data.id, light: null } satisfies HandWorkerAsk);
       if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
       if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
       if (data.kind === 'exact' && handWorker) handWorker.postMessage({ kind: 'exacted', id: data.id, done: null } satisfies HandWorkerAsk);
@@ -276,6 +292,13 @@ function ensureHandWorker(): Worker | null {
       // A color that could not be worked out ends the whole plan: "nothing lay there" would be untrue.
       void runNaturalColor(data, job.over.signal).catch(() => { job.settle(true); return null; }).then((patch) => {
         handWorker?.postMessage({ kind: 'colored', id: data.id, patch } satisfies HandWorkerAsk, patch ? [patch.data.buffer] : []);
+      });
+      return;
+    }
+    if (data.kind === 'match') {
+      // As with a color: "no shadow lies there" would be untrue.
+      void runMatch(data.ask, job.over.signal).catch(() => { job.settle(true); return null; }).then((light) => {
+        handWorker?.postMessage({ kind: 'matched', id: data.id, light } satisfies HandWorkerAsk, light ? light.gain.map((plane) => plane.buffer as ArrayBuffer) : []);
       });
       return;
     }
