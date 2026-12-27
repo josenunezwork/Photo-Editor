@@ -186,7 +186,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
   'worker-lazy/refinement.worker': 13 * KB,
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
-  'worker-lazy/restoreOldPhoto.worker': 54 * KB,
+  // 2026-12-27: raised from 54 kB; Restore Old Photo detects torn corners and refines their high-res fill mask here (56.38 kB Vite Rollup+esbuild IIFE pako-6 vs 53.79 kB baseline).
+  'worker-lazy/restoreOldPhoto.worker': 59 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

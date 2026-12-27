@@ -29,7 +29,7 @@ export function RestoreMarksOverlay({ fault, old, isStraight, width, height }: R
   const { marks } = fault, page = leaning || !marks ? [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }].map(place) : [];
   const inset = (at: Point): Point => ({ x: Math.max(1.5, Math.min(width - 1.5, at.x)), y: Math.max(1.5, Math.min(height - 1.5, at.y)) });
   const path = marks
-    ? [...marks.spots.map((spot) => ring(place(spot), Math.max(LEAST_RING, spot.radius * width))), ...marks.lines.map((line) => round(line.map(place)))].join('') : pathOf(page.map(inset));
+    ? [...marks.spots.map((spot) => ring(place(spot), Math.max(LEAST_RING, spot.radius * width))), ...marks.lines.map((line) => round(line.map(place))), ...(marks.areas ?? []).map((area) => pathOf(area.map(place)))].join('') : pathOf(page.map(inset));
   return <svg aria-hidden="true" className="pointer-events-none absolute inset-0" data-restore-marks={fault.id} fill="none" height={height} strokeLinejoin="round" width={width}>
     <path d={path} stroke="rgba(0,0,0,0.6)" strokeWidth={3.5} />
     <path d={path} stroke="#fff" strokeWidth={1.5} />

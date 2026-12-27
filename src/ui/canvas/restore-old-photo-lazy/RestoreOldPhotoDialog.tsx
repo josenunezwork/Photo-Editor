@@ -4,7 +4,7 @@ import { History } from 'lucide-react';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { transferableRgbaBuffer } from '@/lib/pixelOps/rgbaImage';
 import { REPAIR_AMOUNT } from '@/lib/repairChoices';
-import { RESTORE_NAMES, isRepaired, usualSettings, type OldPhoto, type RestoreFault, type RestoreFaultId, type RestoreImage, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
+import { RESTORE_NAMES, hasRepairFor, isRepaired, usualSettings, type OldPhoto, type RestoreFault, type RestoreFaultId, type RestoreImage, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
 import { closeRestoreOldPhoto, useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -81,27 +81,32 @@ function paint(canvas: HTMLCanvasElement | null, { width, height, data }: Restor
   canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
 }
 
-function FaultRow({ fault, settings, isBusy, onPoint, onChange }: Readonly<{
-  fault: RestoreFault; settings: RestoreSettings; isBusy: boolean; onPoint: (id: RestoreFaultId | null) => void; onChange: (next: RestoreSettings) => void;
+function FaultRow({ fault, canFill, settings, isBusy, onPoint, onChange }: Readonly<{
+  fault: RestoreFault; canFill: boolean; settings: RestoreSettings; isBusy: boolean; onPoint: (id: RestoreFaultId | null) => void; onChange: (next: RestoreSettings) => void;
 }>) {
   const { id } = fault, name = RESTORE_NAMES[id], isOn = settings.on[id], percent = Math.round(settings.strength[id] * 100);
-  const detail = COPY.details[id]?.(fault.count ?? 1);
+  const detail = canFill ? COPY.details[id]?.(fault.count ?? 1) : COPY.tornUnfilled;
   return <li className="rounded-floating px-3 py-2 hover:bg-control-fill focus-within:bg-control-fill" data-restore-row={id}
     onBlur={() => onPoint(null)} onFocus={() => onPoint(id)} onPointerEnter={() => onPoint(id)} onPointerLeave={() => onPoint(null)}>
-    <button aria-checked={isOn} className="focus-ring flex w-full items-center gap-3 rounded text-left aria-disabled:opacity-45" role="switch" type="button"
-      {...busyRefusal(isBusy, () => onChange({ ...settings, on: { ...settings.on, [id]: !isOn } }))}>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium leading-5 text-primary">{name}</span>
-        {detail ? <span className="block truncate text-[12px] leading-4 text-secondary">{detail}</span> : null}
-      </span>
-      <SwitchFace on={isOn} />
-    </button>
-    {id === 'angle' ? null : <div className="mt-1 flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <Slider ariaLabel={COPY.strength(name)} defaultValue={100} disabled={!isOn || isBusy} label={COPY.strength(name)} {...REPAIR_AMOUNT} step={1} value={percent} valueText={`${String(percent)}%`}
-          onChange={(value) => onChange({ ...settings, strength: { ...settings.strength, [id]: value / 100 } })} />
-      </div>
-      <span className="numeric w-9 text-right text-[12px] text-secondary">{percent}%</span>
+    {canFill ? <>
+      <button aria-checked={isOn} className="focus-ring flex w-full items-center gap-3 rounded text-left aria-disabled:opacity-45" role="switch" type="button"
+        {...busyRefusal(isBusy, () => onChange({ ...settings, on: { ...settings.on, [id]: !isOn } }))}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium leading-5 text-primary">{name}</span>
+          {detail ? <span className="block truncate text-[12px] leading-4 text-secondary">{detail}</span> : null}
+        </span>
+        <SwitchFace on={isOn} />
+      </button>
+      {id === 'angle' ? null : <div className="mt-1 flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <Slider ariaLabel={COPY.strength(name)} defaultValue={100} disabled={!isOn || isBusy} label={COPY.strength(name)} {...REPAIR_AMOUNT} step={1} value={percent} valueText={`${String(percent)}%`}
+            onChange={(value) => onChange({ ...settings, strength: { ...settings.strength, [id]: value / 100 } })} />
+        </div>
+        <span className="numeric w-9 text-right text-[12px] text-secondary">{percent}%</span>
+      </div>}
+    </> : <div className="min-w-0">
+      <span className="block truncate text-[13px] font-medium leading-5 text-primary">{name}</span>
+      {detail ? <span className="block truncate text-[12px] leading-4 text-secondary">{detail}</span> : null}
     </div>}
   </li>;
 }
@@ -116,8 +121,10 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
   const [problem, setProblem] = useState<string | null>(null);
   const [keeping, setKeeping] = useState<{ readonly stop: AbortController; readonly share: number } | null>(null);
   const old = reading.kind === 'read' ? reading.old : null, faults = old?.faults ?? [], settings = changed ?? usualSettings(faults);
-  const isClean = old !== null && !faults.some(({ isSure }) => isSure), canKeep = keeping === null && faults.some(({ id }) => isRepaired(settings, id));
-  const isOver = reading.kind === 'refused' || (old !== null && !faults.length);
+  const isClean = old !== null && !faults.some(({ isSure }) => isSure);
+  const hasAnyRepair = old !== null && faults.some(({ id }) => hasRepairFor(old, id));
+  const canKeep = keeping === null && old !== null && faults.some(({ id }) => isRepaired(settings, id) && hasRepairFor(old, id));
+  const isOver = reading.kind === 'refused' || (old !== null && !hasAnyRepair);
 
   useEffect(() => {
     if (!open || !old?.faults.length) return undefined;
@@ -153,7 +160,7 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
   const sureFaults = faults.filter(({ isSure }) => isSure);
   const optionalFaults = faults.filter(({ isSure }) => !isSure);
   const readPercent = reading.kind === 'reading' && reading.share > 0 ? Math.min(99, Math.round(reading.share * 100)) : null;
-  const renderRow = (fault: RestoreFault) => <FaultRow fault={fault} isBusy={keeping !== null} key={fault.id} onChange={(next) => { setProblem(null); setChanged(next); }} onPoint={setPointed} settings={settings} />;
+  const renderRow = (fault: RestoreFault) => <FaultRow canFill={old !== null && hasRepairFor(old, fault.id)} fault={fault} isBusy={keeping !== null} key={fault.id} onChange={(next) => { setProblem(null); setChanged(next); }} onPoint={setPointed} settings={settings} />;
   const shown = old && size ? faults.find(({ id }) => id === pointed) : undefined;
   const share = keeping ? keeping.share : reading.kind === 'reading' ? reading.share : null;
   return <Dialog
