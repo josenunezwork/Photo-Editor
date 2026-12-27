@@ -55,6 +55,24 @@ const asAnOrder = (words: string): string => plainVerb(words)
   .replace(LOOK_ALONE, look => `add ${look}`)
   .replace(BACKGROUND_ALONE, 'make the background $1');
 
+const TAKES_BACK = /^(undo|revert) (?=\S)/iu;
+const TAKES_A_LOOK_AWAY = /^(remove|delete|drop|lose|take off|get rid of) (?:(?:the|that|this|my) )?(?:\p{L}+ )?(?:grain|vignette|shadow|border)$/iu;
+/** Words that may also be an order; right after "undo ..." they are the name of an edit. */
+const NAMES_AN_EDIT = /^(?:(?:the|that|this|my) )?(?:crop|blur|fade|tint|frame|colou?r|tone|sepia|black and white|\p{L}+ing)(?: (?:look|edit|effect|change))?$/iu;
+const SAYS_HOW = /^(?:(?:a )?(?:bit|little|lot|much) )?(?:more|less|\p{L}{2,}er)\b|^(?:it|them|but|no|not|keep|only|just)\b/iu;
+/** "Undo the warmth and vignette", "remove the vignette and grain": the verb is said once and meant for each. */
+function shareWhatIsTakenBack(pieces: readonly string[]): string[] {
+  let verb: string | null = null, onlyLooks = false;
+  return pieces.map(piece => {
+    const undone = TAKES_BACK.exec(piece)?.[1], says = undone ?? TAKES_A_LOOK_AWAY.exec(piece)?.[1];
+    if (says) { verb = says; onlyLooks = !undone; return piece; }
+    const isName = onlyLooks ? LOOK_ALONE.test(piece) : NAMES_AN_EDIT.test(piece) || (!hasOwnVerb(piece) && !SAYS_HOW.test(piece));
+    if (verb && isName) return `${verb} ${piece}`;
+    verb = null;
+    return piece;
+  });
+}
+
 /** "Save it after cropping it" and "before you save it, crop it": said in the other order than done. */
 function inTheOrderDone(words: string): string {
   const after = /^(.+?),? after (?:you(?:'ve| have)? |having )?((?:\p{L}+ing|cropped|resized|rotated|flipped|sharpened)\b.+)$/iu.exec(words);
@@ -134,6 +152,8 @@ const JOINED_OWN_WAY = new RegExp(`${TYPED_AND.source}|\\s&\\s|\\band (?:also|af
 /** "Make the sky and the sea bluer" as two whole wishes; null when every wish is whole and plainly joined, so the words stay as they were typed. */
 export function sayEachWishInFull(message: string): string | null {
   const wishes = splitWishes(message), typed = message.toLowerCase();
+  // Ask itself takes back a list of edits named after one "undo".
+  if (wishes.length > 1 && wishes.every(wish => TAKES_BACK.test(wish)) && !/\s[&+]\s/u.test(message)) return null;
   const isPlain = wishes.every(wish => typed.includes(wish.toLowerCase()));
   // "Keeping the handles silver" says how the wish before it is to be done, and stays with it.
   if (isPlain && !JOINED_OWN_WAY.test(message.trim()) || /\b(?:keeping|leaving|but keep|but leave)\b/iu.test(message)) return null;
@@ -153,7 +173,7 @@ export function splitWishes(message: string): string[] {
     const [, wish, color] = ON_A_BACKGROUND.exec(piece) ?? [];
     return wish && color ? [wish, `make the background ${color}`] : [piece];
   }).map(piece => !isCut ? piece : piece.replace(PIXELS_ALONE, isSquare ? 'resize it to $1 px wide' : 'resize it to $1 px on the long side'));
-  const shared = shareWhatIsSaidOnce(pieces.length > 1 ? sayWhatItIs(joinWhatBelongsTogether(pieces.map(asAnOrder))) : pieces);
+  const shared = shareWhatIsSaidOnce(pieces.length > 1 ? sayWhatItIs(joinWhatBelongsTogether(shareWhatIsTakenBack(pieces).map(asAnOrder))) : pieces);
   // "Blur the background and the colors a bit stronger".
   return shared.map((piece, at) => at > 0 && THING_AND_HOW_IT_SHOULD_BE.test(piece) ? `make ${piece}` : piece);
 }
