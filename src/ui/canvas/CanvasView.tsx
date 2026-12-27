@@ -6611,12 +6611,12 @@ export function CanvasView() {
 
   const resizeCanvasWithFill = useCallback(({ color, ...request }: CanvasFillRequest) => {
     const { width, height, anchor } = request, companion = canvasFillCompanion(color), { document: before } = useEditorStore.getState();
-    void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
+    return executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
       .then(witness => { if (witness) noteCanvasSizeAsked(witness, request, before); else companion.discard(); });
   }, [executeManualDocumentGeometry]);
 
   const trimCanvas = useCallback((rect: TrimRect) => {
-    void executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
+    return executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
       .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
   }, [executeManualDocumentGeometry, showToast]);
 
@@ -6649,7 +6649,7 @@ export function CanvasView() {
         showDocumentEditSuccess(showToast, `Resolution set to ${numberText(dpi)} ppi.`, witness);
         return;
       }
-      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
+      return executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
         dpi === undefined ? undefined : (after) => ({ ...after, dpi }), false, undefined, undefined, detail);
     },
     [executeManualDocumentGeometry, showToast],

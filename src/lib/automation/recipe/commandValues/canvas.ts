@@ -1,0 +1,40 @@
+import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import {
+  CANVAS_ANCHORS, FILL_BLENDS, FILL_OPACITY, FILL_WITH, RESAMPLE_ITEMS, TRIM_BASES, TRIM_TOLERANCE,
+} from '@/lib/document/canvasWindowChoices';
+import { MULTI_LAYER_MERGE_MAX_INPUTS } from '@/lib/multiLayerMerge';
+
+const yesOrNo = (name: string): EditorCommandParamSpec => Object.freeze({ kind: 'boolean', name });
+const choice = (name: string, options: readonly string[]): EditorCommandParamSpec => Object.freeze({ kind: 'enum', name, options: Object.freeze([...options]) });
+const whole = (name: string, min: number, max: number): EditorCommandParamSpec => Object.freeze({ integer: true, kind: 'number', max, min, name });
+const SIDES = [whole('width', 1, MAX_PROJECT_DIMENSION), whole('height', 1, MAX_PROJECT_DIMENSION)];
+
+/** What fills the space Canvas Size adds: nothing, or the command's `color`. */
+export const CANVAS_COMMAND_FILLS = ['transparent', 'color'] as const;
+/** `automatic` is how the Trim window opens: the see-through border if there is one, otherwise the top-left color. */
+export const TRIM_COMMAND_BASES = ['automatic', ...TRIM_BASES] as const;
+/** `detail` is Image Size's Detail as the window sets it, for a photo that grows. */
+export const IMAGE_SIZE_COMMAND_PIXELS = [...RESAMPLE_ITEMS.map((item) => item.value), 'detail'] as const;
+
+/** The values of the commands that change the photo's frame, its size, its guides and its fill, by command id. */
+export const CANVAS_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
+  // With `keepShape` the width decides, and a height that does not go with it is refused.
+  'editor.image.image-size': [...SIDES, yesOrNo('keepShape'), choice('pixels', IMAGE_SIZE_COMMAND_PIXELS)],
+  'editor.image.canvas-size': [...SIDES, choice('anchor', CANVAS_ANCHORS), choice('fill', CANVAS_COMMAND_FILLS), { kind: 'color', name: 'color' }],
+  'editor.image.content-aware-scale': SIDES,
+  'editor.image.trim': [
+    choice('basis', TRIM_COMMAND_BASES), whole('tolerance', TRIM_TOLERANCE.min, TRIM_TOLERANCE.max), whole('margin', 0, MAX_PROJECT_DIMENSION),
+    yesOrNo('top'), yesOrNo('right'), yesOrNo('bottom'), yesOrNo('left'),
+  ],
+  'editor.view.new-guide': [choice('direction', ['vertical', 'horizontal']), whole('position', 0, MAX_PROJECT_DIMENSION)],
+  // `color` counts only with `with: 'color'`.
+  'editor.edit.fill': [
+    choice('with', FILL_WITH), { kind: 'color', name: 'color' }, choice('blend', FILL_BLENDS.map((item) => item.value)),
+    whole('opacity', FILL_OPACITY.min, FILL_OPACITY.max), yesOrNo('preserveTransparency'), yesOrNo('onNewLayer'),
+  ],
+  // The layer's number from the top of the Layers panel, layers in groups included; 0 is the chosen one.
+  'editor.layer.duplicate-layer-with-options': [whole('layer', 0, 100_000)],
+  // `still` is which of the chosen photos stays where it is, counted from the top one; 0 leaves the choice to the app.
+  'editor.layer.line-up-photos': [whole('still', 0, MULTI_LAYER_MERGE_MAX_INPUTS), yesOrNo('cropToShared'), yesOrNo('matchColor')],
+});

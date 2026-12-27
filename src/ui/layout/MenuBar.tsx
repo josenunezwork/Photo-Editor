@@ -15,6 +15,7 @@ import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWo
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import { foldRefusedSubmenu } from '@/ui/layout/menuBar/menuFamilies';
 import { filterTitle, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { usePaletteCommands } from '@/ui/layout/menuBar/usePaletteCommands';
@@ -1784,7 +1785,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           ...transformAgainRows(actions),
-          { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
+          { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: canvasCommandWithValues('fill', actions, () => openFillDialog(actions?.showToast)) },
           {
             label: 'Retouch & Fix',
             children: [

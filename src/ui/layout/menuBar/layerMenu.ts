@@ -31,6 +31,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ungroupOrAsk } from '@/ui/dialogs/layerUngroupQuestion';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { cutSelectionToLayer } from '@/ui/layout/fillAndCut';
+import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
@@ -369,7 +370,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       sideEffect: 'reversible-edit',
       disabled: lineUpPhotosMeta.disabled,
       disabledReason: !hasDocument ? noDocumentReason : lineUpPhotosMeta.disabledReason,
-      onSelect: () => openLineUpPhotos(),
+      onSelect: canvasCommandWithValues('line-up-photos', actions, openLineUpPhotos),
     },
     {
       commandId: 'editor.layer.merge-exposure-fusion',
@@ -408,7 +409,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
   /** Stands where `selectedLayersRows` stands once several layers are chosen: both at once are higher than a small window. */
   const oneLayerRows: DropdownItem[] = [
     { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => cutSelectionToLayer(actions?.showToast) },
-    { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
+    { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: canvasCommandWithValues('duplicate-layer', actions, openDuplicateLayerOptionsDialog) },
   ];
 
   const selectedLayersRows: DropdownItem[] = [

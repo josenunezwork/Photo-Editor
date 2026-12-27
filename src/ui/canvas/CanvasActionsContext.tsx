@@ -508,15 +508,15 @@ export interface CanvasActions extends AutomationCanvasActions {
   pasteImageFromClipboard: (into?: boolean) => Promise<CanvasActionOutcome>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
-  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
-  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
+  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void | Promise<unknown>;
+  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void | Promise<unknown>;
   /** Turns the whole image clockwise by any angle; the canvas grows to hold it. */
   turnCanvas?: (degrees: number) => void;
   /** Grows the canvas to hold all of every visible layer. */
   revealAll?: () => void | Promise<unknown>;
   /** `dpi` sets the print resolution too, and alone when the size is the photo's own. `detail` is Image Size's Detail, 0 (natural) to 1 (crisp). */
-  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => void;
-  contentAwareScale: (request: SizeRequest) => void;
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => void | Promise<unknown>;
+  contentAwareScale: (request: SizeRequest) => void | Promise<unknown>;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Human-only selected-region red-eye repair; absent from AutomationCanvasActions and command catalogs. */
