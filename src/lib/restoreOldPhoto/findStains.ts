@@ -1,7 +1,7 @@
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
-import { liftStainsInPlace, measureStain } from './measureStain';
+import { liftOf, liftStainsInPlace, measureStain } from './measureStain';
 import type { RestoreImage, Stain } from './restoreTypes';
 
 /**
@@ -128,39 +128,46 @@ function collectStainCandidates(
 ): Uint8Array {
   const total = w * h;
   const bgY = boxBlur(boxBlur(logY, w, h, bgRadius), w, h, bgRadius);
-  const bgRG = boxBlur(boxBlur(rg, w, h, bgRadius), w, h, bgRadius);
-  const bgGB = boxBlur(boxBlur(gb, w, h, bgRadius), w, h, bgRadius);
+  // Three luminance-sliced chroma backgrounds prevent dark warm objects (baskets, mountains, hair) from inflating
+  // bgGB/bgRG on adjacent bright neutral surfaces (white walls, sky, garage doors).
+  const bgRG = new Float32Array(total), bgGB = new Float32Array(total), wSum = new Float32Array(total);
+  const tmpW = new Float32Array(total), tmpV = new Float32Array(total);
+  const blur = (src: Float32Array) => boxBlur(boxBlur(src, w, h, bgRadius), w, h, bgRadius);
+  for (const lc of [4.0, 4.75, 5.35] as const) {
+    for (let i = 0; i < total; i += 1) { const d = logY[i]! - lc; tmpW[i] = Math.exp(-d * d * 2.8); }
+    const bw = blur(tmpW);
+    for (let i = 0; i < total; i += 1) tmpV[i] = rg[i]! * tmpW[i]!;
+    const brg = blur(tmpV);
+    for (let i = 0; i < total; i += 1) tmpV[i] = gb[i]! * tmpW[i]!;
+    const bgb = blur(tmpV);
+    for (let i = 0; i < total; i += 1) {
+      const denom = bw[i]!;
+      if (denom < 1e-4) continue;
+      const d = logY[i]! + 0.14 - lc, g = Math.exp(-d * d * 2.8);
+      wSum[i] = wSum[i]! + g;
+      bgRG[i] = bgRG[i]! + (brg[i]! / denom) * g;
+      bgGB[i] = bgGB[i]! + (bgb[i]! / denom) * g;
+    }
+  }
 
   const cand = new Uint8Array(total);
   for (let y = 2; y < h - 2; y += 1) {
     for (let x = 2; x < w - 2; x += 1) {
       const i = y * w + x;
-      if (data[i * 4 + 3]! < 250) continue;
+      if (data[i * 4 + 3]! < 250 || wSum[i]! < 1e-4) continue;
       if (data[i * 4]! < 38 && data[i * 4 + 1]! < 38 && data[i * 4 + 2]! < 38) continue;
-      const dGB = gb[i]! - bgGB[i]!;
-      const dRG = rg[i]! - bgRG[i]!;
+      const invW = 1 / wSum[i]!, baseGB = bgGB[i]! * invW, baseRG = bgRG[i]! * invW;
+      const dGB = gb[i]! - baseGB, dRG = rg[i]! - baseRG;
+      if (dGB < minDGB || dRG < dGB * 0.16 || dRG > dGB * 1.02) continue;
+      // On a neutral ground (B&W photo or white wall next to a dark object), plain bgY can be pulled down across a
+      // horizon or baseboard, so allow a strong amber film even when local logY is above the blurred luminance.
+      const neutralGround = baseGB < 0.08 && Math.abs(baseRG) < 0.06 && dGB >= 0.095;
       const dY = logY[i]! - bgY[i]!;
-      if (dGB < minDGB) continue;
-      // Amber / tea / coffee / damp film absorbs blue > green > red: dRG is positive and <= dGB.
-      if (dRG < dGB * 0.16 || dRG > dGB * 1.02) continue;
-      if (dY > -dGB * 0.28 || dY < -dGB * 2.15) continue;
+      if (!neutralGround && (dY > -dGB * 0.28 || dY < -dGB * 2.15)) continue;
       cand[i] = 1;
     }
   }
   return cand;
-}
-
-/** An adjustment's area blends light, and light is about this power of a pixel's value. */
-const LIGHT = 2.2;
-
-/** What a density needs: gains for the strongest place, and for each place the share of them that fits all three channels best. */
-function liftOf(density: Float32Array, absorption: readonly [number, number, number]): Pick<Stain, 'cover' | 'gains'> {
-  const most = density.reduce((a, b) => Math.max(a, b), 0), lift = (value: number): number[] => absorption.map((k) => Math.exp(LIGHT * k * value) - 1);
-  const full = lift(most), all = full.reduce((sum, value) => sum + value * value, 0);
-  return {
-    gains: absorption.map((k) => Math.exp(k * most)) as [number, number, number],
-    cover: Uint8Array.from(density, (value) => (value ? Math.round(255 * Math.min(1, lift(value).reduce((sum, part, c) => sum + part * full[c]!, 0) / all)) : 0)),
-  };
 }
 
 /** The see-through brown stains on a print: rings of a cup, blotches of damp. */
@@ -216,7 +223,6 @@ export function findStains(photo: RestoreImage): Stain[] {
       }
 
       const touchesEdge = bx <= 4 || by <= 4 || bx + bw >= w - 4 || by + bh >= h - 4;
-      if (touchesEdge && !ringPass) continue;
 
       const pad = Math.max(14, Math.round(Math.max(bw, bh) * 0.30));
       const x0 = Math.max(0, bx - pad);
@@ -334,13 +340,14 @@ export function findStains(photo: RestoreImage): Stain[] {
 
       const isHollowCandidate = holePixels > comp.pixels * 0.22;
       const activeQuads = [0, 1, 2, 3].filter((q) => quadCount[q]! >= 10);
-      if (activeQuads.length < 3) continue;
+      if (activeQuads.length < (touchesEdge ? 2 : 3)) continue;
       const qGBs = activeQuads.map((q) => quadGB[q]! / quadCount[q]!);
       const qRGs = activeQuads.map((q) => quadRG[q]! / quadCount[q]!);
       const quadSpanGB = Math.max(...qGBs) - Math.min(...qGBs);
       const quadSpanRG = Math.max(...qRGs) - Math.min(...qRGs);
-      if (!isHollowCandidate && (quadSpanGB > 0.14 || quadSpanRG > 0.12)) continue;
-      if (isHollowCandidate && (quadSpanGB > 0.34 || quadSpanRG > 0.26)) continue;
+      const maxSpanGB = isHollowCandidate ? 0.34 : touchesEdge ? 0.22 : 0.14;
+      const maxSpanRG = isHollowCandidate ? 0.26 : touchesEdge ? 0.16 : 0.12;
+      if (quadSpanGB > maxSpanGB || quadSpanRG > maxSpanRG) continue;
 
       const meanRG = ringSumRG / ringIdx.length;
       const meanGB = ringSumGB / ringIdx.length;
@@ -353,7 +360,7 @@ export function findStains(photo: RestoreImage): Stain[] {
         const gi = (y0 + y) * w + (x0 + x);
         ringVarC += (rg[gi]! - meanRG) ** 2 + (gb[gi]! - meanGB) ** 2;
       }
-      if (Math.sqrt(ringVarC / ringIdx.length) > (isHollowCandidate ? 0.26 : 0.15)) continue;
+      if (Math.sqrt(ringVarC / ringIdx.length) > (isHollowCandidate ? 0.26 : touchesEdge ? 0.19 : 0.15)) continue;
 
       // Interpolate clean local background across the stain box using luminance-compatible bilateral sampling from the
       // clean outer ring (so dark mountain rock never bleeds up into stained blue sky!).
@@ -424,7 +431,14 @@ export function findStains(photo: RestoreImage): Stain[] {
           if (region[i]) { rimDensSum += dens; rimDensCount += 1; }
           else { holeDensSum += dens; holeDensCount += 1; }
           if (distOut[i + 1] === 1 || distOut[i - 1] === 1 || distOut[i + pw] === 1 || distOut[i - pw] === 1) {
-            borderGradSum += Math.hypot(logY[gi + 1]! - logY[gi - 1]!, logY[gi + w]! - logY[gi - w]!);
+            // Measure only the non-amber (foreign) component of the border step so strong dried water rims are not
+            // rejected while sharp opaque photo objects still fail.
+            const foreign = (a: number, b: number) => {
+              const dr = logR[a]! - logR[b]!, dg = logG[a]! - logG[b]!, db = logB[a]! - logB[b]!;
+              const t = (dr * 0.24 + dg * 0.50 + db) / 1.3076;
+              return Math.hypot(dr - t * 0.24, dg - t * 0.50, db - t);
+            };
+            borderGradSum += Math.hypot(foreign(gi + 1, gi - 1), foreign(gi + w, gi - w));
             borderGradCount += 1;
           }
         }
@@ -448,22 +462,23 @@ export function findStains(photo: RestoreImage): Stain[] {
       const roughRatio = insideRough / Math.max(0.045, ringRough);
 
       if (isRing) {
-        if (-meanDY > 0.48 || borderGrad > 0.28) continue;
+        if (-meanDY > 0.48 || borderGrad > 0.36) continue;
       } else {
+        // The small-radius ring pass is only for hollow rings; solid blobs belong to the wider passes so fragments
+        // on one side of a horizon or baseboard cannot truncate a full water stain.
+        if (ringPass) continue;
         // Non-ring blotch must be compact (rejects flat drop shadows like lamp bases on beige tables!),
-        // interior, smooth-edged, and follow Beer-Lambert amber darkening.
-        if (touchesEdge) continue;
+        // and follow Beer-Lambert amber darkening; borderGrad measures only the non-amber step so sharp dark rims pass.
         if (aspect > 2.15) continue;
-        if (borderGrad > 0.20) continue;
-        if (roughRatio > 1.85 || roughRatio < 0.35) continue;
+        if (borderGrad > 0.36) continue;
+        if (roughRatio > 2.1 || (ringRough > 0.045 && roughRatio < 0.30)) continue;
         const cov = sumDGB_DY / insideCount - meanDGB * (-meanDY);
         const varGB = Math.max(1e-7, sumDGB2 / insideCount - meanDGB * meanDGB);
         const varY = Math.max(1e-7, sumDY2 / insideCount - meanDY * meanDY);
         const corr = cov / Math.sqrt(varGB * varY);
-        const strongAmberFilm = meanDGB >= 0.12 && meanDY <= -0.10 && borderGrad <= 0.16;
-        if (!strongAmberFilm && corr < 0.42) continue;
-        if (strongAmberFilm && corr < 0.12) continue;
-        if (-meanDY / meanDGB > 1.32) continue;
+        const clearAmberFilm = meanDGB >= 0.11 && meanDY <= -0.06;
+        if (!clearAmberFilm && corr < 0.42) continue;
+        if (-meanDY / meanDGB > 2.1) continue;
       }
 
       // Measure exact outer edge, per-color radial profile, absorption, and density in polar coordinates.
@@ -491,7 +506,7 @@ export function findStains(photo: RestoreImage): Stain[] {
       };
       // What is left of a stain already lifted is not another one.
       if (centers.some((other) => Math.hypot((other.cx - place.cx) / Math.max(other.rx, place.rx), (other.cy - place.cy) / Math.max(other.ry, place.ry)) < 0.6)) continue;
-      const [first, ...rest] = measured.layers.map((layer) => liftOf(layer, measured.absorption));
+      const [first, ...rest] = measured.passes.map(({ density, absorption }) => liftOf(density, absorption));
       if (!first) continue;
       const { x, y, width, height, columns, rows } = measured;
       const stain: Stain = { x, y, width, height, columns, rows, ...first, ...(rest.length ? { extra: rest } : {}) };
@@ -519,7 +534,10 @@ export function findStains(photo: RestoreImage): Stain[] {
   };
 
   let peeled = 0;
-  for (const [minRad, frac, minDGB, ring] of [[12, 0.10, 0.085, true], [24, 0.26, 0.075, false]] as const) {
+  for (const [minRad, frac, minDGB, ring] of [
+    [12, 0.10, 0.085, true],
+    [24, 0.26, 0.075, false],
+  ] as const) {
     for (let pass = 0; pass < 2 && stains.length < 8; pass += 1) {
       if (pass > 0 && stains.length === peeled) break;
       if (stains.length > peeled) { peelFound(peeled); peeled = stains.length; }
