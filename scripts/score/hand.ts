@@ -1,9 +1,9 @@
 /**
- * How well does an AI work with the brush? Sixty photos with a damage of our own making, a wish in plain words, and a small
- * model that has nothing but the command `hand`. The photo as it was is the answer; no model judges. By hand only:
+ * How well does an AI work with the brush? Sixty photos with a damage of our own making and a wish in plain words. Any program
+ * that has the command `hand` may be the one that works: it reads `DIR/cases/KEY.jpg` and `KEY.txt` and leaves its finished
+ * photo in `DIR/rounds/ROUND/KEY/result.jpg`. The photo as it was is the answer; no model judges. By hand only, all of it offline:
  *
  *   npx vite-node scripts/score/hand.ts make DIR PHOTOS [case ...]    does the damage (PHOTOS: a folder of good photos)
- *   npx vite-node scripts/score/hand.ts ask DIR ROUND MODEL [case ...] lets the model work, three at a time (uses the Claude login)
  *   npx vite-node scripts/score/hand.ts replay DIR ROUND NEW [case ...] plays the strokes of ROUND again with today's brush, free
  *   npx vite-node scripts/score/hand.ts score DIR ROUND [case ...]     one line for each case, the number as the last line
  *
@@ -11,7 +11,6 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadHandImage, saveHandImage } from '../hand/io';
 import { HAND_CASES } from './handCases';
@@ -51,22 +50,6 @@ async function threeAtATime<T>(list: readonly T[], work: (one: T) => Promise<voi
   await Promise.all([0, 1, 2].map(async () => { for (let one = left.shift(); one; one = left.shift()) await work(one); }));
 }
 
-async function ask([round, model, ...names]: readonly string[]): Promise<void> {
-  const env = { ...process.env };
-  for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_EFFORT', 'CLAUDE_CODE_SIMPLE']) delete env[name];
-  await threeAtATime(chosen(names), async ([key]) => {
-    const folder = placeOf(round!, key), log = join(folder, 'talk.jsonl');
-    if (existsSync(log)) return;
-    mkdirSync(folder, { recursive: true });
-    const wish = readFileSync(join(DIR, 'cases', `${key}.txt`), 'utf8'), start = Date.now();
-    const words = `You retouch one photo for a person, with one command and nothing else: npm --silent run hand -- guide   (read this first; it explains look, play and adjust).\n\nThe photo: ${photoOf(key)}\nWhat the person wants: "${wish}"\n\nWrite everything you make into ${folder}/ and nowhere else. The finished photo is ${folder}/result.jpg. The folder is there. Look at pictures with the Read tool, write plans with the Write tool, and give each command alone, without pipes or &&; anything else is refused. You have 12 turns in all, so do several things in one turn where you can. Do only what the person wants. Finish with one honest sentence on how it looks.`;
-    const out = await run(join(homedir(), '.local/bin/claude'), ['-p', words, '--model', model!, '--max-turns', '12', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--permission-mode', 'default', '--output-format', 'stream-json', '--verbose',
-      '--add-dir', DIR, '--tools', 'Bash,Read,Write', '--allowedTools', 'Bash(npm --silent run hand:*)', `Read(/${DIR}/cases/**)`, `Read(/${folder}/**)`, `Edit(/${folder}/**)`], env, 12);
-    writeFileSync(log, out);
-    console.log(key, `${Math.round((Date.now() - start) / 1000)} s`, resultIn(folder) ? 'result' : 'nothing');
-  });
-}
-
 async function replay([round, next, ...names]: readonly string[]): Promise<void> {
   await threeAtATime(chosen(names), async ([key]) => {
     const result = resultIn(placeOf(round!, key)), folder = placeOf(next!, key);
@@ -91,5 +74,5 @@ async function score([round, ...names]: readonly string[]): Promise<void> {
   console.log(JSON.stringify({ area: 'hand', ...count }));
 }
 
-const VERBS: Readonly<Record<string, (args: readonly string[]) => Promise<void>>> = { make, ask, replay, score };
-await (VERBS[verb ?? ''] ?? (async () => { console.log('make, ask, replay or score: see the top of this file.'); }))(rest);
+const VERBS: Readonly<Record<string, (args: readonly string[]) => Promise<void>>> = { make, replay, score };
+await (VERBS[verb ?? ''] ?? (async () => { console.log('make, replay or score: see the top of this file.'); }))(rest);
