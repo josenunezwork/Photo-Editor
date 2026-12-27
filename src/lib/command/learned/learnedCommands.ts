@@ -41,6 +41,8 @@ export const LIMITS = {
   noPicture: 0.8,
   /** The same for a row of two or three together ("make it look like a painting"): on held-back sentences right in 184 of 188, and in the way of 3 of 263 wishes for a picture. */
   noPictureRow: 0.9,
+  /** No more than this for "no command" and for a new picture among it: then the nearest jobs of the app stand where the paid card would open. */
+  noCard: 0.1,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -105,6 +107,16 @@ export function surelyMeansACommand(sentence: string): boolean {
   if (commandCertainty(sentence) >= LIMITS.noPicture) return true;
   const near = reader ? clearestReading(reader, sentence).slice(0, 3).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)) : [];
   return near.length > 1 && near.reduce((sum, { share }) => sum + share, 0) >= LIMITS.noPictureRow;
+}
+
+/**
+ * For words that read like a wish for a new picture and got no button: when next to nothing speaks for a picture, the likeliest
+ * jobs of the app, however unsure the reader is between them. Three free buttons to choose from are better than a paid card.
+ */
+export function nearestInsteadOfACard(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
+  const guesses = reader ? clearestReading(reader, sentence) : [];
+  if (guesses.length === 0 || guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0) > LIMITS.noCard) return [];
+  return guesses.filter(({ id, share }) => !isNone(id) && share >= LIMITS.each && mayOffer(id, sentence)).slice(0, 3).flatMap(({ id }) => commands.find(one => catalogId(one) === id) ?? []);
 }
 
 /**

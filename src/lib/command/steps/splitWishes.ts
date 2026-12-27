@@ -9,7 +9,7 @@ const FILLER = /^(?:i'd|i would|i want|i'd like|can you|could you|a|an|the|some|
 const BEGINS = '(?:make|crop|cut|turn|rotate|flip|mirror|save|export|download|print|add|bump|raise|lower|trim|fix|merge|flatten|group|lock|unlock|align|draw|paint|open|close|find|fit|extend|zoom|print|deselect|put|place|write|remove|delete|erase|hide|show|blur|sharpen|brighten|darken|lighten|resize|scale|straighten|select|invert|fill|center|move|duplicate|copy|undo|convert|change|set|give|take|get|reduce|increase|lift|boost|smooth|soften|share|zoom|bring|more|less|warmer|cooler|brighter|darker|sharper|smaller|bigger|lighter|square|black|sepia|vintage|denoise|dehaze|posterize|pixelate|desaturate|colorize|whiten|enlarge|shrink|restore|clean|correct|apply|feather|tint|fade|retouch|censor|warm|cool|adjust|color|colour|tone|mute|saturate|expand|stretch|swap|replace|push|pull|drop|use|let|frame|round|stamp|type|liven|have)';
 /** "Flip it an save", "crop n rotate", "flip + sepia". */
 const TYPED_AND = new RegExp(`\\s+(?:an|n|nd|adn|und|&|\\+)\\s+(?=(?:it |then )?${BEGINS}\\b)|\\s+\\+\\s+(?=\\p{L})`, 'giu');
-const JOINERS = /\s*(?:[,;]\s*(?!\d)|[.!?]\s+|\n+|\s(?:and then|and after that|and|&|then|plus|also|after that|afterwards|as well as|followed by|when (?:that|this|it)(?:'s| is) done|once (?:that|this|it)(?:'s| is) done)(?=[\s,]))[\s,]*(?:(?:and|then|also|plus|after that|afterwards|finally|lastly|at the end|when (?:that|this|it)(?:'s| is) done|once (?:that|this|it)(?:'s| is) done)[\s,]+)*/iu;
+const JOINERS = /\s*(?:[,;]\s*(?!\d)|(?<!\b(?:ca?|st|nr|mrs?|dr|vol))[.!?]\s+|\n+|\s(?:and then|and after that|and|&|then|plus|also|after that|afterwards|as well as|followed by|when (?:that|this|it)(?:'s| is) done|once (?:that|this|it)(?:'s| is) done)(?=[\s,]))[\s,]*(?:(?:and|then|also|plus|after that|afterwards|finally|lastly|at the end|when (?:that|this|it)(?:'s| is) done|once (?:that|this|it)(?:'s| is) done)[\s,]+)*/iu;
 const LEAD = /^(?:first(?: of all)?|firstly|second(?:ly)?|third(?:ly)?|next|finally|lastly|at the end|in the end|afterwards|if possible|with)[\s,]+(?=\S)/iu;
 
 const ING: Readonly<Record<string, string>> = { cropping: 'crop', cutting: 'cut', flipping: 'flip', saving: 'save', making: 'make', resizing: 'resize', rotating: 'rotate', removing: 'remove', erasing: 'erase', duplicating: 'duplicate', scaling: 'scale', putting: 'put', hiding: 'hide', reducing: 'reduce', increasing: 'increase', smoothing: 'smooth', setting: 'set', taking: 'take', giving: 'give', blurring: 'blur', moving: 'move' };
@@ -147,11 +147,12 @@ export function splitWishes(message: string): string[] {
     .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' ').replaceAll('\u0002', ',').replace(LEAD, '')))
     .filter(piece => piece.length > 0 && !FILLER.test(piece));
   const isSquare = said.some(piece => /\bsquare\b/iu.test(piece));
+  const isCut = isSquare || said.some(piece => /\b(?:crop(?:ped)?|cut|trim|portrait|landscape|(?:re)?siz(?:e|ed))\b|\d ?[:x] ?\d/iu.test(piece));
   const pieces = said.flatMap(piece => {
     // "Make it square with a white background": two wishes, though nothing but "with" joins them.
     const [, wish, color] = ON_A_BACKGROUND.exec(piece) ?? [];
     return wish && color ? [wish, `make the background ${color}`] : [piece];
-  }).map(piece => piece.replace(PIXELS_ALONE, isSquare ? 'resize it to $1 px wide' : 'resize it to $1 px on the long side'));
+  }).map(piece => !isCut ? piece : piece.replace(PIXELS_ALONE, isSquare ? 'resize it to $1 px wide' : 'resize it to $1 px on the long side'));
   const shared = shareWhatIsSaidOnce(pieces.length > 1 ? sayWhatItIs(joinWhatBelongsTogether(pieces.map(asAnOrder))) : pieces);
   // "Blur the background and the colors a bit stronger".
   return shared.map((piece, at) => at > 0 && THING_AND_HOW_IT_SHOULD_BE.test(piece) ? `make ${piece}` : piece);

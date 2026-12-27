@@ -42,7 +42,7 @@ const WHERE_IT_IS = / (?:in|from|at|on) the (?:back|background|front|corner|left
 const TAKES_A_THING_AWAY = /^(?:remove|erase|delete|take out|take away|get rid of) (?:the|that|those|this|a|an|all)? ?(?!.*\b(?:layers?|selection|mask|text|background|guides?|group|effects?|styles?|label|color)\b)\p{L}/iu;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
 /** "And keep the edges" says how, not what else. */
-const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
+const CONDITION = /^(?:but )?(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
 /** Only looked at or arranged on the screen: in which order that is done changes nothing. */
 const ON_SCREEN_ONLY = new Set(['View', 'Window', 'Help']);
 

@@ -16,12 +16,13 @@ import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/co
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
+import { asTyped } from '@/lib/command/values/spokenWords';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
-import { meansOneCommand, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -132,7 +133,10 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   // What the learned reader makes of it has the last word, but not over a layer called by its name.
   const settle = (words: string, found: PaletteCommand[]) => (found.some(isForNamedLayer) ? found : withoutOppositeSwitch(settleOffer(commands, words, found), words));
   const surely = surelyMeansACommand(job);
-  if (!surely && !meansOneCommand(job)) return settle(part, byName(part, !picture));
+  if (!surely && !meansOneCommand(job)) {
+    const found = settle(part, byName(part, !picture));
+    return found.length > 0 || !asksForNewPicture(message) ? found : nearestInsteadOfACard(commands, job);
+  }
   const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));
 }
@@ -192,7 +196,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
-    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
+    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, asTyped(said, message)])), complete, numbered, missed, answersMessage: drafted || ofMessage });
   if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
   if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
