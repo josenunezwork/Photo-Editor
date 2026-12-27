@@ -3257,4 +3257,12 @@ describe('the project page sections of waves 3 and 4', () => {
     expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('menu-rare-sure-perspective')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
+
+  it('keeps quick photo edit runner in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.ts', mode)).toBe('menu-rare-quick-photo-edit');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.worker.ts', mode)).toBe('menu-rare-quick-photo-edit');
+    }
+    expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
 });

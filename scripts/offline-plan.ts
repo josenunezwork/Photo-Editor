@@ -103,6 +103,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/otherPhoto.worker.js': background('Add from Another Photo'),
   'worker-lazy/openRasterLooksDifferent.worker.js': background('checking opened OpenRaster files'),
   'worker-lazy/autoLensCorrection.worker.js': background('Lens Correction Auto'),
+  'worker-lazy/quickPhotoEdit.worker.js': background('quick photo edits'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),

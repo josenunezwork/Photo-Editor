@@ -486,6 +486,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.
   'menu-rare-sure-perspective': ['src/tools/surePerspective.ts'],
+  // Quick photo edits from Search Commands and automation: shares Ask's measured compiler, loaded on demand.
+  'menu-rare-quick-photo-edit': ['src/ui/canvas/quickPhotoEdit.ts', 'src/ui/canvas/quickPhotoEdit.worker.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
