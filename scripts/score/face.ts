@@ -325,24 +325,19 @@ function report(outcomes: readonly FaceOutcome[]): void {
     );
   }
   const count = (list: readonly FaceOutcome[], v: Verdict) => list.filter((o) => o.verdict === v).length;
-  console.log(`\n${'fault'.padEnd(16)}${['cases', 'right', 'wrong', 'stopped'].map((h) => h.padStart(8)).join('')}   work  count`);
-  for (const kind of [...new Set(reScored.map((o) => o.case.kind))]) {
-    const some = reScored.filter((o) => o.case.kind === kind);
-    const part = (h: 'work' | 'count') => {
-      const of = some.filter((o) => o.case.half === h);
-      return `${count(of, 'right')}/${of.length}`.padStart(7);
-    };
-    console.log(`${kind.padEnd(16)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map((n) => String(n).padStart(8)).join('')}${part('work')}${part('count')}`);
-  }
-  console.log(`\n${'tool'.padEnd(18)}${['cases', 'right', 'wrong', 'stopped'].map((h) => h.padStart(8)).join('')}   work  count`);
-  for (const tool of [...new Set(reScored.map((o) => o.case.tool))]) {
-    const some = reScored.filter((o) => o.case.tool === tool);
-    const part = (h: 'work' | 'count') => {
-      const of = some.filter((o) => o.case.half === h);
-      return `${count(of, 'right')}/${of.length}`.padStart(7);
-    };
-    console.log(`${tool.padEnd(18)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map((n) => String(n).padStart(8)).join('')}${part('work')}${part('count')}`);
-  }
+  const printGroup = (title: string, width: number, keyOf: (o: FaceOutcome) => string) => {
+    console.log(`\n${title.padEnd(width)}${['cases', 'right', 'wrong', 'stopped'].map((h) => h.padStart(8)).join('')}   work  count`);
+    for (const key of [...new Set(reScored.map(keyOf))]) {
+      const some = reScored.filter((o) => keyOf(o) === key);
+      const part = (h: 'work' | 'count') => {
+        const of = some.filter((o) => o.case.half === h);
+        return `${count(of, 'right')}/${of.length}`.padStart(7);
+      };
+      console.log(`${key.padEnd(width)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map((n) => String(n).padStart(8)).join('')}${part('work')}${part('count')}`);
+    }
+  };
+  printGroup('fault', 16, (o) => o.case.kind);
+  printGroup('tool', 18, (o) => o.case.tool);
   const line = (list: readonly FaceOutcome[]) => ({
     of: list.length,
     right: count(list, 'right'),

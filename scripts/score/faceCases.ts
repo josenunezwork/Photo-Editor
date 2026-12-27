@@ -44,43 +44,28 @@ export interface FaceLandmarks {
   readonly features: Readonly<Record<string, FracBox>>;
 }
 
+const CURLS_LANDMARKS: FaceLandmarks = {
+  skin: 'light',
+  faceBox: [0.515, 0.215, 0.715, 0.595],
+  faceWidth: 0.185,
+  underEyes: [
+    [[0.538, 0.396], [0.553, 0.402], [0.568, 0.396]],
+    [[0.610, 0.394], [0.633, 0.401], [0.656, 0.391]],
+  ],
+  features: {
+    leftBrow: [0.532, 0.332, 0.578, 0.352],
+    rightBrow: [0.602, 0.324, 0.668, 0.345],
+    leftEye: [0.536, 0.362, 0.576, 0.386],
+    rightEye: [0.608, 0.356, 0.656, 0.382],
+    nostrils: [0.572, 0.436, 0.616, 0.456],
+    lips: [0.562, 0.478, 0.646, 0.525],
+    marks: [0.624, 0.412, 0.676, 0.474],
+  },
+};
+
 export const FACES: Readonly<Record<PortraitId, FaceLandmarks>> = {
-  'portrait-curls': {
-    skin: 'light',
-    faceBox: [0.515, 0.215, 0.715, 0.595],
-    faceWidth: 0.185,
-    underEyes: [
-      [[0.538, 0.396], [0.553, 0.402], [0.568, 0.396]],
-      [[0.610, 0.394], [0.633, 0.401], [0.656, 0.391]],
-    ],
-    features: {
-      leftBrow: [0.532, 0.332, 0.578, 0.352],
-      rightBrow: [0.602, 0.324, 0.668, 0.345],
-      leftEye: [0.536, 0.362, 0.576, 0.386],
-      rightEye: [0.608, 0.356, 0.656, 0.382],
-      nostrils: [0.572, 0.436, 0.616, 0.456],
-      lips: [0.562, 0.478, 0.646, 0.525],
-      marks: [0.624, 0.412, 0.676, 0.474],
-    },
-  },
-  'portrait-day': {
-    skin: 'light',
-    faceBox: [0.515, 0.215, 0.715, 0.595],
-    faceWidth: 0.185,
-    underEyes: [
-      [[0.538, 0.396], [0.553, 0.402], [0.568, 0.396]],
-      [[0.610, 0.394], [0.633, 0.401], [0.656, 0.391]],
-    ],
-    features: {
-      leftBrow: [0.532, 0.332, 0.578, 0.352],
-      rightBrow: [0.602, 0.324, 0.668, 0.345],
-      leftEye: [0.536, 0.362, 0.576, 0.386],
-      rightEye: [0.608, 0.356, 0.656, 0.382],
-      nostrils: [0.572, 0.436, 0.616, 0.456],
-      lips: [0.562, 0.478, 0.646, 0.525],
-      marks: [0.624, 0.412, 0.676, 0.474],
-    },
-  },
+  'portrait-curls': CURLS_LANDMARKS,
+  'portrait-day': CURLS_LANDMARKS,
   'skin/man-dark-skin': {
     skin: 'dark',
     faceBox: [0.255, 0.155, 0.775, 0.710],

@@ -235,24 +235,25 @@ function underEyeCover(look: SkinLook, away: Float32Array, reach: number, fallba
   const maxSpan = Math.max(3, Math.ceil(face * 0.045));
   const minLuma = Math.max(0.004, fallbackLight * 0.05);
   const fullLuma = Math.max(0.012, fallbackLight * 0.14);
+  const skinAt = (i: number): number => (selected ? (selected[i]! > 0.01 ? Math.min(1, rawSkin[i]! / selected[i]!) : 0) : rawSkin[i]!);
   const isWarmRing = (i: number): boolean => {
     if (!opaque[i] || (selected && !(selected[i]! > 0.01))) return false;
     const r = rawTone[0][i]!, g = rawTone[1][i]!, b = rawTone[2][i]!;
     const luma = linearLuma709(r, g, b);
-    return r > b * 1.08 && r >= g * 0.95 && b / Math.max(1e-4, r) < 0.78 && luma > minLuma && luma < fallbackLight * 0.95;
+    return r >= g * 0.95 && b / Math.max(1e-4, r) < 0.78 && luma > minLuma && luma < fallbackLight * 0.95;
   };
   const isBracketed = (u: number, v: number): boolean => {
     let above = false, below = false;
-    for (let d = 1; d <= maxSpan && !above; d += 1) if (v - d >= 0 && rawSkin[(v - d) * width + u]! > 0.6) above = true;
+    for (let d = 1; d <= maxSpan && !above; d += 1) if (v - d >= 0 && skinAt((v - d) * width + u) > 0.6) above = true;
     if (!above) return false;
-    for (let d = 1; d <= maxSpan && !below; d += 1) if (v + d < height && rawSkin[(v + d) * width + u]! > 0.6) below = true;
+    for (let d = 1; d <= maxSpan && !below; d += 1) if (v + d < height && skinAt((v + d) * width + u) > 0.6) below = true;
     return below;
   };
-  // Seed BFS strictly on the user's drawn centerline where `rawSkin` dipped below 0.65.
+  // Seed BFS strictly on the user's drawn centerline where underlying skin dipped below 0.65.
   const seedBand = Math.max(2, reach * 0.35), maxBand = reach * 0.95;
   const visited = new Uint8Array(size), queue: number[] = [];
   for (let i = 0; i < size; i += 1) {
-    if (away[i]! > seedBand || rawSkin[i]! >= 0.65 || !isWarmRing(i)) continue;
+    if (away[i]! > seedBand || skinAt(i) >= 0.65 || !isWarmRing(i)) continue;
     const u = i % width, v = (i / width) | 0;
     if (!isBracketed(u, v)) continue;
     visited[i] = 1;
@@ -265,26 +266,29 @@ function underEyeCover(look: SkinLook, away: Float32Array, reach: number, fallba
       const nu = u + dx, nv = v + dy;
       if (nu < 0 || nv < 0 || nu >= width || nv >= height) continue;
       const ni = nv * width + nu;
-      if (visited[ni] || away[ni]! > maxBand || rawSkin[ni]! >= 0.65 || !isWarmRing(ni) || !isBracketed(nu, nv)) continue;
+      if (visited[ni] || away[ni]! > maxBand || skinAt(ni) >= 0.65 || !isWarmRing(ni) || !isBracketed(nu, nv)) continue;
       visited[ni] = 1;
       queue.push(ni);
     }
   }
-  const recovered = rawSkin.slice();
+  const delta = new Float32Array(size), combined = new Float32Array(size);
+  for (let i = 0; i < size; i += 1) combined[i] = skinAt(i);
   for (const i of queue) {
-    const luma = linearLuma709(rawTone[0][i]!, rawTone[1][i]!, rawTone[2][i]!);
-    const weight = ramp(minLuma, fullLuma, luma) * (selected ? selected[i]! : 1);
-    recovered[i] = Math.max(recovered[i]!, weight);
+    const weight = ramp(minLuma, fullLuma, linearLuma709(rawTone[0][i]!, rawTone[1][i]!, rawTone[2][i]!));
+    if (weight > combined[i]!) {
+      delta[i] = weight - combined[i]!;
+      combined[i] = weight;
+    }
   }
-  const closed = closedIn(recovered, width, height, face);
+  const closed = closedIn(combined, width, height, face);
+  // Feather only the recovered dip so surrounding skin edges stay crisp and closed eye interiors stay strictly zero.
+  boxBlur(delta, width, height, Math.max(1, face * 0.004));
   const eyeSkin = new Float32Array(size);
-  for (let i = 0; i < size; i += 1) eyeSkin[i] = recovered[i]! * (1 - closed[i]!);
-  boxBlur(eyeSkin, width, height, Math.max(1, face * 0.004));
-  // Hard-clamp post-blur to opaque pixels inside the active selection (and never bleed into untouched non-skin regions).
   for (let i = 0; i < size; i += 1) {
-    if (!opaque[i]) { eyeSkin[i] = 0; continue; }
-    if (selected) eyeSkin[i]! *= selected[i]!;
-    if (!visited[i] && rawSkin[i]! <= 0) eyeSkin[i] = 0;
+    if (!opaque[i]) continue;
+    const sel = selected ? selected[i]! : 1;
+    const add = visited[i] || rawSkin[i]! > 0 ? delta[i]! * sel : 0;
+    eyeSkin[i] = Math.min(sel, (rawSkin[i]! + add) * (1 - closed[i]!));
   }
   return eyeSkin;
 }
@@ -322,16 +326,18 @@ export function tiredEyes(look: SkinLook, lines: readonly (readonly Point[])[]):
     const fallbackLight = linearLuma709(...fallback);
     const eyeSkin = underEyeCover(look, away, reach, fallbackLight);
     const localTone = broadTone(look, eyeSkin, Math.max(1, face * 0.007));
+    const cheek = [0, 0, 0];
     for (let i = 0; i < size; i += 1) {
       const cover = eyeSkin[i]! * (1 - ramp(reach * 0.50, reach * 1.15, away[i]!));
       if (!(cover > 0) || !(localTone[0][i]! > 0)) continue;
       const u = i % width, cw = colWeight[u]!;
-      const cr = cw > 1e-3 ? colTone[0][u]! / cw : fallback[0], cg = cw > 1e-3 ? colTone[1][u]! / cw : fallback[1], cb = cw > 1e-3 ? colTone[2][u]! / cw : fallback[2];
-      const cheekLight = linearLuma709(cr, cg, cb);
+      cheek[0] = cw > 1e-3 ? colTone[0][u]! / cw : fallback[0];
+      cheek[1] = cw > 1e-3 ? colTone[1][u]! / cw : fallback[1];
+      cheek[2] = cw > 1e-3 ? colTone[2][u]! / cw : fallback[2];
+      const cheekLight = linearLuma709(cheek[0]!, cheek[1]!, cheek[2]!);
       const hereLight = linearLuma709(localTone[0][i]!, localTone[1][i]!, localTone[2][i]!);
       const lighter = Math.min(MOST_LIGHTER, Math.max(1, cheekLight / Math.max(1e-4, hereLight)));
       if (!(lighter > 1.02)) continue;
-      const cheek = [cr, cg, cb] as const;
       for (let c = 0; c < 3; c += 1) {
         const tint = Math.min(1.28, Math.max(0.78, cheek[c]! / Math.max(1e-4, localTone[c]![i]!) / (cheekLight / Math.max(1e-4, hereLight))));
         const gain = Math.max(1, mix(1, lighter * tint, TOWARD_CHEEK * ramp(1.01, 1.07, lighter)));

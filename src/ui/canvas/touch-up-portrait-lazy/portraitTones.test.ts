@@ -148,5 +148,26 @@ describe('Touch Up Portrait', () => {
     const irisAt = ((142 - irisShade!.y) * irisShade!.columns + (160 - irisShade!.x)) * 4;
     expect(irisShade!.data[irisAt + 3]).toBe(0);
     expect(irisShade!.data[irisAt]).toBe(255);
+
+    // 4. Feathered selection (selected = 0.5) scales linearly without squaring, and enclosed eye sclera stays strictly zero.
+    const feathData = new Uint8Array(SIZE * SIZE * 4), feathCov = new Float32Array(SIZE * SIZE), feathSel = new Float32Array(SIZE * SIZE);
+    for (let y = 0, i = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1, i += 1) {
+      if (Math.hypot(x - MIDDLE, y - MIDDLE) > 120) continue;
+      const isLashRing = Math.abs(Math.hypot(x - 160, y - 140) - 6) < 2.2;
+      const isSclera = Math.hypot(x - 160, y - 140) < 3.5;
+      const isRing = Math.abs(y - 151) < 4 && x >= 130 && x <= 190;
+      feathData.set(isLashRing ? [18, 14, 12, 255] : isSclera ? [225, 222, 220, 255] : isRing ? [76, 48, 40, 255] : [115, 78, 60, 255], i * 4);
+      const sel = x >= 160 ? 1 : 0.5;
+      feathSel[i] = sel;
+      feathCov[i] = (isLashRing || isRing ? 0 : 1) * sel;
+    }
+    const feathLook = lookAtSkin({ width: SIZE, height: SIZE, data: feathData }, { coverage: feathCov, face: 220, height: SIZE, width: SIZE, selected: feathSel })!;
+    const feathShade = tiredEyes(feathLook, [[{ x: 132, y: 151 }, { x: 160, y: 151 }, { x: 188, y: 151 }]]);
+    expect(feathShade).not.toBeNull();
+    const scleraAt = ((140 - feathShade!.y) * feathShade!.columns + (160 - feathShade!.x)) * 4;
+    expect(feathShade!.data[scleraAt + 3]).toBe(0);
+    // Recovered pixel at x=145 (selected=0.5) should get about half the lift of x=175 (selected=1.0), not a quarter.
+    const liftAt = (px: number) => 255 - feathShade!.data[((151 - feathShade!.y) * feathShade!.columns + (px - feathShade!.x)) * 4]!;
+    expect(liftAt(145)).toBeGreaterThan(liftAt(175) * 0.45);
   });
 });
