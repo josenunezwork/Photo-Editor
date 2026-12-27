@@ -10,15 +10,14 @@ import {
   calendarPaletteColors, computeCalendarPageLayout, createDefaultCalendarSpec, deriveCalendarColors, formatPaperSizeCaption,
   type CalendarDesignId, type CalendarOrientation, type CalendarPaperId, type CalendarSpec, type CalendarTypographyId,
 } from '@/lib/document/calendar/calendarLayout';
-import { photoLayoutIn } from '@/lib/layer/photoLayouts';
 import { readCaptureMetadata } from '@/lib/library/captureMetadata';
 import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { createId } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { ColorSwatch, Dialog, Select, Switch, TextField, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -35,13 +34,9 @@ interface PoolPhoto { readonly key: string; readonly name: string; readonly url:
 const PREVIEW_W = 492, PREVIEW_H = 368, POSTER_H = PREVIEW_H + 108;
 
 function readOpenTabPhotos(): PoolPhoto[] {
-  const { activeTabId, tabs } = useDocumentTabsStore.getState();
-  const activeDoc = useEditorStore.getState().document;
-  return tabs
-    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
-    .filter(({ doc, tab }) => doc && tab.origin !== undefined && !findCalendarPageIdentity(doc) && !photoLayoutIn(doc))
-    .slice(0, 13)
-    .map(({ doc, tab: { displayTitle, id, preview, title } }) => ({ key: `tab-${id}`, name: displayTitle ?? title, url: preview ?? null, tabId: id, size: { w: doc!.width, h: doc!.height }, focus: CENTER_FOCUS }));
+  return readOpenPhotoTabs(13).map(({ name, size, tabId, url }) => ({
+    key: `tab-${tabId}`, name, url, tabId, size, focus: CENTER_FOCUS,
+  }));
 }
 
 function DesignGlyph({ id, chosen }: { readonly id: CalendarDesignId; readonly chosen: boolean }) {
