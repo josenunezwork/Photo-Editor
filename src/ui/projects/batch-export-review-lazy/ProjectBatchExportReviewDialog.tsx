@@ -710,6 +710,18 @@ export function ProjectBatchExportReviewDialog({
   const outputSummary = useMemo(() => draft.longEdgePreset === 'full' ? null
     : summarizeBatchExportOutput(activeDocuments, draft, { originalsUnknown: !usesSavedAppearance }),
   [activeDocuments, draft, usesSavedAppearance]);
+  // Two square sizes carry enlargeToSquare to both folders, so the toggle summarizes the larger square.
+  const enlargeSummary = useMemo(() => {
+    if (draft.longEdgePreset !== 'square' || !outputSummary) return null;
+    if (!twoSizes || secondEdge === null || outputSummary.target === null || secondEdge <= outputSummary.target) {
+      return outputSummary;
+    }
+    return summarizeBatchExportOutput(
+      activeDocuments,
+      { ...draft, customLongEdgePx: secondEdge },
+      { originalsUnknown: !usesSavedAppearance },
+    );
+  }, [activeDocuments, draft, outputSummary, secondEdge, twoSizes, usesSavedAppearance]);
   // What this export leaves behind and what it would send out unfinished, by look state alone. The project is the
   // naming universe; a photo in the export that it does not list is added so its name can be shown.
   const gap = useMemo<ExportGap>(() => {
@@ -1454,6 +1466,38 @@ export function ProjectBatchExportReviewDialog({
             <ClampNotice text={[heldClampText(sizeNotice, { [sizeFieldName]: shownSizePx }), sizeGuard.notice].filter(Boolean).join(' ') || null} />
           </div>
         ) : null}
+        {enlargeSummary && (
+          enlargeSummary.unknown === 0
+            ? enlargeSummary.smaller > 0 && enlargeSummary.target !== null
+            : draft.enlargeToSquare === true
+        ) ? (
+          <div className={INLINE_NOTE_CLASS} data-batch-export-enlarge-square="true">
+            <p className="min-w-0 grow basis-60">
+              {enlargeSummary.unknown > 0
+                ? COPY.enlargeSquare.onUnknown
+                : draft.enlargeToSquare
+                  ? COPY.enlargeSquare.on(enlargeSummary.smaller, enlargeSummary.largestEnlargeFactor)
+                  : COPY.enlargeSquare.off(enlargeSummary.smaller, enlargeSummary.total, enlargeSummary.target!)}
+            </p>
+            <button
+              className={SECONDARY}
+              onClick={() => {
+                const turningOffUnknown = enlargeSummary.unknown > 0 && draft.enlargeToSquare === true;
+                setDraft(({ enlargeToSquare, ...current }) =>
+                  enlargeToSquare ? current : { ...current, enlargeToSquare: true },
+                );
+                if (turningOffUnknown) {
+                  requestAnimationFrame(() => document.getElementById(`${formId}-custom-size`)?.focus());
+                }
+              }}
+              type="button"
+            >
+              {draft.enlargeToSquare
+                ? COPY.enlargeSquare.keepSize(enlargeSummary.unknown > 0 ? 0 : enlargeSummary.smaller)
+                : COPY.enlargeSquare.enlarge(enlargeSummary.smaller)}
+            </button>
+          </div>
+        ) : null}
         {severalActive || lookOnlyMode || (resume && !isTwoSizeExport(resume)) ? null
           : <ExportSecondSize edge={secondEdge} id={`${formId}-second-size`} onChange={setSecondEdge} settings={draft} />}
 
@@ -1522,7 +1566,7 @@ export function ProjectBatchExportReviewDialog({
           <div className="grid gap-1.5" data-batch-export-size-details="true">
             {outputSummary ? (
               <p id={`${formId}-size-help`} className={META_CLASS}>
-                {batchExportOutputHelp(outputSummary, square ? COPY.squareHelp : COPY.longEdgeHelp)}
+                {batchExportOutputHelp(outputSummary, square ? (draft.enlargeToSquare ? COPY.squareEnlargeHelp : COPY.squareHelp) : COPY.longEdgeHelp)}
               </p>
             ) : null}
             {mixedDimensions ? <p className={META_CLASS}>{mixedDimensions}</p> : null}
