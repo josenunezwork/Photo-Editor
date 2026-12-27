@@ -10,7 +10,7 @@ import { createFakeOpfs, type FakeOpfs } from '@/test/fakeOpfs';
 
 const ORIGINALS = 'gimpshop-imported-originals';
 const OWNER = { mine: 'o-11111111-1111-4111-8111-111111111111', other: 'o-22222222-2222-4222-8222-222222222222' };
-const KEPT_DATABASES = ['gimpshop-library', 'gimpshop-library-tiles', 'gimpshop-project-films'];
+const KEPT_DATABASES = ['gimpshop-library', 'gimpshop-library-tiles', 'gimpshop-project-films', 'gimpshop-shown-outlines'];
 const TABLES = ['recentAssets', 'providerKeys', 'creativeExamples', 'creativeContinuity'] as const;
 
 let opfs: FakeOpfs;

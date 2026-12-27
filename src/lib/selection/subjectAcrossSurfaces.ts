@@ -213,19 +213,23 @@ function throughHandles(seed: Uint8Array, unlike: Float32Array, change: (i: numb
   return out;
 }
 
-/** Grows (`value` 1) or shrinks (`value` 0) `plane` by a square of half width `radius`. */
+/** Grows (`value` 1) or shrinks (`value` 0) `plane` by a square of half width `radius` in O(n) time. */
 export function squareMost(plane: Uint8Array, w: number, h: number, radius: number, value: 0 | 1): Uint8Array {
-  let from = plane;
-  for (const [step, length, next, lines] of [[1, w, w, h], [w, h, 1, w]] as const) {
-    const to = from.slice();
-    for (let line = 0; line < lines; line += 1) for (let k = 0; k < length; k += 1) {
-      const i = line * next + k * step;
-      if (from[i] !== value) continue;
-      for (let d = Math.max(-radius, -k); d <= Math.min(radius, length - 1 - k); d += 1) to[i + d * step] = value;
-    }
-    from = to;
+  const n = w * h, mid = new Uint8Array(n), out = new Uint8Array(n);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    let d = radius + 1;
+    for (let x = 0; x < w; x += 1) { d = plane[row + x] === value ? 0 : d + 1; mid[row + x] = d <= radius ? value : plane[row + x]!; }
+    d = radius + 1;
+    for (let x = w - 1; x >= 0; x -= 1) { d = plane[row + x] === value ? 0 : d + 1; if (d <= radius) mid[row + x] = value; }
   }
-  return from;
+  for (let x = 0; x < w; x += 1) {
+    let d = radius + 1;
+    for (let y = 0; y < h; y += 1) { d = mid[y * w + x] === value ? 0 : d + 1; out[y * w + x] = d <= radius ? value : mid[y * w + x]!; }
+    d = radius + 1;
+    for (let y = h - 1; y >= 0; y -= 1) { d = mid[y * w + x] === value ? 0 : d + 1; if (d <= radius) out[y * w + x] = value; }
+  }
+  return out;
 }
 
 /** Where the backdrop gets to from the ends of the photo without crossing an edge, through gaps of three cells or more. */

@@ -241,6 +241,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/paintByNumbers/paintByNumbersLines.ts',
     'src/lib/paintByNumbers/paintByNumbersPdf.ts',
     'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersStraight.ts',
     'src/lib/paintByNumbers/paintByNumbersTypes.ts',
     'src/lib/paintByNumbers/paintByNumbersVector.ts',
     'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
@@ -463,7 +464,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/quiet-thing-lazy/quietThingRules.ts',
   ],
   // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
-  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
+  'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts', 'src/ui/canvas/look-commands-lazy/subjectInBox.ts', 'src/lib/selection/boxCutout.ts', 'src/lib/vector/traceColor.ts'],
   // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.

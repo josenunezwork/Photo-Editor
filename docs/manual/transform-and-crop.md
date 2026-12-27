@@ -107,7 +107,8 @@ its own layer under the photo, so you can remove it later.
 
 **Image ▸ Same in Another Size…** makes a square, a portrait, a story, a banner, a postcard, a letter, an A4 page or your own
 size out of the open picture. Choose one or several. Each opens in its own tab and yours stays as it is. The background
-fills the new shape; words, logos and products keep their proportions and are placed again. Look through each one: the
+fills the new shape; words, logos and products keep their proportions and are placed again. A photo collage keeps its layout
+and fills the new size, with each photo refitted to its frame. Look through each one: the
 app follows simple rules, and you may want to move a line.
 
 ![Same in Another Size with a poster shown as a square, a story, a banner and more; three of them are ticked](../screenshots/sizes.webp)
