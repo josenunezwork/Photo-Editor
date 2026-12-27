@@ -49,8 +49,8 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
-import { readPhotoSharpnessParts } from './photoSharpnessParts';
-import { readPhotoSharpness, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { askPhotoSharpness } from './photoSharpnessParts';
+import { withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentContextualFollowUpV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -1726,7 +1726,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
         if (step) interpreted = withStepIdsV1(interpreted, step);
         if (interpreted.code === 'interpreted') {
-          if (request.attempt.origin === 'local' && sample) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => readPhotoSharpness(readPhotoSharpnessParts(sample.source, sample.sample)));
+          const live = bound ?? read();
+          if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSharpness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
