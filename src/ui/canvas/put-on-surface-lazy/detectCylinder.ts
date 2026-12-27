@@ -131,7 +131,8 @@ export function tryDetectCylinderFromEdges(photo: RgbaBuffer, edges: SurfaceEdge
   const peaks = (dir: -1 | 1) => {
     const out: { x: number; s: number }[] = [];
     for (let x = sx + dir * minHW, end = clamp(sx + dir * maxHW, 4, width - 5); dir < 0 ? x >= end : x <= end; x += dir) { const s = colScore[x]!; if (s >= 8 && s >= colScore[x - 1]! && s >= colScore[x + 1]! && s >= colScore[x - 2]! && s >= colScore[x + 2]!) out.push({ x, s }); }
-    return out.sort((a, b) => b.s - a.s).slice(0, 4).map((c) => c.x);
+    const strongest = [...out].sort((a, b) => b.s - a.s).slice(0, 4);
+    return [...new Set([...strongest, ...out.slice(-3)].map((c) => c.x))];
   };
   const lefts = peaks(-1), rights = peaks(1);
   if (!lefts.length || !rights.length) return null;
@@ -196,7 +197,8 @@ export function tryDetectCylinderFromEdges(photo: RgbaBuffer, edges: SurfaceEdge
       if (hits / Math.max(1, xR - xL - 8) >= 0.62) straightH += 1;
     }
     if (straightH === 2) continue;
-    const score = (colScore[xL]! + colScore[xR]!) * (bodyH / spanW) * (fit.limb ? 1.5 : 1);
+    // The outer outline before a rib or a highlight inside it.
+    const score = (colScore[xL]! + colScore[xR]!) * spanW * (fit.limb ? 1.5 : 1);
     if (score > bestScore) {
       bestScore = score;
       const radius = spanW * 0.5, wrapH = clamp(Math.min(bodyH * 0.68, radius * 1.45), bodyH * 0.38, bodyH * 0.82), centerH = clamp(sy - topY, wrapH * 0.52, bodyH - wrapH * 0.52);

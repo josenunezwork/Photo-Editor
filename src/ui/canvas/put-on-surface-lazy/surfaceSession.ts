@@ -20,14 +20,14 @@ export const PUT_ON_SURFACE_COPY = {
   lightNote: 'How much of the photo’s light lies on the print.', loading: 'Reading the photo…', pick: 'Press the thing in the photo.',
   detecting: 'Looking at the surface…', roundHint: 'Wrapped to the round surface. Drag to move, or drag a corner to size.',
   edgesHint: 'Matched the four edges. Drag any corner to adjust.', quadHint: 'Drag the four corners onto the surface.',
-  pickAgain: 'Pick Another', useCorners: 'Use Four Corners', shown: 'The photo shows the layer on the surface.',
+  pickAgain: 'Pick Another', useCorners: 'Use Four Corners', wrap: 'Wrap Around It', shown: 'The photo shows the layer on the surface.',
   noPhoto: 'There is no photo here to place this layer on.', busy: 'Finish the current edit first.', unread: 'This photo could not be read.',
   changed: 'The photo has changed. Open this window again.', failed: 'That did not work. The photo is as it was.',
   occupied: 'Turn off Before/After compare to preview on the surface.', turnOffCompare: 'Turn Off Compare', cancel: 'Cancel', keep: 'Keep',
 } as const;
 
 export interface SurfacePickState {
-  readonly mode: 'cylinder' | 'quad'; readonly cylinder: SurfaceCylinder | null; readonly placement: CylinderPlacement;
+  readonly mode: 'cylinder' | 'quad'; readonly cylinder: SurfaceCylinder; readonly placement: CylinderPlacement;
   readonly corners: SurfaceQuad; readonly snappedEdges: boolean; readonly warpReady: boolean;
 }
 export interface SurfaceSession {
@@ -138,7 +138,7 @@ export async function openSurfaceSession(
         if (!lOk || !sOk || !wOk || signal.aborted || data.id !== pickSeq) { drop([lOk ? nextL : null, sOk ? nextS : null, wOk ? nextW : null]); if (!signal.aborted && data.id === pickSeq) callbacks.onTrouble(PUT_ON_SURFACE_COPY.failed); return; }
         const old = [lightKept, shineKept, warpedKept];
         lightKept = nextL; shineKept = nextS; warpedKept = nextW; warpedWhole = Boolean(data.warped?.isWhole);
-        const corners = data.cylinder ? (cylinderArtworkCorners(data.cylinder, data.placement, artAspect) ?? data.corners) : data.corners;
+        const corners = data.mode === 'cylinder' ? (cylinderArtworkCorners(data.cylinder, data.placement, artAspect) ?? data.corners) : data.corners;
         callbacks.onPicked({ mode: data.mode, cylinder: data.cylinder, placement: data.placement, corners, snappedEdges: data.snappedEdges, warpReady: data.mode === 'quad' || warpedWhole });
         drop(old);
       });
@@ -166,7 +166,9 @@ export async function openSurfaceSession(
       if (quad) showDoc(buildAfterDoc({ ...flat, quad, rotation: 0 }, light / 100));
     },
     updateCylinder(cylinder, placement, fullRes) { warpSeq += 1; warpedWhole = false; callbacks.onWarpReady(false); ask({ kind: 'warp', id: warpSeq, cylinder, placement, fullRes }); },
-    showCylinder(light, showsBefore) { lastLight = light; lastBefore = showsBefore; inCylinder = true; if (showsBefore) clearPreview(); else if (warpedKept) showDoc(buildAfterDoc(warpedKept.layer, light / 100)); },
+    showCylinder(light, showsBefore) {
+      lastLight = light; lastBefore = showsBefore; inCylinder = true; if (showsBefore) clearPreview(); else if (warpedKept) showDoc(buildAfterDoc(warpedKept.layer, light / 100));
+    },
     keep(pickState, light) {
       if (useEditorStore.getState().document !== document) return PUT_ON_SURFACE_COPY.changed;
       if (!lightKept) return PUT_ON_SURFACE_COPY.failed;

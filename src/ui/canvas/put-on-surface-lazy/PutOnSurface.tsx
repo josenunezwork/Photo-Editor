@@ -64,7 +64,7 @@ export function PutOnSurface({ request }: { readonly request: PutOnSurfaceReques
   const handleCorners = (corners: SurfaceQuad) => { setShowsBefore(false); setPicked((p) => (p ? { ...p, mode: 'quad', corners, warpReady: true } : p)); };
   const handleCylinder = (placement: CylinderPlacement, isFinal: boolean) => {
     setShowsBefore(false);
-    setPicked((p) => { if (!p?.cylinder) return p; session?.updateCylinder(p.cylinder, placement, isFinal); return { ...p, placement, warpReady: false }; });
+    setPicked((p) => { if (!p) return p; session?.updateCylinder(p.cylinder, placement, isFinal); return { ...p, placement, warpReady: false }; });
   };
   const handleKeep = () => { if (!session || !picked) return; const reason = session.keep(picked, light); if (reason) setTrouble(reason); else { keptRef.current = true; close(false); } };
 
@@ -85,7 +85,8 @@ export function PutOnSurface({ request }: { readonly request: PutOnSurfaceReques
         {isEditing ? (
           <div className="flex flex-wrap items-center gap-2">
             <button className={BUTTON_SECONDARY} onClick={() => { setShowsBefore(false); setPicked(null); session.showPick(); }} type="button">{COPY.pickAgain}</button>
-            {picked.mode === 'cylinder' ? <button className={BUTTON_SECONDARY} onClick={() => { setShowsBefore(false); setPicked({ ...picked, mode: 'quad', snappedEdges: false, warpReady: true }); }} type="button">{COPY.useCorners}</button> : null}
+            {picked.mode === 'cylinder' ? <button className={BUTTON_SECONDARY} onClick={() => { setShowsBefore(false); setPicked({ ...picked, mode: 'quad', snappedEdges: false, warpReady: true }); }} type="button">{COPY.useCorners}</button>
+              : <button className={BUTTON_SECONDARY} onClick={() => { setShowsBefore(false); session.updateCylinder(picked.cylinder, picked.placement, true); setPicked({ ...picked, mode: 'cylinder', warpReady: false }); }} type="button">{COPY.wrap}</button>}
           </div>
         ) : null}
         <ClampNotice text={heldClampText(notice, { [COPY.light]: light })} />

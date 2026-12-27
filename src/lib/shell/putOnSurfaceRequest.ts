@@ -27,5 +27,5 @@ export function putOnSurfaceRefusal(document: Document | null, layer: Layer | nu
   if (!layerHasVisibleAncestry(document, layer)) return 'Show the layer first';
   const below = document.layers.slice(0, document.layers.indexOf(layer))
     .some((other) => other.type !== 'group' && other.type !== 'adjustment' && layerHasVisibleAncestry(document, other));
-  return below ? undefined : 'Nothing lies below this layer';
+  return below ? undefined : 'Place a picture or add text over the photo first';
 }

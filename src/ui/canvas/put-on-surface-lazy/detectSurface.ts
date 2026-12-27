@@ -5,7 +5,9 @@ import { fitLinearOls, tryDetectCylinder, tryDetectCylinderFromEdges } from './d
 import { clamp, linearLuma, pointInQuad, SRGB8_TO_LINEAR, type RgbaBuffer, type SurfaceCylinder, type SurfaceEdgeGrid, type SurfaceMaskBox, type SurfacePoint, type SurfaceQuad } from './surfaceMath';
 
 export interface DetectedSurface {
-  readonly mode: 'cylinder' | 'quad'; readonly cylinder: SurfaceCylinder | null; readonly corners: SurfaceQuad;
+  readonly mode: 'cylinder' | 'quad';
+  /** Found when the mode says so; else what "Wrap Around It" starts from, as wide as the thing. */
+  readonly cylinder: SurfaceCylinder; readonly corners: SurfaceQuad;
   readonly snappedEdges: boolean; readonly planarFrameOnly: boolean; readonly mask: Uint8Array; readonly spanPx: number;
 }
 
@@ -219,6 +221,14 @@ function fallbackQuad(w: number, h: number, box: SurfaceMaskBox, seed: SurfacePo
   return [{ x: cx - bw * 0.5, y: cy - bh * 0.5 }, { x: cx + bw * 0.5, y: cy - bh * 0.5 }, { x: cx + bw * 0.5, y: cy + bh * 0.5 }, { x: cx - bw * 0.5, y: cy + bh * 0.5 }];
 }
 
+function uprightCylinder(quad: SurfaceQuad, box: SurfaceMaskBox, w: number, h: number): SurfaceCylinder {
+  const xs = quad.map((p) => p.x), ys = quad.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), mid = (Math.min(...ys) + Math.max(...ys)) * 0.5;
+  const fits = box.w >= x1 - x0 && box.w <= w * 0.72 && box.h <= h * 0.78;
+  const radius = (fits ? box.w : (x1 - x0) * 1.2) * 0.5, top = fits ? box.y : Math.max(0, mid - radius * 1.2), end = fits ? box.y + box.h : Math.min(h, mid + radius * 1.2);
+  const wrapH = Math.min(end - top, radius * 1.45), at = clamp(mid - top, wrapH * 0.5, end - top - wrapH * 0.5);
+  return { originX: fits ? box.x + box.w * 0.5 : (x0 + x1) * 0.5, originY: top, axisX: 0, axisY: 1, radius, spanStart: 0, spanEnd: end - top, theta0: -0.78, theta1: 0.78, h0: at - wrapH * 0.5, h1: at + wrapH * 0.5, rimCurve: radius * 0.12 };
+}
+
 export function detectSurfaceAtPress(photo: RgbaBuffer, seed: SurfacePoint, artAspect: number, isOpaqueRect: boolean): DetectedSurface {
   const edges = buildEdgeGrid(photo), { mask, box } = growSurfaceRegion(photo, edges, seed);
   const cyl = tryDetectCylinder(photo, mask, box, seed) ?? tryDetectCylinderFromEdges(photo, edges, seed);
@@ -238,8 +248,8 @@ export function detectSurfaceAtPress(photo: RgbaBuffer, seed: SurfacePoint, artA
     const y0 = clamp(Math.floor(Math.min(...detected.map((p) => p.y))), 0, photo.height - 1), y1 = clamp(Math.ceil(Math.max(...detected.map((p) => p.y))), 0, photo.height - 1);
     for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if (pointInQuad({ x, y }, detected)) qMask[y * photo.width + x] = 255;
     const span = Math.max(32, Math.hypot(detected[1].x - detected[0].x, detected[1].y - detected[0].y), Math.hypot(detected[3].x - detected[0].x, detected[3].y - detected[0].y));
-    return { mode: 'quad', cylinder: null, corners: fitArtworkIntoQuad(detected, artAspect, isOpaqueRect), snappedEdges: true, planarFrameOnly: frame !== null, mask: qMask, spanPx: span };
+    return { mode: 'quad', cylinder: uprightCylinder(detected, box, photo.width, photo.height), corners: fitArtworkIntoQuad(detected, artAspect, isOpaqueRect), snappedEdges: true, planarFrameOnly: frame !== null, mask: qMask, spanPx: span };
   }
   const corners = fallbackQuad(photo.width, photo.height, box, seed, artAspect);
-  return { mode: 'quad', cylinder: null, corners, snappedEdges: false, planarFrameOnly: false, mask, spanPx: Math.max(32, Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y)) };
+  return { mode: 'quad', cylinder: uprightCylinder(corners, box, photo.width, photo.height), corners, snappedEdges: false, planarFrameOnly: false, mask, spanPx: Math.max(32, Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y)) };
 }
