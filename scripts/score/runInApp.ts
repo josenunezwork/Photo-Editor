@@ -123,5 +123,5 @@ export function reportMarks(area: string, marked: readonly Readonly<{ mark: Mark
   }
   if (marked.length < asked) console.log(`${(asked - marked.length).toString()} cases did not run.`);
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
+  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count', 'work 2', 'count 2'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
 }
