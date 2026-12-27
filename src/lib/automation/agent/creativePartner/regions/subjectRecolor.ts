@@ -715,11 +715,11 @@ export interface PersonPaint { readonly pieces: readonly Uint8Array[]; readonly 
  */
 function fillOwnHue(rgba: FinishSample['data'], piece: Uint8Array, alpha8: Uint8Array): void {
   let x = 0, y = 0;
-  const each = (use: (i: number, hue: number, chroma: number) => void): void => {
+  const each = (visit: (i: number, hue: number, chroma: number) => void): void => {
     for (let i = 0; i < piece.length; i++) {
       if (!piece[i]) continue;
       const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
-      if (chroma > NEUTRAL_CHROMA) use(i, hueOf(r, g, b, max, chroma), chroma);
+      if (chroma > NEUTRAL_CHROMA) visit(i, hueOf(r, g, b, max, chroma), chroma);
     }
   };
   each((i, hue, chroma) => { if (alpha8[i]! > 200) { x += Math.cos(hue * Math.PI / 180) * chroma; y += Math.sin(hue * Math.PI / 180) * chroma; } });

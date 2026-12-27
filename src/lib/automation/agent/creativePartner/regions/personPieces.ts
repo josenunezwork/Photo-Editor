@@ -239,15 +239,20 @@ function nameShoes(cells: Cells, small: Uint8Array, box: { top: number; bottom: 
   const { width, height, kind, share } = cells, tall = box.bottom - box.top;
   if (tall < (box.right - box.left) * 1.6) return;
   const colors = clothColors(small, new Uint8Array(kind.length).fill(1), width, height, 1), leg = [0, 0, 0];
-  const rows = (from: number, to: number, use: (i: number) => void): void => {
+  const rows = (from: number, to: number, visit: (i: number) => void): void => {
     for (let y = Math.max(0, Math.floor(box.top + tall * from)); y <= Math.min(height - 1, box.top + tall * to); y++) for (let x = Math.max(0, Math.floor(box.left)); x <= Math.min(width - 1, box.right); x++) {
-      if (kind[y * width + x] === BODY) use(y * width + x);
+      if (kind[y * width + x] === BODY) visit(y * width + x);
     }
   };
+  const face = [0, 0, 0, 0];
+  for (let i = 0; i < kind.length; i++) if (kind[i] === FACE) { face[3]!++; for (let c = 0; c < 3; c++) face[c]! += colors[i * 3 + c]!; }
+  const bare = (i: number): boolean => face[3]! > 8 && Math.hypot((colors[i * 3]! - face[0]! / face[3]!) * 0.3, colors[i * 3 + 1]! - face[1]! / face[3]!, colors[i * 3 + 2]! - face[2]! / face[3]!) < 11;
   let n = 0;
   rows(0.72, 0.88, i => { n++; for (let c = 0; c < 3; c++) leg[c]! += colors[i * 3 + c]!; });
   if (n < 12) return;
+  // Toes in an open shoe are skin: they look like the face, however the light on the leg is.
   rows(0.88, 1, i => {
+    if (bare(i)) return;
     if (Math.hypot((colors[i * 3]! - leg[0]! / n) * 0.3, colors[i * 3 + 1]! - leg[1]! / n, colors[i * 3 + 2]! - leg[2]! / n) < 9) return;
     kind[i] = WORN;
     for (let c = 0; c < CLASSES; c++) share[c]![i] = c === WORN ? 1 : 0;

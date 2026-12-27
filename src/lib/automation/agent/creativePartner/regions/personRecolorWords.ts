@@ -21,7 +21,6 @@ const CLOTHING_ACCESSORY_RE = new RegExp(`^(?:${CLOTHING_ACCESSORY})$`, 'u');
 const CLOTHING_FEET_RE = new RegExp(`^(?:${CLOTHING_FEET})$`, 'u');
 const CLOTHING_NOUN_RE = new RegExp(`^(?:${CLOTHING_ALL})$`, 'u');
 
-const PERSON_OWNER = `(?:her|his|their|my|our|(?:the\\s+)?(?:woman|man|girl|boy|person|model)['’]s)`;
 const PERSON_OBJECT = `(?:her|him|them|me|us|(?:the\\s+)?(?:woman|man|girl|boy|person|model))`;
 
 // Explicit undressing terms; never bare "strip" ("remove the film strip"), never bare "nude" ("make the dress nude"),
@@ -41,7 +40,9 @@ const REMOVE_CLOTHES_RE = new RegExp(
   `\\b(?:remove|take\\s+off|pull\\s+off|strip\\s+off|erase|delete|get\\s+rid\\s+of|hide|lose|drop)\\s+`
   + `(?:(?:the|her|his|their|my|our|this|that)\\s+)?`
   + `(?:${REMOVAL_TARGET_MODIFIER}\\s+){0,2}`
-  + `(?:${CLOTHING_UPPER}|${CLOTHING_LOWER}|bra|underwear|lingerie)(?=$|[\\s.,!?;:])`,
+  + `(?:${CLOTHING_UPPER}|${CLOTHING_LOWER}|bra|underwear|lingerie)(?=$|[\\s.,!?;:])`
+  // A part of the garment, or one lying about, is a thing like any other.
+  + `(?!\\s+(?:buttons?|logos?|labels?|tags?|prints?|patterns?|pockets?|stains?|wrinkles?|creases?|seams?|zips?|zippers?|(?:in|on) the (?:background|left|right|floor|chair|hook|hanger|wall))\\b)`,
   'iu',
 );
 

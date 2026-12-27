@@ -998,9 +998,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         noteAskAreaBrushUse(activeArea.featheredMask, 'stroke');
         return areaMaskAlpha8V1(activeArea.featheredMask);
       };
-      /** Hair the model did not find can be brushed; a clicked thing is never taken for hair. */
-      const readBrushedAlpha8 = (width: number, height: number): Uint8Array | null =>
-        isAskAreaPointPick(activeAskArea?.featheredMask) ? null : readDraggedAreaAlpha8(width, height);
+      const admitHair = async (narrowed: (alpha8: Uint8Array, width: number, height: number) => Uint8Array | null = whole => whole) => {
+        const { width, height } = request.attempt.source, adapter = native;
+        const sample = bound && await capturePersonSample(bound.renderer, creativePartnerDocumentWithoutSelectionV1(bound.document), width, height, signal);
+        ports.markDirty();
+        // Hair the model did not find can be brushed; a clicked thing is never taken for hair.
+        const hair = (sample && await personHair(sample, signal))
+          ?? (isAskAreaPointPick(activeAskArea?.featheredMask) ? null : readDraggedAreaAlpha8(width, height));
+        if (signal.aborted || !adapter || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
+        const alpha8 = hair && narrowed(hair, width, height);
+        if (!alpha8) return hair ? refused('unsupported') : needsAreaInterpretation();
+        const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8 }, signal);
+        if (admitted.code === 'accepted') subjectBackgroundRegions.set('hair', admitted.region);
+        return admitted;
+      };
       // A rough Brush mark points at an object: requests about the object read the object it points at
       // (askAreaBrushObject.ts has the rule). Null keeps the mark as brushed.
       const readBrushedObjectAlpha8 = async (width: number, height: number): Promise<Uint8Array | null> => {
@@ -1167,17 +1178,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set('face', region);
             } else if (draftScope === 'hair') {
-              const env = bound;
-              const { width, height } = request.attempt.source;
-              const sample = env ? await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal) : null;
-              ports.markDirty();
-              const rawHair = (sample && await personHair(sample, signal)) ?? readBrushedAlpha8(width, height);
-              if (!rawHair) return signal.aborted ? refused('cancelled') : needsAreaInterpretation();
-              const alpha8 = withinProtection(rawHair, width, height);
-              if (!alpha8 || native !== adapter || !environmentCurrent()) return refused(!alpha8 ? 'unsupported' : 'stale-source');
-              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8 }, signal);
+              const admitted = await admitHair(withinProtection);
               if (admitted.code !== 'accepted') return admitted;
-              region = admitted.region; subjectBackgroundRegions.set('hair', region);
+              region = admitted.region;
             } else if (draftScope === 'subject' || draftScope === 'background') {
               const preparation = await loadSubjectBackground();
               const resolved = await preparation.resolvePrepared(draftScope, signal);
@@ -1426,8 +1429,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const { width, height } = request.attempt.source;
             const sample = await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal);
             ports.markDirty();
-            if (signal.aborted) return refused('cancelled');
-            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (!sample) return refused('proof-unavailable');
             const scope = await personScope(sample, confirmedTargetAlpha, askAreaPickPoints(confirmedTargetAlpha && activeAskArea?.featheredMask), target.recolor.person?.wish ?? null, signal);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
@@ -1459,18 +1461,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             continue;
           }
           if (target.target === 'hair') {
-            const env = bound;
-            if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
-            const { width, height } = request.attempt.source;
-            const sample = await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal);
-            ports.markDirty();
-            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
-            const alpha8 = (sample && await personHair(sample, signal)) ?? readBrushedAlpha8(width, height);
-            if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
-            if (!alpha8) return needsAreaInterpretation();
-            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8 }, signal);
+            const admitted = await admitHair();
             if (admitted.code !== 'accepted') return admitted;
-            subjectBackgroundRegions.set('hair', admitted.region);
             bindings.push({ target: 'hair', region: admitted.region });
             continue;
           }
