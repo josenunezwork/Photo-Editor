@@ -13,19 +13,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { pickCases, type Case } from './pickCases';
+import { outlines, type Outline } from './pickOutline';
 import { closePhoto, idle, openPhoto, option, readPhoto, reportMarks, runInApp, sayToAsk, type Mark } from './runInApp';
 
 const only = option('--only'), half = option('--half'), out = option('--out');
-interface Outline { readonly photo: string; readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number, boolean])[])[] }
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-/** Each corner as its step from the one before, two letters a number; `~` marks an unsure one. */
-const outlines = Object.fromEntries(Object.entries(JSON.parse(readFileSync(new URL('./pickOutlines.json', import.meta.url), 'utf8')) as Record<string, { photo: string; size: [number, number]; loops: string[] }>)
-  .map(([name, { photo, size, loops }]): [string, Outline] => [name, { photo, size, loops: loops.map(text => {
-    let x = 0, y = 0;
-    const step = (letters: string) => LETTERS.indexOf(letters[0]!) * 64 + LETTERS.indexOf(letters[1]!) - 2048;
-    return [...text.matchAll(/(..)(..)(~?)/gu)].map(([, across, down, unsure]) => { x += step(across!); y += step(down!); return [x, y, unsure === '~'] as const; });
-  }) }]));
-
 function fill({ size: [width, height], loops }: Outline): Uint8Array {
   const inside = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
