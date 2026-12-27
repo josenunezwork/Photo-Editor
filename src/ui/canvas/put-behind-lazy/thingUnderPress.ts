@@ -46,7 +46,7 @@ export interface ThingUnderPress {
 }
 
 /** The picture without the layer, which may lie over what is looked for. */
-function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
+export function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
   const { height, id, width } = document;
   const picture: Document = {
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
@@ -105,12 +105,13 @@ export async function markedInFront(
   return edgeFromPhoto(whole, read(Math.max(width, height)), behind ? colorOf(alone) : null, signal);
 }
 
-/** What stands under a press, looked for in the picture without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
+/** What stands under a press, looked for in `picture`, the one without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
 export async function thingUnderPress(
   document: Document, layerId: string, point: PressPoint, renderer: Compositor, signal: AbortSignal,
   options: { readonly guess?: boolean; readonly onDownload?: (progress: FinderDownload) => void } = {},
+  picture = pictureWithout(document, layerId, renderer),
 ): Promise<ThingUnderPress> {
-  const picture = pictureWithout(document, layerId, renderer), { finder, thing } = await thingInPicture(picture, point, signal, options);
+  const { finder, thing } = await thingInPicture(picture, point, signal, options);
   if (!thing) return { inFront: null, finder };
   const letters = colorOf(layerAlone(document, layerId, renderer));
   return { inFront: await edgeFromPhoto(thing, picture.read(Math.max(document.width, document.height)), letters, signal), finder };

@@ -1,5 +1,6 @@
 import { enlargeMask } from '@/lib/selection/areaMaskFeather';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
+import { completeMark } from '@/ui/canvas/move-thing-lazy/completeMark';
 import { liftFrom, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
 import { edgeFromPhoto } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
@@ -24,7 +25,9 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
   | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
-  | { readonly id: number; readonly kind: 'cut' | 'lift'; readonly mark: Float32Array; readonly width: number; readonly height: number }
+  | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number }
+  /** `guessed`: the mark was made without the object finder. */
+  | { readonly id: number; readonly kind: 'lift'; readonly mark: Float32Array; readonly guessed: boolean; readonly width: number; readonly height: number }
   /** The answer to a `PlaceToFill`; null when it could not be filled. */
   | { readonly id: number; readonly kind: 'filled'; readonly pixels: Uint8ClampedArray | null };
 export type OtherPhotoValue = PhotoPixels | CutThing | Float32Array | PlaceToFill | LiftedThing | null;
@@ -37,6 +40,8 @@ const SHADOW_EDGE = 1024;
 
 export interface OtherPhotoState {
   photo: PhotoPixels | null;
+  /** The small copy that the window looks for things in. */
+  look?: PhotoPixels;
   /** The lift that waits for a filled place. */
   lift?: ReturnType<typeof liftFrom>;
 }
@@ -186,14 +191,19 @@ export async function handleOtherPhotoRequest(
     return null;
   }
   if (!state.photo) throw new Error('There is no photo.');
-  if (request.kind === 'read') return draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
+  if (request.kind === 'read') {
+    const look = draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
+    state.look = { ...look, data: look.data.slice() };
+    return look;
+  }
   if (request.kind === 'filled') return state.lift?.next(request.pixels).value ?? null;
   const { height, mark, width } = request;
   if (request.kind === 'lift') {
-    const { photo } = state, thing = await cut(photo, mark, width, height);
+    const { photo } = state, look = state.look ?? draw(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, width, height);
+    const thing = await cut(photo, request.guessed ? completeMark(mark, look) : mark, width, height);
     if (!thing) return null;
     // The shadow is looked for in the same small copy as the thing itself.
-    const look = draw(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, width, height), smaller = Math.min(1, SHADOW_EDGE / Math.max(width, height));
+    const smaller = Math.min(1, SHADOW_EDGE / Math.max(width, height));
     state.lift = liftFrom(photo, draw(look, { x: 0, y: 0, w: width, h: height }, Math.max(1, Math.round(width * smaller)), Math.max(1, Math.round(height * smaller))), thing);
     return state.lift.next(null).value;
   }

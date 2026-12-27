@@ -75,7 +75,9 @@ export async function lookAhead(picture: PressedPicture, signal: AbortSignal): P
 
 /** The part of a subject that was pressed, so somebody standing apart from it stays behind. */
 function partAt({ data, height, width }: Pick<Selection, 'data' | 'height' | 'width'>, { x, y }: PressPoint): Float32Array | null {
-  const solid = Uint8Array.from(data, (value) => (value >= 0.5 ? 1 : 0));
+  // A plain loop: `from` with a callback holds the window for a fifth of a second here.
+  const solid = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 1) if (data[i]! >= 0.5) solid[i] = 1;
   const { components, labels } = labelComponents(solid, width, height);
   const pressed = labels[Math.floor(y) * width + Math.floor(x)]!;
   if (!pressed) return null;

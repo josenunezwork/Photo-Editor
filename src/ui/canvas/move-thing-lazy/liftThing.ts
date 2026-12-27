@@ -51,8 +51,8 @@ export async function openPhotoHere(signal: AbortSignal): Promise<PhotoHere | nu
  * Takes what `mark` covers off the photo, in one step: the thing comes to lie on a layer of its own with its shadow, and
  * under it a layer with the place it leaves, filled. The photo itself stays as it is. Null when nothing was changed.
  */
-export async function liftThing({ at, document, parentId, photo }: PhotoHere, mark: Float32Array, signal: AbortSignal): Promise<LiftedThing | null> {
-  const lifted = await photo.lift(mark, async ({ fill: { h, w }, pixels, state }) => {
+export async function liftThing({ at, document, parentId, photo }: PhotoHere, mark: Float32Array, guessed: boolean, signal: AbortSignal): Promise<LiftedThing | null> {
+  const lifted = await photo.lift(mark, guessed, async ({ fill: { h, w }, pixels, state }) => {
     const outcome = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels, state }, { signal, idea: 'ask' });
     return outcome.kind === 'ok' ? outcome.pixels : null;
   });

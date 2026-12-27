@@ -3,14 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurface';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import { lookWithFinder } from './lookWithFinder';
-import { thingUnderPress } from './thingUnderPress';
+import { lookAhead, type PressedPicture } from './thingInPicture';
+import { pictureWithout, thingUnderPress } from './thingUnderPress';
 
 const COPY = {
   label: 'Put layer behind',
@@ -33,6 +36,16 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
   const possible = useEditorStore((state) => !state.hubOpen && state.document?.id === request.documentId
     && !putBehindRefusal(state.document, findLayerById(state.document.layers, request.layerId) ?? null));
   useEffect(() => { if (!possible) requestPutBehind(null); }, [possible]);
+  /** The picture without the layer, looked at before the first press. */
+  const document = useEditorStore((state) => (possible ? state.document : null)), ahead = useRef<{ readonly document: Document; readonly picture: PressedPicture } | null>(null);
+  useEffect(() => {
+    const renderer = shopReadyPort()?.renderer();
+    if (!document || !renderer) return undefined;
+    const closing = new AbortController(), picture = pictureWithout(document, request.layerId, renderer);
+    ahead.current = { document, picture };
+    void lookAhead(picture, closing.signal);
+    return () => { closing.abort(); ahead.current = null; };
+  }, [document, request.layerId]);
   useEffect(() => () => { finding.current?.abort(); askForModel(null); }, []);
 
   const close = () => {
@@ -50,7 +63,7 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     if (!renderer) { setHint(COPY.unreadable); return; }
     setHint(COPY.finding);
     const look = lookWithFinder(async (options) => {
-      const { finder, inFront } = await thingUnderPress(document, request.layerId, point, renderer, signal, options);
+      const { finder, inFront } = await thingUnderPress(document, request.layerId, point, renderer, signal, options, ahead.current?.document === document ? ahead.current.picture : undefined);
       return { finder, found: inFront !== null, inFront };
     }, () => { void press(point); }, signal);
     const answer = await look.catch(() => 'failed' as const);
@@ -65,7 +78,7 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
   };
   return possible ? (
     <PhotoPickSurface
-      description={COPY.description} hint={asking ? null : hint} label={COPY.label} onClose={close}
+      description={COPY.description} hint={asking ? null : hint === COPY.finding ? <span className="flex items-center gap-2"><BusyMark size={14} />{hint}</span> : hint} label={COPY.label} onClose={close}
       onPointerDown={(event, workspace) => { void press(photoPointAt(workspace, event)); }}
     />
   ) : null;
