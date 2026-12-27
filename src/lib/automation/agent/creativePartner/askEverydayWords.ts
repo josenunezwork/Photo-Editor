@@ -20,13 +20,14 @@ const POLITE_END = String.raw`(?=,?\s*(?:for me)?,?\s*(?:please|pls|thanks|thank
 const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
 /** Known foreground subjects that map "blur everything except …" to background blur; never background, sky, sides, faces, or unknown parts. */
 const BG_BLUR_SUBJECT = `(?:it|them|him|her|me|us|(?:(?:the|this|that|my|our|her|his|their|a|an) )?(?:main subject|foreground|object|model|woman|man|girl|boy|child|kid|baby|couple|${SUBJECT_PERSON_NOUN_SOURCE}|${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}))`;
-const BG_BLUR_DEGREE = '(?:(?:(a bit|a little|slightly)|(so|really|very|way|super)) )?';
+const BG_BLUR_DEGREE = '(?:(?:(a bit|a little|slightly)|(so|really|very|way|super|a lot|much)) )?';
 const bgBlurWithDegree = (gentle = '', strong = '') => gentle ? 'blur the background a bit' : strong ? 'blur the background a lot' : 'blur the background';
 const TOO_DARK_TAIL = /(\btoo dark)(?:,?\s+(?:and\s+)?|\s+)(?:i\s+)?(?:can'?t|cannot)\s+see\s+(?:anything|much|a thing)(?:\s+at\s+all)?(?=$|\s*[,.!?]|\s+(?:and|but|so|please|pls|can|could|would|fix)\b)/giu;
 /** Strictly aligns with `PHOTO_FAULTS` in `namedProblems.ts` plus geometry faults handled below, with degree modifiers only (never multi-clause text). */
 const COMPLAINT_DEGREE = String.raw`(?:(?:still|a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|sort of|just|too|overly)\s+)*`;
-const COMPLAINT_FAULT = String.raw`(?:flat|dull|washed out|lifeless|gr[ae]y|drab|hazy|muddy|soft|blurry|blurred|fuzzy|unfocused|unsharp|out of focus|harsh|noisy|grainy|underexposed|dark|dim|gloomy|overexposed|blown out|bright|yellow|blue|red|green|orange|magenta|pink|warm|cold|contrasty|saturated|glaring|crooked|wonky|tilted|slanted|skewed|off[- ]level|not straight|not level|uneven|leaning)`;
-const COMPLAINT_FIX_TAIL = new RegExp(`^((?:(?:it'?s|its|it is|it (?:looks?|seems?|feels?)|(?:the|this|that|my) (?:photo|image|picture|pic|shot) (?:is|looks?|seems?|feels?))\\s+${COMPLAINT_DEGREE}|(?:too|overly)\\s+)${COMPLAINT_FAULT})(?:,?\\s+)(?:(?:(?:can|could|would) (?:you|u) (?:(?:please|pls) )?|please |pls )fix(?: (?:it|that|this))?|fix (?:it|that|this)(?:,?\\s*(?:please|pls))?)(?:,?\\s*(?:for me|please|pls))*\\s*[.!?]?$`, 'iu');
+const COMPLAINT_PHOTO_FAULT = String.raw`(?:flat|dull|washed out|lifeless|gr[ae]y|drab|hazy|muddy|soft|blurry|blurred|fuzzy|unfocused|unsharp|out of focus|harsh|noisy|grainy|underexposed|dark|dim|gloomy|overexposed|blown out|bright|yellow|blue|red|green|orange|magenta|pink|warm|cold|contrasty|saturated|glaring)`;
+const COMPLAINT_GEOMETRY_FAULT = String.raw`(?:crooked|wonky|tilted|slanted|skewed|off[- ]level|not straight|not level|uneven|leaning)`;
+const COMPLAINT_FIX_TAIL = new RegExp(`^((?:(?:it'?s|its|it is|it (?:looks?|seems?|feels?)|(?:the|this|that|my) (?:photo|image|picture|pic|shot) (?:is|looks?|seems?|feels?))\\s+${COMPLAINT_DEGREE}(?:${COMPLAINT_PHOTO_FAULT}|${COMPLAINT_GEOMETRY_FAULT})|(?:too|overly)\\s+${COMPLAINT_PHOTO_FAULT}))(?:,?\\s+)(?:(?:(?:can|could|would) (?:you|u) (?:(?:please|pls) )?|please |pls )fix(?: (?:it|that|this))?|fix (?:it|that|this)(?:,?\\s*(?:please|pls))?)(?:,?\\s*(?:for me|please|pls))*\\s*[.!?]?$`, 'iu');
 const lookOf = (words: string) => new RegExp(`^${POLITE_START}(?:make it |turn it into |make it look )?(?:like )?(?:a |an )?(?:${words})(?: look| style)?${POLITE_END}`, 'iu');
 /** Requires an explicit look cue ("make it look like …", "like a …", "… look/style"): never "turn it into" or bare nouns. */
 const lookCueOf = (words: string) => new RegExp(`^${POLITE_START}(?:(?:make (?:it|this) )?(?:look )?like (?:a |an )?(?:${words})|(?:(?:make|give) (?:it|this) )?(?:a |an )?(?:${words}) (?:look|style|vibe|feel))${POLITE_END}`, 'iu');
@@ -42,7 +43,7 @@ const EVERYDAY: readonly Rewrite[] = [
   [new RegExp(`^${POLITE_START}(?:blur|soften) (?:(?:everything|all) (?:except(?: for)?|but|apart from|around|behind) ${BG_BLUR_SUBJECT}|the rest(?: (?:except(?: for)?|but|apart from|around|behind) ${BG_BLUR_SUBJECT})?)(?: (?:(a bit|a little|slightly)|(a lot|really|very)))?${POLITE_END}`, 'iu'),
     (_m, gentle = '', strong = '') => bgBlurWithDegree(gentle, strong)],
   // Require "make" for blurry/out of focus so focus complaints ("the background is blurry") still sharpen the background.
-  [new RegExp(`^${POLITE_START}make (?:the )?background ${BG_BLUR_DEGREE}(?:blurry|blurred|blurrier|out of focus)${POLITE_END}`, 'iu'),
+  [new RegExp(`^${POLITE_START}make (?:the )?background ${BG_BLUR_DEGREE}(?:(?:more|even) )?(?:blurry|blurred|blurrier|out of focus)${POLITE_END}`, 'iu'),
     (_m, gentle = '', strong = '') => bgBlurWithDegree(gentle, strong)],
   [new RegExp(`^${POLITE_START}(?:(?:make )?(?:the )?background ${BG_BLUR_DEGREE}(?:less busy|less distracting|calmer)|(?:the )?background(?: (?:is|looks?))? ${BG_BLUR_DEGREE}(?:too busy|too distracting))${POLITE_END}`, 'iu'),
     (_m, g1 = '', s1 = '', g2 = '', s2 = '') => bgBlurWithDegree(g1 || g2, s1 || s2)],
@@ -52,10 +53,11 @@ const EVERYDAY: readonly Rewrite[] = [
   [COMPLAINT_FIX_TAIL, '$1'],
   [lookCueOf('(?:the )?(?:evening|sunset|golden hour|late afternoon)'), 'golden hour look'],
   [lookCueOf('(?:movie|film still|hollywood)(?: scene)?'), 'cinematic'],
-  [new RegExp(`^${POLITE_START}make (?:the |these |those )?(?:lights?|lamps?|candles?) (?:glow|shine)${POLITE_END}`, 'iu'), 'add a glow'],
+  [new RegExp(`^${POLITE_START}make (?:the |these |those )?(?:lights?|lamps?|candles?) (?:glow|shine)(?: (a bit|a little|slightly))?${POLITE_END}`, 'iu'),
+    (_m, gentle = '') => gentle ? 'add a little glow' : 'add a glow'],
   [new RegExp(`^${POLITE_START}make (?:it|this|the (?:food|dish|meal|cake))(?: look)?(?: (a bit|a little|slightly))?(?: more)? (?:yummy|tasty|delicious|appeti[sz]ing|mouthwatering)${POLITE_END}`, 'iu'),
     (_m, gentle = '') => gentle ? 'a bit more appetizing' : 'more appetizing'],
-  [new RegExp(`^${POLITE_START}(?:(?:crop|make|fit|resize)(?: (?:it|this|the (?:photo|image|picture)))? )?for (?:(?:a|an|my) (?:(?:insta(?:gram)?|ig) )?(?:story|reel|tiktok)|(?:insta(?:gram)?|ig) (?:story|reel)|tiktok)${POLITE_END}`, 'iu'), 'crop to 9:16'],
+  [new RegExp(`^${POLITE_START}(?:(?:crop|make|fit|resize)(?: (?:it|this|the (?:photo|image|picture)))? )?for (?:(?:a|an|my) (?:(?:insta(?:gram)?|ig) )?(?:story|reel|tiktok)|(?:insta(?:gram)?|ig) (?:stor(?:y|ies)|reels?)|tiktok)${POLITE_END}`, 'iu'), 'crop to 9:16'],
   [new RegExp(`^${POLITE_START}(?:(?:go|take (?:it|this|me)) )?back to (?:the )?(?:start|beginning|original)${POLITE_END}`, 'iu'), 'start over'],
   // A bare "a bit blurry" is a complaint about the photo, never a wish to blur it. Not "soft": "soft, please"
   // asks for a softer look, and "it's soft" or "too soft" already read as a complaint without this rule.

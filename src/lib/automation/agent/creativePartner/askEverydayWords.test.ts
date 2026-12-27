@@ -580,10 +580,23 @@ it('rewrites 25 everyday phrasings to their existing on-device edits, idempotent
     }
   }
 
-  // Degree modifiers on background blur and food appetizing are preserved, and existing appetizing phrasings keep all 4 ops.
+  // Degree modifiers on background blur, glow, and food appetizing are preserved, and existing appetizing phrasings keep all 4 ops.
+  expect(readSubjectBackgroundRequest('make the background more blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: bgBlurStdDev });
   expect(readSubjectBackgroundRequest('make the background a bit blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
+  expect(readSubjectBackgroundRequest('make the background a bit more blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
   expect(readSubjectBackgroundRequest('make the background really blurry', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurStrong);
+  expect(readSubjectBackgroundRequest('make the background much blurrier', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurStrong);
   expect(readSubjectBackgroundRequest('the background is a bit too busy', 'local', { width: 1600, height: 1200 })?.[0]?.operations[0]).toEqual(bgBlurGentle);
+  const gentleGlow = interpretFresh('make the lights glow a bit').result;
+  expect(gentleGlow.code).toBe('interpreted');
+  if (gentleGlow.code === 'interpreted') {
+    expect(gentleGlow.graph.operations).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'glow', glowPermille: 170 })]));
+  }
+  const storiesCrop = interpretFresh('for instagram stories').result;
+  expect(storiesCrop.code).toBe('interpreted');
+  if (storiesCrop.code === 'interpreted') {
+    expect(storiesCrop.graph.operations.some(op => op.kind === 'crop' && op.aspectWidth === 9 && op.aspectHeight === 16)).toBe(true);
+  }
   for (const phrase of ['make it appetizing', 'make it look appetizing', 'make it more appetizing', 'make it look delicious', 'make this delicious']) {
     const { result } = interpretFresh(phrase);
     expect(result.code, phrase).toBe('interpreted');
@@ -600,9 +613,10 @@ it('rewrites 25 everyday phrasings to their existing on-device edits, idempotent
   }
   expect(readEverydayAskWordsV1('its too dark cant see anything in the shadows')).toBe('its too dark cant see anything in the shadows');
   expect(readEverydayAskWordsV1('its too dark cant see anything on the label')).toBe('its too dark cant see anything on the label');
-  // Multi-clause and unmapped-fault complaints are not mutated by COMPLAINT_FIX_TAIL.
+  // Multi-clause, bare-geometry, and unmapped-fault complaints are not mutated by COMPLAINT_FIX_TAIL.
   expect(readEverydayAskWordsV1('the photo is torn and dull, please fix it')).toBe('the photo is torn and dull, please fix it');
   expect(readEverydayAskWordsV1('the photo is pale, please fix it')).toBe('the photo is pale, please fix it');
+  expect(readEverydayAskWordsV1('too crooked, please fix it')).toBe('too crooked, please fix it');
 
   // "Blur her face" inside a marked area still hides the face at full 24 px privacy strength.
   const region = creativeAssignmentRegionFixtureV1();
