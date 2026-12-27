@@ -58,5 +58,5 @@ export function pictureChange(before: PixelBuffer, after: PixelBuffer): PictureC
   };
   if (most === 0) return { ...change, note: 'The picture looks the same as before.' };
   if (Math.abs(change.lightTimes - 1) >= HARDLY || change.mostChanged >= HARDLY_ANYWHERE) return change;
-  return { ...change, note: 'The picture hardly changed; a person may not see it. Sharpness and grain do not show in these numbers.' };
+  return { ...change, note: 'The picture hardly changed; a person may not see it. If it should show, undo this and use a clearly larger value. Sharpness and grain do not show in these numbers.' };
 }

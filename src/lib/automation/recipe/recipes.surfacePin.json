@@ -12837,7 +12837,7 @@
             ]
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds red, negative cyan",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12846,7 +12846,7 @@
             "name": "cyanRed"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds green, negative magenta",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12855,7 +12855,7 @@
             "name": "magentaGreen"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds blue, negative yellow",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -15029,6 +15029,55 @@
             ]
           }
         ],
+        "editor.select.subject": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "x",
+            "about": "left edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "y",
+            "about": "upper edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "width",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "height",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
         "editor.image.add-light": [
           {
             "kind": "number",
@@ -15403,6 +15452,15 @@
               "Condensed",
               "Handwriting"
             ],
+            "optional": true
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "edge",
+            "about": "pixels between the words and the edge of the photo; 5 percent of its shorter side when left out",
             "optional": true
           }
         ],
@@ -16312,6 +16370,24 @@
               "without-place",
               "none"
             ]
+          }
+        ],
+        "editor.edit.paste-adjustments-to-other-photos": [
+          {
+            "about": "the number of the open photo whose adjustments the others get, from the status",
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "from"
+          },
+          {
+            "about": "the numbers of the open photos that get them, with commas, or all",
+            "kind": "text",
+            "maxLength": 400,
+            "minLength": 1,
+            "multiline": false,
+            "name": "to"
           }
         ],
         "editor.window.open-documents": [
