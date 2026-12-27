@@ -16,8 +16,7 @@ import { ASK_RESULT_BAR_GHOST_CLASS } from './AskResultBar';
 
 export interface AskNumbersProps { readonly numbers: AskNumbersControl; readonly view: AskNumbersView }
 
-/** The numbers' part of the thread, under the person's words. */
-/** `onModel`: a service key is loaded, so its card can be opened as the second way. */
+/** The numbers' part of the thread, under the person's words. `onModel`: a service key is loaded, so its card can be opened as the second way. */
 export function AskNumbersTurn({ numbers, view, onModel }: AskNumbersProps & { readonly onModel?: (() => void) | undefined }) {
   const history = useEditorStore((state) => state.history), { show, what, rows, note, again, busy } = view, fault = COPY.fault[what];
   const act = (label: string, onClick: () => void) => <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={onClick}>{label}</button>;
