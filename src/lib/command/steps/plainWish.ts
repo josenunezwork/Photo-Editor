@@ -124,9 +124,9 @@ const hasAmount = ({ size, percent, stops }: Amount): boolean => (size ?? percen
 /** "A little, like 10 percent": a figure says it better than a word, and the first word better than the next. */
 const joined = (first: Amount, next: Amount): Amount => (next.percent !== undefined || next.stops !== undefined || !hasAmount(first) || first.size === 'large' && next.size === 'small' ? next : first);
 
-const SHARES: Readonly<Record<string, number>> = { half: 50, halfway: 50, 'a third': 33, 'a quarter': 25, 'two thirds': 67, 'three quarters': 75, 'three-quarters': 75, 'a tenth': 10, 'a fifth': 20 };
+const SHARES: Readonly<Record<string, number>> = { half: 50, halfway: 50, 'a third': 33, 'one third': 33, 'a quarter': 25, 'one quarter': 25, 'two thirds': 67, 'three quarters': 75, 'three-quarters': 75, 'a tenth': 10, 'a fifth': 20 };
 const ONE_SHARE = `(${Object.keys(SHARES).sort((a, b) => b.length - a.length).join('|')})`;
-const SHARE = new RegExp(`(?:^|\\b(?:by|about|around|down|up|like|maybe|perhaps|roughly|back|it|say|almost) )${ONE_SHARE}\\b`, 'u');
+const SHARE = new RegExp(`(?:^|\\b(?:by|about|around|down|up|like|maybe|perhaps|roughly|back|it|say|almost) )${ONE_SHARE}\\b|\\b((?:a|one) (?:third|quarter))(?= (?:less|more|[a-z]+er)\\b)|\\b(half)(?= as )`, 'u');
 /** "To a third of what it is now", "half of how it was": what is left of it. */
 const LEFT = new RegExp(`\\bto (?:(?:about|maybe|like|around|roughly) )*${ONE_SHARE}\\b|\\b${ONE_SHARE} of (?:what|how) (?:it|he|she|they)\\b`, 'u');
 
@@ -140,7 +140,7 @@ export function amountOf(words: string): Amount {
   if (/\b(?:double|twice|two times)\b/u.test(text)) return { percent: 100 };
   const kept = LEFT.exec(text), left = kept?.[1] ?? kept?.[2];
   if (left) return { percent: 100 - SHARES[left]! };
-  const share = SHARE.exec(text)?.[1];
+  const shares = SHARE.exec(text), share = shares?.[1] ?? shares?.[2] ?? shares?.[3];
   if (share) return { percent: SHARES[share]! };
   if (/\bhalf again\b/u.test(text)) return { percent: 50 };
   const small = text.search(SMALL), large = text.replace(SPARING, ' ').search(LARGE);
@@ -173,7 +173,7 @@ const DETERMINER = "(?:the|that|this|those|these|his|her|its|their|my|our|him|th
 const WHOLE = /^(?:the |my )?(?:whole|entire) house$|^(?:(?:the|this|that|my|our) )?(?:(?:whole|entire|overall) )?(?:room|space|photo|picture|pic|image|photograph|poster|shot|thing(?:'s)?|scene|page|paper|slide|scan|document|writing|handwriting|pencil|lot|colors?|light|lighting)$|^(?:everything|it all|all of it)$/u;
 const POINTS_BACK = /^(?:it|that|this|them|those|these|him|her|there|that first|(?:(?:just |only )?(?:that|this|those|these|the)) (?:(?:one|little|whole|same|dark|bright) )*(?:one|spots?|corner|part|area|bits?|patch|strip|edge|light|leg|side|place|glow))$/u;
 /** Where the thing ends and what is to happen with it begins. */
-const NP_END = new RegExp(`\\s+(?:${SMALL_STEP}|look(?:s|ing)?|more|less|much|way|really|almost|nearly|bright(?:er)|lighter|darker|warmer|cooler|sharper|softer|clearer|crisper|livelier|richer|punchier|blurry|paler|greener|bluer|pop|stand out|dimmer|(?:twice|half) as|toward|see-through|go away|showing|out(?! (?:there|of|in|at))|off|up(?! (?:in|at|by|near|on))|down(?! (?:at|in|on|under|near|by the))|back(?! (?:row|wall|side|of|leg|part|door|garden|yard))|by (?:about|around|roughly|like|maybe|\\d|half|a )|about|around(?= (?:a |\\d))|like|maybe|roughly|until|so|where|which|who|that|and|than|please|only|just|itself|as|enough|to be|a (?:normal|lot|good|whole|third|quarter|few|couple)|\\d)(?:\\s.*)?$|\\s+(?:is|are)\\s.*$`, 'u');
+const NP_END = new RegExp(`\\s+(?:${SMALL_STEP}|(?:by )?(?:a|one) (?:third|quarter|half)|look(?:s|ing)?|more|less|much|way|really|almost|nearly|bright(?:er)|lighter|darker|warmer|cooler|sharper|softer|clearer|crisper|livelier|richer|punchier|blurry|paler|greener|bluer|pop|stand out|dimmer|(?:twice|half) as|toward|see-through|go away|showing|out(?! (?:there|of|in|at))|off|up(?! (?:in|at|by|near|on))|down(?! (?:at|in|on|under|near|by the))|back(?! (?:row|wall|side|of|leg|part|door|garden|yard))|by (?:about|around|roughly|like|maybe|\\d|half|a )|about|around(?= (?:a |\\d))|like|maybe|roughly|until|so|where|which|who|that|and|than|please|only|just|itself|as|enough|to be|a (?:normal|lot|good|whole|third|quarter|few|couple)|\\d)(?:\\s.*)?$|\\s+(?:is|are)\\s.*$`, 'u');
 const PLACED = /\b(?:on|in|at|near|by|under|behind|over|around|along|across|above|below|beside|next to|toward|towards|between)\s+(?:the|that|this|his|her|its|their|my|both)\b/u;
 const SPOT_OF_ITS_OWN = /\b(?:only |just )?(?:where|near|under|behind|on|in|at|around|along|by|over|above|below) (?:the |his |her |its |their |my )?[^,]*$/u;
 
@@ -390,7 +390,7 @@ export const sayJob = ({ say, place }: PlainJob): string => (place === null ? sa
 export function readPlacedWish(sentence: string): PlainJob | null {
   const found = ON_A_PLACE.exec(sentence.trim());
   if (!found) return null;
-  const place = (found[1] ?? found[4]!).replace(/ (?:slightly|just|really|even|somewhat|way|a (?:bit|touch|tad))$/u, '');
+  const place = (found[1] ?? found[4]!).replace(/ (?:slightly|just|really|even|somewhat|way|a (?:bit|touch|tad)|(?:by )?(?:a|one) (?:third|quarter|half))$/u, '');
   return WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
 }
 
@@ -400,9 +400,11 @@ export const needsBrush = (sentence: string): boolean => sentence.split(', ').ev
 /** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them. */
 export const isWrapped = (message: string): boolean => { const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
 
+/** "Make the whole picture a third brighter": the commands know figures, not shares. */
+const A_SHARE = /\b(?:a|one) (?:third|quarter|half)\b|\b(?:half|twice) as\b/iu;
 export function sayPlainly(message: string, goesOn = false): string | null {
   const jobs = readPlainWish(message, goesOn);
   // A side or a corner of the photo alone is a place the commands can select by themselves.
-  if (jobs && !isWrapped(message) && !jobs.some(({ say, place }) => place !== null && (PEOPLE.test(place) && FINDS_PEOPLE.test(say) || !SIDE_OF_PHOTO.test(place) && /^(?:a little|much)\b|\d/u.test(say)))) return null;
+  if (jobs && !isWrapped(message) && !(A_SHARE.test(message) && jobs.every(({ say, place }) => place === null && /\d/u.test(say))) && !jobs.some(({ say, place }) => place !== null && (PEOPLE.test(place) && FINDS_PEOPLE.test(say) || !SIDE_OF_PHOTO.test(place) && /^(?:a little|much)\b|\d/u.test(say)))) return null;
   return jobs && jobs.map(sayJob).join(', ');
 }

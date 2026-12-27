@@ -1748,7 +1748,6 @@ function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
     ? { ...item, operation: { ...item.operation, ...noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille) } } : item) : items;
 }
 
-/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 /** A change asked for at a place Ask cannot find is never made to the whole photo: the person marks the place first. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   const items = parseClauseAnywhere(wording, request, singleClause, siblingAddsGrain);
@@ -1757,6 +1756,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   return one({ operation: null, scope: request.scope, support: 'needs-target' });
 }
 
+/** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClauseAnywhere(wording: string, request: ProgramInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
     const comparative = singleClause ? steerComparativeDraft(wording, request) : null;
