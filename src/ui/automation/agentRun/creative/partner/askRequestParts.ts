@@ -36,8 +36,11 @@ export function askRequestParts(words: string): readonly string[] | null {
 const COLORS_OF_ALL = /^make (?:the|all the|its) colou?rs(?= \p{L}+er\b)/u;
 /** The search by names knows this verb from Free Transform. */
 const LEVELS_THE_PHOTO = /^(?:straighten|level) (?:it|(?:the|this|my) (?:photo|picture|image|shot|horizon))(?: out| up)?$/u;
+/** "A border around it, 14 pixels, navy" and "write SALE at the top, in white": the color is that of the thing before it. */
+const HAS_A_COLOR = /\b(?:borders?|frame|outline)\b|^(?:write|type)\b/u;
+const COLOR_ALONE = /^(?:in )?(?:(?:a|the color) )?(?:(?:dark|light|pale|deep|bright|navy|sky|royal|soft) )*(?:#[\da-f]{3,8}|white|black|red|orange|yellow|green|blue|navy|teal|purple|pink|brown|gr[ae]y|beige|cream|gold|silver|maroon|burgundy|coral|turquoise|olive|ivory)$/iu;
 /** "Unsharp mask 120%, radius 1.5" is one wish, and so are "export webp quality 82, 1600 wide" and "a black border, 50 px wide". */
-const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
+const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || HAS_A_COLOR.test(before) && COLOR_ALONE.test(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
 const WHERE_IT_IS = / (?:in|from|at|on) the (?:back|background|front|corner|left|right|sky|wall|floor|street)$/iu;
 const TAKES_A_THING_AWAY = /^(?:remove|erase|delete|take out|take away|get rid of) (?:the|that|those|this|a|an|all)? ?(?!.*\b(?:layers?|selection|mask|text|background|guides?|group|effects?|styles?|label|color)\b)\p{L}/iu;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;

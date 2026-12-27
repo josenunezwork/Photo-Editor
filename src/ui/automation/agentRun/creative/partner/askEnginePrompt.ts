@@ -22,7 +22,8 @@ import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpIn
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
-import { meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
+import { likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -126,6 +127,8 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
+  const takesOut = takeOutByClick(commands, job);
+  if (takesOut.length > 0) return takesOut;
   const sure = sureCommands(commands, job);
   if (sure.length > 0) return sure;
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
@@ -135,10 +138,24 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   const surely = surelyMeansACommand(job);
   if (!surely && !meansOneCommand(job)) {
     const found = settle(part, byName(part, !picture));
-    return found.length > 0 || !asksForNewPicture(message) ? found : nearestInsteadOfACard(commands, job);
+    // Asked for the whole message only: a guess at one part of it would stand for all the others.
+    if (found.length > 0 || job !== message || !asksForNewPicture(message)) return found;
+    // The wish may stand in one clause: "there's a cat hair on the front, can you take that off for me".
+    const byClick = job.split(/[.!?;,]+\s+|\s+(?:and|because|so|it's|its)\s+/iu).flatMap(clause => takeOutByClick(commands, clause));
+    return byClick.length > 0 ? byClick.slice(0, 1) : nearestInsteadOfACard(commands, job);
   }
   const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));
+}
+
+const TAKES_OUT = /^editor\.(?:edit\.content-aware-fill|tool\.(?:heal|clone|eraser)|layer\.(?:delete|toggle)-layer|select\.subject)$/u;
+/** "Take the lamp out": the app does it here and for nothing, once a click has said which lamp (`AskTakeOutByClick`). Not where the words mean another job ("remove the fog"). */
+function takeOutByClick(commands: readonly PaletteCommand[], job: string): PaletteCommand[] {
+  if (readThingsToTakeOut(job) === null) return [];
+  const named = askEditorCommandsByName(commands, job, false).filter(isForNamedLayer), likeliest = likeliestCommand(job);
+  if (named.length > 0) return named;
+  if (likeliest && likeliest.share >= LIMITS.overrules && !TAKES_OUT.test(likeliest.id)) return [];
+  return commands.filter(({ id }) => id === 'editor.edit.content-aware-fill');
 }
 
 const isForNamedLayer = ({ id }: PaletteCommand): boolean => readLayerCommandId(id).layerId !== null;
@@ -210,6 +227,9 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
     return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === last.id) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
+  // "Remove the man and the sign" is one job with a click for each.
+  const away = ofMessage ? takeOutByClick(commands, message) : [];
+  if (away.length > 0) return offer(away.map(command => [command, message]), true);
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
   if (several?.twice && jobs.length > 0 && several.missed.length === 0) return { ...offer(jobs, true, several.ordered), twice: several.twice };
@@ -218,6 +238,8 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const byAmount = ofMessage && last === null && jobs.length < 2 && (jobs.length === 0 || several?.missed.length === 0) ? commandForFigures(commands, message) : null;
   if (byAmount && (jobs[0]?.[0] ?? byAmount).id === byAmount.id) return offer([[byAmount, message]], true);
   const whole = ofMessage ? read(message).slice(0, 3) : [];
+  // Cut into pieces it would end at the paid card; the buttons for all its words are the answer.
+  if (whole.length > 0 && jobs.length < 2 && !surelyMeansACommand(message) && asksForNewPicture(message)) return offer(whole.map(command => [command, message]), true);
   // One of several jobs is no answer to all of them: the part that is not understood is named beside it.
   const onlyAPart = several !== null && several.missed.length > 0 && jobs.length > 0 && [...several.missed, ...jobs.map(([, words]) => words)].every(hasOwnVerb) && (whole.length === 0 || jobs.some(([command]) => command.id === whole[0]!.id)) && jobs.every(([command, words]) => knowsAll(command, words));
   if (whole[0] && !onlyAPart && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);

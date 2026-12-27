@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Suspense, useEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -18,6 +18,11 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { runWithValues, toolsWithValues, type AskTool } from './askToolValues';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
+import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+
+const AskTakeOutByClick = retryableSurface(async () => ({ default: (await import('./AskTakeOutByClick')).AskTakeOutByClick }), 'Click a thing to take it out', 'inline');
+const TAKES_OUT = 'editor.edit.content-aware-fill';
 
 export interface AskEditorToolsProps {
   readonly commands: readonly PaletteCommand[];
@@ -32,6 +37,8 @@ export interface AskEditorToolsProps {
   readonly missed?: readonly string[];
   /** The button to press two times, by its title. */
   readonly twice?: string;
+  /** The message the buttons answer. */
+  readonly messageKey?: string;
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
   readonly onCableMissed?: (key: string | null) => void;
@@ -40,11 +47,12 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [],
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [], messageKey,
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
+  const hasSelection = useEditorStore(state => Boolean(state.document?.selection?.bounds));
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
   const [receipt, setApplied] = useState<{ title: string; /** What was asked for; under the next message the line would answer that one. */ words?: string; /** The photo as the button for a named layer left it. */ onLayer: WeakRef<object> | null } | null>(null);
   // Undone or edited since, “Delete “Logo” applied” would no longer be true.
@@ -158,13 +166,17 @@ export function AskEditorTools({
   const showCableOpenNote = cablePhase?.kind === 'found' && cablesOpen;
   const showCableCancelled = cablePhase?.kind === 'cancelled' && !cablesOpen;
   const showCableReceipt = cablePhase?.kind === 'removed' && newestCommand === cablePhase.command;
+  // Without a selection the fill has nothing to fill: a click on the thing says what is meant. It stays while the clicks go on.
+  const takesOut = commands.find(command => command.id === TAKES_OUT && (command.enabled || !hasSelection)), takeOutWords = takesOut && (commandWords?.get(TAKES_OUT) ?? '');
+  const isByClick = takesOut !== undefined && !hasSelection && documentId !== null && messageKey !== undefined;
   const uniqueCommands = commands.filter((command, index) => {
+    if (isByClick && (command.id === TAKES_OUT || /^(?:tool[:.](?:heal|clone|eraser)|editor\.select\.subject)$/u.test(command.id))) return false;
     if ((showCableProbing || cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
     return commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index;
   });
   const width = useEditorStore(state => state.document?.width), height = useEditorStore(state => state.document?.height), dpi = useEditorStore(state => state.document?.dpi);
   const { tools, note } = toolsWithValues(uniqueCommands, commandWords ? getCommands() : [], commandWords, width && height && dpi ? { width, height, dpi } : null, numbered);
-  if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
+  if (uniqueCommands.length === 0 && !isByClick && !applied && !failed && !spotDraft && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
     {showCableProbing ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-probing="true">Looking for cables and wires…</p> : null}
     {showCableOpenNote ? <p role="status" className="text-[12px] leading-5 text-primary" data-ask-cables-found={cablePhase.count}>
@@ -180,6 +192,7 @@ export function AskEditorTools({
         composerRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.undoKeep}</button>
     </p> : null}
+    {isByClick ? <Suspense fallback={null}><AskTakeOutByClick key={messageKey} messageKey={messageKey} things={readThingsToTakeOut(takeOutWords ?? '') ?? ['']} onChanged={onSpotComplete} /></Suspense> : null}
     {spotDraft ? <>
       <p role="status" className="text-[12px] leading-5 text-primary">
         {spotDraft.marked === 0 ? ASK_COPY.clickSpot : spotDraft.marked === SPOT_HEAL_MAX_POINTS
