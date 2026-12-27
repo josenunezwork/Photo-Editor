@@ -93,7 +93,8 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, withLiveCommands, type AskToolOffer } from './askEnginePrompt';
+import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
+import { useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -472,7 +473,7 @@ export function AskExperience(props: AskExperienceProps) {
   const withoutAnEdit = engineRouted || view.refusal !== 'unsupported' ? null : answerWithoutAnEdit(latestWords, view.reply?.kind === 'hint' ? view.reply.text : null, props.editorCommands ?? []);
   const lastPressed = pressedCommandFor(latestMessage ? `${view.sessionId}:${latestMessage.id}` : null);
   // Buttons that account for every part of the sentence answer it; only without them does Ask ask back.
-  const mayAnswerAll = !engineRouted && !setReviewOpen && !view.currentDraft && !currentLocalFailure && view.decision?.kind !== 'constraint' && (view.refusal !== null || view.decision?.kind === 'clarification');
+  const mayAnswerAll = !engineRouted && !setReviewOpen && !view.currentDraft && !currentLocalFailure && view.decision?.kind !== 'constraint' && (view.refusal !== null || view.decision?.kind === 'clarification' || latestMessage?.reply === ASK_COPY.photoEditsOnly);
   const fullOffer = mayAnswerAll ? readAskToolOffer(props.editorCommands ?? [], [latestWords], latestWords, false, lastPressed) : null;
   const toolsAnswerAll = fullOffer !== null && fullOffer.commands.length > 0 && (fullOffer.followsUp === true
     || fullOffer.complete && (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification'));
@@ -579,12 +580,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? askToolsFor(props.editorCommands ?? [], retouchWords, latestWords) : null;
   const draftedNow = latestMessage?.replyDrafted === true || view.currentDraft !== null && view.reply?.kind === 'draft';
   const readOffer = toolsAnswerAll ? fullOffer : requestParts || retouchTools ? null : readAskToolOffer(props.editorCommands ?? [], toolWords, latestWords, draftedNow, lastPressed);
-  // Pressing the first of two buttons changes the photo and Ask takes it up afresh; the second button stays for its press.
-  const shownOffer = useRef<{ key: string | undefined; offer: AskToolOffer } | null>(null);
-  if (readOffer && readOffer.commands.length > 0) shownOffer.current = { key: latestMessage?.id, offer: readOffer };
-  const heldOffer = view.refusal === null && !view.reply && !view.currentDraft && !draftedNow && !engineRouted && latestMessage && shownOffer.current?.key === latestMessage.id && !readOffer?.commands.length
-    ? withLiveCommands(shownOffer.current.offer, props.editorCommands ?? []) : null;
-  const toolOffer = heldOffer ?? readOffer;
+  const { offer: toolOffer, held: heldOffer } = useAskToolOffer(readOffer, latestMessage?.id, view.refusal === null && !view.reply && !view.currentDraft && !draftedNow && !engineRouted, props.editorCommands ?? []);
   // A better selection does not help a request that has to wait for the draft's own Keep.
   const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideNoise || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
   const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
@@ -1151,7 +1147,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = withoutAnEdit === null && (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
-    : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null && !heldOffer ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null && !heldOffer && !toolsAnswerAll ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null

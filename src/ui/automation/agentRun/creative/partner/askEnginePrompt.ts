@@ -143,11 +143,6 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], open: read
   return offer(open.flatMap(words => read(words).map(command => [command, words] as const)).slice(0, 3), false);
 }
 
-/** The same buttons as the menus have them now: enabled or not, and under their present titles. */
-export function withLiveCommands(offer: AskToolOffer, commands: readonly PaletteCommand[]): AskToolOffer {
-  return { ...offer, commands: [...offer.words.keys()].flatMap(id => commands.find(command => command.id === id) ?? []) };
-}
-
 /**
  * True when the text asks for something only image generation can do:
  * adding, removing, or replacing an object, or extending the photo.
