@@ -17,7 +17,7 @@ const QUALITIES: readonly (readonly [WhyQualityV1, RegExp])[] = [
   ['pink', /^(?:pink(?:ish)?|magenta|purple|red(?:dish)?)$/u],
   ['blurry', /^(?:blurry|blurred|soft|fuzzy|unsharp|out of focus)$/u],
 ];
-const PHOTO = '(?:it(?: all)?|this|that|everything|(?:the|this|that|my) (?:whole )?(?:photo|image|picture|pic|shot|light|lighting|colou?rs?))';
+const PHOTO = '(?:(?:the|this|that|my) (?:whole )?(?:photo|image|picture|pic|shot|light|lighting|colou?rs?)|it(?: all)?|this|that|everything)';
 const PERSON = '(?:she|he|they|i|we|(?:the|this|that|my|her|his|their|our) (?:person|people|man|woman|girl|boy|child|kid|baby|bride|groom|couple|model|friend|mother|mom|father|dad|daughter|son|wife|husband|faces?|skin))';
 const LOOKS = '(?:look(?:s|ing)?|appear(?:s|ing)?|seem(?:s|ing)?|turn(?:ed)? out|c[ao]me out)';
 const WHY = new RegExp(`^(?:why|how come|what makes)(?:'s|'re| is| are| am| does| do| did| has| have)? (?:${PHOTO}|(?<person>${PERSON}))(?:'s|'re| is| are| am)?(?: ${LOOKS})?`
