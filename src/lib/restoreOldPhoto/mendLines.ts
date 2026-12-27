@@ -5,7 +5,7 @@ import type { Point } from '@/model/types';
 import type { ScratchCover } from '@/tools/paint/healScratch';
 import { findFold } from '@/tools/paint/healShade';
 
-import { evenFold, isCutOff } from './evenFold';
+import { evenFold } from './evenFold';
 import { faintEnd } from './faintEnd';
 import type { FoundLine } from './findLines';
 import { holeAlong } from './lineHole';
@@ -47,15 +47,15 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const own = line.halfWidth + radius / 16, longEdge = Math.max(photo.width, photo.height);
     let ground = before;
     if (line.isFold) {
-      const brushed = isCutOff(before, points, radius) ? null : findFold(before, points, radius)?.evened;
-      // Where the brush cannot tell the shade of a fold from the picture, what the whole way has in common still can.
-      const evened = brushed?.data ?? evenFold(before, points, radius, own);
+      // The brush reads the shade place by place, the other from what the whole way has in common. They are wrong in different places, so that the mean of both is nearer to the photo.
+      const brushed = findFold(before, points, radius)?.evened?.data, shared = evenFold(before, points, radius, own);
+      const evened = brushed && shared ? shared.map((value, i) => Math.round((value + brushed[i]!) / 2)) : brushed ?? shared;
       if (evened) ground = { ...before, data: flatAtEnds(before, evened, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) };
     }
     const beside = line.isFold ? radius * CHIP : reachBeside(before, points, own, radius);
     // The dark rim of a scratch belongs to it, a thing in the photo that lies along it does not.
     const isDeep = !line.isFold && beside > own && (line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)));
-    const mended = fillAlong(ground, holeAlong(ground, points, line.halfWidth, longEdge, { most: line.isFold || isDeep ? beside : own, hasRim: isDeep, isFold: Boolean(line.isFold), least: line.isFold ? own : 0 }), points, native);
+    const mended = fillAlong(ground, holeAlong(ground, points, line.halfWidth, longEdge, { most: line.isFold || isDeep ? beside : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 }), points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, holeAlong(before, end, line.halfWidth, longEdge, { most: own, hasRim: false, isFold: false, least: 0 }), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);

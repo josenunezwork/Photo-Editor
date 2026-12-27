@@ -14,7 +14,7 @@ const LEAST = 4;
 const WIDEST = 1.4;
 /** How far around a place it is looked for whether the line is there, in pixels of such a print, and on what part of that it has to be: a scratch is patchy. */
 const GAP = 14;
-const PATCHY = 0.35;
+const PATCHY = 0.2;
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 const middleOf = (values: readonly number[], share = 0.5): number => values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))] ?? 0;
@@ -48,7 +48,9 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
   const looks = way.map((_, i) => [-1, 1].map((to) => {
     const profile = (from: Float32Array): Float32Array => Float32Array.from({ length: room + behind }, (__, t) => mean(from, i, to * t));
     const white = profile(cuts.white), light = profile(cuts.light), ground = (values: Float32Array): number => values.subarray(room).reduce((sum, value) => sum + value, 0) / behind;
-    return { white, light, whiteGround: ground(white), lightGround: ground(light), rim: hasRim ? ground(light) - Math.min(...light.subarray(1, room)) : 0 };
+    // Beside a fold lies the darkest of its shade. On lively ground that cannot be told from the photo.
+    const lively = isFold ? Math.max(...light.subarray(room >> 1)) - Math.min(...light.subarray(room >> 1)) : 0;
+    return { white, light, whiteGround: ground(white), lightGround: ground(light), rim: hasRim ? Math.max(0, ground(light) - Math.min(...light.subarray(1, room)) - lively) : 0 };
   }));
   // Where nothing stands out from both its sides there is nothing to fill: its way ran on along an edge of the photo.
   const stands = looks.map(([left, right]) => Number(Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)) > LEAST || Math.min(left!.rim, right!.rim) > LEAST));
@@ -60,7 +62,7 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
       const { white, light, whiteGround, lightGround, rim } = look[k]!, peak = Math.max(white[0]!, white[1]!, look[1 - k]!.white[1]!) - whiteGround;
       let end = 0;
       if (peak > LEAST) while (end < room && white[end + 1]! > whiteGround + Math.max(LEAST, LIGHT_ENDS * peak)) end += 1;
-      if (!isRimmed[k] || rim < LEAST) return end;
+      if (!(isRimmed[k] || isFold) || rim < LEAST) return end;
       let dark = end;
       for (let t = end + 1; t <= room; t += 1) if (light[t]! < light[dark]! || dark === end) dark = t;
       while (dark < room && light[dark + 1]! < lightGround - Math.max(LEAST, RIM_ENDS * rim)) dark += 1;

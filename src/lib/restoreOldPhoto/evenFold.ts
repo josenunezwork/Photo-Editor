@@ -19,10 +19,6 @@ const LEAST = 0.03;
 /** Tones from here on may be cut off: how light they were is not known. */
 const WHITE = 249;
 const NEARLY = 20;
-/** The share of white ground beside a fold that is too much for the brush. */
-const MOST_WHITE = 0.15;
-/** Where that is looked for, in rings. */
-const BESIDE = [0.3, 0.45, 0.6] as const;
 
 const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
 /** The slowly changing row of values nearest to `values`, each of which counts by its weight. `stiff` is what a change from one to the next costs. */
@@ -153,21 +149,4 @@ export function evenFold({ width, height, data }: RestoreImage, points: readonly
     }
   }
   return even;
-}
-
-/** Whether much of the ground on one side of the way is as white as can be: how light it was is not known, and a share of light taken from it leaves a tint. */
-export function isCutOff({ width, height, data }: RestoreImage, points: readonly Point[], radius: number): boolean {
-  return [-1, 1].some((to) => {
-    let white = 0, count = 0;
-    points.slice(1).forEach((next, i) => {
-      const from = points[i]!, far = Math.hypot(next.x - from.x, next.y - from.y) || 1;
-      for (const off of BESIDE) {
-        const x = Math.round(from.x - ((next.y - from.y) / far) * to * off * radius), y = Math.round(from.y + ((next.x - from.x) / far) * to * off * radius), at = (y * width + x) * 4;
-        if (x < 0 || y < 0 || x >= width || y >= height) continue;
-        count += 1;
-        if (Math.max(data[at]!, data[at + 1]!, data[at + 2]!) >= WHITE) white += 1;
-      }
-    });
-    return white > MOST_WHITE * count;
-  });
 }
