@@ -28,6 +28,8 @@ export interface PhotoStatistics {
   readonly draftExposureMilliEv?: number;
   /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
   readonly draftBendsTones?: boolean;
+  /** The open draft already lights the side that lay in shade. */
+  readonly draftLightsSide?: boolean;
   /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
   readonly standsOnWhite?: boolean;
   readonly nearWhiteNeutralFraction?: number;

@@ -8,11 +8,12 @@ import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './ask
 import { askStarterModelKey } from './askStarterThumbnails';
 
 /** So that the same words said twice do not add the missing light, or take haze and too much light away, twice. */
-export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1): PhotoStatistics | null {
+export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1, placeOf: (regionId: string) => string | null = () => null): PhotoStatistics | null {
   if (!stats) return stats;
   const whole = draft.operations.filter(operation => operation.scope.kind === 'whole-photo');
   const drafted = whole.find(operation => operation.kind === 'exposure');
-  return { ...stats, ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
+  const lightsSide = draft.operations.some(({ kind, scope }) => kind === 'exposure' && scope.kind === 'region' && /^(?:left|right)$/u.test(placeOf(scope.regionId) ?? ''));
+  return { ...stats, ...(lightsSide ? { draftLightsSide: true } : {}), ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
     ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 

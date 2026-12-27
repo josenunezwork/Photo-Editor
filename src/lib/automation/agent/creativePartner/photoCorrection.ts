@@ -127,6 +127,8 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     let exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
     if (exposure > 0) exposure = safePositiveExposureMilliEv(stats.safeHighlightByte, exposure);
     if (exposure < 0) exposure = safeNegativeExposureMilliEv(stats.safeShadowByte, exposure);
+    // A named complaint in the draft has had its cure: “fix this” after it neither takes nor gives the same light again.
+    if (exposure < 0 && stats.draftBendsTones || exposure > 0 && stats.draftLightsSide) exposure = 0;
     const liftShadows = stats.lowLuminance <= 0.003 && mid >= 0.12 && mid <= 0.32;
     const recoverHighlights = stats.highLuminance >= 0.9 && mid > 0 && mid < 0.12;
     // Studio shadow lift needs a substantial dark subject rather than tiny shadow specks on a white tabletop.
@@ -153,7 +155,7 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const range = high - low;
     // A contrast stretch around grey would swallow a lift while the midtones remain dark.
     const correctedMidtone = srgb(mid * gain);
-    const stretches = !toneCorrection && !paper?.clear;
+    const stretches = !toneCorrection && !paper?.clear && !stats.draftBendsTones;
     if (!studioHighKey && stretches && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
