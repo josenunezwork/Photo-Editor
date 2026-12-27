@@ -38,6 +38,8 @@ const WORDS: Readonly<Record<string, string>> = {
   regionSize: 'size|tiles?|pieces?', targetSize: 'wide|width|pixels? wide', distance: 'distance|length|long', blur: 'blur|softness', angle: 'angle|direction', exposure: 'exposure|stops?|ev', hue: 'hue', low: 'low|threshold',
 };
 const LESS = /\b(?:less|down|lower(?:ed)?|reduced?|decreased?|darker|darken|dark(?! (?:parts?|areas?|tones?)\b)|cooler|colder|cool|desaturate|weaker|drop(?:ped)?|pull|fewer)\b/u;
+/** What is wrong now, not what is wanted: "the bike is too dark, can you make it lighter". */
+const AS_IT_IS = /\b(?:too|is|are|was|looks?|it's|came out|turned out) (?:(?:so|too|way too|very|really|pretty|quite|a bit|kinda|all) )?(?:dark|cool|cold)\b/gu;
 const COMPARES = /\b(?:more|less|brighten|lighten|darken|(?:bright|light|dark|warm|cool|cold)er|increase|raise|boost|reduce|lower|warm|cool)\b/u;
 const SIZES: readonly (readonly [RegExp, 'little' | 'much'])[] = [[/\b(?:a (?:little|tiny)? ?(?:touch|bit|hint|tad|little|whisper)|slight(?:ly)?|subtle|light(?:ly)?|gentle|gently|barely)\b/u, 'little'], [/\b(?:way|much|a lot|lots|very|strong(?:ly)?|heavy|heavily|far)\b/u, 'much']];
 const FIGURE = /(?<![\w#.:])([-+]?)(\d+(?:\.\d+)?) ?(%|px\b|pixels?\b|°|degrees?\b|deg\b|stops?\b|ev\b|cm\b|mm\b|inch(?:es)?\b)?(?![\w:]|\.\d)/gu;
@@ -211,7 +213,7 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
   const size = meant && SIZES.find(([pattern]) => pattern.test(text))?.[1], begin = meant ? startOf(meant) : 0;
   if (meant && (begin !== 0 ? size : COMPARES.test(text) && (meant.spec.min ?? 0) < 0)) {
     const { min = 0, max = 1 } = meant.spec, scale = meant.kind === 'share' ? 1 : 100;
-    const value = begin !== 0 ? begin * (size === 'little' ? 0.5 : 2) : scale * (size === 'little' ? 0.1 : size === 'much' ? 0.4 : 0.2) * (LESS.test(text) ? -1 : 1);
+    const value = begin !== 0 ? begin * (size === 'little' ? 0.5 : 2) : scale * (size === 'little' ? 0.1 : size === 'much' ? 0.4 : 0.2) * (LESS.test(text.replace(AS_IT_IS, '')) ? -1 : 1);
     const tidy = Math.round(Math.min(max, Math.max(min, value)) * 100) / 100, shown = onScale(meant.kind, tidy);
     meant.names.forEach(key => { parameters[key] = tidy; });
     said.percent = begin < 0 ? -shown : shown;

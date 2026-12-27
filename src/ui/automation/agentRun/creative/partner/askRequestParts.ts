@@ -16,9 +16,10 @@ const MAX_PARTS = 4, MAX_JOBS = 6;
 /**
  * Splits one sentence that asks for several changes ("warm golden hour glow with a soft vignette") into the changes it
  * names, in order. Returns null for a single change, so a caller asks its ordinary question. Reading only: nothing here
- * decides whether a part can be drafted.
+ * decides whether a part can be drafted. The pieces Ask already found `unclear` stand as they are, where they are several jobs.
  */
-export function askRequestParts(words: string): readonly string[] | null {
+export function askRequestParts(words: string, unclear: readonly string[] = []): readonly string[] | null {
+  if (unclear.length >= 2 && areSeveralJobs(words, unclear)) return unclear;
   const spoken = stripConversationalEdgesV1(words).trim().replace(/[.!?]+$/u, '');
   // "Mix the red and blue channels" is one job of the app, whatever joins its words.
   if (!spoken || meansOneCommand(words)) return null;
