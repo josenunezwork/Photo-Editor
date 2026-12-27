@@ -26,6 +26,10 @@ const IN_THE_PHOTO = new RegExp(`\\b(?:on|in|at|off|from|behind|beside|under|ove
 const ACTS_ON_THE_SERVICE = [
   new RegExp(`^${VERB} ${DETERMINER}(?:(?!(?:to|into|from|on|in|at|with|of|like|for)\\b)\\S+ ){0,2}?(?:${NEVER_SEEN}|${OF_THE_PERSON})${HEAD_ENDS}`, 'u'),
   new RegExp(`^${VERB} ${OF_THE_PERSON}${HEAD_ENDS}`, 'u'),
+  // Tools somebody brings along, the language of the app and the screens it runs on. With a place after them ("to the desk") they are things again.
+  new RegExp(`^(?:add|import|install|load|upload|use) (?:my|our) own (?:\\S+ )?(?:brushes|presets|filters|looks|fonts|swatches|gradients|luts)${HEAD_ENDS}`, 'u'),
+  /^(?:add|get|have|offer|support) (?:an? |the )?(?:english|spanish|french|german|italian|portuguese|dutch|polish|turkish|russian|ukrainian|arabic|hebrew|hindi|chinese|japanese|korean) (?:version|edition|interface)(?=$|[,.!?;])/u,
+  /^(?:add|connect|get|have|support|use) (?:an? |the |my )?(?:second|external|dual|multiple|two) (?:monitor|display|screen)s?(?=$|[,.!?;])/u,
 ];
 /** These end the question whatever stands beside them: where the photo lies as a file, and what belongs to whoever is asked. */
 const LEAVES_THE_PHOTO = [
