@@ -78,8 +78,8 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     if (work !== mine) return;
     if (!places) { end(COPY.unread, true); return; }
     if (!places.length) { byHand(); return; }
-    const lightFrom = lightSaid(words);
-    set({ show: 'open', rows: places.map((place) => ({ place, size: 0, lightFrom, command: null })) });
+    const said = lightSaid(words);
+    set({ show: 'open', rows: places.map(({ place, lightFrom }) => ({ place, size: 0, lightFrom: said ?? lightFrom, command: null })) });
   }
 
   /** Mends a place anew; when nothing comes of it, what was there before stays. */

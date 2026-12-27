@@ -37,7 +37,7 @@ export function placeNamed(words: string): HandFault | null {
 }
 
 /** Where the light comes from, if a wish says so: "the light comes from the left". */
-export const lightSaid = (words: string): HandLightFrom => {
+export const lightSaid = (words: string): HandLightFrom | null => {
   const side = /\blight\b[^.;!?]{0,30}\b(left|right|behind|above)\b|\bfrom the (left|right)\b/u.exec(words.toLowerCase());
-  return (side?.[1] ?? side?.[2] ?? 'above') as HandLightFrom;
+  return (side?.[1] ?? side?.[2] ?? null) as HandLightFrom | null;
 };

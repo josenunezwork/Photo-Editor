@@ -16,6 +16,8 @@ import type { HandPoint } from './snapPath';
 const GRID = 640;
 /** How far a shadow falls, as shares of the foot's width: away from the light, and up the picture, where the ground goes back. */
 const FALLS: Readonly<Record<'left' | 'right' | 'above' | 'behind', HandPoint>> = { left: { x: 1.1, y: -0.24 }, right: { x: -1.1, y: -0.24 }, above: { x: 0, y: 0 }, behind: { x: 0, y: 0.3 } };
+/** So far, in the same measure, a shadow to the side may be seen at all, its soft end included. */
+const REACH = 1.7;
 /** Shares of the strength that the line at the foot has: all around the thing, and away from the light. */
 const AROUND = 0.65, AWAY = 0.95;
 /** How unlike the ground beside it a place may look and still be ground. */
@@ -42,7 +44,7 @@ function grainUnder(photo: HandTask['photo'], line: readonly HandPoint[], wide: 
 
 export async function castShadow({ photo, stroke, scale }: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, stroke, scale), line = felt.sure >= LEAST_SURE ? felt.line : stroke.path, xs = line.map((p) => p.x), wide = Math.max(...xs) - Math.min(...xs), note = felt.sure < LEAST_SURE && stroke.hold !== 'none' ? ' No clear edge lies there, so the path was used as given.' : '';
-  const nothing = (say: string): HandAnswer => ({ say, patch: null, path: line }), rect = rectAround(line, wide * 1.05, photo);
+  const nothing = (say: string): HandAnswer => ({ say, patch: null, path: line }), rect = rectAround(line, wide * (stroke.lightFrom === 'left' || stroke.lightFrom === 'right' ? REACH : 1.05), photo);
   if (!rect || wide < 8 * scale) return nothing('"path" runs along the foot of the thing, from its left end to its right end.');
   const k = Math.max(1, Math.max(rect.w, rect.h) / GRID), small = shrunk(photo, rect, k), { width: w, height: h } = small, kx = rect.w / w, ky = rect.h / h, long = wide / kx;
   const foot = (line[0]!.x <= line.at(-1)!.x ? [...line] : [...line].reverse()).map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky, press: 1 }));

@@ -16,6 +16,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // The numbered places that a person without a model clicks. They load with the first wish for one.
   'agent-ask-numbers': [
     'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
+    'src/lib/hand/lightSeen.ts',
     'src/ui/canvas/hand/numberSeats.ts',
     'src/ui/canvas/hand/numberedPlaces.ts',
   ],

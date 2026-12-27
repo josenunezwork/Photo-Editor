@@ -14,7 +14,7 @@ describe('Ask numbers the places it finds', () => {
   ])('leaves alone: %s', (words) => { expect(placeNamed(words)).toBeNull(); });
   it('hears where the light comes from', () => {
     expect(lightSaid('The cup floats. The light comes from the left.')).toBe('left');
-    expect(lightSaid('the shoe on the left has no shadow')).toBe('above');
+    expect(lightSaid('the shoe on the left has no shadow')).toBeNull();
   });
 
   it('seats the numbers apart and in view at any zoom', () => {
