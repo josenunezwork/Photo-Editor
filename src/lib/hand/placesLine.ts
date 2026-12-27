@@ -88,6 +88,8 @@ function joined(pieces: readonly Piece[], reach: (own: number) => number, count:
 
 /** Two lines closer than this, in pixels of a picture 1000 long, are one. */
 const BESIDE = 9;
+/** Threads of a cloth and boards of a table lie in rows, a scratch lies alone: with two more within this distance a line counts for less. */
+const ROW = 45, IN_ROWS = 0.4;
 /** A line that stops just before the border of the photo runs out of it: nothing can be measured so close to it. */
 const BORDER = 0.03;
 function outOf({ width: w, height: h }: HandPhoto, line: readonly HandPoint[]): readonly HandPoint[] {
@@ -100,7 +102,12 @@ export function findThinLines(photo: HandPhoto): OfferedPlace[] {
   const long = Math.max(photo.width, photo.height), pieced = joined(thinPieces(photo), (own) => Math.min(0.14 * long, 12 + 0.6 * own), 30).filter((line) => line.own > 0.08 * long).map((line) => ({ outline: line.path, soft: 0, score: line.own / long * Math.min(1, line.strong / 0.12) }));
   // Bends come from the pieces, faint ones from the scratches. A cable is seen along both its sides, too: of lines that lie beside each other the best one stays.
   const kept: OfferedPlace[] = [];
-  for (const one of [...pieced, ...findScratches(photo)].sort((a, b) => b.score - a.score)) if (kept.every((other) => one.outline.filter((p) => other.outline.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < BESIDE)).length < 0.5 * one.outline.length)) kept.push(one);
+  const near = (p: HandPoint, line: readonly HandPoint[]) => Math.sqrt(line.reduce((least, q) => Math.min(least, (p.x - q.x) ** 2 + (p.y - q.y) ** 2), Infinity));
+  const all = [...pieced, ...findScratches(photo)], rows = all.map((one) => {
+    const some = one.outline.filter((_, i) => i % 4 === 0), alike = all.filter((other) => other !== one && some.filter((p) => { const d = near(p, other.outline); return d > BESIDE && d < ROW; }).length > 0.5 * some.length);
+    return alike.length < 2 ? one : { ...one, score: one.score * IN_ROWS };
+  });
+  for (const one of rows.sort((a, b) => b.score - a.score)) if (kept.every((other) => one.outline.filter((p) => other.outline.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < BESIDE)).length < 0.5 * one.outline.length)) kept.push(one);
   return kept.map((line) => ({ ...line, outline: outOf(photo, [...outOf(photo, line.outline)].reverse()) }));
 }
 

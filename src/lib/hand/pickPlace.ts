@@ -19,6 +19,8 @@ export const isClosed = (what: HandFault): boolean => what !== 'missing shadow' 
 const THING = 0.05;
 /** The rim of a thing is measured a little inside it, as a share of the photo's longer side. */
 const OUTWARD = 0.004;
+/** Longer side of the picture that places are looked for in. */
+export const LOOKED = 1000;
 const GROWS = { larger: 1.15, smaller: 0.87 } as const;
 
 /** The stroke that mends the place with the number `pick`; `resize` corrects its outline once found too small or too large. */
@@ -44,7 +46,8 @@ export function strokePicked(places: readonly OfferedPlace[], raw: Raw, { width,
     case 'lost color': return !named
       ? { stroke: { seen, tool: 'tint', area: true, even: true, corners: true, path }, told: `Place ${raw.pick}: its color comes from all around it, its light stays.` }
       : { stroke: { seen, tool: 'tint', area: true, keep: 'light', corners: true, hold: 'none', soft: 0, color: raw.color, path }, told: `Place ${raw.pick}: this color comes back wherever it is gone there, the light stays.` };
-    case 'thin line': return { stroke: { seen, tool: 'heal', path }, told: `Place ${raw.pick}: the line is taken out along its whole way, as wide as it is.` };
+    // A line is as exact as the picture it was found in, and is felt for once more from there.
+    case 'thin line': { const k = Math.max(1, Math.max(width, height) / LOOKED); return { stroke: { seen: { box: seen.box, size: [Math.round(width / k), Math.round(height / k)] }, tool: 'heal', path: path.map(([x, y]) => [Math.round(x / k * 10) / 10, Math.round(y / k * 10) / 10]) }, told: `Place ${raw.pick}: the line is taken out along its whole way, as wide as it is.` }; }
     case 'dark face': return { stroke: { seen, tool: 'lighten', area: true, hold: 'none', amount: stops, soft, path }, told: `Place ${raw.pick}: ${stops} stops of light were missing, measured across its rim.` };
   }
 }

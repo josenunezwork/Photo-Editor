@@ -231,6 +231,8 @@ function lineAt(photo: HandPhoto, path: readonly HandPoint[], longSide: number):
   return lineBeside(small, path.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), longSide / k)?.map((p) => ({ x: rect.x + p.x * kx, y: rect.y + p.y * ky, press: 1 })) ?? null;
 }
 
+/** How near a line has to lie to be the one a path was drawn on, in pixels of the picture it was drawn in, and how plainly it has to show there. */
+const ON_IT = 4, PLAIN = 0.5;
 const NOTHING = 'Nothing near it could be used to heal it.';
 const TOO_LARGE = 'That area is too large to heal at once. Heal it in smaller pieces.';
 
@@ -255,7 +257,9 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((patch?.rect.w ?? 0) / scale, 1) } };
   }
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
-  let felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), aside = false;
+  // But where a path lies on a line already, as one the app has numbered does, nothing farther away is it: busy ground is full of others.
+  const asked = { hold: 'line', area: false, path, corners: stroke.corners } as const, on = feelFor(photo, asked, scale, ON_IT);
+  let felt = on.sure >= PLAIN ? on : feelFor(photo, asked, scale), aside = false;
   if (felt.sure < LEAST_SURE) {
     const beside = besideLine(photo, stroke.corners ? path : curveThrough(path, false, 4), stroke), again = beside && feelFor(photo, { hold: 'line', area: false, path: beside, corners: false }, scale);
     if (again && again.sure >= LEAST_SURE) { felt = again; aside = true; }
