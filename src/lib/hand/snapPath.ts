@@ -243,27 +243,36 @@ export function snapToSpot(photo: HandPhoto, rough: HandPoint, options: { readon
     whole[((y + 1) * (side + 1) + x + 1) * 3 + c] = plane[(y * side + x) * 3 + c]! + whole[(y * (side + 1) + x + 1) * 3 + c]! + whole[((y + 1) * (side + 1) + x) * 3 + c]! - whole[(y * (side + 1) + x) * 3 + c]!;
   }
   /** The middle color of a box, given by the corners. */
-  const mean = (x0: number, y0: number, x1: number, y1: number, c: number) => {
+  const mean = (x0: number, y0: number, x1: number, y1: number, out: Float64Array): void => {
     x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(side, x1); y1 = Math.min(side, y1);
-    return (whole[(y1 * (side + 1) + x1) * 3 + c]! - whole[(y0 * (side + 1) + x1) * 3 + c]! - whole[(y1 * (side + 1) + x0) * 3 + c]! + whole[(y0 * (side + 1) + x0) * 3 + c]!) / Math.max(1, (x1 - x0) * (y1 - y0));
+    const a = (y1 * (side + 1) + x1) * 3, b = (y0 * (side + 1) + x1) * 3, c = (y1 * (side + 1) + x0) * 3, d = (y0 * (side + 1) + x0) * 3, count = Math.max(1, (x1 - x0) * (y1 - y0));
+    out[0] = (whole[a]! - whole[b]! - whole[c]! + whole[d]!) / count;
+    out[1] = (whole[a + 1]! - whole[b + 1]! - whole[c + 1]! + whole[d + 1]!) / count;
+    out[2] = (whole[a + 2]! - whole[b + 2]! - whole[c + 2]! + whole[d + 2]!) / count;
   };
-  /** How far a color is from every mix of two others: at an edge or on a slope the middle is a mix of its two sides, a spot never is. */
-  const beside = (inner: readonly number[], a: readonly number[], b: readonly number[]) => {
-    let long = 0, along = 0;
-    for (let c = 0; c < 3; c++) { long += (b[c]! - a[c]!) ** 2; along += (inner[c]! - a[c]!) * (b[c]! - a[c]!); }
-    const t = long > 0 ? Math.min(1, Math.max(0, along / long)) : 0;
-    return Math.hypot(...inner.map((value, c) => value - a[c]! - (b[c]! - a[c]!) * t));
+  // Asked at every pixel for every size: nothing is allocated here.
+  const inner = new Float64Array(3), one = new Float64Array(3), other = new Float64Array(3);
+  /** How far the middle is from every mix of the two others: at an edge or on a slope it is a mix of its two sides, a spot never is. */
+  const beside = (): number => {
+    const d0 = other[0]! - one[0]!, d1 = other[1]! - one[1]!, d2 = other[2]! - one[2]!, i0 = inner[0]! - one[0]!, i1 = inner[1]! - one[1]!, i2 = inner[2]! - one[2]!;
+    const long = d0 * d0 + d1 * d1 + d2 * d2, t = long > 0 ? Math.min(1, Math.max(0, (i0 * d0 + i1 * d1 + i2 * d2) / long)) : 0;
+    return Math.sqrt((i0 - d0 * t) ** 2 + (i1 - d1 * t) ** 2 + (i2 - d2 * t) ** 2);
   };
   let best = 0, found: (HandPoint & { radius: number }) | null = null;
-  for (let r = 1; r <= largest; r = Math.max(r + 1, Math.round(r * 1.35))) for (let y = half - reach; y <= half + reach; y++) for (let x = half - reach; x <= half + reach; x++) {
-    const away = Math.hypot(x - half, y - half);
-    if (away > reach) continue;
-    const near = Math.ceil(r * 1.3), far = Math.ceil(r * 2.1) + 1, wide = Math.max(1, r), core = Math.max(0, Math.round(r * 0.8)), of = (x0: number, y0: number, x1: number, y1: number) => [0, 1, 2].map((c) => mean(x0, y0, x1, y1, c));
-    const inner = of(x - core, y - core, x + core + 1, y + core + 1);
-    const across = beside(inner, of(x - far + 1, y - wide, x - near, y + wide + 1), of(x + near + 1, y - wide, x + far, y + wide + 1));
-    const differs = across && Math.min(across, beside(inner, of(x - wide, y - far + 1, x + wide + 1, y - near), of(x - wide, y + near + 1, x + wide + 1, y + far)));
-    const value = differs * Math.sqrt(r) * (1 - 0.35 * away / reach);
-    if (value > best) { best = value; found = { x: rough.x + x - half, y: rough.y + y - half, radius: r }; }
+  for (let r = 1; r <= largest; r = Math.max(r + 1, Math.round(r * 1.35))) {
+    const near = Math.ceil(r * 1.3), far = Math.ceil(r * 2.1) + 1, wide = Math.max(1, r), core = Math.max(0, Math.round(r * 0.8)), size = Math.sqrt(r);
+    for (let y = half - reach; y <= half + reach; y++) for (let x = half - reach; x <= half + reach; x++) {
+      const away = Math.sqrt((x - half) ** 2 + (y - half) ** 2);
+      if (away > reach) continue;
+      const share = size * (1 - 0.35 * away / reach);
+      mean(x - core, y - core, x + core + 1, y + core + 1, inner);
+      mean(x - far + 1, y - wide, x - near, y + wide + 1, one); mean(x + near + 1, y - wide, x + far, y + wide + 1, other);
+      const across = beside();
+      if (!(across * share > best)) continue;
+      mean(x - wide, y - far + 1, x + wide + 1, y - near, one); mean(x - wide, y + near + 1, x + wide + 1, y + far, other);
+      const value = Math.min(across, beside()) * share;
+      if (value > best) { best = value; found = { x: rough.x + x - half, y: rough.y + y - half, radius: r }; }
+    }
   }
   return best > 0.045 ? found : null;
 }

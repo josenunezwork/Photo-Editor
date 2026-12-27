@@ -149,22 +149,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }
   if (path.length === 1) {
-    const at = path[0]!, maxSpot = Math.max(6, Math.round(Math.max(size * 0.7, 14 * scale)));
-    let found: (HandPoint & { readonly radius: number }) | null;
-    if (scale > 1.6) {
-      const reachFull = Math.round(REACH * scale);
-      const crop = rectAround([at], Math.ceil(reachFull + maxSpot * 2.4), photo);
-      const small = crop ? shrunk(photo, crop, scale) : null;
-      const kx = small && crop ? crop.w / small.width : 1, ky = small && crop ? crop.h / small.height : 1;
-      const coarse = small && crop ? snapToSpot(small, { x: (at.x - crop.x) / kx, y: (at.y - crop.y) / ky }, { reach: REACH, largest: Math.max(6, Math.round(maxSpot / scale)) }) : null;
-      if (coarse && crop) {
-        const guess = { x: crop.x + coarse.x * kx, y: crop.y + coarse.y * ky };
-        found = snapToSpot(photo, guess, { reach: Math.ceil(scale * 2), largest: Math.min(maxSpot, Math.ceil((coarse.radius + 2) * scale)) })
-          ?? { x: guess.x, y: guess.y, radius: Math.max(2, Math.round(coarse.radius * scale)) };
-      } else found = null;
-    } else {
-      found = snapToSpot(photo, at, { reach: Math.round(REACH * Math.max(1, scale)), largest: maxSpot });
-    }
+    const at = path[0]!, found = snapToSpot(photo, at, { reach: Math.round(REACH * Math.max(1, scale)), largest: Math.max(6, Math.round(Math.max(size * 0.7, 14 * scale))) });
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
     const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover ? await fillUnder(task, cover) : null;
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
