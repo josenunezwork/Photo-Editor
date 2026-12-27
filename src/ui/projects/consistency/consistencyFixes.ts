@@ -40,7 +40,7 @@ export function castCorrection(from: Rgb, to: Rgb): CreativeAssignmentOperationV
   const tint = (red + blue - 2) / (0.12 * (1 + red + blue));
   const temperature = (red - blue) * (1 - 0.12 * tint) / 0.6;
   // A little past the reach is still the right direction and lands inside the band; far past it is not a fix.
-  if (Math.abs(tint) > MAX_TINT * 1.6 || Math.abs(temperature) > MAX_TEMPERATURE) return null;
+  if (Math.abs(tint) > MAX_TINT * 1.8 || Math.abs(temperature) > MAX_TEMPERATURE) return null;
   const tintPermille = Math.round(Math.max(-MAX_TINT, Math.min(MAX_TINT, tint)) * 1000);
   const temperaturePermille = Math.round(temperature * 1000);
   // A few thousandths are the rounding of the measured backdrop. They change no pixel, and Keep refuses a draft that holds one.

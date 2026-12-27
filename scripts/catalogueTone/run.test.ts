@@ -49,6 +49,35 @@ async function runToneCli(args: string[]) {
   }
 }
 
+/** A square product on plain paper, `light` times as bright and with a cast. */
+function shot(product: readonly number[], light = 1, cast: readonly number[] = [1, 1, 1]): Uint8Array {
+  const data = new Uint8Array(240 * 240 * 4);
+  for (let y = 0; y < 240; y++) for (let x = 0; x < 240; x++) {
+    const color = Math.abs(x - 120) < 52 && Math.abs(y - 120) < 68 ? product : [244, 244, 244];
+    data.set([...color.map((value, c) => Math.round(value * light * cast[c]!)), 255], (y * 240 + x) * 4);
+  }
+  return encodeRgba8Png({ width: 240, height: 240, data });
+}
+
+it('evens out a folder without a rules file: corrects the photo that is off and copies the right one byte for byte', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-folder-')), input = join(root, 'input'), out = join(root, 'out');
+  const right = shot([40, 60, 110]);
+  try {
+    await mkdir(input);
+    for (const [name, bytes] of Object.entries({ bag: right, candle: shot([60, 90, 150]), dark: shot([170, 90, 60], 0.55), mug: shot([90, 140, 80]), shoe: shot([210, 90, 80], 1, [1, 0.9, 0.72]) })) await writeFile(join(input, `${name}.png`), bytes);
+    const summary = await runCatalogueTone({ input, out, cohere: true, assumeSrgb: true }, fakeRenderer());
+    expect(summary.photos).toEqual([
+      { source: 'bag.png', status: 'ok', change: 'copied', file: 'bag.png' }, { source: 'candle.png', status: 'ok', change: 'copied', file: 'candle.png' },
+      { source: 'dark.png', status: 'look', change: 'corrected', file: 'dark.png.png', look: 'far-from-the-set' }, { source: 'mug.png', status: 'ok', change: 'copied', file: 'mug.png' },
+      { source: 'shoe.png', status: 'look', change: 'corrected', file: 'shoe.png.png', look: 'far-from-the-set' },
+    ]);
+    expect(new Uint8Array(await readFile(join(out, 'bag.png')))).toEqual(right);
+    const held = await runCatalogueTone({ input, out: join(root, 'limited'), policy, cohere: true, assumeSrgb: true }, fakeRenderer());
+    expect(held.photos!.filter(({ look }) => look === 'limited-by-policy').map(({ source }) => source)).toEqual(['dark.png', 'shoe.png']);
+    await expect(preflightCatalogueTone({ input, out: join(root, 'x'), cohere: false, assumeSrgb: true })).rejects.toThrow('--policy');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 describe('catalogue:tone preflight and --dry-run', () => {
   it('lists the same files a run reads, reports unsupported formats clearly, and never creates --out during dry-run', async () => {
     const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-dryrun-'));

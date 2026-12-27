@@ -121,7 +121,8 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
   const byPaper = (photo: ConsistencyMeasurement) => {
     const own = photo.backdrop!, apart = tintDistance(tintOf(own), tintOf(backdrop));
     if (apart <= SEEN_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= SEEN_LIGHT) return [];
-    const cast = castFor(photo, normals), only = cast.length ? null : exposureFor(photo, normals);
+    // A tint past the reach of a correction would only be made brighter or darker by one of light alone.
+    const cast = castFor(photo, normals), only = cast.length || apart > NEAR_TINT ? null : exposureFor(photo, normals);
     return only ? [only] : cast;
   };
   const one = oneProductOf(photos.filter(photo => photo.measurement.kind === 'plain'), byPaper, target.kind === 'photo' ? target.refId : null);

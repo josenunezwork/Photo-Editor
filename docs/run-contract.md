@@ -280,7 +280,7 @@ So is one that the tool broke on. A tool's own count of `held` is therefore `hel
 | Release person check | clear, set-aside | | person, unavailable | |
 | Paid outline | | admitted | refused, not-sent, kept-here | failed |
 | `method run` | written | | needs-check | |
-| `catalogue:tone` | ok | | held | error |
+| `catalogue:tone` | ok | look | held | error |
 | `automation:run` | released | | held | |
 | `studio:crops`, one size | ready | | held | |
 | A photo in an app job | succeeded | | skipped | uncertain |
