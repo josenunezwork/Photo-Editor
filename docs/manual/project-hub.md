@@ -134,7 +134,7 @@ If you have a product export from your shop, **Project options ▸ Match to a Pr
 When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them. Before
 that, **Export Photos…** stands at the top. While the page makes its own offer, you find it under **Project options**.
 
-- JPEG, PNG or WebP, at full size or a size you type, and if you like a second size in the same export.
+- JPEG, PNG or WebP, at full size, a long edge, or a square (with **Enlarge Them** when smaller photos should fill the square), and if you like a second size in the same export.
 - **Keep each file under** a number of KB, for shops that set a limit.
 - File names from the photo's name, a number, or product details.
 - One ZIP file, or straight into a folder where the browser allows it.
