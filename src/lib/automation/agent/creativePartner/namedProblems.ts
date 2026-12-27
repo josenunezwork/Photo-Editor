@@ -12,7 +12,7 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").
 const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
   flat: 'more contrast', dull: 'more contrast', 'washed out': 'more contrast', lifeless: 'more contrast',
   grey: 'more contrast', gray: 'more contrast', drab: 'more contrast',
-  hazy: 'more clarity', muddy: 'more clarity',
+  hazy: 'more clarity', foggy: 'more clarity', muddy: 'more clarity',
   soft: 'sharper', blurry: 'sharper', blurred: 'sharper', fuzzy: 'sharper', unfocused: 'sharper', unsharp: 'sharper', 'out of focus': 'sharper',
   harsh: 'softer', noisy: 'too noisy', grainy: 'too grainy',
   underexposed: 'too dark', dark: 'too dark', dim: 'too dark', gloomy: 'too dark',
@@ -127,10 +127,11 @@ export function measuredColourCastCorrection(
 }
 
 export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light';
+const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 export function readMeasuredWish(text: string): MeasuredWish | null {
   const words = wordsOf(text);
   const complaint = readPhotoComplaint(words);
-  if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab)$/u.test(complaint)) return 'vitality';
+  if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
   // "A bit dark" and "still too dark" ask for one more small step, not for the whole way.
   if (complaint && PHOTO_FAULTS[complaint] === 'too dark' && readPhotoStatement(words)!.degree !== 'small' && !/\bstill\b/u.test(words)) return 'light';
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';

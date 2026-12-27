@@ -24,9 +24,31 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
   ];
 }
 
+/**
+ * Light that haze, or a fading print, has laid over everything, in linear light: without it the darkest color of the darkest
+ * things would be near black. Where the darkest is lighter than `most`, it is a pale thing in its own color, and keeps most of it.
+ */
+function veilOf(stats: PhotoStatistics, most: number): number {
+  const darkest = linear(Math.max(0, (stats.safeShadowByte ?? 0) - 1) / 255);
+  return darkest > most ? most * most / darkest : darkest;
+}
+/** Less than this is an ordinary photo's black. */
+const LEAST_VEIL = 0.02;
+/** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
+function withoutVeil(stats: PhotoStatistics, veil: number): CreativeAssignmentOperationValueV1 {
+  const white = Math.max(0.72, Math.min(1, linear(stats.highlightChannel) / 0.92));
+  return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: 0, midPermille: 0,
+    shoulderPermille: 0, whitePermille: Math.round((1 - white) * 1000) };
+}
+
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
+  // Curves are for whole photos, and only they have a `lightColor`.
+  if (wish === 'vitality' && stats.lightColor && !stats.draftTakesVeilAway) {
+    const veil = veilOf(stats, 0.22);
+    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil)];
+  }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);
   const dark = stats.medianLuminance < 0.09;
