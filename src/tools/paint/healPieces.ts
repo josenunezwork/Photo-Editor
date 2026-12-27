@@ -27,9 +27,12 @@ export interface AlongLine {
   readonly reach: readonly number[];
 }
 
-/** A piece goes on past its end for about the width of the line: there the drift of its light has died away. */
+/**
+ * A piece goes on past its end for about the width of the line: there the drift of its light has died away. No further
+ * than this share of the next piece, or it goes over the edge that a short one holds and takes the other thing for its ground.
+ */
 const LEAST_REACH = 10;
-const MOST_REACH = 0.4;
+const MOST_REACH = 0.15;
 /** Pixels over which one piece fades into the other. */
 const FADE = 3;
 /** The ground beside the line is looked at every so many pixels, this far out and so deep. */
