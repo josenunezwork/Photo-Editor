@@ -256,14 +256,25 @@ export class ResourceManager {
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
     const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
     const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null,
-      (kind, rect) => captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!,
-        kind === 'layer' ? 'resource-color' : 'resource-mask', rect));
+      async (kind, rect) => {
+        await this.cardReady();
+        return captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!, kind === 'layer' ? 'resource-color' : 'resource-mask', rect);
+      });
     if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
       || sourceGeneration !== resource.texture.storageMutationGeneration || mask !== resource.mask
       || maskGeneration !== mask?.storageMutationGeneration || maskLifecycle !== this.getMaskGeneration(id)) { await page.remove(); return false; }
     this.publishResourcePage(id, resource, page);
     this.pageSourceRevisions.set(id, sourceRevision);
     return true;
+  }
+
+  /**
+   * Each step of a photo's way to its local page and back asks the card something, and the answer waits for all the card
+   * still has to do. So the page goes on until the card has caught up. A hidden window goes without: its timers run once a
+   * second or less, and nobody sees it stand.
+   */
+  private async cardReady(): Promise<void> {
+    if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl);
   }
 
   async hydrateLayerResource(id: string): Promise<void> {
@@ -273,10 +284,8 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
-      // Every step from here asks the card whether it had room, and the answer waits for all the card still has to do. So the
-      // page goes on until the card has caught up: once before the first of them, which makes the empty textures, and again
-      // before each strip. A hidden window goes without: its timers run once a second or less, and nobody sees it stand.
-      const cardReady = async () => { if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); };
+      // Asked once before the empty textures are made, and again before each strip.
+      const cardReady = () => this.cardReady();
       // Asked again after every wait: the layer or the whole renderer can go meanwhile, and then nothing more is written.
       const stillWanted = () => {
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
