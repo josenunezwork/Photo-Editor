@@ -4,7 +4,8 @@ import type { ScratchCover } from './healScratch';
  * The pieces a long line is healed in, and how they meet.
  *
  * A piece takes its texture from all that lies beside it. One that is half on a plate and half on a berry puts plate on
- * the berry, so the line is cut where the ground beside it changes.
+ * the berry, so the line is cut where the ground beside it changes. The edge between the two gets a short piece of its own,
+ * filled when both are there.
  *
  * A piece with nothing beyond its end has nothing to agree with there: its light drifts, and its texture stops at a
  * straight cut that shows as a tick across the line. So the pieces that are filled first go on a little past their ends,
@@ -37,6 +38,8 @@ const BESIDE = [3, 5, 7, 9];
 /** The shortest and the longest piece, as shares of the usual one. */
 const SHORTEST = 0.25;
 const LONGEST = 1.2;
+/** A piece filled second and no longer than this may hold the edge of a thing: the ground on both sides of it is there by then. */
+const EDGE = 0.4;
 /** So much change of the ground within a piece (squared, for one look and channel) is worth one piece more. */
 const WORTH = 30_000;
 
@@ -75,14 +78,18 @@ function cutWhereGroundChanges(ground: Float64Array, length: number, long: numbe
     for (let c = 0; c < 6; c += 1) all -= (sum[to * 6 + c]! - sum[from * 6 + c]!) ** 2 / (to - from);
     return all;
   };
-  const cost = new Float64Array(looks + 1).fill(Infinity), before = new Int32Array(looks + 1);
-  cost[0] = 0;
+  // Two rows, for ways that end with a piece filled first (0) or with one filled second (1), which finds both its ends done.
+  const cost = [0, 1].map(() => new Float64Array(looks + 1).fill(Infinity)), before = [0, 1].map(() => new Int32Array(looks + 1)), short = Math.round(long * EDGE / STEP);
+  cost[1]![0] = 0;
   for (let to = least; to <= looks; to += 1) for (let from = Math.max(0, to - most); from <= to - least; from += 1) {
-    const all = cost[from]! + change(from, to) + WORTH * (1 + ((to - from) * STEP / long - 1) ** 2);
-    if (all < cost[to]!) { cost[to] = all; before[to] = from; }
+    const piece = WORTH * (1 + ((to - from) * STEP / long - 1) ** 2), whole = change(from, to);
+    for (const turn of [0, 1]) {
+      const all = cost[1 - turn]![from]! + piece + (turn === 1 && to - from <= short && to < looks ? 0 : whole);
+      if (all < cost[turn]![to]!) { cost[turn]![to] = all; before[turn]![to] = from; }
+    }
   }
   const ends = [length];
-  for (let at = before[looks]!; at > 0; at = before[at]!) ends.unshift(at * STEP);
+  for (let turn = cost[0]![looks]! <= cost[1]![looks]! ? 0 : 1, at = before[turn]![looks]!; at > 0; turn = 1 - turn, at = before[turn]![at]!) ends.unshift(at * STEP);
   return [0, ...ends];
 }
 
