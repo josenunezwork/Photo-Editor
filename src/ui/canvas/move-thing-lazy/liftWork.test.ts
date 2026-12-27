@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 
-import { FILL_HOLE } from '@/lib/fill/textureFill';
+import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
 import type { CutThing, PhotoPixels } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
-import { liftFrom, type PlaceToFill } from './liftWork';
+import { liftFrom, type LiftedThing, type PlaceToFill } from './liftWork';
 import { darkBeside, shadowIn } from './thingShadow';
 
 const GROUND = [174, 125, 82], THING = [238, 238, 236];
@@ -68,22 +68,11 @@ it('captures a soft drop shadow on a smooth gradient wall without flooding the w
   for (let i = 0; i < w * h; i += 1) own.set([185, 92, 60, 255], i * 4);
   const photo: PhotoPixels = { width, height, data };
   const cut: CutThing = { width: w, height: h, data: own, mask: new Float32Array(w * h).fill(1), box: { x: 0, y: 0, w, h }, at: { x: left, y: top } };
-  const asked: PlaceToFill[] = [], work = liftFrom(photo, photo, cut);
-  let step = work.next(null);
-  while (!step.done) {
-    asked.push(step.value);
-    const { w: fw, h: fh } = step.value.fill;
-    const fx = Math.round(((220 - step.value.pixels[0]!) / 60) * width);
-    const filled = new Uint8ClampedArray(fw * fh * 4);
-    for (let y = 0; y < fh; y += 1) for (let x = 0; x < fw; x += 1) filled.set([...wallAt(Math.min(width - 1, fx + x)), 255], (y * fw + x) * 4);
-    step = work.next(filled);
-  }
-  const { ground, thing } = step.value!;
-  // Hole and fill stay localized around the object and its shadow rather than flooding the gradient wall.
-  let holePx = 0;
-  for (const s of asked[0]!.state) if (s === FILL_HOLE) holePx += 1;
-  expect(holePx).toBeLessThan(w * h * 3.5);
-  expect(asked[0]!.fill.w * asked[0]!.fill.h).toBeLessThan(width * height * 0.75);
+  const step = liftFrom(photo, photo, cut).next(null);
+  // The wall is even, so nothing of it is filled, and what is drawn anew stays close to the thing and its shadow.
+  expect(step.done).toBe(true);
+  const { ground, thing } = step.value as LiftedThing;
+  expect(ground.box.w * ground.box.h).toBeLessThan(w * h * 4);
   // Shadow extends beyond the object box and keeps dark alpha right at the bottom-right contact edge (no pale gap).
   expect(thing.box.w).toBeGreaterThan(w + 6);
   expect(thing.box.h).toBeGreaterThan(h + 6);
@@ -129,4 +118,49 @@ it('does not leak object luma into shadow strength two cells inside a dark objec
   // One cell inside the edge (x = 49) carries the real shadow strength (~0.44), never boosted to 0.85 by the dark object.
   expect(res!.strength[35 * w + 49]!).toBeLessThan(0.55);
   expect(res!.strength[35 * w + 49]!).toBeGreaterThan(0.25);
+});
+
+/** What `parts` give, laid over `onto` in linear light. */
+function laidOver(onto: Uint8Array, width: number, parts: readonly { readonly data: Uint8Array; readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } }[], by = 0): Uint8Array {
+  const out = onto.slice(), height = onto.length / 4 / width;
+  for (const { box, data } of parts) for (let y = 0; y < box.h; y += 1) for (let x = 0; x < box.w; x += 1) {
+    const px = x + box.x + by, py = y + box.y, from = (y * box.w + x) * 4, alpha = data[from + 3]! / 255;
+    if (px < 0 || py < 0 || px >= width || py >= height || alpha === 0) continue;
+    for (let c = 0; c < 3; c += 1) {
+      const to = (py * width + px) * 4 + c;
+      out[to] = Math.round(255 * linearToSrgb(srgbToLinear(data[from + c]! / 255) * alpha + srgbToLinear(out[to]! / 255) * (1 - alpha)));
+    }
+  }
+  return out;
+}
+
+it('takes a photo with even ground apart: put back it is the same photo, and of a long shade that runs out of the picture nothing stays behind', () => {
+  const width = 200, height = 150, w = 34, h = 40, left = 113, top = 54, data = new Uint8Array(width * height * 4), bare = new Uint8Array(width * height * 4);
+  let seed = 5;
+  const grain = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 4; };
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = (y * width + x) * 4, isThing = x >= left && x < left + w && y >= top && y < top + h;
+    // Brown like the thing's own color, strong at the foot and still there at the photo's right edge.
+    const along = Math.max(0, x - left) / 87, dark = x < left ? 0 : 0.6 * (1 - along * 0.7) * Math.exp(-(((y - top - h + 5) / (6 + along * 17)) ** 2)), own = grain();
+    [226, 214, 198].forEach((tone, c) => {
+      const lit = srgbToLinear((tone - x * 0.09 + y * 0.05 + own) / 255);
+      bare[i + c] = Math.round(255 * linearToSrgb(lit));
+      data[i + c] = isThing ? [178, 92, 58][c]! : Math.round(255 * linearToSrgb(lit * (1 - dark) ** (0.9 + c * 0.15)));
+    });
+    data[i + 3] = 255; bare[i + 3] = 255;
+  }
+  const own = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i += 1) own.set([178, 92, 58, 255], i * 4);
+  const photo: PhotoPixels = { width, height, data }, cut: CutThing = { width: w, height: h, data: own, mask: new Float32Array(w * h).fill(1), box: { x: 0, y: 0, w, h }, at: { x: left, y: top } };
+  const step = liftFrom(photo, photo, cut).next(null);
+  // Nothing has to be filled.
+  expect(step.done).toBe(true);
+  const { ground, thing } = step.value as LiftedThing, furthest = (a: Uint8Array, b: Uint8Array) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i]!)), 0);
+  expect(furthest(laidOver(data, width, [ground, thing]), data)).toBeLessThanOrEqual(2);
+  const old = laidOver(data, width, [ground]);
+  let off = 0, count = 0;
+  for (let y = top - 10; y < top + h + 20; y += 1) for (let x = left - 10; x < width; x += 1) { off += Math.abs(old[(y * width + x) * 4 + 1]! - bare[(y * width + x) * 4 + 1]!); count += 1; }
+  expect(off / count).toBeLessThan(3);
+  // The shade goes on beyond the photo's edge, so it has no straight end once it is moved.
+  expect(thing.box.x + thing.box.w).toBeGreaterThan(width + 5);
 });
