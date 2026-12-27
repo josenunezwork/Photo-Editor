@@ -15,6 +15,8 @@ const RING = 0.0105;
 const LEAST_RING = 14;
 /** A rim is darker than the ground by more levels than this. */
 const RIM = 1.5;
+/** The same for a line that looks thin: on pale ground the rim is all there is to see of a deep scratch. */
+const PLAIN_RIM = 8;
 /** From this share of the ring up a scratch is so wide that it has pushed up a rim. A hair-thin one has none, and what lies beside it belongs to the photo. */
 const WIDE = 0.12;
 /** The length of one filled piece, and how much of the photo around it the fill may copy from, in pixels. */
@@ -37,7 +39,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const reach = fold?.evened || line.halfWidth < radius * WIDE ? own : reachBeside(before, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
+    const beside = fold?.evened ? own : reachBeside(before, points, own, radius), reach = line.halfWidth >= radius * WIDE || hasRim(before, points, own, beside, PLAIN_RIM) ? beside : own, along = coverAlong(points, reach, rect.width, rect.height);
     const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), reach > own ? along : null) : along, points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
@@ -54,7 +56,7 @@ const areaOf = ({ cover }: ScratchCover): number => cover.reduce((sum, share) =>
  * Whether the ground from `inner` to `outer` pixels beside the line is darker than that farther out, all along: the rim of a
  * scratch, or the shadow of a bent corner. Both sides are taken together, so that a slope of the picture cancels out.
  */
-function hasRim({ width, height, data }: RestoreImage, points: readonly Point[], inner: number, outer: number): boolean {
+function hasRim({ width, height, data }: RestoreImage, points: readonly Point[], inner: number, outer: number, least = RIM): boolean {
   const wide = Math.max(2, outer - inner), out = outer + 2;
   const lightAt = (x: number, y: number): number => {
     const at = (Math.max(0, Math.min(height - 1, Math.floor(y))) * width + Math.max(0, Math.min(width - 1, Math.floor(x)))) * 4;
@@ -75,7 +77,7 @@ function hasRim({ width, height, data }: RestoreImage, points: readonly Point[],
     });
     return steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0;
   }) as [number, number];
-  return left + right < -RIM;
+  return left + right < -least;
 }
 
 /**

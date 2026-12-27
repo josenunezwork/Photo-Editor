@@ -27,10 +27,10 @@ const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
 const PLAIN_HAIR = 0.75;
 
 /**
- * Certainty of a line. One line alone tells that a print is scratched only when it is long, as part of the long edge; three
- * together tell it as well. Of 28 clean photos none has either, the headphones with two bright cables included.
+ * Certainty of a line. One line alone tells that a print is scratched only when it is plain and long, as part of the long edge;
+ * three together tell it as well. Of 28 clean photos, as they are and with grain, none has either.
  */
-export const LINE = { alone: 0.948, long: 0.15, besideDamage: 0.646, perhaps: 0.818 } as const;
+export const LINE = { alone: 0.832, long: 0.2, together: 0.69, besideDamage: 0.5 } as const;
 
 export interface OldPhotoOptions {
   readonly native: TextureFillNative | null;
@@ -88,8 +88,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   const specks = findSpecks(page).finds, plain = specks.filter((find) => find.score >= PLAIN_SPECK).length;
   onProgress(0.2);
-  const seen = findLines(look, LINE.besideDamage), best = seen[0]?.certainty ?? 0;
-  const speaks = seen.some(({ certainty, points }) => certainty >= LINE.alone && lengthOf(points) >= LINE.long * Math.max(look.width, look.height)) || seen.length >= 3;
+  const seen = findLines(look, LINE.besideDamage);
+  const speaks = seen.some(({ certainty, points }) => certainty >= LINE.alone && lengthOf(points) >= LINE.long * Math.max(look.width, look.height)) || seen.filter(({ certainty }) => certainty >= LINE.together).length >= 3;
   onProgress(0.35);
   const stains = findStains(page), faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
   const soft = findSoftness(page);
@@ -97,9 +97,9 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   const others = [print !== null, hasFaded, stains.length > 0].some(Boolean);
   const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
-  const isScratched = speaks || (best >= LINE.besideDamage && (others || isDusty));
+  const isScratched = speaks || (seen.length > 0 && (others || isDusty));
   const isDamaged = others || isDusty || isScratched;
-  const found = seen.filter(({ certainty }) => certainty >= (isDamaged ? LINE.besideDamage : LINE.perhaps))
+  const found = seen.filter(({ certainty }) => isDamaged || certainty >= LINE.together)
     .map((line): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) }));
   const cleaned = isDusty || plain >= DUSTY.perhaps
     ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? PLAIN_HAIR : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
