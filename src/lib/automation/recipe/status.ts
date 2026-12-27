@@ -40,6 +40,13 @@ export interface AutomationStatusLayerSummary {
   words?: string;
 }
 
+/** One open photo; `number` is its place in the row of tabs, from the left. */
+export interface AutomationStatusOpenPhoto {
+  inFront: boolean;
+  name: string;
+  number: number;
+}
+
 export interface AutomationStatusLayer {
   /** Local-only list of adjustments newest-first; stripped before status leaves the device. */
   adjustments?: AutomationStatusAdjustment[];
@@ -87,6 +94,9 @@ export interface AutomationEditorStatusInput {
   compareEffectsSplit: number;
   foregroundColor: string;
   history: HistoryState;
+  /** Every open photo in the order of the tabs. */
+  openPhotos?: readonly { readonly id: string; readonly title: string }[];
+  inFrontId?: string | null;
   savedProjectName: string | null;
   selectedLayerIds?: readonly string[];
   showGuides?: boolean;
@@ -134,6 +144,8 @@ export interface AutomationEditorStatus {
     bytes: number;
     label: string;
   };
+  /** Local-only: the other photos a person has open; stripped before status leaves the device. */
+  openPhotos?: AutomationStatusOpenPhoto[];
   recipes: {
     builtIn: number;
     custom: number;
@@ -298,6 +310,7 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
       bytes: memoryBytes,
       label: formatBytes(memoryBytes),
     },
+    ...(input.openPhotos ? { openPhotos: input.openPhotos.slice(0, MAX_STATUS_LAYERS).map(({ id, title }, index) => ({ inFront: id === input.inFrontId, name: title, number: index + 1 })) } : {}),
     recipes: {
       builtIn: input.builtInRecipeCount,
       custom: input.customRecipeCount,

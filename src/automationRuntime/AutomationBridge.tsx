@@ -78,6 +78,7 @@ import type {
   AutomationLibraryProjectSummary,
 } from '@/ui/automation/shared/librarySummaries';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
@@ -336,6 +337,7 @@ function findTaskPack(id: string): AutomationDesignerLoopTaskPack {
 function currentAutomationStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
   const customRecipeCount = loadCustomAutomationRecipes().length;
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
 
   return automationEditorStatus({
     activeTool: state.activeTool,
@@ -350,6 +352,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
     experienceMode: state.experienceMode,
     foregroundColor: state.foregroundColor,
     history: state.history,
+    openPhotos: tabs,
+    inFrontId: activeTabId,
     savedProjectName: state.savedProjectName,
     selectedLayerIds: state.selectedLayerIds,
     showGuides: state.showGuides,

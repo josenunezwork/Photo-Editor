@@ -18,7 +18,7 @@ function isStatusLikeRecord(value: Record<string, unknown>): boolean {
 }
 
 /**
- * Removes local-only status fields (`layers`, `activeLayer.adjustments`) at any
+ * Removes local-only status fields (`layers`, `openPhotos`, `activeLayer.adjustments`) at any
  * depth before status JSON leaves the device to an online provider. Local
  * callers through `window.gimpshopAutomation.getStatus()` keep the full object.
  */
@@ -38,6 +38,7 @@ export function stripLocalOnlyStatusForProvider(
     const statusLike = isStatusLikeRecord(value);
     const next: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
+      if (key === 'openPhotos') continue;
       if (key === 'layers' && (statusLike || isStatusLayerSummaryList(entry))) continue;
       if (key === 'activeLayer' && isRecord(entry) && 'adjustments' in entry) {
         const { adjustments: _adjustments, ...restLayer } = entry;

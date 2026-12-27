@@ -29,9 +29,9 @@ export function withChooseLayerHint(message: string): string {
   return message;
 }
 
-/** True when a parameterized `sideEffect: 'view'` command returned its explicit completion receipt. */
-export function isViewParameterReceipt(sideEffect: string, result: unknown): boolean {
-  return sideEffect === 'view' && isRecord(result) && result.sideEffect === 'view' && result.status === 'applied';
+/** True when a parameterized command that leaves the document alone (a view, or a saved file) returned its explicit completion receipt. */
+export function isReceiptBesideDocument(sideEffect: string, result: unknown): boolean {
+  return (sideEffect === 'view' || sideEffect === 'external') && isRecord(result) && result.sideEffect === sideEffect && result.status === 'applied';
 }
 
 /** Boosts exact title matches and multi-word alias phrases so queries like "select layer" surface the intended command. */

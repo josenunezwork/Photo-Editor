@@ -19,7 +19,8 @@ import {
 import { describeParameters, describeRefusedParameters, OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
-import { isViewParameterReceipt, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
+import { isReceiptBesideDocument, keywordPhraseBonus, withChooseLayerHint } from '@/lib/automation/recipe/chooseLayerHint';
+import { FILE_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/file';
 import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
@@ -75,7 +76,7 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
     );
   }
 
-  if (prepared.parameters !== null && !isViewParameterReceipt(prepared.descriptor.sideEffect, result) && (!isRecord(result)
+  if (prepared.parameters !== null && !isReceiptBesideDocument(prepared.descriptor.sideEffect, result) && (!isRecord(result)
     || result.sideEffect !== 'document'
     || typeof result.documentRevisionBefore !== 'number'
     || typeof result.documentRevisionAfter !== 'number'
@@ -332,6 +333,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   ...SELECTION_COMMAND_VALUES,
   ...CANVAS_COMMAND_VALUES,
   ...REPAIR_COMMAND_VALUES,
+  ...FILE_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.

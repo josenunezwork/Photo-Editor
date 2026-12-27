@@ -114,6 +114,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // The Layer menu's windows without the window, for a program that gives their values.
   'menu-rare-layer-command': ['src/ui/dialogs/chooseLayerCommand.ts', 'src/ui/dialogs/layerCommandRun.ts'],
+  // Export and Open Documents without their windows, for a program that gives their values.
+  'menu-rare-file-command': ['src/ui/dialogs/fileCommandRun.ts'],
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
@@ -211,6 +213,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/chooseLayerHint.ts',
     'src/lib/automation/recipe/commandValues/adjustments.ts',
     'src/lib/automation/recipe/commandValues/canvas.ts',
+    'src/lib/automation/recipe/commandValues/file.ts',
     'src/lib/automation/recipe/commandValues/layer.ts',
     'src/lib/automation/recipe/commandValues/look.ts',
     'src/lib/automation/recipe/commandValues/repair.ts',
