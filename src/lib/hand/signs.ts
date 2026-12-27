@@ -4,7 +4,8 @@ import { inked, strokesOf } from './write';
 
 /** Signs as strokes in a box of 10 by 10, y upwards, written like the letters in `letters.ts`. */
 const IN_BOX = {
-  box: '-0.2,10.2 5,10.35 10.2,10.2;10.35,5 10.2,-0.2;5,-0.35 -0.2,-0.2;-0.35,5 0,9.6',
+  // Close the box cleanly at top-left so frames and boxes never leave a large open corner gap.
+  box: '-0.1,10.15 5,10.15 10.1,10.1;10.13,5 10.1,-0.1;5,-0.14 -0.1,-0.1;-0.14,5 -0.1,10.15',
   check: '0.9,4.8 2.4,2.9 3.7,1.3;6.2,5.4 9.5,8.9',
   cross: '1.3,8.7 5,4.9 8.7,1.2|8.7,8.8 4.9,5.1 1.2,1.3',
   star: '2.3,1.1 3.6,5.3 5,9.4;6.4,5.2 7.7,1.1;4.2,3.7 0.6,6.2;5,6.3 9.4,6.2;5.8,3.6 2.7,1.4',
@@ -39,12 +40,14 @@ export function signPath(sign: HandSign, path: readonly HandPoint[], size: numbe
   }
   const tilt = sign === 'box' ? 0 : bell() * 0.08, place = (p: HandPoint): HandPoint => { const u = (p.x / 10 - 0.5) * w, v = (0.5 - p.y / 10) * h; return { x: x + w / 2 + u * Math.cos(tilt) - v * Math.sin(tilt), y: y + h / 2 + u * Math.sin(tilt) + v * Math.cos(tilt) }; };
   if (sign === 'circle') {
-    // A little wider than what it goes around, and it does not quite close.
-    const from = 2 + (dice() - 0.5) * 0.8, turn = -(Math.PI * 2 - 0.38 - 0.25 * dice()), spiral = (0.055 + 0.04 * dice()) * (dice() < 0.5 ? 1 : -1), one = dice() * 6.3, two = dice() * 6.3;
-    const round = Array.from({ length: 15 }, (_, i) => { const t = i / 14, angle = from + turn * t, far = 5.8 * (1 + 0.04 * Math.sin(angle * 2 + one) + 0.025 * Math.cos(angle * 3 + two) + spiral * (t - 0.5)); return { x: 5 + Math.cos(angle) * far, y: 5 + Math.sin(angle) * far, press: 0.92 + 0.1 * Math.sin(angle) }; });
+    // Slightly overshoot the start so a loose hand-drawn circle closes instead of leaving a broken gap.
+    const from = 2 + (dice() - 0.5) * 0.8, turn = -(Math.PI * 2 + 0.14 + 0.16 * dice()), spiral = (0.045 + 0.03 * dice()) * (dice() < 0.5 ? 1 : -1), one = dice() * 6.3, two = dice() * 6.3;
+    const round = Array.from({ length: 17 }, (_, i) => { const t = i / 16, angle = from + turn * t, far = 5.6 * (1 + 0.035 * Math.sin(angle * 2 + one) + 0.02 * Math.cos(angle * 3 + two) + spiral * (t - 0.5)); return { x: 5 + Math.cos(angle) * far, y: 5 + Math.sin(angle) * far, press: 0.92 + 0.08 * Math.sin(angle) }; });
     return { path: thinned(inked([round], place, step)), pen };
   }
-  return { path: strokesOf(IN_BOX[sign]).flatMap((stroke) => inked(stroke.map((curve) => curve.map((p) => ({ x: p.x + bell() * 0.22, y: p.y + bell() * 0.22 }))), place, step)), pen };
+  // Keep box wobble subtle so large frames stay rectangular instead of leaning like a trapezoid.
+  const wobble = sign === 'box' ? 0.04 : 0.22;
+  return { path: strokesOf(IN_BOX[sign]).flatMap((stroke) => inked(stroke.map((curve) => curve.map((p) => ({ x: p.x + bell() * wobble, y: p.y + bell() * wobble }))), place, step)), pen };
 }
 
 /** A fast round line starts and ends thin. */

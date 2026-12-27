@@ -93,15 +93,14 @@ function squareColors(count: number): { readonly rgb: Float32Array; readonly sur
 }
 
 /**
- * The selection with the painted hair in it, strand by strand. Beside the paint the selection says what is hair and
- * what is background. Each painted pixel is explained as a mix of one color of either side near it, and takes the
- * share of hair of the mix that fits best. Everywhere else the selection stays as it was.
+ * Pure mask form of {@link refineHair}: returns the refined normalized mask without wrapping it in a `Selection`, so
+ * workers that do not need the document selection model stay light.
  */
-export function refineHair(source: Selection, photo: HairPhoto, strokes: readonly HairStroke[]): Selection {
-  const paint = paintStrokes(source.width, source.height, strokes);
-  if (!paint || photo.width !== source.width || photo.height !== source.height) return source;
+export function refineHairMask(sourceData: Float32Array, sourceWidth: number, sourceHeight: number, photo: HairPhoto, strokes: readonly HairStroke[]): Float32Array {
+  const paint = paintStrokes(sourceWidth, sourceHeight, strokes);
+  if (!paint || photo.width !== sourceWidth || photo.height !== sourceHeight) return sourceData;
   const { left, top } = paint, pixels = photo.data;
-  const width = Math.min(source.width - left, paint.width * paint.cell), height = Math.min(source.height - top, paint.height * paint.cell);
+  const width = Math.min(sourceWidth - left, paint.width * paint.cell), height = Math.min(sourceHeight - top, paint.height * paint.cell);
   const painted = paintedShare(paint, width, height), kept = new Uint8Array(width * height);
   let widest = 0;
   for (const stroke of strokes) if (!stroke.take) widest = Math.max(widest, stroke.size);
@@ -111,11 +110,11 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
   for (let pass = 0; pass < PASSES; pass += 1) {
     const hair = squareColors(across * along), back = squareColors(across * along), busy = new Uint8Array(across * along);
     for (let y = 0, at = 0; y < height; y += 1) {
-      for (let x = 0, from = (y + top) * source.width + left; x < width; x += 1, at += 1, from += 1) {
+      for (let x = 0, from = (y + top) * sourceWidth + left; x < width; x += 1, at += 1, from += 1) {
         const to = Math.floor(y / square) * across + Math.floor(x / square), under = painted[at]! > 0;
         if (under) busy[to] = 1;
         if (pixels[from * 4 + 3] === 0 || (under && pass === 0)) continue;
-        const share = under ? kept[at]! / 255 : source.data[from]!;
+        const share = under ? kept[at]! / 255 : sourceData[from]!;
         const side = share >= 0.95 ? hair : share <= 0.05 ? back : null;
         if (!side) continue;
         side.sure[to]! += 1;
@@ -126,9 +125,9 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
       for (let to = 0; to < sure.length; to += 1) if (sure[to]! > 0) for (let channel = 0; channel < 3; channel += 1) rgb[to * 3 + channel]! /= sure[to]!;
     }
     for (let y = 0, at = 0; y < height; y += 1) {
-      for (let x = 0, from = ((y + top) * source.width + left) * 4; x < width; x += 1, at += 1, from += 4) {
+      for (let x = 0, from = ((y + top) * sourceWidth + left) * 4; x < width; x += 1, at += 1, from += 4) {
         const under = painted[at]! > 0;
-        if (pixels[from + 3] === 0 || (under && pass === 0) || (under ? kept[at]! < 242 : source.data[from / 4]! < 0.95)) continue;
+        if (pixels[from + 3] === 0 || (under && pass === 0) || (under ? kept[at]! < 242 : sourceData[from / 4]! < 0.95)) continue;
         const to = Math.floor(y / square) * across + Math.floor(x / square), more = (pixels[from]! + pixels[from + 1]! + pixels[from + 2]!) / 255 - hair.rgb[to * 3]! - hair.rgb[to * 3 + 1]! - hair.rgb[to * 3 + 2]!;
         if (more < SHINE * 3) continue;
         hair.shines[to]! += 1;
@@ -155,7 +154,7 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
     const place = new Float32Array(across * along), sides: (readonly [Found, Found] | null)[] = [];
     for (let at = 0; at < busy.length; at += 1) {
       const x = at % across, y = (at - x) / across;
-      if (!busy[at]) { place[at] = source.data[Math.min(source.height - 1, top + y * square + (square >> 1)) * source.width + Math.min(source.width - 1, left + x * square + (square >> 1))]!; sides.push(null); continue; }
+      if (!busy[at]) { place[at] = sourceData[Math.min(sourceHeight - 1, top + y * square + (square >> 1)) * sourceWidth + Math.min(sourceWidth - 1, left + x * square + (square >> 1))]!; sides.push(null); continue; }
       const hairs = look(hair, x, y), backs = look(back, x, y);
       place[at] = hairs.nearest === Infinity ? 0 : backs.nearest === Infinity ? 1 : backs.nearest / Math.max(1, hairs.nearest + backs.nearest);
       sides.push(hairs.nearest === Infinity || backs.nearest === Infinity ? null : [hairs, backs]);
@@ -164,8 +163,8 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
       const gy = Math.max(0, Math.min(along - 1, (y + 0.5) / square - 0.5)), y0 = Math.floor(gy), fy = gy - y0, row0 = y0 * across, row1 = Math.min(along - 1, y0 + 1) * across;
       for (let x = 0; x < width; x += 1, at += 1) {
         if (painted[at] === 0) continue;
-        const from = (y + top) * source.width + left + x, side = sides[Math.floor(y / square) * across + Math.floor(x / square)];
-        if (!side) { kept[at] = Math.round(source.data[from]! * 255); continue; }
+        const from = (y + top) * sourceWidth + left + x, side = sides[Math.floor(y / square) * across + Math.floor(x / square)];
+        if (!side) { kept[at] = Math.round(sourceData[from]! * 255); continue; }
         changed = true;
         const gx = Math.max(0, Math.min(across - 1, (x + 0.5) / square - 0.5)), x0 = Math.floor(gx), fx = gx - x0, x1 = Math.min(across - 1, x0 + 1);
         const lies = (place[row0 + x0]! * (1 - fx) + place[row0 + x1]! * fx) * (1 - fy) + (place[row1 + x0]! * (1 - fx) + place[row1 + x1]! * fx) * fy;
@@ -186,25 +185,35 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
     }
     dropSpecks(kept, painted, width, height);
   }
-  if (changed) settleGaps(kept, painted, source, left, top, width, height, square);
-  if (!changed) return source;
-  const data = source.data.slice();
+  if (changed) settleGaps(kept, painted, sourceData, sourceWidth, left, top, width, height, square);
+  if (!changed) return sourceData;
+  const data = sourceData.slice();
   for (let y = 0, at = 0; y < height; y += 1) {
-    for (let x = 0, to = (y + top) * source.width + left; x < width; x += 1, at += 1, to += 1) {
+    for (let x = 0, to = (y + top) * sourceWidth + left; x < width; x += 1, at += 1, to += 1) {
       const weight = painted[at]! / 255;
       if (weight > 0) data[to] = data[to]! + (kept[at]! / 255 - data[to]!) * weight;
     }
   }
-  return createSelectionFromNormalizedMask(source.width, source.height, data, source.feather);
+  return data;
+}
+
+/**
+ * The selection with the painted hair in it, strand by strand. Beside the paint the selection says what is hair and
+ * what is background. Each painted pixel is explained as a mix of one color of either side near it, and takes the
+ * share of hair of the mix that fits best. Everywhere else the selection stays as it was.
+ */
+export function refineHair(source: Selection, photo: HairPhoto, strokes: readonly HairStroke[]): Selection {
+  const data = refineHairMask(source.data, source.width, source.height, photo, strokes);
+  return data === source.data ? source : createSelectionFromNormalizedMask(source.width, source.height, data, source.feather);
 }
 
 /**
  * A streak of light in dark hair is no gap: where the ground's own color comes through nowhere near, the hair is whole.
  * And a ground in its own shade is no thin hair: what lies evenly over a place without a strand is taken away.
  */
-function settleGaps(kept: Uint8Array, painted: Uint8Array, source: Selection, left: number, top: number, width: number, height: number, reach: number): void {
+function settleGaps(kept: Uint8Array, painted: Uint8Array, sourceData: Float32Array, sourceWidth: number, left: number, top: number, width: number, height: number, reach: number): void {
   let least = new Uint8Array(width * height);
-  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) least[at] = painted[at] ? kept[at]! : Math.round(source.data[(y + top) * source.width + left + x]! * 255);
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) least[at] = painted[at] ? kept[at]! : Math.round(sourceData[(y + top) * sourceWidth + left + x]! * 255);
   for (const [step, length, next, lines] of [[1, width, width, height], [width, height, 1, width]] as const) {
     const to = new Uint8Array(least.length);
     for (let line = 0; line < lines; line += 1) for (let k = 0; k < length; k += 1) {

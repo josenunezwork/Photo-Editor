@@ -90,7 +90,7 @@ export function standingShadow(layer: Layer, thing: Picture, canvas: Size, size?
       for (const point of points) nearest = Math.min(nearest, ((spotX - point.x) / ACROSS) ** 2 + (spotY - point.y) ** 2);
       light *= 1 - DARKEST * Math.exp(-Math.sqrt(nearest) / fade);
     }
-    data[(row * width + column) * 4 + 3] = Math.round(Math.min(1, (1 - light) / DARKEST) * 255);
+    data[(row * width + column) * 4 + 3] = Math.round(Math.min(DARKEST, 1 - light) * 255);
   }
-  return { at, data, height, opacity: DARKEST, width };
+  return { at, data, height, width };
 }

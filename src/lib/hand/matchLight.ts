@@ -1,4 +1,6 @@
+import { LINEAR, toByteFast } from './patch';
 import { missing, shadowRim, type Room } from './shadowRim';
+import { boxBlurPlane } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 
 /**
@@ -37,37 +39,12 @@ export interface MatchedLight {
   readonly step: readonly [number, number, number];
 }
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 /** How far off the marked rim the true one is looked for, in cells of the coarse grid; one cell is about a 190th of the place. */
 const FARTHEST = 14;
 /** How much of the photo beside the strokes is read, as a share of their longer side. */
 const BESIDE = 0.08;
 /** How far a very soft rim may run out beyond the part that is read, in cells of the coarse grid. */
 const FARTHEST_OUT = 60;
-
-/** Mean over a square, any radius at the same cost. */
-function boxBlur(source: Float32Array, w: number, h: number, radius: number, rounds = 3): Float32Array {
-  let from: Float32Array = source, to: Float32Array = new Float32Array(source.length);
-  const turn = (length: number, lines: number, at: (line: number, i: number) => number) => {
-    for (let line = 0; line < lines; line++) {
-      let sum = 0;
-      for (let i = -radius; i <= radius; i++) sum += from[at(line, Math.min(length - 1, Math.max(0, i)))]!;
-      for (let i = 0; i < length; i++) {
-        to[at(line, i)] = sum / (2 * radius + 1);
-        sum += from[at(line, Math.min(length - 1, i + radius + 1))]! - from[at(line, Math.max(0, i - radius))]!;
-      }
-    }
-    [from, to] = [to, from === source ? new Float32Array(source.length) : from];
-  };
-  for (let r = 0; r < rounds; r++) { turn(w, h, (line, i) => line * w + i); turn(h, w, (line, i) => i * w + line); }
-  return from;
-}
-
-/** Everything within `radius` of a marked cell, or, with `inside`, only what is that far from an unmarked one. */
-function grow(mask: Uint8Array, w: number, h: number, radius: number, inside = false): Uint8Array {
-  const spread = boxBlur(Float32Array.from(mask, v => (v ? 1 : 0)), w, h, radius, 1), least = 0.5 / (2 * radius + 1) ** 2;
-  return Uint8Array.from(spread, v => ((inside ? v > 1 - least : v > least) ? 1 : 0));
-}
 
 /** Known values spread smoothly over the cells that have none, from coarse to fine. */
 export function spreadKnown(values: readonly Float32Array[], known: Float32Array, w: number, h: number): Float32Array[] {
@@ -96,7 +73,7 @@ export function spreadKnown(values: readonly Float32Array[], known: Float32Array
         }
         out[i] = k > 0 ? sum[i]! / level.weight[i]! * k + below * (1 - k) : below;
       }
-      return boxBlur(out, level.w, level.h, 1, 1);
+      return boxBlurPlane(out, level.w, level.h, 1, 1, true);
     });
     coarse = next; cw = level.w; ch = level.h;
   }
@@ -115,41 +92,85 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   const rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   if (rect.w < 8 || rect.h < 8) return null;
   const cell = Math.max(1, Math.max(rect.w, rect.h) / (options.grid ?? 384)), w = Math.max(4, Math.round(rect.w / cell)), h = Math.max(4, Math.round(rect.h / cell)), size = w * h;
-  const kx = rect.w / w, ky = rect.h / h;
+  const kx = rect.w / w, ky = rect.h / h, invKx = 1 / kx, invKy = 1 / ky;
 
   // Mean linear color of every grid cell: the grain of cloth or skin averages out.
-  const light = [new Float32Array(size), new Float32Array(size), new Float32Array(size)];
+  const l0 = new Float32Array(size), l1 = new Float32Array(size), l2 = new Float32Array(size);
   const cells = new Float32Array(size), each = Math.max(1, Math.floor(cell / 4));
-  for (let y = 0; y < rect.h; y += each) for (let x = 0; x < rect.w; x += each) {
-    const g = Math.min(h - 1, (y / ky) | 0) * w + Math.min(w - 1, (x / kx) | 0), p = ((y + rect.y) * photo.width + x + rect.x) * 4;
-    if (photo.data[p + 3]! === 0) continue;
-    for (let c = 0; c < 3; c++) light[c]![g] += LINEAR[photo.data[p + c]!]!;
-    cells[g] += 1;
-  }
-  const hasGap = cells.some((n) => n === 0);
-  const rawLogs = light.map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
-  const filledLogs = hasGap ? spreadKnown(rawLogs, Float32Array.from(cells, (n) => (n > 0 ? 1 : 0)), w, h) : rawLogs;
-  const logs = filledLogs.map(plane => boxBlur(plane, w, h, 1, 1));
-
-  // The strokes on the grid: 1 in their middle, soft towards the rim.
-  const cover = new Float32Array(size);
-  for (const { points, width, area } of strokes) {
-    const r = Math.max(1, width / 2);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const cx = rect.x + (x + 0.5) * kx, cy = rect.y + (y + 0.5) * ky;
-      let near = Infinity, inside = false;
-      for (let k = 0; k < points.length; k++) {
-        const a = points[k]!, b = points[k + 1] ?? (area ? points[0]! : a);
-        if (area && (a.y <= cy) !== (b.y <= cy) && cx < a.x + (b.x - a.x) * (cy - a.y) / (b.y - a.y)) inside = !inside;
-        const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy, t = long > 0 ? Math.min(1, Math.max(0, ((cx - a.x) * dx + (cy - a.y) * dy) / long)) : 0;
-        near = Math.min(near, Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t));
-      }
-      const v = area ? Math.min(1, Math.max(0, 0.5 + (inside ? near : -near) / (2 * r))) : Math.min(1, Math.max(0, (r - near) / (r * 0.5)));
-      if (v > cover[y * w + x]!) cover[y * w + x] = v;
+  const src = photo.data, pw = photo.width;
+  for (let y = 0; y < rect.h; y += each) {
+    const gy = Math.min(h - 1, (y * invKy) | 0) * w, srcRow = (y + rect.y) * pw + rect.x;
+    for (let x = 0; x < rect.w; x += each) {
+      const p = (srcRow + x) * 4;
+      if (src[p + 3]! === 0) continue;
+      const g = gy + Math.min(w - 1, (x * invKx) | 0);
+      l0[g]! += LINEAR[src[p]!]!; l1[g]! += LINEAR[src[p + 1]!]!; l2[g]! += LINEAR[src[p + 2]!]!;
+      cells[g]! += 1;
     }
   }
-  const mask = Uint8Array.from(cover, v => (v >= 0.5 ? 1 : 0)); let deep = 0;
-  for (let thin: Uint8Array = mask; deep < 60 && thin.some(v => v); deep++) thin = grow(thin, w, h, 1, true);
+  const hasGap = cells.some((n) => n === 0);
+  const rawLogs = [l0, l1, l2].map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
+  const filledLogs = hasGap ? spreadKnown(rawLogs, Float32Array.from(cells, (n) => (n > 0 ? 1 : 0)), w, h) : rawLogs;
+  const logs = filledLogs.map(plane => boxBlurPlane(plane, w, h, 1, 1, true));
+
+  // Rasterize each stroke's `v >= 0.5` region directly onto the coarse mask: scanline fill for areas, bbox-culled capsules for lines.
+  const mask = new Uint8Array(size);
+  const cuts: number[] = [];
+  for (const { points, width, area } of strokes) {
+    const nPts = points.length;
+    if (nPts === 0) continue;
+    if (area) {
+      for (let y = 0; y < h; y += 1) {
+        const cy = rect.y + (y + 0.5) * ky;
+        cuts.length = 0;
+        for (let k = 0; k < nPts; k += 1) {
+          const a = points[k]!, b = points[k + 1] ?? points[0]!;
+          if ((a.y <= cy) !== (b.y <= cy)) cuts.push(a.x + (b.x - a.x) * (cy - a.y) / (b.y - a.y));
+        }
+        if (cuts.length < 2) continue;
+        cuts.sort((a, b) => a - b);
+        const row = y * w;
+        for (let c = 0; c + 1 < cuts.length; c += 2) {
+          const gx0 = Math.max(0, Math.ceil((cuts[c]! - rect.x) * invKx - 0.5));
+          const gx1 = Math.min(w - 1, Math.floor((cuts[c + 1]! - rect.x) * invKx - 0.5));
+          for (let x = gx0; x <= gx1; x += 1) mask[row + x] = 1;
+        }
+      }
+    } else {
+      const r = Math.max(1, width / 2), reach = r * 0.75, reach2 = reach * reach;
+      for (let k = 0; k < nPts; k += 1) {
+        const a = points[k]!, b = points[k + 1] ?? a;
+        const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy, invLong = long > 0 ? 1 / long : 0;
+        const gx0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - reach - rect.x) * invKx));
+        const gx1 = Math.min(w - 1, Math.ceil((Math.max(a.x, b.x) + reach - rect.x) * invKx));
+        const gy0 = Math.max(0, Math.floor((Math.min(a.y, b.y) - reach - rect.y) * invKy));
+        const gy1 = Math.min(h - 1, Math.ceil((Math.max(a.y, b.y) + reach - rect.y) * invKy));
+        for (let y = gy0; y <= gy1; y += 1) {
+          const cy = rect.y + (y + 0.5) * ky - a.y, row = y * w;
+          for (let x = gx0; x <= gx1; x += 1) {
+            if (mask[row + x]) continue;
+            const cx = rect.x + (x + 0.5) * kx - a.x;
+            let t = invLong > 0 ? (cx * dx + cy * dy) * invLong : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const ex = cx - dx * t, ey = cy - dy * t;
+            if (ex * ex + ey * ey <= reach2) mask[row + x] = 1;
+          }
+        }
+      }
+    }
+  }
+  // Exact 2-pass Chebyshev erosion depth (clamped to 60), equivalent to repeating 3x3 border-clamped erosion until empty.
+  const dist = Uint8Array.from(mask, (v) => (v ? 60 : 0));
+  let deep = 0;
+  for (const dir of [-1, 1]) for (let y = dir < 0 ? 0 : h - 1; y >= 0 && y < h; y -= dir) for (let x = dir < 0 ? 0 : w - 1; x >= 0 && x < w; x -= dir) {
+    const i = y * w + x;
+    let d = dist[i]!;
+    if (!d) continue;
+    if (x + dir >= 0 && x + dir < w) d = Math.min(d, dist[i + dir]! + 1);
+    if (y + dir >= 0 && y + dir < h) for (let dx = -1; dx <= 1; dx += 1) if (x + dx >= 0 && x + dx < w) d = Math.min(d, dist[i + dir * w + dx]! + 1);
+    dist[i] = d;
+    if (dir > 0 && d > deep) deep = d;
+  }
   // Twice: far and wide on a coarse grid, then close by on the fine one.
   const cw = Math.ceil(w / 2), ch = Math.ceil(h / 2), half = (from: ArrayLike<number>) => { const to = new Float32Array(cw * ch), n = new Float32Array(cw * ch); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y >> 1) * cw + (x >> 1); to[i]! += from[y * w + x]!; n[i]! += 1; } return to.map((v, i) => v / n[i]!); };
   const beyond = (px: number, one: number) => Math.min(FARTHEST_OUT, Math.ceil(px / one / 2)), out = { left: beyond(rect.x, kx), top: beyond(rect.y, ky), right: beyond(photo.width - x1, kx), bottom: beyond(photo.height - y1, ky) };
@@ -174,17 +195,28 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
 /** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
 export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
   const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
-  const encode = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
-  for (let y = 0; y < rect.h; y++) {
-    const fy = Math.min(h - 1, Math.max(0, (y + rect.y + 0.5 - from.y) / cell.y - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
-    for (let x = 0; x < rect.w; x++) {
-      const fx = Math.min(w - 1, Math.max(0, (x + rect.x + 0.5 - from.x) / cell.x - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
-      if (photo.data[p + 3]! === 0) continue;
-      for (let c = 0; c < 3; c++) {
-        const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
-        if (Math.abs(a) < 0.004) continue;
-        photo.data[p + c] = Math.round(Math.min(255, encode(Math.min(1, LINEAR[photo.data[p + c]!]! * times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!))));
-      }
+  const data = photo.data, pw = photo.width, rx = rect.x, ry = rect.y, rw = rect.w, rh = rect.h;
+  const g0 = gain[0], g1 = gain[1], g2 = gain[2], kSign = sign * amount * 512;
+  const invCx = 1 / cell.x, invCy = 1 / cell.y;
+  const fx0 = new Int32Array(rw), fx1 = new Int32Array(rw), ftx = new Float32Array(rw);
+  for (let x = 0; x < rw; x += 1) {
+    const fx = Math.min(w - 1, Math.max(0, (x + rx + 0.5 - from.x) * invCx - 0.5)), x0 = fx | 0;
+    fx0[x] = x0; fx1[x] = Math.min(w - 1, x0 + 1); ftx[x] = fx - x0;
+  }
+  for (let y = 0; y < rh; y += 1) {
+    const fy = Math.min(h - 1, Math.max(0, (y + ry + 0.5 - from.y) * invCy - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0, ity = 1 - ty;
+    const r0 = y0 * w, r1 = y1 * w;
+    let p = ((y + ry) * pw + rx) * 4;
+    for (let x = 0; x < rw; x += 1, p += 4) {
+      if (data[p + 3] === 0) continue;
+      const x0 = fx0[x]!, x1 = fx1[x]!, tx = ftx[x]!, itx = 1 - tx;
+      const i00 = r0 + x0, i01 = r0 + x1, i10 = r1 + x0, i11 = r1 + x1;
+      const a0 = (g0[i00]! * itx + g0[i01]! * tx) * ity + (g0[i10]! * itx + g0[i11]! * tx) * ty;
+      const a1 = (g1[i00]! * itx + g1[i01]! * tx) * ity + (g1[i10]! * itx + g1[i11]! * tx) * ty;
+      const a2 = (g2[i00]! * itx + g2[i01]! * tx) * ity + (g2[i10]! * itx + g2[i11]! * tx) * ty;
+      if (Math.abs(a0) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a0 * kSign + 2048))); data[p] = toByteFast(LINEAR[data[p]!]! * times[idx]!); }
+      if (Math.abs(a1) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a1 * kSign + 2048))); data[p + 1] = toByteFast(LINEAR[data[p + 1]!]! * times[idx]!); }
+      if (Math.abs(a2) >= 0.004) { const idx = Math.min(4096, Math.max(0, Math.round(a2 * kSign + 2048))); data[p + 2] = toByteFast(LINEAR[data[p + 2]!]! * times[idx]!); }
     }
   }
 }

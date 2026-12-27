@@ -160,7 +160,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     propose,
     resolve,
     resolvePrepared,
-    async resolveReplacementBackground(signal: AbortSignal): Promise<(ResolvedSubjectBackgroundMask & {
+    async resolveReplacementBackground(signal: AbortSignal, transparent = false): Promise<(ResolvedSubjectBackgroundMask & {
       forKeep: (signal: AbortSignal) => Promise<Uint8Array | null>;
       floorShadow: FloorShadowParams | null;
     }) | null> {
@@ -173,7 +173,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         return !disposed && ports.isLocal() && admitted() && live?.identity === source.identity && live.revision === source.revision
           && live.versionKey === source.versionKey;
       };
-      const draft = await cache.getReplacementBackgroundDraft(signal);
+      const draft = await cache.getReplacementBackgroundDraft(signal, transparent);
       if (disposed || signal.aborted || !ports.isLocal()) return null;
       if (!current()) {
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
@@ -181,12 +181,13 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       if (!draft) {
         // A see-through photo's own alpha is the product: it gives no background only when no pixel of it is solid.
         if (cache.isSourceAlphaCutout()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['faded-product'];
+        else if (cache.getStatus() === 'ready' && !cache.replacementNeedsSubjectConfirmation()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['hard-to-tell'];
         else if (!cache.replacementNeedsSubjectConfirmation()) recordMissingMaskFailure(source.sourceTier);
         return null;
       }
       const forKeep = async (keepSignal: AbortSignal) => {
         if (keepSignal.aborted || !current()) return null;
-        const alpha = await cache.getReplacementBackground(keepSignal);
+        const alpha = await cache.getReplacementBackground(keepSignal, transparent);
         return !keepSignal.aborted && current() ? alpha : null;
       };
       if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow };
@@ -205,9 +206,10 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     async prepareProductMatte(signal: AbortSignal) {
       if (disposed || !ports.isLocal() || !admitted()) return null;
-      const working = await cache.getWorking(signal);
+      const working = await cache.getProductWorking(signal);
       return working && !cache.subjectNeedsPick() ? working : null;
     },
+    forKeepProduct: (signal: AbortSignal) => cache.getProductForKeep(signal),
     /** Checks the same working-resolution replacement gate execution uses, without allocating a full-size mask or setting `failure`. */
     async canReplaceBackgroundDraft(signal: AbortSignal): Promise<boolean> {
       if (disposed || !ports.isLocal() || signal.aborted) return false;

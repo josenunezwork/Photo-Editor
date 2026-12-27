@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 
 import { FILL_HOLE, fillTexture } from '@/lib/fill/textureFill';
-import { selectionFillMargin } from '@/ui/canvas/pixelOps/selectionFill';
+import { selectionFillMargin } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 
 import { drawScene, FILL_CASES } from './textureFillScenes';

@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 /** Unmodified, these would move or delete the layer behind the surface. */
 const PHOTO_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete', 'Enter']);
@@ -108,7 +110,12 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   }, []);
   const workspace = document.getElementById('canvas-workspace');
   if (!workspace) return null;
-  return createPortal(<div
+  // First in the notices' own seat: whatever is said meanwhile comes to lie below it, never on it.
+  const words = hint ? <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel pl-3 pr-1'} data-photo-pick-words="true" style={{ order: -1, pointerEvents: 'none' }}>
+    <div aria-live="polite" className={EDITOR_NOTICE_MESSAGE_CLASS} role="status">{hint}</div>
+    <button className={BUTTON_GHOST + ' pointer-events-auto shrink-0'} onClick={() => { onEscape?.(); onClose(); }} type="button">Stop</button>
+  </div> : null;
+  return <>{createPortal(<div
     {...marks}
     aria-description={description} aria-label={label}
     className={'absolute inset-0 z-[16] cursor-crosshair touch-none outline-none' + (panning ? ' pointer-events-none' : '')}
@@ -117,8 +124,5 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
     onKeyDown={event => {
       if (busy?.() || (PHOTO_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); }
     }}
-  >{hint ? <p
-      aria-live="polite" role="status"
-      className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-lg"
-    >{hint}</p> : null}</div>, workspace);
+  />, workspace)}{words && <EditorNotice>{words}</EditorNotice>}</>;
 }

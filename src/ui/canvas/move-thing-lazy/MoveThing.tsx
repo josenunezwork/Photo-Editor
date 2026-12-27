@@ -23,7 +23,8 @@ const COPY = {
   nothing: 'Nothing stands out there. Press the middle of it, or select it with the Lasso first.',
   outside: 'Press inside the photo.',
   failed: 'It could not be taken off this photo.',
-  done: 'Drag it where you want it.',
+  done: 'It is on its own layer now. Drag it where you want it.',
+  touchUp: ' The place behind may need a touch-up. Try the Healing Brush.',
 } as const;
 
 /** Waits for one press on the photo, takes what is there off it, and gives it to the Move tool. What is selected already needs no press. */
@@ -38,17 +39,17 @@ export function MoveThing({ documentId }: { documentId: string }) {
     closeMoveThing();
     window.document.querySelector<HTMLElement>('#canvas-workspace > [data-canvas-tool-surface]')?.focus({ preventScroll: true });
   };
-  const lift = async (here: PhotoHere, mark: Float32Array | null, signal: AbortSignal) => {
+  const lift = async (here: PhotoHere, mark: Float32Array | null, guessed: boolean, signal: AbortSignal) => {
     const before = useEditorStore.getState();
     lifting.current = true;
     setHint(COPY.lifting);
-    const lifted = mark !== null && await liftThing(here, mark, signal).catch(() => false);
+    const lifted = mark && await liftThing(here, mark, guessed, signal).catch(() => null);
     lifting.current = false;
     if (signal.aborted && !lifted) return;
     if (!lifted) { setHint(COPY.failed); return; }
     close();
     useEditorStore.getState().setActiveTool('move');
-    showDocumentEditSuccess(actions?.showToast, COPY.done, before);
+    showDocumentEditSuccess(actions?.showToast, COPY.done + (guessed || lifted.hardPlace ? COPY.touchUp : ''), before);
   };
   const latest = useRef(lift);
   latest.current = lift;
@@ -64,7 +65,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
       if (!selection?.bounds) { void lookAhead(photo, closed); return; }
       // Drawn by hand it holds some of the ground.
       const drawn = enlargeMask(selection.data, width, height, photo.width, photo.height);
-      void photo.settle(drawn.slice(), drawn).then((mark) => latest.current(opened, mark, closed), () => undefined);
+      void photo.settle(drawn.slice(), drawn).then((mark) => latest.current(opened, mark, false, closed), () => undefined);
     });
     return () => { closing.abort(); askForModel(null); };
   }, [document]);
@@ -82,10 +83,10 @@ export function MoveThing({ documentId }: { documentId: string }) {
     const answer = await lookWithFinder(
       (options) => pick.click({ x: (point.x * photo.width) / document.width, y: (point.y * photo.height) / document.height }, false, options),
       () => { void press(point); }, signal,
-    ).catch(() => ({ found: false }));
+    ).catch(() => ({ found: false, finder: 'used' as const }));
     if (!answer || signal.aborted) return;
     if (!answer.found) { setHint(COPY.nothing); return; }
-    await latest.current(opened, await pick.chosen(), signal);
+    await latest.current(opened, await pick.chosen(), answer.finder !== 'used', signal);
   };
 
   const busy = hint === COPY.finding || hint === COPY.lifting;
