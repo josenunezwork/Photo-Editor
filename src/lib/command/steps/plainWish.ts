@@ -53,13 +53,19 @@ const UP = /\b(?:up|more|raise|increase|boost|crank|push|bump|lift|stronger|high
 const wordsFor = (one: string): RegExp => new RegExp(`\\b(?:${one})\\b`, 'u');
 /** Named qualities, the surest first. Each says which way it goes by itself; null reads "up" and "down" around it. */
 const QUALITIES: readonly (readonly [RegExp, Quality, boolean | null])[] = [
+  [/\bwarm colors?\b/u, 'warmth', null],
+  [/\b(?:take|get|pull|cut|drain|tone)\b.*\b(?:brown|orange|yellow|amber)(?: (?:tint|cast|tone))?\b.*\b(?:out|off|down|back)\b|\b(?:take|get) (?:out|off) .*\b(?:brown|orange|yellow)\b|\bless brown\b|\b(?:brown|orange|yellow)\b.*\b(?:weaker|less strong)\b/u, 'warmth', false],
+  [/\b(?:take|get|pull|cut|drain|tone)\b.*\bblues?(?: (?:tint|cast|tone))?\b.*\b(?:out|off|down)\b|\b(?:take|get) (?:out|off) .*\bblue\b/u, 'warmth', true],
+  [/\b(?:turn|push|bump|crank|bring|boost)\b.*\bgreens?\b.*\bup\b/u, 'green', true],
+  [/\b(?:turn|push|bump|crank|bring|boost)\b.*\breds?\b.*\bup\b/u, 'red', true],
+  [/\b(?:cut|take|pull|tone|bring|dial|reduce|soften|kill|knock)\b.*\bglare\b/u, 'light', false],
   [wordsFor('contrast'), 'contrast', null],
   [/\b(?:lift|raise|bump|bring|open|pull)\b.*\bshadows\b|\bshadow detail\b|\bshadows\b.*\bup\b/u, 'shadows', true],
-  [wordsFor('saturation|saturated|saturate|colorful|vivid|(?:the|more|less|some) colors? (?:on .+ )?(?:up|down|out|back)|more colou?r|less color|color(?:\'s)? (?:strength|intensity)|colors? (?:\\w+ )?richer|richer colors?|(?:brown|color) off'), 'saturation', null],
+  [wordsFor('saturation|saturated|saturate|colorful|vivid|(?:the|more|less|some) colors? (?:on .+ )?(?:up|down|out|back)|more colou?r|less color|color(?:\'s)? (?:strength|intensity)|colors? (?:\\w+ )?richer|richer colors?|color off'), 'saturation', null],
   [wordsFor('less (?:blurry|fuzzy|soft)|(?:make|get|be|look)\\b.* (?:sharp|crisp|clear)|sharper|sharpen|crisper|clearer'), 'sharp', true],
   [wordsFor('sharpness|details?(?= up)|(?:up|raise|boost) the details?'), 'sharp', null],
   [wordsFor('(?:less|not so|reduce the|pull the|take the|knock the|drop the|get the) (?:orange|yellow|warm|warmth|orangey)|cooler|colder|cool'), 'warmth', false],
-  [wordsFor('toward gray|grayer|less brown|less colorful'), 'saturation', false],
+  [wordsFor('toward gray|grayer|less colorful'), 'saturation', false],
   [wordsFor('richer|more punch|punchier|(?:bump|turn|push|crank|boost|pump) (?:up )?.*colors?|colors? of .* up'), 'saturation', null],
   [wordsFor('warmer|warmth|warm|toward orange|(?:more|bit) (?:yellow|orange|golden)'), 'warmth', null],
   [wordsFor('greener|lusher|(?:more|normal|nicer|deeper) green|greens? (?:up|stronger|more strong|deeper)'), 'green', true],
@@ -68,7 +74,7 @@ const QUALITIES: readonly (readonly [RegExp, Quality, boolean | null])[] = [
   [/\byellows? up\b/u, 'yellow', true],
   [/\bblur(?:ry|red|rier)?\b|\bout of focus\b|\bsoften (?:the |this |my )?(?:whole|entire|photo|picture|image|edges?)\b/u, 'blur', true],
   [wordsFor('pop|pops|stand out|stands out'), 'pop', true],
-  [wordsFor('less (?:dark|black|dim)|brighten|brighter|lighten|lighter|paler|whiter|more (?:light|bright|visible)|(?:show|shows|showing|visible|easier to see|show up)(?: up)?(?: (?:a (?:little |tiny )?bit|a little|some))? more|easier to see'), 'light', true],
+  [wordsFor('(?:less|not (?:so|as|that)|half as) (?:dark|black|dim)|brighten|brighter|lighten|lighter|paler|whiter|more (?:light|bright|visible)|(?:show|shows|showing|visible|easier to see|show up)(?: up)?(?: (?:a (?:little |tiny )?bit|a little|some))? more|easier to see'), 'light', true],
   [wordsFor('brightness'), 'light', null],
   [wordsFor('darken|darker|dimmer|dim|half as bright|(?:less|not so|not as) (?:\\w+ly )?(?:bright|light|white|strong|harsh|glaring|shiny|blinding|blown out|washed out)|calmer|duller|dull (?:(?:it|that|them) )?down'), 'light', false],
   [wordsFor('as bright'), 'light', true],
@@ -79,7 +85,7 @@ function changeOf(part: string, complaints: string): (Change & Readonly<{ isPlai
   // Shadows that are dropped or softened get lighter, and so does one that is lifted.
   if (/\b(?:drop|soften|reduce|tone|lighten|brighten)\b.*\bshadows?\b|\b(?:lift|raise|open)\b.*\bshadow\b|\b(?:cut|reduce|take|get|drop|dial)\b.*\b(?:darkness|gloom)\b/u.test(part)) return { quality: 'light', up: true };
   const named = QUALITIES.find(([pattern]) => pattern.test(part));
-  if (named) return { quality: named[1], up: named[2] ?? !(DOWN.test(part) && !/\bback (?:up|in)\b|\bcolors? back\b/u.test(part)) };
+  if (named) return { quality: named[1], up: named[2] ?? !(DOWN.test(part) && !/\bback (?:up|in)\b|\bcolors? back\b|\bback some\b|\b(?:some|more)\b.*\bback\b/u.test(part)) };
   const wrong = COMPLAINTS.find(([pattern]) => pattern.test(complaints));
   if (/\b(?:inch(?:es)?|cm|mm|px|pixels?|closer|degrees?|bigger|smaller|size)\b/u.test(part)) return null;
   // "Tone it down", "bring him up": what goes up or down is what was wrong, and otherwise the light.
@@ -99,20 +105,26 @@ const HOW_WRONG = /\b(?:way |much |far |a (?:bit|little) |a few shades )?too \w+
 
 const hasAmount = ({ size, percent, stops }: Amount): boolean => (size ?? percent ?? stops) !== undefined;
 /** "A little, like 10 percent": a figure says it better than a word, and the first word better than the next. */
-const joined = (first: Amount, next: Amount): Amount => (next.percent !== undefined || next.stops !== undefined || !hasAmount(first) ? next : first);
+const joined = (first: Amount, next: Amount): Amount => (next.percent !== undefined || next.stops !== undefined || !hasAmount(first) || first.size === 'large' && next.size === 'small' ? next : first);
+
+const SHARES: Readonly<Record<string, number>> = { half: 50, halfway: 50, 'a third': 33, 'a quarter': 25, 'two thirds': 67, 'three quarters': 75, 'three-quarters': 75, 'a tenth': 10, 'a fifth': 20 };
+const ONE_SHARE = `(${Object.keys(SHARES).sort((a, b) => b.length - a.length).join('|')})`;
+const SHARE = new RegExp(`(?:^|\\b(?:by|about|around|down|up|like|maybe|perhaps|roughly|back|call it|say|almost) )${ONE_SHARE}\\b`, 'u');
+/** "To a third of what it is now", "half of how it was": what is left of it. */
+const LEFT = new RegExp(`\\bto (?:(?:about|maybe|like|around|roughly) )*${ONE_SHARE}\\b|\\b${ONE_SHARE} of (?:what|how) (?:it|he|she|they)\\b`, 'u');
 
 export function amountOf(words: string): Amount {
   const text = words.replace(HOW_WRONG, ' ');
   const stops = /\b(?:(\d+(?:\.\d+)?)|(?:a )?(quarter|half|third)(?: of a)?) stops?\b/u.exec(text);
   if (stops) return { stops: stops[1] ? Number(stops[1]) : { quarter: 0.25, half: 0.5, third: 0.33 }[stops[2]!]! };
   if (/\b(?:two|three|four|five|six|a few|a couple(?: of)?)(?: or \w+)? (?:notches|steps|clicks|ticks)\b|\ba (?:notch|step|click) or two\b/u.test(text)) return { size: 'small' };
-  const figure = /(\d+(?:\.\d+)?) ?%|\b(\d+) out of (?:100|a hundred)\b|\b(?:by|around|about|maybe|like|plus)(?: (?:like|about|around|maybe))* (\d+)\b(?! ?(?:px|pixels?|degrees?|°|cm|mm|inch|k|kelvin|of))/u.exec(text);
+  const figure = /(\d+(?:\.\d+)?) ?%|\b(\d+) out of (?:100|a hundred)\b|\b(?:by|around|about|maybe|like|plus)(?: (?:like|about|around|maybe))* (\d+)\b(?! ?(?:px|pixels?|degrees?|°|cm|mm|inch|k|kelvin|of|times))/u.exec(text);
   if (figure) return { percent: Number(figure[1] ?? figure[2] ?? figure[3]) };
   if (/\b(?:double|twice|two times)\b/u.test(text)) return { percent: 100 };
-  const left = /\b(half|a quarter|a third|two thirds) of (?:what|how) (?:it|he|she|they)\b/u.exec(text)?.[1];
-  if (left) return { percent: { half: 50, 'a quarter': 75, 'a third': 67, 'two thirds': 33 }[left]! };
-  const share = /\b(?:by |about |around |down |up |like |maybe |roughly |back )+(half(?:way)?|a third|a quarter|two thirds|three quarters|a tenth|a fifth)\b/u.exec(text)?.[1] ?? /^(half(?:way)?|a third|a quarter)\b/u.exec(text)?.[1];
-  if (share) return { percent: share.startsWith('half') ? 50 : { 'a third': 33, 'a quarter': 25, 'two thirds': 67, 'three quarters': 75, 'a tenth': 10, 'a fifth': 20 }[share]! };
+  const kept = LEFT.exec(text), left = kept?.[1] ?? kept?.[2];
+  if (left) return { percent: 100 - SHARES[left]! };
+  const share = SHARE.exec(text)?.[1];
+  if (share) return { percent: SHARES[share]! };
   if (/\bhalf again\b/u.test(text)) return { percent: 50 };
   const small = text.search(SMALL), large = text.replace(SPARING, ' ').search(LARGE);
   if (large >= 0 && (small < 0 || large < small)) return { size: 'large' };
@@ -188,7 +200,7 @@ function subjectOf(part: string): string | null {
 /** The thing a wish is about, by its own words; `*` for the whole photo, `''` when none is named and null when it only points back. */
 function objectOf(part: string): string | null {
   const cut = part.replace(GUARD_INSIDE, '').replace(/\b(?:just|only)\b/gu, ' ').replace(/\s+/gu, ' ');
-  const after = cut.replace(new RegExp(`^${VERB}(?: up(?! (?:in|at|by|near|top))| down(?! (?:in|at|by|near))| back| off)?\\s*`, 'u'), '');
+  const after = cut.replace(new RegExp(`^${VERB}(?: up(?! (?:in|at|by|near|top))| down(?! (?:in|at|by|near))| back| off)?\\s*`, 'u'), '').replace(/^(it|that|this|them) (?:off|up|down)\b/u, '$1');
   const start = new RegExp(`(?:^|\\s)(${DETERMINER}(?:\\s.*)?)$`, 'u').exec(after)?.[1];
   const first = new RegExp(`\\b${DETERMINER}\\b.*$`, 'u').exec(after)?.[0] ?? start ?? '';
   let name = first.replace(NP_END, '').trim();
@@ -218,6 +230,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
   if (message.length > 600 || /#[0-9a-f]{3,8}\b/iu.test(message)) return null;
   const parts = plainWords(message).split(NEW_THOUGHT).map(part => part?.trim().replace(/^(?:like|maybe|and|or)\s+/u, '')).filter((part): part is string => !!part);
   const speck = new RegExp(`\\b${SPECKS}\\b`, 'u').exec(message.toLowerCase())?.[0];
+  if (!goesOn && /\bblack and white\b/u.test(parts.join(' ')) && /\bcolors? back\b|\bback (?:to|in) (?:the )?color\b/u.test(parts.join(' '))) return [{ say: 'undo that', place: null }];
   const jobs: { change: Change; place: string | null; amount: Amount; /** A wish of another kind, in the words its command knows. */ say?: string }[] = [];
   const remarks: string[] = [];
   let about: string | null = null, fronted: string | null = null, points = false;
@@ -257,7 +270,8 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     }
     const change = EDITOR_WORDS.test(wish) ? null : changeOf(wish, remarks.join(', '));
     // After something was done, "bring it down" means that, and is Ask's own follow-up.
-    if (change?.isPlain && goesOn) { points = true; continue; }
+    const spot = goesOn && /\b(?:those|them|that|it|this)\b/u.test(wish) ? spotIn(remarks) : null;
+    if (change?.isPlain && goesOn && !spot) { points = true; continue; }
     if (!change) {
       // "Go like 40 percent": more of the wish before.
       if (before && /^(?:go|push|crank|double|make it|turn it|move it)\b/u.test(wish) && hasAmount(amount)) { before.amount = joined(before.amount, amount); continue; }
@@ -268,10 +282,10 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     if (before && !before.say && object === null && change.isPlain && (before.change.quality !== 'light' || before.change.up === change.up)) { before.amount = joined(before.amount, amount); continue; }
     if (before && !before.say && (object === '' || object === '*') && (change.isPlain || change.quality === before.change.quality && change.up === before.change.up)) { before.amount = joined(before.amount, amount); continue; }
     const wrongThing = COMPLAINTS.some(([pattern, quality]) => quality === change.quality && pattern.test(remarks.join(', '))) ? about : null;
-    const place = object === '*' ? null : object === '' ? fronted ?? wrongThing ?? (/\bthe (?:colors?|brightness|contrast|light|saturation|warmth)\b/u.test(wish) ? about : null) : object === null ? fronted ?? about ?? before?.place ?? (goesOn ? null : pointedAt(wish)) : object.startsWith('~') ? ownSpot(object.slice(1), fronted ?? about) : object;
+    const place = object === '*' ? null : object === null && spot ? spot : object === '' ? fronted ?? wrongThing ?? (/\bthe (?:colors?|brightness|contrast|light|saturation|warmth)\b/u.test(wish) ? about : null) : object === null ? fronted ?? about ?? before?.place ?? placeIn(remarks) ?? (goesOn ? null : pointedAt(wish)) : object.startsWith('~') ? ownSpot(object.slice(1), fronted ?? about) : object;
     // Darker corners are a vignette, which Ask makes without a place.
     if (place && change.quality === 'light' && !change.up && /^(?:the |these |those )?(?:corners|edges)$/u.test(place)) return null;
-    const behind = change.quality === 'blur' && change.up && place !== null && /^(?:the |my )?(?:whole )?background$/u.test(place);
+    const behind = change.quality === 'blur' && change.up && place !== null && /^(?:the |my )?(?:whole )?background(?: behind .*)?$/u.test(place);
     jobs.push({ change, amount, place: behind ? null : place, ...(behind && { say: `blur the background${amount.size === 'small' ? ' a little' : ''}` }) });
     // "Make it brighter and warmer": the second change is for the same thing.
     for (const more of wish.split(/ and (?:a (?:bit|little) )?/u).slice(1)) {
@@ -282,12 +296,8 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
   if (jobs.length === 0 && speck && /\b(?:just|only|please)\b/u.test(message) && !parts.some(part => GUARD.test(part) || /\b(?:leave|keep)\b/u.test(part) || REQUEST.test(part.replace(LEAD, '')))) return [{ say: `remove the ${speck}`, place: null }];
   if (jobs.length === 0 || jobs.length > 4 || points && jobs.some(({ place }) => place !== null)) return null;
   return jobs.map(({ change, place, amount, say }): PlainJob => {
-    // Green in a lawn and blue in a sky are a range of colors, which needs no mark.
-    const colored = change.quality === 'green' ? /\b(?:grass|lawn|leaves|trees|foliage|plants)$/u : change.quality === 'blue' ? /\b(?:sky|water)$/u : null;
-    const scene = place && change.up ? colored?.exec(place)?.[0] : undefined;
     if (place && /\bsky\b/u.test(place) && change.quality === 'warmth' && change.up && /\btoo blue\b/u.test(remarks.join(' '))) return { say: sayChange({ quality: 'saturation', up: false }, amount, false), place, quality: 'saturation' };
-    if (place && !scene && change.quality === 'green') return { say: sayChange({ quality: 'saturation', up: change.up }, amount, false), place, quality: 'saturation' };
-    if (scene) return { say: `${amount.size === 'small' ? 'a little ' : ''}${change.quality === 'green' ? 'greener' : 'bluer'} ${scene.replace('lawn', 'grass')}`, place: null };
+    if (place && change.quality === 'green') return { say: sayChange({ quality: 'saturation', up: change.up }, amount, false), place, quality: 'saturation' };
     return { say: say ?? sayChange(change, amount, place === null), place, ...(!say && { quality: change.quality }) };
   });
 }
@@ -296,12 +306,25 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
 const BARE = /^(?:(?:a (?:tiny |little )?(?:bit|little|touch)|much|way|slightly) )?(?:(?:more|less) [a-z]+|brighter|darker|lighter|warmer|cooler|sharper)(?: (?:a (?:tiny |little )?(?:bit|little|touch)|by .*|please|(?:on|in|at|around|near|over) (?:the|his|her|my) .*))?$/u;
 /** "Make it look like a sunrise", after the wish itself: what it is for. */
 const RETELLS = /^(?:make (?:it|them|that|him|her) look\b|go no\b|go as\b|do (?:it|that) \b|or more\b)/u;
-const IDIOM = /^(?:take the edge off|take the harsh|go crazy|push it$|really push it|make sure\b)/u;
+const IDIOM = /^(?:take the (?:edge|chill) off|take the harsh|go crazy|push it$|really push it|make sure\b)/u;
 /** "Tone that down near the horizon": the spot belongs to the thing named before; "on the left side of her face" stands alone. */
 function ownSpot(spot: string, about: string | null): string | null {
   const alone = spot.replace(/^(?:(?:up |down )?(?:on|in|at|near|by) )(?=the |his |her |its |their |my )/u, '');
   return tidyPlace(about && !/ of /u.test(spot) && !spot.startsWith('where') ? `${about} ${spot}` : alone);
 }
+/** After a step: "still too dark in the corners", "the bright spots on his shirt are blinding", "the sky went white" name a place for the next one. */
+function spotIn(remarks: readonly string[]): string | null {
+  const said = remarks.join(' , ');
+  if (/^(?:now )?the sky\b(?!.*\b(?:fine|good)\b)/u.test(said)) return 'the sky';
+  const thing = /\b(?:the|those|these) (?:[a-z]+ ){1,2}(?:in|on|under|around|behind) (?:the|his|her|my|their) (?!photo|picture|whole|way|image)[a-z]+\b/u.exec(said)?.[0];
+  const where = /\btoo (?:dark|bright|white|black|light) (?:in|on|under|around|behind) (the|his|her|my|their) (?!photo|picture|whole|image)([a-z]+)\b/u.exec(said);
+  return where ? `${where[1]!} ${where[2]!}` : thing ? tidyPlace(thing) : null;
+}
+/** "... because of that red glare on his face": what "it" is, when a remark names a thing at a place. */
+const placeIn = (remarks: readonly string[]): string | null => {
+  const found = /\b(?:that|this|the|an?) (?:[a-z]+ ){1,3}(?:on|under|behind|around) (?:the|his|her|my|its|their) [a-z]+\b/u.exec(remarks.join(' , '))?.[0];
+  return found ? tidyPlace(found.replace(/^an? /u, 'the ')) : null;
+};
 const pointedAt = (wish: string): string | null => /\b(?:that|this|those) (?:\w+ )?(?:spots?|corner|part|area|bits?|patch|strip|edge|one)\b|\b(?:him|her)\b/u.exec(wish)?.[0] ?? null;
 
 const SAID = '(?:a little |much )?(?:brighter|darker|warmer|cooler|(?:more|less) (?:saturated|contrast|pop|green|blue|red|yellow)|lifted shadows|deeper shadows|sharper|softer|blur)';

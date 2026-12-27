@@ -180,7 +180,12 @@ export interface AskToolOffer {
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
-  if (plain && plain !== message) { const offer = readOffer(commands, [plain], plain, drafted, last); if (offer.commands.length > 0) return offer; }
+  if (plain) {
+    // "A little less" steers the last command; "rotate 1.5 degrees to the left" is said in full and starts anew.
+    const steers = last !== null && /^(?:undo that|the other way|(?:a little |much )?(?:less|more)|half as much)$/u.test(plain);
+    const offer = readOffer(commands, [plain], plain, drafted, steers ? last : null);
+    if (offer.commands.length > 0) return last ? { ...offer, followsUp: true } : offer;
+  }
   return readOffer(commands, left, message, drafted, last);
 }
 

@@ -1,7 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
-import { sayPlainly } from '@/lib/command/steps/plainWish';
+import { isWrapped, sayPlainly } from '@/lib/command/steps/plainWish';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
@@ -96,8 +96,10 @@ function applyToSide(earlier: readonly string[], targetSide: string): string | n
  * `earlier` is newest first. Words that say what to do themselves come back unchanged.
  */
 export function resolveAskBackReferenceV1(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
+  // A sentence with reasons and asides is taken out of its wrapping first; in what is left, "it" and "that" are few.
+  const next = earlier[0] && isWrapped(text) ? sayNextPlainly(text, earlier[0]) : null;
+  if (next) return next;
   const said = resolvePointingWords(text, earlier, options);
-  // Words nobody understood yet are taken out of their wrapping: reasons, asides, what to leave alone.
   return said !== text ? said : (earlier[0] ? sayNextPlainly(text, earlier[0]) : null) ?? sayPlainly(text, earlier.length > 0) ?? text;
 }
 

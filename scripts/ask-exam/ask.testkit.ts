@@ -105,9 +105,9 @@ function interpret(text: string, before: Interpretation | null, conversation: Co
 }
 
 function readDevice(text: string, before: Interpretation | null, first: string | null): { steps: Step[]; unmet: string[]; draws?: Step[]; asks: boolean } | null {
-  const resize = readLocalResizeRequest(text);
-  const size = resize && localResizeDimensions(resize, EXAM_PHOTO);
-  if (size) return { steps: [step(['image.image-size'], { ...size, ...(resize.kind === 'scale' ? { percent: resize.factor * 100 } : {}) })], unmet: [], asks: false };
+  const resize = readLocalResizeRequest(text), resized = first ? readLocalResizeRequest(first) : null;
+  const size = resize && localResizeDimensions(resize, EXAM_PHOTO), sizeBefore = resized && localResizeDimensions(resized, EXAM_PHOTO);
+  if (size) return { steps: [step(['image.image-size'], { ...size, ...(sizeBefore ? { goes: size.width > sizeBefore.width ? 'up' : 'down' } : {}), ...(resize.kind === 'scale' ? { percent: resize.factor * 100 } : {}) })], unmet: [], asks: false };
   const areas = before && before.graph.operations.length > 0 ? null : readSubjectBackgroundRequest(text, 'local', EXAM_PHOTO) ?? (readNamedObjectRequestV1(text) ? readSubjectBackgroundRequest(readNamedObjectRequestV1(text)!.wording, 'local', EXAM_PHOTO) : null);
   if (areas) return { steps: areas.flatMap(area => area.operations.map(operation => stepOf(operation, area.target))), unmet: [], asks: false };
   if (!before && readLocalFrameRequest(text)) return { steps: [step(['image.canvas-size', 'select.replace-background', 'tool-options.crop.square'])], unmet: [], asks: false };
@@ -129,9 +129,14 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   let steps = changed.map(operation => stepOf(operation, undefined, was.get(operation.instanceId)));
   const fresh = gone.length > 0 ? changed.filter(operation => !was.has(operation.instanceId)) : [];
   if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])]), ...fresh.map(operation => stepOf(operation))];
-  else if (named && steps.length > 0 && drawn.length === 0) {
-    const look = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];
-    steps = [step([...look, ...(named.kind === 'look' && look.length > 0 && !['sepia', 'bw-film'].includes(named.look.id) ? [] : changed.flatMap(operation => stepOf(operation).does.map(id => id.replace('editor.', ''))))])];
+  // "Less" after a look turns all of the look down, whatever changes it is made of.
+  const look = first ? creativeAssignmentNamedTreatmentV1(first) : null, ids = look?.kind === 'look' ? [`preset.look.${look.look.id}`] : RECIPES[look?.label ?? ''];
+  if (!takesBack && !named && ids && changed.length > 1 && changed.every(operation => was.has(operation.instanceId))) {
+    const sum = (operations: readonly CreativeAssignmentOperationValueV1[]) => operations.reduce((all, operation) => all + CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].reduce((part, field) => part + Math.abs(Number((operation as unknown as Readonly<Record<string, unknown>>)[field] ?? 0)), 0), 0);
+    steps = [step(ids, { goes: sum(changed) < sum(changed.map(operation => was.get(operation.instanceId)!)) ? 'down' : 'up' })];
+  } else if (!takesBack && named && steps.length > 0 && drawn.length === 0) {
+    const own = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];
+    steps = [step([...own, ...(named.kind === 'look' && own.length > 0 && !['sepia', 'bw-film'].includes(named.look.id) ? [] : changed.flatMap(operation => stepOf(operation).does.map(id => id.replace('editor.', ''))))])];
   }
   // The session measures the photo's tilt; without it the words alone say what Ask will draft.
   const straightens = open.filter(clause => readStraightenIntentV1(clause.wording) !== null);
@@ -152,8 +157,14 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const draws = device.draws ?? [];
   const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
   const answer = (offer: AskToolOffer, asks: boolean): Outcome => {
-    const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, valuesOn(command, offer.words.get(command.id) ?? text, commands)] as const));
+    const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, beside(editorCommandDescriptor(menuCommand(command.id)).id, valuesOn(command, offer.words.get(command.id) ?? text, commands))] as const));
     return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], draws, asks };
+  };
+  /** A button for the command of the button before it, with another figure, goes up or down from there. */
+  const beside = (id: string, values: Values): Values => {
+    const was = pressedFirst?.commands[0] && editorCommandDescriptor(menuCommand(pressedFirst.commands[0].id)).id === id ? valuesOn(pressedFirst.commands[0], pressedFirst.words.get(pressedFirst.commands[0].id)!, commands) : null;
+    const field = was && ['percent', 'pixels', 'radius'].find(one => typeof values[one] === 'number' && typeof was[one] === 'number' && values[one] !== was[one]);
+    return field ? { ...values, goes: Number(values[field]) > Number(was![field]) ? 'up' : 'down' } : values;
   };
   const nothing: Outcome = { steps: [], offers: [], offered: [], draws: [], asks: false };
   // The sentence before was answered with a button: the person pressed the first one.
