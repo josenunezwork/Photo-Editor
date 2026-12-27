@@ -22,6 +22,8 @@ const IN_SHADOW = 0.2;
 const TOUCHES = 0.1;
 /** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
 const ROUND = 0.3;
+/** A hole all round of at least this share of the thing is one whatever it shows: the wood of a bangle colors the light on the table in its opening. The false ones are all smaller. */
+const OPENING = 0.03;
 /** A gap of more cells than this reaches further than the ground beside the thing is looked for. */
 const LARGE = 96 * 96;
 /** How much sharper the redrawn line must be to take something away: a thin cord is lost more easily than found. */
@@ -71,8 +73,8 @@ export function takeLooks(close: ObjectOutline, drawn: ObjectOutline, own: Objec
   const { height: h, width: w } = small, n = w * h, least = n * LEAST, step = stepIn(small), sides = [-1, 1, -w, w];
   const grid = ({ alpha, height, width }: ObjectOutline): Uint8Array => Uint8Array.from({ length: n }, (_, i) => Number(i >= w && i < n - w && i % w > 0 && i % w < w - 1 && alpha[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128));
   const now = grid(close), byDrawing = grid(drawn), byColor = own && grid(own), says = new Uint8Array(n);
-  let line = 0, steps = 0;
-  now.forEach((on, i) => { if (on) for (const side of sides) if (!now[i + side]) { line += 1; steps += step(i, side); } });
+  let area = 0, line = 0, steps = 0;
+  now.forEach((on, i) => { area += on; if (on) for (const side of sides) if (!now[i + side]) { line += 1; steps += step(i, side); } });
   const mean = steps / Math.max(1, line);
   const add = (look: Uint8Array, who: number, belongs: (lines: ReturnType<typeof linesOf>, cells: readonly number[]) => boolean): void => {
     const taken: number[][] = [];
@@ -84,18 +86,17 @@ export function takeLooks(close: ObjectOutline, drawn: ObjectOutline, own: Objec
   };
   const mostly = (cells: readonly number[], is: (i: number) => boolean): boolean => cells.filter(is).length * 2 >= cells.length;
   add(byDrawing, 1, ({ innerStep, outer, outerStep }) => outer > 0 && outerStep >= innerStep * SHARPER);
-  const isOutside = (i: number): boolean => !now[i] && !byDrawing[i] && !byColor?.[i], isGround = groundOf(small, isOutside, 2), anyGround = groundOf(small, isOutside);
-  /** The middle of a large hole, as in a bangle, lies too far from the ground to be held against what is near. */
-  const showsGround = (cells: readonly number[]): boolean => mostly(cells, isGround) || (cells.length > LARGE && mostly(cells, anyGround));
+  const isOutside = (i: number): boolean => !now[i] && !byDrawing[i] && !byColor?.[i], isGround = groundOf(small, isOutside, 2);
+  const isOpening = (cells: readonly number[]): boolean => cells.length >= area * OPENING || mostly(cells, isGround);
   // A hole all round that the first answer does not have, and that does not show the ground, is none: the berries on a plate.
-  add(byDrawing, 1, ({ outer }, cells) => !outer && !showsGround(cells));
+  add(byDrawing, 1, ({ outer }, cells) => !outer && !isOpening(cells));
   if (byColor) {
     const isShade = groundOf(small, isOutside, undefined, IN_SHADOW);
     // A hole that neither of the others has, and that does not show the ground, is none.
-    add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (!outer || outerStep >= innerStep * BOTH) && !showsGround(cells));
+    add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (outer ? outerStep >= innerStep * BOTH && !mostly(cells, isGround) : !isOpening(cells)));
     add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isShade));
     // The other way round, a gap that color and edge leave open in what they have of the thing stays open where it shows the ground and has a plain edge: the loop at a shoe's heel.
-    const shows = new Uint8Array(n), rest = now.slice();
+    const shows = new Uint8Array(n), rest = now.slice(), anyGround = groundOf(small, isOutside);
     for (const cells of placesBetween(now, byColor, w, least)) if (!byColor[cells[0]!]) {
       // The middle of a large one, as in a mug's handle, lies too far from the ground to be held against what is near.
       const isWhole = cells.length > LARGE && !linesOf(cells, now, byColor, w, step).outer && mostly(cells, anyGround);
