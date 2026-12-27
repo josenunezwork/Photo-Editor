@@ -169,6 +169,16 @@ export function isTintedAlike(tones: readonly Rgb[], paper: Rgb, wanted: Rgb): b
   return labs.length > 0 && far > 0 && labs.reduce((sum, lab) => sum + (lab[1] * a + lab[2] * b) / far, 0) / labs.length >= far;
 }
 
+/**
+ * Whether a product seen in no other photo stood in good light on a paper of another color: it looks white as it is, and
+ * the change that its paper asks for would tint it. A white product in tinted light shows that tint instead.
+ */
+export function isWhiteAsItIs(tones: readonly Rgb[], byPaper: readonly CreativeAssignmentOperationValueV1[]): boolean {
+  const color = (all: readonly Rgb[]) => all.reduce((sum, tone) => { const [, a, b] = labOf(tone); return sum + Math.hypot(a, b); }, 0) / Math.max(1, all.length);
+  return tones.length > 0 && color(tones) < WHITE && color(relitTones(tones, byPaper)) > color(tones) + SEEN_TINTING;
+}
+const WHITE = 3, SEEN_TINTING = 2;
+
 /** The tones after `operations`, as the editor would show them. */
 export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };
 

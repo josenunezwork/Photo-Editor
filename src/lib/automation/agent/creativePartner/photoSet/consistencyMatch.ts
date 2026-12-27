@@ -14,7 +14,7 @@ import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
-import { agreedTones, beforeOperations, isSameColor, isTintedAlike, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
+import { agreedTones, beforeOperations, isSameColor, isTintedAlike, isWhiteAsItIs, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -132,6 +132,8 @@ function steadied(photos: readonly ConsistencyPhoto[], { fits }: OneProduct): re
   });
 }
 
+const ownTones = (product: NonNullable<ConsistencyMeasurement['product']>) => spotsLike(product, { mirrored: false }).flatMap(rgb => rgb ? [rgb] : []);
+
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
 /** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
@@ -178,13 +180,14 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
       const near = folder || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
-      const other = found === 'background' && !near && !(byPaper(photo).length && photo.product && isTintedAlike(spotsLike(photo.product, { mirrored: false }).flatMap(rgb => rgb ? [rgb] : []), own, backdrop));
+      const other = found === 'background' && !near && !(byPaper(photo).length && photo.product && isTintedAlike(ownTones(photo.product), own, backdrop));
       // A photo whose light is out of reach is left whole: its paper alone would make it look right and be wrong.
       if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
       if (read) {
         operations = read.operations;
         if (read.paper || sloped) paper = { to: beforeOperations(backdrop, operations), wholePhoto: false };
-      } else if (sloped || (other && photo.smooth)) paper = { to: backdrop, wholePhoto: !other };
+      } else if (!read && photo.product && photo.smooth && !sloped && isWhiteAsItIs(ownTones(photo.product), byPaper(photo))) paper = { to: backdrop, wholePhoto: false };
+      else if (sloped || (other && photo.smooth)) paper = { to: backdrop, wholePhoto: !other };
       else if (other) replace = true;
       else if (differs && wants.has('light')) {
         operations = byPaper(photo);
