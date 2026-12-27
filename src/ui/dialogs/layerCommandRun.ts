@@ -1,16 +1,21 @@
 /** The Layer menu's windows, done without them for a program that gives their values (`commandValues/layer.ts`). */
+import { hasOp } from '@/engine/ops/registry';
 import type { EditorCommandParameters, EditorCommandRefusalCodeV1 } from '@/lib/automation/recipe/editorCommands';
 import { CANVAS_ANCHOR_FACTORS } from '@/lib/document/canvasFrame';
 import { textInkBox } from '@/lib/layer/layerContentBounds';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
+import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
 import { createTextContent, findLayerById, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { AddBadgeValues } from '@/ui/badges/addBadge';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import type { AddCodeValues } from '@/ui/dialogs/codes/addCode';
 import type { AddWordsValues } from '@/ui/dialogs/wordsOnPhoto/addWords';
 
@@ -77,6 +82,80 @@ function addText({ height, width }: Document, { align, color, font, place, size,
   return null;
 }
 
+function layerLockRefusal(document: Document, layer: Layer): Refusal {
+  if (layer.locked) return 'This layer is locked. Unlock it first with editor.layer.toggle-layer-lock.';
+  if (layerHasLockedAncestry(document, layer)) return 'This layer is inside a locked group. Unlock the group first.';
+  return null;
+}
+
+/** `number` counts from the newest adjustment (1) back to the oldest on the chosen layer. */
+function adjustmentAt(document: Document, number: number): { readonly layer: Layer; readonly node: AdjustmentNode } | string {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen.';
+  const locked = layerLockRefusal(document, layer);
+  if (locked) return locked;
+  if (layer.effects.length === 0) return 'This layer has no adjustments.';
+  const node = layer.effects[layer.effects.length - number];
+  if (!node) {
+    return `There is no adjustment ${number.toString()}: this layer has ${layer.effects.length.toString()}, and 1 is the newest.`;
+  }
+  return { layer, node };
+}
+
+function setAdjustmentStrength(document: Document, { number, percent }: { readonly number: number; readonly percent: number }): Refusal {
+  const found = adjustmentAt(document, number);
+  if (typeof found === 'string') return found;
+  if (adjustmentUnavailable(found.node)) return 'This adjustment is unavailable because what it needs is missing.';
+  if (!hasOp(found.node.type)) return 'This adjustment is not available in this version, so its strength cannot be changed.';
+  const opacity = percent / 100;
+  if (Math.abs((found.node.opacity ?? 1) - opacity) < 1e-6) {
+    return `Adjustment ${number.toString()} is already at ${percent.toString()}%.`;
+  }
+  useEditorStore.getState().setEffectOpacity(found.layer.id, found.node.id, opacity);
+  return null;
+}
+
+function removeAdjustment(document: Document, { number }: { readonly number: number }): Refusal {
+  const found = adjustmentAt(document, number);
+  if (typeof found === 'string') return found;
+  useEditorStore.getState().deleteEffect(found.layer.id, found.node.id);
+  return null;
+}
+
+interface ChangeTextValues {
+  readonly alignment?: TextAlign;
+  readonly color?: string;
+  readonly size?: number;
+  readonly text: string;
+}
+
+function changeText(document: Document, { alignment, color, size, text }: ChangeTextValues): Refusal {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen: choose a text layer first.';
+  if (!layer.text) return 'The chosen layer is not a text layer: choose a text layer first.';
+  const locked = layerLockRefusal(document, layer);
+  if (locked) return locked;
+  if ((layer.text.runs?.length ?? 0) > 0) {
+    return 'This text layer has runs with their own style: edit it on the canvas so those styles are not lost.';
+  }
+  if (alignment !== undefined && layer.text.paragraphs?.some((paragraph) => paragraph.style.align !== undefined)) {
+    return 'This text layer has paragraphs with their own alignment: edit it on the canvas so their alignment is not lost.';
+  }
+  const unchanged = layer.text.content === text
+    && (size === undefined || layer.text.fontSize === size)
+    && (color === undefined || layer.text.color.toLowerCase() === color)
+    && (alignment === undefined || layer.text.align === alignment);
+  if (unchanged) return 'This text layer already has those words and style.';
+  const partial: Partial<TextContent> = {
+    content: text,
+    ...(size !== undefined ? { fontSize: size } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(alignment !== undefined ? { align: alignment } : {}),
+  };
+  useEditorStore.getState().setTextContent(layer.id, partial);
+  return null;
+}
+
 /** The parser has held every value to its spec, so each command reads them as what they are. */
 type Values<T> = EditorCommandParameters & T;
 
@@ -90,23 +169,41 @@ const RUNS = {
   addLayer: (_: Document, values: EditorCommandParameters): Refusal => { useEditorStore.getState().addLayer({ fill: values.fill as LayerFill, name: values.name as string }); return null; },
   addText: (document: Document, values: EditorCommandParameters) => addText(document, values as Values<AddTextValues>),
   addWords: async (document: Document, values: EditorCommandParameters) => (await import('@/ui/dialogs/wordsOnPhoto/addWords')).addWords(document, values as Values<AddWordsValues>),
+  changeText: (document: Document, values: EditorCommandParameters) => changeText(document, values as Values<ChangeTextValues>),
+  removeAdjustment: (document: Document, values: EditorCommandParameters) => removeAdjustment(document, values as Values<{ number: number }>),
   renameLayer: (document: Document, values: EditorCommandParameters) => renameLayer(document, values as Values<{ layer: number; name: string }>),
+  setAdjustmentStrength: (document: Document, values: EditorCommandParameters) => setAdjustmentStrength(document, values as Values<{ number: number; percent: number }>),
   ungroupLayer: (document: Document, values: EditorCommandParameters) => ungroupLayer(document, values as Values<{ layer: number }>),
 } as const;
 
 export type LayerCommandName = keyof typeof RUNS;
 
+const EDIT_IN_PLACE_COMMANDS: ReadonlySet<LayerCommandName> = new Set([
+  'changeText', 'removeAdjustment', 'renameLayer', 'setAdjustmentStrength', 'ungroupLayer',
+]);
+
 const refused = (code: EditorCommandRefusalCodeV1, reason: string) => ({ code, reason, status: 'no-op' } as const);
 
 /** `asked` is the photo that was open when the command was given: the parts it needs may have loaded since. */
-export async function runLayerCommand(name: LayerCommandName, asked: Document | null, values: EditorCommandParameters): Promise<unknown> {
+export async function runLayerCommand(
+  name: LayerCommandName,
+  asked: Document | null,
+  values: EditorCommandParameters,
+  actions?: Pick<CanvasActions, 'hasInlineTextDraft'> | null,
+): Promise<unknown> {
   if (!asked) return refused('run-document-missing', 'No photo is open: open one first with openImageDataUrl.');
   if (useEditorStore.getState().document !== asked) return refused('run-no-op', 'The photo changed meanwhile. Run the command again.');
+  if (actions?.hasInlineTextDraft?.(asked.id)) return refused('run-no-op', textPlacementCopy.finishCanvasDraft);
   const reason = await RUNS[name](asked, values);
   if (reason) return refused('run-no-op', reason);
   const after = useEditorStore.getState().document;
   if (!after || after === asked) {
-    return refused('run-empty-result', 'There is no room for another layer on this device: make room first with editor.layer.merge-down or editor.image.flatten-image.');
+    return refused(
+      'run-empty-result',
+      EDIT_IN_PLACE_COMMANDS.has(name)
+        ? 'The change could not be applied to this layer.'
+        : 'There is no room for another layer on this device: make room first with editor.layer.merge-down or editor.image.flatten-image.',
+    );
   }
   return { documentRevisionAfter: after.revision, documentRevisionBefore: asked.revision, sideEffect: 'document', status: 'applied' } as const;
 }

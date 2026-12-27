@@ -33,12 +33,22 @@ const color = (name: string): EditorCommandParamSpec => ({ kind: 'color', name }
 
 /** 0 is the chosen layer; 1 is the top row of the Layers panel with every group open. */
 const LAYER = whole('layer', 0, 100_000);
+/** 1 is the newest adjustment on the chosen layer. */
+const ADJUSTMENT = whole('number', 1, 1_000);
 
 export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
   'editor.layer.new-layer': [line('name', LONGEST_NAME), oneOf('fill', FILLS)],
   'editor.layer.new-group': [line('name', LONGEST_NAME)],
   'editor.layer.rename-layer': [LAYER, line('name', LONGEST_NAME)],
   'editor.layer.ungroup-layer': [LAYER],
+  'editor.layer.set-adjustment-strength': [ADJUSTMENT, whole('percent', 0, 100)],
+  'editor.layer.remove-adjustment': [ADJUSTMENT],
+  'editor.layer.change-text': [
+    { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'text' },
+    { ...whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE), optional: true },
+    { ...color('color'), optional: true },
+    { ...oneOf('alignment', ALIGNS), optional: true },
+  ],
   'editor.layer.add-text-layer': [
     { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'words' },
     whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE),

@@ -7520,7 +7520,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
           const text = textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
             textBoxReachV1(current, get().resourceBridge ? document : null).bottom);
-          return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
+          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
