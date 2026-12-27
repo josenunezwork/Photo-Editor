@@ -216,29 +216,34 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       if (key !== null && undone?.key === key) return undone.output;
       const host = await ensureHost();
       // Loaded with the host, because a plain import would tie Ask's own chunk to a menu's.
-      const { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } = await import('@/lib/photoNoise');
+      const { encodeNoiseProfile, isGrainyPhoto, isNoisyPhoto, measurePhotoNoise } = await import('@/lib/photoNoise');
       if (!host || disposed || signal.aborted) return null;
       if (host.busy) {
         host.cancel('Superseded Ask denoise preview.');
       }
       let data = new Uint8ClampedArray(pixels.length);
       data.set(pixels);
-      const noise = h > 0 ? measurePhotoNoise({ width, height, data }) : null;
+      const measured = h > 0 || deblur ? measurePhotoNoise({ width, height, data }) : null;
+      // Nobody asked for less grain: the mend is worked out on a clean copy, and only what it changes goes onto the photo.
+      const grainStays = h <= 0 && !!measured && isNoisyPhoto(measured), noise = h > 0 || grainStays ? measured : null;
       const steps = [
         // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
         // the closest a smaller picture comes to the kept one. In strong grain a larger patch still tells weave from
         // noise, and a wider search finds enough of its like.
-        ...(noise ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(noise) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h } }] : []),
+        ...(noise ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(noise) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h: grainStays ? denoiseFilterStrengthHV1(500) : h } }] : []),
         // What is left of the grain must not be sharpened with the rest: the photo still counts as noisy as it was.
         ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: noise
           ? { ...photoDeblurParams(deblur.blur, deblur.amount * 0.8), noise: encodeNoiseProfile(noise) }
           : photoDeblurParams(deblur.blur, deblur.amount) }] : []),
       ];
+      let clean = data;
       for (const step of steps) {
+        clean = data;
         const outcome = await host.run({ identity: host.nextIdentity('ask-denoise', 'base', 0), ...step, width, height, pixels: data }, signal);
         if (outcome.kind !== 'ok' || signal.aborted) return null;
         data = outcome.data as typeof data;
       }
+      if (grainStays) for (let i = 0; i < data.length; i += 1) data[i] = pixels[i]! + data[i]! - clean[i]!;
       const output = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       if (key !== null) undone = { key, output };
       return output;
