@@ -10,7 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { openHandCanvas, type HandCanvasCopy, type HandCanvasDraft } from '@/ui/canvas/hand/handCanvas';
 import { handCanvasPort } from '@/ui/canvas/hand/handCanvasPort';
-import { handCanvasPorts, offerHandPlaces } from '@/ui/canvas/hand/handCanvasPorts';
+import { handCanvasPorts } from '@/ui/canvas/hand/handCanvasPorts';
 
 /** The strokes on the photo: the card's lines, how much of each stroke shows (0 to 1), and the part of the photo each one changed. */
 export interface AskHandStrokes {
@@ -180,7 +180,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
           if (shares.some((share) => share !== 1)) void strengths(shares);
         },
         ports: {
-          photo, agreement, pictures: handPictures, offer: offerHandPlaces,
+          photo, agreement, pictures: handPictures, offer: handCanvasPorts.offer,
           look: (box, strokes, signal) => canvas.look(box ?? undefined, signal, strokes),
           play: (strokes, signal) => draw(async () => {
             if (!open || showing !== runEpoch || signal.aborted || !samePhoto()) return { wrong: 'stopped' };

@@ -149,7 +149,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: raised from 52 kB; the same strokes also run on a photo file from the command line, with its own size and camera data (52.5 kB measured).
   // 2026-12-26: raised from 54 kB; the pieces of a healed line are cut where the ground changes and meet without a tick here too (55.31 kB measured).
   'worker-lazy/hand.worker': 57 * KB,
-  // 2026-12-27: dedicated worker that looks through a photo for a stain, a glare, a dark face or a thing without a shadow, loaded with the first such wish.
+  // 2026-12-27: dedicated worker that looks through a photo for a stain, a dark face or a thing without a shadow, loaded with the first such wish.
   'worker-lazy/handFind.worker': 12 * KB,
   // 2026-12-26: dedicated worker for the shape of a shadow or a stain, loaded with the first such stroke; taken out of hand.worker (9.4 kB esbuild gzip-9).
   'worker-lazy/handLight.worker': 12 * KB,

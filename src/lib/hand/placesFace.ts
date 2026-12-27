@@ -17,7 +17,7 @@ export function facePlaces(photo: HandPhoto, found: readonly FoundFace[]): Offer
       const x = (i % width + 0.5) * kx, y = (Math.floor(i / width) + 0.5) * ky;
       if (!again) { n += 1; mx += x; my += y; } else { xx += (x - mx / n) ** 2; yy += (y - my / n) ** 2; }
     }
-    const first: Patch = [rect.x + mx / n, rect.y + my / n, GROWN[0] * 2 * Math.sqrt(xx / n), GROWN[1] * 2 * Math.sqrt(yy / n), 0.35], { patch, stops, sure } = settleShade(photo, first, 1.2);
+    const first: Patch = [rect.x + mx / n, rect.y + my / n, GROWN[0] * 2 * Math.sqrt(xx / n), GROWN[1] * 2 * Math.sqrt(yy / n), 0.35], { patch, stops } = settleShade(photo, first, 1.2);
     return { outline: ovalOf(patch), soft: patch[4] * Math.sqrt(patch[2] * patch[3]), score: score * Math.sqrt(patch[2] * patch[3]), stops };
   });
 }

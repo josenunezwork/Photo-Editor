@@ -28,6 +28,8 @@ export interface HandCanvasPorts {
   /** What the strokes touch, for those that name a thing (`findHandThings`). */
   readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
   readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void, onModelMissing?: () => void) => Promise<readonly HandWork[] | null>;
+  /** The numbered places for what a wish names, found in the picture of the whole photo, in pixels of the photo; null when none could be looked for, and the wish goes on without. */
+  readonly offer?: (what: HandFault, whole: HandLook, signal: AbortSignal) => Promise<readonly OfferedPlace[] | null>;
   readonly release?: () => void;
 }
 
@@ -257,8 +259,7 @@ async function runMatch(ask: HandLightAsk, signal: AbortSignal): Promise<Matched
   return askOnce<MatchedLight | null>(new HandLightWorker(), ask, [ask.photo.data.buffer as ArrayBuffer], signal);
 }
 
-/** The numbered places for what a wish names, in pixels of the photo; null when none could be looked for, and the wish goes on without. */
-export async function offerHandPlaces(what: HandFault, { seen, pixels }: HandLook, signal: AbortSignal): Promise<readonly OfferedPlace[] | null> {
+async function offerHandPlaces(what: HandFault, { seen, pixels }: HandLook, signal: AbortSignal): Promise<readonly OfferedPlace[] | null> {
   const [width, height] = seen.size, [, , w, h] = seen.box, photo = { width, height, data: pixels };
   try {
     const faces = what === 'dark face' ? await (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runFindPrivateFacesWorker({ width, height, rgba: new Uint8Array(pixels) }, width, height, signal) : [];
@@ -415,5 +416,6 @@ export const handCanvasPorts: HandCanvasPorts = {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
   }, onModelMissing),
+  offer: offerHandPlaces,
   release: releaseAllWorkers,
 };

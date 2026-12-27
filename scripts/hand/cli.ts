@@ -6,7 +6,7 @@ import { drawPlaces } from '@/lib/hand/drawPlaces';
 import { compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
-import { pickedTwice, pickWords, strokePicked } from '@/lib/hand/pickPlace';
+import { strokePicked } from '@/lib/hand/pickPlace';
 import { playHand, type HandWork } from '@/lib/hand/play';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto } from '@/lib/hand/snapPath';
@@ -23,7 +23,7 @@ const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
   '  guide                                                              instructions and one example per tool',
   '  look PHOTO [--out FILE | --out-dir FOLDER] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
-  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, glare, dark face, missing shadow) and numbers the places',
+  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow) and numbers the places',
   '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
   '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
 ].join('\n');
@@ -466,7 +466,7 @@ async function runLook(
     const places = find && await offerPlaces(subject, find, faces), plain = lookAt(subject, box), looked = places ? drawPlaces(plain, places, find !== 'missing shadow') : plain;
     seen = looked.seen;
     await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
-    if (places) { log(JSON.stringify({ look: target, find, places: places.length, next: places.length ? `${pickWords(find)} Then play {"strokes": [{"what": "${find}", "pick": NUMBER}]} and outline nothing yourself: the app measured this outline and its light in the photo.` : 'Nothing found; outline the place yourself.' })); return; }
+    if (places) { log(JSON.stringify({ look: target, find, places: places.length, next: places.length ? `Take the number of the right place. Then play {"strokes": [{"what": "${find}", "pick": NUMBER}]} and outline nothing yourself: the app measured this outline and its light in the photo.` : 'Nothing found; outline the place yourself.' })); return; }
   } else {
     seen = lookSeen(subject, box);
   }
@@ -479,8 +479,7 @@ async function runLook(
 async function withPicks(plan: unknown, photo: HandPhoto, log: (line: string) => void): Promise<unknown> {
   const { strokes } = (plan ?? {}) as { readonly strokes?: unknown };
   if (!Array.isArray(strokes)) return plan;
-  const twice = pickedTwice(strokes), done: unknown[] = [];
-  if (twice) return stop(twice);
+  const done: unknown[] = [];
   for (const [i, one] of (strokes as (Record<string, unknown> | null)[]).entries()) {
     if (!one || typeof one !== 'object' || !('what' in one || 'pick' in one)) { done.push(one); continue; }
     const what = HAND_FAULTS.find((name) => name === one.what), answer = strokePicked(what ? await offerPlaces(photo, what, faces) : [], one, photo);

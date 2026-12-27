@@ -18,10 +18,10 @@ describe('places that the app finds and a model picks by number', () => {
     const answer = withPicked({ action: 'strokes', strokes: [{ what: 'stain', pick: at + 1 }] }, { what: 'stain', places }, photo);
     const read = 'raw' in answer ? readHandPlan({ strokes: (answer.raw as { strokes: unknown }).strokes }, photo) : answer;
     expect(read).toMatchObject({ plan: { strokes: [{ tool: 'lighten', area: true, even: true }] } });
-    for (const wrong of [{ what: 'stain', pick: 99 }, { what: 'glare', pick: 1 }, { what: 'stain', pick: 1, tool: 'heal' }]) expect(withPicked({ action: 'strokes', strokes: [wrong] }, { what: 'stain', places }, photo)).toHaveProperty('wrong');
+    for (const wrong of [{ what: 'stain', pick: 99 }, { what: 'dark face', pick: 1 }, { what: 'stain', pick: 1, tool: 'heal' }]) expect(withPicked({ action: 'strokes', strokes: [wrong] }, { what: 'stain', places }, photo)).toHaveProperty('wrong');
   });
 
   it('looks for something only when the wish says it plainly', () => {
-    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', 'glare', 'missing shadow', null, null, null]);
+    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, null]);
   });
 });

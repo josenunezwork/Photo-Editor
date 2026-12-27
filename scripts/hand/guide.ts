@@ -7,9 +7,9 @@ Coordinates
 Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its "size" in "seen", never in 0..1 fractions. Send "seen" back unchanged; a stroke from another close-up carries its own.
 Few points on straight parts, more in bends: one smooth curve goes through them, unless "corners": true.
 
-A stain, a washed-out window, a dark face, a missing shadow? Always begin with
-   npm --silent run hand -- look PHOTO --find stain | glare | "dark face" | "missing shadow"
-It draws numbered lines around the places it found and measured. Look, then play {"strokes": [{"what": "stain", "pick": 3}]}, without "tool", "path" or "seen"; a missing shadow also takes "lightFrom". Plainly too small or large? Once: adjust --redo '{"what": "stain", "pick": 3, "resize": "larger"}' (or "smaller"). Only if no line lies there: place the stroke yourself, as below.
+A stain, a dark face, a missing shadow? Always begin with
+   npm --silent run hand -- look PHOTO --find stain | "dark face" | "missing shadow"
+It numbers the places it found and measured. Then play {"strokes": [{"what": "stain", "pick": 3}]}, without "tool", "path" or "seen"; a missing shadow also takes "lightFrom". Plainly too small or large? Once: adjust --redo '{"what": "stain", "pick": 3, "resize": "larger"}' (or "smaller"). No line there? Place the stroke yourself.
 
 How to work
 1. Look at the whole photo, then a close-up of each place (--box is in photo pixels; --out - prints JSON only):
@@ -55,12 +55,12 @@ smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300]
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
 Which stroke for what
-Thing too dark: lighten, area, "like" on the same stuff in good light. Outline all that is dark.
-Window or corner washed out: darken, area, "corners": true, "keep": "white", "amount": 1.8. Outline all that is pale, also frame and wall, a fifth of the picture beyond its border. "soft": a sixteenth of the longer side.
+Thing too dark: lighten, area, "like" on the same stuff in good light.
+Window, mirror or corner washed out: darken, area, "corners": true, "keep": "white", "amount": 1.8. Follow the pale part, not only the panes: also pale frame, curtain and wall. It narrows away from the light: no box, stop where colors look full. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
 Shadow on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. Put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim.
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
-Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where it rests on the ground, 6 or more points from left to right; no "area" or "size".
+Missing shadow: "darken (shadow)"; "path" is only the line where it rests on the ground, 6 or more points from left to right; no "area" or "size".
 
 Good habits
 One stroke per spot. Never push a face or body. "select" goes alone. Do only what is asked.`;
