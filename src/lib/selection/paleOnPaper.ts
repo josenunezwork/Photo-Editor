@@ -22,6 +22,8 @@ const SHADE = 10, DRIFT = 0.6;
 const ECHO = 0.22, BESIDE = 7, FIRM = 4, RISE = 4;
 /** The dark line under a product: most of the longer side it is high, its least depth in noises, the share of that depth by which the light rises where the product begins, how many columns on either side have a say, and the least depth of its faint end. */
 const CONTACT = 0.035, DEEP = 40, RISES = 0.45, COLUMNS = 14, FAINT = 6;
+/** A drip of shade under the product is at most this many cells wide. */
+const DRIP = 4;
 /** How hard a place is held to be paper (reached from the frame, or shade below the product), how gently what lies closed in is held to be product, and what a cell weighs against a cell's length of outline. */
 const REACHED = 0.12, SHADY = 0.05, CLOSED_IN = 0.05, WEIGHT = 0.35;
 /** The least cut: price of an outline along the best edge, the noises that halve the price, its rounds, and their pace. */
@@ -256,14 +258,30 @@ function clearContactShade(seed: Uint8Array, bright: Float32Array, reached: Uint
     if (feet[x]! < 0 || cleared[x] || bright[feet[x]! * w + x]! > -FAINT) continue;
     for (let k = -COLUMNS; k <= COLUMNS; k += 1) if (cleared[x + k] && Math.abs(feet[x + k]! - feet[x]!) <= 4) begins[x] = Math.min(begins[x]!, begins[x + k]!);
   }
-  // One column may be misled by a tread; the middle one of its neighbours is not.
+  // One column may be misled by a tread; the middle one of the cleared columns beside it is not.
+  const ends = feet.slice();
   for (let x = 1; x < w - 1; x += 1) {
-    if (feet[x]! < 0) continue;
+    if (begins[x]! >= feet[x]!) continue;
     const beside: number[] = [];
-    for (let k = Math.max(1, x - COLUMNS); k <= Math.min(w - 2, x + COLUMNS); k += 1) if (feet[k]! >= 0) beside.push(begins[k]!);
+    for (let k = Math.max(1, x - COLUMNS); k <= Math.min(w - 2, x + COLUMNS); k += 1) if (cleared[k]) beside.push(begins[k]!);
     const middle = beside.sort((p, q) => p - q)[beside.length >> 1]!, begin = Math.abs(begins[x]! - middle) <= 2 ? begins[x]! : middle;
-    for (let y = feet[x]!; y > begin && feet[x]! - y < most; y -= 1) { seed[y * w + x] = 0; reached[y * w + x] = 1; }
+    let end = Math.max(begin, feet[x]! - most);
+    // The line's upper rim is half line, half product; kept, it stays as dark dashes.
+    for (let k = 0; k < 2 && bright[end * w + x]! < bright[(end - 2) * w + x]! - DEEP * 2; k += 1) end -= 1;
+    ends[x] = end;
   }
+  // A narrow drip left between cleared columns that stood on the same ground is the rest of their shade.
+  const level = (from: number, to: number, x: number): number => {
+    let end = -1;
+    for (let k = Math.max(1, from); k <= Math.min(w - 2, to); k += 1) if (ends[k]! < feet[k]! && Math.abs(feet[k]! - feet[x]!) <= DRIP * 3) end = Math.max(end, ends[k]!);
+    return end;
+  };
+  const drips = ends.map((end, x) => {
+    if (feet[x]! < 0 || end < feet[x]!) return end;
+    const left = level(x - DRIP, x - 1, x), right = level(x + 1, x + DRIP, x);
+    return left < 0 || right < 0 ? end : Math.min(end, Math.max(left, right));
+  });
+  for (let x = 1; x < w - 1; x += 1) for (let y = feet[x]!; y > drips[x]!; y -= 1) { seed[y * w + x] = 0; reached[y * w + x] = 1; }
 }
 
 /** The share of a mask's outline that has a sharp step within two cells. */
