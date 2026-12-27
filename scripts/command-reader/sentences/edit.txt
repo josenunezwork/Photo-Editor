@@ -2432,3 +2432,45 @@ revert palette
 bring back the 3 swatches i just lost
 undo the sorting of my 24 colors
 get the teal chip back in my palette
+
+# editor.edit.check-last-removal
+check last removal
+check the last removal
+check the removal
+is this place clean
+is that spot clean now
+is the place clean
+did it take everything out
+did you get all of it
+did the removal get all of it
+is anything left of the thing i removed
+is there anything left over
+is any of it still there
+was anything left behind
+see if something was left behind
+look for leftovers from the last removal
+find what the removal missed
+what did the removal miss
+show me what was left standing
+select what the removal left
+check whether the cup is completely gone
+is the bag fully gone
+make sure the whole thing is gone
+make sure nothing is left of it
+verify the removal
+verify that the object is gone
+double check the last removal
+double check that it is all gone
+look over the last removal
+did i miss a piece when i removed it
+did my selection miss part of it
+is the handle still there after removing the mug
+check for a piece i left out
+check for remains of the removed object
+check the spot where i removed something
+look again at the spot i just cleaned
+tell me if the removal worked
+did the content aware fill get everything
+check the content aware fill for leftovers
+inspect the last removal
+review the last removal for missed pieces
