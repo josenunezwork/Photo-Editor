@@ -143,6 +143,11 @@ const FAINT = 0.07, FIRM = 0.16;
 const OWN_EDGE = 0.08;
 /** How alike the shade around must be, 0 to 1: on a real slope it is not, and evening that would only make it steeper. */
 const SLOPE = 0.35, LEVEL = 0.65;
+/**
+ * Noise of the backdrop, in levels, up to which shade is evened fully, and past which not at all. Grain hides the squares, and
+ * a speck of dust in it would stand alone if only the shade round it were evened. Photos with squares measured 1.4 or less.
+ */
+const CALM = 1.5, GRAINY = 2;
 /** A saved photo holds faint shade in squares of this many of its own pixels, and evening out reaches no further than this share of the product. */
 const PHOTO_BLOCK = 8, MOST_EVENED = 0.02;
 
@@ -150,10 +155,10 @@ const PHOTO_BLOCK = 8, MOST_EVENED = 0.02;
  * The faint outer end of a kept shadow without the squares a photo was saved in: evened over about one of them, among shade
  * of nearly its own darkness only, and let run out to nothing within `maxReach`.
  */
-export function evenFaintShade(darkening: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array, maxReach: number, scale: number, longest: number,
+export function evenFaintShade(darkening: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array, maxReach: number, scale: number, longest: number, noise: number,
   width: number, height: number, { x0, x1, y0, y1 }: Box): void {
-  const radius = Math.min(PHOTO_BLOCK * scale, longest * MOST_EVENED);
-  if (radius < 1) return;
+  const radius = Math.min(PHOTO_BLOCK * scale, longest * MOST_EVENED), calm = 1 - ramp(CALM, GRAINY, noise);
+  if (radius < 1 || calm === 0) return;
   // Only where shade is near: most of a frame has none. Cells are as wide as the evening reaches, so asking the nine around does.
   const cell = Math.max(8, Math.ceil(radius * 2)), across = Math.ceil(width / cell), shaded = new Uint8Array(across * Math.ceil(height / cell));
   for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if (darkening[y * width + x]! > 0) shaded[Math.floor(y / cell) * across + Math.floor(x / cell)] = 1;
@@ -175,7 +180,7 @@ export function evenFaintShade(darkening: Float32Array, alpha: Float32Array, dis
       }
       // Evened shade reaches a little further than before, and the reach still ends at nothing.
       const mean = sum / weight * (1 - ramp(maxReach * 0.7, maxReach, Math.sqrt(d)));
-      darkening[i] = own + (mean - own) * (1 - ramp(FAINT, FIRM, own)) * ramp(SLOPE, LEVEL, weight / count);
+      darkening[i] = own + (mean - own) * calm * (1 - ramp(FAINT, FIRM, own)) * ramp(SLOPE, LEVEL, weight / count);
     }
   }
 }
