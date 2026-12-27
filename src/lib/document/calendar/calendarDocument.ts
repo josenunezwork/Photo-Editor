@@ -253,15 +253,17 @@ export function addBleedToPixelBuffer(page: PixelBuffer, bleedPx: number): Pixel
   return { width: dw, height: dh, data: out };
 }
 
-function isWholeArrayBuffer(pixels: PixelBuffer): boolean {
+export function isWholeArrayBuffer(pixels: PixelBuffer): boolean {
   return pixels.data.buffer instanceof ArrayBuffer && pixels.data.byteOffset === 0 && pixels.data.byteLength === pixels.data.buffer.byteLength;
 }
 
 /** Detaches a freshly owned scratch buffer as soon as its pixels have been copied so V8 does not retain pages until GC. */
-function releaseOwnedPixels(pixels: PixelBuffer): void {
+export function releaseOwnedPixels(pixels: PixelBuffer): void {
   if (!isWholeArrayBuffer(pixels)) return;
   (pixels.data.buffer as ArrayBuffer & { transfer?: (newByteLength?: number) => ArrayBuffer }).transfer?.(0);
 }
+
+const abortError = () => new DOMException('Cancelled', 'AbortError');
 
 export async function buildCalendarPrintPdf(params: {
   readonly pages: readonly { readonly foldLineY?: number }[];
@@ -277,13 +279,13 @@ export async function buildCalendarPrintPdf(params: {
   const jpegPages: PdfPhotoPage[] = [], rgbaPages: PdfImage[] = [];
   let dpi = 0, trimW = 0, trimH = 0, bleedPx = 0, production: ReturnType<typeof pdfProductionGeometryV1> | null = null;
   for (let i = 0; i < pages.length; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    if (signal?.aborted) throw abortError();
     onProgress?.({ completed: i, total: pages.length, label: `Preparing page ${i + 1} of ${pages.length}` });
     let width = 0, height = 0, transfer = false;
     let buf: PixelBuffer | null;
     {
       const loaded = await load(i);
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      if (signal?.aborted) { if (ownedPixels) releaseOwnedPixels(loaded.pixels); throw abortError(); }
       if (i === 0) {
         dpi = loaded.dpi; trimW = options.targetWidth ?? loaded.pixels.width; trimH = options.targetHeight ?? loaded.pixels.height;
         bleedPx = options.bleedMm > 0 ? Math.round((options.bleedMm / MM_PER_INCH) * dpi) : 0;
@@ -311,13 +313,13 @@ export async function buildCalendarPrintPdf(params: {
     if (!canJpeg) { rgbaPages.push({ kind: 'rgba', pixels: buf }); continue; }
     const encodePromise = encodePixelsToBlob(buf, { format: 'jpeg', quality: 0.94, resolution: dpi }, transfer, signal);
     buf = null;
-    const blob = await encodePromise.catch((e) => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); throw e; });
+    const blob = await encodePromise.catch((e) => { if (signal?.aborted) throw abortError(); throw e; });
     jpegPages.push({ kind: 'jpeg', data: blob, width, height });
   }
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  if (signal?.aborted) throw abortError();
   onProgress?.({ completed: pages.length, total: pages.length, label: 'Writing PDF' });
   const pdfOptions = { colorProfile: srgbIccProfile(), production: production! };
   const pdfBlob = canJpeg ? await encodePhotoPdf(jpegPages, pdfOptions) : new Blob([new Uint8Array(await encodePdfPages(rgbaPages, pdfOptions))], { type: 'application/pdf' });
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  if (signal?.aborted) throw abortError();
   return pdfBlob;
 }

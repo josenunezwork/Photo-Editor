@@ -3,7 +3,7 @@
 import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
   buildCalendarPageDocument, buildCalendarPrintPdf, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
-  extractCalendarPhotoFocus, findCalendarPhotoLayer, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
+  extractCalendarPhotoFocus, findCalendarPhotoLayer, isWholeArrayBuffer, releaseOwnedPixels, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
 } from '@/lib/document/calendar/calendarDocument';
 import { calendarPageCount, calendarPagePixels, computeCalendarPageLayout, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
 import { downloadBlob, encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
@@ -355,12 +355,15 @@ export async function openCalendarPage(record: CalendarProjectRecord, pageIndex:
   return Boolean(project && ref && await openAndLink(project, ref, actions, activeId?.calendarId === record.calendarId));
 }
 
+const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); };
+
 async function planPages(record: CalendarProjectRecord, actions: CanvasActions | null, signal?: AbortSignal) {
   if (!await saveActivePageIfDirty(record, actions)) throw new Error('Could not save the current page before exporting.');
   const project = await resolveProject(record.projectId);
+  checkAbort(signal);
   if (!project) throw new Error('The calendar project could not be found.');
+  if (!record.pages.length) throw new Error('Calendar has no pages to export.');
   return record.pages.map((link) => {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const layout = computeCalendarPageLayout(record.spec, link.pageIndex), ref = project.documents.find((d) => d.id === link.refId);
     if (!ref || ref.source.kind !== 'snapshot') throw new Error(`Page "${link.title}" is missing.`);
     return { pageIndex: link.pageIndex, title: link.title, dpi: layout.dpi, tileDocumentId: ref.source.tileDocumentId, ...(layout.foldLineY !== undefined ? { foldLineY: layout.foldLineY } : {}) };
@@ -377,8 +380,7 @@ export async function exportCalendarPdf(params: { readonly record: CalendarProje
   const { record, options, actions, onProgress, signal } = params, plans = await planPages(record, actions, signal);
   const first = computeCalendarPageLayout(record.spec, plans[0]?.pageIndex ?? 0), fileName = `${formatCalendarYearSpan(record.spec.year, record.spec.startMonth)}-calendar-print.pdf`;
   const blob = await buildCalendarPrintPdf({ pages: plans, load: (i) => loadPage(plans[i]!), ownedPixels: true, options: { ...options, targetWidth: first.width, targetHeight: first.height, paperColor: record.spec.colors.paper }, onProgress, signal });
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  downloadBlob(blob, fileName); return { fileName, pageCount: plans.length };
+  checkAbort(signal); downloadBlob(blob, fileName); return { fileName, pageCount: plans.length };
 }
 
 export async function exportCalendarPictures(params: { readonly record: CalendarProjectRecord; readonly options: { readonly format: 'png' | 'jpeg'; readonly destination: 'zip' | 'folder' }; readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal }) {
@@ -389,10 +391,10 @@ export async function exportCalendarPictures(params: { readonly record: Calendar
   const plannedNames = dir ? new Set(plans.map((p) => folderNameKey(pictureFileName(p, ext)))) : null, parts: BlobPart[] = [], append = async (part: BlobPart) => { parts.push(part); };
   const zip = dir || plans.length === 1 ? null : createStoredZip({ write: append, writeBlob: append, rewind: async () => undefined }, { writeFailed: 'Could not write calendar pictures archive.', fileNameTooLong: 'A calendar page file name is too long for a ZIP archive.' });
   for (let i = 0; i < plans.length; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    checkAbort(signal);
     const plan = plans[i]!; onProgress?.({ completed: i, total: plans.length, label: `Saving ${plan.title}` });
-    const blob = await loadPage(plan).then((p) => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); return encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, p.pixels.data.buffer instanceof ArrayBuffer && p.pixels.data.byteOffset === 0 && p.pixels.data.byteLength === p.pixels.data.buffer.byteLength, signal).catch((e) => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); throw e; }); });
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    const blob = await loadPage(plan).then((p) => { if (signal?.aborted) { releaseOwnedPixels(p.pixels); checkAbort(signal); } return encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, isWholeArrayBuffer(p.pixels), signal).catch((e) => { checkAbort(signal); throw e; }); });
+    checkAbort(signal);
     const name = pictureFileName(plan, ext);
     if (dir && plannedNames) {
       if ((await withFolderExportLock(() => writeFolderFile(dir, new File([blob], name, { type: blob.type }), name, { policy: 'keep-both', current, names: folderNames, plannedNames }))).status === 'stopped') throw new DOMException('Cancelled', 'AbortError');
@@ -400,8 +402,7 @@ export async function exportCalendarPictures(params: { readonly record: Calendar
     else if (!await zip!.add(name, blob, current)) throw new DOMException('Cancelled', 'AbortError');
   }
   if (dir) return { count: plans.length, fileName: dir.name };
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  await zip!.finish(); if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  checkAbort(signal); await zip!.finish(); checkAbort(signal);
   const zipName = `${span}-calendar-pictures.zip`; downloadBlob(new Blob(parts, { type: 'application/zip' }), zipName); return { count: plans.length, fileName: zipName };
 }
 

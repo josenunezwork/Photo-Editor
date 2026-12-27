@@ -312,5 +312,14 @@ describe('calendarProject', () => {
     const [singleBlob, singleName] = vi.mocked(downloadBlob).mock.calls[0]!;
     expect(singleName).toBe('2027-calendar.png');
     expect(await singleBlob.text()).toBe('single-poster');
+
+    // Empty calendar refuses export instead of downloading an empty ZIP.
+    vi.mocked(downloadBlob).mockClear();
+    await expect(exportCalendarPictures({
+      record: { ...singleRecord, pages: [] },
+      options: { format: 'png', destination: 'zip' },
+      actions: null,
+    })).rejects.toThrow('Calendar has no pages to export.');
+    expect(downloadBlob).not.toHaveBeenCalled();
   });
 });
