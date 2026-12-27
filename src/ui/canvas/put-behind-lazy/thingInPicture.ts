@@ -1,5 +1,5 @@
 import type { SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid';
-import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import type { SubjectBackgroundCutoutResult, SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
@@ -39,8 +39,12 @@ type OnCoarse = (subject: CoarseThing, face: number) => void;
 const LARGE = 4_000_000;
 const PART_GRID = 1024;
 
-/** The subject of a picture, found on this device as Select Subject finds it; `pressed` says which, where there are several. */
-export async function findSubjectInPicture(picture: PressedPicture, pressed: PressPoint | null, signal: AbortSignal, onCoarse?: OnCoarse): Promise<Subject> {
+/**
+ * The subject of a picture, found on this device as Select Subject finds it; `pressed` says which, where there are several.
+ * With `asksFinder` the object finder of Select Subject is asked too, but only where it lies on this device already: a press
+ * has its own question before its own finder's download, and a second one never follows it.
+ */
+export async function findSubjectInPicture(picture: PressedPicture, pressed: PressPoint | null, signal: AbortSignal, onCoarse?: OnCoarse, asksFinder = false): Promise<Subject> {
   const { height, width } = picture, edge = Math.max(width, height);
   const source: SubjectBackgroundSource = { identity: picture, width, height, revision: 0, sourceTier: 'S0' };
   const sample = (longest: number) => signal.aborted ? Promise.resolve(null) : picture.readAsync(longest, signal);
@@ -54,11 +58,17 @@ export async function findSubjectInPicture(picture: PressedPicture, pressed: Pre
     refineFullFromSource: (_source, seed, grid) => picture.refine(seed, grid, signal),
     // A large picture is looked at small: `working` has the size of `rgba`, not the picture's. The press is told as a share of it.
     cutout: async (working, rgba) => {
-      const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-      let refusalReason: SubjectCutoutRefusalReason | null = null;
-      const outcome = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (seen) => { face = seen ? seen.grid.reduce((sum, cell) => sum + cell, 0) / (seen.preprocess.resizedWidth * seen.preprocess.resizedHeight) : 0; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
-      if (outcome && onCoarse) onCoarse({ width: working.width, height: working.height, data: Float32Array.from(outcome.alpha, (value) => value / 255) }, face);
-      return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
+      const computeQuick = async (): Promise<SubjectBackgroundCutoutResult | null> => {
+        const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+        let refusalReason: SubjectCutoutRefusalReason | null = null;
+        const quick = await runSubjectCutoutWorker({ width: working.width, height: working.height, rgba, documentId: picture.id, ...(pressed ? { hint: { point: { x: pressed.x / width, y: pressed.y / height } } } : {}) }, signal, (seen) => { face = seen ? seen.grid.reduce((sum, cell) => sum + cell, 0) / (seen.preprocess.resizedWidth * seen.preprocess.resizedHeight) : 0; }, (reason) => { refusalReason = reason; }, undefined, undefined, true);
+        return quick ?? (refusalReason ? { alpha: null, refusalReason } : null);
+      };
+      const outcome = asksFinder && !pressed
+        ? await (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(working, rgba, picture.id, signal, { computeQuick, isModelAllowed: () => false })
+        : await computeQuick();
+      if (outcome?.alpha && onCoarse) onCoarse({ width: working.width, height: working.height, data: Float32Array.from(outcome.alpha, (value) => value / 255) }, face);
+      return outcome;
     },
     fitEdge: async (_source, subject) => {
       // Larger ones it gives back as they are.
@@ -89,7 +99,7 @@ const subjectsAhead = new WeakMap<PressedPicture, Ahead>();
 export async function lookAhead(picture: PressedPicture, signal: AbortSignal): Promise<void> {
   let tell: (coarse: Parameters<OnCoarse> | null) => void = () => undefined;
   const coarse = new Promise<Parameters<OnCoarse> | null>((resolve) => { tell = resolve; });
-  const subject = findSubjectInPicture(picture, null, signal, (...seen) => tell(seen)).catch(() => NOBODY).finally(() => tell(null));
+  const subject = findSubjectInPicture(picture, null, signal, (...seen) => tell(seen), true).catch(() => NOBODY).finally(() => tell(null));
   subjectsAhead.set(picture, { subject, coarse });
   const { warmAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
   await warmAskObjectSelector({ sampleKey: picture.sampleKey, read: () => picture.readAsync(SAMPLE_EDGE, signal), signal }).catch(() => false);
@@ -198,7 +208,7 @@ export async function thingInPicture(
   // 'no-object': it looked and saw bare wall or table, which a guess would take for a thing.
   else if (answer.reason !== 'no-object') finder = 'cannot-run';
 
-  const whole = part ? NOBODY : await (ahead?.subject ?? findSubjectInPicture(picture, null, signal, showCoarse));
+  const whole = part ? NOBODY : await (ahead?.subject ?? findSubjectInPicture(picture, null, signal, showCoarse, true));
   if (signal.aborted) return answered(null);
   const subject = whole.selection && partAt(whole.selection, point), person = subject && isPerson(subject, whole.face);
   // A press on a face or a sleeve means the person, hair and all; the finder answers it with the face.
