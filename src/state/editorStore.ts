@@ -260,6 +260,7 @@ import { createSourceLayerPixels } from './sourceLayerPixels';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
+import { notedStepDocuments, noteStepDocuments, type StepDocuments } from './historyStepDocuments';
 import { publishCanvasPointer } from './canvasPointerStore';
 
 import type {
@@ -1366,9 +1367,8 @@ export function documentStandsAtCommandResult(document: Document, command: Comma
 }
 
 /** Read-only document snapshots stored for a History command; never mutates editor state. */
-export function historyCommandDocumentSnapshots(command: Command): { readonly before: Document; readonly after: Document } | null {
-  const witness = completedDocumentCommandWitnesses.get(command);
-  return witness ? { before: witness.before, after: witness.after } : null;
+export function historyCommandDocumentSnapshots(command: Command): StepDocuments | null {
+  return completedDocumentCommandWitnesses.get(command) ?? notedStepDocuments(command);
 }
 
 interface CompletedResourceCommandWitness {
@@ -3259,6 +3259,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       billRetainedSelectionMask(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
       recordHistoryCommandDocuments(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      noteStepDocuments(contextualCommand, gestureUndoDocument ?? publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
       retireReplacedSelection(publicationAttempt.sourceDocument, publicationAttempt.publishedDocument, true, [contextualCommand]);
       const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
       const planRef: { value: HistoryPushPlan | null } = { value: null };
