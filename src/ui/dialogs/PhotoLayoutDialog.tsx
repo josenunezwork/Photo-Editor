@@ -64,8 +64,9 @@ const placed = (box: RectShape, canvas: Size): CSSProperties => ({
 });
 
 /** A layout drawn from the very boxes it makes, in the shape of the canvas chosen, with the person's own photos in it. */
-function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }: {
+function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos, shownAt }: {
   canvas: Size; chosen: boolean; disabledReason: string | null; id: PhotoLayoutId; name: string; onPick: () => void; photos: readonly Picture[];
+  shownAt: (photo: Picture, cell: RectShape) => Point;
 }) {
   const edge = 52 / Math.max(canvas.w, canvas.h);
   const drawn = { w: canvas.w * edge, h: canvas.h * edge };
@@ -84,10 +85,11 @@ function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }
       <span aria-hidden="true" className="grid h-[52px] place-items-center">
         <span className="relative block" style={{ width: drawn.w, height: drawn.h }}>
           {cells.map((cell, index) => {
-            const url = photos[index]?.url;
+            const photo = photos[index];
+            const shows = photo ? shownAt(photo, cell) : MIDDLE;
             return (
-              <span className={'absolute overflow-hidden rounded-[2px] ' + (url || !chosen ? 'bg-control-fill' : 'bg-accent-surface-strong')} key={[cell.x, cell.y].join()} style={placed(cell, room)}>
-                {url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={url} /> : null}
+              <span className={'absolute overflow-hidden rounded-[2px] ' + (photo?.url || !chosen ? 'bg-control-fill' : 'bg-accent-surface-strong')} key={[cell.x, cell.y].join()} style={placed(cell, room)}>
+                {photo?.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} style={{ objectPosition: `${percentText(shows.x, 2)} ${percentText(shows.y, 2)}` }} /> : null}
               </span>
             );
           })}
@@ -596,7 +598,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
           <div aria-label={COPY.layout} className="grid grid-cols-3 gap-1.5" role="group">
             {offered.map((layout) => (
               <LayoutTile canvas={canvas} chosen={layout.id === id} disabledReason={null}
-                id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} />
+                id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} shownAt={shownAt} />
             ))}
           </div>
         </div>
