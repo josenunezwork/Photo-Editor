@@ -94,12 +94,15 @@ function fitGround(samples: readonly number[], w: number, h: number, sm: Planes,
   return { gRef, noiseL: Math.max(0.015, median(inL)), noiseTint: Math.max(0.015, median(inT)), rawNoise: Math.max(0.035, median(inRaw)) };
 }
 
+/** A place to heal; nothing is copied from the other small things that lie `aside`. */
+export type HealPlace = HandCover & { readonly aside?: HandCover };
+
 /**
  * Grows `cover` over clipped rims and the thing's own cast shadow while refusing neighbors, edges, folds and staying
  * shadows. A rough `outline` that is mostly clean ground around scattered marks is split into them; a `spot` is one mark;
  * the outline of a named `thing` is exact, so only its shadow is looked for.
  */
-export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, kind: 'outline' | 'spot' | 'thing'): readonly HandCover[] {
+export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number, kind: 'outline' | 'spot' | 'thing'): readonly HealPlace[] {
   const { width, data } = photo, { rect } = cover, size = Math.sqrt(rect.w * rect.h);
   const maybeMulti = kind === 'outline' && Math.min(rect.w, rect.h) >= 68 * fine && rect.w * rect.h >= 9500 * fine * fine;
   const reach = Math.min(92 * fine, Math.max(26 * fine, size * 0.92));
@@ -142,11 +145,15 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
       const coarseBg = raw.map((ch) => smoothPlane(ch, w, h, Math.max(4, (16 * fine) / k))) as unknown as Planes;
       const localBg = blurMasked(Uint8Array.from({ length: n }, (_, i) => (inside[i] && diff3(raw, coarseBg, i) > Math.max(0.24, 2.6 * ground.rawNoise) ? 1 : 0)), 16);
       const smIn = raw.map((ch) => smoothPlane(ch, w, h, Math.max(1.0, (2.0 * fine) / k))) as unknown as Planes;
+      // A large thing beside the outline says nothing about the ground.
+      const big = new Uint8Array(n), met = new Uint8Array(n), unlike = Math.min(1.1, Math.max(0.55, 4 * ground.rawNoise)), isUnlike = (i: number) => !inside[i] && diff3(sm, gRef, i) > unlike;
+      for (let i = 0; i < n; i += 1) if (!met[i] && isUnlike(i)) { const blob = floodGrid(i, w, n, met, isUnlike); if (blob.length > n * 0.01) for (const c of blob) big[c] = 1; }
+      const fromBig = big.includes(1) ? distanceFrom(big, w, h) : null;
       const ringStep = Math.max(1, Math.floor(ring.length / 2000)), rSm: number[] = [], rRaw: number[] = [], rSym: number[] = [], rTint: number[] = [];
       // Grain and shade differ in light, a thing in its color too.
       const tintOff = (i: number) => { const d = [0, 1, 2].map((c) => smIn[c]![i]! - localBg[c]![i]!), m = (d[0]! + d[1]! + d[2]!) / 3; return Math.hypot(d[0]! - m, d[1]! - m, d[2]! - m); };
       for (const lim of [1.25, Math.max(0.85, 5.5 * ground.rawNoise)]) {
-        for (let idx = 0; idx < ring.length; idx += ringStep) { const i = ring[idx]!; if (diff3(sm, gRef, i) <= lim) { rSm.push(diff3(smIn, localBg, i)); rTint.push(tintOff(i)); rRaw.push(diff3(raw, localBg, i)); rSym.push(diff3(smIn, coarseBg, i)); } }
+        for (let idx = 0; idx < ring.length; idx += ringStep) { const i = ring[idx]!; if (diff3(sm, gRef, i) <= lim && !(fromBig && fromBig[i]! < 8)) { rSm.push(diff3(smIn, localBg, i)); rTint.push(tintOff(i)); rRaw.push(diff3(raw, localBg, i)); rSym.push(diff3(smIn, coarseBg, i)); } }
         if (rSm.length >= 40) break;
         rSm.length = rRaw.length = rSym.length = rTint.length = 0;
       }
@@ -278,7 +285,26 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
 
   const finalCell = Uint8Array.from({ length: n }, (_, i) => (padded[i] || (coreWithRem[i] && (split || !inside[i])) ? 1 : 0));
   if (split) closeSmallHoles(finalCell, inside, w, h, Math.max(48, Math.round(((22 * fine) / k) ** 2)), stayDark);
-  if (!split && !hasRem && !finalCell.some(Boolean)) return [cover];
+  else if (shadowCells) {
+    // A dark remnant that the healed shadow encloses belongs to it.
+    const whole = finalCell.map((v, i) => (v || core[i] ? 1 : 0)), before = whole.slice();
+    closeSmallHoles(whole, new Uint8Array(n).fill(1), w, h, Math.max(12, Math.round(((10 * fine) / k) ** 2)));
+    for (let i = 0; i < n; i += 1) if (whole[i] && !before[i]) { finalCell[i] = 1; padded[i] = 1; }
+  }
+
+  // Other things nearby of about the same size, but no grain and no mere shadow: copied from, they would stand there again.
+  const asideOf = (): HandCover | undefined => {
+    const cut = Math.max(0.55, 4 * ground.rawNoise), seen = new Uint8Array(n), marks = new Uint8Array(n);
+    let any = false;
+    for (let i = 0; i < n; i += 1) if (!seen[i] && !coreWithRem[i] && !padded[i] && rawOff(i) > cut) {
+      const blob = floodGrid(i, w, n, seen, (nb) => !coreWithRem[nb] && !padded[nb] && rawOff(nb) > cut);
+      if (blob.length < Math.max(6, fullCore * 0.4) || blob.length > Math.max(80, fullCore * 4) || blob.some((c) => c % w === 0 || c % w === w - 1 || c < w || c >= n - w) || blob.reduce((sum, c) => sum + rawOff(c), 0) < 2.5 * blob.length) continue;
+      any = true;
+      for (const c of blob) { marks[c] = 1; nbrs(c, w, n, (nb) => { marks[nb] = 1; }); }
+    }
+    return any ? { rect: around, data: Float32Array.from({ length: around.w * around.h }, (_, i) => marks[Math.floor(Math.floor(i / around.w) / k) * w + Math.floor((i % around.w) / k)]!) } : undefined;
+  };
+  if (!split && !hasRem && !finalCell.some(Boolean)) return [{ ...cover, aside: asideOf() }];
   const bad = Float32Array.from({ length: n }, (_, i) => (!coreWithRem[i] && !padded[i] && (stayDark[i] || rawOff(i) > foreignCut || shDrop[i]! > Math.max(0.11, minDrop * 1.4)) ? 1 : 0));
   const hasBad = bad.some(Boolean), cPad = Math.max(2, Math.ceil((2.4 * fine) / k) + 1), sigMask = Math.max(0.8, (0.95 * fine) / k);
 
@@ -308,7 +334,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
     if (includeOrig) for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) { const at = (y + rect.y - around.y - by0) * bw + x + rect.x - around.x - bx0; if (at >= 0 && at < shape.length) shape[at] = Math.max(shape[at]!, cover.data[y * rect.w + x]!); }
     return { rect: { x: around.x + bx0, y: around.y + by0, w: bw, h: bh }, data: shape };
   };
-  if (!split) return [rasterize(Array.from({ length: n }, (_, i) => i).filter((i) => finalCell[i]), true) ?? cover];
+  if (!split) return [{ ...(rasterize(Array.from({ length: n }, (_, i) => i).filter((i) => finalCell[i]), true) ?? cover), aside: asideOf() }];
 
   // Marks that lie close together are one place, and many small ones are gathered into a few: each place is filled on its own.
   const gapTo = distanceFrom(finalCell, w, h);
@@ -326,7 +352,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
 /** Finds the most isolated, compact spot-like mark within ~24 seen pixels of `rough`, refusing edges, letters and repeating patterns. */
 export function spotNear(photo: HandPhoto, rough: HandPoint, scale: number): (HandPoint & { readonly radius: number }) | null {
   const { width, height, data } = photo, k = Math.max(1, Math.floor(scale)), reach = Math.max(12, Math.round((24 * scale) / k));
-  const largest = Math.min(36, Math.max(15, Math.round((16 * Math.max(1, scale)) / k))), half = Math.ceil(reach + largest * 3.2) + 3, side = half * 2 + 1, stride = side + 1;
+  const largest = Math.min(48, Math.max(24, Math.round((24 * Math.max(1, scale)) / k))), half = Math.ceil(reach + largest * 3.2) + 3, side = half * 2 + 1, stride = side + 1;
   const plane = new Float32Array(side * side * 3), sum = new Float64Array(stride * stride * 4), ox = Math.round(rough.x) - half * k, oy = Math.round(rough.y) - half * k, cnt = k * k;
   for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) {
     let r = 0, g = 0, b = 0;

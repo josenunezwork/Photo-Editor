@@ -1,3 +1,4 @@
+import type { HealPlace } from './leftBeside';
 import type { HandPatch } from './patch';
 import { cornersOf, rectAround, type HandCover, type HandRect } from './shape';
 import { rectsOverlap } from './readPlaces';
@@ -26,8 +27,8 @@ export function leaveOut(state: Uint8Array, around: HandRect, covers: readonly H
 }
 
 /** Fills several places as one patch: those that lie close together in one go, those far apart each in its own small window. */
-export async function fillCovers(photo: HandPhoto, covers: readonly HandCover[], signal: AbortSignal, fill: Fill): Promise<Filled> {
-  if (covers.length === 1) return fill(covers[0]!);
+export async function fillCovers(photo: HandPhoto, covers: readonly HealPlace[], signal: AbortSignal, fill: Fill): Promise<Filled> {
+  if (covers.length === 1) return fill(covers[0]!, covers[0]!.aside && [covers[0]!.aside]);
   const box = boxOf(covers, photo);
   if (!box) return null;
   if (box.w * box.h <= TOGETHER) {
