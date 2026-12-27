@@ -13,7 +13,6 @@ import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE } from './strokeCover';
 import { confined, type HandThing } from './thing';
-import type { Traces } from './traces';
 
 /**
  * Plays a plan on a photo, stroke after stroke: each one sees what the strokes before it left. Nothing here touches the
@@ -41,8 +40,8 @@ export interface HandPorts {
   readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, isThing?: boolean) => Promise<Uint8ClampedArray | null>;
   /** Refines hair strands along a cover mask; optional for headless callers without hair strokes. */
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
-  /** Looks for what a healed place shows of its repair; optional, without it nothing is healed twice. */
-  readonly traces?: (photo: HandPhoto, patch: HandPatch, scale: number, signal: AbortSignal) => Promise<Pick<Traces, 'score' | 'spots'> | null>;
+  /** How much a healed place shows of its repair (`findTraces`); optional, without it no line is healed twice. */
+  readonly traces?: (photo: HandPhoto, patch: HandPatch, scale: number, signal: AbortSignal) => Promise<number | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
 }

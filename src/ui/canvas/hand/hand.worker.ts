@@ -1,8 +1,9 @@
-import { lookAt } from '@/lib/hand/look';
+import { cutOut } from '@/lib/hand/patch';
 import { playHand, type HandPorts } from '@/lib/hand/play';
+import { cornersOf, rectAround } from '@/lib/hand/shape';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
-/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills and hair passes go back to it. */
+/** Plays strokes beside the page, which goes on meanwhile. Fills, hair passes and looks at a healed line go back to it. */
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<HandWorkerAsk>) => void) | null;
   postMessage: (message: HandWorkerAnswer, transfer?: Transferable[]) => void;
@@ -26,22 +27,22 @@ const portsFor = (req: number): HandPorts => ({
   fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
+  traces: (photo, { rect, data }, scale) => {
+    // So far around it `findTraces` reads.
+    const room = rectAround(cornersOf(rect), 48 * Math.max(1, Math.round(scale / 1.5)), photo)!, pixels = cutOut(photo, room), own = data.slice();
+    return askHost((id) => ({ kind: 'judge', id, req, photo: { width: room.w, height: room.h, data: pixels }, patch: { rect: { ...rect, x: rect.x - room.x, y: rect.y - room.y }, data: own }, scale }), [pixels, own]);
+  },
 });
 
 scope.onmessage = async ({ data }) => {
-  if (data.kind === 'filled' || data.kind === 'haired' || data.kind === 'folded') {
+  if (data.kind === 'filled' || data.kind === 'haired' || data.kind === 'folded' || data.kind === 'judged') {
     const done = waiting.get(data.id) as ((v: unknown) => void) | undefined;
     waiting.delete(data.id);
-    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'haired' ? data.mask : data.fold);
+    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'haired' ? data.mask : data.kind === 'folded' ? data.fold : data.shows);
     return;
   }
   const { req } = data;
   try {
-    if (data.kind === 'look') {
-      const look = lookAt(data.photo);
-      scope.postMessage({ kind: 'looked', req, look }, [look.pixels.buffer]);
-      return;
-    }
     const { works } = await playHand(data.photo, data.plan, portsFor(req), {
       things: data.things,
       onStroke: (_, index) => scope.postMessage({ kind: 'stroke', req, index }),

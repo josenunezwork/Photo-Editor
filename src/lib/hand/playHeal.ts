@@ -3,7 +3,7 @@ import { findStain } from '@/tools/paint/healStain';
 import { coversOfCable } from './cableCover';
 import { feelFor, LEAST_SURE, type FeltLine } from './feel';
 import { fillCovers, leaveOut, type Filled } from './healCovers';
-import { cleanest, openAlong } from './healWider';
+import { cleanest } from './healWider';
 import { spotNear, withWhatIsLeft } from './leftBeside';
 import { cutOut, shrunk, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
@@ -113,7 +113,7 @@ function paddedCover({ rect, data }: HandCover, pad: number, photo: HandPhoto): 
 
 /** The scratch, cable, stain or fold under a rough line, healed by the healing brush; null when none lies there. `wide` is what the line was felt to be, 0 where it was not. */
 async function healLine(task: HandTask, way: readonly HandPoint[], radius: number, wide: number, view?: FeltLine['view']): Promise<HandPatch | null> {
-  const { photo, scale, ports, signal } = task, seen: { ground?: HandPhoto; covers?: ReturnType<typeof coversOfCable>; fold?: FoundFold | null } = {};
+  const { photo, scale, ports, signal } = task, seen: { covers?: ReturnType<typeof coversOfCable>; fold?: FoundFold | null } = {};
   const solid = wide > 0 && (hidesGround(photo, way, wide) || (scale > 1.6 && !isStain(photo, way, radius, scale, view)));
   const heal = async (wider?: HandCover): Promise<HandPatch | null> => {
     const result = await healLineAlong({ radius, kept: [], start: null }, way, {
@@ -122,8 +122,8 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
       fold: ports.fold ? async (p, w, r) => (seen.fold ??= await ports.fold!(p, w, r, signal)) : undefined,
       read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
       cover: ({ width, height, data }, line) => {
-        if (!wider && wide > 0) { seen.ground = { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }; seen.covers = coversOfCable(seen.ground, line, wide, scale); }
-        const found = wider ?? seen.covers?.(() => 0);
+        if (wide > 0) seen.covers ??= coversOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale);
+        const found = wider ?? seen.covers?.();
         return found ? { rect: found.rect, cover: found.data } : null;
       },
       fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
@@ -141,14 +141,9 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
     }
     return any ? { rect, data } : null;
   };
-  const patch = await heal(), { ground, covers } = seen;
+  const patch = await heal(), { covers } = seen;
   // A stain gets its colors back: only what was filled can be filled wider.
-  if (!patch || !ground || !covers) return patch;
-  return cleanest(task, patch, async () => {
-    const more = WIDER * Math.max(1, scale), usual = covers(() => 0), all = covers(() => more), open = usual && all && openAlong(ground, usual, all, scale);
-    const wider = open && covers((at) => (open(at) ? more : 0));
-    return wider ? heal(wider) : null;
-  });
+  return patch && covers ? cleanest(task, patch, async () => { const wider = covers(WIDER * Math.max(1, scale)); return wider ? heal(wider) : null; }) : patch;
 }
 
 type Color = readonly [number, number, number];

@@ -8,19 +8,15 @@ import { outlinesOf } from './thing';
  * looked like under the thing, so the place is compared with what lies around it, and with how much that differs from
  * place to place by itself. Reads only the place and its surroundings, on a large photo from a smaller copy of them.
  *
- * No stroke may be chosen, and nothing said, by this number yet: on scenes it had never seen it ordered six results like
- * their true error with a rank correlation of 0.82 and 0.77, where 0.8 is asked, and it calls a clean busy place marked too often.
+ * The number tells which of two tries at a line leaves less, where they differ much (`cleanest`). It is no measure for
+ * more: it calls a clean busy place marked too often to say so to a person, it does not choose well between fills of an
+ * area, and the places where it finds most are no worse than others in the same repair.
  */
-export type TraceKind = 'ring' | 'flat' | 'line' | 'twice' | 'rest';
-/** Where a trace shows, in pixels of the photo. The strongest comes first. */
-export interface Trace { readonly kind: TraceKind; readonly x: number; readonly y: number; readonly size: number; readonly strength: number }
-export interface Traces { readonly score: number; readonly spots: readonly Trace[]; readonly parts: Readonly<Record<Look, number>> }
-
-const LOOKS = ['ring', 'flat', 'line', 'torn', 'twice', 'rest'] as const;
+const LOOKS = ['ring', 'flat', 'line', 'torn', 'rest'] as const;
 type Look = (typeof LOOKS)[number];
 /** How much each weighs for the eye: found on scenes whose truth is known, checked on others. */
-const WEIGHT: Readonly<Record<Look, number>> = { ring: 1, flat: 1, line: 1.1, torn: 3, twice: 3, rest: 0.8 };
-type Mark = readonly [x: number, y: number, strength: number];
+const WEIGHT: Readonly<Record<Look, number>> = { ring: 1, flat: 1, line: 1.1, torn: 3, rest: 0.8 };
+type Found = Record<Look, number[]>;
 
 /** So far around the place is read; everything in here is in pixels of the smaller copy. */
 const AROUND = 44;
@@ -73,28 +69,27 @@ function nearOf({ width, data: pixels }: HandPhoto, { rect, data }: HandPatch, a
 }
 
 /** The mean and the strongest part of what shows at many places: one bad place is seen as well as many faint ones. */
-function pooled(marks: readonly Mark[]): number {
+function pooled(marks: readonly number[]): number {
   if (!marks.length) return 0;
-  const s = Float32Array.from(marks, (m) => m[2]).sort();
+  const s = Float32Array.from(marks).sort();
   return 0.4 * s.reduce((sum, v) => sum + v, 0) / s.length + 0.6 * s[Math.min(s.length - 1, Math.floor(s.length * 0.93))]!;
 }
 
-export function findTraces(photo: HandPhoto, patch: HandPatch, scale: number): Traces {
-  const every = Math.max(1, Math.round(scale / 1.5)), area = rectAround(cornersOf(patch.rect), AROUND * every, photo), found: Record<Look, Mark[]> = { ring: [], flat: [], line: [], torn: [], twice: [], rest: [] };
+export function findTraces(photo: HandPhoto, patch: HandPatch, scale: number): number {
+  const every = Math.max(1, Math.round(scale / 1.5)), area = rectAround(cornersOf(patch.rect), AROUND * every, photo), found: Found = { ring: [], flat: [], line: [], torn: [], rest: [] };
   if (area && area.w >= 24 * every && area.h >= 24 * every) {
     const near = nearOf(photo, patch, area, every), squares = squaresOf(near, every), hidden = hiddenAt(squares.out);
     alongOutline(near, hidden, found);
     // The same outline laid on the photo beside the place, where nothing was done: what shows there anyway is no trace.
-    const anyway = BESIDE.map((shift) => { const marks: Pick<Record<Look, Mark[]>, 'ring' | 'line' | 'rest'> = { ring: [], line: [], rest: [] }; alongOutline(near, hidden, marks, shift); return marks; });
+    const anyway = BESIDE.map((shift) => { const marks: Pick<Found, 'ring' | 'line' | 'rest'> = { ring: [], line: [], rest: [] }; alongOutline(near, hidden, marks, shift); return marks; });
     for (const look of ['ring', 'line'] as const) {
       const usual = anyway.filter((marks) => marks[look].length >= 0.4 * found[look].length).map((marks) => pooled(marks[look])).sort((a, b) => a - b), level = usual.length ? ANYWAY * usual[usual.length >> 1]! : 0;
-      found[look] = found[look].map(([x, y, strength]) => [x, y, Math.max(0, strength - level)] as const);
+      found[look] = found[look].map((strength) => Math.max(0, strength - level));
     }
     found.flat = strangeSquares(squares);
     for (const step of [2, 5]) strangePieces(near, step, hidden, found);
   }
-  const parts = Object.fromEntries(LOOKS.map((look) => [look, pooled(found[look])])) as Record<Look, number>;
-  return { score: LOOKS.reduce((sum, look) => sum + WEIGHT[look] * parts[look], 0), spots: area ? spotsOf(found, area, every) : [], parts };
+  return LOOKS.reduce((sum, look) => sum + WEIGHT[look] * pooled(found[look]), 0);
 }
 
 /** Lines beside the outline: a mean color for each station, and whether enough of the samples lie on the wanted side. */
@@ -106,7 +101,7 @@ const along = (a: Strip, i: number, b: Strip, j: number): number => a.color[i * 
 const BESIDE: readonly (readonly [number, number])[] = [[24, 0], [-24, 0], [0, 24], [0, -24]], ANYWAY = 0.8;
 
 /** What shows at the border of the place: a step in light or color, a rest of what was there, an edge that does not go on. */
-function alongOutline({ w, h, was, now, mark }: Near, hidden: (x: number, y: number) => number, found: Pick<Record<Look, Mark[]>, 'ring' | 'line' | 'rest'>, shift?: readonly [number, number]): void {
+function alongOutline({ w, h, was, now, mark }: Near, hidden: (x: number, y: number) => number, found: Pick<Found, 'ring' | 'line' | 'rest'>, shift?: readonly [number, number]): void {
   const outlines = outlinesOf({ rect: { x: 0, y: 0, w, h }, data: mark }, { width: w, height: h, data: new Uint8Array(0) }).filter((line) => line.length >= 14), every = Math.max(2, outlines.reduce((sum, line) => sum + line.length, 0) / MOST_STATIONS);
   for (const line of outlines) {
     const at = evenPoints(line, every, true), normals = normalsOf(at, true, 4), n = at.length;
@@ -150,17 +145,17 @@ function alongOutline({ w, h, was, now, mark }: Near, hidden: (x: number, y: num
     });
     const edgeIn = crossing(inside), edgeBy = crossing(beside), edgeOn = crossing(further), ends = [ending(edgeBy, edgeIn), ending(edgeIn, edgeBy)] as const, endsAnyway = [ending(edgeBy, edgeOn), ending(edgeOn, edgeBy)] as const;
     for (let i = 0; i < n; i += 1) {
-      const { x, y } = at[i]!, seen = 100 / calm[i >> 2]!;
-      if (seam.ok[i]) found.ring.push([x, y, Math.max(0, lengthOf(seam, i) - Math.max(usualBeside[i]!, usualFurther[i]!) - UNSEEN) * seen]);
+      const seen = 100 / calm[i >> 2]!;
+      if (seam.ok[i]) found.ring.push(Math.max(0, lengthOf(seam, i) - Math.max(usualBeside[i]!, usualFurther[i]!) - UNSEEN) * seen);
       if (thing.ok[i] && left.ok[i]) {
         const all = lengthOf(thing, i);
         // Only where the thing ran up to the border of the place, so that the repair changed the photo there, can a rest of it be left beyond.
         const upTo = all > 0.03 && rim.ok[i] ? Math.min(1, Math.max(0, (along(rim, i, thing, i) / all / all - 0.3) / 0.4)) : 0;
-        found.rest.push([x, y, upTo * Math.max(0, along(left, i, thing, i) / Math.max(all, 0.03) - usualFurther[i]! - UNSEEN) * seen]);
+        found.rest.push(upTo * Math.max(0, along(left, i, thing, i) / Math.max(all, 0.03) - usualFurther[i]! - UNSEEN) * seen);
       }
       let habit = 0;
       for (let s = -12; s <= 12; s += 1) { const j = (i + s + n * 2) % n; habit += (endsAnyway[0][j]! + endsAnyway[1][j]!) / 25; }
-      found.line.push([x, y, Math.max(0, ends[0][i]! + ends[1][i]! - 1.5 * habit) * seen]);
+      found.line.push(Math.max(0, ends[0][i]! + ends[1][i]! - 1.5 * habit) * seen);
     }
   }
 }
@@ -207,7 +202,7 @@ const hiddenAt = (out: readonly Square[]) => (x: number, y: number): number => {
 };
 
 /** Squares of the place, too smooth or too crisp or of another color, for which there is none like them around it. */
-function strangeSquares({ inside, out }: Squares): Mark[] {
+function strangeSquares({ inside, out }: Squares): number[] {
   if (out.length < 6) return [];
   const third = (a: Square): number => {
     let one = Infinity, two = Infinity, three = Infinity;
@@ -219,16 +214,15 @@ function strangeSquares({ inside, out }: Squares): Mark[] {
     return three;
   };
   const step = Math.ceil(out.length / 90), habit = out.filter((_, i) => i % step === 0).map(third).sort((a, b) => a - b), usual = habit[Math.floor(habit.length * 0.75)]!;
-  return inside.map((a) => [a.x, a.y, Math.max(0, third(a) - usual)] as const);
+  return inside.map((a) => Math.max(0, third(a) - usual));
 }
 
 const PIECE = 6, PIECES_IN = 160, PIECES_OUT = 1000;
 
 /**
- * Pieces of the place, a few samples wide, that look like nothing around it: a torn edge, a line that ends in the
- * middle. And those that lie beside it once more, where the piece itself is nothing common there.
+ * Pieces of the place, a few samples wide, that look like nothing around it: a torn edge, a line that ends in the middle.
  */
-function strangePieces({ w, h, now, mark }: Near, every: number, hidden: (x: number, y: number) => number, found: Record<Look, Mark[]>): void {
+function strangePieces({ w, h, now, mark }: Near, every: number, hidden: (x: number, y: number) => number, found: Found): void {
   const sw = Math.floor(w / every), sh = Math.floor(h / every), small = new Float32Array(sw * sh * 3), within = new Uint8Array(sw * sh), row = PIECE * 3;
   for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
     // Far from the place nothing was read.
@@ -254,51 +248,25 @@ function strangePieces({ w, h, now, mark }: Near, every: number, hidden: (x: num
   from.forEach((i, k) => { for (let c = 0; c < 3; c += 1) means[k * 3 + c] = mean(i, c); });
   const apart = (i: number, j: number, most: number): number => { let sum = 0; for (let v = 0; v < PIECE && sum < most; v += 1) for (let p = (i + v * sw) * 3, q = (j + v * sw) * 3, end = p + row; p < end; p += 1, q += 1) sum += (small[p]! - small[q]!) ** 2; return sum; };
   const touch = (i: number, j: number): boolean => Math.abs(i % sw - j % sw) < PIECE - 1 && Math.abs(Math.floor(i / sw) - Math.floor(j / sw)) < PIECE - 1;
-  /** The piece outside most like the one at `i`, which neither touches it nor the one at `but`. */
-  const nearest = (i: number, but = i): readonly [far: number, at: number] => {
+  /** How far the piece outside most like the one at `i` is from it. */
+  const nearest = (i: number): number => {
     const a = mean(i, 0), b = mean(i, 1), c = mean(i, 2);
     let best = Infinity, at = -1;
     for (let k = 0; k < from.length; k += 1) {
       // The means alone tell that most of them are further off than the best so far.
       if ((a - means[k * 3]!) ** 2 + (b - means[k * 3 + 1]!) ** 2 + (c - means[k * 3 + 2]!) ** 2 >= best) continue;
       const j = from[k]!;
-      if (touch(i, j) || touch(but, j)) continue;
+      if (touch(i, j)) continue;
       const sum = apart(i, j, best);
       if (sum < best) { best = sum; at = j; }
     }
     // Only some pieces were asked: the best one's neighbors may fit better still.
     for (let better = at >= 0, rounds = 0; better && rounds < 8; rounds += 1) {
       better = false;
-      for (const j of [at - 1, at + 1, at - sw, at + sw]) if (j >= 0 && free[j] && !touch(i, j) && !touch(but, j)) { const sum = apart(i, j, best); if (sum < best) { best = sum; at = j; better = true; } }
+      for (const j of [at - 1, at + 1, at - sw, at + sw]) if (j >= 0 && free[j] && !touch(i, j)) { const sum = apart(i, j, best); if (sum < best) { best = sum; at = j; better = true; } }
     }
-    return [Math.sqrt(best) / PIECE, at];
+    return Math.sqrt(best) / PIECE;
   };
-  const habit = some(out, 50).map((i) => nearest(i)[0]).sort((a, b) => a - b), usual = habit[Math.floor(habit.length * 0.8)]!;
-  for (const i of some(into, PIECES_IN)) {
-    const x = (i % sw + PIECE / 2) * every, y = (Math.floor(i / sw) + PIECE / 2) * every, [far, at] = nearest(i), seen = 100 / hidden(x, y);
-    found.torn.push([x, y, Math.max(0, far - usual) * seen]);
-    // Hardly any difference between the two, and a large one to everything else.
-    const alone = at >= 0 && far < Math.max(0.006, usual * 0.5) ? nearest(at, i)[0] : 0;
-    found.twice.push([x, y, alone > 4 * far ? Math.max(0, alone - 1.5 * usual - 0.012) * seen : 0]);
-  }
-}
-
-const SPOT = 22, MOST_SPOTS = 5, FAINT = 1.2;
-
-/** The places where the most shows, one beside the other and not one on the other. */
-function spotsOf(found: Record<Look, Mark[]>, area: HandRect, every: number): Trace[] {
-  const fields = new Map<string, { x: number; y: number; n: number; sum: number; look: Look }>();
-  for (const look of LOOKS) for (const [x, y, strength] of found[look]) {
-    if (!(strength > 0)) continue;
-    const key = `${look} ${Math.floor(x / SPOT)} ${Math.floor(y / SPOT)}`, field = fields.get(key) ?? { x: 0, y: 0, n: 0, sum: 0, look };
-    field.x += x * strength; field.y += y * strength; field.sum += strength; field.n += 1;
-    fields.set(key, field);
-  }
-  const spots: Trace[] = [], size = SPOT * every;
-  const strong = [...fields.values()].map(({ x, y, n, sum, look }) => ({ x: x / sum, y: y / sum, look, strength: WEIGHT[look] * sum / Math.max(3, n) })).filter((one) => one.strength >= FAINT).sort((a, b) => b.strength - a.strength);
-  for (const { x, y, look, strength } of strong) {
-    const at = { x: area.x + x * every, y: area.y + y * every };
-    if (spots.length < MOST_SPOTS && spots.every((one) => Math.hypot(one.x - at.x, one.y - at.y) >= size)) spots.push({ kind: look === 'torn' ? 'line' : look, ...at, size, strength });
-  }
-  return spots;
+  const habit = some(out, 50).map(nearest).sort((a, b) => a - b), usual = habit[Math.floor(habit.length * 0.8)]!;
+  for (const i of some(into, PIECES_IN)) found.torn.push(Math.max(0, nearest(i) - usual) * 100 / hidden((i % sw + PIECE / 2) * every, (Math.floor(i / sw) + PIECE / 2) * every));
 }

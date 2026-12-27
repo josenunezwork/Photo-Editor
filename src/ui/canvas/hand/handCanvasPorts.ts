@@ -12,7 +12,8 @@ import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWor
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
-import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import HandLookWorker from './handLook.worker?worker';
+import type { HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -46,9 +47,46 @@ let handIdle: ReturnType<typeof setTimeout> | null = null;
 let nextReq = 1;
 const jobs = new Map<number, PendingJob>();
 
+let lookWorker: Worker | null = null;
+let lookIdle: ReturnType<typeof setTimeout> | null = null;
+let nextLook = 1;
+const looks = new Map<number, (answer: HandLookAnswer | null) => void>();
+
 const idleFillWorkers: Worker[] = [];
 const busyFillWorkers = new Set<Worker>();
 let fillIdle: ReturnType<typeof setTimeout> | null = null;
+
+function dropLookWorker(): void {
+  if (lookIdle !== null) { clearTimeout(lookIdle); lookIdle = null; }
+  lookWorker?.terminate();
+  lookWorker = null;
+  for (const settle of [...looks.values()]) settle(null);
+}
+
+/** One look in `handLook.worker`; the pixels go along. Null when it stopped or failed. */
+function askLook(build: (id: number) => HandLookAsk, signal: AbortSignal): Promise<HandLookAnswer | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  if (lookIdle !== null) { clearTimeout(lookIdle); lookIdle = null; }
+  if (!lookWorker) {
+    try { lookWorker = new HandLookWorker(); } catch { return Promise.resolve(null); }
+    lookWorker.onmessage = ({ data }: MessageEvent<HandLookAnswer>) => looks.get(data.id)?.(data);
+    lookWorker.onerror = lookWorker.onmessageerror = dropLookWorker;
+  }
+  const id = nextLook++, ask = build(id), worker = lookWorker;
+  return new Promise((resolve) => {
+    const settle = (answer: HandLookAnswer | null): void => {
+      signal.removeEventListener('abort', onAbort);
+      if (!looks.delete(id)) return;
+      if (looks.size === 0 && lookWorker) lookIdle = setTimeout(dropLookWorker, IDLE_MS);
+      resolve(answer);
+    };
+    const onAbort = (): void => settle(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    looks.set(id, settle);
+    const views = ask.kind === 'traces' ? [ask.photo.data, ask.patch.data] : [ask.photo.data];
+    try { worker.postMessage(ask, views.flatMap((view) => ownBuffer(view) ?? [])); } catch { settle(null); }
+  });
+}
 
 function clearTimers(): void {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
@@ -81,6 +119,7 @@ function dropHandWorker(): void {
 function releaseAllWorkers(): void {
   clearTimers();
   if (jobs.size === 0 && handWorker) { handWorker.onmessage = null; handWorker.terminate(); handWorker = null; }
+  if (looks.size === 0) dropLookWorker();
   while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
 }
 
@@ -203,6 +242,7 @@ function ensureHandWorker(): Worker | null {
       if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
       if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
       if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
+      if (data.kind === 'judge' && handWorker) handWorker.postMessage({ kind: 'judged', id: data.id, shows: null } satisfies HandWorkerAsk);
       return;
     }
     if (data.kind === 'fill') {
@@ -211,6 +251,11 @@ function ensureHandWorker(): Worker | null {
         const buf = pixels ? ownBuffer(pixels) : null;
         handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
       });
+      return;
+    }
+    if (data.kind === 'judge') {
+      const { id: asked, photo, patch, scale } = data;
+      void askLook((id) => ({ kind: 'traces', id, photo, patch, scale }), job.over.signal).then((answer) => handWorker?.postMessage({ kind: 'judged', id: asked, shows: answer?.shows ?? null } satisfies HandWorkerAsk));
       return;
     }
     if (data.kind === 'hair') {
@@ -243,7 +288,7 @@ function ensureHandWorker(): Worker | null {
 }
 
 function run<T>(
-  build: (req: number) => Extract<HandWorkerAsk, { photo: HandPhoto }>,
+  build: (req: number) => Extract<HandWorkerAsk, { kind: 'play' }>,
   signal: AbortSignal,
   answer: (from: HandWorkerAnswer) => T | undefined,
   onModelMissing?: () => void,
@@ -282,19 +327,16 @@ function run<T>(
     const seen = new Set<ArrayBufferLike>();
     const pushBuf = (view: ArrayBufferView) => { const b = ownBuffer(view); if (b && !seen.has(b)) { seen.add(b); transfer.push(b); } };
     pushBuf(ask.photo.data);
-    if (ask.kind === 'play') {
-      for (const thing of ask.things) if (thing) {
-        for (const c of thing.on) pushBuf(c.data);
-        for (const c of thing.off) pushBuf(c.data);
-      }
+    for (const thing of ask.things) if (thing) {
+      for (const c of thing.on) pushBuf(c.data);
+      for (const c of thing.off) pushBuf(c.data);
     }
     try { worker.postMessage(ask, transfer); } catch { settle(null, true); }
   });
 }
 
 export const handCanvasPorts: HandCanvasPorts = {
-  look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo)
-    : run((req) => ({ kind: 'look', req, photo }), signal, (from) => (from.kind === 'looked' ? from.look : undefined))),
+  look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo) : (await askLook((id) => ({ kind: 'look', id, photo }), signal))?.look ?? null),
   find: async (...asked) => (await import('./handThings')).findHandThings(...asked).catch(() => []),
   play: (photo, plan, things, signal, onStroke, onModelMissing) => run((req) => ({ kind: 'play', req, photo, plan, things }), signal, (from) => {
     if (from.kind === 'stroke') onStroke?.(from.index);
