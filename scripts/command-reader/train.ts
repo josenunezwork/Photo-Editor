@@ -12,14 +12,13 @@ import { guessCommands, openCommandReader, readerPlaces, readerWords, type Comma
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const setting = (name: string, value: number): number => Number(process.env[name] ?? value);
-const PARTS = setting('PARTS', 2), PLACES = setting('PLACES', 8_192), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
+const PARTS = 2, PLACES = 8_192, WIDTH = 48, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, SWAP = 0.5, DROP = 0.5, RARE_SKIP = 0.5, WRAP = 0.2, QUIET = 2;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
 /** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
 const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast/u;
 
-let seed = 20_261_226 + setting('SEED', 0) * 7919;
+let seed = 20_261_226;
 /** Always the same row of numbers between 0 and 1. */
 function chance(): number {
   seed = (seed + 0x6d2b79f5) | 0;
