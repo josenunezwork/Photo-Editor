@@ -4,7 +4,8 @@
  */
 import type { Compositor } from '@/engine/Compositor';
 import { readPartExpression } from '@/lib/photoMap/partExpression';
-import { MOST_PARTS, PART_MAP_EDGE, type MapPicture, type PartMap } from '@/lib/photoMap/partsOfPhoto';
+import { MOST_PARTS } from '@/lib/photoMap/mapLimits';
+import { PART_MAP_EDGE, type MapPicture, type PartMap } from '@/lib/photoMap/partsOfPhoto';
 import { makePhotoMap, selectByMap } from '@/lib/photoMap/photoMapWork';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { Document } from '@/model/Document';
@@ -28,7 +29,7 @@ const KEPT = 6;
 interface KeptMap { readonly width: number; readonly height: number; readonly map: PartMap }
 const kept = new Map<string, KeptMap>();
 
-type Reader = Pick<Compositor, 'captureCompositeSampleAsync' | 'captureCompositeReadbackWitness' | 'compositeReadbackWitnessMatches' | 'readCompositePixelsSrgbAsync'>;
+type Reader = Pick<Compositor, 'captureCompositeSampleAsync' | 'captureCompositeReadbackWitness' | 'compositeReadbackWitnessMatches' | 'readCompositeRegionPixelsSrgbAsync'>;
 
 /** The things the object finder sees, each as an outline on the map's picture. None where the finder is not on this device: nothing is downloaded for this. */
 async function findThings(photo: Document, renderer: Reader, width: number, height: number, signal: AbortSignal): Promise<readonly Uint8Array[]> {
@@ -70,13 +71,13 @@ export async function readPhotoMap(source: Document, renderer: Reader, { picture
 }
 
 /** What a sum over the numbers selects. */
-export async function selectPartsBySum(source: Document, renderer: Reader, sum: string, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string }> {
+export async function selectPartsBySum(source: Document, renderer: Pick<Reader, 'readCompositeRegionPixelsSrgbAsync'>, sum: string, signal: AbortSignal): Promise<{ readonly wrong: string } | { readonly selection: Selection; readonly note: string }> {
   const known = kept.get(source.id);
   if (!known) return { wrong: COPY.noMap };
   if (known.width !== source.width || known.height !== source.height) return { wrong: COPY.newSize };
   const read = readPartExpression(sum, Math.min(MOST_PARTS, known.map.parts + known.map.things.length));
   if ('wrong' in read) return read;
-  const seen = await renderer.readCompositePixelsSrgbAsync({ ...source, selection: null }, signal);
+  const seen = await renderer.readCompositeRegionPixelsSrgbAsync({ ...source, selection: null }, { x: 0, y: 0, w: source.width, h: source.height }, signal);
   if (!seen || seen.width !== source.width || seen.height !== source.height) return { wrong: COPY.unread };
   const data = new Uint8Array(seen.data.buffer as ArrayBuffer, seen.data.byteOffset, seen.data.byteLength);
   const found = await selectByMap({ photo: { width: seen.width, height: seen.height, data: data.byteLength === data.buffer.byteLength ? data : data.slice() }, map: known.map, node: read.node }, signal);

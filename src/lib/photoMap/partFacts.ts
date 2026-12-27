@@ -63,7 +63,7 @@ export function partFacts(map: PartMap, { data }: MapPicture, scale: number): Pa
     const around = Array.from({ length: parts }, (_, i) => i + 1).filter((a) => !own.includes(a)).map((a) => [a, own.reduce((sum, one) => sum + meets[one * all + a]!, 0)] as const).filter(([, met]) => met > 0).sort((x, y) => y[1] - x[1]);
     const rim = around.reduce((sum, [, met]) => sum + met, 0), first = around[0], widest = own.reduce((best, a) => (middle.room[a]! > middle.room[best]! ? a : best), own[0]!);
     const thing = things.findIndex((of_) => number <= parts && of_.includes(number));
-    const holder = thing >= 0 && things[thing]!.length > 1 ? parts + 1 + thing : first && !own.some((a) => frame[a]) && first[1] > 0.8 * rim && count[first[0]]! > size ? first[0] : 0;
+    const holder = thing >= 0 && things[thing]!.length > 1 ? parts + 1 + thing : first && !own.some((a) => frame[a]) && first[1] > 0.7 * rim && count[first[0]]! > size ? first[0] : 0;
     return {
       number, at: [Math.round((middle.x[widest]! + 0.5) * scale), Math.round((middle.y[widest]! + 0.5) * scale)], box: [l, t, r - l, b - t].map((v) => Math.round(v * scale)) as unknown as PartFacts['box'],
       share: 100 * size / n, color: `#${mean.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`, light: Math.round(100 * light),

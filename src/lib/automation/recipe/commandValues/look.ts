@@ -3,7 +3,7 @@ import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorComma
 import {
   SCREENSHOT_FRAMES, SCREENSHOT_MAX_CORNERS, SCREENSHOT_MAX_SPACE, SCREENSHOT_SHADOWS, SCREENSHOT_SIZES, SCREENSHOT_SOFTENED_COUNT,
 } from '@/lib/shell/screenshotChoices';
-import { LONGEST_EXPRESSION } from '@/lib/photoMap/longestExpression';
+import { LONGEST_EXPRESSION } from '@/lib/photoMap/mapLimits';
 import { SKY_MOOD_OPTIONS } from '@/lib/sky/skyMoods';
 import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRESETS } from '@/lib/vector/traceChoices';
 import { ADDED_LIGHT_BOUNDS, MAX_ADDED_LAMPS } from '@/model/AddedLight';

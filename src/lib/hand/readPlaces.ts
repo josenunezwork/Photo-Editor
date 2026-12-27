@@ -55,7 +55,7 @@ export function strokeReadRect(stroke: HandStroke, photo: { readonly width: numb
     margin = Math.ceil(Math.max(reach + extra, stroke.size / 2 + stroke.soft + extra + 16));
   }
   // The edge of a thing is measured beside it, and single hairs stand out from it.
-  if (stroke.thing.length + stroke.not.length) margin = Math.max(margin, AROUND_LEAST);
+  if (stroke.part || stroke.thing.length + stroke.not.length) margin = Math.max(margin, AROUND_LEAST);
   return rectAround(points, margin + stroke.hair * 2, photo);
 }
 

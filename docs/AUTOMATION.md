@@ -49,6 +49,19 @@ await editor.runEditorCommand({ id: 'editor.edit.undo' });
 
 A search puts the best named command first. When no command has all the words, you get those that have most of them.
 
+**One place of the photo.** Do not guess coordinates: `editor.select.photo-map` numbers up to 60 parts of the photo and says of each where
+it lies, how large, of what color, how light and how sharp it is. With `{ picture: true }` the answer also holds the photo with the
+numbers on it (`receipt.picture`, a JPEG as a data address: hand it to your model as a picture, not as text). Then select by a sum, and
+run any command inside that selection:
+
+```js
+const { receipt } = await editor.runEditorCommand({ id: 'editor.select.photo-map', parameters: { picture: true } });
+await editor.runEditorCommand({ id: 'editor.select.parts', parameters: { parts: '12 + 13 - 4, grow 3, soft 2' } });
+```
+
+A sum may also say `the darker half of 7`, `the left third of (9 + 10)`, `the lighter 20% of 5`, `the rim of 5, 8 wide`, `all - 6`, and after a
+comma `shrink`, `smooth` or `fill`. The numbers stay with their places while the photo is edited.
+
 Find, read, run: this works for every command of the menus. What you read in the second step:
 
 | Field | Means |
