@@ -1,26 +1,139 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { creativeAssignmentFollowUpV1 } from './intentCompiler';
+import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
+import { isBackgroundBlurOnlyRequestV1 } from './regions/subjectBackgroundRequest';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 const AGAIN_RE = /^(?:(?:do|apply) (?:it|that|this|the same(?: thing)?) )?(?:again|once more|one more time)$|^(?:the )?same again$/u;
+const STRENGTH_MOD = '(?:(?:a (?:bit|little|touch|tad)|slightly|much|a lot|way|far) )?(?:less|more)';
+const BLUR_ADJUST_RE = new RegExp(`^(?<amount>${STRENGTH_MOD}) blur(?:ry)?$`, 'u');
+const STRENGTH_ONLY_RE = new RegExp(`^${STRENGTH_MOD}$`, 'u');
+const SIDE_WORD = 'left|right|top|bottom|upper|lower';
+const SAME_SIDE_RE = new RegExp(
+  `^(?:(?:(?:do|apply|put) )?(?:the )?same(?: thing)? (?:for|on|to) (?:the )?(?<same>${SIDE_WORD})(?: (?:side|half|part))?(?:,? (?:too|as well|also))?|(?:(?:for|on|to) )?(?:the )?(?<also>${SIDE_WORD}) (?:side|half|part),? (?:too|as well|also))$`,
+  'u',
+);
+const TARGET_PHRASE = '[a-z]+(?: [a-z]+){0,2}';
+const KEEP_PART_RE = new RegExp(
+  `^(?:undo (?:that|this|it|the rest|everything)(?:,? (?:but|and) |, )keep (?:the )?(?<keep>${TARGET_PHRASE})(?: part)?|(?:keep )?(?:only|just) (?:the )?(?<only>${TARGET_PHRASE}) part|keep (?:only|just) (?:the )?(?<keepOnly>${TARGET_PHRASE}))$`,
+  'u',
+);
 const OTHER_SIDE_RE = /^(?:do |apply |put )?(?:(?:the same|it|that|this) )?(?:(?:only|now) )?(?:(?:on|to|for|in) )?(?:the )?(?:other|opposite) (?:side|half|end)(?: instead)?(?<also>,? (?:too|as well|also))?$/u;
 const OPPOSITE: Readonly<Record<string, string>> = Object.freeze({
   left: 'right', right: 'left', top: 'bottom', bottom: 'top', upper: 'lower', lower: 'upper',
 });
-const SIDE_RE = /\b(?:left|right|top|bottom|upper|lower)\b/giu;
+const SIDE_RE = new RegExp(`\\b(?:${SIDE_WORD})\\b`, 'giu');
+const SIDE_SCOPE_TARGETS = new Set(['left', 'right', 'top', 'bottom']);
+const WORD_FAMILY: Readonly<Record<string, string>> = Object.freeze({
+  cropping: 'crop', cropped: 'crop',
+  warmer: 'warm', warmth: 'warm',
+  cooler: 'cool', coolness: 'cool',
+  brighter: 'bright', brightness: 'bright', brighten: 'bright', brightened: 'bright',
+  darker: 'dark', darkness: 'dark', darken: 'dark', darkened: 'dark',
+  sharper: 'sharp', sharpen: 'sharp', sharpened: 'sharp', sharpness: 'sharp',
+  softer: 'soft', soften: 'soft', softened: 'soft',
+  blurry: 'blur', blurred: 'blur', blurring: 'blur',
+  straighten: 'straight', straightened: 'straight', straightening: 'straight',
+  vibrance: 'vibrant',
+  saturated: 'saturate', saturation: 'saturate',
+});
+
+const wordKey = (word: string): string => WORD_FAMILY[word.toLowerCase()] ?? word.toLowerCase();
+
+function stepMatchesTarget(step: string, target: string): boolean {
+  const stepWords = new Set((step.toLowerCase().match(/[a-z]+/gu) ?? []).map(wordKey));
+  const targetWords = (target.toLowerCase().match(/[a-z]+/gu) ?? []).map(wordKey);
+  return targetWords.length > 0 && targetWords.every(word => stepWords.has(word));
+}
+
+function readSingleSide(item: string): Readonly<{ any: boolean; side: string | null }> {
+  const matches = item.match(SIDE_RE);
+  if (!matches) return { any: false, side: null };
+  const sides = new Set(matches.map(side => side.toLowerCase()));
+  return { any: true, side: sides.size === 1 ? matches[0]!.toLowerCase() : null };
+}
+
+function unwrapUndoStep(item: string): string | null {
+  const compound = readCreativeAssignmentCompoundStepsV1(item);
+  const lead = compound.steps[0] ? creativeAssignmentFollowUpV1(compound.steps[0]) : null;
+  if (lead && (lead.kind === 'undo' || lead.kind === 'first' || lead.kind === 'reset')) {
+    return compound.steps.length === 2 && !compound.unboundProtection && !compound.exclusion ? compound.steps[1]! : null;
+  }
+  return item;
+}
+
+function applyToSide(earlier: readonly string[], targetSide: string): string | null {
+  let sawSideScope = false;
+  for (const rawItem of earlier) {
+    const scope = readDraftScopeFollowUpV1(rawItem, 'local');
+    if (scope !== null) {
+      if (SIDE_SCOPE_TARGETS.has(scope)) sawSideScope = true;
+      continue;
+    }
+    const item = unwrapUndoStep(rawItem);
+    if (!item || STRENGTH_ONLY_RE.test(stripConversationalEdgesV1(repairAskSpellingV1(item).text))) continue;
+    const { any, side } = readSingleSide(item);
+    if (any) return side ? item.replace(SIDE_RE, targetSide) : null;
+    if (!sawSideScope) continue;
+    const noun = targetSide === 'upper' || targetSide === 'lower' ? 'half' : 'side';
+    const placed = `${item.trim()} on the ${targetSide} ${noun}`;
+    const check = readCreativeAssignmentCompoundStepsV1(placed);
+    return check.steps.length === 1 && !check.unboundProtection && check.exclusion && SIDE_SCOPE_TARGETS.has(check.exclusion.target)
+      ? placed : null;
+  }
+  return null;
+}
 
 /**
  * Words that only point back at an earlier request, as the request they stand for: “again” is the last one said again,
- * “the other side” moves the last side named to its opposite, and “the other side too” asks for the same there as well.
+ * “less blur” adjusts a background blur, “the same for the right side” and “the other side” reuse the last side named,
+ * and “undo that but keep the X” / “only the X part” keeps one step of the last unkept compound wish.
  * `earlier` is newest first. Words that say what to do themselves come back unchanged.
  */
-export function resolveAskBackReferenceV1(text: string, earlier: readonly string[]): string {
-  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text, { keepAdditiveTail: true });
+export function resolveAskBackReferenceV1(
+  text: string,
+  earlier: readonly string[],
+  options?: Readonly<{ unkeptCount?: number }>,
+): string {
+  const repaired = repairAskSpellingV1(text).text;
+  const words = stripConversationalEdgesV1(repaired, { keepAdditiveTail: true });
   if (AGAIN_RE.test(words)) return earlier[0] ?? text;
+  const blur = BLUR_ADJUST_RE.exec(words);
+  if (blur) {
+    const anchor = earlier.find(item => !STRENGTH_ONLY_RE.test(stripConversationalEdgesV1(repairAskSpellingV1(item).text)));
+    return anchor && isBackgroundBlurOnlyRequestV1(anchor, 'local') ? blur.groups!.amount! : text;
+  }
+  const sameSide = SAME_SIDE_RE.exec(words);
+  if (sameSide) {
+    return applyToSide(earlier, (sameSide.groups!.same ?? sameSide.groups!.also)!) ?? text;
+  }
+  const keepPart = KEEP_PART_RE.exec(stripConversationalEdgesV1(repaired, { keepAdditiveTail: true, keepLeadingJust: true }));
+  if (keepPart) {
+    const unkeptCount = options?.unkeptCount ?? earlier.length;
+    if (unkeptCount <= 0 || !earlier[0]) return text;
+    const raw = (keepPart.groups!.keep ?? keepPart.groups!.only ?? keepPart.groups!.keepOnly)!;
+    if (readDraftScopeFollowUpV1(repaired, 'local') !== null || readDraftScopeFollowUpV1(`only the ${raw}`, 'local') !== null) {
+      return text;
+    }
+    const compound = readCreativeAssignmentCompoundStepsV1(earlier[0]);
+    const lead = compound.steps[0] ? creativeAssignmentFollowUpV1(compound.steps[0]) : null;
+    if (compound.unboundProtection || compound.exclusion || compound.steps.length < 2
+      || (lead && (lead.kind === 'undo' || lead.kind === 'first' || lead.kind === 'reset'))) {
+      return text;
+    }
+    const matched = compound.steps.filter(step => stepMatchesTarget(step, raw));
+    return matched.length === 1 ? `undo that and ${matched[0]!}` : text;
+  }
   const other = OTHER_SIDE_RE.exec(words);
   if (!other) return text;
-  const sided = earlier.find(item => new RegExp(SIDE_RE.source, 'iu').test(item));
-  if (!sided) return text;
-  const flipped = sided.replace(SIDE_RE, side => OPPOSITE[side.toLowerCase()]!);
-  if (other.groups?.also) return flipped;
-  return `only the ${new RegExp(SIDE_RE.source, 'iu').exec(flipped)![0].toLowerCase()} side`;
+  let currentSide: string | null = null;
+  for (const rawItem of earlier) {
+    const { any, side } = readSingleSide(rawItem);
+    if (any) { currentSide = side; break; }
+  }
+  if (!currentSide) return text;
+  const opposite = OPPOSITE[currentSide]!;
+  if (other.groups?.also) return applyToSide(earlier, opposite) ?? text;
+  return `only the ${opposite} side`;
 }
