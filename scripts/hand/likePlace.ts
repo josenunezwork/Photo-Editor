@@ -17,13 +17,16 @@ export type LikeAnswer = { readonly stroke: Raw; readonly told: string } | { rea
 const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size'] };
 /** Less than so many stops is no difference anybody sees. */
 const SAME_LIGHT = 0.08;
-const MOST_STOPS = 3;
+/** Beyond this a place falls apart into noise, and the point was more likely on something else. */
+const MOST_STOPS = 2;
+/** What has burnt out to white has nothing left to bring back: darkened further than this it is a gray slab. */
+const MOST_FOR_WHITE = 0.5, WHITE = 0.9, MUCH_WHITE = 0.1;
 const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const hexOf = (color: readonly number[]): string => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 
-/** The middle light under a stroke, 0 to 1. */
-function lightUnder(photo: HandPhoto, stroke: HandStroke): number | null {
+/** The middle light under a stroke, 0 to 1, and how much of it is white. */
+function lightUnder(photo: HandPhoto, stroke: HandStroke): { readonly light: number; readonly white: number } | null {
   const line = stroke.corners ? stroke.path : curveThrough(stroke.path, stroke.area), step = Math.max(1, Math.floor(Math.max(photo.width, photo.height) / 1500));
   const small = { width: Math.ceil(photo.width / step), height: Math.ceil(photo.height / step) }, there = line.map((p) => ({ x: p.x / step, y: p.y / step }));
   const cover = stroke.area ? coverInside(there, 0, small) : coverAlong(there, stroke.size / step, 0, small), seen: number[] = [];
@@ -32,7 +35,7 @@ function lightUnder(photo: HandPhoto, stroke: HandStroke): number | null {
     const at = (Math.min(photo.height - 1, (cover.rect.y + Math.floor(i / cover.rect.w)) * step) * photo.width + Math.min(photo.width - 1, (cover.rect.x + i % cover.rect.w) * step)) * 4;
     seen.push(lightOf(LINEAR[photo.data[at]!]!, LINEAR[photo.data[at + 1]!]!, LINEAR[photo.data[at + 2]!]!));
   }
-  return seen.length ? Math.max(0.002, middleOfList(seen)) : null;
+  return seen.length ? { white: seen.filter((v) => v > WHITE).length / seen.length, light: Math.max(0.002, middleOfList(seen)) } : null;
 }
 
 /**
@@ -81,7 +84,18 @@ function endOf(piece: readonly HandPoint[], gap: HandPoint, colorAt: (p: HandPoi
   const along = part.map((p) => (p.x - x) * to.x + (p.y - y) * to.y).sort((a, b) => a - b), across = part.map((p) => Math.abs((p.y - y) * to.x - (p.x - x) * to.y)).sort((a, b) => a - b), length = along.at(-1)! - along[0]!, half = across[Math.floor(across.length * 0.95)]!;
   if (length < 3 * half) return null;
   const colors = part.map(colorAt), end = along[Math.floor(along.length * 0.97)]!;
-  return { at: { x: x + to.x * end, y: y + to.y * end }, to, wide: part.length / length, color: [0, 1, 2].map((c) => middleOfList(colors.map((one) => one[c]!))) as unknown as Rgb };
+  return { at: { x: x + to.x * end, y: y + to.y * end }, to, wide: Math.max(1, 2 * half / 0.95), color: [0, 1, 2].map((c) => middleOfList(colors.map((one) => one[c]!))) as unknown as Rgb };
+}
+
+/** The mean of three by three pixels. */
+function boxBlurred(data: Uint8ClampedArray, w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h * 3);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) sum += data[(Math.min(h - 1, Math.max(0, y + dy)) * w + Math.min(w - 1, Math.max(0, x + dx))) * 4 + c]!;
+    out[(y * w + x) * 3 + c] = sum / 9;
+  }
+  return out;
 }
 
 /** The missing piece of a line: as wide, of the same color, and leaving both ends the way they were heading. */
@@ -92,17 +106,18 @@ function lineBetween(photo: HandPhoto, stroke: HandStroke, like: HandPoint): { r
   const small = (p: HandPoint) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky }), rgb = (at: number): Rgb => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!], colorAt = (p: HandPoint) => rgb(Math.round(p.y) * w + Math.round(p.x));
   const seed = small(like), far = Math.max(0, Math.min(h - 1, Math.round(seed.y))) * w + Math.max(0, Math.min(w - 1, Math.round(seed.x)));
   const ground = [0, 1, 2].map((c) => middleOfList(Array.from({ length: Math.ceil(w * h / 97) }, (_, i) => data[i * 97 * 4 + c]!)));
-  // The point may lie a little beside the line: the place near it that is least like the ground is the line.
+  // The point may lie a little beside the line: the place near it that is least like the ground is the line. On rough ground a place says more than a pixel.
+  const calm = boxBlurred(data, w, h), calmAt = (at: number): Rgb => [calm[at * 3]!, calm[at * 3 + 1]!, calm[at * 3 + 2]!];
   let start = far, most = -1;
   for (let dy = -8; dy <= 8; dy += 1) for (let dx = -8; dx <= 8; dx += 1) {
     const at = far + dy * w + dx;
     if (at < 0 || at >= w * h) continue;
-    const unlike = apart(rgb(at), ground) - 2 * Math.hypot(dx, dy);
+    const unlike = apart(calmAt(at), ground) - 3 * Math.hypot(dx, dy);
     if (unlike > most) { most = unlike; start = at; }
   }
-  const ink = rgb(start);
+  const ink = calmAt(start);
   if (apart(ink, ground) < 24) return null;
-  const isInk = (at: number) => apart(rgb(at), ink) < 0.5 * apart(rgb(at), ground), taken = new Uint8Array(w * h);
+  const isInk = (at: number) => apart(calmAt(at), ink) < 0.5 * apart(calmAt(at), ground), taken = new Uint8Array(w * h);
   const pieceFrom = (from: number): HandPoint[] => {
     const list = [from], out: HandPoint[] = [];
     taken[from] = 1;
@@ -162,9 +177,9 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   }
   const under = lightUnder(photo, parsed), color = [1, 3, 5].map((i) => LINEAR[parseInt(there!.color.slice(i, i + 2), 16)]!), light = Math.max(0.002, lightOf(color[0]!, color[1]!, color[2]!));
   if (under === null) return { wrong: 'The path lies outside the photo.' };
-  if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
-  const stops = Math.log2(lightOfStuff(photo, parsed, at) / under) * (tool === 'lighten' ? 1 : -1);
+  if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under.light / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
+  const stops = Math.log2(lightOfStuff(photo, parsed, at) / under.light) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
-  const amount = Number(Math.min(MOST_STOPS, stops).toFixed(2));
-  return { stroke: { ...stroke, amount }, told: `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
+  const white = tool === 'darken' && under.white > MUCH_WHITE && stops > MOST_FOR_WHITE, amount = Number(Math.min(white ? MOST_FOR_WHITE : MOST_STOPS, stops).toFixed(2));
+  return { stroke: { ...stroke, amount }, told: white ? `Part of the place has burnt out to white, so it gets only ${amount} stops: more would turn it gray.` : `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
 }
