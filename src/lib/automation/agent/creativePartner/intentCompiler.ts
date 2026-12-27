@@ -2574,7 +2574,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     const previous = clauses.findIndex(clause =>
       (item.operation !== null && clause.operation?.kind === item.operation.kind && sameScope(clause.scope, item.scope))
       || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
-        && ((item.operation !== null && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase()))
+        // Once the place is marked, only the change of “much warmer at: the napkin” is said again.
+        && ((item.operation !== null && [clause.wording, item.scope.kind === 'region' ? readPlacedWish(clause.wording)?.say ?? '' : '']
+          .some(asked => stripClauseEdges(asked.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase())))
           || (answersColourQuestion && autoCorrectionKind(clause.wording) === 'colour'))));
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index + (request.stepOffset ?? 0)}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
