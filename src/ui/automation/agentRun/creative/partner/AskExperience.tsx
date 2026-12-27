@@ -99,6 +99,7 @@ import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMA
 import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
 import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
+import { areSeveralJobs } from '@/lib/command/learned/learnedCommands';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -488,7 +489,7 @@ export function AskExperience(props: AskExperienceProps) {
   const unclearBesideDraft = view.decision?.kind === 'partial' && view.currentDraft !== null && view.reply?.kind === 'draft' && !currentLocalFailure
     && unclearClauses.length === 1 ? unclearClauses[0]! : null;
   const requestParts = !clarificationRefused || view.decision?.kind === 'constraint' || unclearBesideDraft !== null ? null
-    : unclearClauses.length >= 2 && !currentLocalFailure ? unclearClauses
+    : unclearClauses.length >= 2 && !currentLocalFailure && areSeveralJobs(latestWords, unclearClauses) ? unclearClauses
       : askRequestParts(currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || '');
   const questionKey = `${view.sessionId}:${latestMessage?.id ?? currentLocalFailure?.eventId ?? view.viewRevision}`;
   const questionSetAside = clarificationRefused && (setAsideQuestion === questionKey || latestMessage?.reply === ASK_COPY.requestSetAside);
