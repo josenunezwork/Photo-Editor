@@ -528,60 +528,83 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
     C[6] = C[6]! + x2 * x0; C[7] = C[7]! + x2 * x1; C[8] = C[8]! + x2 * x2;
   }
 
-  // When 3+ optical axes trace a clean horizontal pan/wall plane (even with a uniform camera roll where x_i is tilted),
-  // add the optical-axis plane constraint (z_mean and pan axis p) so a constant 3° roll straightens accurately.
+  // Optical-axis pan constraint (invariant to uniform camera roll and constant upward/downward skyline pitch):
+  // - Single-row pans (n >= 3): constrain world-down orthogonal to the principal horizontal axis of centered optical
+  //   axes `(z_i - z_mean)`, scaled smoothly by horizontal span so wide pans remove uniform roll without tilting
+  //   pitched-up skyline pans or amplifying single-shot pitch jitter.
+  // - Multi-row grids (n >= 4): constrain world-down orthogonal to both same-row horizontal steps `h` and
+  //   perpendicular-to-column axes `v × mz` (strictly rejecting diagonals), weighted directly by `len^2`
+  //   (inverse angular variance) so both grid axes balance handheld pitch/yaw jitter without overfitting short rows.
   if (n >= 3) {
-    const dz: [number, number, number][] = [];
-    for (const R of rotations) {
-      const zx = R[2], zy = R[5], zz = R[8];
-      const dot = zx * mzX + zy * mzY + zz * mzZ;
-      dz.push([zx - dot * mzX, zy - dot * mzY, zz - dot * mzZ]);
-    }
-    // Find principal pan direction `p` as the largest-spread axis among {dz_i}.
-    let px = 0, py = 0, pz = 0;
-    let maxDistSq = 0;
+    const meanZx = (mzX * mzLen) / n;
+    const meanZy = (mzY * mzLen) / n;
+    const meanZz = (mzZ * mzLen) / n;
+    const negZc = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const H = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let maxHorizSq = 0;
+    let maxVert = 0;
+    let sumGridWeight = 0;
     for (let i = 0; i < n; i += 1) {
+      const Ri = rotations[i]!;
+      const czx = Ri[2] - meanZx;
+      const czy = Ri[5] - meanZy;
+      const czz = Ri[8] - meanZz;
+      negZc[0] = negZc[0]! - czx * czx; negZc[1] = negZc[1]! - czx * czy; negZc[2] = negZc[2]! - czx * czz;
+      negZc[3] = negZc[3]! - czy * czx; negZc[4] = negZc[4]! - czy * czy; negZc[5] = negZc[5]! - czy * czz;
+      negZc[6] = negZc[6]! - czz * czx; negZc[7] = negZc[7]! - czz * czy; negZc[8] = negZc[8]! - czz * czz;
       for (let j = i + 1; j < n; j += 1) {
-        const dx = dz[j]![0] - dz[i]![0];
-        const dy = dz[j]![1] - dz[i]![1];
-        const dzv = dz[j]![2] - dz[i]![2];
-        const d2 = dx * dx + dy * dy + dzv * dzv;
-        if (d2 > maxDistSq) { maxDistSq = d2; px = dx; py = dy; pz = dzv; }
+        const Rj = rotations[j]!;
+        const dx = Rj[2] - Ri[2], dy = Rj[5] - Ri[5], dzv = Rj[8] - Ri[8];
+        const projDown = dx * myX + dy * myY + dzv * myZ;
+        const absDown = Math.abs(projDown);
+        if (absDown > maxVert) maxVert = absDown;
+        const h2 = dx * dx + dy * dy + dzv * dzv - projDown * projDown;
+        if (h2 > maxHorizSq) maxHorizSq = h2;
+        const len = Math.hypot(dx, dy, dzv);
+        if (len >= 0.25 && absDown <= 0.28 * len) {
+          const w = len * len;
+          sumGridWeight += w;
+          const ux = dx / len, uy = dy / len, uz = dzv / len;
+          H[0] = H[0]! + w * ux * ux; H[1] = H[1]! + w * ux * uy; H[2] = H[2]! + w * ux * uz;
+          H[3] = H[3]! + w * uy * ux; H[4] = H[4]! + w * uy * uy; H[5] = H[5]! + w * uy * uz;
+          H[6] = H[6]! + w * uz * ux; H[7] = H[7]! + w * uz * uy; H[8] = H[8]! + w * uz * uz;
+        } else if (len >= 0.25 && absDown >= 0.96 * len) {
+          // Vertical column step: world-down aligns with `v`, so it is orthogonal to `v × mz` (pure roll, zero pitch bias).
+          let nx = dy * mzZ - dzv * mzY;
+          let ny = dzv * mzX - dx * mzZ;
+          let nz = dx * mzY - dy * mzX;
+          const nLen = Math.hypot(nx, ny, nz);
+          if (nLen > 1e-6) {
+            nx /= nLen; ny /= nLen; nz /= nLen;
+            const w = len * len;
+            sumGridWeight += w;
+            H[0] = H[0]! + w * nx * nx; H[1] = H[1]! + w * nx * ny; H[2] = H[2]! + w * nx * nz;
+            H[3] = H[3]! + w * ny * nx; H[4] = H[4]! + w * ny * ny; H[5] = H[5]! + w * ny * nz;
+            H[6] = H[6]! + w * nz * nx; H[7] = H[7]! + w * nz * ny; H[8] = H[8]! + w * nz * nz;
+          }
+        }
       }
     }
-    const horizSpan = Math.sqrt(maxDistSq);
-    if (horizSpan > 0.05) {
-      px /= horizSpan; py /= horizSpan; pz /= horizSpan;
-      // Candidate normal u_pan = z_mean x p, oriented toward mean camera-down `my`.
-      let upx = mzY * pz - mzZ * py;
-      let upy = mzZ * px - mzX * pz;
-      let upz = mzX * py - mzY * px;
-      const upLen = Math.hypot(upx, upy, upz);
-      if (upLen > 1e-6) {
-        upx /= upLen; upy /= upLen; upz /= upLen;
-        const alignWithDown = upx * myX + upy * myY + upz * myZ;
-        if (alignWithDown < 0) { upx = -upx; upy = -upy; upz = -upz; }
-        let perpSq = 0;
-        for (const R of rotations) {
-          const d = R[2] * upx + R[5] * upy + R[8] * upz;
-          perpSq += d * d;
-        }
-        const planeRms = Math.sqrt(perpSq / n);
-        // Only level to the pan plane when panning roughly horizontally (within 30° of level);
-        // a vertical pan has |alignWithDown| ~ 0 and must stay upright instead of rotating 90°.
-        if (Math.abs(alignWithDown) >= 0.866 && planeRms / horizSpan < 0.06) {
-          const wPlane = 12 * n;
-          C[0] = C[0]! + wPlane * (mzX * mzX + px * px);
-          C[1] = C[1]! + wPlane * (mzX * mzY + px * py);
-          C[2] = C[2]! + wPlane * (mzX * mzZ + px * pz);
-          C[3] = C[3]! + wPlane * (mzY * mzX + py * px);
-          C[4] = C[4]! + wPlane * (mzY * mzY + py * py);
-          C[5] = C[5]! + wPlane * (mzY * mzZ + py * pz);
-          C[6] = C[6]! + wPlane * (mzZ * mzX + pz * px);
-          C[7] = C[7]! + wPlane * (mzZ * mzY + pz * py);
-          C[8] = C[8]! + wPlane * (mzZ * mzZ + pz * pz);
+    const horizSpan = Math.sqrt(maxHorizSq);
+    const isSingleRow = horizSpan > 0.35 && maxVert / horizSpan < 0.16;
+    if (isSingleRow) {
+      // Largest eigenvector of centered Zc (= smallest eigenvector of -Zc) gives the horizontal pan axis `p`.
+      const [px, py, pz] = smallestEigenvector3x3(negZc);
+      const alongDown = Math.abs(px * myX + py * myY + pz * myZ);
+      if (alongDown < 0.5) {
+        // Confidence ramps smoothly with yaw span: narrow pans are sensitive to handheld pitch jitter,
+        // while wider pans pin down the pan direction cleanly.
+        const spanConf = Math.max(0, Math.min(1, (horizSpan - 0.52) / 0.50));
+        const wPan = 10 * n * spanConf * spanConf;
+        if (wPan > 0.05) {
+          C[0] = C[0]! + wPan * px * px; C[1] = C[1]! + wPan * px * py; C[2] = C[2]! + wPan * px * pz;
+          C[3] = C[3]! + wPan * py * px; C[4] = C[4]! + wPan * py * py; C[5] = C[5]! + wPan * py * pz;
+          C[6] = C[6]! + wPan * pz * px; C[7] = C[7]! + wPan * pz * py; C[8] = C[8]! + wPan * pz * pz;
         }
       }
+    } else if (n >= 4 && horizSpan >= 0.25 && sumGridWeight > 0.01) {
+      const scaleGrid = 11;
+      for (let k = 0; k < 9; k += 1) C[k] = C[k]! + scaleGrid * H[k]!;
     }
   }
 

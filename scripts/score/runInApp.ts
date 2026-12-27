@@ -9,7 +9,9 @@ export const option = (name: string): string | undefined => { const at = process
 /** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 export const fileOf = (photo: string): string => {
-  const found = [join(photos, `${photo}.jpg`), join(photos, 'skin', `${photo}.jpg`)].find(existsSync);
+  const clean = photo.replace(/\.jpg$/u, '');
+  if (/(?:holdout|heldout)/iu.test(clean)) throw new Error(`Refused path: ${clean}`);
+  const found = [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`)].find(existsSync);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
@@ -81,32 +83,57 @@ async function giveFinder(page: Page, folder: string): Promise<void> {
   })()`);
 }
 
+export interface RunInAppOptions<Case, Result> {
+  readonly defaultUrl?: string;
+  readonly isolateContext?: boolean;
+  readonly onResult?: (results: readonly Result[]) => void;
+  readonly onError?: (one: Case, message: string) => Result | undefined;
+}
+
 /** Runs every case in a few windows side by side. Nothing but the app itself can be reached. */
-export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (one: Case) => string, run: (page: Page, one: Case) => Promise<Result>): Promise<Result[]> {
-  const url = option('--url') ?? 'http://127.0.0.1:5173/', origin = new URL(url).origin, results: Result[] = [], waiting = [...cases];
+export async function runInApp<Case, Result>(
+  cases: readonly Case[],
+  nameOf: (one: Case) => string,
+  run: (page: Page, one: Case) => Promise<Result>,
+  options: RunInAppOptions<Case, Result> = {},
+): Promise<Result[]> {
+  const url = option('--url') ?? options.defaultUrl ?? 'http://127.0.0.1:5173/', origin = new URL(url).origin, results: Result[] = [], waiting = [...cases], finder = option('--finder');
   const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
-    await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-    const openPage = async () => {
-      const page = await context.newPage();
+    const sharedContext = options.isolateContext ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    if (sharedContext) await sharedContext.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+    const openSlot = async () => {
+      const ownContext = sharedContext ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+      if (ownContext) await ownContext.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+      const page = await (ownContext ?? sharedContext)!.newPage();
       await page.goto(url, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 300_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
-      return page;
+      if (finder && ownContext) await giveFinder(page, finder);
+      return { page, close: () => (ownContext ? ownContext.close() : page.close()).catch(() => undefined) };
     };
     // The first window fills the cache for the others.
-    const first = await openPage(), finder = option('--finder');
-    if (finder) await giveFinder(first, finder);
+    const first = await openSlot();
+    if (finder && sharedContext) await giveFinder(first.page, finder);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 3)) }, async (_, i) => {
-      let page = i ? await openPage() : first;
+      let slot = i ? await openSlot() : first;
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        try { results.push(await run(page, next)); }
-        catch (error) {
-          console.error(`${nameOf(next)}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
-          await page.close(); page = await openPage();
+        try {
+          results.push(await run(slot.page, next));
+          options.onResult?.(results);
+        } catch (error) {
+          const message = error instanceof Error ? error.message.split('\n')[0]! : String(error);
+          console.error(`${nameOf(next)}: ${message}`);
+          const fallback = options.onError?.(next, message);
+          if (fallback !== undefined) {
+            results.push(fallback);
+            options.onResult?.(results);
+          }
+          await slot.close();
+          slot = await openSlot();
         }
       }
+      if (options.isolateContext) await slot.close();
     }));
   } finally { await browser.close(); }
   return results;
