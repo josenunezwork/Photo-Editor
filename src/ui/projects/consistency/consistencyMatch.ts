@@ -14,15 +14,15 @@ import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
-import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tonesOf, type Rgb } from './productLight';
-import { fitOutline, type OutlineFit } from './productOutline';
+import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
+import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
 const SEEN_TINT = 0.008, SEEN_LIGHT = 0.012, SEEN_FILL = 0.08, SEEN_PLACE = 0.028, SEEN_SLOPE = 0.07;
 /** A paper this close to the set's in tint and light may be the same paper in another light; past it, it is another paper. */
 const NEAR_TINT = 0.13, NEAR_LIGHT = 0.16;
 /** Outlines this alike are one product seen from one side (or its mirror image). */
-const SAME_OUTLINE = 0.06, SURE_TURN = 0.035;
+const SAME_OUTLINE = 0.06, SURE_TURN = 0.035, TURN_EXPLAINS = 1.4;
 /** A smaller turn is not seen, and a larger one is a pose and not a mistake. */
 const SEEN_TURN = 1.5, MOST_TURN = 5;
 
@@ -42,7 +42,9 @@ export type SetMatchAnswer = SetMatch | { readonly none: 'mixed' | 'few' | 'alik
  * as a middle taken channel by channel can be a color that none of them shows.
  */
 function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals['backdrop'] {
-  const colors = photos.flatMap(({ measurement: { kind, backdrop } }) => kind === 'plain' && backdrop ? [backdrop] : []);
+  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0 }] : []);
+  // Light that falls off over a backdrop leaves no one color to read there, so an even one speaks for the set.
+  const even = middle(plain.map(({ uneven }) => uneven)) + 0.05, colors = plain.flatMap(({ backdrop, uneven }) => uneven <= even ? [backdrop] : []);
   const apart = colors.map(color => colors.map(other => Math.abs(luma(...color) - luma(...other)) + tintDistance(tintOf(color), tintOf(other))));
   const alike = apart.map(row => row.filter(gap => gap < 0.025).length), most = Math.max(0, ...alike);
   const rank = (i: number) => (most > 1 ? alike[i]! * 1000 : 0) - apart[i]!.reduce((sum, gap) => sum + gap, 0);
@@ -64,24 +66,34 @@ function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fi
 
 const middle = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
-/** The photos that show one and the same product, each laid on the one that stands for them. */
-interface OneProduct { readonly tones: readonly Rgb[]; readonly fits: ReadonlyMap<string, OutlineFit>; readonly turn: number }
+/** Whether turning explains what sets two outlines apart; a ragged outline fits a little better at some angle as well. */
+const turnShown = ({ apart, unturned }: OutlineFit) => unturned >= apart * TURN_EXPLAINS;
 
-const looks = ({ product, backdrop }: ConsistencyMeasurement) => ({ tones: tonesOf(product!), paper: backdrop! });
+/** The photos that show one and the same product, each laid on the one that stands for them. */
+interface OneProduct {
+  readonly fits: ReadonlyMap<string, OutlineFit>;
+  /** Each photo's product as six colors of the same six parts, and the look they are all brought to. */
+  readonly tones: ReadonlyMap<string, readonly Rgb[]>;
+  readonly wanted: readonly Rgb[];
+  readonly turn: number;
+}
+
 function oneProductOf(photos: readonly ConsistencyPhoto[], byPaper: (photo: ConsistencyMeasurement) => readonly CreativeAssignmentOperationValueV1[], pattern: string | null): OneProduct | null {
   const able = photos.filter(({ measurement }) => measurement.product && measurement.backdrop);
   const seeds = pattern === null ? able.filter((_, i) => i % Math.max(1, Math.floor(able.length / 8)) === 0).slice(0, 8) : able.filter(photo => photo.refId === pattern);
-  let group: readonly ConsistencyPhoto[] = [];
-  for (const { measurement: seed } of seeds) {
-    const same = able.filter(({ measurement }) => fitOutline(measurement.product!, seed.product!).apart <= SAME_OUTLINE && isSameColor(looks(measurement), looks(seed)));
-    if (same.length > group.length) group = same;
+  let best: Omit<OneProduct, 'wanted' | 'turn'> & { readonly group: readonly ConsistencyPhoto[]; readonly untidy: number } | null = null;
+  for (const seed of seeds) {
+    const fits = new Map(able.flatMap(({ refId, measurement }) => { const fit = fitOutline(measurement.product!, seed.measurement.product!); return fit.apart <= SAME_OUTLINE ? [[refId, fit] as const] : []; }));
+    const alike = able.filter(({ refId }) => fits.has(refId)), colors = tonesInCommon(alike.map(({ refId, measurement }) => spotsLike(measurement.product!, fits.get(refId)!)));
+    if (!colors) continue;
+    const own = colors[alike.indexOf(seed)]!, group = alike.filter(({ measurement }, i) => isSameColor({ tones: colors[i]!, paper: measurement.backdrop! }, { tones: own, paper: seed.measurement.backdrop! }));
+    const untidy = group.reduce((sum, { refId }) => sum + fits.get(refId)!.unturned, 0);
+    if (group.length > (best?.group.length ?? 0) || group.length === best?.group.length && untidy < best.untidy) best = { untidy, group, fits: new Map(group.map(({ refId }) => [refId, fits.get(refId)!])), tones: new Map(group.map(photo => [photo.refId, colors[alike.indexOf(photo)]!])) };
   }
-  const plain = photos.filter(({ measurement }) => measurement.kind === 'plain').length;
-  if (group.length < (pattern === null ? 3 : 2) || group.length <= plain / 2) return null;
-  const lead = (seeds.find(seed => group.includes(seed)) ?? group[0]!).measurement;
-  const tones = pattern !== null ? tonesOf(lead.product!) : agreedTones(group.slice(0, 24).map(({ measurement }) => { const own = tonesOf(measurement.product!), change = byPaper(measurement); return change.length ? [own, relitTones(own, change)] : [own]; }));
-  const fits = new Map(group.map(({ refId, measurement }) => [refId, fitOutline(measurement.product!, lead.product!)]));
-  return { tones, fits, turn: pattern === null ? middle([...fits.values()].map(({ turn, mirrored }) => mirrored ? -turn : turn)) : 0 };
+  if (!best || best.group.length < (pattern === null ? 3 : 2) || best.group.length <= photos.length / 2) return null;
+  const { group, fits, tones } = best;
+  const wanted = pattern !== null ? tones.get(pattern)! : agreedTones(group.slice(0, 24).map(({ refId, measurement }) => { const own = tones.get(refId)!, change = byPaper(measurement); return change.length ? [own, relitTones(own, change)] : [own]; }));
+  return { fits, tones, wanted, turn: pattern === null ? middle([...fits.values()].map(fit => !turnShown(fit) ? 0 : fit.mirrored ? -fit.turn : fit.turn)) : 0 };
 }
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
@@ -120,7 +132,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
       const near = tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
-      const read = one?.fits.has(refId) && wants.has('light') ? productLight(looks(photo), { tones: one.tones, paper: backdrop }, byPaper(photo), differs) : null;
+      const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
       const other = found === 'background' && !near;
       if (read) {
         operations = read.operations;
@@ -139,7 +151,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     const newFrame = replace && moves ? framing(normals, shapeFrame(normals) ?? {}) : null;
     if (replace) return { operations: [], fill: { ...newBackdrop, ...(newFrame ? { ...newFrame, preserveBackground: false, rgb: newBackdrop.rgb, hex: newBackdrop.hex, label: newBackdrop.label } : {}) }, unable: null };
     const fits = wants.has('size') ? one?.fits.get(refId) : undefined, leaning = fits && one ? fits.turn - (fits.mirrored ? -one.turn : one.turn) : 0;
-    const turn = fits && fits.apart <= SURE_TURN && Math.abs(leaning) >= SEEN_TURN && Math.abs(leaning) <= MOST_TURN && photo.framing ? -leaning : 0;
+    const turn = fits && fits.apart <= SURE_TURN && turnShown(fits) && Math.abs(leaning) >= SEEN_TURN && Math.abs(leaning) <= MOST_TURN && photo.framing ? -leaning : 0;
     const moved = moves && photo.framing ? frameLike(photo, normals, placeFor(photo.framing.x)) : null;
     if (!moved && !paper && !turn) return { operations, fill: null, unable };
     const frame: SetCropOperation = {

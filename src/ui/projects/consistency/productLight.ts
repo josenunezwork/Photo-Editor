@@ -5,7 +5,6 @@
  */
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { MAX_MEASURED_BRIGHTNESS_PERMILLE, MAX_MEASURED_CONTRAST_PERMILLE, MAX_MEASURED_MILLI_EV, MAX_MEASURED_SATURATION_PERMILLE, MAX_MEASURED_TEMPERATURE_PERMILLE, MAX_MEASURED_TINT_PERMILLE } from '@/lib/automation/agent/creativePartner/measuredPhotoCorrection';
-import type { ConsistencyProduct } from '@/lib/library/projectConsistencyStore';
 
 export type Rgb = readonly [number, number, number];
 type Triple = [number, number, number];
@@ -20,7 +19,29 @@ export function labOf([r, g, b]: Rgb): Triple {
   const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505), y = f(0.2126 * R + 0.7152 * G + 0.0722 * B), z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
-export const tonesOf = ({ tones }: ConsistencyProduct): Rgb[] => Array.from({ length: tones.length / 3 }, (_, i) => [tones[i * 3]!, tones[i * 3 + 1]!, tones[i * 3 + 2]!]);
+const TONES = 6;
+type Spots = readonly (Rgb | null)[];
+/**
+ * One product's spots in many photos, as six colors a photo from the darkest to the lightest. Which spots make a color is
+ * decided once for all of them, so each is the same part of the product everywhere. Null with too few spots in common.
+ */
+export function tonesInCommon(photos: readonly Spots[]): readonly (readonly Rgb[])[] | null {
+  const usual = photos[0]!.map((_, spot): Rgb | null => {
+    const all = photos.flatMap(spots => spots[spot] ? [spots[spot]] : []);
+    return all.length >= photos.length * 0.75 ? [0, 1, 2].map(c => all.map(rgb => rgb[c]!).sort((a, b) => a - b)[all.length >> 1]!) as unknown as Rgb : null;
+  });
+  const level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const ranks = usual.flatMap((rgb, spot) => rgb ? [{ spot, rgb }] : []).sort((a, b) => level(a.rgb) - level(b.rgb));
+  if (ranks.length < TONES * 3) return null;
+  return photos.map(spots => {
+    // A spot this photo does not show is taken as usual, in this photo's light.
+    const shown = ranks.filter(({ spot }) => spots[spot]), light = [0, 1, 2].map(c => shown.reduce((sum, { spot }) => sum + spots[spot]![c]!, 0) / Math.max(1, shown.reduce((sum, { rgb }) => sum + rgb[c]!, 0)));
+    return Array.from({ length: TONES }, (_, k) => {
+      const own = ranks.slice(Math.floor(k * ranks.length / TONES), Math.floor((k + 1) * ranks.length / TONES));
+      return [0, 1, 2].map(c => own.reduce((sum, { spot, rgb }) => sum + (spots[spot]?.[c] ?? Math.min(255, rgb[c]! * light[c]!)), 0) / own.length) as unknown as Rgb;
+    });
+  });
+}
 
 /** Temperature, tint, exposure, brightness, contrast, saturation, each as a share of 1 (exposure in stops). */
 type Knobs = readonly [number, number, number, number, number, number];

@@ -13,12 +13,16 @@ export interface PhotoPaper {
   readonly surface: BackdropSurface;
   /** 1 where the photo shows something other than paper or a shadow on it. */
   readonly product: Uint8Array;
+  /** The product with its openings filled: what a frame's edge cannot reach without crossing a sharp edge. */
+  readonly silhouette: Uint8Array;
   /** `product`, and the sharp edges that belong to it where it is as pale as the paper: a white sole, a white cup. */
   readonly outline: Uint8Array;
 }
 
 /** A shadow is the paper with less light: relative to the paper its color stays gray. Past these it is something else. */
-const OTHER_TINT = 0.09, OTHER_LIGHTER = 1.1, OTHER_DARKER = 0.4;
+const OTHER_TINT = 0.09, OTHER_DARKER = 0.4;
+/** So far from paper that no fall of light and no shadow explains it. */
+const SURE_TINT = 0.25, SURE_DARKER = 0.3, SURE_LIGHTER = 1.5;
 
 /** How far a pixel is from paper, in the light and the color it has relative to the paper there. */
 function against(data: Uint8Array, p: number, r: number, g: number, b: number): { level: number; tint: number } {
@@ -58,42 +62,94 @@ function wholePieces(mask: Uint8Array, width: number, height: number): void {
 /** The light change from pixel to pixel, as a share of the paper's light, that a soft shadow does not reach. */
 const SHARP = 0.05;
 /** Darker edges than this are a contact shadow's; the product's own dark parts are found by their color. */
-const PALE = Math.sqrt(0.7);
+const PALE = 0.7;
+/** An opening shows paper in the light or in the shadow; anything of another color inside the outline is product. */
+const OPENING_TINT = 0.025, OPENING_DARKER = 0.6, OPENING_LIGHTER = 1.05;
 
-/** The product with every sharp edge that hangs together with it; edges are followed over gaps of a pixel. */
-function withSharpEdges(data: Uint8Array, product: Uint8Array, surface: BackdropSurface, width: number, height: number): Uint8Array {
-  const level = new Float32Array(product.length), out = Uint8Array.from(product), stack: number[] = [], sharp = new Uint8Array(product.length);
-  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) level[i] = Math.sqrt(Math.max(0, against(data, i * 4, surface.at(x, y, 0), surface.at(x, y, 1), surface.at(x, y, 2)).level));
-  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const i = y * width + x; if (Math.hypot(level[i + 1]! - level[i - 1]!, level[i + width]! - level[i - width]!) > SHARP && level[i]! > PALE) sharp[i] = 1; }
-  for (let i = 0; i < product.length; i += 1) if (product[i]) stack.push(i);
+/** What each pixel is beside the paper, and where the light jumps. */
+function besidePaper(data: Uint8Array, surface: BackdropSurface, width: number, height: number) {
+  const level = new Float32Array(width * height), tint = new Float32Array(width * height), sharp = new Uint8Array(width * height);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) { const at = against(data, i * 4, surface.at(x, y, 0), surface.at(x, y, 1), surface.at(x, y, 2)); level[i] = Math.max(0, at.level); tint[i] = at.tint; }
+  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
+    const i = y * width + x;
+    if (Math.hypot(Math.sqrt(level[i + 1]!) - Math.sqrt(level[i - 1]!), Math.sqrt(level[i + width]!) - Math.sqrt(level[i - width]!)) > SHARP) sharp[i] = 1;
+  }
+  return { level, tint, sharp };
+}
+
+/** `mask` and all of `more` that hangs together with it over gaps of a pixel. */
+function joined(mask: Uint8Array, more: (i: number) => boolean, width: number, height: number): Uint8Array {
+  const out = Uint8Array.from(mask), stack: number[] = [];
+  for (let i = 0; i < mask.length; i += 1) if (mask[i]) stack.push(i);
   while (stack.length) {
     const at = stack.pop()!, x = at % width, y = (at - x) / width;
     for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
       const nx = x + dx, ny = y + dy, next = ny * width + nx;
-      if (nx >= 0 && ny >= 0 && nx < width && ny < height && sharp[next] && !out[next]) { out[next] = 1; stack.push(next); }
+      if (nx >= 0 && ny >= 0 && nx < width && ny < height && !out[next] && more(next)) { out[next] = 1; stack.push(next); }
     }
   }
   return out;
 }
 
+/** Each region of the pixels `inside` accepts, as its list of pixels; neighbors share a side. */
+function regions(inside: (i: number) => boolean, from: Iterable<number>, width: number, count: number): number[][] {
+  const seen = new Uint8Array(count), out: number[][] = [];
+  for (const start of from) {
+    if (seen[start] || !inside(start)) continue;
+    const list = [start]; seen[start] = 1;
+    for (let n = 0; n < list.length; n += 1) {
+      const at = list[n]!, x = at % width;
+      for (const next of [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) if (next >= 0 && next < count && !seen[next] && inside(next)) { seen[next] = 1; list.push(next); }
+    }
+    out.push(list);
+  }
+  return out;
+}
+
+type Beside = ReturnType<typeof besidePaper>;
+function silhouetteOf({ level, tint, sharp }: Beside, otherTint: number, width: number, height: number): Uint8Array {
+  const count = width * height, sure = (i: number) => tint[i]! > SURE_TINT || level[i]! < SURE_DARKER || level[i]! > SURE_LIGHTER;
+  // A wall one pixel wider than the edges themselves, so that a gap in them lets nothing through.
+  const wall = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) if (sharp[i] || sure(i)) { const x = i % width; wall[i] = 1; if (x) wall[i - 1] = 1; if (x < width - 1) wall[i + 1] = 1; if (i >= width) wall[i - width] = 1; if (i < count - width) wall[i + width] = 1; }
+  const frame: number[] = [];
+  for (let x = 0; x < width; x += 1) frame.push(x, count - width + x);
+  for (let y = 0; y < height; y += 1) frame.push(y * width, y * width + width - 1);
+  const out = new Uint8Array(count).fill(1);
+  for (const list of regions(i => !wall[i], frame, width, count)) for (const at of list) {
+    const x = at % width;
+    out[at] = 0;
+    for (const next of [x ? at - 1 : at, x < width - 1 ? at + 1 : at, Math.max(0, at - width) || at, Math.min(count - 1, at + width)]) if (!sharp[next] && !sure(next)) out[next] = 0;
+  }
+  // Where an outline is soft, the color still says what is product.
+  for (let i = 0; i < count; i += 1) if (tint[i]! > otherTint || level[i]! < OTHER_DARKER) out[i] = 1;
+  wholePieces(out, width, height);
+  return out;
+}
+
 /** The paper of a photo already reduced to a few hundred pixels, or null where there is no one smooth, light paper. */
 export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoPaper | null {
-  const product = new Uint8Array(width * height), [r, g, b] = [LINEAR[Math.round(edge[0])]!, LINEAR[Math.round(edge[1])]!, LINEAR[Math.round(edge[2])]!];
+  const loose = new Uint8Array(width * height), [r, g, b] = [LINEAR[Math.round(edge[0])]!, LINEAR[Math.round(edge[1])]!, LINEAR[Math.round(edge[2])]!];
   // First against the edge's one color, loosely, as light may fall off over the paper; then against the fitted surface.
-  for (let i = 0; i < product.length; i += 1) { const { level, tint } = against(data, i * 4, r, g, b); product[i] = tint > 0.16 || level > 1.9 || level < 0.35 ? 1 : 0; }
+  for (let i = 0; i < loose.length; i += 1) { const { level, tint } = against(data, i * 4, r, g, b); loose[i] = tint > 0.16 || level > 1.9 || level < 0.35 ? 1 : 0; }
   // Paper too bright for the camera in one channel throws a shadow of another color than its own.
   const otherTint = Math.max(...edge) >= 250 && Math.min(...edge) < 243 ? 0.18 : OTHER_TINT;
-  let surface = fitBackdrop(width, height, data, product);
+  let surface = fitBackdrop(width, height, data, loose);
   if (!surface) return null;
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
-      const { level, tint } = against(data, i * 4, surface.at(x, y, 0), surface.at(x, y, 1), surface.at(x, y, 2));
-      product[i] = tint > otherTint || level > OTHER_LIGHTER || level < OTHER_DARKER ? 1 : 0;
-    }
-    wholePieces(product, width, height);
-    if (!pass) { const again = fitBackdrop(width, height, data, product); if (!again) return null; surface = again; }
+  let beside = besidePaper(data, surface, width, height), silhouette = silhouetteOf(beside, otherTint, width, height);
+  surface = fitBackdrop(width, height, data, silhouette);
+  if (!surface) return null;
+  beside = besidePaper(data, surface, width, height); silhouette = silhouetteOf(beside, otherTint, width, height);
+  const { level, tint, sharp } = beside, product = Uint8Array.from(silhouette), every = Array.from({ length: product.length }, (_, i) => i);
+  for (const list of regions(i => silhouette[i] === 1 && !sharp[i] && tint[i]! <= otherTint && level[i]! >= OTHER_DARKER, every, width, product.length)) {
+    if (list.length < product.length * 0.001) continue;
+    let light = 0, off = 0;
+    for (const at of list) { light += level[at]! / list.length; off += tint[at]! / list.length; }
+    if (off < OPENING_TINT && light > OPENING_DARKER && light < OPENING_LIGHTER) for (const at of list) product[at] = 0;
   }
-  return { width, height, surface, product, outline: withSharpEdges(data, product, surface, width, height) };
+  // The product as the paper's color tells it apart, with the pale edges that hang on it.
+  const colored = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
+  return { width, height, surface, product, silhouette, outline: joined(colored, i => sharp[i] === 1 && level[i]! > PALE, width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */

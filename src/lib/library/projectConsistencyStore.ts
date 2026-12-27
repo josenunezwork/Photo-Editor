@@ -12,7 +12,7 @@ import {
 
 /** Bump when a measurement means something new: older rows are then measured again. */
 export const CONSISTENCY_RULE = 3;
-/** About 20 MB of rows. Past this the oldest measurements go; they are only a cache. */
+/** About 30 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
 const MAX_LEFT_ALONE_KINDS = 32;
@@ -25,8 +25,8 @@ export interface ConsistencyTint { readonly warm: number; readonly green: number
 
 /** The product on a plain backdrop, as numbers another photo's product is compared with (`productOutline.ts`). */
 export interface ConsistencyProduct {
-  /** Six colors from its darkest to its lightest sixth, three bytes each. */
-  readonly tones: Uint8Array;
+  /** Its colors at 120 spots, three bytes each, by direction from its middle; three zeros where paper shows through. */
+  readonly spots: Uint8Array;
   /** How far it reaches from its own middle in 120 directions, clockwise from the right, 255 being the farthest. */
   readonly outline: Uint8Array;
   /** That farthest reach as a share of the photo's longer side, and where the middle is, as shares of the frame. */
@@ -84,7 +84,7 @@ const number = (value: unknown, low: number, high: number): value is number =>
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
 const bytes = (value: unknown, length: number): value is Uint8Array => value instanceof Uint8Array && value.length === length;
-const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(value) && bytes(value.tones, 18) && bytes(value.outline, 120)
+const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(value) && bytes(value.spots, 360) && bytes(value.outline, 120)
   && number(value.reach, 0, 2) && number(value.x, 0, 1) && number(value.y, 0, 1);
 
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
