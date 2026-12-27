@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCleanOnPaper, readPaper } from './plainPaper';
+import { isCleanOnPaper, readPaper, standsWithoutModel, sureProduct } from './plainPaper';
 
 const W = 240, H = 200, INK = [40, 90, 160], WHITE = [255, 255, 255] as const;
 const inThing = (x: number, y: number) => x >= 80 && x < 140 && y >= 60 && y < 150;
@@ -35,5 +35,19 @@ describe('a product on plain colored paper', () => {
   it('reads no paper where the border is no smooth surface, or where the paper has the color of the new background', () => {
     expect(readPaper(photo({ busy: true }), WHITE)).toBeNull();
     expect(readPaper(photo({ paper: [250, 249, 247] }), WHITE)).toBeNull();
+  });
+
+  it('leaves a clean outline by color alone on gray paper, and asks for a model on tinted paper', () => {
+    const gray = readPaper(photo({ paper: [190, 190, 190] }), WHITE)!;
+    expect(standsWithoutModel(gray, outline(inThing))).toBe(true);
+    expect(standsWithoutModel(gray, outline((x, y) => inThing(x, y) && y < 135))).toBe(false);
+    expect(standsWithoutModel(reading, outline(inThing))).toBe(false);
+  });
+
+  it('makes solid what a narrow outline leaves of the product at its edge, and no paper', () => {
+    const solid = sureProduct(reading, outline((x, y) => inThing(x, y) && x >= 82));
+    const at = (x: number, y: number) => solid[y * W + x];
+    expect([at(81, 100), at(110, 100)]).toEqual([255, 255]);
+    expect(solid.some((value, i) => value > 0 && !inThing(i % W, Math.floor(i / W)))).toBe(false);
   });
 });
