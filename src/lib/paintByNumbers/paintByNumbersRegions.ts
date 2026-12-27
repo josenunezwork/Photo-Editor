@@ -4,9 +4,9 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { boxBlurSeparable, fitGuidedField } from '@/lib/pixelOps/scalarFieldFilter';
 import { colorName } from '@/lib/shell/colorName';
 
-import { closedFields, lineEvidence } from './coloringPageFields';
-import { computeColoringPagePdfLayout } from './coloringPagePdf';
-import { ColoringPageCancelledError, PAINT_COLORS_MAX, PAINT_COLORS_MIN, type ColoringPageOptions, type ColoringPageQuality, type ColoringPageSubjectGuide, type FieldNumberPlacement, type PaintPaletteEntry } from './coloringPageTypes';
+import { closedFields, lineEvidence } from './paintByNumbersFields';
+import { computePaintByNumbersPdfLayout } from './paintByNumbersPdf';
+import { PaintByNumbersCancelledError, PAINT_COLORS_MAX, PAINT_COLORS_MIN, type PaintByNumbersOptions, type PaintByNumbersQuality, type PaintByNumbersSubjectGuide, type FieldNumberPlacement, type PaintPaletteEntry } from './paintByNumbersTypes';
 
 export interface OklabImage { readonly width: number; readonly height: number; readonly L: Float32Array; readonly a: Float32Array; readonly b: Float32Array }
 interface LabColor { readonly L: number; readonly a: number; readonly b: number; readonly r: number; readonly g: number; readonly bl: number; readonly hex: string }
@@ -16,7 +16,7 @@ export interface SegmentedPage {
   readonly grad: Float32Array; readonly regionMap: Int32Array<ArrayBuffer>; readonly distSq: Float32Array;
   readonly protectMask: Uint8Array | null; readonly subjectMask: Uint8Array | null; readonly hasSubject: boolean;
   readonly palette: readonly PaintPaletteEntry[]; readonly numbers: readonly FieldNumberPlacement[];
-  readonly referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null; readonly quality: ColoringPageQuality;
+  readonly referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null; readonly quality: PaintByNumbersQuality;
 }
 
 const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255));
@@ -100,6 +100,29 @@ function labelAndPoles(labels: Int32Array, thing: Uint8Array, protect: Uint8Arra
   return { regionMap, regions, distSq };
 }
 
+/**
+ * Where numbers go: at the widest place of each field, and once more in every other part of it that hangs on by a neck
+ * thinner than `neck` and has `room`. On paper such a part looks like a field of its own, and without a number nobody
+ * knows its color.
+ */
+function numberSpots(regionMap: Int32Array, regions: readonly Region[], distSq: Float32Array, w: number, neck: number, room: number) {
+  const n = regionMap.length; const seen = new Uint8Array(n); const stack: number[] = [];
+  const spots = regions.map(({ colorIndex, inscribedRadius, poleX, poleY }) => ({ colorIndex, x: poleX, y: poleY, radius: inscribedRadius }));
+  for (let s = 0; s < n; s += 1) {
+    const id = regionMap[s]!; if (seen[s] || id < 0 || distSq[s]! <= neck * neck) continue;
+    let widest = s; let holdsPole = false; seen[s] = 1; stack.push(s);
+    const pole = Math.floor(regions[id]!.poleY) * w + Math.floor(regions[id]!.poleX);
+    while (stack.length) {
+      const p = stack.pop()!; if (p === pole) holdsPole = true; if (distSq[p]! > distSq[widest]!) widest = p;
+      // Wide places never lie on the rim of the page, so the four neighbors are all inside it.
+      for (const q of [p - 1, p + 1, p - w, p + w]) if (!seen[q] && regionMap[q] === id && distSq[q]! > neck * neck) { seen[q] = 1; stack.push(q); }
+    }
+    const radius = Math.sqrt(distSq[widest]!) + 0.5;
+    if (!holdsPole && radius >= room) spots.push({ colorIndex: regions[id]!.colorIndex, x: (widest % w) + 0.5, y: Math.floor(widest / w) + 0.5, radius });
+  }
+  return spots;
+}
+
 function namePalette(palette: readonly LabColor[], shares: readonly number[]): PaintPaletteEntry[] {
   const names = palette.map((c) => colorName(c.hex) || 'Gray'); const groups = new Map<string, number[]>();
   names.forEach((nm, i) => { const g = groups.get(nm) ?? []; g.push(i); groups.set(nm, g); });
@@ -132,8 +155,8 @@ function inFlatFields({ width: w, height: h, L, a, b }: OklabImage, smoothed: Ok
   return { width: w, height: h, L: flat(smoothed.L), a: flat(smoothed.a), b: flat(smoothed.b) };
 }
 
-export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions, guide: ColoringPageSubjectGuide | null, signal?: AbortSignal, onProgress?: (p: number) => void): SegmentedPage {
-  if (signal?.aborted) throw new ColoringPageCancelledError();
+export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: PaintByNumbersOptions, guide: PaintByNumbersSubjectGuide | null, signal?: AbortSignal, onProgress?: (p: number) => void): SegmentedPage {
+  if (signal?.aborted) throw new PaintByNumbersCancelledError();
   const down = downsamplePixelBuffer({ width: srcW, height: srcH, data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength) }, 768);
   const { width: w, height: h, data } = down; const n = w * h;
   const L = new Float32Array(n); const a = new Float32Array(n); const b = new Float32Array(n);
@@ -195,7 +218,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   };
   smooth3x3(t < 0.35 ? 3 : 2);
 
-  const ptPerPx = computeColoringPagePdfLayout({ kind: 'paint-by-numbers', width: w, height: h }, options.paperSize).artRectPt.width / Math.max(1, w);
+  const ptPerPx = computePaintByNumbersPdfLayout({ width: w, height: h }, options.paperSize).artRectPt.width / Math.max(1, w);
   const outerPx = Math.max(1, Math.max(w, h) * (0.0032 - t * 0.001));
   const strictRad = Math.max(6.8, (7.2 * 0.74 + Math.max(0.95, Math.min(3.4, outerPx * ptPerPx)) * 0.55 + 1.5) / Math.max(1e-4, ptPerPx));
   const minRad = Math.max(strictRad, (11.8 - t * 5.2) / Math.max(1e-4, ptPerPx));
@@ -272,21 +295,18 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   };
 
   onProgress?.(0.62);
-  for (let r = 0; r < 8; r += 1) { if (signal?.aborted) throw new ColoringPageCancelledError(); if (!mergePass(false)) break; if (r === 0) smooth3x3(1); }
+  for (let r = 0; r < 8; r += 1) { if (signal?.aborted) throw new PaintByNumbersCancelledError(); if (!mergePass(false)) break; if (r === 0) smooth3x3(1); }
   { for (let k = 0; k < 10 && mergePass(true); k += 1) { /* sweep tiny PBN fields */ } smooth3x3(1); for (let k = 0; k < 4 && mergePass(true); k += 1) { /* final sweep */ } }
   ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, subjectMask, smoothed));
 
-  let namedPalette: PaintPaletteEntry[] = []; let numbers: FieldNumberPlacement[] = []; let referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null = null;
-  if (options.kind === 'paint-by-numbers') {
-    const used = new Map<number, number>(); let tot = 0; for (const r of regions) { used.set(r.colorIndex, (used.get(r.colorIndex) ?? 0) + r.pixels); tot += r.pixels; }
-    const remap = new Int32Array(palette.length).fill(-1); const compact: LabColor[] = []; const shares: number[] = [];
-    for (let c = 0; c < palette.length; c += 1) if ((used.get(c) ?? 0) > 0) { remap[c] = compact.length; compact.push(palette[c]!); shares.push(used.get(c)! / Math.max(1, tot)); }
-    for (const r of regions) r.colorIndex = remap[r.colorIndex]!;
-    namedPalette = namePalette(compact, shares);
-    numbers = regions.map((r) => { const cn = r.colorIndex + 1; const maxF = Math.max(1.8, r.inscribedRadius - outerPx * 0.55 - 1.2 / Math.max(1e-4, ptPerPx)) / (cn >= 10 ? 0.76 : 0.54); return { colorNumber: cn, x: r.poleX, y: r.poleY, radius: r.inscribedRadius, fontSize: Math.min(maxF, Math.max(5.5 / Math.max(1e-4, ptPerPx), Math.min(minRad * 1.4, maxF))) }; });
-    const full = new Uint8Array(n * 4); for (let i = 0; i < n; i += 1) { const p = regionMap[i]! >= 0 ? compact[regions[regionMap[i]!]!.colorIndex] : null; full[i * 4] = p ? p.r : 255; full[i * 4 + 1] = p ? p.g : 255; full[i * 4 + 2] = p ? p.bl : 255; full[i * 4 + 3] = 255; }
-    const thumb = downsamplePixelBuffer({ width: w, height: h, data: full }, 240); referenceImage = { width: thumb.width, height: thumb.height, rgba: thumb.data };
-  }
+  const used = new Map<number, number>(); let tot = 0; for (const r of regions) { used.set(r.colorIndex, (used.get(r.colorIndex) ?? 0) + r.pixels); tot += r.pixels; }
+  const remap = new Int32Array(palette.length).fill(-1); const compact: LabColor[] = []; const shares: number[] = [];
+  for (let c = 0; c < palette.length; c += 1) if ((used.get(c) ?? 0) > 0) { remap[c] = compact.length; compact.push(palette[c]!); shares.push(used.get(c)! / Math.max(1, tot)); }
+  for (const r of regions) r.colorIndex = remap[r.colorIndex]!;
+  const namedPalette = namePalette(compact, shares);
+  const numbers: FieldNumberPlacement[] = numberSpots(regionMap, regions, distSq, w, strictRad * 0.6, minRad).map((r) => { const cn = r.colorIndex + 1; const maxF = Math.max(1.8, r.radius - outerPx * 0.55 - 1.2 / Math.max(1e-4, ptPerPx)) / (cn >= 10 ? 0.76 : 0.54); return { colorNumber: cn, x: r.x, y: r.y, radius: r.radius, fontSize: Math.min(maxF, Math.max(5.5 / Math.max(1e-4, ptPerPx), Math.min(minRad * 1.4, maxF))) }; });
+  const full = new Uint8Array(n * 4); for (let i = 0; i < n; i += 1) { const p = regionMap[i]! >= 0 ? compact[regions[regionMap[i]!]!.colorIndex] : null; full[i * 4] = p ? p.r : 255; full[i * 4 + 1] = p ? p.g : 255; full[i * 4 + 2] = p ? p.bl : 255; full[i * 4 + 3] = 255; }
+  const thumb = downsamplePixelBuffer({ width: w, height: h, data: full }, 240); const referenceImage = { width: thumb.width, height: thumb.height, rgba: thumb.data };
 
   let sL = 0; let sL2 = 0; let cnt = 0; let hf = 0;
   for (let i = 0; i < n; i += 2) if (!activeMask || activeMask[i]) { const lv = L[i]!; sL += lv; sL2 += lv * lv; cnt += 1; if (Math.abs(lv - smoothed.L[i]!) > 0.045) hf += 1; }

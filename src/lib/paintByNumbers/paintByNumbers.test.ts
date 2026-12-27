@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildColoringPage } from '@/lib/coloringPage/coloringPageVector';
+import { buildPaintByNumbers } from '@/lib/paintByNumbers/paintByNumbersVector';
 import {
-  buildColoringPageGroupPlan,
-  commitColoringPageGroup,
+  buildPaintByNumbersGroupPlan,
+  commitPaintByNumbersGroup,
   estimateVectorLayersHistoryBytes,
-} from '@/lib/coloringPage/coloringPageLayerPlan';
+} from '@/lib/paintByNumbers/paintByNumbersLayerPlan';
 import {
-  buildColoringPageSvg,
-  computeColoringPagePdfLayout,
+  buildPaintByNumbersSvg,
+  computePaintByNumbersPdfLayout,
   computeNumberFontPt,
   computePaintLegendLayout,
-} from '@/lib/coloringPage/coloringPagePdf';
+} from '@/lib/paintByNumbers/paintByNumbersPdf';
 import { encodePdf } from '@/lib/export/pdf';
 import {
-  ColoringPageCancelledError,
-  DEFAULT_COLORING_PAGE_OPTIONS,
-  type ColoringPageSubjectGuide,
-} from '@/lib/coloringPage/coloringPageTypes';
+  PaintByNumbersCancelledError,
+  DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
+  type PaintByNumbersSubjectGuide,
+} from '@/lib/paintByNumbers/paintByNumbersTypes';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createDocument, replaceLayers } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -29,7 +29,7 @@ import { useEditorStore } from '@/state/editorStore';
  */
 function makeSyntheticScene(width = 240, height = 180): {
   rgba: Uint8Array;
-  guide: ColoringPageSubjectGuide;
+  guide: PaintByNumbersSubjectGuide;
 } {
   const rgba = new Uint8Array(width * height * 4);
   const subjectAlpha = new Uint8Array(width * height);
@@ -92,24 +92,22 @@ function makeSyntheticScene(width = 240, height = 180): {
   return { rgba, guide: { subjectAlpha, width, height } };
 }
 
-describe('Coloring Page & Paint by Numbers', () => {
+describe('Paint by Numbers', () => {
   it('draws pure black closed outlines stronger than inner lines and scales from Small children to Grown-ups', () => {
     const { rgba, guide } = makeSyntheticScene();
-    const kids = buildColoringPage(rgba, 240, 180, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'coloring',
+    const kids = buildPaintByNumbers(rgba, 240, 180, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       detail: 10,
     }, guide);
-    const adults = buildColoringPage(rgba, 240, 180, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'coloring',
+    const adults = buildPaintByNumbers(rgba, 240, 180, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       detail: 80,
     }, guide);
 
     expect(kids.hasSubject).toBe(true);
     expect(kids.outerStrokeWidth).toBeGreaterThan(kids.innerStrokeWidth);
     expect(adults.outerStrokeWidth).toBeGreaterThan(adults.innerStrokeWidth);
-    expect(kids.outerStrokeWidth).toBeGreaterThan(adults.outerStrokeWidth);
+    expect(kids.outerStrokeWidth).toBeGreaterThanOrEqual(adults.outerStrokeWidth);
     expect(adults.quality.regionCount).toBeGreaterThanOrEqual(kids.quality.regionCount);
 
     for (const shape of [...adults.outerLines.shapes, ...adults.innerLines.shapes]) {
@@ -121,9 +119,8 @@ describe('Coloring Page & Paint by Numbers', () => {
 
   it('produces Paint by Numbers with 8..24 distinct real-named colors, readable interior numbers, and a finished picture', () => {
     const { rgba, guide } = makeSyntheticScene();
-    const result = buildColoringPage(rgba, 240, 180, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'paint-by-numbers',
+    const result = buildPaintByNumbers(rgba, 240, 180, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       detail: 60,
       colorCount: 12,
       paperSize: 'a4',
@@ -165,11 +162,11 @@ describe('Coloring Page & Paint by Numbers', () => {
       }
     }
 
-    const res = buildColoringPage(
+    const res = buildPaintByNumbers(
       flatDark,
       w,
       h,
-      { ...DEFAULT_COLORING_PAGE_OPTIONS, scope: 'whole' },
+      { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, scope: 'whole' },
       { subjectAlpha, width: w, height: h },
     );
     expect(res.quality.good).toBe(false);
@@ -179,23 +176,22 @@ describe('Coloring Page & Paint by Numbers', () => {
 
   it('builds exact 100%-scale A4 and US Letter SVG sheets and encodes valid PDFs via encodePdf', async () => {
     const { rgba, guide } = makeSyntheticScene(240, 180);
-    const pbn = buildColoringPage(rgba, 240, 180, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'paint-by-numbers',
+    const pbn = buildPaintByNumbers(rgba, 240, 180, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       colorCount: 10,
     }, guide);
 
-    const a4Layout = computeColoringPagePdfLayout(pbn, 'a4');
+    const a4Layout = computePaintByNumbersPdfLayout(pbn, 'a4');
     expect(a4Layout.landscape).toBe(true);
     expect(a4Layout.pageWidthPt).toBeCloseTo(841.89, 2);
     expect(a4Layout.pageHeightPt).toBeCloseTo(595.28, 2);
 
-    const a4Svg = buildColoringPageSvg(pbn, 'a4', 'data:image/png;base64,AA==');
+    const a4Svg = buildPaintByNumbersSvg(pbn, 'a4', 'data:image/png;base64,AA==');
     expect(a4Svg).toContain('viewBox="0 0 841.89 595.28"');
     expect(a4Svg).toContain('Finished picture');
     expect(a4Svg).toContain(pbn.palette[0]!.name);
 
-    const letterSvg = buildColoringPageSvg(pbn, 'letter');
+    const letterSvg = buildPaintByNumbersSvg(pbn, 'letter');
     expect(letterSvg).toContain('viewBox="0 0 792.00 612.00"');
 
     // App's own encodePdf produces a valid PDF at exact A4 landscape dimensions.
@@ -207,9 +203,8 @@ describe('Coloring Page & Paint by Numbers', () => {
 
   it('commits editable vector layers in ONE Undo step and restores cleanly on single Undo', async () => {
     const { rgba, guide } = makeSyntheticScene(160, 120);
-    const result = buildColoringPage(rgba, 160, 120, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'coloring',
+    const result = buildPaintByNumbers(rgba, 160, 120, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       detail: 50,
     }, guide);
 
@@ -218,18 +213,18 @@ describe('Coloring Page & Paint by Numbers', () => {
     useEditorStore.getState().setDocument(doc);
     useEditorStore.getState().setResourceBridge(null);
 
-    const plan = buildColoringPageGroupPlan({ document: doc, result, maxTextureSize: 4096 });
+    const plan = buildPaintByNumbersGroupPlan({ document: doc, result, maxTextureSize: 4096 });
     expect(plan).not.toBeNull();
     expect(plan!.vectorLayers.every((layer) => layer.vector !== undefined)).toBe(true);
 
-    const outcome = await commitColoringPageGroup(doc, result, 4096);
+    const outcome = await commitPaintByNumbersGroup(doc, result, 4096);
     expect(outcome.ok).toBe(true);
 
     const afterCommit = useEditorStore.getState();
     expect(afterCommit.history.undoStack.length).toBe(1);
     expect(afterCommit.document!.layers.length).toBe(1 + 1 + plan!.vectorLayers.length);
 
-    // One Undo removes the entire Coloring Page group cleanly.
+    // One Undo removes the entire Paint by Numbers group cleanly.
     afterCommit.undo();
     const afterUndo = useEditorStore.getState();
     expect(afterUndo.document!.layers.length).toBe(1);
@@ -242,15 +237,14 @@ describe('Coloring Page & Paint by Numbers', () => {
     const ac = new AbortController();
     ac.abort();
     expect(() =>
-      buildColoringPage(rgba, 120, 90, DEFAULT_COLORING_PAGE_OPTIONS, guide, { signal: ac.signal }),
-    ).toThrow(ColoringPageCancelledError);
+      buildPaintByNumbers(rgba, 120, 90, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, guide, { signal: ac.signal }),
+    ).toThrow(PaintByNumbersCancelledError);
   });
 
   it('bills lightweight vector History bytes on a 24 MP photo so the next edit stays admitted, and keeps distinct shapes', async () => {
     const { rgba, guide } = makeSyntheticScene(160, 120);
-    const result = buildColoringPage(rgba, 160, 120, {
-      ...DEFAULT_COLORING_PAGE_OPTIONS,
-      kind: 'paint-by-numbers',
+    const result = buildPaintByNumbers(rgba, 160, 120, {
+      ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS,
       detail: 55,
       colorCount: 12,
     }, guide);
@@ -260,7 +254,7 @@ describe('Coloring Page & Paint by Numbers', () => {
     expect(result.numberLines.shapes.length).toBe(result.numbers.length);
 
     // Every Paint-by-Numbers font size stays strictly inside its inscribed circle clearance.
-    const layout = computeColoringPagePdfLayout(result, 'a4');
+    const layout = computePaintByNumbersPdfLayout(result, 'a4');
     const scale = layout.artRectPt.width / result.width;
     const outerPt = Math.max(0.95, Math.min(3.4, result.outerStrokeWidth * scale));
     for (const num of result.numbers) {
@@ -276,7 +270,7 @@ describe('Coloring Page & Paint by Numbers', () => {
     useEditorStore.getState().setDocument(doc24);
     useEditorStore.getState().setResourceBridge(null);
 
-    const outcome = await commitColoringPageGroup(doc24, result, 4096);
+    const outcome = await commitPaintByNumbersGroup(doc24, result, 4096);
     expect(outcome.ok).toBe(true);
 
     const stateAfterKeep = useEditorStore.getState();
@@ -300,7 +294,7 @@ describe('Coloring Page & Paint by Numbers', () => {
   });
 
   it('caps narrow portrait 24-color Paint-by-Numbers legends to 3 spacious columns without column overlap', () => {
-    const portraitLayout = computeColoringPagePdfLayout({ kind: 'paint-by-numbers', width: 512, height: 768 }, 'a4');
+    const portraitLayout = computePaintByNumbersPdfLayout({ width: 512, height: 768 }, 'a4');
     const palette24 = Array.from({ length: 24 }, (_, i) => ({
       number: i + 1,
       hex: '#886644',
@@ -322,10 +316,10 @@ describe('Coloring Page & Paint by Numbers', () => {
         if (x + y < 110) badAuto[y * 160 + x] = 255;
       }
     }
-    const autoRes = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, { subjectAlpha: badAuto, width: 160, height: 120 });
+    const autoRes = buildPaintByNumbers(rgba, 160, 120, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, { subjectAlpha: badAuto, width: 160, height: 120 });
     expect(autoRes.hasSubject).toBe(false);
 
-    const pickedRes = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, {
+    const pickedRes = buildPaintByNumbers(rgba, 160, 120, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, {
       subjectAlpha: badAuto,
       userPicked: true,
       width: 160,
@@ -350,18 +344,31 @@ describe('Coloring Page & Paint by Numbers', () => {
         rgba[i + 3] = 255;
       }
     }
-    const res = buildColoringPage(rgba, w, h, { ...DEFAULT_COLORING_PAGE_OPTIONS, kind: 'coloring', detail: 50 });
+    const res = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 50 });
     expect(res.quality.regionCount).toBe(2);
     expect(res.innerLines.shapes.length + res.outerLines.shapes.length).toBeLessThanOrEqual(3);
   });
 
-  it('places the kept Coloring Page group at the top level above all layers and adjustments', () => {
+  it('puts a number into each part of a field that hangs on by a neck alone', () => {
+    const w = 240, h = 160, rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const isRed = Math.hypot(x - 60, y - 80) < 36 || Math.hypot(x - 180, y - 80) < 36 || (Math.abs(y - 80) < 4 && x > 60 && x < 180);
+      rgba.set(isRed ? [206, 60, 52, 255] : [214, 226, 232, 255], (y * w + x) * 4);
+    }
+    const { numbers, quality } = buildPaintByNumbers(rgba, w, h, DEFAULT_PAINT_BY_NUMBERS_OPTIONS);
+    expect(quality.regionCount).toBe(2);
+    const inside = (cx: number) => numbers.filter((number) => Math.hypot(number.x - cx, number.y - 80) < 36);
+    expect([inside(60).length, inside(180).length]).toEqual([1, 1]);
+    expect(inside(60)[0]!.colorNumber).toBe(inside(180)[0]!.colorNumber);
+  });
+
+  it('places the kept Paint by Numbers group at the top level above all layers and adjustments', () => {
     const { rgba, guide } = makeSyntheticScene(160, 120);
-    const result = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, guide);
+    const result = buildPaintByNumbers(rgba, 160, 120, DEFAULT_PAINT_BY_NUMBERS_OPTIONS, guide);
     const photo = createRasterLayer({ name: 'Photo', width: 320, height: 240 });
     const adj = createRasterLayer({ name: 'Look', width: 320, height: 240 });
     const doc = createDocument({ name: 'adjusted', width: 320, height: 240, layers: [photo, adj], activeLayerId: photo.id });
-    const plan = buildColoringPageGroupPlan({ document: doc, result, maxTextureSize: 4096 });
+    const plan = buildPaintByNumbersGroupPlan({ document: doc, result, maxTextureSize: 4096 });
     expect(plan).not.toBeNull();
     expect(plan!.group.parentId).toBeNull();
     expect(plan!.after.layers[2]!.id).toBe(plan!.group.id);

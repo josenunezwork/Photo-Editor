@@ -1,10 +1,10 @@
 import type { VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/model/VectorContent';
 
-import { fitCalmCurve } from './coloringPageCurves';
-import { traceBorders } from './coloringPageFields';
-import { drawColoringPage, joinThrough } from './coloringPageLines';
-import { oklabDistSq, segmentColoringPage } from './coloringPageRegions';
-import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPageResult, type ColoringPageSubjectGuide, type FieldNumberPlacement } from './coloringPageTypes';
+import { fitCalmCurve } from './paintByNumbersCurves';
+import { traceBorders } from './paintByNumbersFields';
+import { joinThrough } from './paintByNumbersLines';
+import { oklabDistSq, segmentPaintByNumbers } from './paintByNumbersRegions';
+import { PaintByNumbersCancelledError, type PaintByNumbersOptions, type PaintByNumbersResult, type PaintByNumbersSubjectGuide, type FieldNumberPlacement } from './paintByNumbersTypes';
 
 interface Pt { readonly x: number; readonly y: number }
 interface Chain { readonly closed: boolean; readonly isFrame: boolean; readonly isThing: boolean; readonly meanGrad: number; readonly colorJumpSq: number; readonly points: Pt[] }
@@ -35,13 +35,12 @@ const buildNumberShapes = (numbers: readonly FieldNumberPlacement[]): VectorCont
   }),
 });
 
-export function buildColoringPage(
-  rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions,
-  guide: ColoringPageSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {}, photoKey = '',
-): ColoringPageResult {
-  if (options.kind === 'coloring') return drawColoringPage(rgba, srcW, srcH, options, guide, hooks, photoKey);
-  const page = segmentColoringPage(rgba, srcW, srcH, options, guide, hooks.signal, hooks.onProgress);
-  if (hooks.signal?.aborted) throw new ColoringPageCancelledError();
+export function buildPaintByNumbers(
+  rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: PaintByNumbersOptions,
+  guide: PaintByNumbersSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {},
+): PaintByNumbersResult {
+  const page = segmentPaintByNumbers(rgba, srcW, srcH, options, guide, hooks.signal, hooks.onProgress);
+  if (hooks.signal?.aborted) throw new PaintByNumbersCancelledError();
   const { width: w, height: h, subjectMask } = page;
   const detail = Math.max(0, Math.min(100, Number.isFinite(options.detail) ? options.detail : 50));
   const t = detail / 100; const long = Math.max(w, h);
@@ -80,5 +79,5 @@ export function buildColoringPage(
     shapes: subs.map((sub, i) => ({ id: `${pfx}-${(i + 1).toString()}`, path: { subpaths: [sub] }, fill: { color: '#000000', alpha: 0, enabled: false }, stroke: { color: '#000000', alpha: 1, width, enabled: true, cap: 'round', join: 'round' } satisfies VectorStroke })),
   });
   hooks.onProgress?.(1);
-  return { kind: 'paint-by-numbers', scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'coloring-out', outerW), innerLines: toContent(innerSubs, 'coloring-in', innerW), numberLines: buildNumberShapes(page.numbers), palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
+  return { scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'pbn-out', outerW), innerLines: toContent(innerSubs, 'pbn-in', innerW), numberLines: buildNumberShapes(page.numbers), palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
 }

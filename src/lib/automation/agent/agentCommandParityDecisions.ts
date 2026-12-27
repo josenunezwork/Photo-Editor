@@ -455,7 +455,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.filter.box-blur': { tier: 'agent-run', rationale: 'Scalar effect op box-blur, reachable through manage_effect.' },
   'editor.filter.chromatic-aberration': { tier: 'agent-run', rationale: 'Scalar effect op chromatic-aberration, reachable through manage_effect.' },
   'editor.filter.clouds': { tier: 'reviewed-local', rationale: 'Seed-injected procedural op held out of the agent effect vocabulary.' },
-  'editor.filter.coloring-page': { tier: 'reviewed-local', rationale: 'Interactive Coloring Page and Paint by Numbers preview with PDF export before keeping vector layers.' },
+  'editor.filter.paint-by-numbers': { tier: 'reviewed-local', rationale: 'Interactive Paint by Numbers preview with PDF export before keeping vector layers.' },
   'editor.filter.comic': { tier: 'agent-run', rationale: 'Scalar effect op comic, reachable through manage_effect.' },
   'editor.filter.dither': { tier: 'agent-run', rationale: 'Scalar effect op dither, reachable through manage_effect.' },
   'editor.filter.edge-detect': { tier: 'agent-run', rationale: 'Scalar effect op edge-detect, reachable through manage_effect.' },

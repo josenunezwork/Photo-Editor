@@ -1,9 +1,9 @@
 import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 
-import type { CurvePt } from './coloringPageCurves';
+import type { CurvePt } from './paintByNumbersCurves';
 
 /**
- * The closed fields of a coloring page. A line belongs where the two sides of it differ as a whole, not where a
+ * The closed fields of a page to paint. A line belongs where the two sides of it differ as a whole, not where a
  * brightness jumps: every place is asked, in eight directions, how far the mean color on one side lies from the mean on
  * the other, measured against how restless each side is. Wicker, knit, grass and hair cancel out that way, the rim of the
  * basket does not. Fields grow in the quiet places until they meet on the strongest line between them, and then the
@@ -13,9 +13,9 @@ import type { CurvePt } from './coloringPageCurves';
 /** Lightness and the two tints, tints already weighed so that a step in any of them looks the same. */
 export type LabPlanes = readonly [Float32Array, Float32Array, Float32Array];
 
-export interface LineEvidence { readonly strength: Float32Array; readonly turn: Uint8Array }
+interface LineEvidence { readonly strength: Float32Array; readonly turn: Uint8Array }
 
-export const TURNS = 8;
+const TURNS = 8;
 /** How much a restless side takes away from a difference. */
 const RESTLESS = 1.5;
 /** From this far apart on, the mean colors of two fields say that they are two things. */
@@ -82,7 +82,7 @@ function floodFields(evidence: Float32Array, w: number, h: number): { fields: In
 }
 
 interface Shared { sum: number; length: number }
-export interface MeltOptions {
+interface MeltOptions {
   /** Borders whose mean evidence stays below this go. */
   readonly keep: number;
   /** Fields smaller than this many pixels count for less the smaller they are. */

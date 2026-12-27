@@ -4,7 +4,7 @@ import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
-import { openColoringPage } from '@/lib/shell/coloringPageState';
+import { openPaintByNumbers } from '@/lib/shell/paintByNumbersState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
@@ -318,13 +318,13 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         bakedRow('Stipple (Weighted Voronoi)…', 'stippleImage', 'Stipple (Weighted Voronoi)'),
         effectRow('comic', 'Filter'),
         {
-          label: 'Coloring Page…',
-          commandId: 'editor.filter.coloring-page',
+          label: 'Paint by Numbers…',
+          commandId: 'editor.filter.paint-by-numbers',
           opensDialog: true,
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openColoringPage,
+          onSelect: openPaintByNumbers,
         },
         sep,
         effectRow('halftone', 'Filter'),

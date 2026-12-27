@@ -227,18 +227,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // Filter ▸ Coloring Page…: its window, vector tracing/PDF code, and worker client.
-  'menu-rare-coloring-page': [
-    'src/lib/coloringPage/coloringPageCurves.ts',
-    'src/lib/coloringPage/coloringPageFields.ts',
-    'src/lib/coloringPage/coloringPageLayerPlan.ts',
-    'src/lib/coloringPage/coloringPageLines.ts',
-    'src/lib/coloringPage/coloringPagePdf.ts',
-    'src/lib/coloringPage/coloringPageRegions.ts',
-    'src/lib/coloringPage/coloringPageTypes.ts',
-    'src/lib/coloringPage/coloringPageVector.ts',
-    'src/lib/coloringPage/coloringPageWorkerClient.ts',
-    'src/ui/canvas/coloring-page-lazy/ColoringPageDialog.tsx',
+  // Filter ▸ Paint by Numbers…: its window, vector tracing/PDF code, and worker client.
+  'menu-rare-paint-by-numbers': [
+    'src/lib/paintByNumbers/paintByNumbersCurves.ts',
+    'src/lib/paintByNumbers/paintByNumbersFields.ts',
+    'src/lib/paintByNumbers/paintByNumbersLayerPlan.ts',
+    'src/lib/paintByNumbers/paintByNumbersLines.ts',
+    'src/lib/paintByNumbers/paintByNumbersPdf.ts',
+    'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersTypes.ts',
+    'src/lib/paintByNumbers/paintByNumbersVector.ts',
+    'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
+    'src/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog.tsx',
   ],
   // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
   'menu-rare-photo-mosaic': [

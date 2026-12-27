@@ -85,7 +85,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/lookFromPhotos.worker.js': background('Make a Look from Photos'),
   'worker-lazy/changeWords.worker.js': background('Change Words in Photo'),
   'worker-lazy/lightField.worker.js': background('Add Light'),
-  'worker-lazy/coloringPage.worker.js': background('Coloring Page'),
+  'worker-lazy/paintByNumbers.worker.js': background('Paint by Numbers'),
   'worker-lazy/backgroundBlur.worker.js': background('Background Blur'),
   'worker-lazy/restoreOldPhoto.worker.js': background('Restore Old Photo'),
   'worker-lazy/colorOldPhoto.worker.js': background('Color an Old Photo'),
