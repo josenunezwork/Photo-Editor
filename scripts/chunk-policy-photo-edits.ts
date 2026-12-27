@@ -519,4 +519,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/openRasterPixelDiff.ts',
     'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
   ],
+  // Pure worker-safe choice and cleanup math for Ask's cut-out object finder: dynamically loaded by askPreparation.worker.
+  'menu-rare-ask-object-finder': [
+    'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts',
+  ],
+  // Ask's cut-out object finder page orchestration and one-time download line: loaded only when a cut-out runs.
+  'menu-rare-ask-object-finder-ui': [
+    'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
+    'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts',
+  ],
 } as const;
