@@ -38,7 +38,7 @@ export interface FillVersions {
  */
 export function tellOfFill(fill: FillVersions): void {
   const { again, documentId, layerId, notify, message, witness, output, other, rest } = fill, command = commandPublishedForWitness(witness);
-  if (command) rememberRemoval({ command, documentId, layerId, rest });
+  if (command) rememberRemoval(command, { documentId, layerId, rest });
   const { document, documentReplacementEpoch, history } = useEditorStore.getState();
   if (rest && again && command && document && history.undoStack.at(-1) === command) {
     // The canvas ends a fill when the document changes, so it has to have seen the new selection before the next one starts.

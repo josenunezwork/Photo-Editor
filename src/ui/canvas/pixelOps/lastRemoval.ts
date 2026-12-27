@@ -6,14 +6,14 @@ import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { RestOfThing } from './restOfThing';
 
-interface Removal { readonly command: Command; readonly documentId: string; readonly layerId: string; /** As in `SelectionFillOutcome`. */ readonly rest: RestOfThing | null | undefined }
+interface Removal { readonly documentId: string; readonly layerId: string; /** As in `SelectionFillOutcome`. */ readonly rest: RestOfThing | null | undefined }
 
-/** The newest fill of a marked place, for Check Last Removal. Held weakly, so that History can let go of its pixels. */
-let last: { readonly command: WeakRef<Command>; readonly removal: Omit<Removal, 'command'> } | null = null;
-export function rememberRemoval({ command, ...removal }: Removal): void { last = { command: new WeakRef(command), removal }; }
+/** The fills of marked places, for Check Last Removal: each as long as History keeps it, so one that is undone to is known again. */
+const removals = new WeakMap<Command, Removal>();
+export function rememberRemoval(command: Command, removal: Removal): void { removals.set(command, removal); }
 
 /** Selects what the mark left out, as one step. False when the photo is no longer as the fill left it, or nothing is left. */
-export function selectRest(command: Command, { documentId, layerId, rest }: Omit<Removal, 'command'>): boolean {
+export function selectRest(command: Command, { documentId, layerId, rest }: Removal): boolean {
   const { document, history, setSelectionDirect } = useEditorStore.getState(), layer = document && findLayerById(document.layers, layerId);
   if (!rest || document?.id !== documentId || layer?.type !== 'raster' || history.undoStack.at(-1) !== command) return false;
   const { w, h } = layerSourceSize(layer), { cells, view } = rest, mask = new Float32Array(w * h), n = FOUND_CELLS;
@@ -41,11 +41,11 @@ const COPY = {
 
 /** Whether the last removal took out all of the thing. What it left standing is selected, so that the next fill takes it out. */
 export function checkLastRemoval(notify?: (message: string, tone?: 'info' | 'success') => void): unknown {
-  const before = useEditorStore.getState(), command = last?.command.deref();
+  const before = useEditorStore.getState(), command = before.history.undoStack.at(-1), removal = command && removals.get(command);
   const say = (message: string): string => { notify?.(message, 'info'); return message; };
-  if (!last || !command || before.document?.id !== last.removal.documentId || before.history.undoStack.at(-1) !== command) return { code: 'run-no-op', reason: say(COPY.none), status: 'no-op' };
-  if (last.removal.rest === undefined) return { code: 'run-no-op', reason: say(COPY.unseen), status: 'no-op' };
-  if (!last.removal.rest || !selectRest(command, last.removal)) return { found: 0, reason: say(COPY.clean), status: 'nothing-done' };
+  if (!removal || before.document?.id !== removal.documentId) return { code: 'run-no-op', reason: say(COPY.none), status: 'no-op' };
+  if (removal.rest === undefined) return { code: 'run-no-op', reason: say(COPY.unseen), status: 'no-op' };
+  if (!removal.rest || !selectRest(command, removal)) return { found: 0, reason: say(COPY.clean), status: 'nothing-done' };
   const after = useEditorStore.getState().document, box = after?.selection?.bounds;
   return {
     found: 1, message: say(COPY.left), ...(box ? { place: { x: box.x, y: box.y, width: box.w, height: box.h } } : {}), sideEffect: 'document', status: 'applied',
