@@ -87,7 +87,7 @@ function roleDecoder() {
     async read(source: Source, cacheUse: 'share' | 'consume' = 'consume', decodedCacheDir?: string): Promise<CataloguePhotoInput> {
       const bytes = await batchRead(source.path);
       if (bytes.length > 128 * 1024 ** 2) throw new Error('Source exceeds 128 MiB');
-      if (hash(bytes) !== source.digest) throw new Error('Source changed during catalog processing');
+      if (hash(bytes) !== source.digest) throw new Error('Source changed during catalogue processing');
       const cache = getCache(decodedCacheDir);
       const decoded = await decodeSourceSrgbCached(
         bytes,
@@ -239,9 +239,9 @@ export async function runRoleProgramBatch(input: {
   }).sort();
   if (!names.length || names.some(name => basename(refuseHeldOutPath(name)) !== name || !supported(name))) throw new Error('Provide a nonempty set of photo filenames from the input directory');
   const outputs = names.map(name => name.replace(/\.[^.]+$/u, '') + '-result.png');
-  if (new Set(outputs.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalog output names would collide');
+  if (new Set(outputs.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide');
   const paths = names.map(name => join(root, name));
-  for (const path of paths) if (!(await lstat(path)).isFile() || await batchInput(path) !== path) throw new Error('Catalog input must be a regular photo file.');
+  for (const path of paths) if (!(await lstat(path)).isFile() || await batchInput(path) !== path) throw new Error('Catalogue input must be a regular photo file.');
   if (input.dryRun) {
     input.log(JSON.stringify({ type: 'dry-run', photos: names, providerCalls: 0, spendMicros: 0 }));
     return null;
@@ -366,7 +366,7 @@ export async function runRoleProgramBatch(input: {
         if (setAside.size) return { result, outputs, status: 'failed', reason: 'Planned without: ' + [...setAside.keys()].join(', ') };
         return { result, outputs, status: 'completed', reason: null };
       }, !input.fresh);
-      if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalog set');
+      if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalogue set');
       const contextBytes = await batchRead(join(out, contextReceipt.result.context));
       context = deserialize(contextBytes) as RoleProgramCatalogueContext;
       // Older receipts did not check for text across the rendered frame.
@@ -458,7 +458,7 @@ export async function runRoleProgramBatch(input: {
     const byName = new Map(result.photos.map(photo => [photo.photoId, photo]));
     const failures = new Map(failedInputs.map(photo => [photo.photo, photo.reason]));
     const receipts = new Map([...journal.rows()].map(row => [row.key, row]));
-    await writeBatchTriage(out, 'Role Program Catalog', sources.map((source, index) => {
+    await writeBatchTriage(out, 'Role Program Catalogue', sources.map((source, index) => {
       const photo = byName.get(source.name);
       return {
         photo: source.name, before: source.digest ? source.path : undefined, after: photo ? join(out, outputs[index]!) : undefined,

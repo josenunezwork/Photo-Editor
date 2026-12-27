@@ -59,7 +59,7 @@ export interface CatalogueSetAudit {
 }
 
 const METRIC_TEXT: Record<CatalogueSetMetric, { reason: string; unlock: string }> = {
-  'backdrop-de00': { reason: 'backdrop differs from the set backdrop', unlock: 'Recolor the backdrop to the set backdrop (local backdrop match).' },
+  'backdrop-de00': { reason: 'backdrop differs from the set backdrop', unlock: 'Recolour the backdrop to the set backdrop (local backdrop match).' },
   'margin-left': { reason: 'left margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
   'margin-top': { reason: 'top margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
   'margin-right': { reason: 'right margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },

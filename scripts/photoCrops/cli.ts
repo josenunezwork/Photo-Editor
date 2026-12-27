@@ -6,7 +6,7 @@ render --job FOLDER [--framing FILE] --out NEW
 publish --render FOLDER --selection FILE --out NEW
 verify --out FOLDER
 stop --out FOLDER
-Photos: JPEG, PNG or WebP up to 64 megapixels. Color profiles are converted to sRGB; one that cannot be read holds the photo.
+Photos: JPEG, PNG or WebP up to 64 megapixels. Colour profiles are converted to sRGB; one that cannot be read holds the photo.
 --mask-dir takes masks named as for marketplace:batch (PHOTO-SHA256.png or PHOTO-NAME.png, white on the product, the photo's size).
 --boxes takes JSON: { "photo.jpg": { "left": 0, "top": 0, "right": 100, "bottom": 100 } }, in pixels; a box wins over a mask.
 Photos marked this way need no review page: run render without --framing.

@@ -145,7 +145,7 @@ async function releaseFolders(root: string): Promise<{ folder: string; report: s
   const tree = await lstat(join(root, RELEASE_TREE_REPORT)).catch(error => { if (!missing(error)) throw error; });
   if (!tree) return [{ folder: '', report: 'report.json' }];
   const value = await readJson(join(root, RELEASE_TREE_REPORT)) as { schema?: unknown; folders?: { folder: string; report: string }[] };
-  if (value.schema !== 'catalogue-release-tree-v1' || !Array.isArray(value.folders)) throw new Error('Not a catalog release tree report.');
+  if (value.schema !== 'catalogue-release-tree-v1' || !Array.isArray(value.folders)) throw new Error('Not a catalogue release tree report.');
   return value.folders.map(entry => ({ folder: entry.folder === '.' ? '' : entry.folder, report: entry.report }));
 }
 
@@ -197,7 +197,7 @@ export async function auditReleaseDrift(options: ReleaseDriftOptions): Promise<C
     const base = await contained(root, root, folder || '.');
     const reportPath = await contained(root, root, report);
     const value = await readJson(reportPath) as { schema?: unknown; rows?: ReleaseReportRow[] };
-    if (value.schema !== 'catalogue-release-v1' || !Array.isArray(value.rows)) throw new Error('Not a catalog release report: ' + (folder ? folder + '/' : '') + 'report.json');
+    if (value.schema !== 'catalogue-release-v1' || !Array.isArray(value.rows)) throw new Error('Not a catalogue release report: ' + (folder ? folder + '/' : '') + 'report.json');
     const spec = parseSpec(await readJson(join(dirname(reportPath), 'spec.json')));
     looks.push({ background: spec.background, margin: spec.framing.margin });
     const run = await readJson(join(dirname(reportPath), 'release-run.json')).catch(() => null) as { input?: unknown } | null;
@@ -340,7 +340,7 @@ export function hasReleaseDrift(result: CatalogueReleaseDrift): boolean {
 }
 
 export const RELEASE_DRIFT_USAGE = 'npm run catalogue:drift -- --release DIR [--out DIR] [--fail-on-drift]\n'
-  + 'Local and read-only unless --out is given: measures every image a catalog release delivered as one set, per row and per route\n'
+  + 'Local and read-only unless --out is given: measures every image a catalogue release delivered as one set, per row and per route\n'
   + '(prepare, method, outline), and against the release Look. JSON to stdout, a short table to stderr; --out writes release-drift.json.\n'
   + 'With --fail-on-drift, exits 2 when any row flag, route split, backdrop drift, unreadable output, or changed sidecar is found.';
 

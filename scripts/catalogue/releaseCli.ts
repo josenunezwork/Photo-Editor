@@ -43,12 +43,12 @@ else {
         }
       }
     } catch (error) {
-      console.error('Catalog release refused: ' + message(error));
+      console.error('Catalogue release refused: ' + message(error));
       process.exitCode = 1;
     }
   };
   // A promise inside the run that never settles lets the loop drain and Node exit 0 with no report; say so, exit 1.
-  await exitLoudlyIfUnsettled('Catalog release', review.run(main).catch((error: Error) => { console.error('Catalog release refused: ' + error.message); process.exitCode = 1; }), lastStage);
+  await exitLoudlyIfUnsettled('Catalogue release', review.run(main).catch((error: Error) => { console.error('Catalogue release refused: ' + error.message); process.exitCode = 1; }), lastStage);
   // On Linux CI a resumed release wrote its report and then never exited; end it there and say what held it.
-  exitIfStillHeld('Catalog release');
+  exitIfStillHeld('Catalogue release');
 }

@@ -266,7 +266,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
     if (icc.profileName === PNG_PRIMARIES_ONLY) {
       return { ok: false, reason: 'colour-space-unsupported: This 16-bit PNG names wide-gamut primaries (cHRM) without a profile. Save it as an 8-bit sRGB PNG or a JPEG.' };
     }
-    return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires color-managed sRGB decode' };
+    return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
   }
   if (icc.kind === 'browser-required') {
     return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
@@ -507,7 +507,7 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
       proxy: loopbackOnlyProxy(origin, sink.port),
       args: ['--force-color-profile=srgb', '--disable-background-networking', '--disable-component-update'],
     }).catch((error: unknown) => {
-      throw new BrowserColorDecoderUnavailableError('The local color-managed decoder could not start.', { cause: error });
+      throw new BrowserColorDecoderUnavailableError('The local colour-managed decoder could not start.', { cause: error });
     });
     const context = await browser.newContext({ serviceWorkers: 'block' });
     const page = await context.newPage();

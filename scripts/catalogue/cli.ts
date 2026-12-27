@@ -22,5 +22,5 @@ else {
       else if (result?.rows.some(row => row.status === 'error')) process.exitCode = 1;
     }
   }
-  catch (error) { console.error('Catalog preparation refused: ' + message(error)); process.exitCode = 2; }
+  catch (error) { console.error('Catalogue preparation refused: ' + message(error)); process.exitCode = 2; }
 }

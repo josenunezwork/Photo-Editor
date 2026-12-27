@@ -1,11 +1,6 @@
 {
   "lane": "mb-u5-spelling",
   "files": [
-    "scripts/catalogue/methodRun.ts",
-    "scripts/catalogue/roleProgramCatalogue.ts",
-    "scripts/marketplaceBatch/colourWasm.ts",
-    "scripts/marketplaceBatch/decode.ts",
-    "scripts/marketplaceBatch/sourceGuard.ts",
     "src/lib/automation/generalImage/catalogueLayerRunner.ts",
     "src/lib/automation/generalImage/catalogueSetSummary.ts",
     "src/lib/automation/generalImage/roleProgram.ts",

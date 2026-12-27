@@ -913,7 +913,7 @@ it('parallel prepare closes late successful startups and preserves the primary f
     await expect(runCatalogue({ ...options, concurrency: 3 }, line => logs.push(line))).rejects.toThrow('startup failure');
     expect(starts).toBe(3);
     expect(closed.sort()).toEqual([0, 2]);
-    expect(logs).toContain('Catalog cleanup failed: close failure');
+    expect(logs).toContain('Catalogue cleanup failed: close failure');
     // A new invocation can acquire the released output lock.
     await expect(runCatalogue({ ...options, concurrency: 3, resume: true }, () => {})).resolves.toMatchObject({ rows: expect.any(Array) });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }

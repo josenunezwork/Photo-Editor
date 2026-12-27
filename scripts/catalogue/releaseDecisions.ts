@@ -266,7 +266,7 @@ export async function recordReleaseDecisions(
     if (missing(error)) throw new Error(`Release directory not found: ${requested}`);
     throw error;
   });
-  if (!info.isDirectory()) throw new Error('Not a catalog release directory: ' + requested);
+  if (!info.isDirectory()) throw new Error('Not a catalogue release directory: ' + requested);
   const root = await batchInput(requested);
   const unlock = await batchLock(root);
   try {
@@ -277,7 +277,7 @@ export async function recordReleaseDecisions(
     for (const folder of folders) {
       const base = await containedReleasePath(root, root, folder || '.'), path = join(base, 'report.json');
       const report = JSON.parse((await batchRead(path, MAX_DECISIONS_BYTES)).toString('utf8')) as { schema?: unknown; complete?: unknown; rows?: DecidableRow[] };
-      if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalog release report: ' + path);
+      if (report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + path);
       if (report.complete !== true) throw new Error('This release is not finished. Finish it, look at its new review sheet, then answer. Nothing was saved.');
       for (const row of report.rows.map(item => rowIn(folder, item))) { rows.set(row.source, row); bases.set(row.source, base); }
     }

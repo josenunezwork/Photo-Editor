@@ -22,9 +22,9 @@ const cleanName = (name: string): string => name.replace(/[^\p{L}\p{N}\p{P}\p{S}
 /** Reasons start with a stable code, then say in words what is wrong and what to do. */
 function plainReason(reason: string, profile: string): string {
   if (reason === NEEDS_BROWSER || reason.startsWith('icc-') || reason.startsWith('colour-') || reason.startsWith('cmyk-decoder')) {
-    return `colour-profile-unsupported: The color profile "${profile}" cannot be converted here. ${RESAVE}.`;
+    return `colour-profile-unsupported: The colour profile "${profile}" cannot be converted here. ${RESAVE}.`;
   }
-  if (reason.startsWith('cmyk-unsupported')) return `cmyk-without-profile: This is a CMYK photo with no color profile, so its colors are unknown. ${RESAVE}.`;
+  if (reason.startsWith('cmyk-unsupported')) return `cmyk-without-profile: This is a CMYK photo with no colour profile, so its colours are unknown. ${RESAVE}.`;
   if (reason.startsWith('jpeg-precision')) return `jpeg-precision-unsupported: Only 8-bit JPEGs are supported. ${RESAVE}.`;
   return 'photo-unreadable: The file is damaged or incomplete. Export or download it again.';
 }
@@ -51,7 +51,7 @@ export async function admitPhoto(bytes: Buffer): Promise<Admission> {
   if (declared.animated) return held('animated: This is an animation, not a single photo. Save the frame you want as PNG or JPEG.', size);
   if (declared.tooManyScans || (format === 'png' && !boundedPng(bytes))) return held(plainReason('', ''), size);
   if (declared.conflicting || (declared.profile && ((format === 'png' && oversizedPngProfile(bytes)) || unreadableProfile(bytes)))) {
-    return held(`colour-profile-unreadable: The color profile inside this file is damaged, so its colors are unknown. ${RESAVE}.`, size);
+    return held(`colour-profile-unreadable: The colour profile inside this file is damaged, so its colours are unknown. ${RESAVE}.`, size);
   }
   if (declared.exif && (parseCaptureMetadata(declared.exif)?.orientation ?? 1) !== 1) {
     return held('png-rotated: This PNG carries a rotation note that programs read differently. Save it upright.', size);

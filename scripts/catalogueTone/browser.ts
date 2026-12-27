@@ -38,7 +38,7 @@ export async function startRenderer(): Promise<ToneRenderer> {
   const outputs = new Map<string, { readonly length: number; bytes: Uint8Array | null }>();
   const server = await createServer({ configFile: false, root: process.cwd(), cacheDir, logLevel: 'silent', resolve: { alias: { '@': resolve('src') } },
     server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'tone-document', configureServer(vite) {
-      vite.middlewares.use((req, res, next) => { if (req.url !== '/tone.html') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Catalog tone</title>'); });
+      vite.middlewares.use((req, res, next) => { if (req.url !== '/tone.html') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Catalogue tone</title>'); });
       vite.middlewares.use((req, res, next) => {
         const url = req.url ?? '';
         if (req.method === 'GET' && url.startsWith(TONE_IN_PATH)) {

@@ -77,7 +77,7 @@ const folderIn = (release: string, folder: string) => relative(release, folder).
 export async function releaseReviewRows(out: string, answers?: readonly ReleaseDecision[]): Promise<{ rows: TriagePhoto[]; report: ReleaseReviewReport }> {
   const root = await batchInput(refuseHeldOutPath(resolve(out)));
   const report = await readJson(root, 'report.json') as ReleaseReviewReport;
-  if (report?.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalog release report: ' + join(out, 'report.json'));
+  if (report?.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows)) throw new Error('Not a catalogue release report: ' + join(out, 'report.json'));
   const { input } = await readJson(out, 'release-run.json') as { input?: unknown };
   if (typeof input !== 'string') throw new Error('release-run.json has no input folder.');
   refuseHeldOutPath(input);
@@ -126,7 +126,7 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
 /** Writes one release folder's sheet; returns the page path. */
 async function writeFolderReview(out: string, answers: readonly ReleaseDecision[]): Promise<{ folder: string; html: string; rows: number }> {
   const { rows, report } = await releaseReviewRows(out, answers);
-  await writeBatchTriage(out, 'Catalog Release', rows,
+  await writeBatchTriage(out, 'Catalogue Release', rows,
     { providerRequests: report.providerRequests, providerSpend: report.providerSpend, fileStem: RELEASE_REVIEW_STEM });
   return { folder: out, html: join(out, RELEASE_REVIEW_STEM + '.html'), rows: rows.length };
 }
@@ -143,7 +143,7 @@ export async function writeReleaseReview(release: string): Promise<{ folder: str
   const answers = await readReleaseDecisions(await releaseRoot(out));
   if (!tree) return [await writeFolderReview(out, answers)];
   const { schema, folders } = JSON.parse(tree.toString('utf8')) as { schema?: unknown; folders?: { folder?: unknown }[] };
-  if (schema !== 'catalogue-release-tree-v1' || !Array.isArray(folders)) throw new Error('Not a catalog release tree: ' + join(out, 'release-tree.json'));
+  if (schema !== 'catalogue-release-tree-v1' || !Array.isArray(folders)) throw new Error('Not a catalogue release tree: ' + join(out, 'release-tree.json'));
   const written = [];
   for (const { folder } of folders) {
     if (typeof folder !== 'string') throw new Error('Invalid release tree folder.');

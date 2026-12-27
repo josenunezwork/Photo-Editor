@@ -9,7 +9,7 @@ import { message } from './storage';
 
 export const RELEASE_REVIEW_USAGE = `npm run catalogue:review -- --release DIR [--answers FILE | --accept PHOTO ... --reject PHOTO ...]
 
-Writes review.html and review.json in a finished catalog release folder (or in every folder of a --recursive
+Writes review.html and review.json in a finished catalogue release folder (or in every folder of a --recursive
 release): what each photo released, by which route, and why held photos were held, with the finished draft of a held
 photo beside its original. Local only: reads the release folder and its originals, writes nothing outside the release
 folder, sends nothing anywhere.

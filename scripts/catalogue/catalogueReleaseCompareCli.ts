@@ -5,7 +5,7 @@ import { catalogueReleaseCompareText, compareCatalogueReleases } from './catalog
 import { message } from './storage';
 
 export const RELEASE_COMPARE_USAGE = `npm run catalogue:compare -- --a PATH --b PATH [--json]
-Says what changed between two flat catalog releases. PATH is a release report.json or a flat release --out folder.
+Says what changed between two flat catalogue releases. PATH is a release report.json or a flat release --out folder.
 Photos are joined by their original's byte hash, so renamed or renumbered photos still pair.
 It trusts each report's recorded hashes: it reads no image, hashes no output and writes nothing.
 Recursive releases: compare each folder's report.json. Exit 0 when compared, 1 on invalid input.`;
@@ -49,7 +49,7 @@ export async function catalogueReleaseCompareCommand(argv: readonly string[], pr
     else for (const line of catalogueReleaseCompareText(result)) print(line);
     return 0;
   } catch (error) {
-    print('Catalog release compare refused: ' + message(error));
+    print('Catalogue release compare refused: ' + message(error));
     print(RELEASE_COMPARE_USAGE.split('\n', 1)[0]!);
     return 1;
   }
