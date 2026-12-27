@@ -297,7 +297,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
     feature: 'png-export',
     sourcePath: 'native/png-wasm/png_encoder.wasm',
-    sha256: 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089',
+    sha256: '6aa2d8e3ecf764b3b52959350525f983bf1a28f3578fc15e1c46c49fe3663705',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 56 * KB,
   },

@@ -517,7 +517,7 @@ async function pngIccChunk(profile: Uint8Array, profileName: 'sRGB' | 'Source IC
  * The pieces of a freshly written PNG with its density, metadata and sRGB profile in place, as
  * parts a Blob can take directly: the finished file is copied once, by the Blob, instead of once per
  * embed step. The chunks land in the order the chained embeds leave them (iCCP, iTXt, pHYs, then the
- * rest). Returns null unless the file is the writer's own shape (IHDR followed straight by IDAT, so
+ * rest). Returns null unless the file is the writer's own shape (IHDR followed straight by PLTE or IDAT, so
  * there is no existing pHYs to replace); the caller then takes the chained embeds.
  */
 export async function pngExportBlobParts(
@@ -526,7 +526,8 @@ export async function pngExportBlobParts(
 ): Promise<Uint8Array[] | null> {
   assertPngHeader(source, 'the export tags');
   const idatAt = PNG_HEADER_BYTES + 4;
-  if (source.byteLength < idatAt + 4 || !bytesStartWith(source, [0x49, 0x44, 0x41, 0x54], idatAt)) return null;
+  // A palette may stand between the two; the profile has to come before it, as it does here.
+  if (source.byteLength < idatAt + 4 || ![[0x49, 0x44, 0x41, 0x54], [0x50, 0x4c, 0x54, 0x45]].some((name) => bytesStartWith(source, name, idatAt))) return null;
   const inserted: Uint8Array[] = [];
   if (options.profile) {
     const { srgbIccProfile } = await import('./srgbProfile');

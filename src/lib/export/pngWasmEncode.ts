@@ -1,6 +1,6 @@
 /**
  * Browser (and Node) loader for native/png-wasm/png_encoder.wasm (the png crate with fdeflate/zlib), the PNG export's
- * and PNG Size Pack's encoder. It writes an RGBA8 PNG whose decoded pixels equal the input exactly (lossless), so
+ * and PNG Size Pack's encoder. It writes a PNG whose decoded pixels equal the input exactly (lossless), so
  * pngWriter.ts stays the reference: the bytes differ, the pixels do not.
  *
  * Reached only from lazily imported export paths, never from boot (ADR 0011). The bytes are checked against the
@@ -11,12 +11,14 @@
  */
 
 /** sha256 of native/png-wasm/png_encoder.wasm; equal to the CLI loader's `PNG_WASM_SHA256` (pinned by a test). */
-export const PNG_WASM_SHA256 = 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089';
+export const PNG_WASM_SHA256 = '6aa2d8e3ecf764b3b52959350525f983bf1a28f3578fc15e1c46c49fe3663705';
 
 /** Mode word: low byte row filter (5 adaptive), next byte zlib level (1-9) or 0 for fdeflate. */
 const modeWord = (filter: number, deflate: number) => (deflate << 8) | filter;
+/** At most 256 colors go as a palette, and a picture without transparency leaves its alpha out: the same pixels, a smaller file. */
+const SLIM = 0x1_0000;
 /** Browser Export PNG: adaptive filter, zlib level 2 (smaller than pngWriter's fast path and faster). */
-export const PNG_WASM_EXPORT_MODE = modeWord(5, 2);
+export const PNG_WASM_EXPORT_MODE = modeWord(5, 2) | SLIM;
 /** PNG Size Pack and saves: adaptive filter, zlib level 3. */
 export const PNG_WASM_PACK_MODE = modeWord(5, 3);
 /** The clipboard's PNG: "up" filter, fdeflate. 24 megapixels take 0.2 s instead of 0.8 s, and 54 MB instead of 34 MB. */

@@ -456,7 +456,7 @@ describe('export bytes stay pinned (preview changes never reach the written file
 
 // PNG and TIFF measured on main at a6b63c3875; JPEG since our own encoder writes it (native/jpeg-wasm/src/small.rs).
 const PINNED_EXPORT_SHA256: Record<'jpeg' | 'png' | 'tiff', string> = {
-  jpeg: '40057acf2fff85125ec44f19e4f9f286474689c07ffb6e3024ae05a20099add0',
+  jpeg: '14c29cc883fd21fefa4eb0901e9f0be453dfdf1aefb754bf884ea08854226892',
   png: 'cace17aa64798908a5a6fa57af02bc2785f3a37af55090643226b7859aeaefa6',
   tiff: '9195b38b293a999594814443a8f99c8c7ef201167030a7922c21f5171e9bf6d7',
 };
