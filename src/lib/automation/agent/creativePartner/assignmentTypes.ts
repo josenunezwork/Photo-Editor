@@ -36,15 +36,15 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'clarity'; amountPermille: number; radiusPixels: number }>
   | Readonly<{ kind: 'gaussian-blur'; stdDevMilliPixels: number }>
   | Readonly<{ kind: 'sharpen'; stdDevMilliPixels: number; scalePermille: number; thresholdPermille: number;
-    /** What softened the whole photo, as read from it: the radius of a disk, or with `blurDegrees` the length of a smear. Keep then undoes that blur. */
-    blurMilliPixels?: number; blurDegrees?: number }>
+    /** What softened the whole photo, as read from it: the radius of a disk, or with `blurDegrees` the length of a smear. Keep then undoes that blur. `blurHeldBack`: less than was read, because more would have drawn rims. */
+    blurMilliPixels?: number; blurDegrees?: number; blurHeldBack?: 1 }>
   | Readonly<{ kind: 'vignette'; vignettePermille: number; centerXPermille?: number; centerYPermille?: number; radiusXPermille?: number; radiusYPermille?: number }>
   | Readonly<{ kind: 'film-grain'; grainPermille: number }>
   | Readonly<{ kind: 'sepia'; sepiaPermille: number }>
   | Readonly<{ kind: 'glow'; glowPermille: number }>
   | Readonly<{ kind: 'invert'; enabled?: boolean }>
   | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>
-  | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number; outputSquarePixels?: number }>
+  | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number; outputSquarePixels?: number; /** With it `outputSquarePixels` is the width, and the photo keeps the shape of the crop. */ outputHeightPixels?: number }>
   | Readonly<{ kind: 'straighten'; angleMillidegrees: number }>
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>

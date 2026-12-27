@@ -417,7 +417,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from it: the mark needs the panels, and the brush must not wait for them.
   'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
-  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts', 'src/ui/canvas/segmentation-lazy/wholeThingAsked.ts'],
   // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
@@ -746,6 +746,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
+  'src/lib/automation/agent/creativePartner/localResizeRequest.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',
@@ -771,6 +772,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
+  'src/lib/command/steps/takeBackFollowUp.ts',
   'src/lib/command/steps/splitWishes.ts',
   'src/lib/command/steps/thingBefore.ts',
   'src/lib/command/steps/wishOrder.ts',
@@ -781,6 +783,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/values/spokenWords.ts',
   'src/lib/command/values/startValues.ts',
   'src/lib/command/values/tableValues.ts',
+  'src/lib/command/values/textLayerWishes.ts',
   'src/lib/library/projectAskFixNote.ts',
   'src/lib/library/providerKeyMigration.ts',
   'src/lib/referenceImages/encodedImage.ts',

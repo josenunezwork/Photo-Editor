@@ -247,6 +247,8 @@ function createRealSessionHarness(options: {
     },
     readLayerPixelsSrgbAsync: async (layer: Layer) => renderer.readLayerPixelsSrgb(layer),
     uploadAndVerifyPixelsToLayerChecked: (id: string, w: number, h: number, data: Uint8Array) => { renderer.uploadPixelsToLayer(id, w, h, data); return true; },
+    prepareWholeLayerPixelsAsync: async (_backupId: string, finalId: string, w: number, h: number, data: Uint8Array) => { renderer.uploadPixelsToLayer(finalId, w, h, data); return true; },
+    installPreparedWholeLayerPixelsChecked: (id: string, finalId: string, w: number, h: number) => { renderer.uploadPixelsToLayer(id, w, h, layerStore.get(finalId)!.data); return true; },
     verifyLayerMatchesBackupBitExact: (id: string, backupId: string) => {
       const [now, backup] = [layerStore.get(id), layerStore.get(backupId)];
       return !!now && !!backup && now.data.every((value, i) => value === backup.data[i]);

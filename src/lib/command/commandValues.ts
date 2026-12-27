@@ -9,6 +9,7 @@ import { pixelsOf, readPlace, type Place } from './values/places';
 import { readSaidWords } from './values/spokenWords';
 import { amountsInFigures } from './values/spokenFigures';
 import { NEEDED } from './values/startValues';
+import type { TextLayerPatch } from './values/textLayerWishes';
 import { readColor, readTableValues, type Spec, type Start } from './values/tableValues';
 
 /**
@@ -37,6 +38,8 @@ export interface CommandValues {
   readonly cropRatio?: readonly [number, number];
   /** Only the parameters that were said; the caller adds the rest as the command's window would start with them. */
   readonly parameters?: Readonly<Record<string, number | string | boolean>>;
+  /** Direct style or wording change for a text layer (e.g. font weight), applied in one History step. */
+  readonly textPatch?: TextLayerPatch;
   /** The crop that gives a size its shape, or the selection that keeps an effect to its place, offered beside it. */
   readonly beside?: PaletteCommand;
   /** What `beside` does; it then has to come first. */

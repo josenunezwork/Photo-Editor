@@ -52,6 +52,19 @@ export async function readPanoramaLimits(actions: CanvasActions): Promise<Panora
   };
 }
 
+const TILE_FRAME_BUDGET_MS = 10;
+const PROGRESS_INTERVAL_MS = 60;
+
+/** Yields one macrotask to the browser so paint, timers, and Cancel stay responsive during large tiled uploads. */
+function yieldToFrame(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timerId); reject(new DOMException('Cancelled', 'AbortError')); };
+    const timerId = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, 0);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /** Builds the picture straight onto the new layer, tile by tile. False when no tab could be opened; a cancel or an error leaves nothing behind. */
 export async function createPanoramaDocument({ actions, client, name, onProgress, signal, view }: {
   readonly actions: CanvasActions;
@@ -74,10 +87,20 @@ export async function createPanoramaDocument({ actions, client, name, onProgress
     install: async (bridge, registerLayer) => {
       bridge.createLayer(layer, [0, 0, 0, 0]);
       registerLayer(layer.id);
+      let frameStart = performance.now();
+      let lastProgressAt = 0;
       await client.build(view, ({ h, tileCount, tileIndex, w, x, y }, rgba) => {
         const drawn = bridge.applyImageRegion?.(layer.id, 'layer', layer.id, width, height, { x, y, w, h }, rgba, 1, true);
         if (!drawn) throw new Error(COPY.installFailed);
-        onProgress({ fraction: (tileIndex + 1) / tileCount, step: COPY.creating });
+        const now = performance.now();
+        if (tileIndex === 0 || tileIndex + 1 === tileCount || now - lastProgressAt >= PROGRESS_INTERVAL_MS) {
+          lastProgressAt = now;
+          onProgress({ fraction: (tileIndex + 1) / tileCount, step: COPY.creating });
+        }
+        if (tileIndex + 1 < tileCount && now - frameStart >= TILE_FRAME_BUDGET_MS) {
+          return yieldToFrame(signal).then(() => { frameStart = performance.now(); });
+        }
+        return undefined;
       }, signal);
     },
   });

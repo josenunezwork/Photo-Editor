@@ -90,14 +90,30 @@ export class PanoramaWorkerClient {
   }
 
   /** Every pixel the photos hold, tile by tile, so that the whole picture is never in memory. What `onTile` throws ends it. */
-  async build(view: PanoramaView, onTile: (tile: PanoramaTile, rgba: Uint8Array) => void, signal: AbortSignal): Promise<void> {
+  async build(
+    view: PanoramaView,
+    onTile: (tile: PanoramaTile, rgba: Uint8Array) => void | Promise<void>,
+    signal: AbortSignal,
+  ): Promise<void> {
     const refused: unknown[] = [];
     await this.ask({ kind: 'build', view }, 'built', {
       signal,
       meanwhile: (reply) => {
         if (reply.kind !== 'tile') return;
-        try { onTile(reply, new Uint8Array(reply.rgba)); } catch (error) { refused.push(error); }
-        this.worker?.postMessage({ kind: 'tile-done', requestId: reply.requestId, proceed: refused.length === 0 } satisfies PanoramaWorkerRequest);
+        const ack = () => {
+          if (signal.aborted) return;
+          this.worker?.postMessage({ kind: 'tile-done', requestId: reply.requestId, proceed: refused.length === 0 } satisfies PanoramaWorkerRequest);
+        };
+        try {
+          const pending = onTile(reply, new Uint8Array(reply.rgba));
+          if (pending && typeof (pending as PromiseLike<void>).then === 'function') {
+            void Promise.resolve(pending).catch((error: unknown) => { refused.push(error); }).finally(ack);
+            return;
+          }
+        } catch (error) {
+          refused.push(error);
+        }
+        ack();
       },
     });
     if (refused.length > 0) throw refused[0];

@@ -145,6 +145,57 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
 ];
 
 /**
+ * Whole sentences that mean one command and nothing else. They stand above the names of layers and above what the
+ * learned reader makes of them.
+ */
+const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^crop(?: (?:it|this|that|(?:the|this|my) (?:photo|picture|image)))?$/u, 'tool:crop'],
+  [/^(?:merge|flatten|combine) (?:all )?(?:(?:the|my|these|all) )*layers(?: together)?$/u, 'editor.image.flatten-image'],
+  [/^make (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:clear|clearer)$/u, 'editor.image.clarity'],
+  [/^(?:colou?r|colou?ri[sz]e) (?:it|this|(?:the|this|my) (?:old |black and white )?(?:photo|picture|image))(?: in)?$/u, 'editor.image.color-old-photo'],
+  [/^cut (?:me|him|her|them|us|(?:the|this|my) (?:person|man|woman|girl|boy|child|dog|cat)) out(?: of (?:it|this|(?:the|this) (?:photo|picture|background)))?$/u, 'editor.select.subject'],
+  [/^(?:add|put|write|place|stamp) (?:the |a |an |my |our |today's )?(?:date|year|name|caption|title|copyright|words)\b.*\b(?:corner|top|bottom|middle)$/u, 'editor.layer.words-on-photo'],
+  [/^add (?:the |a |an |my |our |today's )?(?:date|year|name|caption|copyright)$/u, 'editor.layer.words-on-photo'],
+  [/^(?:(?:add|make|create) )?(?:a )?(?:new )?(?:black and white|black & white) (?:adjustment )?layer$/u, 'editor.image.black-white'],
+  [/^make (?:the |my |this )?(?:text|words|letters|lettering|writing|title|headline|caption) (?:(?:a )?(?:bit|little|lot) )?(?:red|orange|yellow|green|blue|purple|pink|brown|black|white|gr[ae]y|gold|bold|italic)$/u, 'tool:text'],
+  // A flat thing seen from the side; the photo itself is straightened by turning it.
+  [/^(?:make|get|turn|lay|have|show|see|view) (?:me )?(?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard) .*(?:flat|straight|square|from the front|head[- ]on)$/u, 'editor.image.clean-up-page'],
+  [/^(?:straighten|square)(?: out| up)? (?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard)$/u, 'editor.image.clean-up-page'],
+  [/^(?:whiten|brighten|bleach) (?:the |my |his |her |their |our )?teeth$/u, 'editor.filter.touch-up-portrait'],
+  [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:top|front)$/u, 'editor.layer.move-layer-to-top'],
+  [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:bottom|back)$/u, 'editor.layer.move-layer-to-bottom'],
+  [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'editor.filter.lens-correction'],
+  [/^crop (?:(?:it|this|the (?:photo|picture|image)) )?for (?:insta|instagram|ig|facebook|tiktok|a story|social media)$/u, 'tool:crop'],
+  [/^(?:rotate|turn|tilt) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:(?:just )?a (?:little|bit|touch|tiny bit)|slightly)(?: (?:to the )?(?:left|right|clockwise|counterclockwise))?$/u, 'tool-options:crop:straighten'],
+  [/^make (?:it|this|(?:the|this|my) (?:photo|picture|image)) (?:a )?(?:vertical|portrait|landscape|horizontal)(?: format| orientation)?$/u, 'tool:crop'],
+  [/^make (?:the |this |my )?(?:photo|picture|image) (?:small|smaller|less big)$/u, 'editor.image.image-size'],
+  [/^(?:send|share|mail|e-?mail) (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:by|via|through|over|as an?|in an?) (?:e-?mail|mail|whatsapp|message|text message)$/u, 'editor.file.export-as'],
+  [/^make (?:the |those |these )?(?:vertical lines|verticals|walls|buildings?|lines) straight$/u, 'editor.filter.lens-correction'],
+  [/^(?:make (?:the |my |his |her |their )?(?:teeth|smile) (?:(?:a )?(?:bit|little) )?(?:white|whiter|brighter)|(?:whiten|brighten) (?:the |my |his |her |their )?(?:teeth|smile))$/u, 'editor.filter.touch-up-portrait'],
+  // Things in the photo itself are healed away; a layer of that name is not meant.
+  [/^(?:remove|erase|delete|take (?:out|away|off)|get rid of|clean (?:up|off)) (?:the |that |those |this |an? |all (?:the )?)?(?:(?:date|time) ?stamps?|date|price ?tags?|tags?|stickers?|trash(?: can)?|bin|garbage|sign|cars?|people|strangers?|tourists?|crumbs?|stains?|fingerprints?|smudges?|reflections?|(?:man|woman|person|guy|people|strangers?) (?:behind|beside|next to|in|on|from|at) .+)$/u, 'tool:heal'],
+  [/^(?:put|write|add|type) (?:my name|our name|the name|the price|a price|the date|a date)(?: (?:on|in|at|over|under) .+)?$|^sign (?:it|the (?:photo|picture))$/u, 'editor.layer.words-on-photo'],
+  [/^(?:add|put) (?!an? (?:frame|border)$)an? (?:(?:thin|thick|simple|small|wide|nice) )*(?:(?:black|white|gr[ae]y|red|blue|green|gold|colored) )?(?:frame|border)(?: (?:around|round|on) .+)?$/u, 'editor.image.canvas-size'],
+  [/^(?:circle|draw a circle around|put a circle around|put a box behind) .+$/u, 'tool:shape'],
+  [/^(?:(?:send|email|mail) (?:it|this|the (?:photo|picture)) (?:to my phone|by (?:e-?mail|mail)|over)|email (?:it|this|the (?:photo|picture)))$|^(?:save|put|store) (?:it|this|the (?:photo|picture)) (?:to|on|in) (?:my |the )?(?:desktop|computer|mac|phone|downloads?|photos|camera roll)$/u, 'editor.file.export-as'],
+  [/^(?:make|turn) (?:it|this|the (?:photo|picture|image)) (?:in)?to (?:a )?(?:line (?:art|drawing)|(?:pencil )?drawing)$|^make (?:it|this) look like a (?:pencil )?drawing$/u, 'editor.preset.look.pencil-sketch'],
+  [/^make (?:the )?(?:whites?|blacks?) (?:(?:a )?(?:bit|little|more) )?(?:whiter|cleaner|clean|deeper|blacker|darker|brighter)$/u, 'editor.image.levels'],
+  [/^make (?:the |all the )?white(?: parts?| areas?)? transparent$/u, 'editor.select.color-range'],
+  [/^(?:make (?:it|this) fit|fit (?:it|this) (?:to|for|on)) (?:insta|instagram|ig|facebook|tiktok|a story|my story)$/u, 'tool:crop'],
+  [/^make (?:the|my|our|this|that) (?:product|subject|person|man|woman|dog|cat|shoes?|bag|bottle|mug|cup|car|face|head|object|item) (?:(?:a )?(?:bit|little|lot|much) )?(?:bigger|larger|smaller|taller|wider)$/u, 'editor.edit.free-transform'],
+  [/^(?:fix|remove|undo) the blur$/u, 'editor.filter.unsharp-mask'],
+  [/^(?:cut|trim|chop)(?: off)? (?:the )?(?:sides?|edges?|top|bottom|ends?)$/u, 'tool:crop'],
+  [/^(?:make|turn|convert) (?:it|this|the (?:photo|picture|image)) (?:in)?to (?:an? )?(?:water ?colou?r|oil|painting)\b.*$/u, 'editor.preset.look.oil-painting'],
+  [/^make (?:me|him|her|them|us|my \p{L}+|the \p{L}+) (?:look )?(?:a (?:bit|little) )?(?:slimmer|thinner|skinnier)$/u, 'editor.tool.liquify'],
+  [/^(?:crop|cut) out (?:the |that |those )?(?:people|person|man|woman|stranger|edges?|border|bottom|top)\b.*$/u, 'tool:crop'],
+  [/^invert (?:the |this )?(?:layer )?mask$/u, 'editor.layer.invert-mask'],
+  // "Our logo on it" is a file to bring in, though a layer may be called logo.
+  [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
+];
+
+export const sureToolIdForAsk = (spoken: string): string | null => SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null;
+
+/**
  * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
  * subject (like "move the cup" or "rearrange the mug") or a simple on-device lighting/sky edit.
  * Compound requests are filtered out by `SECOND_JOB_RE` in `askEditorCommands.ts` before calling this.

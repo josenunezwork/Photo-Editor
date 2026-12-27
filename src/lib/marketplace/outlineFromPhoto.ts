@@ -1,5 +1,5 @@
 import { alphaBoundingBox } from './layout';
-import { labelComponents, squaredDistanceTransform } from './morphology';
+import { dilate, labelComponents, squaredDistanceTransform } from './morphology';
 
 interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 type Rgb = readonly [number, number, number];
@@ -629,13 +629,24 @@ function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineR
 /** How far, as a share of the product's longer side, the edge a person showed may move. */
 const BAND = 0.006;
 
-/** `mended` without the changes, piece by piece, that reach farther than the band from the edge of `alpha`. */
+/** `mended` without the changes, piece by piece, that reach farther than the band from the edge of `alpha` or cut a thin part, a stick or a strap, in two. */
 function withinBand(alpha: Uint8Array, mended: Uint8Array, w: number, h: number): Uint8Array {
   const { labels } = labelComponents(mended.map((v, i) => Number(Math.abs(v - alpha[i]!) >= 128)), w, h, 8), on = alpha.map(v => Number(v >= 128));
   const box = alphaBoundingBox(on, { width: w, height: h }), most = Math.max(2, Math.max(box?.width ?? 0, box?.height ?? 0) * BAND) ** 2;
   const toOff = squaredDistanceTransform(on.map(v => 1 - v), w, h), toOn = squaredDistanceTransform(on, w, h), far = new Set<number>();
-  labels.forEach((id, i) => { if (id && (on[i] ? toOff[i]! : toOn[i]!) > most) far.add(id); });
-  return far.size ? mended.map((v, i) => far.has(labels[i]!) ? alpha[i]! : v) : mended;
+  const parts = labelComponents(mended.map(v => Number(v >= 128)), w, h, 8), large = new Set(parts.components.filter(({ pixels }) => pixels > most).map(({ id }) => id)), beside = new Map<number, number>(), cuts = new Set<number>();
+  labels.forEach((id, i) => {
+    if (!id) return;
+    if ((on[i] ? toOff[i]! : toOn[i]!) > most) far.add(id);
+    for (const j of on[i] ? [i - 1, i + 1, i - w, i + w] : []) {
+      const part = parts.labels[j]!;
+      if (large.has(part) && (beside.get(id) ?? part) !== part) cuts.add(id);
+      if (large.has(part)) beside.set(id, part);
+    }
+  });
+  // Where a cut is undone, its soft ends go too.
+  const uncut = cuts.size ? dilate(Uint8Array.from(labels, id => Number(cuts.has(id))), w, h, 2) : null;
+  return far.size || uncut ? mended.map((v, i) => far.has(labels[i]!) || uncut?.[i] ? alpha[i]! : v) : mended;
 }
 
 /**

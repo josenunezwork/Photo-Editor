@@ -1,7 +1,7 @@
 /**
  * How cleanly the free road of the command line cuts one product off plain colored paper with a shadow. By hand:
  *
- *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh] [--only 3,17] [--run NAME] [--judge]
+ *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh|last|unseen] [--only 3,17] [--run NAME] [--judge]
  *
  * `--things` holds the cut-out products named in groundScene.ts as PNG files; none of them is in git. The photos are made once
  * and kept in --out; `method run` is started on them as a person or a program starts it, and what it wrote is compared with the
@@ -23,11 +23,13 @@ interface Row { readonly source: string; readonly status: string; readonly failu
 const args = process.argv.slice(2), value = (name: string, otherwise = ''): string => { const k = args.indexOf(name); return k < 0 ? otherwise : args[k + 1] ?? otherwise; };
 const things = resolve(value('--things', '.tmp/things')), out = resolve(value('--out', '.tmp/score-ground')), only = value('--only'), half = value('--half'), PARTS = 5, run = value('--run', 'run');
 const chosen = CASES.map((one, n) => ({ n, one })).filter(({ n, one }) => (!only || only.split(',').includes(String(n))) && (!half || one.half === half));
+/** How many of the photo's points one point of the kept outline stands for, along each side. */
+const shrunkBy = ({ size }: GroundCase): number => Math.ceil(Math.max(...size) / 2000);
 const nameOf = (n: number) => String(n).padStart(2, '0'), photoOf = (n: number, { look }: GroundCase) => join(out, 'photos', look, `${nameOf(n)}.jpg`), truthOf = (n: number) => join(out, 'truth', `${nameOf(n)}.png`);
 
 /** What lies in the result and not in the product, and what of the product is gone or changed, as shares of the product. */
 function faultsOf(n: number, one: GroundCase, file: string, { scale, translateX, translateY }: NonNullable<NonNullable<Row['execution']>['derived']>['transform']) {
-  const result = loadHandImage(file).photo, truth = loadHandImage(truthOf(n)).photo, by = one.size[0] / truth.width, w = result.width, h = result.height, share = new Float32Array(w * h), wanted = new Float32Array(w * h * 3), step = Math.max(1, Math.min(4, Math.ceil(1 / scale / by)));
+  const result = loadHandImage(file).photo, truth = loadHandImage(truthOf(n)).photo, by = shrunkBy(one), w = result.width, h = result.height, share = new Float32Array(w * h), wanted = new Float32Array(w * h * 3), step = Math.max(1, Math.min(4, Math.ceil(1 / scale / by)));
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const at = y * w + x; let sum = 0, count = 0;
     for (let v = 0; v < step; v += 1) for (let u = 0; u < step; u += 1) {
@@ -81,7 +83,7 @@ if (value('--task') === 'make') {
   for (const { n, one } of mine) if (!existsSync(truthOf(n))) {
     const { photo, share } = sceneOf(one, loadHandImage(join(things, `${one.product}.png`)).photo, n), { width, height, data } = photo;
     // The photo's own colors with the outline as alpha, small: all that the comparison needs.
-    const by = Math.ceil(Math.max(width, height) / 2000), w = Math.floor(width / by), h = Math.floor(height / by), small = new Uint8ClampedArray(w * h * 4);
+    const by = shrunkBy(one), w = Math.floor(width / by), h = Math.floor(height / by), small = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
       const sum = [0, 0, 0, 0];
       for (let v = 0; v < by; v += 1) for (let u = 0; u < by; u += 1) { const i = (y * by + v) * width + x * by + u; for (let c = 0; c < 3; c += 1) sum[c]! += data[i * 4 + c]!; sum[3]! += share[i]!; }

@@ -40,6 +40,15 @@ could only click one point or cut the photo out by hand in the editor.
 - A picture with six or more rows of words on its own ground, together at least 1.25 times as wide as the frame, is held
   as "Words and pictures, not a product photo". Words on a label do not count: they stand on the product.
 - The edge of a shown outline is as soft as the photo's own, also where the photo is no larger than the finder's copy.
+- A flat thing with four straight sides, a book, a card, a print, gets these sides as its outline, up to 26 degrees askew. A
+  round corner stays round, and rings or handles beyond the sides stay on. A thing without four clear sides is left as it is.
+- A hole that has the product's colors is shut; one that shows the ground stays open.
+- Marked in coral as left out: what the finder names, what has another color than the ground round the box, what the finder saw
+  only faintly, and a hole it doubts. A mark may lie on a shadow; the person decides.
+- A click on a scrap that touches the product parts it at the narrowest place. A click never takes more than about a third of
+  an outline where no neck parts it.
+- The last mend of the edge never cuts a thin part in two, and the shadow drawn under small feet fades instead of ending in
+  straight lines. Both only for a shown outline.
 
 ## Measured
 
@@ -48,9 +57,10 @@ them are clean at full size (9 before). The three right outlines that were refus
 9 are marked at or beside it; 5 are not (a missing foot of a stand, a finger, a dark shadow along an edge, a crumb, and a
 part in another color that was left out). The window foretold 16 of 17 refusals and no false one.
 
-Of 80 other photos, 23 come out right with at most one act (5 alone, 18 with one box, the boxes written down before any
-result), 29 with a flaw, 9 stay held, and 19 cannot be answered by one act: worn by a person, cut by the frame, a poster.
-In nine of the 29 a part of the product is gone, mostly flat printed things such as books and cards.
+Of 80 other photos, 32 come out right with at most one act (23 before these rules, the boxes written down before any result),
+21 have a flaw, 8 stay held, and 19 cannot be answered by one act: worn by a person, cut by the frame, a poster. Where a part of
+the product is gone it lies in or beside a coral mark, but for one bead at the edge of a card. These 80 were looked at twice
+while the rules were made, so the number is not one for photos nobody has seen.
 
 The poster limits were set on 235 shop photos and not yet tried on others: they hold nine of eleven posters, among them the
 flat cover of a pattern book, and no photo of a thing. The nearest was a white pack on white, with 5 rows and 1.1 widths.

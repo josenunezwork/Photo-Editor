@@ -10,7 +10,7 @@ import { carryLight } from './carriedLight';
 import { Reader, arcPose, outlinesOf, raysAt, smallCopy, type Box, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
 import { stripBetween, stripTo, type End, type Strip } from './edgeStrips';
 import { viewOf, type HoleView } from './holeView';
-import { keepToPlainSurround } from './plainSurround';
+import { buildSurroundGrid, keepToPlainSurround } from './plainSurround';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, holeDepth, largest, type TextureFillImage, type TextureFillOptions } from './textureFill';
 import { setThingsAside } from './thingsAside';
 
@@ -24,6 +24,12 @@ const WIDE = 48;
 const SAME_GROUND = 1;
 /** A line is looked for at so many places along its way. */
 const LOOKS = 40;
+
+/** Restricts patch sources to the ground (plain or patterned) using one shared downsampled grid. */
+function restrictSurround(image: TextureFillImage, roles: Uint8Array): Uint8Array | null {
+  const grid = buildSurroundGrid(image, roles);
+  return keepToPlainSurround(image, roles, grid) ?? setThingsAside(image, roles, grid);
+}
 
 /** The fill of a hole in one piece: from the ground alone where that can be told, else from all there is. */
 function fillPiece(image: TextureFillImage, roles: Uint8Array, ground: Uint8Array | null, options: TextureFillOptions): Uint8ClampedArray | null {
@@ -231,7 +237,7 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
     for (let p = from; p < from + w; p += 1, q += 1) roles[q] = n === 0 || own[p] === n ? state[p]! : FILL_IGNORED;
   }
   const piece = { width: w, height: h, data: part };
-  const ground = keepToPlainSurround(piece, roles) ?? setThingsAside(piece, roles);
+  const ground = restrictSurround(piece, roles);
   const filled = fillPiece(piece, roles, ground, options);
   if (!filled) return false;
   carryLight({ width: w, height: h, data: filled }, ground ?? roles, options.native);
@@ -293,7 +299,8 @@ function fillAlong(image: TextureFillImage, roles: Uint8Array, small: SmallCopy,
  * `options` are those of `fillTexture`.
  */
 export function fillContentAware(image: TextureFillImage, roles: Uint8Array, options: TextureFillOptions = {}): Uint8ClampedArray | null {
-  const whole = (progress = options.onProgress): Uint8ClampedArray | null => fillPiece(image, roles, keepToPlainSurround(image, roles), { ...options, onProgress: progress });
+  const whole = (progress = options.onProgress): Uint8ClampedArray | null =>
+    fillPiece(image, roles, restrictSurround(image, roles), { ...options, onProgress: progress });
   const box = holesOf(roles, null, image.width).get(0);
   if (!box || Math.min(box.x1 - box.x0, box.y1 - box.y0) < NARROW) return whole();
   const small = smallCopy(image, roles, box);

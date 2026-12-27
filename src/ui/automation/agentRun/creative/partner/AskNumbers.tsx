@@ -125,12 +125,13 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
           </g>;
         })}
       </svg>
-      {waiting.map(({ at: i, where }, k) => <button key={i} type="button" data-ask-number={i + 1} aria-label={COPY.number(COPY.fault[what].name, i + 1, rows.length, where)} aria-busy={busy === i || undefined}
+      {/* A number and the bar keep the plain keys to themselves, so that an arrow key there never moves a layer; Command+Z goes on. */}
+      {waiting.map(({ at: i, where }, k) => <button key={i} type="button" data-ask-number={i + 1} data-automation-workspace-host="true" data-ask-document-shortcuts="true" aria-label={COPY.number(COPY.fault[what].name, i + 1, rows.length, where)} aria-busy={busy === i || undefined}
         className="numeric pointer-events-auto absolute grid h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border text-[12px] font-semibold leading-none outline-none"
         style={{ left: seats[k]!.x, top: seats[k]!.y, background: 'black', color: 'var(--canvas-ink)', borderColor: near === i || busy === i ? 'var(--door)' : 'var(--canvas-ink)', boxShadow: near === i ? '0 0 0 2px var(--door)' : undefined } as CSSProperties}
         onPointerEnter={() => setNear(i)} onPointerLeave={() => setNear(null)} onFocus={() => { setNear(i); show(i); }} onBlur={() => setNear(null)} onKeyDown={keepsKeys}
         onClick={() => { root.current?.focus({ preventScroll: true }); setNear(null); numbers.press(i); }}>{busy === i ? <BusyMark progress={null} /> : i + 1}</button>)}
-      {bar && rows[at]!.command && (busy !== null || !open[at]) ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" onKeyDown={keepsKeys}
+      {bar && rows[at]!.command && (busy !== null || !open[at]) ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" data-automation-workspace-host="true" data-ask-document-shortcuts="true" onKeyDown={keepsKeys}
         className="pointer-events-auto absolute z-[1] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-floating border border-border floating-material px-1.5 py-1 text-[12px] text-primary shadow-md shadow-black/30"
         style={{ left: bar.x, top: bar.y }}>
         {foot ? <><span className="pl-1.5 text-secondary">{COPY.light}</span><ToggleGroup label={COPY.light} value={rows[at]!.lightFrom} items={COPY.lights} onValueChange={(value) => numbers.lightFrom(value as HandLightFrom)} /></> : null}

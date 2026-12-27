@@ -1,4 +1,4 @@
-import { PHOTO_DEBLUR_METHOD, photoDeblurParams } from '@/lib/photoBlurShape';
+import { PHOTO_MEND_METHOD, photoMendParams } from '@/lib/photoBlurShape';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
@@ -17,6 +17,7 @@ import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
+  cropOutputForV1,
   cropRectFromOperationV1,
   type CropOperationValueV1,
   type DenoiseOperationValueV1,
@@ -43,6 +44,7 @@ export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 1792;
 export type DeblurRequestV1 = NonNullable<ReturnType<typeof blurToUndo>>;
 
 export type DenoiseKernelRunnerV1 = (
+  /** Handed on to the worker: the buffer is empty afterwards. */
   pixels: Uint8Array,
   width: number,
   height: number,
@@ -176,13 +178,16 @@ export function denoiseFilterStrengthHV1(denoisePermille: number): number {
   return Math.max(2, Math.min(64, Math.round((Math.max(0, Math.min(1000, denoisePermille)) / 1000) * 64)));
 }
 
-/** Tells two readings of the photo's pixels apart (FNV-1a over whole pixels), in parts: a large photo takes a tenth of a second. */
+/** Lets the window draw and answer between two pieces of work. */
+const pause = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
+
+/** Tells two readings of the photo's pixels apart (FNV-1a over whole pixels), a few milliseconds at a time. */
 async function sumOfPixels(pixels: Uint8Array): Promise<number> {
-  const PART = 2_000_000, all = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2);
+  const whole = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2), piece = 4_000_000;
   let sum = 0x811c9dc5;
-  for (let from = 0; from < all.length; from += PART) {
-    if (from > 0) await new Promise(resolve => { setTimeout(resolve, 0); });
-    for (const pixel of all.subarray(from, from + PART)) sum = Math.imul(sum ^ pixel, 0x01000193);
+  for (let from = 0; from < whole.length; from += piece) {
+    for (let i = from, end = Math.min(whole.length, from + piece); i < end; i += 1) sum = Math.imul(sum ^ whole[i]!, 0x01000193);
+    await pause();
   }
   return sum >>> 0;
 }
@@ -206,7 +211,8 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
     loadingHost ??= import('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory')
       .then(({ createWholeLayerFilterWorkerHost }) => {
         if (disposed) return null;
-        workerHost = createWholeLayerFilterWorkerHost();
+        // The person waits for this one job, so it may take more of a large machine than a filter window's preview.
+        workerHost = createWholeLayerFilterWorkerHost({ maxBandWorkers: 16 });
         return workerHost;
       })
       .catch(() => null);
@@ -219,31 +225,18 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       const key = deblur ? JSON.stringify([width, height, h, deblur, await sumOfPixels(pixels)]) : null;
       if (key !== null && undone?.key === key) return undone.output;
       const host = await ensureHost();
-      // Loaded with the host, because a plain import would tie Ask's own chunk to a menu's.
-      const { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } = await import('@/lib/photoNoise');
       if (!host || disposed || signal.aborted) return null;
       if (host.busy) {
         host.cancel('Superseded Ask denoise preview.');
       }
-      let data = new Uint8ClampedArray(pixels.length);
-      data.set(pixels);
-      const noise = h > 0 ? measurePhotoNoise({ width, height, data }) : null;
-      const steps = [
-        // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
-        // the closest a smaller picture comes to the kept one. In strong grain a larger patch still tells weave from
-        // noise, and a wider search finds enough of its like.
-        ...(noise ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(noise) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h } }] : []),
-        // What is left of the grain must not be sharpened with the rest: the photo still counts as noisy as it was.
-        ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: noise
-          ? { ...photoDeblurParams(deblur.blur, deblur.amount * 0.8), noise: encodeNoiseProfile(noise) }
-          : photoDeblurParams(deblur.blur, deblur.amount) }] : []),
-      ];
-      for (const step of steps) {
-        const outcome = await host.run({ identity: host.nextIdentity('ask-denoise', 'base', 0), ...step, width, height, pixels: data }, signal);
-        if (outcome.kind !== 'ok' || signal.aborted) return null;
-        data = outcome.data as typeof data;
-      }
-      const output = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      // One job for all of it, in tiles: each step over the whole photo would copy it to the workers and back once more.
+      // The menu's default strength, 32, takes out as much as was measured.
+      const outcome = await host.run({
+        identity: host.nextIdentity('ask-denoise', 'base', 0), method: PHOTO_MEND_METHOD, params: photoMendParams(h / 32, deblur), width, height,
+        pixels: new Uint8ClampedArray(pixels.buffer as ArrayBuffer, pixels.byteOffset, pixels.byteLength),
+      }, signal);
+      if (outcome.kind !== 'ok' || signal.aborted) return null;
+      const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
       if (key !== null) undone = { key, output };
       return output;
     },
@@ -342,8 +335,6 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   ) {
     return null;
   }
-  // Reading a large photo and handing it on are two steps, with room for a frame between them.
-  if (deblur) await new Promise(resolve => { setTimeout(resolve, 0); });
   const h = denoiseFilterStrengthHV1(denoisePermille);
   const denoised = await runDenoise(sample.data, sample.width, sample.height, h, signal, deblur);
   if (!denoised || signal.aborted || denoised.length !== sample.width * sample.height * 4) return null;
@@ -384,7 +375,7 @@ export function buildGeometryKeepOperationV1(
     width: out.w,
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
-    ...((crop?.outputSquarePixels ?? 0) > 0 ? { outputSquarePixels: crop?.outputSquarePixels } : {}),
+    ...cropOutputForV1(out, crop),
   };
 }
 
@@ -421,11 +412,15 @@ export function installOrderedFrameEffectsV1(
   const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
   const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
   const trailing: AdjustmentNode[] = [];
+  const mintedIds = new Set(effectIds.map(effect => effect.effectId));
+  const frame = graph.operations[border];
+  const shrink = frame?.kind === 'crop' && frame.outputHeightPixels ? (frame.outputSquarePixels ?? 0) / cropRectFromOperationV1(compiled, frame).w : 1;
   const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
     if (!trailingIds.has(effect.id)) return true;
     trailing.push(effect);
     return false;
-  });
+    // A blur asked for before a new size keeps its look on the smaller photo. Sharpening is measured in the new pixels.
+  }).map(effect => (shrink === 1 || !mintedIds.has(effect.id) || effect.type === 'unsharp-mask' ? effect : scaleAdjustmentEffectsForPreview([effect], shrink)[0]!));
   const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) {
