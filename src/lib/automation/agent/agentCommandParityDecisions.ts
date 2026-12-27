@@ -369,6 +369,7 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
  */
 export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCommandParityDecisionV1>> = Object.freeze({
   'editor.edit.change-words-in-photo': { tier: 'reviewed-local', rationale: 'Interactive box selection, replacement typing and corner positioning on the photo.' },
+  'editor.edit.check-last-removal': { tier: 'reviewed-local', rationale: 'Reads what the last fill already found on this device and selects it; no pixels change and nothing is sent. The harness has no fill to check.' },
   'editor.edit.clear-history': { tier: 'manual-only', rationale: 'Destructive; discards the undo record the review ladder depends on.' },
   'editor.edit.clear-recent-colors': { tier: 'manual-only', rationale: 'Destructive; discards a stored user artifact.' },
   'editor.edit.combine-group-photos': { tier: 'reviewed-local', rationale: 'Interactive group-shot chooser; a person picks which shot to take each part from.' },

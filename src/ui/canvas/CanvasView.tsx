@@ -6110,7 +6110,7 @@ export function CanvasView() {
           }
           engine.tellOfFill({
             notify: showToast, message: messages.success, witness, label, documentId: currentDocument.id, layerId: layer.id, width: layerSize.w, height: layerSize.h, rect: result.rect,
-            output: result.output, other: regionUploaded && !nobodyAnswers ? ready.other : null, commit: commitLayerTileCommand, plan: planLayerTileHistory,
+            output: result.output, other: regionUploaded && !nobodyAnswers ? ready.other : null, rest: ready.rest, again: () => { void runSelectionFill(kind, label, messages); }, commit: commitLayerTileCommand, plan: planLayerTileHistory,
             stage: engine.stageSelectionFillBackup, settle: engine.settleSelectionFillHistory,
           });
         };

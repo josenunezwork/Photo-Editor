@@ -1793,6 +1793,7 @@ export function MenuBar() {
             children: [
               { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
               { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+              { commandId: 'editor.edit.check-last-removal', label: 'Check Last Removal', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: () => import('@/ui/canvas/pixelOps/lastRemoval').then(({ checkLastRemoval }) => checkLastRemoval(actions?.showToast)) },
               { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
               { label: '-' },
               { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: menuRepairCommand(actions, 'specks', openFindSpecks) },
