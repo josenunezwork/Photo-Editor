@@ -194,7 +194,8 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
         if (!operations.length && found) unable = found;
       } else if (differs && wants.has('background')) paper = { to: backdrop, wholePhoto: false };
       if (paper && !paper.wholePhoto && one?.unsure.has(refId)) {
-        if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
+        // Without a sure outline its paper cannot be lit by itself, and the light that suits the product alone would leave that paper tinted.
+        if (!operations.length || read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };
         paper = null;
       }
       if (paper && !photo.smooth) { paper = null; replace = true; }

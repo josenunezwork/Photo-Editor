@@ -118,6 +118,8 @@ const NO_FIT = 9;
 const GOOD_FIT = 3.5;
 /** A product with less color than this, a white shoe, says nothing about how strong the colors are: a tinted light would pass for it. */
 const COLORLESS = 5;
+/** Two papers further apart than this look like two papers side by side. */
+const SEEN_PAPER = 3;
 
 export interface ProductLight {
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
@@ -157,7 +159,10 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   }
   const within = readings.filter(reading => !reading.beyond && reading.off <= GOOD_FIT);
   const best = (within.length ? within : readings).reduce((a, b) => b.cost < a.cost ? b : a);
-  return best.off <= NO_FIT ? best : null;
+  if (best.off > NO_FIT) return null;
+  // Six tones of a product outvote its paper: where the light that suits them would leave a tint on the paper, the paper is lit to its own color.
+  const after = labOf(relit(own.paper, knobsOf(best.operations)));
+  return best.beyond || best.paper || Math.hypot(...after.map((value, c) => value - paper.wanted[c]!)) <= SEEN_PAPER ? best : { ...best, paper: true };
 }
 
 /**

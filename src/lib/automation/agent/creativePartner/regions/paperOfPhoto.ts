@@ -243,7 +243,7 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
 }
 
 /** So close to the color of the paper's own shadow, and the rest of the product so far from it, that the two cannot be mixed up. */
-const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8, SHADOW_LEAST = 0.006, RUN_OUT = 8;
+const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8, SHADOW_LEAST = 0.006, RUN_OUT = 8, SHADOW_TOLD = 0.007;
 /**
  * The shadow a product throws to one side, where the outline took it along: it hangs on the foot, has the one color this
  * paper has with less light, and runs out softly, where a pale sole or cup ends sharply. Left in, it puts the product
@@ -274,6 +274,8 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
   // The shaded side of a white vase comes close to a cream paper's shadow: there only what is nearer still is shadow. (`middle` sorted them.)
   near = Math.min(SHADOW_NEAR, rest[Math.floor(rest.length * 0.15)]! * 0.45);
+  // A gray product is the very color of a shadow. By color the two cannot be told apart, so nothing is taken from it.
+  if (near < SHADOW_TOLD) return out;
   // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
