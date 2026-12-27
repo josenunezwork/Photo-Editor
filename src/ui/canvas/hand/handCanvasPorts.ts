@@ -223,7 +223,7 @@ function ensureHandWorker(): Worker | null {
     }
     if (data.kind === 'fold') {
       const pixels = ownBuffer(data.pixels) ?? data.pixels.slice().buffer;
-      void import('../restore-old-photo-lazy/restoreWorkerHost')
+      void import('@/ui/canvas/restore-old-photo-lazy/restoreWorkerHost')
         .then(({ findFoldInWorker }) => findFoldInWorker({ kind: 'fold', width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
         .catch(() => null)
         .then((fold) => {
