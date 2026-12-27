@@ -177,18 +177,18 @@ function regrown(list: readonly number[], steps: number, wall: Uint8Array, width
 }
 
 type Beside = ReturnType<typeof besidePaper>;
-function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: number, height: number): Uint8Array {
+function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: number, height: number, gap = GAP): Uint8Array {
   const count = width * height, sure = (i: number) => tint[i]! > SURE_TINT || level[i]! < SURE_DARKER || level[i]! > SURE_LIGHTER;
   const wall = new Uint8Array(count);
   for (let i = 0; i < count; i += 1) if (edge[i] || sure(i)) wall[i] = 1;
   // Paper is what the frame's edge reaches on a way wider than any gap in the outline, and what lies close beside that.
-  const thick = widened(wall, GAP, width, height), frame: number[] = [];
+  const thick = widened(wall, gap, width, height), frame: number[] = [];
   for (let x = 0; x < width; x += 1) frame.push(x, count - width + x);
   for (let y = 0; y < height; y += 1) frame.push(y * width, y * width + width - 1);
   // Beside the frame the way is narrow because the photo ends there.
-  for (const at of frame) { const x = at % width, y = (at - x) / width; for (let k = 0; k <= GAP; k += 1) for (const to of [!x ? at + k : x === width - 1 ? at - k : -1, !y ? at + k * width : y === height - 1 ? at - k * width : -1]) if (to >= 0) thick[to] = wall[to]!; }
+  for (const at of frame) { const x = at % width, y = (at - x) / width; for (let k = 0; k <= gap; k += 1) for (const to of [!x ? at + k : x === width - 1 ? at - k : -1, !y ? at + k * width : y === height - 1 ? at - k * width : -1]) if (to >= 0) thick[to] = wall[to]!; }
   const out = new Uint8Array(count).fill(1);
-  for (const at of regrown(regions(i => !thick[i], frame, width, count).flat(), GAP, wall, width)) out[at] = 0;
+  for (const at of regrown(regions(i => !thick[i], frame, width, count).flat(), gap, wall, width)) out[at] = 0;
   // What only that kept out is paper after all where it looks like nothing else: the space between two ear cups.
   const thin = widened(wall, 1, width, height), open = regions(i => !thin[i], frame, width, count).flat(), reached = new Uint8Array(count);
   for (const at of open) reached[at] = 1;
@@ -242,6 +242,13 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
   for (let i = 0; i < own.length; i += 1) if (band[i] && most[i]! > 0.5) silhouette[i] = 1;
 }
 
+/** The share of a product further than this in color, or darker, than its paper: a red mug is, a cream lampshade on tinted paper is not. */
+function shareOf(silhouette: Uint8Array, { level, tint }: Beside, otherTint: number, darker: number): number {
+  let inside = 0, strong = 0;
+  for (let i = 0; i < silhouette.length; i += 1) if (silhouette[i]) { inside += 1; if (tint[i]! > otherTint || level[i]! < darker) strong += 1; }
+  return strong / Math.max(1, inside);
+}
+
 /** The paper of a photo already reduced to a few hundred pixels, or null where there is no one smooth, light paper. */
 export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoPaper | null {
   const loose = new Uint8Array(width * height), [r, g, b] = [LINEAR[Math.round(edge[0])]!, LINEAR[Math.round(edge[1])]!, LINEAR[Math.round(edge[2])]!];
@@ -256,14 +263,16 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
   let beside = besidePaper(data, surface, width, height), silhouette = silhouetteOf(beside, otherTint, width, height);
   surface = fitBackdrop(width, height, data, silhouette);
   if (!surface) return null;
-  beside = besidePaper(data, surface, width, height); silhouette = silhouetteOf(beside, otherTint, width, height);
+  beside = besidePaper(data, surface, width, height);
+  // A strongly colored product shows by its color, so its outline needs no faint edges and no gaps closed: that would only
+  // take the shadow beside it along.
+  silhouette = silhouetteOf(beside, otherTint, width, height);
+  const colorful = shareOf(silhouette, beside, SURE_TINT, SURE_DARKER) > 0.5, strong = shareOf(silhouette, beside, 0.6, 0.15) > 0.58;
+  if (strong) { beside.edge = beside.sharp; silhouette = silhouetteOf(beside, otherTint, width, height, 1); }
   const band = withBand(silhouette, width, height);
-  takeBackBites(silhouette, band, beside, width, height);
+  if (!strong) takeBackBites(silhouette, band, beside, width, height);
   wholePieces(silhouette, () => true, width, height);
   const { level, tint, sharp, edge: edges } = beside, product = Uint8Array.from(silhouette), every = Array.from({ length: product.length }, (_, i) => i);
-  let inside = 0, colorful = 0;
-  for (let i = 0; i < product.length; i += 1) if (silhouette[i]) { inside += 1; if (tint[i]! > SURE_TINT || level[i]! < SURE_DARKER) colorful += 1; }
-  const strong = colorful > inside * 0.5;
   const rim = widened(silhouette.map(on => on ? 0 : 1), GAP, width, height), thick = widened(edges, GAP, width, height);
   for (const list of regions(i => silhouette[i] === 1 && !sharp[i] && tint[i]! <= otherTint && level[i]! >= OTHER_DARKER, every, width, product.length)) {
     if (list.length < product.length * 0.001) continue;
@@ -271,7 +280,7 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
     for (const at of list) { light += level[at]! / list.length; off += tint[at]! / list.length; if (tint[at]! < 0.012 && level[at]! > 0.96 && level[at]! < 1.02) bare += 1; beside += rim[at]!; }
     // Paper in a shadow looks like a pale product in its own; where the rest is strongly colored it can only be paper,
     // unless it lies along the outline as a white sole does.
-    if (isBarePaper(list, level, tint) || strong && beside < list.length * 0.1 && off < OPENING_TINT && light > OPENING_DARKER && light < OPENING_LIGHTER) for (const at of list) product[at] = 0;
+    if (isBarePaper(list, level, tint) || colorful && beside < list.length * 0.1 && off < OPENING_TINT && light > OPENING_DARKER && light < OPENING_LIGHTER) for (const at of list) product[at] = 0;
     // Where the edge between them has gaps, most of an opening still lies apart from the product.
     else if (bare > list.length * 0.5) {
       const own = new Set(list);
@@ -279,8 +288,8 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
     }
   }
   // The product as the paper's color tells it apart, with the pale edges that hang on it.
-  const colored = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, outline: joined(colored, i => edges[i] === 1 && level[i]! > PALE, width, height) };
+  const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
+  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && level[i]! > PALE, width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */

@@ -73,7 +73,8 @@ async function carriedPhoto(renderer: Compositor, document: Document, request: P
   if (!frame || !frameRedraws(frame, document)) return null;
   if (Math.max(frame.width, frame.height) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
   // A large photo takes a second to read and draw, so neither may hold the window.
-  const pixels = async () => (await renderer.readCompositePixelsSrgbAsync?.(document) ?? renderer.readCompositePixelsSrgb(document)).data;
+  // The reader is loaded first: loaded only during a read, it would read what the window has drawn in the meantime.
+  const pixels = async () => (await renderer.loadAsyncReadback?.() && await renderer.readCompositePixelsSrgbAsync(document) || renderer.readCompositePixelsSrgb(document)).data;
   const size = { width: document.width, height: document.height };
   const { width, height, data } = await askPreparationWorkerClient.cutSetFrame(await pixels(), size, frame) ?? cutAskSetFrame(await pixels(), size, frame);
   return { width, height, rgba: data, alpha: null };
