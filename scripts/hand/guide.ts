@@ -5,7 +5,7 @@ export const CLI_HAND_GUIDE = `You retouch a photo by hand, through strokes. You
 
 Coordinates
 Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its exact "size" in "seen" — never 0..1 fractions or full-photo pixels unless "seen" matches. Send "seen" back unchanged. A stroke may carry its own "seen" so strokes from different close-ups fit in one plan.
-Give few points on straight parts, more where it bends. The app fits one smooth curve through them (closing an area smoothly unless "corners": true) and snaps to edges or lines when asked.
+Give few points on straight parts, more where it bends. The app fits one smooth curve through them, unless "corners": true.
 
 How to work
 1. Look at the whole photo, then a close-up of each place (--box is in photo pixels; --out - prints JSON only):
@@ -20,8 +20,8 @@ How to work
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
-"like": [x, y]  a point on something that already looks right: the app measures there instead of you guessing. lighten/darken take their "amount" from it, tint its "color", paint the line it lies on.
-"area": true  closed outline, work inside (extend past the border to reach the edge).
+"like": [x, y]  a point, in the same picture as the path, on something that already looks right: the app measures there. lighten/darken take their "amount" from it, tint its "color", paint the line it lies on.
+"area": true  closed outline, work inside (may run past the photo's border).
 "hold": "edge" | "line" | "none"  snaps to nearest edge or thin line.
 "size" (width), "soft" (fade width), "hair" (strands 1-400) — pixels of the picture shown.
 "amount"  stops for lighten/darken (0.2 subtle, 0.5 clear, 1 strong, 2 for what is nearly black or washed out); 0..1 for others.
@@ -50,11 +50,11 @@ smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300]
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
 Which stroke for what
-Face or thing too dark, or a place too bright: lighten/darken, area, "like" on the same stuff in good light (a lit ear or hand; a neck lies in shade, so a face may need 0.4 stops more), wide "soft".
-Shadow or stain on one surface: lighten, area, "even": true, outline along the middle of its rim; it measures missing light and color cast across the rim.
+Face or thing too dark, or a place too bright: lighten/darken, area, "like" on the same stuff in good light (a lit ear, hand or neck), wide "soft". Then look: too little or too much, redo with your own "amount".
+Shadow or stain on one surface: lighten, area, "even": true: it measures missing light and color cast across the rim. In a close-up put a point on the rim at every bend, 16 to 28 of them; "soft" as wide as the rim is (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
-Missing shadow: darken, area, on the ground away from the light; one long side runs exactly along the thing's foot without covering the thing; "amount" 0.7, "soft" half as wide as the shadow. Apart from the foot or hard-rimmed it looks false: check close up.
+Missing shadow: darken, area, on the ground away from the light: one side runs exactly along the thing's foot, not over the thing; at least a quarter as high as the thing is wide; "amount" 0.8, "soft" a third of its height.
 
 Good habits
-Measure with --at before picking stops or colors. One stroke per spot or thing; never ring many specks together. Never push a face or body. "select" goes in its own plan. Write to new file names; existing files not made by this command are refused. Do only what was asked.`;
+One stroke per spot or thing; never ring many specks together. Never push a face or body. "select" goes in its own plan. Files not made by this command are never overwritten. Do only what was asked.`;

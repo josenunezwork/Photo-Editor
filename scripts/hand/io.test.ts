@@ -219,7 +219,11 @@ describe('hand CLI image I/O', () => {
     expect(entry!.stroke).not.toHaveProperty('like');
     expect(loadHandImage(at('out.png')).photo.data[(120 * 320 + 70) * 4]).toBeGreaterThan(184);
     expect(readFileSync(at('close.jpg')).length).toBeGreaterThan(0);
-    writeFileSync(at('both.json'), JSON.stringify({ strokes: [{ ...stroke, amount: 1 }] }));
-    await expect(runHandCli(['play', at('photo.png'), at('both.json'), '--out', at('two.png')], silent)).rejects.toThrow('leave out "amount"');
+    // A number given beside it counts for nothing, and a wall without a line is not taken for one.
+    writeFileSync(at('both.json'), JSON.stringify({ strokes: [{ ...stroke, amount: 0.2 }] }));
+    await runHandCli(['play', at('photo.png'), at('both.json'), '--out', at('two.png')], silent);
+    expect(readFileSync(at('two.png'))).toEqual(readFileSync(at('out.png')));
+    writeFileSync(at('line.json'), JSON.stringify({ strokes: [{ tool: 'paint', like: [250, 120], path: [[260, 120], [300, 120]] }] }));
+    await expect(runHandCli(['play', at('photo.png'), at('line.json'), '--out', at('three.png')], silent)).rejects.toThrow('No line was found');
   });
 });

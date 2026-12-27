@@ -13,7 +13,8 @@ type Raw = Readonly<Record<string, unknown>>;
 type Rgb = readonly [number, number, number];
 export type LikeAnswer = { readonly stroke: Raw; readonly told: string } | { readonly wrong: string };
 
-const LIKE_TOOLS = ['lighten', 'darken', 'tint', 'paint'];
+/** What is measured at "like", for each tool that takes it; a number given beside it counts for nothing. */
+const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size'] };
 /** Less than so many stops is no difference anybody sees. */
 const SAME_LIGHT = 0.08;
 const MOST_STOPS = 3;
@@ -32,6 +33,31 @@ function lightUnder(photo: HandPhoto, stroke: HandStroke): number | null {
     seen.push(lightOf(LINEAR[photo.data[at]!]!, LINEAR[photo.data[at + 1]!]!, LINEAR[photo.data[at + 2]!]!));
   }
   return seen.length ? Math.max(0.002, middleOfList(seen)) : null;
+}
+
+/**
+ * The middle light of the stuff the point lies on, outside the stroke: from the point over whatever goes on in the same color.
+ * One pixel would say more about a fold or the shade under a chin than about the neck.
+ */
+function lightOfStuff(photo: HandPhoto, stroke: HandStroke, at: HandPoint): number {
+  const k = Math.max(1, Math.max(photo.width, photo.height) / 500), { width: w, height: h, data } = shrunk(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, k), kx = photo.width / w, ky = photo.height / h;
+  const own = stroke.area ? coverInside((stroke.corners ? stroke.path : curveThrough(stroke.path, true)).map((p) => ({ x: p.x / kx, y: p.y / ky })), 0, { width: w, height: h }) : null;
+  const inside = (x: number, y: number) => own !== null && x >= own.rect.x && y >= own.rect.y && x < own.rect.x + own.rect.w && y < own.rect.y + own.rect.h && own.data[(y - own.rect.y) * own.rect.w + x - own.rect.x]! > 0.1;
+  const stuff = (i: number) => { const [r, g, b] = [0, 1, 2].map((c) => LINEAR[data[i * 4 + c]!]! + 0.004) as [number, number, number]; return { hue: [Math.log(r / g), Math.log(b / g)] as const, light: Math.max(0.002, lightOf(r, g, b) - 0.004) }; };
+  const first = Math.min(h - 1, Math.round(at.y / ky)) * w + Math.min(w - 1, Math.round(at.x / kx)), like = stuff(first), seen = new Uint8Array(w * h), list = [first], lights: number[] = [];
+  seen[first] = 1;
+  for (let i = list.pop(); i !== undefined; i = list.pop()) {
+    const { light } = stuff(i), x = i % w, y = (i - x) / w;
+    lights.push(light);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy, next = ny * w + nx;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[next] || inside(nx, ny)) continue;
+      const one = stuff(next);
+      if (Math.hypot(one.hue[0] - like.hue[0], one.hue[1] - like.hue[1]) > 0.2 || Math.abs(Math.log2(one.light / light)) > 0.5) continue;
+      seen[next] = 1; list.push(next);
+    }
+  }
+  return middleOfList(lights);
 }
 
 /** An end of a line that breaks off: its middle, where it was heading, and how wide it is. */
@@ -90,6 +116,12 @@ function lineBetween(photo: HandPhoto, stroke: HandStroke, like: HandPoint): { r
   const hint = stroke.path.map(small), here = pieceFrom(start), from = (p: HandPoint) => here.reduce((least, q) => Math.min(least, Math.hypot(p.x - q.x, p.y - q.y)), Infinity), way = from(hint[0]!) <= from(hint.at(-1)!) ? hint : [...hint].reverse();
   const gap = { x: (way[0]!.x + way.at(-1)!.x) / 2, y: (way[0]!.y + way.at(-1)!.y) / 2 }, first = endOf(here, gap, colorAt);
   if (!first) return null;
+  // A line stands out from what lies on both sides of it; an even wall that only changes slowly has none.
+  const beside = [-1.5, 1.5].map((side) => apart(first.color, [0, 1, 2].map((c) => middleOfList([1, 2, 3].map((back) => {
+    const x = first.at.x - first.to.x * first.wide * back - first.to.y * first.wide * side, y = first.at.y - first.to.y * first.wide * back + first.to.x * first.wide * side;
+    return colorAt({ x: Math.max(0, Math.min(w - 1, x)), y: Math.max(0, Math.min(h - 1, y)) })[c]!;
+  })))));
+  if (Math.min(...beside) < 20) return null;
   let last: LineEnd | null = null;
   const goal = way.at(-1)!, search = Math.max(3 * first.wide, 40 * Math.max(1, stroke.scale) / k);
   const spots = Array.from({ length: w * h }, (_, at) => at).filter((at) => !taken[at] && Math.hypot(at % w - goal.x, Math.floor(at / w) - goal.y) < search && isInk(at)).sort((a, b) => Math.hypot(a % w - goal.x, Math.floor(a / w) - goal.y) - Math.hypot(b % w - goal.x, Math.floor(b / w) - goal.y));
@@ -110,17 +142,14 @@ function lineBetween(photo: HandPhoto, stroke: HandStroke, like: HandPoint): { r
 
 /** Puts what is measured at "like" into the stroke. `seen` is that of the plan; the stroke's own counts first. */
 export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefined): LikeAnswer {
-  const { like, ...stroke } = raw, tool = String(stroke.tool), own = stroke.seen === undefined ? seen : parseHandSeen(stroke.seen) ?? undefined;
-  if (!LIKE_TOOLS.includes(tool)) return { wrong: `"like" is for ${LIKE_TOOLS.join(', ')}.` };
+  const tool = String(raw.tool), measured = MEASURED[tool], { like, ...stroke } = Object.fromEntries(Object.entries(raw).filter(([name]) => !measured?.includes(name))) as Raw, own = stroke.seen === undefined ? seen : parseHandSeen(stroke.seen) ?? undefined;
+  if (!measured) return { wrong: `"like" is for ${Object.keys(MEASURED).join(', ')}.` };
   if (!Array.isArray(like) || like.length !== 2 || !like.every((v) => typeof v === 'number' && Number.isFinite(v))) return { wrong: '"like" is one point [x, y] on what already looks as it should.' };
-  if (tool === 'paint' ? stroke.color !== undefined || stroke.size !== undefined : tool === 'tint' ? stroke.color !== undefined : stroke.amount !== undefined || stroke.even !== undefined) {
-    return { wrong: `"like" measures ${tool === 'paint' ? '"color" and "size"' : tool === 'tint' ? '"color"' : 'how much light it takes: leave out "amount" and "even"'}${tool === 'paint' || tool === 'tint' ? ': leave them out' : ''}.` };
-  }
   const probe = { ...stroke, ...(tool === 'paint' ? { color: '#000000', size: 1 } : tool === 'tint' ? { color: '#000000' } : { amount: 0.5 }) };
   const read = readHandPlan({ ...(own ? { seen: own } : {}), strokes: [probe] }, photo);
   if ('wrong' in read) return { wrong: read.wrong.replace(/^Stroke 1: /u, '') };
   const parsed = read.plan.strokes[0]!, [there] = measurePoints(photo, [[like[0] as number, like[1] as number]], own ? { seen: own } : {}), at = { x: there!.photo[0], y: there!.photo[1] };
-  if (at.x < 0 || at.y < 0 || at.x >= photo.width || at.y >= photo.height) return { wrong: '"like" lies outside the photo.' };
+  if (at.x < 0 || at.y < 0 || at.x >= photo.width || at.y >= photo.height) return { wrong: `"like" lies outside the photo: it is a point in the same picture as "path"${own ? ` (${own.size[0]} by ${own.size[1]})` : ''}.` };
   if (tool === 'paint') {
     if (parsed.area || parsed.drawn || parsed.path.length < 2) return { wrong: '"like" with paint goes on with a line: "path" runs from where it breaks off to where it should end.' };
     const line = lineBetween(photo, parsed, at);
@@ -134,8 +163,8 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   const under = lightUnder(photo, parsed), color = [1, 3, 5].map((i) => LINEAR[parseInt(there!.color.slice(i, i + 2), 16)]!), light = Math.max(0.002, lightOf(color[0]!, color[1]!, color[2]!));
   if (under === null) return { wrong: 'The path lies outside the photo.' };
   if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
-  const stops = Math.log2(light / under) * (tool === 'lighten' ? 1 : -1);
+  const stops = Math.log2(lightOfStuff(photo, parsed, at) / under) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
   const amount = Number(Math.min(MOST_STOPS, stops).toFixed(2));
-  return { stroke: { ...stroke, amount }, told: `The place needs ${amount} stops to be as light as "like".` };
+  return { stroke: { ...stroke, amount }, told: `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
 }

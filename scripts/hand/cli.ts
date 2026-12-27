@@ -408,7 +408,9 @@ async function runLook(
   }
 
   const named = defaultLookPath(photoPath, draftFile && compare ? 'compare' : 'look', box), folder = flags.get('--out-dir');
-  const target = outPath ?? (typeof folder === 'string' ? join(folder, basename(named)) : named);
+  // A second close-up of the same place gets a name of its own.
+  let target = outPath ?? (typeof folder === 'string' ? join(folder, basename(named)) : named);
+  for (let n = 2; !outPath && existsSync(target); n += 1) target = target.replace(/(?:~\d+)?\.jpg$/u, `~${n}.jpg`);
   if (target !== '-') {
     assertAllowedPath(target);
     const resolvedTarget = resolve(target);
@@ -481,7 +483,7 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   const outPath = typeof outFlag === 'string' ? outFlag : positional.length === 3 ? positional[2]! : undefined;
   const maxPositional = typeof outFlag === 'string' ? 2 : 3;
   if (positional.length > maxPositional) stop('A plan belongs to one photo at a time; run each photo with its own plan.');
-  if (positional.length < 2 || !outPath) stop('Give one photo, one plan file, and --out RESULT.');
+  if (positional.length < 2 || !outPath) stop('Give the photo first, then the plan: play PHOTO PLAN.json --out RESULT.');
   const inputPath = resolve(positional[0]!), planArg = positional[1]!;
   const chained = readSidecar(inputPath);
   const sourcePath = chained ? chained.source : inputPath;
@@ -584,9 +586,7 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   const { photo, meta } = loadHandImage(state.source);
   let entry = adjusted.entry;
   if ('like' in entry.stroke) {
-    // What "like" measures takes the place of the numbers the stroke had before.
-    const measured = ['amount', 'even', 'color', ...(entry.stroke.tool === 'paint' ? ['size'] : [])].filter((name) => !(name in (parsedReplace ?? {})));
-    const [stroke] = (withLikes({ ...(entry.seen ? { seen: entry.seen } : {}), strokes: [Object.fromEntries(Object.entries(entry.stroke).filter(([name]) => !measured.includes(name)))] }, () => photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes;
+    const [stroke] = (withLikes({ ...(entry.seen ? { seen: entry.seen } : {}), strokes: [entry.stroke] }, () => photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes;
     entry = { ...entry, stroke: stroke! };
   }
   const updated = state.entries.map((one, i) => (i === index ? entry : one));
