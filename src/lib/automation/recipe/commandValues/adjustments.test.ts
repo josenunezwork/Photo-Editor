@@ -113,15 +113,20 @@ describe('adjustment command values', () => {
     expect(adjustmentOpacityParamName('sketch')).toBe('opacity');
     expect(adjustmentOpacityParamName('exposure')).toBe('strength');
 
-    // Units and notes are readable for percent, stop, pixel and paired-axis sliders.
+    // Units and notes are readable for percent, stop, pixel, lens-correction and paired-axis sliders without repeating bounds.
     const exposure = ADJUSTMENT_COMMAND_VALUES['editor.image.exposure']!.find((spec) => spec.name === 'exposure')!;
     expect(exposure).toMatchObject({ kind: 'number', unit: 'stops' });
     expect(exposure.about).not.toContain('in stops');
+    const strength = ADJUSTMENT_COMMAND_VALUES['editor.image.exposure']!.find((spec) => spec.name === 'strength')!;
+    expect(strength.about).not.toContain('0 to 1');
     const contrast = ADJUSTMENT_COMMAND_VALUES['editor.image.brightness-contrast']!.find((spec) => spec.name === 'contrast')!;
     expect(contrast.about).toContain('25 percent');
     const blur = ADJUSTMENT_COMMAND_VALUES['editor.filter.gaussian-blur']!.find((spec) => spec.name === 'stdDevX')!;
     expect(blur).toMatchObject({ kind: 'number', unit: 'px' });
     expect(blur.about).toContain('stdDevY');
+    const xShift = ADJUSTMENT_COMMAND_VALUES['editor.filter.lens-correction']!.find((spec) => spec.name === 'xShift')!;
+    expect(xShift.about).toContain('shift');
+    expect(xShift.about).not.toContain('-100 to 100');
   });
 
   it('fills declared defaults while keeping required parameters strict and refusing out-of-range values', () => {
@@ -240,13 +245,8 @@ describe('adjustment command values', () => {
     expect(adjustmentSettingsFromCommandValues('selective-color', sc.value).params?.cyan).toEqual([0, 0, 0, 0, 0.3, 0, 0, 0, 0]);
   });
 
-  it('refuses invisible no-op calls on identity-at-default adjustments and zero strength without changing History', async () => {
-    const handler = adjustmentValueCommand(
-      'exposure',
-      'effect',
-      (type, settings) => useEditorStore.getState().addEffectToActiveLayer(type, settings),
-      () => undefined,
-    );
+  it('refuses invisible no-op calls on identity-at-default adjustments, zero-effect filters, and zero strength without changing History', async () => {
+    const handler = adjustmentValueCommand('exposure', 'effect', () => undefined);
 
     const empty = parseEditorCommandParameters(ADJUSTMENT_COMMAND_VALUES['editor.image.exposure']!, {});
     expect(empty.ok).toBe(true);
@@ -272,6 +272,22 @@ describe('adjustment command values', () => {
     if (cmDefault.ok && cmMono.ok) {
       expect(adjustmentNoOpReason('channel-mixer', cmDefault.value)).toBeTruthy();
       expect(adjustmentNoOpReason('channel-mixer', cmMono.value)).toBeNull();
+    }
+
+    // Explicit zero-effect filter values are refused; their non-zero defaults still run.
+    for (const [id, type, params] of [
+      ['editor.filter.gaussian-blur', 'gaussian-blur', { stdDevX: 0, stdDevY: 0 }],
+      ['editor.filter.unsharp-mask', 'unsharp-mask', { stdDev: 0 }],
+      ['editor.filter.pixelize', 'pixelize', { sizeX: 1, sizeY: 1 }],
+      ['editor.image.clarity', 'clarity', { amount: 0 }],
+    ] as const) {
+      const zero = parseEditorCommandParameters(ADJUSTMENT_COMMAND_VALUES[id]!, params);
+      const def = parseEditorCommandParameters(ADJUSTMENT_COMMAND_VALUES[id]!, {});
+      expect(zero.ok && def.ok, id).toBe(true);
+      if (zero.ok && def.ok) {
+        expect(adjustmentNoOpReason(type, zero.value), `${id} zero`).toBeTruthy();
+        expect(adjustmentNoOpReason(type, def.value), `${id} default`).toBeNull();
+      }
     }
 
     // Non-identity ops (Posterize default 8 levels) still run with `{}`.
@@ -334,12 +350,7 @@ describe('adjustment command values', () => {
 
   it('routes validated command values directly without opening a panel, while zero-arg calls keep the menu path', async () => {
     let opened = 0;
-    const handler = adjustmentValueCommand(
-      'exposure',
-      'effect',
-      (type, settings) => useEditorStore.getState().addEffectToActiveLayer(type, settings),
-      () => { opened += 1; },
-    );
+    const handler = adjustmentValueCommand('exposure', 'effect', () => { opened += 1; });
 
     handler(undefined);
     handler({ exposure: 1 }); // Plain object (not minted by parseEditorCommandParameters) must stay on the menu path.

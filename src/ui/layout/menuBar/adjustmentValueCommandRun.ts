@@ -3,7 +3,6 @@ import {
   adjustmentSettingsFromCommandValues,
 } from '@/lib/automation/recipe/commandValues/adjustments';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import type { AdjustmentInitialSettings } from '@/lib/effect/patternSize';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -21,7 +20,6 @@ export function runAdjustmentWithValues(
   asked: Document | null,
   values: EditorCommandParameters,
   target: 'effect' | 'layer',
-  apply: (type: AdjustmentOpType, settings?: AdjustmentInitialSettings) => void,
 ): unknown {
   if (!asked) return refused('run-document-missing', 'Open a photo first.');
   const before = useEditorStore.getState().document;
@@ -40,7 +38,10 @@ export function runAdjustmentWithValues(
     }
   });
   try {
-    apply(type, adjustmentSettingsFromCommandValues(type, values));
+    const settings = adjustmentSettingsFromCommandValues(type, values);
+    const store = useEditorStore.getState();
+    if (target === 'layer') store.addAdjustmentLayer(type, settings);
+    else store.addEffectToActiveLayer(type, settings);
   } finally {
     unsubscribe();
   }

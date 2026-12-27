@@ -246,7 +246,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     label,
     disabled: !hasDocument,
     managesFocusOnClose: true,
-    onSelect: adjustmentValueCommand(type, 'layer', addAdjustmentLayer, () => openNewAdjustmentLayer(() => addAdjustmentLayer(type))),
+    onSelect: adjustmentValueCommand(type, 'layer', () => openNewAdjustmentLayer(() => addAdjustmentLayer(type))),
   });
 
   const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);

@@ -98,7 +98,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
     const item: DropdownItem = def.params.length === 0 ? base : {
       ...base,
       managesFocusOnClose: true,
-      onSelect: adjustmentValueCommand(type, 'effect', addEffectToActiveLayer, () => {
+      onSelect: adjustmentValueCommand(type, 'effect', () => {
         if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
         openToneAdjustmentOfType(type, binding.onSelect, true);
       }),

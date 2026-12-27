@@ -24,87 +24,121 @@ interface RangeArrayConfig {
   readonly options: readonly string[];
 }
 
-const RANGE_ARRAY_CONFIGS: Readonly<Partial<Record<AdjustmentOpType, RangeArrayConfig>>> = Object.freeze({
-  'hue-saturation': Object.freeze({
+const RANGE_ARRAY_CONFIGS: Readonly<Partial<Record<AdjustmentOpType, RangeArrayConfig>>> = {
+  'hue-saturation': {
     about: 'which color range to change',
     defaultOption: 'all',
     options: Object.freeze(HUE_RANGE_LABELS.map((label) => (label === 'All colors' ? 'all' : label.toLowerCase()))),
-  }),
-  'color-balance': Object.freeze({
+  },
+  'color-balance': {
     about: 'which tonal range to shift',
     defaultOption: 'midtones',
     options: Object.freeze(['shadows', 'midtones', 'highlights']),
-  }),
-  'selective-color': Object.freeze({
+  },
+  'selective-color': {
     about: 'which color range to change',
     defaultOption: 'reds',
     options: Object.freeze(SELECTIVE_COLOR_RANGES.map((label) => label.toLowerCase())),
-  }),
-});
+  },
+};
 
 /**
- * Ops whose shipped defaults leave every pixel unchanged. If every listed key still holds its default,
- * running the command would only stack an invisible no-op node in History.
+ * Ops that leave every pixel unchanged when every listed parameter is 0.
+ * Refused before creating a node so callers never stack an invisible no-op step in History.
  */
-const IDENTITY_AT_DEFAULT_ACTIVE_KEYS: Readonly<Partial<Record<AdjustmentOpType, readonly string[]>>> = Object.freeze({
-  'brightness-contrast': Object.freeze(['brightness', 'contrast']),
-  'channel-mixer': Object.freeze(['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb', 'monochrome']),
-  'color-balance': Object.freeze(['cyanRed', 'magentaGreen', 'yellowBlue']),
-  'color-temperature': Object.freeze(['temperature', 'tint']),
-  exposure: Object.freeze(['blackLevel', 'exposure']),
-  'hue-saturation': Object.freeze(['hue', 'saturation', 'lightness']),
-  'lens-correction': Object.freeze(['main', 'edge', 'zoom', 'xShift', 'yShift', 'brighten', 'caRed', 'caBlue']),
-  'lens-distortion': Object.freeze(['main', 'edge', 'zoom']),
-  'selective-color': Object.freeze(['cyan', 'magenta', 'yellow', 'black']),
-  'shadows-highlights': Object.freeze(['shadows', 'highlights']),
-  vibrance: Object.freeze(['vibrance', 'saturation']),
-});
+const ZERO_NO_OP_KEYS: Readonly<Partial<Record<AdjustmentOpType, readonly string[]>>> = {
+  'box-blur': ['radiusX', 'radiusY'],
+  'brightness-contrast': ['brightness', 'contrast'],
+  'chromatic-aberration': ['amount'],
+  clarity: ['amount'],
+  clouds: ['amount'],
+  'color-balance': ['cyanRed', 'magentaGreen', 'yellowBlue'],
+  'color-fill': ['opacity'],
+  'color-temperature': ['temperature', 'tint'],
+  exposure: ['blackLevel', 'exposure'],
+  'film-grain': ['intensity'],
+  'gaussian-blur': ['stdDevX', 'stdDevY'],
+  glitch: ['amount', 'rgbShift'],
+  glow: ['strength'],
+  'hue-saturation': ['hue', 'saturation', 'lightness'],
+  'lens-correction': ['main', 'edge', 'zoom', 'xShift', 'yShift', 'brighten', 'caRed', 'caBlue'],
+  'lens-distortion': ['main', 'edge', 'zoom'],
+  'lens-flare': ['intensity'],
+  'light-leak': ['intensity'],
+  'motion-blur': ['distance'],
+  'noise-hsv': ['hueDistance', 'saturationDistance', 'valueDistance'],
+  'noise-rgb': ['red', 'green', 'blue', 'alpha'],
+  'photo-filter': ['density'],
+  pinch: ['amount'],
+  'radial-blur': ['amount'],
+  ripple: ['amplitude'],
+  scanlines: ['intensity', 'rgbOffset'],
+  'selective-color': ['cyan', 'magenta', 'yellow', 'black'],
+  sepia: ['amount'],
+  'shadows-highlights': ['shadows', 'highlights'],
+  sharpen: ['scale'],
+  'split-toning': ['amount'],
+  spread: ['amountX', 'amountY'],
+  'tilt-shift': ['blur'],
+  tritone: ['amount'],
+  twirl: ['angle'],
+  'unsharp-mask': ['scale'],
+  vibrance: ['vibrance', 'saturation'],
+  vignette: ['amount'],
+  waves: ['amplitude'],
+};
 
 interface NumberMeta {
   readonly about?: string;
   readonly unit?: string;
 }
 
-const PARAM_NOTES: Readonly<Record<string, NumberMeta>> = Object.freeze({
-  'box-blur:radiusX': Object.freeze({ about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' }),
-  'box-blur:radiusY': Object.freeze({ about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' }),
-  'clouds:detail': Object.freeze({ about: 'layers of fine detail; higher values add more texture' }),
-  'clouds:scale': Object.freeze({ about: 'pattern size; higher values draw larger clouds' }),
-  'color-temperature:temperature': Object.freeze({ about: 'positive warms, negative cools; 0.25 is 25 percent' }),
-  'comic:edge': Object.freeze({ about: 'outline thickness; 0 removes outlines' }),
-  'edge-detect:amount': Object.freeze({ about: 'edge strength; higher values make brighter edges' }),
-  'emboss:depth': Object.freeze({ about: 'relief height; higher values deepen shadows and highlights' }),
-  'exposure:exposure': Object.freeze({ about: '1 doubles the light, -1 halves it', unit: 'stops' }),
-  'film-grain:size': Object.freeze({ about: 'grain size multiplier; 1 is fine grain' }),
-  'gaussian-blur:stdDevX': Object.freeze({ about: 'pixels of the photo; set both stdDevX and stdDevY for an even blur', unit: 'px' }),
-  'gaussian-blur:stdDevY': Object.freeze({ about: 'pixels of the photo; set both stdDevX and stdDevY for an even blur', unit: 'px' }),
-  'glow:threshold': Object.freeze({ about: 'brightness level from 0 to 1 above which pixels glow' }),
-  'hue-saturation:hue': Object.freeze({ about: '1 is 180 degrees' }),
-  'lens-correction:caBlue': Object.freeze({ about: 'blue color fringe shift from -10 to 10; 0 is unchanged' }),
-  'lens-correction:caRed': Object.freeze({ about: 'red color fringe shift from -10 to 10; 0 is unchanged' }),
-  'lens-flare:size': Object.freeze({ about: 'flare size multiplier; 1 is normal size' }),
-  'noise-hsv:holdness': Object.freeze({ about: 'how softly noise is spread; higher values make gentler variation' }),
-  'pinch:radius': Object.freeze({ about: 'share of the photo radius affected; 1 reaches the edges' }),
-  'pixelize:sizeX': Object.freeze({ about: 'pixels of the photo; set both sizeX and sizeY for square tiles', unit: 'px' }),
-  'pixelize:sizeY': Object.freeze({ about: 'pixels of the photo; set both sizeX and sizeY for square tiles', unit: 'px' }),
-  'radial-blur:amount': Object.freeze({ about: 'blur strength; higher values spin or zoom farther' }),
-  'shadows-highlights:radius': Object.freeze({ about: 'pixels of the photo; 0 chooses automatically', unit: 'px' }),
-  'sharpen:threshold': Object.freeze({ about: 'minimum edge contrast from 0 to 1 to sharpen; 0 sharpens all edges' }),
-  'sketch:strength': Object.freeze({ about: 'line strength; higher values draw darker pencil lines' }),
-  'solarize:threshold': Object.freeze({ about: 'brightness level from 0 (black) to 1 (white) above which tones invert' }),
-  'spread:amountX': Object.freeze({ about: 'pixels of the photo; set both amountX and amountY for an even spread', unit: 'px' }),
-  'spread:amountY': Object.freeze({ about: 'pixels of the photo; set both amountX and amountY for an even spread', unit: 'px' }),
-  'threshold:high': Object.freeze({ about: 'brightness level from 0 (black) to 1 (white)' }),
-  'threshold:low': Object.freeze({ about: 'brightness level from 0 (black) to 1 (white)' }),
-  'tilt-shift:center': Object.freeze({ about: '0 to 1 across the photo, where 0.5 is the middle' }),
-  'tilt-shift:width': Object.freeze({ about: 'share of the photo kept sharp; 0.25 is 25 percent' }),
-  'twirl:radius': Object.freeze({ about: 'share of the photo radius affected; 1 reaches the edges' }),
-  'unsharp-mask:threshold': Object.freeze({ about: 'minimum edge contrast from 0 to 1 to sharpen; 0 sharpens all edges' }),
-  'vignette:amount': Object.freeze({ about: 'negative darkens the corners, positive lightens them; -0.5 is -50 percent' }),
-  'vignette:radiusX': Object.freeze({ about: 'share of half the photo; 1 reaches the edge' }),
-  'vignette:radiusY': Object.freeze({ about: 'share of half the photo; 1 reaches the edge' }),
-  'waves:phase': Object.freeze({ about: 'position in the wave cycle from 0 to 1' }),
-});
+const PARAM_NOTES: Readonly<Record<string, NumberMeta>> = {
+  'box-blur:radiusX': { about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' },
+  'box-blur:radiusY': { about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' },
+  'clouds:detail': { about: 'layers of fine detail; higher values add more texture' },
+  'clouds:scale': { about: 'pattern size; higher values draw larger clouds' },
+  'color-temperature:temperature': { about: 'positive warms, negative cools; 0.25 is 25 percent' },
+  'comic:edge': { about: 'outline thickness; 0 removes outlines' },
+  'edge-detect:amount': { about: 'edge strength; higher values make brighter edges' },
+  'emboss:depth': { about: 'relief height; higher values deepen shadows and highlights' },
+  'exposure:exposure': { about: '1 doubles the light, -1 halves it', unit: 'stops' },
+  'film-grain:size': { about: 'grain size multiplier; 1 is fine grain' },
+  'gaussian-blur:stdDevX': { about: 'pixels of the photo; set both stdDevX and stdDevY for an even blur', unit: 'px' },
+  'gaussian-blur:stdDevY': { about: 'pixels of the photo; set both stdDevX and stdDevY for an even blur', unit: 'px' },
+  'glow:threshold': { about: 'brightness above which pixels glow' },
+  'hue-saturation:hue': { about: '1 is 180 degrees' },
+  'lens-correction:brighten': { about: 'brightens or darkens corners; 0 is unchanged' },
+  'lens-correction:caBlue': { about: 'blue color fringe shift; 0 is unchanged' },
+  'lens-correction:caRed': { about: 'red color fringe shift; 0 is unchanged' },
+  'lens-correction:edge': { about: 'edge curvature; 0 is unchanged' },
+  'lens-correction:main': { about: 'barrel or pincushion curvature; 0 is unchanged' },
+  'lens-correction:xShift': { about: 'horizontal center shift; 0 is unchanged' },
+  'lens-correction:yShift': { about: 'vertical center shift; 0 is unchanged' },
+  'lens-correction:zoom': { about: 'zooms in or out to hide curved edges; 0 is unchanged' },
+  'lens-flare:size': { about: 'flare size multiplier; 1 is normal size' },
+  'noise-hsv:holdness': { about: 'how softly noise is spread; higher values make gentler variation' },
+  'pinch:radius': { about: 'share of the photo radius affected; 1 reaches the edges' },
+  'pixelize:sizeX': { about: 'pixels of the photo; set both sizeX and sizeY for square tiles', unit: 'px' },
+  'pixelize:sizeY': { about: 'pixels of the photo; set both sizeX and sizeY for square tiles', unit: 'px' },
+  'radial-blur:amount': { about: 'blur strength; higher values spin or zoom farther' },
+  'shadows-highlights:radius': { about: 'pixels of the photo; 0 chooses automatically', unit: 'px' },
+  'sharpen:threshold': { about: 'minimum edge contrast to sharpen; 0 sharpens all edges' },
+  'sketch:strength': { about: 'line strength; higher values draw darker pencil lines' },
+  'solarize:threshold': { about: 'brightness above which tones invert; 0 is black, 1 is white' },
+  'spread:amountX': { about: 'pixels of the photo; set both amountX and amountY for an even spread', unit: 'px' },
+  'spread:amountY': { about: 'pixels of the photo; set both amountX and amountY for an even spread', unit: 'px' },
+  'threshold:high': { about: '0 is black, 1 is white' },
+  'threshold:low': { about: '0 is black, 1 is white' },
+  'tilt-shift:center': { about: '0.5 is the middle' },
+  'tilt-shift:width': { about: 'share of the photo kept sharp; 0.25 is 25 percent' },
+  'twirl:radius': { about: 'share of the photo radius affected; 1 reaches the edges' },
+  'unsharp-mask:threshold': { about: 'minimum edge contrast to sharpen; 0 sharpens all edges' },
+  'vignette:amount': { about: 'negative darkens the corners, positive lightens them; -0.5 is -50 percent' },
+  'vignette:radiusX': { about: 'share of half the photo; 1 reaches the edge' },
+  'vignette:radiusY': { about: 'share of half the photo; 1 reaches the edge' },
+  'waves:phase': { about: 'position in the wave cycle' },
+};
 
 function numberMeta(opType: AdjustmentOpType, spec: SliderParamSpec): NumberMeta {
   const custom = PARAM_NOTES[opType + ':' + spec.name];
@@ -118,7 +152,6 @@ function numberMeta(opType: AdjustmentOpType, spec: SliderParamSpec): NumberMeta
   if (suffix === 'stops') return { unit: 'stops' };
   if (suffix === '°') return { unit: 'degrees' };
   if (readsAsPercent(display)) return { about: '0.25 is 25 percent' };
-  if (opType === 'lens-correction' && spec.max === 100) return { about: 'lens scale from -100 to 100; 0 is unchanged' };
   return {};
 }
 
@@ -196,8 +229,8 @@ export function adjustmentParamSpecs(definition: OpDefinition): readonly EditorC
   const opacityName = adjustmentOpacityParamName(definition.type);
   specs.push(Object.freeze({
     about: opacityName === 'opacity'
-      ? 'overall strength of the effect; 0 to 1, where 1 is full strength'
-      : '0 to 1, where 1 is full strength',
+      ? 'overall strength of the effect; 1 is full strength'
+      : '1 is full strength',
     default: 1,
     kind: 'number',
     integer: false,
@@ -211,7 +244,7 @@ export function adjustmentParamSpecs(definition: OpDefinition): readonly EditorC
 
 /**
  * Plain-English refusal when validated command values would add an invisible no-op node (zero opacity,
- * or an identity-at-default adjustment whose active parameters all remain at their shipped defaults).
+ * identity-at-default adjustments, or filters whose active parameters are all 0).
  */
 export function adjustmentNoOpReason(type: AdjustmentOpType, values: EditorCommandParameters): string | null {
   const opacityName = adjustmentOpacityParamName(type);
@@ -219,21 +252,27 @@ export function adjustmentNoOpReason(type: AdjustmentOpType, values: EditorComma
     return `${opacityName === 'opacity' ? 'Opacity' : 'Strength'} 0 changes nothing. Give a ${opacityName} above 0.`;
   }
 
-  const activeKeys = IDENTITY_AT_DEFAULT_ACTIVE_KEYS[type];
-  if (!activeKeys) return null;
+  const label = opDisplayLabel(type);
+  if (type === 'channel-mixer') {
+    const identity = values.rr === 1 && values.rg === 0 && values.rb === 0
+      && values.gr === 0 && values.gg === 1 && values.gb === 0
+      && values.br === 0 && values.bg === 0 && values.bb === 1
+      && values.monochrome === false;
+    return identity ? `${label} changes nothing at its default settings. Change a channel weight or set monochrome to true.` : null;
+  }
+  if (type === 'pixelize' && values.sizeX === 1 && values.sizeY === 1 && values.ratioX === 1 && values.ratioY === 1) {
+    return `${label} changes nothing at 1 px tiles. Give sizeX or sizeY above 1.`;
+  }
+  if (type === 'unsharp-mask' && values.stdDev === 0) {
+    return `${label} changes nothing at radius 0. Give a stdDev above 0.`;
+  }
 
-  const definition = getOpDefinition(type);
-  const allAtDefault = activeKeys.every((key) => {
-    const spec = definition.params.find((param) => param.name === key);
-    if (!spec) return false;
-    const expected = (spec.kind === 'slider' || spec.kind === 'angle')
-      ? scalarDefault(spec)
-      : spec.kind === 'checkbox' ? Boolean(spec.defaultValue) : spec.defaultValue;
-    return values[key] === expected;
-  });
-  if (!allAtDefault) return null;
-
-  return `${opDisplayLabel(type)} changes nothing at its default settings. Give a value for at least one of: ${activeKeys.join(', ')}.`;
+  const zeroKeys = ZERO_NO_OP_KEYS[type];
+  if (zeroKeys && zeroKeys.every((key) => values[key] === 0)) {
+    const ask = zeroKeys.length === 1 ? zeroKeys[0]! : `at least one of: ${zeroKeys.join(', ')}`;
+    return `${label} changes nothing with ${zeroKeys.length === 1 ? zeroKeys[0]! : 'all active settings'} at 0. Give a non-zero value for ${ask}.`;
+  }
+  return null;
 }
 
 /**
