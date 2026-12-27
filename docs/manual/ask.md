@@ -157,7 +157,7 @@ mine next to it". Plain repairs such as "iron the shirt", "the wall is blotchy" 
 instead of asking for a new picture. A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
 and each has a switch and a slider. It can also give a thing the shadow it lacks, take out a stain, or bring back a window
 that light has washed out, or even out blotches on a wall, creases in cloth and uneven skin while pores and weave stay. For a stain, a scratch, a stray hair, a gray patch, a dark face or a missing shadow the app first looks for the place itself and draws
-thin numbered lines into the picture that goes out, never into your photo. After its strokes the app measures what still stands out and tells the model, which may mend it once. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
+thin numbered lines into the picture that goes out, never into your photo. After its strokes the app measures what still stands out and tells the model, which may mend it once. A stroke that would leave a place worse than it was is taken back, and the photo stays as it was. Add "by hand" to any wish to have it done this way. For dust, an old print's scratches
 and red spots on skin Ask may use the app's own tool, and that line then bears the tool's name. Larger removals can fill
 cleaner with a one-time 16 MB on-device download when you agree.
 
