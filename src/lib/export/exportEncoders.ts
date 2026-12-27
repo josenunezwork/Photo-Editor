@@ -1,5 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
+import { losesColorAtHalfSize } from './colorLoss';
 import { assertWebpSize, canvasWritesAvif, encodeBrowserRaster, readBrowserRaster } from './browserRaster';
 import type { NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
@@ -163,10 +164,17 @@ let mozjpegEncoder = null as MozjpegEncoderFn | null;
 /** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
 export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
 
-type WebpEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number) => Promise<Uint8Array>;
+type WebpEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number, sharpColor: boolean) => Promise<Uint8Array>;
 let webpEncoder = null as WebpEncoderFn | null;
 /** Called once by the export worker, whose own import of `webpEncode.ts` waits until this is first used; null leaves WebP to the canvas alone. */
-export function setWebpEncoder(encoder: WebpEncoderFn | null): void { webpEncoder = encoder; }
+export function setWebpEncoder(encoder: WebpEncoderFn | null): void {
+  webpEncoder = encoder;
+  canvasWebp = null;
+}
+
+/** Above this a letter is many pixels wide, and the finer conversion would take seconds. */
+const SHARP_COLOR_PIXELS = 5_000_000;
+const needsSharpColor = (pixels: PixelBuffer): boolean => pixels.width * pixels.height <= SHARP_COLOR_PIXELS && losesColorAtHalfSize(pixels);
 
 let canvasWebp = null as Promise<boolean> | null;
 /**
@@ -302,7 +310,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else if (options.format === 'webp' && quality !== undefined && webpEncoder && !await canvasWritesWebp()) {
     assertWebpSize(raster);
-    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100)) as BlobPart], { type: mimeType });
+    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), needsSharpColor(raster)) as BlobPart], { type: mimeType });
+  } else if (options.format === 'webp' && quality !== undefined && webpEncoder && needsSharpColor(raster)) {
+    // Not loaded, without a connection for example: the canvas writes the file, with duller letters.
+    const sharp = await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), true).catch(() => null);
+    encoded = sharp ? new Blob([sharp as BlobPart], { type: mimeType }) : await encodeBrowserRaster(raster, mimeType, quality, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.

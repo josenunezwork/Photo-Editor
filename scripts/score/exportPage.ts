@@ -22,9 +22,11 @@ const sheet = (width: number, height: number) => { const canvas = new OffscreenC
 function dice(seed: number) { let s = seed; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
 function make(photo: ImageBitmap, kind: Kind, longest: number): Pixels {
-  const scale = Math.min(1, longest / Math.max(photo.width, photo.height)), width = Math.round(photo.width * scale), height = Math.round(photo.height * scale);
+  const scale = Math.min(1, longest / Math.max(photo.width, photo.height)), width = Math.round(photo.width * scale) - (scale === 1 ? 3 : 0), height = Math.round(photo.height * scale) - (scale === 1 ? 3 : 0);
   const { pen } = sheet(width, height), unit = Math.max(width, height) / 100, random = dice(width);
-  pen.drawImage(photo, 0, 0, width, height);
+  // At its own size three pixels off the blocks of its own JPEG, which would else be met again as nobody meets them after an edit.
+  const off = scale === 1 ? 3 : 0;
+  pen.drawImage(photo, -off, -off, width + off, height + off);
   const write = (text: string, x: number, y: number, size: number, color: string) => { pen.font = `${String(size)}px Helvetica, Arial, sans-serif`; pen.fillStyle = color; pen.fillText(text, x, y); };
   if (kind === 'words on a photo') { write('Made by hand', unit * 6, unit * 16, unit * 9, 'white'); write('Free shipping this week', unit * 6, unit * 22, unit * 3, 'white'); }
   if (kind === 'thin colored words') {
@@ -84,8 +86,9 @@ export async function scoreCase({ photo, kind, sizes, settings, sameLook, keep }
       const plain = format === 'jpeg' ? await weigh(() => plainJpeg(solid, quality!)) : null;
       let same: number | null = null;
       if (sameLook && now && plain && quality) {
-        // Straight between two of our own files whose distances lie on both sides, in the logarithm of the bytes.
-        const step = now.all <= plain.all ? -0.05 : 0.03;
+        // Straight between two of our own files whose distances lie on both sides, in the logarithm of the bytes; within
+        // two in a hundred they are as close as each other.
+        const step = Math.abs(now.all / plain.all - 1) < 0.02 ? 1 : now.all < plain.all ? -0.05 : 0.02;
         let near: File = now, next: File = now;
         for (let at = quality + step; at > 0.3 && at <= 1 && (next.all - plain.all) * step >= 0; at += step) { near = next; next = await mine(Math.min(1, at)); if (next.all === near.all) break; }
         const part = next.all === near.all ? 0 : Math.min(1, Math.max(0, (plain.all - near.all) / (next.all - near.all)));

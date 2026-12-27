@@ -724,6 +724,31 @@ describe('encodePixelsToBlob square export and codec truth', () => {
     expect(convertCalls).toEqual([{ quality: 0.92, type: 'image/avif' }]);
   });
 
+  it('gives red letters in a WebP to the encoder that keeps their color, a photo to the canvas, and both to the canvas without it', async () => {
+    const webp = new Uint8Array([...'RIFF\0\0\0\0WEBP'].map((letter) => letter.charCodeAt(0)));
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), webp);
+    const { setWebpEncoder } = await import('./exportEncoders');
+    const encoder = vi.fn(async (..._given: unknown[]) => webp);
+    setWebpEncoder(encoder);
+    const picture = (letters: boolean) => ({ width: 64, height: 64, data: Uint8Array.from({ length: 64 * 64 * 4 }, (_, i) => {
+      const x = (i >> 2) % 64;
+      return letters && x % 5 === 0 ? [210, 0, 20, 255][i % 4]! : [250, 250 - x, 240, 255][i % 4]!;
+    }) });
+    const save = (letters: boolean) => encodePixelsToBlob(picture(letters), { format: 'webp', quality: 0.82, omitColorProfile: true });
+    try {
+      await save(false);
+      expect(encoder).not.toHaveBeenCalled();
+      await save(true);
+      expect(encoder.mock.calls.map((given) => given.slice(1))).toEqual([[64, 64, 82, true]]);
+      encoder.mockRejectedValue(new Error('no connection'));
+      convertCalls.length = 0;
+      await expect(blobMatchesExportFormat(await save(true), 'webp')).resolves.toBe(true);
+      expect(convertCalls).toEqual([{ quality: 0.82, type: 'image/webp' }]);
+    } finally {
+      setWebpEncoder(null);
+    }
+  });
+
   it('writes a real WebP where the canvas hands back a PNG, once its encoder can be fetched', async () => {
     installCanvasMocks(new Uint8ClampedArray(), TEST_PNG);
     const { setWebpEncoder } = await import('./exportEncoders');

@@ -39,7 +39,8 @@ async function ensureMozjpegRegistered(options: EncoderRequest['options']): Prom
   }
 }
 
-// Safari's canvas writes no WebP. Its encoder (`export-webp`, 134 kB with its wasm) is fetched here when the first one is wanted there.
+// Safari's canvas writes no WebP, and every canvas turns thin red letters brown. The encoder for both (`export-webp`, 134 kB
+// with its wasm) is fetched here when the first such file is wanted.
 setWebpEncoder(async (...pixels) => {
   const { encodeWebp } = await import('./webpEncode').catch((cause: unknown) => { throw new Error(EXPORT_DELIVERY_COPY.webpNotLoaded, { cause }); });
   return encodeWebp(...pixels);
