@@ -9,7 +9,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1, isNearestToolReplyV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1, isNearestToolReplyV1 } from './replyLine';
 import { readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { commandAliasKeywords } from '@/lib/command/commandAliases';
@@ -18,6 +18,7 @@ import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCat
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { askClarificationOptions } from '@/ui/automation/agentRun/creative/partner/askExperienceHelpers';
+import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 
 const answerTo = (wording: string, inArea = false) => describeCreativeAssignmentHintV1({
   unserved: [{ wording, support: 'unsupported', ...(inArea ? { scope: { kind: 'region', regionId: 'r1' } } : {}) }], conversation: null,
@@ -468,4 +469,71 @@ it('offers direction-accurate plain-word choice buttons and guards spelling, ger
   expect(askEditorCommands(commands, "I don't want a border")).toHaveLength(0);
   expect(answerTo('I do not want to remove the lamp')).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch);
   expect(askClarificationOptions('I do not want a white background', null)).toBeNull();
+});
+
+it('answers plain questions about Ask, saving and photo problems, and leaves off-topic questions alone', () => {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const answered: readonly [string, string][] = [
+    ['what can you do here?', copy.askCapabilities],
+    ['what can I do with this?', copy.askCapabilities],
+    ['what can I ask?', copy.askCapabilities],
+    ['how does this work?', copy.askCapabilities],
+    ['how do I use this?', copy.askCapabilities],
+    ['what does this do?', copy.askCapabilities],
+    ['how do i save this?', copy.askHowToSave],
+    ['how do I export my photo?', copy.askHowToSave],
+    ['where do I save?', copy.askHowToSave],
+    ['how do i save as jpg?', copy.askHowToSave],
+    ['how do i save a copy?', copy.askHowToSave],
+    ['how do i save my work?', copy.askHowToSave],
+    ['how do i save this to my computer?', copy.askHowToSave],
+    ['where do i share this?', copy.askHowToSave],
+    ['why is it gray?', copy.askWhyPhotoLooks('more vivid')],
+    ['why does the photo look dull?', copy.askWhyPhotoLooks('more vivid')],
+    ['why is it so dark?', copy.askWhyPhotoLooks('brighter')],
+    ['why is this photo yellow?', copy.askWhyPhotoLooks('cooler')],
+    ['why is it blurry?', copy.askWhyPhotoLooks('sharper')],
+  ];
+  for (const [question, expected] of answered) {
+    expect(describeAskQuestionV1(question), question).toBe(expected);
+    expect(isNonPhotoRequest(question), question).toBe(false);
+  }
+  const unanswered = [
+    'what time is it', 'who are you', 'how much does it cost', 'why is the sky blue?',
+    'write an email', 'make an email', 'make a report', 'what did you change?',
+    'how do I remove the lamp?', 'why did the wall change?',
+  ];
+  for (const question of unanswered) {
+    expect(describeAskQuestionV1(question), question).toBeNull();
+  }
+  for (const phrase of [
+    'can you make it smaller so i can email it',
+    'can you make it a little bit smaller so i can email it',
+    'make this photo brighter for the report',
+    'make it look brighter for my presentation',
+    'make it more colorful for my presentation',
+    'can you save it smaller so i can email it',
+    'export it smaller for email',
+  ]) {
+    expect(isNonPhotoRequest(phrase), phrase).toBe(false);
+  }
+  for (const phrase of [
+    'what time is it', 'who are you', 'how much does it cost', 'why is the sky blue?',
+    'write an email', 'make an email', 'make a report',
+    'make it bigger on the spreadsheet', 'make this darker in the report', 'make it smaller in the email',
+  ]) {
+    expect(isNonPhotoRequest(phrase), phrase).toBe(true);
+  }
+  expect(isNonPhotoRequest('what did you change?')).toBe(false);
+  // Purpose-tailed photo resize and smaller-file save phrases offer Image Size or Export for Web, never Select > Shrink.
+  for (const phrase of [
+    'can you make it smaller so i can email it',
+    'can you make it a little bit smaller so i can email it',
+    'make it smaller for email',
+  ]) {
+    expect(askEditorCommands(commands, phrase, true)[0]?.title, phrase).toBe('Image Size');
+  }
+  for (const phrase of ['can you save it smaller so i can email it', 'export it smaller for email']) {
+    expect(askEditorCommands(commands, phrase, true)[0]?.title, phrase).toBe('Export for Web');
+  }
 });

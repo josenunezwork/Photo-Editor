@@ -100,6 +100,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestLayer: 'For layer changes, use the Layers panel or the Layer menu.',
   nearestPlatform: (platform: string) => `For ${platform}, ask “${platform === 'Instagram' ? 'Crop for Instagram' : 'Make it square'}”, then use Export for Web.`,
   nearestLikeness: 'I can’t copy another photo’s look on this device. Say what you like about it, such as “warmer”.',
+  askCapabilities: 'I can change light and color, blur the background, crop, and more. Ideas shows what fits this photo.',
+  askHowToSave: 'Press Export at the top for a finished picture. To keep working on it later, use File ▸ Save to Projects.',
+  askWhyPhotoLooks: (wish: string) => `I can change that. Try “${wish}”.`,
   nearestResize: 'To resize, use Image Size or Export.',
   nearestCompositeEngine: 'That needs the image engine.',
   noSkyFound: 'No sky found in this photo. Try “only the background”.',
@@ -733,12 +736,27 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
 }
 
 const PLATFORM_NAMES: Readonly<Record<string, string>> = { ebay: 'eBay', tiktok: 'TikTok' };
+const WHY_PHOTO_WISH: Readonly<Record<string, string>> = {
+  gray: 'more vivid', grey: 'more vivid', dull: 'more vivid', flat: 'more vivid',
+  dark: 'brighter', bright: 'darker',
+  yellow: 'cooler', orange: 'cooler', blue: 'warmer',
+  blurry: 'sharper',
+};
 
-/** What to say to “can this go on Instagram?” and “make it look like that photo”. Null for any other words. */
+/** What to say to plain questions about Ask, saving, why the photo looks off, platforms or likeness. Null for any other words. */
 export function describeAskQuestionV1(wording: string): string | null {
   const platform = /\b(?:for|on|to|in) (instagram|facebook|etsy|ebay|amazon|pinterest|tiktok)\b/iu.exec(wording)?.[1];
   if (platform && /^\W*(?:can|could|is|will|does|would|how)\b/iu.test(wording)) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestPlatform(PLATFORM_NAMES[platform.toLowerCase()] ?? capitalise(platform.toLowerCase()));
   if (/\b(?:look|looks|looking|match|matches|same|style|be) (?:just |more |exactly )?(?:like|as|of) (?:(?:this|that)(?= *[.!?]*$)|(?:the|my|our|that|this|another|an?) (?:other )?(?:photo|picture|image|one|pic|shot)s?\b)/iu.test(wording)) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLikeness;
+  const spoken = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  if (/^(?:what can (?:you|i|it) do(?: here| with (?:this|it|(?:the|this|my) (?:photo|image|picture)))?|what does (?:this|it) do|what can i ask(?: here| you)?|how does (?:this|it) work|how (?:do|can) i use (?:this|it))$/u.test(spoken)) {
+    return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askCapabilities;
+  }
+  if (/^(?:how (?:do|can) i (?:save|export|download|share)|where do i (?:save|export|download|share))(?: (?:it|this|a copy|(?:the|this|my) (?:photo|image|picture|work|file)))?(?: as (?:an? )?(?:jpe?g|png|webp|pdf|heic|tiff?|file|image|photo|picture))?(?: (?:to|on) (?:my |this )?(?:computer|device|mac|pc|desktop|downloads?|disk|drive|folder))?$/u.test(spoken)) {
+    return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askHowToSave;
+  }
+  const whyLook = /^(?:why(?:'s| is| does) (?:it|this|(?:the|this|my) (?:photo|image|picture)))(?: look(?:ing)?)?(?: (?:so|too|very|really|a bit|a little|kind of|kinda))? (gr[ae]y|dull|flat|dark|bright|yellow|orange|blue|blurry)$/u.exec(spoken)?.[1];
+  if (whyLook) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askWhyPhotoLooks(WHY_PHOTO_WISH[whyLook]!);
   return null;
 }
 

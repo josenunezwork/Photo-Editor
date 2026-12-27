@@ -135,5 +135,11 @@ export function normalizeEverydayCommandWordsV1(spoken: string): string {
   if (new RegExp(`^(?:(?:save|export|download)(?: ${PHOTO_REF})? as |make ${PHOTO_REF} )?(?:a )?small(?:er)? file$`, 'u').test(text)) {
     return 'smaller file';
   }
+  if (new RegExp(`^(?:save|export|download) ${PHOTO_REF} (?:a (?:little )?(?:bit )?)?smaller(?: (?:so (?:that )?(?:i|we) can |to |for (?:an? |the |my )?)(?:email|e-mail|mail|send|share|upload|post|attach|web(?: ?(?:page|site))?|presentation|report|blog|shop|store|social|message|text)(?: .*)?)?$`, 'u').test(text)) {
+    return 'smaller file';
+  }
+  if (new RegExp(`^make ${PHOTO_REF} (?:a (?:little )?(?:bit )?|much |slightly )?(?:smaller|bigger|larger) (?:so (?:that )?(?:i|we) can |to |for (?:an? |the |my )?)(?:email|e-mail|mail|send|share|upload|post|attach|print(?:ing)?|web(?: ?(?:page|site))?|presentation|report|blog|shop|store|social|message|text)(?: .*)?$`, 'u').test(text)) {
+    return 'image size';
+  }
   return text;
 }
