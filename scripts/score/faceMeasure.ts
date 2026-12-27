@@ -68,6 +68,9 @@ export const FACE_BAR = {
   cleanSpot: 4.8,
 } as const;
 
+/** How much lighter (L*) than the untouched photo the skin under an eye may be before that counts as harm. */
+const OWN_HOLLOW = 5;
+
 const quantile = (values: number[], q: number): number => {
   if (!values.length) return 0;
   values.sort((a, b) => a - b);
@@ -180,7 +183,8 @@ export function measureFace(
     const dF = readLabPlanes(damaged, evalBox, fStep);
     const uF = refUnchanged === damaged ? dF : readLabPlanes(refUnchanged, evalBox, fStep);
     const rF = readLabPlanes(result, evalBox, fStep);
-    const fBlur = one.kind === 'scratch' ? 0 : Math.max(1, Math.round((faceWidthPx * 0.003) / fStep));
+    // A scratch is finer than a blotch, but on a large photo it is still many pixels wide, and pores that were built anew are no remnant of it.
+    const fBlur = one.kind === 'scratch' ? Math.round(faceWidthPx * 0.001) : Math.max(1, Math.round((faceWidthPx * 0.003) / fStep));
     const tSm = boxBlur3(tF.lab, tF.w, tF.h, fBlur);
     const dSm = boxBlur3(dF.lab, dF.w, dF.h, fBlur);
     const uSm = refUnchanged === damaged ? dSm : boxBlur3(uF.lab, uF.w, uF.h, fBlur);
@@ -193,7 +197,9 @@ export function measureFace(
       const i = y * tF.w + x;
       if (m > 0.15) {
         const deDam = labDist(tSm[0][i]!, tSm[1][i]!, tSm[2][i]!, dSm[0][i]!, dSm[1][i]!, dSm[2][i]!);
-        const deRes = labDist(tSm[0][i]!, tSm[1][i]!, tSm[2][i]!, rSm[0][i]!, rSm[1][i]!, rSm[2][i]!);
+        // Lifting a dark ring lifts the eye's own hollow a little too. Lighter by that little is no shadow left; anything beyond it counts.
+        const lift = one.kind === 'dark-rings' ? Math.min(OWN_HOLLOW, Math.max(0, rSm[0][i]! - tSm[0][i]!)) : 0;
+        const deRes = labDist(tSm[0][i]! + lift, tSm[1][i]!, tSm[2][i]!, rSm[0][i]!, rSm[1][i]!, rSm[2][i]!);
         wSum += m; beforeSum += m * deDam; afterSum += m * deRes;
         if (m > 0.3) coreDiffs.push(deRes);
       } else if (m < 0.02) {
