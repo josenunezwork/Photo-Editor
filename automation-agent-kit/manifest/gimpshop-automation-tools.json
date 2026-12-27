@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T02:53:50.953Z",
+  "generatedAt": "2026-12-27T03:48:52.212Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -12406,6 +12406,31 @@
             "name": "leaveBackgroundOut"
           }
         ],
+        "editor.layer.choose-layer": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "number"
+          }
+        ],
+        "editor.layer.choose-layers": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "from"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 1,
+            "name": "to"
+          }
+        ],
         "editor.layer.new-layer": [
           {
             "kind": "text",
@@ -12457,6 +12482,64 @@
             "max": 100000,
             "min": 0,
             "name": "layer"
+          }
+        ],
+        "editor.layer.set-adjustment-strength": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "number"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100,
+            "min": 0,
+            "name": "percent"
+          }
+        ],
+        "editor.layer.remove-adjustment": [
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "number"
+          }
+        ],
+        "editor.layer.change-text": [
+          {
+            "kind": "text",
+            "maxLength": 1024,
+            "minLength": 1,
+            "multiline": true,
+            "name": "text"
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size",
+            "optional": true
+          },
+          {
+            "kind": "color",
+            "name": "color",
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "alignment",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "optional": true
           }
         ],
         "editor.layer.add-text-layer": [
@@ -12652,6 +12735,116 @@
           {
             "kind": "color",
             "name": "background"
+          }
+        ],
+        "editor.layer.set-opacity": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 100,
+            "min": 0,
+            "name": "percent"
+          }
+        ],
+        "editor.layer.set-blend-mode": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "normal",
+              "dissolve",
+              "color-erase",
+              "erase",
+              "merge",
+              "split",
+              "anti-erase",
+              "multiply",
+              "color-burn",
+              "linear-burn",
+              "darken",
+              "luma-darken",
+              "screen",
+              "color-dodge",
+              "addition",
+              "lighten",
+              "luma-lighten",
+              "overlay",
+              "soft-light",
+              "hard-light",
+              "vivid-light",
+              "linear-light",
+              "pin-light",
+              "hard-mix",
+              "difference",
+              "exclusion",
+              "subtract",
+              "grain-extract",
+              "grain-merge",
+              "divide",
+              "hue",
+              "saturation",
+              "color",
+              "luminosity",
+              "luminance",
+              "lch-hue",
+              "lch-chroma",
+              "lch-color",
+              "lch-lightness",
+              "pass-through",
+              "legacy-normal",
+              "legacy-dissolve",
+              "legacy-multiply",
+              "legacy-screen",
+              "legacy-overlay",
+              "legacy-darken",
+              "legacy-lighten",
+              "legacy-color-dodge",
+              "legacy-color-burn",
+              "legacy-hard-light",
+              "legacy-soft-light",
+              "legacy-difference",
+              "legacy-hue",
+              "legacy-saturation",
+              "legacy-color",
+              "legacy-luminosity",
+              "legacy-addition",
+              "legacy-subtract",
+              "legacy-grain-extract",
+              "legacy-grain-merge",
+              "legacy-divide"
+            ]
+          }
+        ],
+        "editor.layer.place-layer": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 1000000,
+            "min": -1000000,
+            "name": "x"
+          },
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 1000000,
+            "min": -1000000,
+            "name": "y"
+          },
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "width"
+          }
+        ],
+        "editor.layer.turn-layer": [
+          {
+            "integer": false,
+            "kind": "number",
+            "max": 180,
+            "min": -180,
+            "name": "degrees"
           }
         ],
         "editor.select.feather": [
