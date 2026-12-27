@@ -126,7 +126,11 @@ function readDevice(text: string, before: Interpretation | null, first: string |
     return leftPixels + topPixels + rightPixels + bottomPixels > 0 ? [stepOf(operation), size] : [size];
   });
   if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])])];
-  else if (named && steps.length > 0) {
+  else if (named?.kind === 'look' && !before && new Set(clauses.map(clause => clause.wording)).size > 1) {
+    // A look beside other wishes: what the draft holds is what each wish it made comes to, and a look it left out is not in it.
+    const made = [...new Set(clauses.filter(clause => clause.support === 'executable').map(clause => clause.wording))];
+    steps = made.flatMap(wording => readDevice(wording, null, null)?.steps ?? []);
+  } else if (named && steps.length > 0) {
     const look = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];
     steps = [step([...look, ...(named.kind === 'look' && look.length > 0 && !['sepia', 'bw-film'].includes(named.look.id) ? [] : changed.flatMap(operation => stepOf(operation).does.map(id => id.replace('editor.', ''))))])];
   }

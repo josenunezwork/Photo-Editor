@@ -73,8 +73,10 @@ const byToolId = (commands: readonly PaletteCommand[], wanted: string | null): P
   : commands.filter(({ id }) => id === wanted || wanted.startsWith('tool:') && id === `tool.${wanted.slice(5)}`));
 
 /** The command a whole sentence means beyond doubt, or none. */
-export const sureCommands = (commands: readonly PaletteCommand[], words: string): PaletteCommand[] =>
-  byToolId(commands, sureToolIdForAsk(normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words))));
+export function sureCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+  const said = stripConversationalEdgesV1(words);
+  return byToolId(commands, sureToolIdForAsk(normalizeEverydayCommandWordsV1(said)) ?? sureToolIdForAsk(said.toLowerCase()));
+}
 
 function matchedCommands(commands: readonly PaletteCommand[], words: string, wholeSentence: boolean, page: LayerPage | null): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
