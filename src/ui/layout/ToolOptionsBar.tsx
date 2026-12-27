@@ -245,7 +245,7 @@ export function ToolOptionsBar() {
   const putTextOnPath = () => inlineTextDraftAdmission(actions).runEdit(() => {
     void import('@/lib/text/textOnPath').then((onPath) => {
       const path = drawnPath ? drawnPath.read() : pathLayer && onPath.pathOnPhoto(pathLayer);
-      const added = path && onPath.putTextOnPath(path, foregroundColor);
+      const added = path && onPath.putTextOnPath(path, foregroundColor, !drawnPath);
       if (!added) return;
       drawnPath?.clear();
       // Its words are chosen, so typing replaces them.
