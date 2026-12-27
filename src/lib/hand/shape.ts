@@ -26,20 +26,6 @@ export function cropped({ rect, data }: HandCover, to: HandRect): HandCover | nu
   return { rect: { x, y, w, h }, data: part };
 }
 
-/** Unions one or more covers into their shared bounding box, taking the largest share at each pixel. */
-export function mergeCovers(covers: readonly HandCover[]): HandCover | null {
-  if (!covers.length) return null;
-  if (covers.length === 1) return covers[0]!;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const { rect: r } of covers) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
-  const w = x1 - x0, h = y1 - y0, data = new Float32Array(w * h);
-  for (const { rect: r, data: src } of covers) for (let y = 0; y < r.h; y += 1) {
-    const dst = (y + r.y - y0) * w + r.x - x0, row = y * r.w;
-    for (let x = 0; x < r.w; x += 1) if (src[row + x]! > data[dst + x]!) data[dst + x] = src[row + x]!;
-  }
-  return { rect: { x: x0, y: y0, w, h }, data };
-}
-
 /** The place on the line from `a` to `b` that is nearest to `p`, and how much of the way there it is. */
 export function nearestOn(p: HandPoint, a: HandPoint, b: HandPoint): HandPoint & { readonly share: number } {
   const dx = b.x - a.x, dy = b.y - a.y, share = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));

@@ -100,7 +100,7 @@ export async function removeCables(
       if (tag && !healedChunks.has(tag - 1)) s[y * r.w + x] = FILL_IGNORED;
     }
   };
-  const coverScale = Math.max(1, Math.min(2.5, Math.max(width, height) / 2200));
+  const coverScale = Math.max(1, Math.min(3, Math.max(width, height) / 1024));
   for (let idx = 0; idx < chunks.length; idx += 1) {
     if (signal.aborted) return null;
     const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5;

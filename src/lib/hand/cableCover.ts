@@ -1,4 +1,4 @@
-import { coverAlong, mergeCovers, type HandCover } from './shape';
+import { coverAlong, type HandCover, type PressedPoint } from './shape';
 import { bandOf, calmAlong, eyeColor, type HandPhoto, type HandPoint } from './snapPath';
 
 /** So many rows to both sides of one say what runs along beside the line there, and it is asked every so many rows. */
@@ -69,6 +69,7 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
   const kept = stations.slice(s0, s1), keptN = normals.slice(s0, s1);
   if (kept.length < 2) return null;
   const scratch = new Float32Array(2 * STRETCH), nearBuf = new Float32Array(9), blocks = Math.ceil(n / EVERY), blockReach: Float32Array[] = [];
+  let extraReach = 0;
   const [left, right] = [-1, 1].map((side, index) => {
     const own = grounds[index]!, slope = own.map((v, i) => { const more = grounds[1 - index]![i]! - v; return Math.abs(more) < SLOPE ? more / 2 / most : 0; });
     const beside = new Float32Array(blocks), found = Float32Array.from({ length: blocks }, (_, j) => {
@@ -110,18 +111,19 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
     const reach = Float32Array.from({ length: blocks }, (_, j) => {
       const lo = Math.max(0, j - 4), len = Math.min(blocks, j + 5) - lo, view = nearBuf.subarray(0, len);
       view.set(found.subarray(lo, lo + len));
-      return Math.max(view.sort()[len >> 1]!, beside[j]!, beside[j - 1] ?? 0, beside[j + 1] ?? 0);
+      const r = Math.max(view.sort()[len >> 1]!, beside[j]!, beside[j - 1] ?? 0, beside[j + 1] ?? 0);
+      if (r > rim + 56 && r > extraReach) extraReach = r;
+      return r;
     });
     blockReach.push(reach);
     return Float32Array.from({ length: n }, (_, i) => { const at = Math.min(blocks - 1, i / EVERY), a = at | 0; return reach[a]! + ((reach[a + 1] ?? reach[a]!) - reach[a]!) * (at - a); });
   }) as [Float32Array, Float32Array];
   const keptL = left.subarray(s0, s1), keptR = right.subarray(s0, s1);
   // A cable lifted off the floor throws a thin shadow apart from it; scan lazily past `middle` to three widths.
-  const span = Math.ceil(3 * wide), oStep = wide > 24 ? 2 : 1, dip = new Float32Array(span + 1), px = new Float32Array(3);
+  const span = Math.ceil(3 * wide), oStep = wide > 24 ? 2 : 1, dip = new Float32Array(span + 1), prof = new Float32Array((span + 1) * 3), px = new Float32Array(3);
   const maxDrift = Math.max(2, EVERY * every / 6), pad = Math.ceil(3 * fine), jStart = Math.floor(s0 / EVERY), jEnd = Math.ceil(s1 / EVERY);
   type Shade = { readonly c: number; readonly w: number; readonly r: number };
   const strips: { readonly side: number; readonly lo: number; readonly hi: number; readonly cand: readonly (Shade | null)[] }[] = [];
-  let shadowReach = 0;
   const sample = (i: number, side: number, o: number): number => {
     if (o <= middle) { const p = (i * k + middle + side * o) * 3; px[0] = colors[p]!; px[1] = colors[p + 1]!; px[2] = colors[p + 2]!; }
     else eyeColor(photo, stations[i]!.x + normals[i]!.x * side * o, stations[i]!.y + normals[i]!.y * side * o, px, 0);
@@ -135,20 +137,17 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
       const m = Math.floor((Math.min(o0 + span, lim(p.x, nm.x * side, photo.width), lim(p.y, nm.y * side, photo.height)) - o0) / oStep) * oStep;
       const half = refIn ? EVERY : SHADE_STRETCH, from = Math.max(s0, j * EVERY - half), to = Math.min(s1, j * EVERY + half), len = to - from;
       if (m < Math.max(4, 3 * oStep) || len < 4) return null;
-      const snap = (v: number) => Math.max(0, Math.min(m, Math.round(v / oStep) * oStep));
-      const iStep = Math.max(1, len >> 3), ref0 = refIn ? Math.min(m - oStep, Math.max(oStep, snap(refIn - o0))) : 0, baseSpan = m - ref0;
-      const mean3 = (u: number): readonly [number, number, number] => {
+      const iStep = Math.max(1, len >> 3), ref0 = refIn ? Math.min(m - oStep, Math.max(oStep, Math.round((refIn - o0) / oStep) * oStep)) : 0, baseSpan = m - ref0;
+      for (let u = 0; u <= m; u += oStep) {
         let l = 0, a = 0, b = 0, cnt = 0;
         for (let i = from; i < to; i += iStep) { l += sample(i, side, o0 + u); a += px[1]!; b += px[2]!; cnt += 1; }
-        return [l / cnt, a / cnt, b / cnt];
-      };
-      const d3 = (u: readonly number[], v: readonly number[]) => Math.hypot(u[0]! - v[0]!, u[1]! - v[1]!, u[2]! - v[2]!);
-      const c0 = mean3(ref0), c1 = mean3(m);
-      if (Math.abs(c1[0] - c0[0]) > SHADE_END_L || Math.hypot(c1[1] - c0[1], c1[2] - c0[2]) > SHADE_END_C) return null;
+        prof[u * 3] = l / cnt; prof[u * 3 + 1] = a / cnt; prof[u * 3 + 2] = b / cnt;
+      }
+      const l0 = prof[ref0 * 3]!, a0 = prof[ref0 * 3 + 1]!, b0 = prof[ref0 * 3 + 2]!, dl = prof[m * 3]! - l0, da = prof[m * 3 + 1]! - a0, db = prof[m * 3 + 2]! - b0;
+      if (Math.abs(dl) > SHADE_END_L || Math.hypot(da, db) > SHADE_END_C) return null;
       let peak = 0, peakU = -1;
       for (let u = 0; u <= m; u += oStep) {
-        const l = u === ref0 ? c0[0] : u === m ? c1[0] : mean3(u)[0];
-        const d = c0[0] + (c1[0] - c0[0]) * ((u - ref0) / baseSpan) - l;
+        const d = l0 + dl * ((u - ref0) / baseSpan) - prof[u * 3]!;
         dip[u] = d;
         if (u > 0 && u < (ref0 || m) && d > peak) { peak = d; peakU = u; }
       }
@@ -157,12 +156,14 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
       while (l >= oStep && dip[l - oStep]! >= peak * 0.5) l -= oStep;
       while (r + oStep <= m && dip[r + oStep]! >= peak * 0.5) r += oStep;
       if (r >= m - oStep || r - l + 1 > wide * 1.3) return null;
-      // Reject textured surfaces (e.g. wood grain) that rise into a bright ridge between the cable and a distant groove.
-      if (!ref0) for (let u = oStep; u < l; u += oStep) if (dip[u]! < -SHADE_BUMP) return null;
-      // Leave out any strip whose core or padding touches another thing (in lightness or chroma).
-      for (let u = snap(l - pad); u <= snap(r + pad); u += oStep) {
-        const sh = (u - ref0) / baseSpan, cu = mean3(u);
-        if (Math.abs(dip[u]!) > THING || Math.hypot(cu[1] - c0[1] - (c1[1] - c0[1]) * sh, cu[2] - c0[2] - (c1[2] - c0[2]) * sh) > SHADE_DIP_C || d3(cu, c0) > THING || d3(cu, c1) > THING) return null;
+      const loU = Math.max(0, Math.round((l - pad) / oStep) * oStep), hiU = Math.min(m, Math.round((r + pad) / oStep) * oStep);
+      // Reject bright ridges (e.g. wood grain) before the dip and any strip whose core or padding touches another thing.
+      for (let u = ref0 ? loU : Math.min(oStep, loU); u <= hiU; u += oStep) {
+        if (!ref0 && u > 0 && u < l && dip[u]! < -SHADE_BUMP) return null;
+        if (u < loU) continue;
+        const sh = (u - ref0) / baseSpan, q = u * 3, ul = prof[q]!, ua = prof[q + 1]!, ub = prof[q + 2]!;
+        if (Math.abs(dip[u]!) > THING || Math.hypot(ua - a0 - da * sh, ub - b0 - db * sh) > SHADE_DIP_C
+          || Math.hypot(ul - l0, ua - a0, ub - b0) > THING || Math.hypot(ul - l0 - dl, ua - a0 - da, ub - b0 - db) > THING) return null;
       }
       if (!ref0) {
         const view = scratch.subarray(0, len), share = peakU / m;
@@ -189,7 +190,7 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
           if (dir < 0) lo = nb; else hi = nb;
         }
         if (Math.min(s1 - 1, hi * EVERY + EVERY - 1) - Math.max(s0, lo * EVERY) >= EVERY) {
-          for (let b = lo; b <= hi; b += 1) shadowReach = Math.max(shadowReach, cand[b]!.c + cand[b]!.w / 2 + 2 * fine);
+          for (let b = lo; b <= hi; b += 1) extraReach = Math.max(extraReach, cand[b]!.c + cand[b]!.w / 2 + 2 * fine);
           strips.push({ side, lo, hi, cand });
         }
       }
@@ -212,22 +213,18 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
     // One edge blocks a stretch, single grains do not.
     const extra = edges.map((_, i) => { const around = edges.slice(Math.max(0, i - near), i + near + 1); return around.reduce((sum, v) => sum + v, 0) * 10 <= around.length * places ? more : 0; });
     if (more && extra.filter(Boolean).length * 2 < extra.length) return null;
-    const own = extra.map((by, i) => keptL[i]! + keptR[i]! + 2 * by), size = own.reduce((widest, v) => Math.max(widest, v), 0);
-    const main = coverAlong(kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: own[i]! / size }; }), size, 1.5 * fine, photo);
-    if (!main || !strips.length) return main;
-    const all: HandCover[] = [main];
+    const own = extra.map((by, i) => keptL[i]! + keptR[i]! + 2 * by);
+    let size = own.reduce((widest, v) => Math.max(widest, v), 0);
+    const pts: PressedPoint[] = kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: own[i]! }; });
     for (const { side, lo, hi, cand } of strips) {
-      const i0 = Math.max(s0, lo * EVERY), i1 = Math.min(s1 - 1, hi * EVERY + EVERY - 1), raw: { x: number; y: number; w: number }[] = [];
-      let maxW = 0;
+      const i0 = Math.max(s0, lo * EVERY), i1 = Math.min(s1 - 1, hi * EVERY + EVERY - 1);
       for (let i = i0; i <= i1; i += 1) {
         const at = Math.min(hi, Math.max(lo, i / EVERY)), a = at | 0, b = Math.min(hi, a + 1), t = at - a;
         const c = cand[a]!.c + (cand[b]!.c - cand[a]!.c) * t, w = cand[a]!.w + (cand[b]!.w - cand[a]!.w) * t + 2 * extra[i - s0]!;
-        if (w > maxW) maxW = w;
-        raw.push({ x: stations[i]!.x + normals[i]!.x * side * c, y: stations[i]!.y + normals[i]!.y * side * c, w });
+        if (w > size) size = w;
+        pts.push({ x: stations[i]!.x + normals[i]!.x * side * c, y: stations[i]!.y + normals[i]!.y * side * c, press: w, lifted: i === i0 });
       }
-      const strip = coverAlong(raw.map(({ x, y, w }) => ({ x, y, press: w / maxW })), maxW, 1.5 * fine, photo);
-      if (strip) all.push(strip);
     }
-    return mergeCovers(all);
-  }, { reach: shadowReach });
+    return coverAlong(pts.map((p) => ({ ...p, press: p.press! / size })), size, 1.5 * fine, photo);
+  }, { reach: extraReach });
 }
