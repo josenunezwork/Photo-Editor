@@ -107,7 +107,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         // wording is Alpha to Selection's, the next row.
         disabledReason: !hasDocument
           ? noDocumentReason
-          : 'Select a pixel layer before selecting its luminosity',
+          : 'Select a pixel layer first',
         // A fully dark or fully transparent layer yields no luma coverage;
         // the store refuses it rather than committing an empty selection.
         onSelect: async () => {
@@ -126,7 +126,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         disabled: activeLayer?.type !== 'raster',
         disabledReason: !hasDocument
           ? noDocumentReason
-          : 'Select a pixel layer before selecting its alpha',
+          : 'Select a pixel layer first',
         // The store reports why it could not build a selection; without this
         // an empty layer or a torn-down compositor would look like a menu
         // item that simply does nothing.

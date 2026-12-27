@@ -46,6 +46,7 @@ import {
 } from '@/ui/dialogs/multiPhotoDocument';
 import { notifyProjectFilmSaved, type PhotoFilmLaunch } from '@/ui/layout/menuBar/photoFilmEvent';
 import { Dialog, Slider, ToggleGroup } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
@@ -1142,14 +1143,13 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
                   </div>
                   <button
                     aria-label={COPY.removeSound}
-                    className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:opacity-dim"
-                    data-photo-film-remove-sound=""
-                    disabled={saving || !hydratedProject}
-                    onClick={() => {
+                    {...busyRefusal(saving || !hydratedProject, () => {
                       audioPlayerRef.current?.stop();
                       setAudio(null);
                       setDirty(true);
-                    }}
+                    })}
+                    className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary aria-disabled:opacity-dim"
+                    data-photo-film-remove-sound=""
                     type="button"
                   >
                     <X aria-hidden size={13} />
@@ -1158,10 +1158,9 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               ) : (
                 <div className="space-y-1">
                   <button
-                    className="focus-ring inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill px-3 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--control-hairline)] transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover disabled:opacity-dim"
+                    className="focus-ring inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-control-fill px-3 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--control-hairline)] transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover aria-disabled:opacity-dim"
                     data-photo-film-add-sound=""
-                    disabled={saving || !hydratedProject}
-                    onClick={() => audioInputRef.current?.click()}
+                    {...busyRefusal(saving || !hydratedProject, () => audioInputRef.current?.click())}
                     type="button"
                   >
                     <Music aria-hidden size={13} />

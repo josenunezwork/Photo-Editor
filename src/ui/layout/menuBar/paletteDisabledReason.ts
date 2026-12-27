@@ -105,7 +105,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     }
 
     if (activeLayer.text || activeLayer.vector) {
-      return 'Rasterize the text or shape layer before replacing its contents';
+      return 'Rasterize the text or shape layer first';
     }
 
     if (activeLayer.locked) {

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './usePaletteHeadStart';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); });
@@ -33,5 +34,11 @@ describe('usePaletteHeadStart', () => {
     document.body.append(dialog);
     expect(fireEvent.keyDown(dialog, { key: 'r' })).toBe(true);
     expect(result.current()).toBe('');
+  });
+
+  it('delivers pre-filled search words immediately even before the parent layout effect runs', () => {
+    const { result } = renderHook(({ open }) => usePaletteHeadStart(open), { initialProps: { open: false } });
+    keepWordsForSearch('light');
+    expect(result.current()).toBe('light');
   });
 });

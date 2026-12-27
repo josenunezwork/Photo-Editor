@@ -17,9 +17,9 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 **Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
-To change words that are part of a photograph, choose **Edit ▸ Change Words in Photo…**, drag a box over them and type the new ones.
+To change words that are part of a photograph, choose **Edit ▸ Retouch & Fix ▸ Change Words in Photo…**, drag a box over them and type the new ones.
 
-For a title that looks designed, choose **Layer ▸ Words on Photo…**, type it and pick one of eight arrangements. The words find a
+For a title that looks designed, choose **Layer ▸ Add to Photo ▸ Words on Photo…**, type it and pick one of eight arrangements. The words find a
 calm part of the photo and a color that can be read there; on a cut-out you can choose whether they will stand on a light or dark ground. Drag them to move them, or nudge them with the arrow keys after adding. Once added they are ordinary text layers in one group.
 
 ### Read them on any photo
@@ -64,7 +64,7 @@ To put a photo inside letters, place the photo over the text layer and [clip it]
 
 ## Badges
 
-**Layer ▸ Add Badge…** has twelve drawn badges for a price, a discount, "New" or "Sale", in colors taken from your photo. Press
+**Layer ▸ Add to Photo ▸ Add Badge…** has twelve drawn badges for a price, a discount, "New" or "Sale", in colors taken from your photo. Press
 one, type your own words, done. It is a group of a shape and a text; both can be changed, and the words stay in the
 middle. A block, a pill or a price tag gets as long as its words; in every other shape the words get smaller before they
 would leave it. With a badge chosen, the bar below the photo sets its color and its number, and ⌘J puts the next number
@@ -72,7 +72,7 @@ beside it.
 
 ## QR codes and barcodes
 
-**Layer ▸ Add QR Code…** makes a QR code or a shop barcode on your device. It says whether the code scans, and what to change
+**Layer ▸ Add to Photo ▸ Add QR Code…** makes a QR code or a shop barcode on your device. It says whether the code scans, and what to change
 when it does not. Double-click the code to change it.
 
 ## Shapes
@@ -87,7 +87,7 @@ Pick one, drag it onto the photo, and pull its round handles to move a bubble’
 **Fill** and **Stroke** switch the inside and the outline on and off. After drawing, everything is in the **Adjust** panel: colors, a
 **Gradient**, how wide the outline is, whether it lies inside or outside, how corners and ends look, and dashes.
 
-**Layer ▸ Turn into Shapes…** turns a logo, a drawing, a signature or a photo into shape layers, one for each color, which stay sharp at any size and can be exported as SVG.
+**Layer ▸ Add to Photo ▸ Turn into Shapes…** turns a logo, a drawing, a signature or a photo into shape layers, one for each color, which stay sharp at any size and can be exported as SVG.
 
 ## Draw a path with the Pen
 
