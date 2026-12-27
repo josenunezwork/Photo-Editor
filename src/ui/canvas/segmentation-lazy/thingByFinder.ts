@@ -8,6 +8,7 @@ import { clickContactSeeds } from '@/lib/segmentation/sam2MaskSelection';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
 import { between } from '@/lib/selection/betweenCells';
+import { piecesBeside } from '@/lib/selection/piecesBeside';
 import type { Document } from '@/model/Document';
 
 import { ASK_OBJECT_SELECTOR_EDGE, askObjectSelectorDeclined, askObjectSelectorWorkSize } from './askObjectSelector';
@@ -96,6 +97,26 @@ async function addEnds(photo: PhotoForFinder, alpha: Uint8Array, width: number, 
   }
 }
 
+/** Longest side of the photo in which it is looked at what stands beside a thing. */
+const BESIDE_EDGE = 400;
+/** Adds what the finder leaves out when it is asked at the thing, and has with the thing when it is asked there: the saucer under a cup. */
+async function addBeside(photo: PhotoForFinder, alpha: Uint8Array, width: number, height: number, at: { readonly x: number; readonly y: number }, signal: AbortSignal): Promise<void> {
+  const look = signal.aborted ? null : await photo.readAt(BESIDE_EDGE);
+  if (!look) return;
+  const { height: h, width: w } = look, on = new Uint8Array(w * h), inSmall = (i: number): number => Math.floor((Math.floor(i / width) + 0.5) * h / height) * w + Math.floor((i % width + 0.5) * w / width);
+  const thing = touched(Float32Array.from(on, (_, i) => Number(alpha[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128)), w, { x: at.x * w / width, y: at.y * h / height });
+  thing?.data.forEach((v, i) => { if (v) on[(Math.floor(i / thing.rect.w) + thing.rect.y) * w + i % thing.rect.w + thing.rect.x] = 1; });
+  const beside = piecesBeside(on, look);
+  for (const place of beside?.places ?? []) {
+    const ask = async (output: { readonly width: number; readonly height: number }) => {
+      const told = signal.aborted ? null : await askHeld(photo, () => promptSegmentationClient().decode({ sampleKey: photo.name, mode: 'stroke', points: [{ x: place.x * output.width / w, y: place.y * output.height / h }], output, signal }));
+      return told?.ok ? told.value.alpha : null;
+    };
+    const answer = await ask({ width: w, height: h }), piece = answer && beside!.added(answer, place);
+    if (piece) (await ask({ width, height }))?.forEach((v, i) => { if (v >= 128 && (piece[inSmall(i)] || on[inSmall(i)])) alpha[i] = 255; });
+  }
+}
+
 /** The thing at a place (in the photo's pixels), hard, on the finder's own grid; null where the finder is not here or finds nothing that the place lies in. */
 export async function outlineByFinder(photo: PhotoForFinder, { x, y }: { readonly x: number; readonly y: number }, signal: AbortSignal): Promise<ObjectOutline | null> {
   if (!await isHere() || signal.aborted) return null;
@@ -106,7 +127,7 @@ export async function outlineByFinder(photo: PhotoForFinder, { x, y }: { readonl
     ...(Math.max(photo.width, photo.height) > ASK_OBJECT_SELECTOR_EDGE ? { source: (edge: number) => frameOf(photo, edge) } : {}),
   }));
   const told = found.ok ? found.value.alpha.slice() : null;
-  if (told) await addEnds(photo, told, width, height, at, signal);
+  if (told) { await addEnds(photo, told, width, height, at, signal); await addBeside(photo, told, width, height, at, signal); }
   const cover = told ? touched(Float32Array.from(told, v => Number(v >= 128)), width, at) : null;
   if (!cover) return null;
   const alpha = new Uint8Array(width * height), { data, rect } = cover;

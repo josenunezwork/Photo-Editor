@@ -6,7 +6,7 @@
 import { clearSubjectOpenings, type SubjectOpening } from './subjectOpenings';
 import type { PhotoPart } from './thingFromCloseLook';
 
-interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+export interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
 /** Longest side the photo is looked at in, in cells: the mean of each cell also takes out the grain. */
 const LOOK = 800;
@@ -37,12 +37,12 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, v) => (v <= 10 ? v / 3294.
 /** Cube roots for Lab, read from a table. */
 const ROOTS = Float32Array.from({ length: 4097 }, (_, k) => (k / 4096 > 0.008856 ? Math.cbrt(k / 4096) : 7.787 * k / 4096 + 16 / 116));
 const root = (v: number): number => ROOTS[Math.min(4096, Math.round(v * 4096))]!;
-const middle = (values: Float32Array | Float64Array): number => values.sort()[values.length >> 1] ?? 0;
+export const middle = (values: Float32Array | Float64Array): number => values.sort()[values.length >> 1] ?? 0;
 
-interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+export interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 interface Look { readonly w: number; readonly h: number; readonly lab: Float32Array; /** 1 in the thing. */ readonly inside: Uint8Array }
 /** The photo and the thing within `wide`, in cells of `by` pixels, each the mean of its pixels and then of its neighbours. */
-function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h: number, { x0, x1, y0, y1 }: Box): Look {
+export function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h: number, { x0, x1, y0, y1 }: Box): Look {
   const lab = new Float32Array(w * h * 3), inside = new Uint8Array(w * h), share = 1 / (by * by);
   for (let v = y0; v < y1; v += 1) for (let u = x0, k = v * w + x0; u < x1; u += 1, k += 1) {
     let r = 0, g = 0, b = 0, held = 0;
@@ -82,7 +82,7 @@ function filledIn({ h, inside, w }: Look): Uint8Array {
 }
 
 /** How far each cell of the thing lies from the ground, in Lab. The ground is read between `box` and `wide`; a place counts less the further off it is, so that something else standing there does not bend it. */
-function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Array | null {
+export function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Array | null {
   const every = Math.max(2, Math.floor((wide.x1 - wide.x0) / 90)), at: number[] = [], terms: number[] = [];
   const sx = 2 / (wide.x1 - wide.x0), sy = 2 / (wide.y1 - wide.y0);
   for (let v = wide.y0; v < wide.y1; v += every) for (let u = wide.x0; u < wide.x1; u += every) if (u < box.x0 || v < box.y0 || u >= box.x1 || v >= box.y1) {
@@ -133,7 +133,7 @@ function likeGround(off: Float32Array, among: readonly number[], most: number, w
 }
 
 /** Steps from each cell that is set to the nearest one that is not, near enough to a circle. */
-function depthOf(set: Uint8Array, w: number, h: number): Float32Array {
+export function depthOf(set: Uint8Array, w: number, h: number): Float32Array {
   const deep = new Float32Array(w * h);
   for (let i = w + 1; i < w * h; i += 1) if (set[i]) { const a = Math.min(deep[i - 1]!, deep[i - w]!) + 1, b = Math.min(deep[i - w - 1]!, deep[i - w + 1]!) + 1.41; deep[i] = a < b ? a : b; }
   for (let i = w * h - w - 2; i >= 0; i -= 1) if (set[i]) { const a = Math.min(deep[i + 1]!, deep[i + w]!) + 1, b = Math.min(deep[i + w + 1]!, deep[i + w - 1]!) + 1.41, c = a < b ? a : b; if (c < deep[i]!) deep[i] = c; }
