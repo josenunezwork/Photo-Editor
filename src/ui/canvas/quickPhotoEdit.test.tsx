@@ -207,6 +207,12 @@ describe('runQuickPhotoEdit execution, Undo, selection, layers, and locks', () =
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers).toHaveLength(1);
     expect(disposedIds).toEqual([installedMasks[0]!.id]);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(2);
+    expect(studioBridge.uploadMaskTopDown).toHaveBeenCalledTimes(1);
+
+    // 1b. Importing quickPhotoEdit.worker on the main thread must never hijack window.onmessage.
+    expect(globalThis.onmessage).toBeNull();
 
     // 2. 24 MP sharpen clamps stdDev to OP_REGISTRY.sharpen max (4).
     const bigDoc = createBlankDocument(6000, 4000);

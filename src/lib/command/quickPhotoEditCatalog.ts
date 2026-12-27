@@ -27,7 +27,6 @@ export const QUICK_PHOTO_EDITS = [
 ] as const;
 
 export type QuickPhotoEditCommandId = (typeof QUICK_PHOTO_EDITS)[number]['id'];
-
 export type QuickPhotoEditSourceTier = 'S0' | 'S2' | 'S3' | 'S4';
 
 export type QuickPhotoEditDocumentAdmission =
@@ -38,7 +37,7 @@ const QUICK_EDIT_BY_ID: ReadonlyMap<string, QuickPhotoEditSpec> = new Map(
   QUICK_PHOTO_EDITS.map((entry) => [entry.id, entry]),
 );
 
-const QUICK_EDIT_ADMISSION_COPY = {
+export const QUICK_EDIT_ADMISSION_COPY = {
   noVisibleLayer: 'Nothing visible to edit.',
   lockedLayer: 'Unlock a layer first.',
   unsupportedLayers: 'This document cannot be edited with a quick edit yet.',
@@ -46,12 +45,8 @@ const QUICK_EDIT_ADMISSION_COPY = {
 } as const;
 
 const isUnit = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= 1;
-
-function isIdentityRaster(layer: Layer, document: Document): boolean {
-  return layer.offset.x === 0 && layer.offset.y === 0 && layer.rotation === 0 && layer.quad === undefined
-    && layer.size.w === document.width && layer.size.h === document.height
-    && layer.sourceSize.w === document.width && layer.sourceSize.h === document.height;
-}
+const deny = (reason: string, code: 'run-document-missing' | 'run-no-op' = 'run-no-op'): QuickPhotoEditDocumentAdmission =>
+  ({ ok: false, code, reason });
 
 function isLegacyRasterLayer(layer: Layer, document: Document): boolean {
   return layer.type === 'raster' && layer.parentId === null && !layer.clipToBelow
@@ -60,7 +55,9 @@ function isLegacyRasterLayer(layer: Layer, document: Document): boolean {
     && layer.styles.length === 0 && isDefaultBlendIf(layer.blendIf)
     && isUnit(layer.opacity) && typeof layer.hasMask === 'boolean'
     && typeof layer.maskEnabled === 'boolean' && typeof layer.maskLinked === 'boolean'
-    && isIdentityRaster(layer, document);
+    && layer.offset.x === 0 && layer.offset.y === 0 && layer.rotation === 0 && layer.quad === undefined
+    && layer.size.w === document.width && layer.size.h === document.height
+    && layer.sourceSize.w === document.width && layer.sourceSize.h === document.height;
 }
 
 /**
@@ -69,56 +66,49 @@ function isLegacyRasterLayer(layer: Layer, document: Document): boolean {
  * graph admission without pulling Ask's chunks into start-up.
  */
 export function admitQuickPhotoEditDocument(document: Document | null): QuickPhotoEditDocumentAdmission {
-  if (!document) {
-    return { ok: false, code: 'run-document-missing', reason: menuCommandsCopy.openOrCreateDocument };
-  }
+  if (!document) return deny(menuCommandsCopy.openOrCreateDocument, 'run-document-missing');
   if (
     !document.id
     || !Number.isSafeInteger(document.width) || document.width <= 0
     || !Number.isSafeInteger(document.height) || document.height <= 0
     || !Number.isSafeInteger(document.revision) || document.revision < 0
     || !Number.isFinite(document.dpi) || document.dpi <= 0
-    || !Array.isArray(document.layers)
-    || !Array.isArray(document.guides)
+    || !Array.isArray(document.layers) || !Array.isArray(document.guides)
+    || Object.keys(document.lutAssets).length !== 0
   ) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+    return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
   }
   if (document.layers.length === 0 || document.layers.every((layer) => !layer.visible)) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.noVisibleLayer };
+    return deny(QUICK_EDIT_ADMISSION_COPY.noVisibleLayer);
   }
-  if (document.layers.every((layer) => layer.locked) || (document.layers.length === 1 && document.layers[0]!.locked)) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.lockedLayer };
+  if (document.layers.every((layer) => layer.locked)) {
+    return deny(QUICK_EDIT_ADMISSION_COPY.lockedLayer);
   }
   if (document.selection && !document.selection.bounds) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.emptySelection };
-  }
-  if (Object.keys(document.lutAssets).length !== 0) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+    return deny(QUICK_EDIT_ADMISSION_COPY.emptySelection);
   }
 
   const ids = new Set<string>();
   for (const layer of document.layers) {
     if (!layer || typeof layer.id !== 'string' || layer.id.length === 0 || ids.has(layer.id)) {
-      return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+      return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
     }
     ids.add(layer.id);
     if (!['raster', 'group', 'adjustment'].includes(layer.type) || !isUnit(layer.opacity)
       || typeof layer.locked !== 'boolean' || typeof layer.visible !== 'boolean') {
-      return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+      return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
     }
     for (const effect of layer.effects) {
-      if (!effect.id || ids.has(effect.id)) {
-        return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
-      }
+      if (!effect.id || ids.has(effect.id)) return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
       ids.add(effect.id);
     }
   }
   if (document.activeLayerId !== null && !ids.has(document.activeLayerId)) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+    return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
   }
   const normalized = normalizeLayerClipping(normalizeLayerParentage(document.layers));
   if (normalized.length !== document.layers.length || normalized.some((layer, index) => layer !== document.layers[index])) {
-    return { ok: false, code: 'run-no-op', reason: QUICK_EDIT_ADMISSION_COPY.unsupportedLayers };
+    return deny(QUICK_EDIT_ADMISSION_COPY.unsupportedLayers);
   }
 
   const base = document.layers[0]!;

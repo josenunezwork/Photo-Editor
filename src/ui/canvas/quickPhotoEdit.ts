@@ -26,6 +26,7 @@ import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativ
 import type { EditorCommandRefusalCodeV1 } from '@/lib/automation/recipe/editorCommands';
 import {
   admitQuickPhotoEditDocument,
+  QUICK_EDIT_ADMISSION_COPY,
   quickPhotoEditSpec,
   type QuickPhotoEditCommandId,
 } from '@/lib/command/quickPhotoEditCatalog';
@@ -47,10 +48,16 @@ const SAMPLE_MAX_EDGE = 256;
 const LIGHT_BACKDROP_MASK_MAX_EDGE = 1500;
 const PROGRESS_DELAY_MS = 1000;
 const QUICK_EDIT_DIGEST = '0'.repeat(64);
+const EMPTY_GRAPH: CreativeAssignmentGraphV1 = {
+  version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1,
+  sourceDigest: QUICK_EDIT_DIGEST,
+  regions: [],
+  protection: null,
+  operations: [],
+};
 
 const QUICK_EDIT_COPY = {
-  noVisibleLayer: 'Nothing visible to edit.',
-  unsupportedLayers: 'This document cannot be edited with a quick edit yet.',
+  ...QUICK_EDIT_ADMISSION_COPY,
   noCanvas: 'The photo cannot be read right now. Try again in a moment.',
   changed: 'The photo changed while this ran. Try again.',
   maskUnavailable: 'Could not prepare the product mask on this device. Try again.',
@@ -126,33 +133,40 @@ function ensureQuickEditWorker(): Worker | null {
   }
 }
 
+function transferableBuffers(arrays: readonly (Uint8Array | null | undefined)[]): Transferable[] {
+  const transfer: Transferable[] = [];
+  for (const bytes of arrays) {
+    if (bytes && bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0
+      && bytes.byteLength === bytes.buffer.byteLength && !transfer.includes(bytes.buffer)) {
+      transfer.push(bytes.buffer);
+    }
+  }
+  return transfer;
+}
+
 async function callQuickEditWorker<T extends QuickPhotoEditWorkerResponse>(
   build: (id: number) => QuickPhotoEditWorkerRequest,
   signal: AbortSignal,
+  transferArrays: readonly (Uint8Array | null | undefined)[] = [],
 ): Promise<T | null> {
   if (signal.aborted) return null;
   const worker = ensureQuickEditWorker();
-  if (!worker) {
-    return runQuickPhotoEditWorkerTask(build(0)).response as T;
-  }
+  if (!worker) return runQuickPhotoEditWorkerTask(build(0)).response as T;
+
   const id = nextWorkerReqId++;
   const request = build(id);
+  const transfer = transferableBuffers(transferArrays);
   return new Promise<T | null>((resolve) => {
     const onAbort = () => {
-      const active = pendingWorkerReqs.get(id);
-      if (!active) return;
-      pendingWorkerReqs.delete(id);
+      if (!pendingWorkerReqs.delete(id)) return;
       resolve(null);
     };
     const cleanup = () => { signal.removeEventListener('abort', onAbort); };
     if (signal.aborted) { resolve(null); return; }
     signal.addEventListener('abort', onAbort, { once: true });
-    pendingWorkerReqs.set(id, {
-      resolve: (value) => resolve(value as T | null),
-      cleanup,
-    });
+    pendingWorkerReqs.set(id, { resolve: (value) => resolve(value as T | null), cleanup });
     try {
-      worker.postMessage(request);
+      worker.postMessage(request, transfer);
     } catch {
       pendingWorkerReqs.delete(id);
       cleanup();
@@ -172,29 +186,25 @@ function clampNodeParamsToRegistry(node: AdjustmentNode): void {
   }
 }
 
-function alpha8ToFloatTopDown(alpha8: Uint8Array): Float32Array {
-  const out = new Float32Array(alpha8.length);
-  for (let i = 0; i < alpha8.length; i += 1) out[i] = alpha8[i]! / 255;
-  return out;
-}
-
-function alpha8ToFloatBottomUp(alpha8: Uint8Array, width: number, height: number): Float32Array {
+function uploadMaskSync(bridge: LayerResourceBridge, layer: Layer, width: number, height: number, alpha8: Uint8Array): void {
+  bridge.createMask(layer, 1);
+  if (bridge.uploadMaskTopDown) {
+    const out = new Float32Array(alpha8.length);
+    for (let i = 0; i < alpha8.length; i += 1) out[i] = alpha8[i]! / 255;
+    bridge.uploadMaskTopDown(layer.id, width, height, out);
+    return;
+  }
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
     const srcRow = (height - 1 - y) * width;
     const dstRow = y * width;
     for (let x = 0; x < width; x += 1) out[dstRow + x] = alpha8[srcRow + x]! / 255;
   }
-  return out;
+  bridge.uploadMask(layer.id, width, height, out);
 }
 
-function uploadMaskSync(bridge: LayerResourceBridge, layer: Layer, width: number, height: number, alpha8: Uint8Array): void {
-  bridge.createMask(layer, 1);
-  if (bridge.uploadMaskTopDown) {
-    bridge.uploadMaskTopDown(layer.id, width, height, alpha8ToFloatTopDown(alpha8));
-  } else {
-    bridge.uploadMask(layer.id, width, height, alpha8ToFloatBottomUp(alpha8, width, height));
-  }
+function disposeBestEffort(bridge: LayerResourceBridge, layerId: string): void {
+  try { bridge.disposeLayer(layerId); } catch { /* Best-effort GPU cleanup. */ }
 }
 
 async function installLayerMaskAsync(
@@ -209,9 +219,7 @@ async function installLayerMaskAsync(
   if (typeof bridge.installLayerMaskCheckedAsync === 'function') {
     const ok = await bridge.installLayerMaskCheckedAsync(layer, width, height, alpha8, { signal });
     if (!ok || signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-      if (ok) {
-        try { bridge.disposeLayer(layer.id); } catch { /* Best-effort GPU cleanup. */ }
-      }
+      if (ok) disposeBestEffort(bridge, layer.id);
       return false;
     }
     return true;
@@ -220,13 +228,12 @@ async function installLayerMaskAsync(
     try {
       uploadMaskSync(bridge, layer, width, height, alpha8);
       if (signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-        try { bridge.disposeLayer(layer.id); } catch { /* Best-effort GPU cleanup. */ }
+        disposeBestEffort(bridge, layer.id);
         return false;
       }
       return true;
     } catch {
-      try { bridge.disposeLayer(layer.id); } catch { /* Best-effort GPU cleanup. */ }
-      return false;
+      disposeBestEffort(bridge, layer.id);
     }
   }
   return false;
@@ -250,13 +257,13 @@ export function planQuickPhotoEdit(input: Readonly<{
   reason: string;
 }> {
   const { askText, document, stats, tier } = input;
-  const startGraph: CreativeAssignmentGraphV1 = {
-    version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1,
-    sourceDigest: QUICK_EDIT_DIGEST,
-    regions: [],
-    protection: null,
-    operations: [],
-  };
+  if (
+    (readMeasuredWish(askText) === 'light' || askText.trim().toLowerCase() === 'make it brighter')
+    && isBrightEnough(stats)
+  ) {
+    return { kind: 'already-satisfied', sentence: describeAlreadySatisfiedReplyV1(askText)?.text ?? 'Already bright enough.' };
+  }
+
   const brief: CreativeAssignmentBriefV1 = {
     version: CREATIVE_ASSIGNMENT_VERSION_V1,
     assignmentId: 'quick-photo-edit',
@@ -289,18 +296,10 @@ export function planQuickPhotoEdit(input: Readonly<{
     origin: 'local',
   };
 
-  if (
-    (readMeasuredWish(askText) === 'light' || askText.trim().toLowerCase() === 'make it brighter')
-    && isBrightEnough(stats)
-  ) {
-    const reply = describeAlreadySatisfiedReplyV1(askText);
-    return { kind: 'already-satisfied', sentence: reply?.text ?? 'Already bright enough.' };
-  }
-
   const interpreted = interpretCreativeAssignmentLocallyV1({
     attempt,
     brief,
-    graph: startGraph,
+    graph: EMPTY_GRAPH,
     currentDraft: null,
     scope: { kind: 'whole-photo' },
     text: askText,
@@ -311,11 +310,10 @@ export function planQuickPhotoEdit(input: Readonly<{
     return { kind: 'refused', reason: QUICK_EDIT_COPY.unsupportedLayers };
   }
 
-  const submitted = interpreted.brief.clauses.filter((clause) => interpreted.submittedClauseIds.includes(clause.clauseId));
   if (interpreted.graph.operations.length === 0) {
+    const submitted = interpreted.brief.clauses.filter((clause) => interpreted.submittedClauseIds.includes(clause.clauseId));
     if (submitted.some((clause) => clause.support === 'already-satisfied')) {
-      const reply = describeAlreadySatisfiedReplyV1(askText);
-      return { kind: 'already-satisfied', sentence: reply?.text ?? 'Already done.' };
+      return { kind: 'already-satisfied', sentence: describeAlreadySatisfiedReplyV1(askText)?.text ?? 'Already done.' };
     }
     return { kind: 'refused', reason: QUICK_EDIT_COPY.unsupportedLayers };
   }
@@ -332,24 +330,26 @@ export function planQuickPhotoEdit(input: Readonly<{
     nodes.push(mapped);
   }
 
-  const reply = describeCreativeAssignmentDraftReplyV1({
-    text: askText,
-    before: startGraph,
-    after: interpreted.graph,
-  });
+  const reply = describeCreativeAssignmentDraftReplyV1({ text: askText, before: EMPTY_GRAPH, after: interpreted.graph });
   return { kind: 'edit', nodes, sentence: reply?.text ?? askText };
 }
 
-function refused(
-  code: EditorCommandRefusalCodeV1,
-  reason: string,
-): QuickPhotoEditResult {
-  return { ok: false, changed: false, status: 'no-op', code, reason, message: reason };
-}
+const refused = (code: EditorCommandRefusalCodeV1, reason: string): QuickPhotoEditResult =>
+  ({ ok: false, changed: false, status: 'no-op', code, reason, message: reason });
 
-function nothingDone(reason: string): QuickPhotoEditResult {
-  return { ok: true, changed: false, status: 'nothing-done', reason, message: reason };
-}
+const nothingDone = (reason: string): QuickPhotoEditResult =>
+  ({ ok: true, changed: false, status: 'nothing-done', reason, message: reason });
+
+const appliedResult = (before: Document, layerId: string, message: string): QuickPhotoEditResult => ({
+  ok: true,
+  changed: true,
+  status: 'applied',
+  sideEffect: 'document',
+  documentRevisionBefore: before.revision,
+  documentRevisionAfter: useEditorStore.getState().document?.revision ?? before.revision + 1,
+  message,
+  layerId,
+});
 
 /**
  * Runs one quick photo edit with the same measured amounts, white-backdrop protection,
@@ -397,19 +397,13 @@ export async function runQuickPhotoEdit(
     actions?.showToast(
       `${spec.title}…`,
       'info',
-      {
-        label: 'Cancel',
-        run: () => {
-          canceledByUser = true;
-          controller.abort();
-        },
-      },
+      { label: 'Cancel', run: () => { canceledByUser = true; controller.abort(); } },
       undefined,
       { ...operationNotificationPolicy(before.id, 'info'), replaceKey },
     );
   }, PROGRESS_DELAY_MS);
 
-  const toastWithPolicy = (message: string, tone: 'info' | 'refused' | 'success') => {
+  const toast = (message: string, tone: 'info' | 'refused' | 'success') => {
     if (progressShown) {
       actions?.showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(before.id, tone), replaceKey });
     } else {
@@ -420,13 +414,11 @@ export async function runQuickPhotoEdit(
   const abortResult = (): QuickPhotoEditResult => {
     if (canceledByUser) {
       const msg = `${spec.title} canceled.`;
-      toastWithPolicy(msg, 'info');
+      toast(msg, 'info');
       return refused('run-no-op', msg);
     }
-    if (activeRun?.id !== runId) {
-      return refused('run-no-op', QUICK_EDIT_COPY.canceled);
-    }
-    toastWithPolicy(QUICK_EDIT_COPY.changed, 'refused');
+    if (activeRun?.id !== runId) return refused('run-no-op', QUICK_EDIT_COPY.canceled);
+    toast(QUICK_EDIT_COPY.changed, 'refused');
     return refused('run-no-op', QUICK_EDIT_COPY.changed);
   };
 
@@ -434,13 +426,15 @@ export async function runQuickPhotoEdit(
     || useEditorStore.getState().document !== before
     || useEditorStore.getState().resourceBridge !== bridge;
 
+  const captureSample = (maxEdge: number) => bridge.captureCompositeSampleAsync
+    ? bridge.captureCompositeSampleAsync(maxEdge, controller.signal)
+    : Promise.resolve(bridge.captureCompositeSample(maxEdge));
+
   try {
-    const sample = bridge.captureCompositeSampleAsync
-      ? await bridge.captureCompositeSampleAsync(SAMPLE_MAX_EDGE, controller.signal)
-      : bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
+    const sample = await captureSample(SAMPLE_MAX_EDGE);
     if (isStale()) return abortResult();
     if (!sample) {
-      toastWithPolicy(QUICK_EDIT_COPY.noCanvas, 'refused');
+      toast(QUICK_EDIT_COPY.noCanvas, 'refused');
       return refused('run-no-op', QUICK_EDIT_COPY.noCanvas);
     }
 
@@ -449,52 +443,36 @@ export async function runQuickPhotoEdit(
       : null;
 
     const analyzed = await callQuickEditWorker<Extract<QuickPhotoEditWorkerResponse, { kind: 'analyse' }>>(
-      (id) => ({
-        id,
-        kind: 'analyse',
-        width: sample.width,
-        height: sample.height,
-        rgba: sample.data,
-        selectionCoverage,
-      }),
+      (id) => ({ id, kind: 'analyse', width: sample.width, height: sample.height, rgba: sample.data, selectionCoverage }),
       controller.signal,
+      [sample.data, selectionCoverage],
     );
     if (isStale()) return abortResult();
 
     const stats = analyzed?.stats ?? null;
     if (!stats) {
-      toastWithPolicy(QUICK_EDIT_COPY.noVisibleLayer, 'refused');
+      toast(QUICK_EDIT_COPY.noVisibleLayer, 'refused');
       return refused('run-no-op', QUICK_EDIT_COPY.noVisibleLayer);
     }
 
-    const planned = planQuickPhotoEdit({
-      askText: spec.askText,
-      document: before,
-      tier: admitted.tier,
-      stats,
-    });
+    const planned = planQuickPhotoEdit({ askText: spec.askText, document: before, tier: admitted.tier, stats });
     if (planned.kind === 'refused') {
-      toastWithPolicy(planned.reason, 'refused');
+      toast(planned.reason, 'refused');
       return refused('run-no-op', planned.reason);
     }
     if (planned.kind === 'already-satisfied') {
-      toastWithPolicy(planned.sentence, 'info');
+      toast(planned.sentence, 'info');
       return nothingDone(planned.sentence);
     }
 
-    // On a white/light studio backdrop with no partial user selection, mask the adjustment layer
-    // to the product (matching Ask's lightBackgroundProductMaskV1 + expandLightBackgroundMask) so
-    // studio white stays #FFFFFF.
+    // On a white/light studio backdrop with no partial selection, mask the adjustment layer to the
+    // product (matching Ask's lightBackgroundLookMaskV1 + expandLightBackgroundMask) so #FFFFFF stays pure.
     let productMaskAlpha8: Uint8Array | null = null;
     if (!hasPartialSelection && analyzed?.lightReference) {
-      let hiSample: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
       const hiEdge = Math.min(LIGHT_BACKDROP_MASK_MAX_EDGE, Math.max(before.width, before.height));
-      if (hiEdge > Math.max(sample.width, sample.height)) {
-        hiSample = bridge.captureCompositeSampleAsync
-          ? await bridge.captureCompositeSampleAsync(hiEdge, controller.signal)
-          : bridge.captureCompositeSample(hiEdge);
-        if (isStale()) return abortResult();
-      }
+      const hiSample = hiEdge > Math.max(sample.width, sample.height) ? await captureSample(hiEdge) : null;
+      if (isStale()) return abortResult();
+
       const maskResult = await callQuickEditWorker<Extract<QuickPhotoEditWorkerResponse, { kind: 'product-mask' }>>(
         (id) => ({
           id,
@@ -507,19 +485,15 @@ export async function runQuickPhotoEdit(
           targetHeight: before.height,
         }),
         controller.signal,
+        [hiSample?.data, analyzed.lightMask?.alpha],
       );
       if (isStale()) return abortResult();
-      if (maskResult) {
-        if (!maskResult.hasForeground) {
-          const reply = describeAlreadySatisfiedReplyV1(spec.askText);
-          const sentence = reply?.text ?? 'Already done.';
-          toastWithPolicy(sentence, 'info');
-          return nothingDone(sentence);
-        }
-        if (maskResult.admitted && maskResult.alpha8) {
-          productMaskAlpha8 = maskResult.alpha8;
-        }
+      if (maskResult && !maskResult.hasForeground) {
+        const sentence = describeAlreadySatisfiedReplyV1(spec.askText)?.text ?? 'Already done.';
+        toast(sentence, 'info');
+        return nothingDone(sentence);
       }
+      if (maskResult?.admitted && maskResult.alpha8) productMaskAlpha8 = maskResult.alpha8;
     }
 
     const baseLayer = createAdjustmentLayer({
@@ -533,7 +507,7 @@ export async function runQuickPhotoEdit(
       ? stampAdjustmentAreas(before, baseLayer, planned.nodes)
       : { ok: true as const, nodes: [...planned.nodes] };
     if (!stamped.ok) {
-      toastWithPolicy(stamped.message, 'refused');
+      toast(stamped.message, 'refused');
       return refused('run-no-op', stamped.message);
     }
 
@@ -542,81 +516,52 @@ export async function runQuickPhotoEdit(
       : { ...baseLayer, effects: stamped.nodes };
     const after = insertLayer(before, layer, before.layers.length);
 
+    let witness: unknown;
     if (productMaskAlpha8) {
       const maskBytes = productMaskAlpha8;
       const installed = await installLayerMaskAsync(bridge, layer, before.width, before.height, maskBytes, controller.signal);
       if (isStale()) {
-        if (installed) {
-          try { bridge.disposeLayer(layer.id); } catch { /* Best-effort GPU cleanup. */ }
-        }
+        if (installed) disposeBestEffort(bridge, layer.id);
         return abortResult();
       }
       if (!installed) {
-        toastWithPolicy(QUICK_EDIT_COPY.maskUnavailable, 'refused');
+        toast(QUICK_EDIT_COPY.maskUnavailable, 'refused');
         return refused('run-no-op', QUICK_EDIT_COPY.maskUnavailable);
       }
-      const redo = () => {
-        const currentBridge = useEditorStore.getState().resourceBridge;
-        if (!currentBridge) throw new Error('The canvas backing store is unavailable for quick edit mask redo.');
-        uploadMaskSync(currentBridge, layer, before.width, before.height, maskBytes);
-      };
-      const undo = () => {
-        const currentBridge = useEditorStore.getState().resourceBridge;
-        if (!currentBridge) throw new Error('The canvas backing store is unavailable for quick edit mask undo.');
-        currentBridge.disposeLayer(layer.id);
-      };
-      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
         planned.sentence,
         before,
         after,
-        redo,
-        undo,
+        () => {
+          const currentBridge = useEditorStore.getState().resourceBridge;
+          if (!currentBridge) throw new Error('The canvas backing store is unavailable for quick edit mask redo.');
+          uploadMaskSync(currentBridge, layer, before.width, before.height, maskBytes);
+        },
+        () => {
+          const currentBridge = useEditorStore.getState().resourceBridge;
+          if (!currentBridge) throw new Error('The canvas backing store is unavailable for quick edit mask undo.');
+          currentBridge.disposeLayer(layer.id);
+        },
         [],
         maskBytes.byteLength,
         { selectedLayerIdsAfter: [layer.id] },
       );
-      if (!witness) {
-        try { bridge.disposeLayer(layer.id); } catch { /* Best-effort GPU cleanup. */ }
-        toastWithPolicy(QUICK_EDIT_COPY.changed, 'refused');
-        return refused('run-no-op', QUICK_EDIT_COPY.changed);
-      }
-      const committedAfter = useEditorStore.getState().document;
-      toastWithPolicy(planned.sentence, 'success');
-      return {
-        ok: true,
-        changed: true,
-        status: 'applied',
-        sideEffect: 'document',
-        documentRevisionBefore: before.revision,
-        documentRevisionAfter: committedAfter?.revision ?? before.revision + 1,
-        message: planned.sentence,
-        layerId: layer.id,
-      };
+      if (!witness) disposeBestEffort(bridge, layer.id);
+    } else {
+      witness = useEditorStore.getState().commitDocumentChange(
+        planned.sentence,
+        before,
+        after,
+        { selectedLayerIdsAfter: [layer.id] },
+      );
     }
 
-    const witness = useEditorStore.getState().commitDocumentChange(
-      planned.sentence,
-      before,
-      after,
-      { selectedLayerIdsAfter: [layer.id] },
-    );
     if (!witness) {
-      toastWithPolicy(QUICK_EDIT_COPY.changed, 'refused');
+      toast(QUICK_EDIT_COPY.changed, 'refused');
       return refused('run-no-op', QUICK_EDIT_COPY.changed);
     }
-
-    const committedAfter = useEditorStore.getState().document;
-    toastWithPolicy(planned.sentence, 'success');
-    return {
-      ok: true,
-      changed: true,
-      status: 'applied',
-      sideEffect: 'document',
-      documentRevisionBefore: before.revision,
-      documentRevisionAfter: committedAfter?.revision ?? before.revision + 1,
-      message: planned.sentence,
-      layerId: layer.id,
-    };
+    toast(planned.sentence, 'success');
+    return appliedResult(before, layer.id, planned.sentence);
   } finally {
     clearTimeout(progressTimer);
     if (activeRun?.id === runId) activeRun = null;
