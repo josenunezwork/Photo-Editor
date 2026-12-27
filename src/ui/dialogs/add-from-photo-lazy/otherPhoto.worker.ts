@@ -2,7 +2,7 @@ import { enlargeMask } from '@/lib/selection/areaMaskFeather';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
 import { completeMark } from '@/ui/canvas/move-thing-lazy/completeMark';
 import { liftFrom, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
-import { edgeFromPhoto } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
+import { edgeFromPhoto, type EdgeToRead } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
 import { settleMark } from './settleMark';
 
@@ -23,6 +23,8 @@ export interface CutThing extends PhotoPixels {
 
 export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
+  /** Needs no photo held here: Put Behind has it at hand, and wants only its edge read off the page. */
+  | { readonly id: number; readonly kind: 'edge' } & EdgeToRead
   | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number }
@@ -189,6 +191,10 @@ export async function handleOtherPhotoRequest(
     const { photo: given } = request;
     state.photo = typeof ImageBitmap !== 'undefined' && given instanceof ImageBitmap ? readBitmapPixels(given) : given as PhotoPixels;
     return null;
+  }
+  if (request.kind === 'edge') {
+    const { letters, mask, photo, twice } = request, { signal } = new AbortController();
+    return edgeFromPhoto(twice ? await edgeFromPhoto(mask, photo, null, signal) : mask, photo, letters, signal);
   }
   if (!state.photo) throw new Error('There is no photo.');
   if (request.kind === 'read') {

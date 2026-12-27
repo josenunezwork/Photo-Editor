@@ -1,8 +1,9 @@
-import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { linearToSrgb } from '@/lib/color/color';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { dilate } from '@/lib/marketplace/morphology';
 import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 import { SOLID_ALPHA, selectionFillMargin } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
+import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
 import { darkBeside, FAINT, shadePlace, shadowIn, type Cells } from './thingShadow';
@@ -20,7 +21,6 @@ const LEAST_COVERAGE = 0.5 / 255;
 /** A place larger than this share of the photo is more than its surround can explain. */
 const LARGE_PLACE = 0.2;
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 
 /** The photo round the thing, with what the fill has to know of each pixel. The answer is the same pixels, filled. */
 export interface PlaceToFill {

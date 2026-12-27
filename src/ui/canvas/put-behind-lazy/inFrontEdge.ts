@@ -11,10 +11,18 @@ import { settleStrands } from '@/lib/selection/strandEdge';
 export interface EdgePhoto { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 /** Three linear channels, 0 to 1. */
 export type LinearColor = readonly [number, number, number];
+/** An outline to be read anew. */
+export interface EdgeToRead {
+  readonly mask: Float32Array;
+  readonly photo: EdgePhoto;
+  readonly letters: LinearColor | null;
+  /** Read twice: the second time from the first answer, which leaves less of the old ground between hairs. */
+  readonly twice: boolean;
+}
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+export const LINEAR = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 /** How much a neighbour counts whose three channels lie this many levels off, added up. */
-const ALIKE = Float64Array.from({ length: 766 }, (_, change) => Math.exp(-change / 24));
+const ALIKE = /* @__PURE__ */ Float64Array.from({ length: 766 }, (_, change) => Math.exp(-change / 24));
 const GROUND = 0, THING = 1, OPEN = 2;
 /** The outline may be off by this share of the photo's long side. */
 const REACH = 0.0048;
@@ -24,7 +32,7 @@ const STRIP = 4, HAIR = 4;
 const RAYS = 4, TURNS = 9;
 
 /** City-block steps to the nearest pixel whose `solid` is `target`, at most `most`. */
-function stepsTo(solid: Uint8Array, target: 0 | 1, width: number, height: number, most: number): Uint8Array {
+export function stepsTo(solid: Uint8Array, target: 0 | 1, width: number, height: number, most: number): Uint8Array {
   const steps = new Uint8Array(solid.length);
   for (let i = 0; i < steps.length; i += 1) steps[i] = solid[i] === target ? 0 : most;
   const pass = (from: number, to: number, by: number) => {

@@ -37,6 +37,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   '../../src/lib/selection/subjectMask.ts',
+  '../../src/lib/selection/strandEdge.ts',
   '../../src/lib/selection/subjectPhotoKey.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts',
@@ -63,7 +64,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
 ] as const;
 
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
-  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts',
+  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts', '/strandEdge.ts',
   '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/contrastSubjectCutout.ts', '/busySceneCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
   '/maskSanity.ts', '/litBackdropCutout.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
   '/localObjectEvidence.ts', '/objectSegmentationRuntime.ts', '/objectSegmentationClient.ts', '/createLiteRtWorker.ts',

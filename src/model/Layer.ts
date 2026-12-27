@@ -293,7 +293,7 @@ const TEXT_RUN_STYLE_FIELDS = [
 ] as const satisfies readonly (keyof TextRunStyle)[];
 
 const TEXT_ALIGN_VALUES = new Set<string>(['left', 'center', 'right', 'justify']);
-const TEXT_CAPS_SET = new Set<string>(TEXT_CAPS_VALUES);
+const TEXT_CAPS_SET = /* @__PURE__ */ new Set<string>(TEXT_CAPS_VALUES);
 
 const DEFAULT_TEXT_COLOR = '#ffffff';
 const DEFAULT_TEXT_FONT_FAMILY = 'Inter, system-ui, sans-serif';
@@ -313,8 +313,9 @@ const CSS_MODERN_SPACE_COLOR = new RegExp(
   String.raw`^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*${CSS_COLOR_COMPONENT}\s+${CSS_COLOR_COMPONENT}\s+${CSS_COLOR_COMPONENT}(?:\s*\/\s*${CSS_COLOR_COMPONENT})?\s*\)$`,
   'i',
 );
-const CSS_NAMED_COLORS = new Set<string>(
-  (
+// Marked pure, or every worker that asks a layer for its size carries the list.
+const CSS_NAMED_COLORS = /* @__PURE__ */ new Set<string>(
+  /* @__PURE__ */ (
     'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown '
     + 'burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson currentcolor cyan darkblue '
     + 'darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange '

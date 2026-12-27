@@ -140,18 +140,17 @@ export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: nu
 /** How much of what the pieces filled first made of the pixels they reached is to stay. `apart` is how far that is from what is there now. */
 export function sharesOf({ pieces, reached }: PiecesAlong, apart: (i: number) => number): Map<number, number> {
   const zones = new Map<string, number[]>(), shares = new Map<number, number>();
-  for (const [i, { by }] of reached) { const key = `${pieces[i]!} ${by}`, zone = zones.get(key); if (zone) zone.push(i); else zones.set(key, [i]); }
+  for (const [i, { by }] of reached) { const key = `${pieces[i]!} ${by}`; zones.set(key, zones.get(key) ?? []).get(key)!.push(i); }
+  const rowOf = (i: number) => Math.round(reached.get(i)!.across);
   for (const zone of zones.values()) {
     let least = Infinity, most = -Infinity, reach = 1;
     for (const i of zone) {
-      const { across, past } = reached.get(i)!;
-      least = Math.min(least, Math.round(across));
-      most = Math.max(most, Math.round(across));
-      reach = Math.max(reach, Math.floor(past) + 1);
+      least = Math.min(least, rowOf(i));
+      most = Math.max(most, rowOf(i));
+      reach = Math.max(reach, Math.floor(reached.get(i)!.past) + 1);
     }
     const rows = most - least + 1, cost = new Float64Array(rows * reach), count = new Uint16Array(rows * reach);
-    const rowOf = (i: number) => Math.round(reached.get(i)!.across) - least;
-    for (const i of zone) { const at = rowOf(i) * reach + Math.max(0, Math.floor(reached.get(i)!.past)); cost[at]! += apart(i); count[at]! += 1; }
+    for (const i of zone) { const at = (rowOf(i) - least) * reach + Math.floor(reached.get(i)!.past); cost[at]! += apart(i); count[at]! += 1; }
     for (let at = 0; at < cost.length; at += 1) if (count[at]! > 1) cost[at]! /= count[at]!;
     // From side to side of the line, one place on or back at each step.
     const from = new Int32Array(rows * reach);
@@ -165,7 +164,7 @@ export function sharesOf({ pieces, reached }: PiecesAlong, apart: (i: number) =>
     for (let u = 1; u < reach; u += 1) if (cost[(rows - 1) * reach + u]! < cost[(rows - 1) * reach + cut[rows - 1]!]!) cut[rows - 1] = u;
     for (let row = rows - 1; row > 0; row -= 1) cut[row - 1] = from[row * reach + cut[row]!]!;
     for (const i of zone) {
-      const share = Math.min(1, (cut[rowOf(i)]! + 0.5 - reached.get(i)!.past) / FADE + 0.5);
+      const share = Math.min(1, (cut[rowOf(i) - least]! + 0.5 - reached.get(i)!.past) / FADE + 0.5);
       if (share > 0) shares.set(i, share);
     }
   }
