@@ -471,15 +471,17 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
           const inCell = i - by;
           const dL = look[outCell * 3]! - look[inCell * 3]!;
           const dH = Math.hypot(look[outCell * 3 + 1]! - look[inCell * 3 + 1]!, look[outCell * 3 + 2]! - look[inCell * 3 + 2]!);
-          if (dL > SHADE_SEED_DARK && dH < SHADE_SEED_HUE && !isSeed[i]) {
-            isSeed[i] = 1; seeds.push(i);
+          if (dL > SHADE_SEED_DARK && dH < SHADE_SEED_HUE) {
+            // Seed from the outside ground cell so sharp object walls pay their full ground-to-object step instead of 0.
+            const gCell = i + by;
+            if (!isSeed[gCell]) { isSeed[gCell] = 1; seeds.push(gCell); }
             if (step(inCell, outCell) < EDGE) softSeeds += 1;
           }
         }
       }
     }
     if (seeds.length < 12 || softSeeds < 3) return cells;
-    const lowerOn = on.map((v, i) => Number(v > 0 && ((i - (i % w)) / w) >= footY));
+    const lowerOn = on.map((v, i) => Number(isSeed[i]! > 0 || (v > 0 && ((i - (i % w)) / w) >= footY)));
     const fromClick = wayFrom(patch.filter(i => on[i]), look, w, h, on);
     const fromShade = wayFrom(seeds, look, w, h, lowerOn);
     // Crumbs or spots enclosed inside the shadow stay in `rawCand` instead of inflating `held` as disconnected thing islands.

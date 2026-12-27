@@ -114,5 +114,17 @@ describe('clicks on a thing found together with what it stands on', () => {
     mend.undo();
     mend.clickThing(65, 40, { thing: spoon, larger: null });
     expect(kept()).toEqual([1, 1, 0]);
+
+    // When the clicked thing also opens a hole inside a larger found area, click 3 still drops everything cleanly.
+    const hole = area(25, 35, 30, 50), mugOpen = mug.map((v, i) => (hole[i] ? 0 : v));
+    const coarseHole = new Uint8Array(48 * 48);
+    for (let y = 15; y < 25; y += 1) for (let x = 12; x < 18; x += 1) coarseHole[y * 48 + x] = 1;
+    const mendHole = new CutoutMend(SIDE, SIDE, createSelectionFromNormalizedMask(SIDE, SIDE, found));
+    mendHole.clickThing(22, 40, { thing: mugOpen, larger: null, holes: { width: 48, height: 48, data: coarseHole } });
+    expect([at(mendHole, 22, 40), at(mendHole, 30, 40), at(mendHole, 50, 70), mendHole.nextClick]).toEqual([1, 0, 0, 'more']);
+    expect(mendHole.clickAgain(22, 40)).toBe(true);
+    expect([at(mendHole, 22, 40), at(mendHole, 50, 70), mendHole.nextClick]).toEqual([1, 1, 'drop']);
+    expect(mendHole.clickAgain(22, 40)).toBe(true);
+    expect([mendHole.keepsSomething, mendHole.nextClick]).toEqual([false, null]);
   });
 });

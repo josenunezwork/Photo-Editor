@@ -509,7 +509,7 @@ export class CutoutMend {
     } else {
       if (plane && round && !covered) {
         more = new Uint8Array(thing.length);
-        for (let index = 0; index < more.length; index += 1) if (round[index] && (!holes || !holes.data[holeCell(index)])) more[index] = Math.round(plane[index]! * 255);
+        for (let index = 0; index < more.length; index += 1) if (round[index]) more[index] = Math.round(plane[index]! * 255);
       }
       // The first click keeps the clicked thing alone, as `click` does.
       const alone = kept && this.mark === 0;

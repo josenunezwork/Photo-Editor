@@ -28,8 +28,8 @@ function cover(seed: Uint8Array, w: number, h: number, x0: number, y0: number, x
 
 describe('thingUnderClick', () => {
   it('takes a mug with its rim and coffee, opens the handle hole, and drops its shaded wood cast shadow', () => {
-    const photo = makeCanvas(200, 132, (x, y) => {
-      const u = x / 200, v = y / 132;
+    const photo = makeCanvas(136, 90, (x, y) => {
+      const u = x / 136, v = y / 90;
       // Sunlit wooden table with strong working-size high-frequency grain.
       const grain = 1 + 0.16 * Math.sin(y * 2.3 + Math.sin(x * 0.2) * 3) + 0.08 * Math.sin(x * 1.9 + y * 3.1);
       let r = 185 * grain, g = 148 * grain, b = 104 * grain;
@@ -62,9 +62,9 @@ describe('thingUnderClick', () => {
   });
 
   it('bridges a bright collar band at the heel of a shoe', () => {
-    const photo = makeCanvas(144, 92, (x, y) => {
+    const photo = makeCanvas(112, 72, (x, y) => {
       let r = 176, g = 148, b = 122;
-      const u = x / 144, v = y / 92;
+      const u = x / 112, v = y / 72;
       const inSole = u >= 0.19 && u <= 0.81 && v >= 0.71 && v <= 0.81;
       const inUpper = u >= 0.24 && u <= 0.80 && v >= 0.46 && v <= 0.71 && (u < 0.58 || v >= 0.46 + (u - 0.58) * 1.05);
       const inHeelTab = u >= 0.20 && u <= 0.28 && v >= 0.41 && v <= 0.57;
@@ -88,8 +88,8 @@ describe('thingUnderClick', () => {
       ['white on mid-gray', [132, 130, 126], [248, 248, 246]],
     ];
     for (const [, bg, label] of cases) {
-      const photo = makeCanvas(112, 72, (x, y) => {
-        const u = x / 112, v = y / 72;
+      const photo = makeCanvas(76, 52, (x, y) => {
+        const u = x / 76, v = y / 52;
         const inNeck = u >= 0.45 && u <= 0.55 && v >= 0.14 && v <= 0.29;
         const inBody = u >= 0.38 && u <= 0.62 && v >= 0.29 && v <= 0.86;
         if (!inNeck && !inBody) return bg;
@@ -105,17 +105,42 @@ describe('thingUnderClick', () => {
   });
 
   it('opens a narrow handle hole (6 cells wide on the grid)', () => {
-    const photo = makeCanvas(160, 110, (x, y) => {
-      if (x >= 44 && x <= 96 && y >= 22 && y <= 92) return [60, 72, 42];
-      if (x >= 97 && x <= 111 && y >= 31 && y <= 83) {
-        if (x >= 97 && x <= 102 && y >= 39 && y <= 75) return [180, 150, 110];
+    const photo = makeCanvas(116, 78, (x, y) => {
+      if (x >= 28 && x <= 68 && y >= 14 && y <= 66) return [60, 72, 42];
+      if (x >= 69 && x <= 82 && y >= 20 && y <= 60) {
+        if (x >= 69 && x <= 74 && y >= 26 && y <= 54) return [180, 150, 110];
         return [60, 72, 42];
       }
       return [180, 150, 110];
     });
-    const found = thingUnderClick(photo, 0.44, 0.52);
+    const found = thingUnderClick(photo, 0.41, 0.52);
     expect(found).not.toBeNull();
     expect(found!.holes).not.toBeNull();
-    expect(cover(found!.seed, found!.width, found!.height, 98 / 160, 42 / 110, 101 / 160, 72 / 110)).toBeLessThan(0.1);
+    expect(cover(found!.seed, found!.width, found!.height, 70 / 116, 29 / 78, 73 / 116, 51 / 78)).toBeLessThan(0.1);
+  });
+
+  it('drops a cast shadow off a dark steel bottle without biting into its sharp lower side wall', () => {
+    const photo = makeCanvas(76, 108, (x, y) => {
+      const u = x / 76, v = y / 108;
+      // White studio backdrop with a soft cast shadow extending right from the bottle foot.
+      let r = 242, g = 242, b = 240;
+      const sd = Math.hypot((u - 0.72) / 0.18, (v - 0.79) / 0.08);
+      if (u >= 0.58 && v >= 0.72 && v <= 0.86 && sd < 1.15) {
+        const shade = sd < 0.7 ? 0.38 : 0.38 + (sd - 0.7) / 0.45 * 0.62;
+        r *= shade; g *= shade; b *= shade;
+      }
+      // Smooth cylindrical stainless steel bottle: bright left highlight curving smoothly to a dark neutral right wall.
+      if (u >= 0.34 && u <= 0.60 && v >= 0.22 && v <= 0.84) {
+        const t = (u - 0.34) / 0.26;
+        const tone = 160 - t * 92;
+        return [tone, tone, tone - 2];
+      }
+      return [r, g, b];
+    });
+    const found = thingUnderClick(photo, 0.44, 0.50);
+    expect(found).not.toBeNull();
+    const { seed, width: w, height: h } = found!;
+    expect(cover(seed, w, h, 0.52, 0.58, 0.58, 0.80)).toBeGreaterThan(0.95); // sharp dark lower-right bottle wall kept whole
+    expect(cover(seed, w, h, 0.68, 0.75, 0.84, 0.83)).toBeLessThan(0.1); // soft cast shadow dropped
   });
 });
