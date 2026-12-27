@@ -21,7 +21,9 @@ export interface SmudgeSample {
   pressure: number;
 }
 
+/** Widest gap between dabs, as a share of the brush, that still drags detail as one streak. */
 const SMUDGE_STREAK_PITCH = 0.02;
+/** Up to this Spacing a smudge is one continuous drag; a wider one is asked for, and keeps its separate dabs. */
 const SMUDGE_CONTINUOUS_SPACING = 25;
 const SMUDGE_LUT_SIZE = 4096;
 const SMUDGE_FAST_MIN_RADIUS = 8;
@@ -184,6 +186,7 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
         target = (localRowBase + (x & tileMask)) * 4;
       }
       const c0 = buffer[target]!, c1 = buffer[target + 1]!, c2 = buffer[target + 2]!, c3 = buffer[target + 3]!;
+      // Opaque paint over opaque pickup: premultiplied and straight color are the same numbers.
       if (c3 === 255 && (!wasSet || accumulator[accumulatorOffset + 3]! > SMUDGE_OPAQUE_ALPHA)) {
         const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
         const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
@@ -198,6 +201,7 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
         buffer[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
         buffer[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
       } else {
+        // Transparency is involved, so color is mixed premultiplied by alpha: what is stored under a transparent texel weighs nothing.
         const weight = c3 / 255;
         const m0 = c0 * weight, m1 = c1 * weight, m2 = c2 * weight;
         if (!wasSet) {
@@ -216,6 +220,7 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
           accumulator[accumulatorOffset + 3] = p3;
           if (options.transparencyLocked) {
             if (c3 > 0 && p3 > 0) {
+              // The texel keeps its alpha: the pickup colors it as far as it covers it, and the texel's own color does the rest.
               const share = coverage * Math.min(1, p3 / c3);
               const unpremultiply = 255 / p3;
               buffer[target] = Math.min(255, Math.round(c0 + (p0 * unpremultiply - c0) * share));
@@ -237,6 +242,7 @@ export function stampSmudgeDab(state: SmudgeDabState, sample: SmudgeSample, opti
       }
 
       accumulatorSet[accumulatorPixel] = 1;
+      // Only bytes that really changed count: a drag over flat color uploads nothing and adds no step to History.
       if (buffer[target] === c0 && buffer[target + 1] === c1 && buffer[target + 2] === c2 && buffer[target + 3] === c3) continue;
       if (rowWroteX0 === Infinity) rowWroteX0 = x;
       rowWroteX1 = x;

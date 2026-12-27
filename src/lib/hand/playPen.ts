@@ -10,6 +10,7 @@ const lightOf = (r: number, g: number, b: number): number => r * 0.2126 + g * 0.
 
 /** A color at another light. */
 function tinted(light: number, cr: number, cg: number, cb: number, own: number, maxC: number): Rgb {
+  // What the color cannot reach at this light goes to white, as paint in the sun does.
   const k = light / own, top = maxC * k;
   const over = top > 1 ? Math.max(0, 1 - light) / Math.max(1e-6, top - light) : 1;
   return [light + (cr * k - light) * over, light + (cg * k - light) * over, light + (cb * k - light) * over];
@@ -61,7 +62,9 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
   const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), moreInk = ownInk / middle;
+  // On something much darker the folds are drawn together, or its grain would shout; on something much lighter a little of the shine stays.
   const keepPow = moreInk > 4.5 ? Math.log(4.5) / Math.log(moreInk) : 1, shine = moreInk < 0.2 ? 0.04 : 0;
+  // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
   const covers = marker ? 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16)) : 0;
   const rimChange: ((own: Rgb) => Rgb) | null = !hasRim ? null
     : tool === 'tint' ? (own) => { const l = lightOf(own[0], own[1], own[2]); return tinted(ownInk * Math.max(keepPow < 1 ? 0.06 : 0, l / middle) ** keepPow + shine * l, cr, cg, cb, ownInk, maxC); }
@@ -95,6 +98,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
           const or = LINEAR[src[p]!]!, og = LINEAR[src[p + 1]!]!, ob = LINEAR[src[p + 2]!]!, m = light?.(x + rx, dstY);
           return () => (m ? [or * m[0], og * m[1], ob * m[2]] as const : [or, og, ob] as const);
         })() : rimChange!;
+        // A pixel the thing shares with its background changes only by the thing's own part of it.
         const shared = mix(idx, change, amount);
         if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       }

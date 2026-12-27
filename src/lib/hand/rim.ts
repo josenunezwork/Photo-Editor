@@ -43,6 +43,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
     for (let k = 0; k < len; k += 1) ringOf[at + k] = r;
     at += len;
   }
+  /** The point `k` steps further along the same outline. */
   const along = (s: number, k: number) => {
     const r = ringOf[s]!, many = rings[r]!.length, from = starts[r]!;
     return from + (((s - from + k) % many) + many) % many;
@@ -114,6 +115,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
   for (let s = 0; s < n; s += 1) {
     const a = inner[s] = beside(s, -1), b = outer[s] = beside(s, 1);
     if (!a || !b) continue;
+    // How far the sides differ, against how much each varies by itself: that is how far light and color can be trusted there.
     trustL[s] = ramp(Math.abs(a.light - b.light) / (a.lightVaries + b.lightVaries + 0.015), 1, 2.6);
     trustT[s] = ramp(Math.hypot(a.tr - b.tr, a.tg - b.tg, a.tb - b.tb) / (a.toneVaries + b.toneVaries + 0.015), 1, 2.6);
   }
@@ -136,6 +138,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
         const a = inner[s]!, b = outer[s]!, po = ((y + y0) * pw + x + x0) * 4;
         const r = src[po]! * inv255, g = src[po + 1]! * inv255, bl = src[po + 2]! * inv255, l = lightOf(r, g, bl);
         const wr = a.tr - b.tr, wg = a.tg - b.tg, wb = a.tb - b.tb;
+        // Where the pixel lies between the two sides, 0 behind and 1 the thing, by light and by color.
         const bL = clamp((l - b.light) / ((a.light - b.light) || 1), -0.6, 1.6);
         const bT = clamp(((r - l - b.tr) * wr + (g - l - b.tg) * wg + (bl - l - b.tb) * wb) / ((wr * wr + wg * wg + wb * wb) || 1), -0.6, 1.6);
         pixBL[pk] = bL; pixBT[pk] = bT;
@@ -148,6 +151,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
 
   const weight = Float64Array.from({ length: n }, (_, s) => (held[s]! > 0 ? Math.max(trustL[s]!, trustT[s]!) : 0));
   for (let s = 0; s < n; s += 1) lean[s] = held[s]! > 0 ? lean[s]! / held[s]! * 2 * band : 0;
+  // How far the real edge lies outside the outline, first for each point by itself, then evened out along it.
   const reach = band + 1, sure = new Float64Array(n), moved = new Float64Array(n);
   for (let s = 0; s < n; s += 1) {
     let sum = 0, all = 0, shareW = 0;
@@ -157,6 +161,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
   }
 
   const slots = band * 4 + 1, slotOf = (d: number) => clamp((d + band) * 2, 0, slots - 1);
+  /** How light or color really change across this edge, over its whole length. */
   const profile = (trustArr: Float32Array, valArr: Float32Array): Float64Array | null => {
     const sum = new Float64Array(slots), all = new Float64Array(slots);
     for (let i = 0; i < pixCount; i += 1) {
@@ -177,6 +182,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
   const partTiles: (Float32Array | null)[] = new Array(tileCount).fill(null);
   for (let i = 0; i < pixCount; i += 1) {
     const idx = pixIdx[i]!, s = pixNear[i]!, off = pixOff[i]!, t = sure[s]! * ramp(band - Math.abs(off), 0, 2), drawn = share[idx]!;
+    // Towards the end of the band the cover goes over into what was drawn, so that no faint line stays where the band ends.
     if (!(t > 0) || !inner[s] || !outer[s]) continue;
     const d = off - moved[s]!, a = drawn + (read(pLight, d) - drawn) * t, b = drawn + (read(pTone, d) - drawn) * t;
     share[idx] = Math.max(a, b);
@@ -195,6 +201,7 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
       const s = nearTiles[tk]![cell]!, a = besideFlag ? outer[s]! : inner[s]!, b = besideFlag ? inner[s]! : outer[s]!;
       const p0 = besideFlag ? 1 - pt[li]! : pt[li]!, p1 = besideFlag ? 1 - pt[li + 1]! : pt[li + 1]!, po = ((y + y0) * pw + x + x0) * 4;
       const nr = src[po]! * inv255, ng = src[po + 1]! * inv255, nb = src[po + 2]! * inv255, light = lightOf(nr, ng, nb);
+      // The thing's own light and color there: what is left once the background's part is taken out, the steadier the smaller the part.
       const own = (here: number, thing: number, behind: number, sh: number) => thing + (behind + (here - behind) / Math.max(0.3, sh) - thing) * sh;
       const ownL = clamp(own(light, a.light, b.light, p0));
       const f0 = clamp(own(nr - light, a.tr, b.tr, p1) + ownL), f1 = clamp(own(ng - light, a.tg, b.tg, p1) + ownL), f2 = clamp(own(nb - light, a.tb, b.tb, p1) + ownL);

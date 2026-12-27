@@ -117,6 +117,7 @@ function sightOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, rea
       for (let j = 0; j < nw; j += 1) {
         const w = widths[j]!, a = wA[pOff + j]!, b = a + w, side = wSide[j]!;
         if (a - side - 1 < 0 || b + side + 1 > k) continue;
+        // Unlike on both sides, in the same way, and of one color within: an edge differs on one side only.
         let toLeft = 0, toRight = 0, same = 0, spread = 0;
         for (let c = 0; c < 3; c += 1) {
           const m = (sums[s + b * 3 + c]! - sums[s + a * 3 + c]!) / w;
@@ -137,6 +138,7 @@ function sightOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, rea
   }
   let grain = 0;
   const finish = (seen: Float32Array, wide: Uint16Array, own: Float32Array, beside: Float32Array): Sight => {
+    // On a smooth wall a faint line is clear, among the grain of wood it is not.
     if (!grain) {
       const sample = new Float32Array(Math.ceil(seen.length / 7));
       for (let at = 0, idx = 0; at < seen.length; at += 7) sample[idx++] = seen[at]!;
@@ -148,6 +150,7 @@ function sightOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, rea
       for (let p = 0; p < places; p += 1) {
         const at = i * places + p, top = seen[at]!;
         if (!top) continue;
+        // A strip of ground between two wires looks like a line too, but it has the color of the ground.
         const g = Math.hypot(own[at * 3]! - g0, own[at * 3 + 1]! - g1, own[at * 3 + 2]! - g2);
         out[at] = top / (top + grain) * g / (g + 0.012);
       }
@@ -186,6 +189,7 @@ function girthOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, off
       return colors[(q * k + a) * 3 + c]! * (1 - f + a) + colors[(q * k + a1) * 3 + c]! * (f - a) - ground[q * 3 + c]!;
     };
     for (let i = 0; i < n; i += 1) {
+      // Over a stretch of line the grain of the ground evens out, the line does not.
       for (let c = 0; c < 3; c += 1) if (i) mean[c]! += at(i + EVEN, c) - at(i - EVEN - 1, c); else { mean[c] = 0; for (let q = -EVEN; q <= EVEN; q += 1) mean[c]! += at(q, c); }
       across[i * wide + j] = Math.hypot(mean[0]!, mean[1]!, mean[2]!);
     }
@@ -195,6 +199,7 @@ function girthOf({ n, k }: Band, colors: Float32Array, ground: Float32Array, off
     for (let o = 1; o < steps; o += 1) if (at(o) < peak * 0.35 && at(o + 1) < peak * 0.35) return (o - (peak * 0.35 - at(o)) / Math.max(1e-6, at(o - 1) - at(o))) / 2;
     return NaN;
   }));
+  // Where something lies across the line or against one side of it, its neighborhood says how wide it is.
   const scratch = new Float32Array(25);
   const near = (list: Float32Array, i: number) => {
     let len = 0;
@@ -220,6 +225,7 @@ export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], option
     const main = Float32Array.from([0, 1, 2], (c) => middle(list.map((at) => own[at * 3 + c]!))), color = new Float32Array(n * 3), weight = new Float32Array(n);
     const own1 = Math.min(0.25, Math.max(0.08, 3 * middle(list.map((at) => apart(own, at, main, 0)))));
     for (const at of list) { const i = (at / places) | 0; for (let c = 0; c < 3; c += 1) color[i * 3 + c] = own[at * 3 + c]!; weight[i] = apart(own, at, main, 0) < own1 ? 1 : 0; }
+    // Now that its color is known, the line is followed by it, past crossings and stronger things beside it.
     const like = calmed(color, n, AROUND, main, weight), vary = Math.min(0.12, Math.max(0.05, 3 * middle(list.map((at) => apart(own, at, like, (at / places) | 0)))));
     for (let at = 0; at < n * places; at += 1) {
       const i = (at / places) | 0, fits = Math.exp(-((apart(own, at, like, i) / vary) ** 2)), stands = apart(beside, at, like, i);
@@ -238,6 +244,7 @@ export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], option
   }
   const { offsets, widths, clear, mean } = best!, on = (o: ArrayLike<number>) => band.stations.map((p, i) => ({ x: p.x + band.normals[i]!.x * o[i]!, y: p.y + band.normals[i]!.y * o[i]! }));
   if (!close) {
+    // Found from afar; from close by its bends and its width show exactly.
     const known = middle(widths.filter((_, i) => clear[i]! >= 0.3)) || widest;
     return { ...snapToLine(photo, on(offsets), { closed, reach: CLOSE, every: options.every, widest: Math.min(widest, known * 2 + 6) }), moved: offsets.reduce((sum, o) => sum + Math.abs(o), 0) / n };
   }
