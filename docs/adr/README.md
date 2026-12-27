@@ -461,3 +461,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2139 | [Draft ADR: a program may change an adjustment or text layer that is already there](2139-draft-adr-a-program-may-change-an-adjustment-or-text-layer.md) |
 | 2140 | [Draft ADR: a program may give words to the Layer menu](2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md) |
 | 2141 | [Draft ADR: cropping, straightening and selecting rectangles by numbers](2141-draft-adr-cropping-straightening-and-selecting-rectangles-by.md) |
+| 2142 | [Draft ADR (neon154) — Ask's cut-out may ask the on-device object model](2142-draft-adr-neon154-ask-s-cut-out-may-ask-the-on-device-object.md) |
+| 2143 | [Ask Corrects a Named Color Cast in Full](2143-ask-corrects-a-named-color-cast-in-full.md) |

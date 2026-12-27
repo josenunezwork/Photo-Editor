@@ -19,7 +19,7 @@ export async function playFocus(task: HandTask): Promise<HandAnswer> {
     return { say: `Smeared along the path.${note}`, patch: touched ? changedPatch(photo, own, pixels, true) : null, path: line, numbers };
   }
   const kernel = convolveKernel(tool === 'blur' ? 'blur' : 'sharpen', amount * 100, stroke.longSide, stroke.longSide);
-  const source = { x: 0, y: 0, width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) };
+  const source = { x: 0, y: 0, width: photo.width, height: photo.height, data: photo.data };
   const pixels = convolveRegion(source, photo.width, photo.height, cover.data, cover.rect, kernel);
   return { say: `${tool === 'blur' ? 'Blurred' : 'Sharpened'} it.${note}`, patch: changedPatch(photo, cover.rect, pixels, true), path: line, numbers };
 }

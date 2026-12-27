@@ -5,6 +5,7 @@ import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './sub
 import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
+import { outlinePaleOnPaper } from './paleOnPaper';
 import { settlePersonEdge } from './personEdge';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
@@ -119,8 +120,14 @@ export async function finishFoundSubject(
     const outlined = fitSubjectOutline(seed, w, h, small, halfEdge);
     return small.width === width && small.height === height ? outlined : refine(outlined, { width: small.width, height: small.height });
   };
+  // White on white, told by color and so perhaps torn: closed by the cheapest line. False only where the finder itself says how it found it, which a click on a thing and Ask's second look do not.
+  const pale = !found || !found.person && found.byContrast === false ? outlinePaleOnPaper(small, found?.alpha ?? null, width, height) : null;
+  if (pale) {
+    const alpha = await atFullSize(pale.seed, pale.width, pale.height, FAINT_EDGE);
+    if (alpha?.length === width * height) result = { alpha, unsure: found?.unsure ?? true };
+  }
   // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
-  const hue = findSubjectByHue(small), told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
+  const hue = result === found ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
   if (hue && told) {
     const inTheDark = outlineLiesInTheDark(told, hue.width, hue.height, small);
     const alpha = inTheDark ? enlarged(fitDarkOutline(told, hue.width, hue.height, small), small.width, small.height, width, height) : await atFullSize(told, hue.width, hue.height, FAINT_EDGE);
@@ -163,7 +170,7 @@ export async function finishFoundSubject(
     }
   }
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
-  let outline: SubjectByOutline | null = null;
+  let outline: SubjectByOutline | null = result === found ? null : pale;
   if (result === found) {
     outline = findSubjectByOutline(small);
     const than = outline && (found ? compare(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure) : 'better');

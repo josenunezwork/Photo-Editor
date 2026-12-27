@@ -48,12 +48,14 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
 
 /**
  * "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite. The button then
- * stands gray under the name that was asked for and says why, as it does right after a press.
+ * stands gray under the name that was asked for and says why, as it does right after a press. When another command
+ * answers too ("show only the history": Focus History Panel beside Hide History Panel), that one is the answer.
  */
 export function withoutOppositeSwitch(found: PaletteCommand[], words: string): PaletteCommand[] {
   const wanted = turnsOnOrOff(stripConversationalEdgesV1(words));
   const isOpposite = (command: PaletteCommand) => wanted !== null && (turnsOnOrOff(command.title.toLowerCase()) ?? wanted) !== wanted;
-  return found[0] && isOpposite(found[0]) ? [doneAlready(found[0])] : found.filter(command => !isOpposite(command));
+  const fitting = found.filter(command => !isOpposite(command));
+  return found[0] && fitting.length === 0 ? [doneAlready(found[0])] : fitting;
 }
 
 const OTHER_SWITCH: Readonly<Record<string, string>> = { show: 'Hide', hide: 'Show', unhide: 'Hide', enable: 'Disable', disable: 'Enable', on: 'Off', off: 'On' };

@@ -17,7 +17,11 @@ export interface PhotoStatistics {
   readonly neutralCount: number;
   readonly neutralMean: readonly [number, number, number];
   readonly hasCleanNeutralReference?: boolean;
+  /** Red and blue of the light itself against green, 1 is neutral. Only for whole photos: see `lightColorOf`. */
+  readonly lightColor?: readonly [number, number];
   readonly conflictingWhiteBalance?: boolean;
+  /** Light the open draft already adds: the other numbers are of the photo under it. */
+  readonly draftExposureMilliEv?: number;
   readonly nearWhiteNeutralFraction?: number;
   readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;
@@ -84,6 +88,31 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
     t = Math.min(0, Math.max(t, (1 + 0.06 * ti - maxGain) / 0.3));
   }
   return Math.trunc(t * 1000) || 0;
+}
+
+/**
+ * The color of the light that fell on the photo, whatever the things in it are painted. Two witnesses, equally heard: the
+ * strongest edges (a colored wall is one flat color, but glints, shadows and outlines carry the light's; the fifth power leaves
+ * grain unheard), and the brightest things that are not clipped. A mean of near-gray pixels misses a strong cast: nothing is near gray in it.
+ */
+function lightColorOf(rgba: Uint8Array | Uint8ClampedArray, { width, height }: PhotoSampleDimensions): readonly [number, number] | undefined {
+  const steps = [0, 0, 0], byLight: number[] = [], light = new Uint32Array(256);
+  for (let y = 1; y < height; y++) for (let x = 1; x < width; x++) {
+    const at = (y * width + x) * 4, r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
+    if (rgba[at + 3] === 0 || Math.max(r, g, b) > 252) continue;
+    for (let c = 0; c < 3; c++) {
+      const v = rgba[at + c]!;
+      steps[c]! += (Math.hypot(v - rgba[at + c - 4]!, v - rgba[at + c - width * 4]!) / 255) ** 5;
+    }
+    byLight.push(at); light[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]!++;
+  }
+  let floor = 255;
+  for (let count = light[255]!; floor > 0 && count < byLight.length * 0.02; count += light[floor]!) floor--;
+  const bright = [0, 0, 0];
+  for (const at of byLight) if (Math.round(0.2126 * rgba[at]! + 0.7152 * rgba[at + 1]! + 0.0722 * rgba[at + 2]!) >= floor) for (let c = 0; c < 3; c++) bright[c]! += rgba[at + c]!;
+  if (byLight.length < 256 || Math.min(...steps, ...bright) <= 0) return undefined;
+  const against = (c: number) => Math.sqrt((steps[c]! / steps[1]!) ** (1 / 5) * bright[c]! / bright[1]!);
+  return Object.freeze([against(0), against(2)] as const);
 }
 
 export interface SafeContrastBounds {
@@ -226,6 +255,7 @@ export function analysePhotoStatistics(
   })) ?? [];
   const conflictingWhiteBalance = tileCasts.some((a, i) => tileCasts.slice(i + 1).some(b =>
     Math.abs(a.temperature - b.temperature) >= 0.045 || Math.abs(a.tint - b.tint) >= 0.035));
+  const lightColor = hasBorder ? lightColorOf(rgba, dimensions) : undefined;
   return Object.freeze({
     sampleCount,
     ...(subjectMedianLuminance !== undefined ? { subjectMedianLuminance } : {}),
@@ -239,6 +269,7 @@ export function analysePhotoStatistics(
     neutralCount,
     neutralMean: Object.freeze(neutralMean),
     hasCleanNeutralReference,
+    ...(lightColor ? { lightColor } : {}),
     ...(conflictingWhiteBalance ? { conflictingWhiteBalance } : {}),
     nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
     borderNeutralFraction: borderTotal > 0 ? borderStrictNeutral / borderTotal : 0,

@@ -58,7 +58,7 @@ function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSi
  */
 export type EditorCommandParamSpec = (
   | { readonly about?: string; readonly default?: boolean; readonly kind: 'boolean'; readonly name: string }
-  /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
+  /** `#rrggbb`, handed on in lowercase. Shorthand is refused, not repaired. */
   | { readonly about?: string; readonly default?: string; readonly kind: 'color'; readonly name: string }
   | { readonly about?: string; readonly default?: string; readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
   | { readonly about?: string; readonly default?: number; readonly integer: boolean; readonly kind: 'number'; readonly max: number; readonly min: number; readonly name: string; readonly unit?: string }
