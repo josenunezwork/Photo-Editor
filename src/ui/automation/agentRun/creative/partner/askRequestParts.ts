@@ -60,7 +60,9 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
   const split = splitWishes(message);
   const pieces = split.reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
   const level = pieces.some(piece => LEVELS_THE_PHOTO.test(piece)) ? read('straighten').slice(0, 1) : [];
-  if (split.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
+  // "Keep the selection only inside the letters" is a command of its own. "Keep the colors" is not, and is named as left over beside two wishes or more.
+  const isCondition = (piece: string): boolean => CONDITION.test(piece) && !(piece.split(' ').length > 3 && read(piece).slice(0, 1).some(found => knows(found, piece)));
+  if (split.length < 2 || pieces.length > MAX_JOBS || pieces.some(isCondition) && pieces.filter(piece => !isCondition(piece)).length < 2) return null;
   const readJob = (words: string): readonly PaletteCommand[] => {
     const found = level.length > 0 && LEVELS_THE_PHOTO.test(words) ? level : read(words);
     // "Remove the trash can" beside other wishes: the brush that takes a thing away, never Delete Layer.
@@ -69,6 +71,7 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
   const jobs: AskJob[] = [], missed: string[] = [];
   let twice: string | null = null, verb: string | null = null, thing: string | null = null;
   for (const piece of pieces) {
+    if (isCondition(piece)) { missed.push(piece); continue; }
     // "Rotate it left, then again": the one button is to be pressed twice.
     if (/^(?:(?:do )?(?:it|that|the same) )?(?:again|once more|twice)$/u.test(piece) && jobs.length > 0) { twice = jobs.at(-1)!.command.title; continue; }
     const aboutThing = thing && aboutTheThing(piece, thing);

@@ -1,6 +1,6 @@
 import { useEditorStore } from '@/state/editorStore';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
-import type { InPlaceWish } from '@/lib/command/inPlaceWishes';
+import type { InPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { isRecord } from '@/lib/guards';
 
@@ -45,8 +45,8 @@ export async function carryOutInPlace(wish: InPlaceWish, actions: CanvasActions 
       return;
     }
     if (what === 'thing' && noun) {
-      const { findNamedThing } = await import('@/ui/canvas/look-commands-lazy/namedThing');
-      const found = await findNamedThing(actions);
+      const { findNamedThing } = await import('./namedThing');
+      const found = await findNamedThing();
       if (found === 'selected') { say(COPY.took(noun, false)); return; }
       takeRing();
       say(found === 'no-finder' ? COPY.ring(noun) : COPY.several(noun));

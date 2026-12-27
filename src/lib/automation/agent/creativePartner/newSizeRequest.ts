@@ -1,4 +1,4 @@
-import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { localResizeDimensions, readLocalResizeRequest } from './localResizeRequest';
 import type { CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { cropOperationFromRectV1, cropRectFromOperationV1, sizedCropV1, type CropOperationValueV1 } from './cropOperationRect';
 

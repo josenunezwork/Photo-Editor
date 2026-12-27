@@ -1,6 +1,6 @@
 import { EVERYDAY_OBJECT_WORDS } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { SUBJECT_PRODUCT_NOUN_SOURCE } from '@/lib/automation/agent/creativePartner/regions/subjectNouns';
-import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /**
  * Wishes Ask carries out as soon as they are sent, because nothing of the photo changes: a selection, and a window that

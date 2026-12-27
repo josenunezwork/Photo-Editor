@@ -112,7 +112,7 @@ import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/as
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
-import { dropsTheDraft, readInPlaceWish } from '@/lib/command/inPlaceWishes';
+import { dropsTheDraft, readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
