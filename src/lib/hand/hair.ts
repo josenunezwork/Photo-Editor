@@ -1,6 +1,6 @@
-import { refineHair, type HairStroke } from '@/lib/selection/hairBand';
-import { createSelectionFromNormalizedMask } from '@/model/Selection';
+import type { HairStroke } from '@/lib/selection/hairBand';
 import { cutOut } from './patch';
+import type { HandPorts } from './play';
 import { cornersOf, rectAround, type HandCover } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
 
@@ -12,7 +12,14 @@ const LOOSE = 0.1;
  * outlines, as Refine Edge's hair brush does under a hand: only where the outline does run through hair, for a sleeve has
  * a plain edge.
  */
-export function withHair(photo: HandPhoto, { rect, data }: HandCover, lines: readonly (readonly HandPoint[])[], reach: number): HandCover {
+export async function withHair(
+  photo: HandPhoto,
+  { rect, data }: HandCover,
+  lines: readonly (readonly HandPoint[])[],
+  reach: number,
+  refine?: HandPorts['hair'],
+  signal: AbortSignal = new AbortController().signal,
+): Promise<HandCover> {
   // Colors of hair and ground are looked for this far beyond the brush.
   const wide = rectAround(cornersOf(rect), Math.ceil(reach * 3.5), photo)!, marks = new Float32Array(wide.w * wide.h), seen = cutOut(photo, wide), step = Math.max(1, reach / 6);
   for (let y = 0; y < rect.h; y += 1) marks.set(data.subarray(y * rect.w, (y + 1) * rect.w), (y + rect.y - wide.y) * wide.w + rect.x - wide.x);
@@ -39,5 +46,6 @@ export function withHair(photo: HandPhoto, { rect, data }: HandCover, lines: rea
     for (let i = 0; i < n; i += 1) if (hairy[i]) { const run: number[] = []; for (; i < n && hairy[i]; i += 1) run.push(points[i]!.x, points[i]!.y); runs.push({ points: run, size: reach * 2, take: false }); }
     return runs;
   });
-  return { rect: wide, data: strokes.length ? refineHair(createSelectionFromNormalizedMask(wide.w, wide.h, marks), { width: wide.w, height: wide.h, data: seen }, strokes).data : marks };
+  const refined = strokes.length && refine ? await refine(marks, wide.w, wide.h, { width: wide.w, height: wide.h, data: seen }, strokes, signal) : null;
+  return { rect: wide, data: refined ?? marks };
 }

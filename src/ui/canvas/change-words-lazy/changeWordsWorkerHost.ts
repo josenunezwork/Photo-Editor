@@ -11,7 +11,7 @@ import {
 } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import { readSeenDocumentAsync, readSeenSampleAsync } from '@/ui/canvas/pixelOps/seenPixels';
 import { quadMetrics } from '@/lib/text/changeWords/layoutText';
-import { quadBounds } from '@/lib/text/changeWords/strokeMask';
+import { CLEARLY_WORDS, quadBounds } from '@/lib/text/changeWords/strokeMask';
 import type {
   FontMatches, FontOption, LineFindResult, PixelBox, Quad4, StrokeExtractionResult, WordAnalysisResult, WordStyleReading,
 } from '@/lib/text/changeWords/types';
@@ -172,6 +172,8 @@ export async function findTextLineInDocument(
   const findLine = ports.findLine ?? findTextLineInWorker;
   const docW = sourceDoc.width;
   const docH = sourceDoc.height;
+  // Near the click nothing looked like words. Further out something always lines up by chance, so it has to be clear there.
+  const clearly = (line: LineFindResult | null) => (line && (line.worth ?? CLEARLY_WORDS) < CLEARLY_WORDS ? null : line);
   let cachedSample: ReadbackPixels | null | undefined;
 
   const searchInRect = async (rect: PixelBox): Promise<LineFindResult | null> => {
@@ -219,12 +221,12 @@ export async function findTextLineInDocument(
     const wideRect = clampBoxToDoc({ x: 0, y: clickDoc.y - wideH * 0.5, w: docW, h: wideH }, sourceDoc);
     if (!sameBox(wideRect, currentRect)) {
       currentRect = wideRect;
-      best = await searchInRect(currentRect);
+      best = clearly(await searchInRect(currentRect));
       if (signal.aborted) return null;
     }
     if ((!best || !best.found) && (currentRect.w < docW || currentRect.h < docH)) {
       currentRect = { x: 0, y: 0, w: docW, h: docH };
-      best = await searchInRect(currentRect);
+      best = clearly(await searchInRect(currentRect));
       if (signal.aborted) return null;
     }
   }

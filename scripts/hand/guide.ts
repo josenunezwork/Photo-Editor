@@ -32,6 +32,7 @@ Plan and fields
 "grow": [wide, high]  scales a pushed outline while keeping its foot (e.g. [1.1, 1]).
 
 One example for each tool
+exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   the app's own finder, first choice for dust all over ("specks") and an old print's scratches ("folds"); no box: whole photo; strokes for the rest
 heal (spot)   {"tool":"heal","path":[[240,180]]}
 heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
 heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}

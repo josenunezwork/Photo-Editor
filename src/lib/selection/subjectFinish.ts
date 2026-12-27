@@ -6,6 +6,7 @@ import { completePerson } from './subjectPerson';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { settlePersonEdge } from './personEdge';
+import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
 import { thingUnderClick } from './thingUnderClick';
@@ -185,7 +186,7 @@ export async function finishFoundSubject(
   const photo = sameSize ? small : await full();
   if (photo?.width !== width || photo.height !== height) return result;
   const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
-  return { alpha: settled(alpha, photo, small, outline), unsure: result.unsure || openings.some(opening => opening.doubtful), byEdges: result.byEdges };
+  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), unsure: result.unsure || openings.some(opening => opening.doubtful), byEdges: result.byEdges };
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */

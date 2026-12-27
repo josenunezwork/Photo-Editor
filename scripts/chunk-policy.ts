@@ -388,6 +388,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
     'src/tools/paint/healAlong.ts',
+    'src/tools/paint/healPieces.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
     'src/tools/paint/healStain.ts',
@@ -627,7 +628,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/lib/shell/addLightState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
+  'src/lib/shell/addLightState.ts', 'src/lib/shell/paintByNumbersState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
   'src/lib/shell/skyMoodState.ts', 'src/lib/shell/quietThingState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',

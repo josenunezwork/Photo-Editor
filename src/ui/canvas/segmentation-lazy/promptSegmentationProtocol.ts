@@ -97,6 +97,8 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'same-thing'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly print: ThingPrint; readonly at?: PromptPoint }
   /** What may stand behind a hole, for a fill to start from (behindHole.ts). `view` is `VIEW_SIZE` square and clear in the hole; `download` is the yes to that model. */
   | { readonly kind: 'behind-hole'; readonly id: number; readonly wasmUrl: string; readonly view: Uint8Array; readonly download?: true }
+  /** Downloads (with `download`) and compiles the fill model on WebGPU without reading a photo. */
+  | { readonly kind: 'prepare-fill'; readonly id: number; readonly wasmUrl: string; readonly download?: true }
   /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */

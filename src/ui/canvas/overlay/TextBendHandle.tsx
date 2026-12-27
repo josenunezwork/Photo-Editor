@@ -39,8 +39,7 @@ export function TextBendHandle({ layerId, runEdit }: {
 }) {
   const layer = useEditorStore((state) => findLayerById(state.document?.layers, layerId));
   const viewport = useEditorStore((state) => state.viewport);
-  /** `up` is how far the pointer has gone up since the press. */
-  const [pull, setPull] = useState<{ readonly pointerId: number; readonly y: number; readonly amount: number; readonly up: number } | null>(null);
+  const [pull, setPull] = useState<{ readonly pointerId: number; readonly y: number; readonly amount: number } | null>(null);
   const [, setLayoutTick] = useState(0);
   const edit = useRef<ReturnType<typeof createOneStepLayerEdit> | null>(null);
   const isHeld = pull !== null;
@@ -75,7 +74,7 @@ export function TextBendHandle({ layerId, runEdit }: {
   const spot = (): Point | null => {
     if (!path) {
       const box = layerContentBounds(layer), top = onScreen({ x: box.x + box.w / 2, y: box.y });
-      return { x: top.x, y: Math.max(INSET, top.y - GAP) - (pull?.up ?? 0) };
+      return { x: top.x, y: Math.max(INSET, top.y - GAP) };
     }
     const place = textPathStartHandle(path, text);
     const on = place && trySourceToDocumentPoint(layer, place);
@@ -105,7 +104,7 @@ export function TextBendHandle({ layerId, runEdit }: {
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    setPull({ amount: curve.amount, pointerId: event.pointerId, up: 0, y: event.clientY });
+    setPull({ amount: curve.amount, pointerId: event.pointerId, y: event.clientY });
   };
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     if (pull?.pointerId !== event.pointerId) return;
@@ -115,9 +114,8 @@ export function TextBendHandle({ layerId, runEdit }: {
       if (under) setStart(textPathNearestStart(path, text, under));
       return;
     }
-    const up = pull.y - event.clientY;
-    setPull({ ...pull, up });
-    setAmount(pull.amount + (up / WHOLE_PULL) * 100);
+    // The grip stays above the words, which rise by themselves as they bend: following the pointer too, it would fly off.
+    setAmount(pull.amount + ((pull.y - event.clientY) / WHOLE_PULL) * 100);
   };
   const onLetGo = (event: PointerEvent<HTMLButtonElement>) => {
     if (pull?.pointerId !== event.pointerId) return;

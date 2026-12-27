@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lookAt } from '@/lib/hand/look';
 import { playHand } from '@/lib/hand/play';
+import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { noteCanvasDraft, redoCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import type { TransientDocumentPreviewClearReason, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { createDocument } from '@/model/Document';
@@ -14,10 +15,18 @@ import { ASK_HAND_COPY } from './askHandCopy';
 
 // Everything is the real thing but the service, the graphics card and the worker.
 vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async (original) => ({ ...await original<object>(), agentBrowserProviderTurnAvailable: () => true }));
+let mockModelMissing = false;
+let mockPrepareFill = vi.fn(async (_opts?: { onProgress?: (p: { loaded: number; total: number }) => void }) => ({ ok: true as const, value: undefined }));
+vi.mock('@/ui/canvas/segmentation-lazy/promptSegmentationClient', () => ({
+  promptSegmentationClient: () => ({ prepareFill: (opts?: { onProgress?: (p: { loaded: number; total: number }) => void }) => mockPrepareFill(opts) }),
+}));
 vi.mock('@/ui/canvas/hand/handCanvasPorts', () => ({ handCanvasPorts: {
   look: (photo) => Promise.resolve(lookAt(photo)),
   find: () => Promise.resolve([]),
-  play: async (photo, plan) => (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels) })).works,
+  play: async (photo, plan, _things, _signal, _onStroke, onModelMissing) => {
+    if (mockModelMissing) onModelMissing?.();
+    return (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null) })).works;
+  },
 } satisfies HandCanvasPorts }));
 
 const SIZE = 64;
@@ -49,7 +58,9 @@ const host: AskHandHost = {
 
 beforeEach(() => {
   answers = []; asked = []; urls = []; turns = 0; previewMode = 'shown'; previewShows = 0; lastCleared = null;
-  holdDisplay = null; displayGate = null; installed = [];
+  holdDisplay = null; displayGate = null; installed = []; mockModelMissing = false;
+  fillModelYes.withdraw();
+  mockPrepareFill = vi.fn(async () => ({ ok: true as const, value: undefined }));
   service.mockClear(); kept.mockClear();
   vi.stubGlobal('window', { __handStandIn: service });
   vi.stubGlobal('ImageData', class {});
@@ -346,5 +357,60 @@ describe('Ask works by hand', () => {
     expect(insideMax).toBe(unclippedLeft);
     expect(halfMax).toBe(Math.round(unclippedMid * 0.5));
     expect(outsideMax).toBe(0);
+  });
+
+  it('offers a one-time fill-model download only when absent, never downloads unasked, and replays locally on Download', async () => {
+    mockModelMissing = true;
+    const hand = createAskHand(() => host);
+    answers = [() => strokes(20), () => ({ action: 'good' })];
+    hand.start('remove the mug', 'openai');
+    await hand.send();
+    expect(hand.getView().fillModel).toEqual({ stage: 'ask' });
+    expect(fillModelYes.allowed()).toBe(false);
+    expect(mockPrepareFill).not.toHaveBeenCalled();
+
+    // Not Now clears the line for this visit and keeps the strokes on the photo.
+    hand.dismissFillModel();
+    expect(hand.getView().fillModel).toBeNull();
+    expect(hand.getView().rows).toHaveLength(1);
+    expect(fillModelYes.allowed()).toBe(false);
+
+  });
+
+  it('fills the same strokes anew after Download, and Undo takes only that back', async () => {
+    mockModelMissing = true;
+    const hand = createAskHand(() => host);
+    answers = [() => strokes(20), () => ({ action: 'good' })];
+    hand.start('remove the mug', 'openai');
+    await hand.send();
+    const providerCallsBefore = service.mock.calls.length;
+    expect(hand.getView().fillModel).toEqual({ stage: 'ask' });
+    mockPrepareFill = vi.fn(async (opts?: { onProgress?: (p: { loaded: number; total: number }) => void }) => {
+      opts?.onProgress?.({ loaded: 8_000_000, total: 16_000_000 });
+      mockModelMissing = false;
+      return { ok: true as const, value: undefined };
+    });
+    await hand.downloadFillModel();
+    expect(fillModelYes.allowed()).toBe(true);
+    expect(mockPrepareFill).toHaveBeenCalledOnce();
+    expect(service).toHaveBeenCalledTimes(providerCallsBefore);
+    expect(hand.getView().fillModel).toBeNull();
+    expect(hand.getView().earlier).toBe(true);
+    hand.undo();
+    expect(hand.getView()).toMatchObject({ show: 'strokes', fillModel: null, note: null });
+    hand.dismissFillModel();
+    expect(fillModelYes.allowed()).toBe(true);
+  });
+
+  it('takes the yes back when the download does not come through', async () => {
+    mockModelMissing = true;
+    const hand = createAskHand(() => host);
+    answers = [() => strokes(20), () => ({ action: 'good' })];
+    hand.start('remove the mug', 'openai');
+    await hand.send();
+    mockPrepareFill = vi.fn(async () => ({ ok: false, reason: 'offline' }) as never);
+    await hand.downloadFillModel();
+    expect(hand.getView().fillModel).toEqual({ stage: 'offline' });
+    expect(fillModelYes.allowed()).toBe(false);
   });
 });

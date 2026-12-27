@@ -10,6 +10,7 @@ import {
   type CreativeAssignmentConversationV1,
   type CreativeAssignmentEarlierKeepV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readBackgroundFrameCompoundV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
@@ -86,7 +87,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   }
   if (isUndressingWish(words)) return { kind: 'admit-first' };
   const { document, photoStatistics } = input;
-  if (readSubjectCorrectionV1(words)?.replacement) return { kind: 'admit-first' };
+  if (readSubjectCorrectionV1(words)?.replacement || readBackgroundFrameCompoundV1(words)) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
   if (compound.unboundProtection || compound.exclusion) return { kind: 'admit-first' };
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
