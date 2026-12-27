@@ -14,6 +14,7 @@ import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { useCleanPageDialog } from '@/lib/shell/cleanPageState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { useQuietThingDialog } from '@/lib/shell/quietThingState';
 import { useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
@@ -43,6 +44,7 @@ const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/
 const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
+const QuietThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/quiet-thing-lazy/QuietThingDialog')).QuietThingDialog }), 'Quiet a Thing', 'dialog', { rows: 4 });
 const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 5 });
 const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
 const TouchUpPortrait = retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
@@ -99,6 +101,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const lineUpPhotos = useLineUpPhotosDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
   const skyMood = useSkyMoodDialog((state) => state.asked);
+  const quietThing = useQuietThingDialog((state) => state.asked);
   const turnIntoShapes = useTurnIntoShapesDialog((state) => state.asked);
   const chooseByEye = useChooseByEyeDialog((state) => state.asked);
   const touchUpPortrait = useTouchUpPortraitDialog((state) => state.asked);
@@ -120,6 +123,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {lineUpPhotos ? <Suspense fallback={null}><LineUpPhotos /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
       {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
+      {quietThing ? <Suspense fallback={null}><QuietThing /></Suspense> : null}
       {turnIntoShapes ? <Suspense fallback={null}><TurnIntoShapes /></Suspense> : null}
       {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}
       {touchUpPortrait ? <Suspense fallback={null}><TouchUpPortrait /></Suspense> : null}

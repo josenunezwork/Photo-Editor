@@ -376,6 +376,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
   ],
+  // Image ▸ Quiet a Thing…: its window, off-thread mask finishing, and OKLab surround-matching math.
+  'menu-rare-quiet-thing': [
+    'src/ui/canvas/quiet-thing-lazy/quietThingMath.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingMask.worker.ts',
+    'src/ui/canvas/quiet-thing-lazy/QuietThingDialog.tsx',
+  ],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them

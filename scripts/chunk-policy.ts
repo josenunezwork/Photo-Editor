@@ -597,7 +597,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
-  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
+  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/quietThingState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   ...EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS,

@@ -6,6 +6,7 @@ import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openQuietThing } from '@/lib/shell/quietThingState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
@@ -197,6 +198,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         effectRow('selective-color', 'Image'),
         effectRow('channel-mixer', 'Image'),
         sep,
+        fromImage({
+          label: 'Quiet a Thing…',
+          commandId: 'editor.image.quiet-a-thing',
+          sideEffect: 'reversible-edit',
+          opensDialog: true,
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: openQuietThing,
+        }),
         fromImage({
           label: MATCH_COLOR_COPY.menu,
           commandId: 'editor.image.match-color-to-reference',
