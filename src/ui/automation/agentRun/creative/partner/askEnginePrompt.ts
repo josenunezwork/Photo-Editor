@@ -11,7 +11,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
-import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
+import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
@@ -114,6 +114,8 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
+  const sure = sureCommands(commands, job);
+  if (sure.length > 0) return sure;
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
   const byName = (words: string, wholeSentence: boolean) => askEditorCommandsByName(commands, words, wholeSentence);
   // What the learned reader makes of it has the last word, but not over a layer called by its name.

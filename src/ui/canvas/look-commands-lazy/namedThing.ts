@@ -16,7 +16,7 @@ export async function findNamedThing(actions: CanvasActions): Promise<'selected'
   const seen = await renderer.readCompositePixelsSrgbAsync(source, signal);
   if (!seen || seen.width !== source.width || seen.height !== source.height) return 'unsure';
   const { width, height } = seen, rgba = new Uint8Array(seen.data);
-  const found = await computeAskSubjectCutout({ identity: source, width, height, revision: source.revision, sourceTier: 'full-resolution' }, rgba, source.id, signal);
+  const found = await computeAskSubjectCutout({ identity: source, width, height, revision: source.revision, sourceTier: 'S0' }, rgba, source.id, signal);
   if (!found?.alpha || !found.fromObjectFinder || found.multipleProducts || useEditorStore.getState().document !== source) return 'unsure';
   useEditorStore.getState().applySelection(subjectAlphaSelection(width, height, found.alpha), 'replace', 'Select Subject');
   return 'selected';

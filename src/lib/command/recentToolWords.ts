@@ -145,12 +145,10 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
 ];
 
 /**
- * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
- * subject (like "move the cup" or "rearrange the mug") or a simple on-device lighting/sky edit.
- * Compound requests are filtered out by `SECOND_JOB_RE` in `askEditorCommands.ts` before calling this.
- * Returns the command id (or tool id, checked against both `tool:` and `tool.`), or null.
+ * Whole sentences that mean one command and nothing else. They stand above the names of layers and above what the
+ * learned reader makes of them.
  */
-const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^crop(?: (?:it|this|that|(?:the|this|my) (?:photo|picture|image)))?$/u, 'tool:crop'],
   [/^(?:merge|flatten|combine) (?:all )?(?:(?:the|my|these|all) )*layers(?: together)?$/u, 'editor.image.flatten-image'],
   [/^make (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:clear|clearer)$/u, 'editor.image.clarity'],
@@ -158,11 +156,29 @@ const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^cut (?:me|him|her|them|us|(?:the|this|my) (?:person|man|woman|girl|boy|child|dog|cat)) out(?: of (?:it|this|(?:the|this) (?:photo|picture|background)))?$/u, 'editor.select.subject'],
   [/^(?:add|put|write|place|stamp) (?:the |a |an |my |our |today's )?(?:date|year|name|caption|title|copyright|words)\b.*\b(?:corner|top|bottom|middle)$/u, 'editor.layer.words-on-photo'],
   [/^add (?:the |a |an |my |our |today's )?(?:date|year|name|caption|copyright)$/u, 'editor.layer.words-on-photo'],
-  [/^(?:add|make|create) (?:a )?(?:black and white|black & white) (?:adjustment )?layer$/u, 'editor.image.black-white'],
+  [/^(?:(?:add|make|create) )?(?:a )?(?:new )?(?:black and white|black & white) (?:adjustment )?layer$/u, 'editor.image.black-white'],
   [/^make (?:the |my |this )?(?:text|words|lettering|writing|title|headline|caption) (?:(?:a )?(?:bit|little|lot) )?(?:red|orange|yellow|green|blue|purple|pink|brown|black|white|gr[ae]y|gold|bold|italic)$/u, 'tool:text'],
   // A flat thing seen from the side; the photo itself is straightened by turning it.
   [/^(?:make|get|turn|lay|have|show|see|view) (?:me )?(?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard) .*(?:flat|straight|square|from the front|head[- ]on)$/u, 'editor.image.clean-up-page'],
   [/^(?:straighten|square)(?: out| up)? (?:the|this|that|my|our|a) (?:\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard)$/u, 'editor.image.clean-up-page'],
+  [/^(?:whiten|brighten|bleach) (?:the |my |his |her |their |our )?teeth$/u, 'editor.filter.touch-up-portrait'],
+  [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:top|front)$/u, 'editor.layer.move-layer-to-top'],
+  [/^(?:move|bring|send|put) (?:the |this |my |that )?(?:group|layer) (?:all the way )?to (?:the )?(?:bottom|back)$/u, 'editor.layer.move-layer-to-bottom'],
+  [/^(?:straighten|fix) (?:up )?(?:the |these |those )?(?:walls?|buildings?|house|verticals|vertical lines)$/u, 'editor.filter.lens-correction'],
+  [/^crop (?:(?:it|this|the (?:photo|picture|image)) )?for (?:insta|instagram|ig|facebook|tiktok|a story|social media)$/u, 'tool:crop'],
+  // "Our logo on it" is a file to bring in, though a layer may be called logo.
+  [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
+];
+
+export const sureToolIdForAsk = (spoken: string): string | null => SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null;
+
+/**
+ * Anchored everyday Ask sentences for the recently added on-device tools where the person names an arbitrary
+ * subject (like "move the cup" or "rearrange the mug") or a simple on-device lighting/sky edit.
+ * Compound requests are filtered out by `SECOND_JOB_RE` in `askEditorCommands.ts` before calling this.
+ * Returns the command id (or tool id, checked against both `tool:` and `tool.`), or null.
+ */
+const RECENT_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:blur|soften) (?:the )?(?:back|background)\b/u, 'editor.filter.background-blur'],
   [/^(?:move|rearrange|reposition) (?:the |a |an |this |that |my )?(?!the\b|a\b|an\b|my\b|layer\b|layers\b|canvas\b|selection\b|tool\b|guide\b|guides\b|mask\b|crop\b|text\b|hue\b|colors?\b|tone\b|exposure\b|shadows?\b|up\b|down\b|forward\b|backward\b|around\b|to\b|it\b|this\b|that\b)[\p{L}-]+/u, 'editor.edit.move-a-thing'],
   [/^put (?:it|this|that|(?:the|a|an|this|that|my) [\p{L}-]+) (?:elsewhere|somewhere else)\b/u, 'editor.edit.move-a-thing'],

@@ -18,11 +18,15 @@ const DONE: Readonly<Record<string, string>> = { cropped: 'crop', croped: 'crop'
 const HAVE_IT_DONE = new RegExp(`^(?:(?:have|get|want) )?(it|this|the (?:photo|picture|image)) (?:to be )?(${Object.keys(DONE).join('|')})\\b`, 'iu');
 const DONE_TO = /^(cropped|croped|resized|rotated|saved|exported) (?=(?:to|as|by|at|in)\b)/iu;
 /** "B&w + grain": a look by its name alone. */
-const LOOK_ALONE = /^(?:(?:a )?(?:bit of |little |soft |light |subtle )*)?(?:grain|vignette|drop shadow|(?:thin |thick )?(?:white |black )?border)$/iu;
+const LOOK_ALONE = /^(?:a )?(?:(?:bit of|little|soft|light|subtle) )*(?:grain|vignette|(?:drop )?shadow|(?:thin |thick )?(?:white |black )?border)$/iu;
+const BACKGROUND_ALONE = /^(?:an? )?(?:(?:plain|clean|solid|pure) )*(white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|beige|transparent) background$/iu;
+/** A bare "1080 px" beside a crop is how large the photo should be. */
+const PIXELS_ALONE = /^(\d{3,5}) ?(?:px|pixels?)$/iu;
 const asAnOrder = (words: string): string => plainVerb(words)
   .replace(HAVE_IT_DONE, (_all, thing: string, done: string) => `${DONE[done.toLowerCase()]!} ${thing}`)
   .replace(DONE_TO, (_all, done: string) => `${DONE[done.toLowerCase()]!} it `)
-  .replace(LOOK_ALONE, look => `add ${look}`);
+  .replace(LOOK_ALONE, look => `add ${look}`)
+  .replace(BACKGROUND_ALONE, 'make the background $1');
 
 /** "Save it after cropping it" and "before you save it, crop it": said in the other order than done. */
 function inTheOrderDone(words: string): string {
@@ -83,21 +87,23 @@ const OWN_VERB = new RegExp(`^${BEGINS}\\b`, 'iu');
 export const hasOwnVerb = (piece: string): boolean => OWN_VERB.test(piece);
 
 /** Joined or said in a way only this file reads: "crop n brighten", "first crop it, finally save it", "cropping it and making it warmer". */
-const JOINED_OWN_WAY = new RegExp(`${TYPED_AND.source}|(?:^|[,.;]\\s*|\\b(?:and|then) )(?:(?:first(?: of all)?|firstly|second(?:ly)?|third(?:ly)?|next|finally|lastly)\\b|(?:${Object.keys(ING).join('|')}|(?:brighten|darken|lighten|sharpen|straighten|blurr?|add|warm)ing)\\b|(?:have|get|want) (?:it|this|the (?:photo|picture|image)) (?:to be )?(?:${Object.keys(DONE).join('|')})\\b|(?:cropped|croped|resized|rotated|saved|exported) (?:to|as)\\b)|\\b(?:smaller|bigger|larger), (?:to )?\\d|\\bb ?(?:&|/) ?w\\b`, 'iu');
+const JOINED_OWN_WAY = new RegExp(`${TYPED_AND.source}|(?:^|[,.;]\\s*|\\b(?:and|then) )(?:(?:first(?: of all)?|firstly|second(?:ly)?|third(?:ly)?|next|finally|lastly)\\b|(?:${Object.keys(ING).join('|')}|(?:brighten|darken|lighten|sharpen|straighten|blurr?|add|warm)ing)\\b|(?:have|get|want) (?:it|this|the (?:photo|picture|image)) (?:to be )?(?:${Object.keys(DONE).join('|')})\\b|(?:cropped|croped|resized|rotated|saved|exported) (?:to|as)\\b)|\\b(?:smaller|bigger|larger), (?:to )?\\d|\\bb ?[&/]? ?w\\b|\\b(?:can|could|would|will) u\\b|, ?\\d{3,5} ?(?:px|pixels?)(?=$|[,.]| and\\b)|\\b(?:white|black|gr[ae]y) background (?:and|with|,)|(?:and|,) (?:a )?(?:\\p{L}+ )?(?:shadow|vignette|grain)$`, 'iu');
 const SHARES = /\b(?:make|turn|set|get) (?:the|my|our|his|her|their) [\p{L}-]+(?: [^,;]+)?(?:, (?:the|my|our|his|her|their) [\p{L}-]+)*,? (?:and|&) (?:the|my|our|his|her|their) [\p{L}-]+ .+$/iu;
 
 /** "Make the sky and the sea bluer" as two whole wishes; null when every wish is whole and plainly joined, so the words stay as they were typed. */
 export function sayEachWishInFull(message: string): string | null {
   if (!SHARES.test(message.trim()) && !JOINED_OWN_WAY.test(message.trim())) return null;
   const wishes = splitWishes(message);
-  return wishes.length > 1 && wishes.every(hasOwnVerb) ? wishes.join(' and ') : null;
+  return wishes.length > 1 && wishes.every(wish => hasOwnVerb(wish) || /^\p{L}+ (?:up|down)$/iu.test(wish)) ? wishes.join(' and ') : null;
 }
 
 /** The wishes of a message, each in its own words and in the order in which they are to be done. One wish comes back as one. */
 export function splitWishes(message: string): string[] {
-  const spoken = inTheOrderDone(stripConversationalEdgesV1(message).replace(/\bb ?[&/] ?w\b/giu, 'black and white').replace(TYPED_AND, ' and '));
-  const pieces = spoken.replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).split(JOINERS)
+  const spoken = inTheOrderDone(stripConversationalEdgesV1(message.replace(/\b(can|could|would|will) u\b/giu, '$1 you')).replace(/\bb ?[&/]? ?w\b/giu, 'black and white').replace(TYPED_AND, ' and '));
+  const said = spoken.replace(ONE_WISH, wish => wish.replaceAll(' ', '\u0001')).split(JOINERS)
     .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' ').replace(LEAD, '')))
     .filter(piece => piece.length > 0 && !FILLER.test(piece));
+  const isSquare = said.some(piece => /\bsquare\b/iu.test(piece));
+  const pieces = said.map(piece => piece.replace(PIXELS_ALONE, isSquare ? 'resize it to $1 px wide' : 'resize it to $1 px on the long side'));
   return shareWhatIsSaidOnce(pieces.length > 1 ? joinWhatBelongsTogether(pieces.map(asAnOrder)) : pieces);
 }
