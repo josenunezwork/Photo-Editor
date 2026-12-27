@@ -37,7 +37,7 @@ export const GIVE_EDIT_COPY = {
   lateGive: (photos: number): string => (photos === 1 ? 'Give It the Edit…' : 'Give Them the Edit…'),
   already: 'Already has this edit',
   noPicture: 'Has no picture layer to adjust',
-  lut: 'Has no room for another 3D LUT',
+  lut: 'Has no room for another LUT file',
   busy: 'Is open in another window',
   missing: 'Is no longer in this project',
   notSaved: 'Could not be opened or saved',

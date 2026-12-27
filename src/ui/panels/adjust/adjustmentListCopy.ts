@@ -49,7 +49,7 @@ export const ADJUSTMENT_LIST_COPY = {
   dragRefused: 'The order did not change. Check the order, then drag again.',
   dragUnconfirmed: 'Could not confirm the new order. Check the order and History before trying again.',
   unavailableHelp: 'This adjustment is not available in this version. You can select, move, hide or delete it, but not duplicate or reset it.',
-  missingLutHelp: 'This 3D LUT is hidden because its file is missing or damaged. Import the LUT again to add it as a new adjustment.',
+  missingLutHelp: 'This LUT file is missing or damaged, so its colors are hidden. Import it again to add it as a new adjustment.',
   missingAreaTooltip: 'The area of this adjustment could not be read',
   missingAreaHelp: 'This adjustment is switched off because its area could not be read. In its menu, choose Use Current Selection or Cover Whole Layer to turn it back on.',
   selectedArea: 'Selected area',

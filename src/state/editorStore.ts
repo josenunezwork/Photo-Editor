@@ -7096,7 +7096,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const { node, addedAsset } = draft;
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
-        label: review?.label ?? 'Import 3D LUT',
+        label: review?.label ?? 'Import LUT File',
         do: () => { setDocumentFromCommand(after, review?.isolationToken); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before, review?.isolationToken); set({ selectedEffectId: null, effectSoloTarget: null }); },
         memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,
