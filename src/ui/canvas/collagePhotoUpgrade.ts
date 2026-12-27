@@ -118,7 +118,7 @@ export function collageUpgradeNeed(
 
 function unreadableMessage(names: readonly string[]): string {
   return names.length === 1 ? `Could not read ${names[0]!} at the larger size. Its smaller copy stays.`
-    : `Could not read ${names.length.toString()} photos at the larger size. Their smaller copies stay.`;
+    : 'Some photos could not be read at the larger size. Their smaller copies stay.';
 }
 
 export function closeSurface(surface: DecodedImageSurface): void {
