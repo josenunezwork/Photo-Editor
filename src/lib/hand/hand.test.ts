@@ -865,6 +865,21 @@ describe('what a program may ask', () => {
     expect(Math.min(...path.map(([, y]) => y))).toBeGreaterThan(55);
   });
 
+  it('takes back what spoils its place, and leaves the photo as it was', async () => {
+    // A pale wall that no light burned out, and a stain that a wrong outline would leave darker on one side.
+    const wall = picture((x, y) => { const v = 214 + ((x * 7 + y * 13) % 5); return [v, v, v - 4]; }), before = wall.data.slice();
+    const spoiled = async (stroke: object) => { const { works, photo } = await playHand(wall, plan([stroke]), ports); return { done: works[0]!.report.done, say: works[0]!.report.say, same: photo.data.every((v, i) => v === before[i]) }; };
+    const glare = await spoiled({ tool: 'darken', keep: 'white', area: true, corners: true, amount: 1.8, soft: 12, path: [[60, 40], [240, 40], [240, 160], [60, 160]] });
+    expect(glare).toMatchObject({ done: false, same: true });
+    expect(glare.say).toContain('as it was');
+    // A fill that comes back flat and darker than the wall.
+    const flat = await playHand(wall, plan([{ tool: 'heal', area: true, corners: true, path: [[100, 60], [200, 60], [200, 140], [100, 140]] }]), { ...ports, fill: async (pixels, state) => { const out = pixels.slice(); state.forEach((v, i) => { if (v === 1) out.set([150, 150, 150], i * 4); }); return out; } });
+    expect(flat.works[0]!.patch).toBeNull();
+    expect(flat.photo.data.every((v, i) => v === before[i])).toBe(true);
+    // Darker because somebody asked for darker is nobody's fault.
+    expect((await spoiled({ tool: 'darken', area: true, corners: true, amount: 0.8, soft: 12, path: [[60, 40], [240, 40], [240, 160], [60, 160]] })).done).toBe(true);
+  });
+
   it('says what still stands out after a stroke, and nothing after a good one', async () => {
     const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
     const ring = (r: number, x = 160) => Array.from({ length: 20 }, (_, i) => [x + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
