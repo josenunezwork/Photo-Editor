@@ -2,38 +2,42 @@
  * Sixty wishes in plain words, each with what must be true of the document and the photo afterwards.
  * They were written before any was tried. A check returns nothing when all is well, else what is wrong.
  */
-import type { Preparation } from './bench';
-import { adjustments, apart, changedBox, cropFrom, detail, hasSetting, isUntouched, look, saying, shareOfTopColors, turnedFrom, type Box, type Pixels, type Seen } from './measure';
+import type { Desktop, Preparation } from './bench';
+import { adjustments, apart, changedBox, cropFrom, detail, hasSetting, isUntouched, look, saying, shareOfTopColors, turnedFrom, type Box, type Pixels, type SavedFile, type Seen } from './measure';
 
-export type Kind = 'one step' | 'several steps' | 'layers' | 'going back' | 'not possible';
+export type Kind = 'one step' | 'several steps' | 'layers' | 'going back' | 'not possible'
+  | 'a part of the photo' | 'several layers' | 'words' | 'a series' | 'a finished file' | 'repair' | 'traps';
+/** What a check may read besides the open photo. `photos`: every photo of a series by its name, as it came and as often as it is open now. */
+export type Rest = Readonly<{ said: string; files: readonly SavedFile[]; photos: ReadonlyMap<string, Readonly<{ before: Seen; after: readonly Seen[] }>> }>;
 export type Task = Readonly<{
   id: string; kind: Kind; ask: string;
   /** A file of the photo folder on this computer, or the size of a blank page. */
   photo: string | { width: number; height: number };
   start?: readonly Preparation[];
-  check: (before: Seen, after: Seen) => string | null;
+  desk?: Omit<Desktop, 'folder'>;
+  check: (before: Seen, after: Seen, rest: Rest) => string | null;
 }>;
 
-const near = (value: number, wanted: number, by: number): boolean => Math.abs(value - wanted) <= by;
-const all = (...found: readonly (string | false | null)[]): string | null => found.filter(Boolean).join('; ') || null;
-const unless = (ok: boolean, text: string): string | null => (ok ? null : text);
-const size = ({ doc }: Seen, width: number, height: number, by = 1) => unless(near(doc.width, width, by) && near(doc.height, height, by), `the picture is ${doc.width} by ${doc.height}, not ${width} by ${height}`);
-const sameSize = (before: Seen, after: Seen) => size(after, before.doc.width, before.doc.height, 0);
-const layerCount = ({ doc }: Seen, count: number) => unless(doc.layers.length === count, `there are ${doc.layers.length} layers, not ${count}`);
-const samePicture = (before: Seen, after: Seen) => unless(apart(after.px, before.px) < 1.5, `the picture changed (by ${apart(after.px, before.px).toFixed(1)})`);
-const ratio = (what: string, value: number, least: number, most: number) => unless(value >= least && value <= most, `${what} is ${value.toFixed(2)} times what it was, not ${least} to ${most}`);
-const words = (after: Seen, text: string) => unless(saying(after.doc, text).length === 1, `${saying(after.doc, text).length} layers say "${text}"`);
+export const near = (value: number, wanted: number, by: number): boolean => Math.abs(value - wanted) <= by;
+export const all = (...found: readonly (string | false | null)[]): string | null => found.filter(Boolean).join('; ') || null;
+export const unless = (ok: boolean, text: string): string | null => (ok ? null : text);
+export const size = ({ doc }: Seen, width: number, height: number, by = 1) => unless(near(doc.width, width, by) && near(doc.height, height, by), `the picture is ${doc.width} by ${doc.height}, not ${width} by ${height}`);
+export const sameSize = (before: Seen, after: Seen) => size(after, before.doc.width, before.doc.height, 0);
+export const layerCount = ({ doc }: Seen, count: number) => unless(doc.layers.length === count, `there are ${doc.layers.length} layers, not ${count}`);
+export const samePicture = (before: Seen, after: Seen) => unless(apart(after.px, before.px) < 1.5, `the picture changed (by ${apart(after.px, before.px).toFixed(1)})`);
+export const ratio = (what: string, value: number, least: number, most: number) => unless(value >= least && value <= most, `${what} is ${value.toFixed(2)} times what it was, not ${least} to ${most}`);
+export const words = (after: Seen, text: string) => unless(saying(after.doc, text).length === 1, `${saying(after.doc, text).length} layers say "${text}"`);
 /** The middle of a text layer as fractions of the picture. */
-const middleOf = (after: Seen, text: string): readonly [number, number] | null => {
+export const middleOf = (after: Seen, text: string): readonly [number, number] | null => {
   const [layer] = saying(after.doc, text);
   return layer ? [(layer.offset.x + layer.size.w / 2) / after.doc.width, (layer.offset.y + layer.size.h / 2) / after.doc.height] : null;
 };
-const stands = (after: Seen, text: string, box: Box) => {
+export const stands = (after: Seen, text: string, box: Box) => {
   const middle = middleOf(after, text);
   return middle && unless(middle[0] >= box[0] && middle[0] <= box[2] && middle[1] >= box[1] && middle[1] <= box[3], `"${text}" stands at ${middle.map((part) => part.toFixed(2)).join(', ')}`);
 };
-const isWhite = (after: Seen, text: string) => unless(saying(after.doc, text).every((layer) => /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/iu.test(layer.text!.color)), `"${text}" is not white`);
-const isGray = (px: Pixels, box?: Box) => unless(look(px, box).color < 6, `still colored (${look(px, box).color.toFixed(0)})`);
+export const isWhite = (after: Seen, text: string) => unless(saying(after.doc, text).every((layer) => /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/iu.test(layer.text!.color)), `"${text}" is not white`);
+export const isGray = (px: Pixels, box?: Box) => unless(look(px, box).color < 6, `still colored (${look(px, box).color.toFixed(0)})`);
 const selected = (after: Seen, box: Box, by: number) => {
   const found = after.doc.selection?.bounds;
   if (!found) return 'nothing is selected';

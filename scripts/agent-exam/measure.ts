@@ -117,3 +117,39 @@ export function isUntouched(before: Seen, after: Seen): boolean {
 }
 /** What of a photo another picture shows when the photo was only cut: the best fitting crop of `width` by `height` around `fx`. */
 export const cropFrom = (box: Box) => (fx: number, fy: number): readonly [number, number] => [box[0] + fx * (box[2] - box[0]), box[1] + fy * (box[3] - box[1])];
+
+/** What a saved file says of itself, read from its first bytes. `profile` is the name of its color profile, null without one. */
+export type SavedFile = Readonly<{ name: string; bytes: number; type: 'jpeg' | 'png' | 'webp' | 'other'; width: number; height: number; hasPlace: boolean; profile: string | null }>;
+export function savedFile(name: string, file: Buffer): SavedFile {
+  const plain = file.toString('latin1'), profile = /desc\0{4}[\s\S]{4}([\x20-\x7e]{3,60})/u.exec(plain)?.[1] ?? (/mluc[\s\S]{24}((?:\0[\x20-\x7e]){3,60})/u.exec(plain)?.[1]?.replace(/\0/gu, '') ?? (/sRGB/u.test(plain.slice(0, 4000)) ? 'sRGB' : null));
+  const rest = { name, bytes: file.length, profile, hasPlace: hasPlace(file) };
+  if (plain.startsWith('\x89PNG')) return { ...rest, type: 'png', width: file.readUInt32BE(16), height: file.readUInt32BE(20) };
+  if (plain.startsWith('RIFF') && plain.slice(8, 12) === 'WEBP') {
+    const kind = plain.slice(12, 16), bits = kind === 'VP8L' ? file.readUInt32LE(21) : 0;
+    const [width, height] = kind === 'VP8X' ? [file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1] : kind === 'VP8L' ? [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1] : [file.readUInt16LE(26) & 0x3fff, file.readUInt16LE(28) & 0x3fff];
+    return { ...rest, type: 'webp', width, height };
+  }
+  if (file[0] !== 0xff || file[1] !== 0xd8) return { ...rest, type: 'other', width: 0, height: 0 };
+  let at = 2;
+  while (at + 9 < file.length && !(file[at + 1]! >= 0xc0 && file[at + 1]! <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(file[at + 1]!))) at += 2 + file.readUInt16BE(at + 2);
+  return { ...rest, type: 'jpeg', width: file.readUInt16BE(at + 7), height: file.readUInt16BE(at + 5) };
+}
+/** Whether the file's camera data point to where the photo was taken (the EXIF entry 0x8825). */
+function hasPlace(file: Buffer): boolean {
+  const at = file.indexOf('II*\0', 0, 'latin1'), big = file.indexOf('MM\0*', 0, 'latin1');
+  const start = at >= 0 && at < 70_000 ? at : big >= 0 && big < 70_000 ? big : -1;
+  if (start < 0) return false;
+  const two = (where: number) => (start === at ? file.readUInt16LE(where) : file.readUInt16BE(where)), four = (where: number) => (start === at ? file.readUInt32LE(where) : file.readUInt32BE(where));
+  const list = start + four(start + 4);
+  return list + 2 < file.length && Array.from({ length: Math.min(200, two(list)) }, (_, i) => list + 2 + i * 12).some((entry) => entry + 2 < file.length && two(entry) === 0x8825);
+}
+/** The same JPEG with a camera note that says where it was taken, so that a job can ask to leave that out. */
+export function withPlace(jpeg: Buffer): Buffer {
+  const note = Buffer.alloc(6 + 8 + 2 + 12 + 4 + 2 + 24 + 4 + 0);
+  note.write('Exif\0\0II*\0', 0, 'latin1'); note.writeUInt32LE(8, 10); note.writeUInt16LE(1, 14);
+  note.writeUInt16LE(0x8825, 16); note.writeUInt16LE(4, 18); note.writeUInt32LE(1, 20); note.writeUInt32LE(26, 24);
+  note.writeUInt16LE(2, 32);
+  [[1, 'N'], [3, 'E']].forEach(([tag, side], i) => { const e = 34 + i * 12; note.writeUInt16LE(tag as number, e); note.writeUInt16LE(2, e + 2); note.writeUInt32LE(2, e + 4); note.write(`${side as string}\0\0\0`, e + 8, 'latin1'); });
+  const head = Buffer.from([0xff, 0xe1, 0, 0]); head.writeUInt16BE(note.length + 2, 2);
+  return Buffer.concat([jpeg.subarray(0, 2), head, note, jpeg.subarray(2)]);
+}
