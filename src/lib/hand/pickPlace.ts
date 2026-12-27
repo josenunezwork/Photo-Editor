@@ -27,7 +27,7 @@ export function strokePicked(places: readonly OfferedPlace[], raw: Raw, { width,
   if (raw.lightFrom !== undefined && (what !== 'missing shadow' || !HAND_LIGHTS.some((name) => name === raw.lightFrom))) return { wrong: `"lightFrom" is one of ${HAND_LIGHTS.join(', ')}, for a missing shadow.` };
   const named = what === 'lost color' && raw.color !== undefined && Math.abs(place.outline.reduce((sum, p, i) => { const q = place.outline[(i + 1) % place.outline.length]!; return sum + p.x * q.y - q.x * p.y; }, 0)) / 2 > THING * width * height;
   // The rim is measured halfway through it: a stain goes on a little beyond.
-  const by = (resize ? GROWS[resize] : 1) * (what === 'stain' ? 1.08 : what === 'lost color' ? (named ? 1.03 : 1.18) : 1), middle = { x: place.outline.reduce((sum, p) => sum + p.x, 0) / place.outline.length, y: place.outline.reduce((sum, p) => sum + p.y, 0) / place.outline.length }, inside = (v: number, long: number) => Math.round(Math.min(1.49 * long, Math.max(-0.49 * long, v)) * 10) / 10;
+  const by = (resize ? GROWS[resize] : 1) * (what === 'stain' ? 1.08 : what === 'lost color' ? 1.03 : 1), middle = { x: place.outline.reduce((sum, p) => sum + p.x, 0) / place.outline.length, y: place.outline.reduce((sum, p) => sum + p.y, 0) / place.outline.length }, inside = (v: number, long: number) => Math.round(Math.min(1.49 * long, Math.max(-0.49 * long, v)) * 10) / 10;
   const path = place.outline.map((p) => [inside(middle.x + (p.x - middle.x) * by, width), inside(middle.y + (p.y - middle.y) * (what === 'missing shadow' ? 1 : by), height)] as const), seen: HandSeen = { box: [0, 0, width, height], size: [width, height] };
   const stops = Math.round((place.stops ?? 1) * 100) / 100, soft = Math.min(2000, Math.round(place.soft));
   switch (what) {

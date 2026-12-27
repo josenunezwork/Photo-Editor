@@ -129,8 +129,8 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     const size = sizes[sizes.length >> 1] ?? Math.min(document.width, document.height) / (what === 'stain' ? 16 : 8), brushSize = Math.round(Math.min(what === 'stain' ? 384 : 1000, Math.max(12, size)));
     tell(count);
     end(rows.length ? count ? COPY.fault[what].done(count) : null : COPY.fault[what].none);
-    setActiveTool(what === 'stain' ? 'heal' : 'dodgeBurn');
-    updateToolOptions(what === 'stain' ? { healAutomatic: true, brushSize, brushOpacity: 100, cloneSourceArmed: false } : { dodgeBurnMode: what === 'dark face' ? 'dodge' : 'burn', brushSize });
+    setActiveTool(what === 'stain' ? 'heal' : what === 'lost color' ? 'brush' : 'dodgeBurn');
+    updateToolOptions(what === 'stain' ? { healAutomatic: true, brushSize, brushOpacity: 100, cloneSourceArmed: false } : what === 'lost color' ? { brushSize } : { dodgeBurnMode: what === 'dark face' ? 'dodge' : 'burn', brushSize });
     globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
   }
 

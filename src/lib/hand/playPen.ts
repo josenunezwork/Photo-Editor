@@ -19,7 +19,7 @@ function tinted(light: number, cr: number, cg: number, cb: number, own: number, 
 const SAY = { clone: 'Copied it there as it is: what lies around the place is something else.', tint: 'Gave it the color and kept its light.', paint: 'Painted it.' };
 
 /** How strong the same color shows at a light, measured on nine things in photos: full in the shade, half of it by a fourth of white. */
-const strengthAt = (light: number): number => 1 / (1 + (Math.max(0.03, light) / 0.25) ** 0.85);
+export const strengthAt = (light: number): number => 1 / (1 + (Math.max(0.03, light) / 0.25) ** 0.85);
 /** The color of a thing at another light than the one it was named at. */
 function atLight([r, g, b]: Rgb): (light: number) => Rgb {
   const g0 = Math.log(g + 0.002), warm = Math.log(r + 0.002) - g0, cold = Math.log(b + 0.002) - g0, named = strengthAt(lightOf(r, g, b));
