@@ -80,8 +80,9 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     if (work !== mine) return;
     if (!places) { end(COPY.unread, true); return; }
     if (!places.length && what !== 'stain') { byHand(); return; }
-    const said = lightSaid(words);
-    set({ show: 'open', rows: places.map(({ place, lightFrom }) => ({ place, size: 0, lightFrom: said ?? lightFrom, command: null })) });
+    // Unless the person says where the light is, the shadow stays at the foot: a shiny thing is bright on any side.
+    const lightFrom = lightSaid(words) ?? 'above';
+    set({ show: 'open', rows: places.map((place) => ({ place, size: 0, lightFrom, command: null })) });
   }
 
   /** Mends a place anew; when nothing comes of it, what was there before stays. */
