@@ -4,7 +4,7 @@
  * than a person sets when the tool is open. Cables and stains are not in it: there strokes do as well or better.
  */
 export const EXACT_USES = {
-  specks: { name: 'Specks', job: 'dust and small marks all over a photo or a scanned print, many of them too small for you to see', amount: true },
+  specks: { name: 'Specks', job: 'dust and small marks all over a scanned print or a plain background, many too small for you to see; on carpet or cloth it finds few', amount: true },
   folds: { name: 'Scratches and folds', job: 'the scratches, creases and folds of an old print', amount: false },
   skin: { name: 'Skin spots', job: 'red spots on skin; moles and freckles stay', amount: false },
 } as const satisfies Readonly<Record<string, { readonly name: string; readonly job: string; readonly amount: boolean }>>;
