@@ -21,6 +21,8 @@ export const LIMITS = {
   together: 0.7, each: 0.2,
   /** More than this for "no command", and Ask stays quiet. */
   quiet: 0.35,
+  /** The same for a row: words that may be no wish at all do not get three buttons. */
+  quietRow: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
@@ -120,6 +122,7 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   }
   if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
   if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
+  if (none > LIMITS.quietRow) return [];
   const likely = meant.filter(({ share }) => share >= LIMITS.each);
   return likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together ? likely.map(({ command }) => command) : [];
 }

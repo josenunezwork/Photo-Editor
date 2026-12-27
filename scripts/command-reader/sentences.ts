@@ -5,8 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 const TWINS: Readonly<Record<string, string>> = {
   'editor.edit.step-backward': 'editor.edit.undo', 'editor.edit.step-forward': 'editor.edit.redo', 'editor.tool.transform': 'editor.edit.free-transform', 'editor.edit.copy-merged': 'editor.file.copy-to-clipboard',
 };
-export const sameAction = (id: string): string => TWINS[id] ?? id.replace(/^editor\.window\.focus-(.+)-panel$/u, 'editor.window.go-to-$1-panel')
-  .replace(/^editor\.edit\.copy-composite-at-(?=\d)/u, 'editor.file.copy-to-clipboard-at-');
+export const sameAction = (id: string): string => TWINS[id] ?? id.replace(/^editor\.edit\.copy-composite-at-(?=\d)/u, 'editor.file.copy-to-clipboard-at-');
 
 export interface Said { readonly text: string; readonly id: string }
 
