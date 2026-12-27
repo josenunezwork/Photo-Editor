@@ -560,6 +560,9 @@ function mendRounds(photo: OutlinePhoto, alpha: Uint8Array, before: Judged, back
   return { mended, judged };
 }
 
+/** Share of what a gap touches that must be solid product for the gap to be product as well. */
+const ENCLOSED = 0.7;
+
 /**
  * A model fades its outline out over many pixels where it is unsure, a dark bottle on its own shadow: the product's foot turns
  * half clear, and a few hundredths of white already show on black. Such pixels are solid as far as the product's own colour
@@ -580,20 +583,33 @@ function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineR
     for (const i of front) for (const j of around(i)) take(j, from.get(i)!, next);
     front = next;
   }
+  // A gap with solid product nearly all round it is product too: dark glass goes from gray to black within a few pixels.
+  // A shadow lies along the outer side instead, so half of what it touches is not product.
+  const seen = new Set<number>();
+  for (const start of waiting) {
+    if (from.has(start) || seen.has(start)) continue;
+    const gap = [start];
+    let firm = 0, all = 0;
+    seen.add(start);
+    for (const i of gap) for (const j of around(i)) {
+      if (waiting.has(j) && !from.has(j)) { if (!seen.has(j)) { seen.add(j); gap.push(j); } } else { all++; if (alpha[j] === 255 || from.has(j)) firm++; }
+    }
+    if (firm >= all * ENCLOSED) for (const i of gap) from.set(i, i);
+  }
   // Decided evenly: each goes with most of the product round it, or single pixels stand out as specks, light or dark.
-  let solid = [...from.keys()];
+  let solid = new Set(from.keys());
   for (let pass = 0; pass < 2; pass++) {
-    const now = new Set(solid);
-    solid = [...waiting].filter(i => {
+    const now = solid;
+    solid = new Set([...waiting].filter(i => {
       let firm = 0, all = 0;
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const j = i + dy * w + dx, on = alpha[j] === 255 || now.has(j);
         if (on || waiting.has(j)) { all++; if (on) firm++; }
       }
       return firm > all * 0.6;
-    });
+    }));
   }
-  if (!solid.length) return alpha;
+  if (!solid.size) return alpha;
   const out = alpha.slice();
   for (const i of solid) out[i] = 255;
   return out;
