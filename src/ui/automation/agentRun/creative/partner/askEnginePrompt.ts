@@ -19,6 +19,7 @@ import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { asTyped } from '@/lib/command/values/spokenWords';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
@@ -234,17 +235,25 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, asTyped(said, message)])), complete, numbered, missed, answersMessage: drafted || ofMessage });
-  if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
+  const lastMeta = last ? readLayerCommandId(last.id) : null;
+  if (full && last && full === stripConversationalEdgesV1(last.words) && lastMeta?.layerId === null && last.id !== 'editor.layer.change-text') return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
   if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
   if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
+  const takeBack = !drafted ? readTakeBackFollowUp(message) : null;
+  if (takeBack?.kind === 'take-back' && takeBack.keepOpen) {
+    return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, 'undo that']), true, false, [takeBack.keepOpen]), followsUp: true };
+  }
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);
+  const isPressedText = last !== null && !last.offeredUnder && (lastMeta?.commandId === 'editor.layer.add-text-layer' || lastMeta?.commandId === 'editor.layer.change-text');
   const followed = ofMessage && last ? withoutLearnedReader(() => {
-    const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
+    const takesValues = (command: PaletteCommand) => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0;
+    const goesOn = (isPressedText ? readCommandFollowUp(commands, message, last, byName, takesValues) : null)
+      ?? readCommandFollowUp(commands, full ?? message, last, byName, takesValues);
     if (goesOn || !full) return goesOn;
     const found = askToolsFor(commands, full, full), withoutFigures = (words: string) => stripConversationalEdgesV1(words).replace(/\d+(?:\.\d+)?/gu, '#');
     // The learned reader may have found the button; the same words with another figure are for it again.
-    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === last.id) : found, words: full };
+    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === lastMeta?.commandId) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
   // "Remove the man and the sign" is one job with a click for each.
@@ -309,7 +318,7 @@ export function isGenerationOnlyRequest(text: string): boolean {
  */
 export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePromptDecision {
   const requestText = input.requestText.trim();
-  if (isNonPhotoRequest(requestText)) return { kind: 'none' };
+  if (isNonPhotoRequest(requestText) || isOnDeviceFollowUpSentence(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly && !readMarkRemovalRequest(requestText)) return { kind: 'none' };

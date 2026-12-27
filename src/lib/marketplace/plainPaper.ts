@@ -10,6 +10,8 @@ import { dilate, erode, labelComponents } from './morphology';
 
 /** Levels a point may lie from the paper's own color, in the light that fits it best: grain and compression, not a tint. */
 const PAPER = 7, SHADE = 9;
+/** From this much of the paper's light on, a point lies in no shadow. */
+const FULL = 0.94;
 /** The least light a shadow leaves, and the most by which a bright spot outshines the paper. */
 const DARKEST = 0.16, BRIGHTEST = 1.07;
 /** How much of the frame's outer band must lie on the surface, and how much of the photo the paper must cover. */
@@ -156,13 +158,14 @@ function flood(w: number, n: number, open: (i: number, from: number) => boolean)
 }
 
 /** Whether a point is the paper itself, in full light or in a shadow. */
-const paperTest = ({ light, off }: PaperReading) => (i: number): boolean => light[i]! >= DARKEST && light[i]! <= BRIGHTEST && off[i]! < (light[i]! > 0.94 ? PAPER : SHADE);
+export const isPaperAt = ({ light, off }: PaperReading, i: number): boolean => light[i]! >= DARKEST && light[i]! <= BRIGHTEST && off[i]! < (light[i]! > FULL ? PAPER : SHADE);
+const paperTest = (reading: PaperReading) => (i: number): boolean => isPaperAt(reading, i);
 
 /** Whether light goes on evenly from one point to another: no edge of a thing lies between. */
 const goesOn = (light: Float32Array, a: number, b: number): boolean => Math.abs(Math.log(light[a]! / light[b]!)) < STEP;
 
 /** The outline's points that have paper on both sides and no step of light between: there it runs over the paper, not along an edge. */
-function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Array, isPaper: (i: number) => boolean): { open: number; outline: number } {
+function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Array, isPaper: (i: number) => boolean, inShade: boolean): { open: number; outline: number } {
   const inner = erode(mask, w, h, 1); let outline = 0, open = 0;
   for (let y = REACH; y < h - REACH; y += 1) for (let x = REACH; x < w - REACH; x += 1) {
     const i = y * w + x;
@@ -173,7 +176,7 @@ function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Arr
     for (const d of [1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1]) { let out = 0; for (let k = 1; k <= REACH; k += 1) out += Number(!mask[i + d * k]) + Number(mask[i - d * k]!); if (out > best) { best = out; step = d; } }
     if (best < 2 * REACH) continue;
     const a = i + step * REACH, b = i - step * REACH;
-    if (isPaper(a) && isPaper(b) && isPaper(i) && goesOn(light, a, b)) open += 1;
+    if (isPaper(a) && isPaper(b) && isPaper(i) && goesOn(light, a, b) && (!inShade || light[a]! <= FULL)) open += 1;
   }
   return { open, outline };
 }
@@ -185,8 +188,11 @@ export interface PaperFaults {
   readonly leftOut: number; readonly opening: number;
 }
 
-/** What is wrong with an outline on the reading's grid; null when it holds nothing. */
-export function paperFaults(reading: PaperReading, alpha: Uint8Array): PaperFaults | null {
+/**
+ * What is wrong with an outline on the reading's grid; null when it holds nothing. `isWitnessed`: two outlines agree on it, so where it
+ * runs over paper in full light the product has the paper's color. In a shadow it still counts: both may have taken the shadow in.
+ */
+export function paperFaults(reading: PaperReading, alpha: Uint8Array, isWitnessed = false): PaperFaults | null {
   const { width: w, height: h, light, off } = reading, n = w * h, mask = new Uint8Array(n), isPaper = paperTest(reading);
   let area = 0, out = 0;
   for (let i = 0; i < n; i += 1) if (alpha[i]! >= 128) { mask[i] = 1; area += 1; }
@@ -194,7 +200,7 @@ export function paperFaults(reading: PaperReading, alpha: Uint8Array): PaperFaul
   const near = dilate(mask, w, h, 2), left = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) if (!near[i] && !isPaper(i)) left[i] = 1;
   for (const v of erode(left, w, h, 1)) out += v;
-  const { open, outline } = openPoints(reading, mask, isPaper), inner = erode(mask, w, h, 2);
+  const { open, outline } = openPoints(reading, mask, isPaper, isWitnessed), inner = erode(mask, w, h, 2);
   const same = inner.map((v, i) => Number(v && off[i]! < OPENING.off && Math.abs(light[i]! - 1) < OPENING.light));
   // An opening ends at an edge all round. A pale product passes through the paper's color without one.
   const { labels, components } = labelComponents(erode(same, w, h, 1), w, h, 4), around = new Map(components.map(({ id }) => [id, { rim: 0, edge: 0 }]));
@@ -210,9 +216,19 @@ export function paperFaults(reading: PaperReading, alpha: Uint8Array): PaperFaul
 }
 
 /** Whether an outline holds the product and nothing of the paper: it leaves nothing out, closes no opening and runs over no shadow. */
-export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array): boolean {
-  const faults = paperFaults(reading, alpha);
+export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array, isWitnessed = false): boolean {
+  const faults = paperFaults(reading, alpha, isWitnessed);
   return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && faults.open <= OPEN;
+}
+
+/** How deep the rim of a product is asked for the paper's color, and the share of it that must have it before a bite there is possible. */
+const RIM = 6, SAME_COLOR = 0.02;
+
+/** Whether the product has the paper's color somewhere along its edge. Where it has not, no part of it can be mistaken for paper. */
+export function hasPaperColorAtEdge(reading: PaperReading, alpha: Uint8Array): boolean {
+  const mask = alpha.map((value) => Number(value >= 128)), deep = erode(mask, reading.width, reading.height, RIM); let rim = 0, same = 0;
+  mask.forEach((on, i) => { if (on && !deep[i]) { rim += 1; if (isPaperAt(reading, i)) same += 1; } });
+  return same > rim * SAME_COLOR;
 }
 
 /** Paper of fewer levels of tint is gray. */

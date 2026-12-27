@@ -2,6 +2,8 @@
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readLayerCommandId } from '@/lib/command/layerNames';
+import { readTextLayerEdits } from '@/lib/command/values/textLayerWishes';
+import { useEditorStore } from '@/state/editorStore';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -164,7 +166,8 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   if (followUp?.followsUp) return answer(followUp, false);
   if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return nothing;
   const drafted = device.steps.length > 0;
-  const wordings = device.unmet.length > 0 && imageEngineFallbackKind(text) && !drafted ? [text] : device.unmet;
+  const openDoc = useEditorStore.getState().document;
+  const wordings = (device.unmet.length > 0 && imageEngineFallbackKind(text) || !drafted && device.unmet.length === 0 && openDoc !== null && readTextLayerEdits(openDoc, text).length > 0) && !drafted ? [text] : device.unmet;
   const offer = readAskToolOffer(commands, wordings, text, drafted, last);
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
   return parts && !offer.complete ? { ...nothing, steps: device.steps, asks: device.asks } : answer(offer, device.asks);

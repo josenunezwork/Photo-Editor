@@ -19,6 +19,8 @@ const SCRATCH_GAP = 12;
 const SCRATCH_SHARE = 0.3;
 const SCRATCH_LEAST = 8;
 const BESIDE = [3, 4, 11] as const;
+/** How much of the difference between its two sides counts against it. */
+const UNEVEN = 0.5;
 
 /**
  * Where a fold goes on past the end of `points`: on ground as pale as paper its white crack is lost, but one side of it still
@@ -53,8 +55,8 @@ export function followScratch(light: Float32Array, width: number, height: number
   return follow(width, height, points, SCRATCH_GAP, Math.max(SCRATCH_SHARE, SCRATCH_LEAST / contrast), (at, way) => {
     const mean = (off: number): number => { let sum = 0; for (let d = 0; d < AHEAD; d += 2) sum += lightAt(at.x + way.x * d - way.y * off, at.y + way.y * d + way.x * off); return sum / (AHEAD / 2); };
     const own = mean(0);
-    // An edge of the photo is as light as the line on one side.
-    return Math.min(1, Math.max(...BESIDE.map((off) => own - Math.max(mean(off), mean(-off)))) / contrast);
+    // An edge of the photo is as light as the line on one side, or has a shine on it: then its sides differ.
+    return Math.min(1, Math.max(...BESIDE.map((off) => { const left = mean(off), right = mean(-off); return own - Math.max(left, right) - UNEVEN * Math.abs(left - right); })) / contrast);
   });
 }
 

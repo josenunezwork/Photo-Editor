@@ -20,7 +20,7 @@ import { askOutcome, type Outcome, type Step, type Values } from './ask.testkit'
 import { EXAM_PHOTO, openExamPage, readExamCommands } from './catalog.testkit';
 
 type Want = Readonly<{ command?: string; values?: Values; steps?: readonly Want[]; any?: readonly Want[]; asks?: true; nothing?: true }>;
-type Sentence = Readonly<{ say: string; kind: string; want: Want; after?: string }>;
+type Sentence = Readonly<{ say: string; kind: string; want: Want; after?: string; why?: string }>;
 /** `part`: the right command, but a value, a place or one of the jobs is lost. `wrong`: something nobody asked for. `none`: Ask found nothing. */
 type Mark = 'right' | 'part' | 'wrong' | 'none';
 const ORDER: readonly Mark[] = ['right', 'part', 'none', 'wrong'];
@@ -127,7 +127,9 @@ const names: Sentence[] = descriptors.filter(entry => agentCommandParityDecision
   .map(entry => ({ say: entry.title, kind: 'name', want: { any: [{ command: entry.id }, ...titled.get(entry.title.toLowerCase())!.map(same => ({ command: same.id }))] } }));
 const file = option('--file');
 const written = JSON.parse(readFileSync(file ?? new URL('./sentences.json', import.meta.url), 'utf8')) as Sentence[];
-const sentences = file ? written : [...names, ...written];
+/** A command the list answers under its own name keeps that answer: a quick edit is Ask's own draft, never a button. */
+const answered = new Set(written.filter(({ kind }) => kind === 'name').map(({ say }) => say));
+const sentences = file ? written : [...names.filter(({ say }) => !answered.has(say)), ...written];
 
 const leaves = (want: Want): readonly Want[] => [...(want.command ? [want] : []), ...(want.any ?? []).flatMap(leaves), ...(want.steps ?? []).flatMap(leaves)];
 /** Layer opacity and blend are the assistant's own tool, not a menu command. */

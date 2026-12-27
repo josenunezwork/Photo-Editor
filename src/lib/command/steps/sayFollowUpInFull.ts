@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { splitWishes } from './splitWishes';
+import { PLACE_ADDITIVE_LEAD_RE, PLACE_ADDITIVE_TAIL_RE, PLACE_SAME_FOR_RE, PLACE_THING_RE, readPlaceChangeFollowUp, readTakeBackFollowUp } from './takeBackFollowUp';
 import { saysSizeOfPhoto } from './thingBefore';
 
 /** Words before the point: "no, rather 16:9", "hmm, I meant the left one", "oh that is wrong, 10 instead". */
@@ -41,21 +42,22 @@ const NUMBER = /(?<![\p{L}\d:.#])[+-]?\d+(?:\.\d+)?(?![\d:])/gu;
 /** Of these there is no part. */
 const WHOLE_ONES = /^ ?(?:levels?|colou?rs?|segments?|sides?|slices?|tiles?|steps?|copies)\b/u;
 const VALUE_LEAD = /^(?:(?:make|set|change|turn|save|export|use|try|crop|cut|do|resize)(?: (?:it|that|this|them))? )?(?:(?:to|into|as|at|by|in|a|an|with) )*/u;
-const THING = /\b(?:the|my|our|his|her|their) (?!same\b|other\b|whole\b)[\p{L}-]+\b/u;
-const ALSO_LEAD = /^(?:and|now|then|also|plus)[\s,]+(?:also |now )?/u;
-const ALSO_TAIL = /[\s,]+(?:too|also|as well)$/u;
-const SAME_FOR = /^(?:do |apply )?(?:the )?same (?:thing )?(?:for|on|with|to) /u;
 
 const round = (value: number): string => String(Number(value.toPrecision(2)) === value || Math.abs(value) < 10 ? Math.round(value * 10) / 10 : Math.round(value));
-/** Every figure of the wish, except the two of a shape: "resize it to 1000 by 500" halves both, "crop to 4:5" has none. */
+/** Every figure of the wish, except the two of a shape or digits inside quoted words: "resize it to 1000 by 500" halves both, "crop to 4:5" and 'write "Route 2410"' have none. */
 function withFigures(wish: string, change: (value: number) => number): string | null {
   if (/\bcrop\b/u.test(wish) || !NUMBER.test(wish)) { NUMBER.lastIndex = 0; return null; }
   NUMBER.lastIndex = 0;
-  return wish.replace(NUMBER, (said: string, at: number) => {
+  const quotes = [...wish.matchAll(/["“”][^"“”]+["“”]|'[^']+'/gu)].map(match => [match.index, match.index + match[0].length] as const);
+  let changed = false;
+  const next = wish.replace(NUMBER, (said: string, at: number) => {
+    if (quotes.some(([start, end]) => at >= start && at < end)) return said;
+    changed = true;
     const before = Number(said), exact = change(before), whole = Math.round(exact);
     const after = WHOLE_ONES.test(wish.slice(at + said.length)) ? whole === before ? before + Math.sign(exact - before) : whole : exact;
     return `${said.startsWith('+') && after >= 0 ? '+' : ''}${round(after)}`;
   });
+  return changed ? next : null;
 }
 
 function withDirection(wish: string, said: string | null): string | null {
@@ -81,6 +83,9 @@ function withValue(said: string, wish: string): string | null {
   if (turn && /\b(?:straighten|rotate|turn|tilt|level)\b/u.test(wish)) return `rotate it ${turn[1]!} degrees${turn[2] ? ` to the ${turn[2]}` : /\b(?:to the )?(left|right)\b/u.exec(wish)?.[1] ? ` to the ${/\b(left|right)\b/u.exec(wish)![1]!}` : ''}`;
   const figure = new RegExp(`^([+-]?\\d+(?:\\.\\d+)?)( ?${UNIT})?(?: (?:wide|high|tall))?$`, 'u').exec(value);
   const old = [...wish.matchAll(NUMBER)];
+  if (figure && old.length === 0 && figure[2] && /%|percent/u.test(figure[2]) && !/\bcrop\b/u.test(wish)) {
+    return `${wish} ${figure[1]!}${figure[2]}`;
+  }
   if (!figure || saysSizeOfPhoto(value, wish) || old.length !== 1 || /\bcrop\b/u.test(wish)) return null;
   const sign = old[0]![0].startsWith('+') && !/^[+-]/u.test(figure[1]!) ? '+' : '';
   return wish.replace(new RegExp(`(?<![\\p{L}\\d:.#])[+-]?\\d+(?:\\.\\d+)?(${figure[2] ? ` ?${UNIT}\\b` : '(?!)'})?`, 'u'), `${sign}${figure[1]!}${figure[2] ?? ''}`);
@@ -89,13 +94,13 @@ function withValue(said: string, wish: string): string | null {
 /** "And the shoes too", "the same for the logo", "and the grass greener": the same job for another thing. */
 function forAnotherThing(raw: string, wish: string): string | null {
   const said = raw.trim().toLowerCase().replace(/[.!?]+$/u, '');
-  if (!ALSO_LEAD.test(said) && !ALSO_TAIL.test(said) && !SAME_FOR.test(said.replace(ALSO_LEAD, ''))) return null;
-  const words = said.replace(ALSO_LEAD, '').replace(ALSO_TAIL, '').replace(SAME_FOR, '');
+  if (!PLACE_ADDITIVE_LEAD_RE.test(said) && !PLACE_ADDITIVE_TAIL_RE.test(said) && !PLACE_SAME_FOR_RE.test(said.replace(PLACE_ADDITIVE_LEAD_RE, ''))) return null;
+  const words = said.replace(PLACE_ADDITIVE_LEAD_RE, '').replace(PLACE_ADDITIVE_TAIL_RE, '').replace(PLACE_SAME_FOR_RE, '');
   const other = /^((?:the|my|our|his|her|their) [\p{L}-]+(?: (?:side|half|corner|edge|layer))?)( .+)?$/u.exec(words);
-  const thing = THING.exec(wish);
+  const thing = PLACE_THING_RE.exec(wish);
   if (!other || !thing || thing[0] === other[1]) return null;
   const how = other[2]?.trim();
-  if (!how) return wish.replace(/\b(?:the|my|our|his|her|their) (?!same\b|other\b|whole\b)[\p{L}-]+(?: (?:side|half|corner|edge|layer))?\b/u, other[1]!);
+  if (!how) return wish.replace(PLACE_THING_RE, other[1]!);
   return /^(?:\p{L}+er|more .+|less .+)$/u.test(how) || COLOR.test(how) ? `${wish.slice(0, thing.index)}${other[1]!} ${how}` : null;
 }
 
@@ -104,6 +109,11 @@ function readClause(said: string, wish: string): string | null {
   const switched = SWITCHED.exec(wish), turned = SWITCH_IT.exec(said);
   if (turned && switched) return turned[1] ? `${turned[1]} ${switched[2]!}` : `turn ${turned[3]!} ${switched[2]!}`;
   if (TAKE_BACK.test(said)) return switched ? `${SWITCH_BACK[switched[1]!]!} ${switched[2]!}` : 'undo that';
+  const takeNamedOff = /^(?:take|get) (?:the|that|this) ([\p{L}-]+) (?:off|away|back)(?: again)?$/u.exec(said);
+  if (takeNamedOff && wish.includes(takeNamedOff[1]!)) return 'undo that';
+  if (/^(?:only |just )?a (?:tiny |small )?(?:hint|touch|bit|trace) of (?:it|that|this)$/u.test(said)) {
+    return withFigures(wish, value => value / 2) ?? 'half as much';
+  }
   const place = ORDINAL.exec(said)?.[1];
   if (place) {
     const steps = splitWishes(wish), at = place === 'last' ? steps.length - 1 : ['first', 'second', 'third'].indexOf(place);
@@ -137,10 +147,21 @@ function readClause(said: string, wish: string): string | null {
 export function sayFollowUpInFull(sentence: string, wish: string): string | null {
   const earlier = stripConversationalEdgesV1(wish);
   if (!earlier) return null;
-  const another = forAnotherThing(sentence, earlier);
+  const takeBack = readTakeBackFollowUp(sentence);
+  if (takeBack?.kind === 'take-back') {
+    if (takeBack.keepOpen) return null;
+    const switched = SWITCHED.exec(earlier);
+    return switched && TAKE_BACK.test(stripConversationalEdgesV1(sentence)) ? `${SWITCH_BACK[switched[1]!]!} ${switched[2]!}` : 'undo that';
+  }
+  if (takeBack?.kind === 'too-much') {
+    return withFigures(earlier, value => value / 2) ?? 'half as much';
+  }
+  const another = forAnotherThing(sentence, earlier) ?? readPlaceChangeFollowUp(sentence, earlier);
   if (another) return another;
   const clauses = sentence.toLowerCase().replace(/[’‘]/gu, "'").split(/[,.;!?]+\s+|\s+but\s+/u).filter(Boolean);
-  const spoken = clauses.slice(0, -1).every(clause => REMARK.test(clause.trim())) ? [clauses.at(-1)!, ...clauses.slice(0, -1)] : [sentence.toLowerCase()];
+  const spoken = clauses.slice(0, -1).every(clause => REMARK.test(clause.trim())) ? [clauses.at(-1)!, ...clauses.slice(0, -1)]
+    : clauses.length > 1 && TOO_MUCH.test(stripConversationalEdgesV1(clauses[0]!)) ? [...clauses.slice(1), clauses[0]!]
+      : [sentence.toLowerCase()];
   for (const clause of spoken) {
     let said = stripConversationalEdgesV1(clause);
     for (let before = ''; before !== said;) { before = said; said = stripConversationalEdgesV1(said.replace(CHATTER, '')).replace(CHATTER_AFTER, ''); }
@@ -156,5 +177,5 @@ export const leavesItBe = (sentence: string): boolean => LEAVE_IT.test(stripConv
 /** Points at something said before and nothing else, so without it there is nothing to do. */
 export function onlyGoesOn(sentence: string): boolean {
   const said = stripConversationalEdgesV1(sentence).replace(CHATTER, '');
-  return AGAIN.test(said) || TIMES.test(said) || OTHER_WAY.test(said) || STEP.test(said) || ORDINAL.test(said) || /^(?:it |that )?(?:is |'s )?(?:too much|too strong|not (?:so|that) (?:much|strong))$/u.test(said);
+  return readTakeBackFollowUp(sentence) !== null || AGAIN.test(said) || TIMES.test(said) || OTHER_WAY.test(said) || STEP.test(said) || ORDINAL.test(said) || /^(?:it |that )?(?:is |'s )?(?:too much|too strong|not (?:so|that) (?:much|strong))$/u.test(said);
 }

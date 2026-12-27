@@ -363,5 +363,171 @@
   "loops": [
    "gCgCgEf-_IgAgCgEgAnOf5gegAgSgEgSgAgDgBf_f8f7f-f5gAfugCfwf-gAfvgFf7f_f-f2gCfwgCf3f_f8f9f9f8gJgAgJgAgaf9gDf7gBf7gBf8f-f9f9gBf3f9f9f-gEgAgFf_gEf7gBf8f_f8f9fqgAf2gAf3gAf8gBf7gHf8gDf0gFf7gCf1f-f2gAf8gCf4gFf8gBfqf-f8gBf0gBf2f-f1gCf0gAfef9f1gBfogAfof-fsgAfOgFfXgBfrgCf8gAf8gAf6gEf8f-f-f8f8f-fqgCf5gEf5f8f4f_f2gBf4f_f-f_~f-f5~f-gH~f9gEf8gCf7gCf6gBf8f-f-f9gAgAgBgBf-gEfxgFf2gGf8gCfggAf2f-f2gCfFf_fff_fvgCf2gAf9f9f-f7f8fmf-f4f3fwf5f6fof0f3f-f0f6f1f5f_f9gEf-gFgAgEf-gCf9gIf7gEf-gGf8gCf8gAf8gGfxgCf8gIf9gCf-f8fuf-gAf6gEf8gAf6f8f-f8gCf8f_f8f-f-gAf2f8f2f-f8f4f1f8f5f9f8f2f6f1f5f2f3f8f-f7f_f2f_f7gCf9gDf0gGf9gDf9gNf6gIf2gHf4gKf-gKgCgGf-gDf8gBf-f-f-f8f-gCgCgMf8gGf8gCf_gCgGgSgGgGgCgEgBgJgJgJgHgEgQgIgCgFgAgLf8gIf8gEf8gBf5f9f9gCf2gDfrgJf3gKgAgEf9gDf-gEf0gff9gDc8f_fvgAf9gAgAgCf8gAf2f-bOgA~figH~Zof_~f-f9~gAf6gAX2"
   ]
+ },
+ "soap": {
+  "photo": "bath-bottle",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "mIjHgPf3gSf9gMf_gKf9gegBgLf-f8gEf7gSf9g2gCgEgMgCgEgLgFgDgGgBgBgFgEgef-gGf8gEgBgLgCgFgbgYgKgHgJgJgHgRgAgG~gBgSgCgkgAgSf_gGgBgXgFhVgCgSf-gGf7gKf0gNfwgIf6gAf1gFf0gDfqgHf5gBfbf9f1f7f2f7f7f7f4fuf8fYgAfnf-f0f-fof_f0f_fogEfogAfof7figAfzgGfwgEf6gFf9gIf3gEf8gLf6gFf8gEfuf4f4f-figAf1gGf_gEf8gBf5gDf8gLf9gBf8f9fWf5f2gAf6f9f9fugAfjgF"
+  ]
+ },
+ "bath-bottle": {
+  "photo": "bath-bottle",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "qqkTgPf1gdf8gwf9gwgBgkgEgGgCgKgHgCgFgDgLgBgGgAhOf8gDf0gFgAgDgVgNgNgNgLgOgDgGgEgLgEgFgDgMgCgMgDgegAiKgCgSgAgYf-gSgAgwgDgSgAgYf9gegAgegBgkgBgGgAgYgCgSgAg8f-gYf8gYf9gGfxgSf8gEf6gDflgPfLgMfcgBfcf8f6f_fefyf6f_f2f5fyf0f7f6f5fuf8fogAf0f-fKf9fWf9eaf8fogCfof_fif9figAe-f7d8gDfogEfugJfqgGf1gDf7gOfzgYfvfwf4f9f2f-fugBf0f-fK"
+  ]
+ },
+ "sofa": {
+  "photo": "green-sofa",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "n9tcgDf8gDf0gWf4gSf9gDf7gCf0gEf-gQf-~gMf8~gGf-gGf-gQf3gCfQgEf8gQf5iEgEgMgCgMgCgMgAgMgBgGf_hIf-gSf8hCgBgRgFgLf8gGf_hCgBgwgAgMgBgwgAgGf_hUf-hIf_gGf_gLgGgFgEgDgsgFgDgGgBgRgCgRgEgMgDgKgFgKgGgSgQgIgIgEgEgCgGgEgRgIgXgIgdgJg7gEgSgEgMgBgHf2gKf8gDf6gCf-gEf7gGf7f6f-gWf8gEf6gCf-gFf-gGgAgMgAgef-gJf0gCf-f6f8fKf7f9fWf_fugCfigAfzgCf8f8gAf5f-f9f8f-fofkfwfwfWf-e-gAf6gAemgAfugCdYf_f7f_gCf0f7f_eaf-ftgPf0gAfEgCf1gCf0gMfcgpf7gBfcgBfif7f6gAfugAfzgDf-gHf-g2f-gFf0gBf9f9f_f6gCf6f-f0f_fcf2f7f_f6gAfof_f6gAfcf_f6f_eO"
+  ]
+ },
+ "wall-picture": {
+  "photo": "green-sofa",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "rukehHgAgGf_gMgAgGgBiDgAgHf_hIgAgGgBi6gAgEgCf_gGgAg2gBgGgAgYgBgMgAgSf_gMgAhCgBgMgAgwf_gMgAhmf9gDcQgAfugBf0f_ccgAf_f7"
+  ]
+ },
+ "sofa-vase": {
+  "photo": "green-sofa",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "l0rwgEf-gLf_gLgBgZf-gBgEf-gGgCgGgKgIgIgJgCgLgBgSf8gSfxggf8gFf6gCfugCfuf_f2f7f2fwf4fqf-fugAf0gAf6gFf1gJf4gJf4"
+  ]
+ },
+ "lamp-mug": {
+  "photo": "desk-lamp",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "4WtqgQf4gjf6gqgAgGf_gMgBgGgCgYgCgXgGgRgGgHgKgCgFgAgMgBgFgMgAgGf_gGgBgSgEgHgCgQgcgEgMgAgMf6gYfygTfmgQfkgNf8gEfygOf7gKf3gGf0gEfigCf7gAf4f3f3f5fffyfjf6fugAf-f8f6fKf9fKgBfW",
+   "7QuugKf0gUf9gNgKgFgHgGgUgAgEf6gUfygMf-gCf0gGf2gGf3gEf4gBf_f-gAf8gGfjgCfe"
+  ]
+ },
+ "shoe-box": {
+  "photo": "box-sneakers",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "n5negDgBgLf9gGgBgjf7hCf6gMf-gSf6~gFf_~gLf_fygMf4gJftgPfHgifZgkfogif7gLf3gPf-gGf9gYgCgGgGgSgOgLgIgJgagQgWgKgQgIgMgDgkgEhCf9gSf8gMgAgyfzgCgFf_gMgDgMgKgdgDgGgFgFgSgQgngcg9gYhagIhOf4gMf-gjf3gafxgVf0gVf0gJf4gGf9gKf5gDf6gIf3gGf2gKfpgkfKgyfVgVf0gGf-gPf3gLf6gMfzgFf9gMfygCf6gNfsgLfqgCf7f_f9gEgIgUgegUgegegsgOgagRgZgMgVgLgOgcg1gEgEgCgGfqhSf9gEfvgHf8gKfvg0fvgmfugsf-gFf6gDf0gEeogOf0gBfcgGf6gAfogEf6gAfMgJf0gCfKgIe_gKengPf0gBfugCf0gEf0gAfjgGfogCfdgGf6gAfQgGfigGePgPfogDfLgJf0gBfWgFfuf_f6f-f8f8f8f7foe9f2fjf8fvf4fof0f-f7f-f9f6f-f6fwfGf9f0f_f6gCf6gEfQgKd8gIetgAfigFfogGe_f_fogCfogCf0"
+  ]
+ },
+ "candle-dish": {
+  "photo": "cat-candle",
+  "size": [
+   1599,
+   2000
+  ],
+  "loops": [
+   "ovq8gJfygIf3gkfrgWf4gkf6gLf8gjf6g9f8gLgBgCf8gCf0f-f0~gAf0~gCfu~gFf_~gFgA~gCgYf-gMgEgXgdf_hCgHhNgTgMgFgagOgPgLgJgQgCgMf_gqgBgGgAgSf_gMgAgkf_gGgAhIf_gGgBgSf7iigBgGgsgOgGgEgQgGgkgWgUgPgKgHgEgEgggkgGgKgIgcgDgMf_gkf-gqf8gLf8gRf8gMf5gefzgOf2gIfzgMfrgVf4gKf2gHfvgIfLgafvgGfvgHeLgbeOgFeUf4eXfmfpf4fvf5fGfif0f6f4f2f2fxf4f3f8f8~fsfp~f8f7f-f7fsfU~f2fqf-e-gAf0gGfpgJfpgKfxgMfygRfwgUfwgQf4gMf8gKf8gYf4~gxfr~gCf7f8bsf_f6f_e-"
+  ]
+ },
+ "raspberry": {
+  "photo": "brunch",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "2niqgFf0gGf5gIf7gSf8gNgBgRgFgOgMgDgEgFgIgBgDf_gJf-gIf-gEf6gGftgOfvgIfugAf4f8f3f2f5fzf_fz"
+  ]
+ },
+ "fur-jar": {
+  "photo": "candle-fur",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "pOiegjgAgLgBgYgAgmgDgqgGgkgIgcgHgwgRgYgMgQgKgRgMgTgSgQgYgOgegDgOgBgLf_gRf-gKf9gJgAgFgCgEgHgKgHgQgEgPgCgQgAgYgCgggAgkf8hugAg6f-gLgCgLf-gjgBgGgAgMf9gnf-gLgAgGgCgLgAgSf-gMgAgGgCgFgAgQf_gGf_gjgCgQgAgLf-gWf-gJf6gIfugHf-gCf8gCfygEf2gCf8gCf-gEgBgEgMgGgDgEgAgEf-gIgBgEf-gEf9gDf3gDf2gCf0gFfzgFfogNf1gNfzgcf5gGf7gCf7gBf3f9f7gBf5gEf6gHf6gAf8f_f5gDf7gAf8f_ftgBfvgAf3f8f0f5fYf_f8gCf0gSf7gIf-gEf7gCf2gCf3gEfggCf6gCfxf8f2gAfrf2fofyfwf6fygAfQfof8gAf8gAf4gCf1f8f7gAf2gCf0f6fuf0f4f9fof_f7f-f9f9f0fzf6f0fzf1fzfuf4fvf-fsf8fyf-fvgAf0gEfwgAfof9fAgAfuf7e9gAfQf8fgf_fdf5eVgAfMf9ffgAfogFfngDf3gJfrf-fggCf2gHfvgBf7gAfugEfygGf0gKfygUfqgHf7gRfzgQf4gUf2gZf1gkf0ghf3gaf8gkf6g3f7",
+   "j6wQ~gygy~h4gj~iMgy~hQfn~g8f2~hkf2~g8fE~g8fO~g3fi~fJge~fEgy~fEg8~ecgK~fEgK~ewgZ~d0fO~eIfd~"
+  ]
+ },
+ "dark-headphones": {
+  "photo": "dark-headphones",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "vojyg7gEgLgC~gSgE~gMgEgGgBgMgBgQgGgQgKgbgMgngcgKgHgLgNgJgIgOgTgJgJgZgigGgKgCgGgSgfgUgygQg6gJg1gBgMf-gwf9gYf2gugAgGf7gYf8gef-gGf8gXgAgTgAgGfkhJf8gRf2gWf5gKf6gKf8gFfzgVf-gEfwgSf7gEf6gBfuf-f0f9f0gAf7gAfvgIfpgUf6gEf6gAf5f-frf2fvgAfif6fmfxf1frgAfigAf6~gAf6~gGfd~gQfG~gRfT~gbfK~gFf2~gefT~gTfxgVfqgTfygGf-gNgAgGgB~gHgB~gKgGgKgGgUgPgHgJgFgCgMgAgNgMgFgLgCf7gCf0gLfXgAfogBf0f_fugAfnf_f6f-f6~f-f7~f8f1~f7fu~fxfS~fsfU~fifa~fgfl~fNfh~fZfx~fuf7~fLf0~fof_~fuf_fuf_fdgF~fogEfCgYfRgafegMf8gDflgff-gGftgefvghf8gRf6gRf6gXf6gdf-gef7gegAgYgCgNgJgjgIgFgUfwgQf4gSfvgKf5gKf5gFf-gSf9gLgCgMgEgSgPgOgZgUgfgCgGgOgbgBgFgTglgYg4gCgMgGgQgSgm~gCgG~gEgL~gIgX~gCgGgAgSf-gG~f6gQ~f8gEfrgN~fXgJf6gBfwgJf1gEf5f_f6f9f3f4f1f0fvf7fuf9fogEf5gAfwf2f7f7f6f1~f5f2~fyft~fsfU~fvfN~f9f0fvfMf7fo~f-fvf8fvf5fof8fpf9f1f-f0f_fzgDfof-fogEfLgGfigHfjgFfpgHfogNfmgVfcgZfegUfpgKf5gtfYgUfzgTfwgKf5gofwgjf3gXf8gef-",
+   "xMlb~hkgw~g-hB~gwiM~gDha~fxgt~fufp~gSgX~gPfT~f9em~fQd0~fCe_~",
+   "xlrV~fEhp~fdhu~f5go~gBgj~f_fd~gHfY~gjeS~",
+   "uitm~grhz~gAgZ~ffgj~ghfd~gAfn~",
+   "p8qy~gTha~gZhk~gohp~gego~hVgP~erfx~fifY~fYeX~fnec~"
+  ]
+ },
+ "lamp3": {
+  "photo": "desk-lamp3",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "r4iigSgAgJgCgLgHgKgJgEgBgDgDgFgMgEgCgWf_gKgCgEgDgEgHgahBgCgCgEgCgWgCgUgFgOgFgUgJgWgOgQgNgRgUgOgWgLgYgKgIgCgEgAgGf_gEfxgPfygJfcgSfugIfagOfggLfMgPfkgGfhgGfggEfdgBfyf8f9f9f-f8gAf6gDf4gAf6f-f2f-flgAf0gCfvgEftgEfzgMfngDf9gJfxgDf9gCf8gJf3gEf-gQfxgEf6gAf8f6f4gAf8f9f-f7gBf7gBf8gCfzgMf3gCf8gCfzgKf4gEfygKfNgoe7g0fwgNfrgPe_gyf2gIf4gJf5gFf_gEgAgEgCgEgGgHgAgEf8gBf4f-f-gCf-gEgEgZgCgEgGgXgGgOg-jIgEgJgOgugEgJgKgkgKgcgEgHgEgJgCgEgDgDgFgBgEgAgEf-gEgAgCgEf-gJgCgPf_gFf9gJf4gEf-gEf-gFgAgFgBgEgFgCgsf-gqgAgXgBgxgFgPgDgSgGgHgFgEgCgCgEgBgLgBgdf-gKf5gFf4gEf1gBfagKfqgCfJgFe-gAfUf8fhf7fuf6f5f7f9f9f-f8gAf0gAfogBf7gCf8gNf1gEf-gTf7gff7gEf-gAf7gAf1f2fyf-f8f_f7gBf1gEf4gAf7f7fvf9gCf4gQf0gSf9gEf7gAgAf7gGf5gIf2gHfvgDf3gAf2f-f2f-f2fceOfwfJf0fhf-f2f2fgf6fuf0fcf-f2f-f8f-f4f6f4f-f8f1f4f3f4f2f0f8f4f6fsgAf8gBf1gFfzgIf2gJf3gIf8gOf8gif_gFf-gQf4gOf2gKf4hCfQg1fWgVfwgRfygEf5gJf3gDf9gLfngFfzgCf2gDflgEfsgCf2gGf0gHf1gJf3gLf6",
+   "scjOf-f2f_f1f_f7f8f-f4f8f3f9f1gBf2gCf1gHfzgLf8gIf2gUf8gaf_gLf7gaf6gRgAgEgEgAgUfygMf0gEf-gPf_gPf8gEf-gBf9f9ffgAf7gGf4gTf2",
+   "nEntgAf9f6gAfwgCf2gCf1gHf6gGf7gHf_gFgBgBgGf7gIf8gFgAgLgCgIf7gHf6gHf8",
+   "mMoqgEgKgGgIgKgIgCgCgBf8gAf8f9f0fyf2f-f-f8gA",
+   "oSu7~fugt~fvgP~fngS~figO~ecgh~fTgU~ffge~fvge~gRfi~ghfi~gtfs~hkff~gefy~gZfu~gRfx~",
+   "nkxb~gkgP~hQgM~hQf_~hQfz~ggfs~fggU~ewgN~ewgB~ewf0~"
+  ]
+ },
+ "new-sneaker": {
+  "photo": "new-sneaker",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "tMlAgIgAgIgFgTgRgHgFg6gxgGgGgRgOgVgOgOgMgEgCgLgAgJgCgYgOgGgGgUgQgCgEf_gIgDgEgTgKgFgCgKgAgZgMgLgIgEgAgMgHgEgBgEgDgGgHgggQgEgAgHgGgDgEgUgKgKgBgMgAgwgRgIgGgEgGgGgGgIgMgDgCgbgIgKgCgSgHgOgEgygLgKgAgKgDgQgBgQgEgQgAgKgCgXgCgggEgMgAgvgIgQgBgUgFgegKgQgKgKgIgMgMgKgHgJgJgJgQgBgEgFgagBgQf-gWf8gaf_gFf2gZfzgSf6gGf-gEf3gJf8gCf6gGf7gHf5gGf4gEf0gEf8gDf8gDf8gHf6gGf4gDftgMf9gCfrgKfwgCfzgFf1gHf3gKfsgKfmgKf4gCf1gCf3f-f6gAfygEf4gEf4gJfpgHfdgHf1gBf7f_f4f8fsgBf3gEf9gEf9gCfxgEfOgCf2gAf2f4f6f_fwgBf8gAf0gIf8gAfugBfUf9f2f8f6f7f8f-f1f_f1gAf2gEf2gBfqf_fgf7fzf7f5f6fxf-f8gAfygDfvf_fbf7f5f7f4f8f0gAf8gCf8gCf6gAfjf_f7f_f0f6f7f_f1gBfygEfqgCf2f-fzf7f0gAf7gBf0gGfqgCfugAf4f8fvf_f2gCfzgFf7gBfigAfzf7fvgBf2gCf4gEfwgCfpf_f0f6f7f_fpf_f6gGf8gCf2gCf8f-f4f8f8gAf4gEf6gAf7f_f5f7f8gAf8gCf7gBf7f_f8f-f8f-f8f-fxgDf1f_fof6f1f5f7f_f2gAfyf8f4f8f7f5fxf9f8f-f2f4f6f6f4f8f4f8f4f2f6f0f3f3f5fvf_f2f9f2f7fmgAfhgCf2gFfzgWfggGf0gAf6gFfzgLftgAf0f-f2gAfugEfUgMfKgKfagEfsgGfugOfkgBf7gAfYgDfrgGfogIfwgMfugIf2gMf0gGf6gMf6gKf-gFgBgDgDgIgKgAgMf-gKgCgEgWgCgPgDgNgFgIgEgKgIgZgjgFgHgQgOgGgGgIgEgegGgUgEgMgAgcf-ggf8gTf7gkf0gtfrgCf8gGf0gFf5gDf9gIf2gCf8gCf8gAfwgEfygIf2gCfqgEf4gEf4gGf6gOf2",
+   "mImYgAf8f-f8f8f-f8f-f3gDf5gFf-gEf4gQf6gSf9gUgAgNgAgJgDgCgCf8gKfsgGf0gIf2gEf4gEfy"
+  ]
+ },
+ "lamp2": {
+  "photo": "desk-lamp2",
+  "size": [
+   2000,
+   1333
+  ],
+  "loops": [
+   "rOh-gPgAgJgDgTgLgJgCgCgDgEgOgEgDgVf9gMgAgFgBgEgCgGgGgFgNgZhHgEgIgDgDgJgDgagEgggKgYgMgVgPgZgXgPgVgJgPgMgegCgEgEgCgDgDgBgFgAgEf-gEfzgLftgLfigMfYgOfWgMfCgQfJgLfNgJfUgEfigAfxf9f8f-f_f8f-f3gDf3f8fggCfkgEfsgIfqgKfsgRfngMf0gQfygXftgBf7gAf2f8f-f_f8gAf3f9f9f8gCfwgOfcgYfzgFf5gFfagcf8gCf9gDeThNf-gEfjgTfygPgBgEgCgEgKgIgAgEf8gCf7f_f8f-f7gAf6gLf_gEgDgOgAgGgmiOgLgfgJghgCgEgCgPgVhGgNg0gIgcgIgbgJgigKgggDgIgGgUgDgIgEgCgWf-hUgAgxgEgagFgSgFgMgGgGgGgCgEgAgLgEgnf-gEf9gEf1gHf6gBfggJfYgHfDgGeygAfff-fqf8fof8fyf8f0f6f4f6f-f9f_f7gAfuf_fwgDfygCf8gDf9gQf3gNf8gjf4gQf-gEf_gCf9fFcyf-f2f-f8fdeGfgeLf8f3f4fxf0fzf8f6f6f0f6fsf7f0f_f2gCf6gDf4gFf6gJf8gFgAgFgAgFgCgEgAgbfwgDf9gWfxgCf-h6eogIf2gKf4gKfqgEfugMfIgGfvgMfpgIf2gQfwgGf8gMf5gOf7gEgA",
+   "rtiUgAf7f9f7f8f-f2f9f1gBfpgIfugMf6gGfygUf0gZf8gPf3gtf5gXgAgEgDgAgFf-gOfxgLf5gcfrgEf-gFf_gGgAgEgCgGgAgEf-gDf6f9fxf-f7f-fwgAf2gEf4gHf7gVf3gEf-gAf6f9f3",
+   "nMwm~eXf7~fJgP~figX~fsge~fxgj~gPfd~gUfi~gefp~g3fx~",
+   "nMxY~gogS~hkgM~haf-~hQfx~gjfn~fdgZ~ewgP~emgC~ecf0~"
+  ]
+ },
+ "cat-lamp (cord)": {
+  "photo": "cat-lamp",
+  "size": [
+   1599,
+   2000
+  ],
+  "loops": [
+   "sSn_gEf_gSgAg-gEgpgAgLgBhHgBhrgHgOgDgIgEgDgIgAgMgJhSgclAgCgPgEg5gHguf-gPf7gHfsgKflgJe_gNfagEeXgJfpgBfcgAf1gBf6f_f7gCgAgEgDgDg0gIgTgFgEgCgMgMgEgagEgIgogUgPgJgfgXgYgYgPgVgRgfgOgugGg2gAgYf8gmf5gjf2ggf3gVfvgff9gOgCgDgRgHgFgH~gCgE~f3gG~f7gA~f6f-fuf6f4gIf2gCf4gKf2gI~f4gK~fygKfygKfYgOfYgIfwgCfJgEfigAfpf_fUf7fYf4fuf6fsf3f9f9f5f8~f4f6~f8f6~f8f8f6f6f2f4ftfqf7f5~fsfj~fofQ~f_f8f5fqf2fOf9fegAfugDffgJfZgHfqgOfjgOfrgYfngWftgMf4~gTf2~gLf4~gIf9~gSf1~gEf8~gEf4~gBf8gFfsgCf9gHf7gWf4gvf5gIf9gEf8f9f-f3f-fjgBfHf9f2f7fOf9fKf6f2f-faf8fZf4fmf2f1f5f6f6f-f8gAfrgDf2gBfvgEffgCffgCf1gFfEgCf1gHeugFfUf_f7gGfOgBfqgFfJgGfKgCfegBf7gCf8gDf9gIf9gWgCh3f6hrf_gdf5",
+   "wa5t~gygK~hkgK~hkf7~hkfz~hkgA~hhgF~eff7~ecgA~ecgN~ecgF~ecf2~"
+  ]
  }
 }

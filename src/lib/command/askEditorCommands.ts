@@ -9,6 +9,7 @@ import { recentToolIdForAsk, sureToolIdForAsk } from './recentToolWords';
 import { readCommandSentence } from './commandSentence';
 import { namedLayerCommands, type LayerPage } from './layerNames';
 import { isQuickPhotoEditCommandId } from './quickPhotoEditCatalog';
+import { readTextLayerEdits } from './values/textLayerWishes';
 import { useEditorStore } from '@/state/editorStore';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
@@ -86,7 +87,7 @@ function matchedCommands(commands: readonly PaletteCommand[], words: string, who
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
   // A layer the person calls by its name comes before a thing in the photo, and before placing another file.
-  if (page && !SECOND_JOB_RE.test(spoken)) {
+  if (page && (!SECOND_JOB_RE.test(spoken) || readTextLayerEdits(page, words).length > 0)) {
     const named = namedLayerCommands(commands, page, words, sentence => askEditorCommands(commands, sentence, true, null));
     if (named.length > 0) return named;
   }

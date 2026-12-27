@@ -221,5 +221,39 @@ describe('Content-Aware Fill', () => {
     const ringHole = new Uint8Array(320 * 320).fill(FILL_KNOWN);
     for (let i = 0; i < ringHole.length; i += 1) if (Math.hypot((i % 320) - 160, Math.floor(i / 320) - 80) < 42) ringHole[i] = FILL_HOLE;
     expect(setBarsAside(ring, ringHole).includes(FILL_IGNORED)).toBe(false);
+
+    // An internal sheet edge inside a pile of papers beside the hole does not slash across the table to the horizon.
+    const desk = picture(440, 320, 4, (x, y) => {
+      if (y < 140) return [196, 160, 124];
+      const top = 192 + 0.2 * (x - 306), mid = 204 + 0.2 * (x - 306), bot = 216 + 0.2 * (x - 306);
+      if (x >= 306 && y >= top && y <= bot) return y < mid ? [220, 195, 168] : [178, 146, 120];
+      return [138, 84, 48];
+    });
+    const deskLines = carried(desk, hole(440, 320, 90, 70, 310, 260)).lines;
+    expect(deskLines.length).toBe(1);
+    expect(deskLines[0]!.to).not.toBeNull();
+
+    // A vertical T-junction seam inside a cabinet below a horizontal counter is still carried to the counter.
+    const cabinet = picture(440, 360, 4, (x, y) => {
+      if (y < 130) return [210, 204, 194];
+      if (x >= 175 && x < 265) return x < 220 ? [110, 75, 45] : [155, 120, 85];
+      return [180, 174, 164];
+    });
+    const cabLines = carried(cabinet, hole(440, 360, 120, 80, 320, 220)).lines;
+    expect(cabLines.length).toBe(2);
+    expect(cabLines.some((line) => line.to === null && line.by !== null)).toBe(true);
+
+    // A straight edge whose tentative arc clamped out a stronger parallel sheet re-measures cleanly as straight.
+    const clamped = picture(320, 220, 0, (x, y) => {
+      const u = Math.max(0, x - 152), s1 = u <= 32 ? 110 + 0.0032 * u * (32 - u) : 110;
+      const m1 = Math.max(0, Math.min(1, 0.5 + (y - s1))), m2 = u >= 34 ? Math.max(0, Math.min(1, 0.5 + (y - 112.8))) : 0;
+      const mix = (a: number, b: number, c: number): number => (a * (1 - m1) + b * m1) * (1 - m2) + c * m2;
+      return [mix(140, 182, 245), mix(100, 152, 240), mix(70, 128, 232)];
+    });
+    const clampedHole = hole(320, 220, 60, 60, 150, 160);
+    const clampedSmall = smallCopy(clamped, clampedHole, holesOf(clampedHole, null, 320).get(0)!);
+    const clampedRays = outlinesOf(clampedSmall).flatMap((walk) => raysAt(new Reader(clampedSmall), walk)).filter((r) => r.p.x > 100);
+    expect(clampedRays.length).toBe(1);
+    expect(clampedRays[0]!.share).toBeLessThan(0.6);
   });
 });

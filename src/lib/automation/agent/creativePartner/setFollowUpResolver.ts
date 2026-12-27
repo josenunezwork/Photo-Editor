@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { creativeAssignmentFollowUpV1 } from './intentCompiler';
@@ -395,11 +396,12 @@ export function resolveSetFollowUp(
   }
 
   const follow = creativeAssignmentFollowUpV1(text);
-  if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) {
+  const undoNewest = (): SetFollowUpResolution => {
     const eligible = tiles.filter(tile => !tile.skipped);
     const ordinals = eligible.filter(tile => state.lastChangedOrdinals?.includes(tile.ordinal) ?? !tile.kept).map(tile => tile.ordinal);
     return { kind: 'resolved', ordinals, action: { type: 'undo', last: true }, focusOrdinals: ordinals, targetedBy: 'last-changed' };
-  }
+  };
+  if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) return undoNewest();
   if (follow && follow.kind !== 'first' && follow.kind !== 'reset' && follow.kind !== 'undo') return { kind: 'whole-set-adjust', words: text };
   if (readDraftScopeFollowUpV1(text, 'local') !== null) return { kind: 'photo-area' };
 
@@ -520,6 +522,10 @@ export function resolveSetFollowUp(
       return { kind: 'clarify-once', pending, candidateOrdinals: attr.candidates, targetPhrase };
     }
   }
+
+  // "No wait, change it back" takes back the newest change, as "undo that" does.
+  const takesBack = follow ? null : readTakeBackFollowUp(rawText);
+  if (takesBack?.kind === 'take-back' && takesBack.keepOpen === null) return undoNewest();
 
   // 4. Targeted adjustment / complaint:
   //    - "<target> is too warm" / "<target> looks too dark" / "<target>: cooler"

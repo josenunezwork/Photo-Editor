@@ -14,7 +14,8 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
 2. **Look at it.** The draft is on the photo. Drag the line across the photo, or press **Before**, to compare.
 3. **Change it.** Move the slider, or go on talking: "more", "a bit less", "twice as much", "a little cooler". A change
    you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
-   the right", "half of that", "back to how it was".
+   the right", "half of that", "back to how it was". Saying "change it back" or "I liked it before" drops an open draft
+   or undoes the last step, while "too much" lowers a step's strength by half.
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -45,6 +46,7 @@ moods.
 | A page or a sign | "make the page flat", "straighten the receipt" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
+| Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
 become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
