@@ -3,7 +3,7 @@ import { findStain } from '@/tools/paint/healStain';
 import { coversOfCable } from './cableCover';
 import { feelFor, LEAST_SURE, type FeltLine } from './feel';
 import { fillCovers, leaveOut, type Filled } from './healCovers';
-import { cleanest, liesOpen } from './healWider';
+import { cleanest, openAlong } from './healWider';
 import { spotNear, withWhatIsLeft } from './leftBeside';
 import { cutOut, shrunk, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
@@ -23,7 +23,7 @@ const LARGEST_READ = 8_500_000, LARGEST_FILL = 8_000_000;
 const HOLE = 1, IGNORED = 2;
 /** From this width on, at the size the program saw, a thing is large. */
 const LARGE = 100;
-/** A second try at a line is wider by so much on either side; `widened` makes that of a spot. */
+/** A second try at a line is wider by so much on either side, in pixels of the picture the program saw. */
 const WIDER = 5;
 
 /** Fills what `cover` marks from its surroundings, without a look at what `others` mark. */
@@ -123,7 +123,7 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
       read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
       cover: ({ width, height, data }, line) => {
         if (!wider && wide > 0) { seen.ground = { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }; seen.covers = coversOfCable(seen.ground, line, wide, scale); }
-        const found = wider ?? seen.covers?.(0);
+        const found = wider ?? seen.covers?.(() => 0);
         return found ? { rect: found.rect, cover: found.data } : null;
       },
       fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
@@ -144,7 +144,11 @@ async function healLine(task: HandTask, way: readonly HandPoint[], radius: numbe
   const patch = await heal(), { ground, covers } = seen;
   // A stain gets its colors back: only what was filled can be filled wider.
   if (!patch || !ground || !covers) return patch;
-  return cleanest(task, patch, async () => { const usual = covers(0), wider = covers(WIDER * Math.max(1, scale)); return usual && wider && liesOpen(ground, usual, wider, scale) ? heal(wider) : null; });
+  return cleanest(task, patch, async () => {
+    const more = WIDER * Math.max(1, scale), usual = covers(() => 0), all = covers(() => more), open = usual && all && openAlong(ground, usual, all, scale);
+    const wider = open && covers((at) => (open(at) ? more : 0));
+    return wider ? heal(wider) : null;
+  });
 }
 
 type Color = readonly [number, number, number];
@@ -233,13 +237,8 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     const at = path[0]!, found = size > 0 ? null : spotNear(photo, at, scale);
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
     const center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo);
-    const covers = cover ? withWhatIsLeft(photo, cover, fine, 'spot') : [], heal = (places: typeof covers) => fillCovers(photo, places, task.signal, (...one) => fillUnder(task, ...one));
-    const healed = covers.length ? await heal(covers) : null;
-    if (healed === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
-    const patch = healed && await cleanest(task, healed, async () => {
-      const wider = covers.map((one) => ({ ...one, ...widened(paddedCover(one, Math.ceil(6 * fine), photo), scale) })), again = wider.every((one, i) => liesOpen(photo, covers[i]!, one, scale)) ? await heal(wider) : null;
-      return again === 'too-large' ? null : again;
-    });
+    const patch = cover && await fillCovers(photo, withWhatIsLeft(photo, cover, fine, 'spot'), task.signal, (...one) => fillUnder(task, ...one));
+    if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((patch?.rect.w ?? 0) / scale, 1) } };
   }
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.

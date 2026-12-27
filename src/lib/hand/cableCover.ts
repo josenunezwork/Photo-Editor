@@ -18,10 +18,10 @@ const END_DROP = 0.35, END_MIN_CONTRAST = 0.05;
  * there, the thin shade it throws or a bit of its own edge. A pole it touches or a leaf it crosses is not part of it: a
  * fill that may not see them cannot carry them on.
  */
-export const coverOfCable = (photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): HandCover | null => coversOfCable(photo, line, wide, scale)?.(0) ?? null;
+export const coverOfCable = (photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): HandCover | null => coversOfCable(photo, line, wide, scale)?.(() => 0) ?? null;
 
-/** The same cover, and wider ones: by `more` pixels on both sides. */
-export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): ((more: number) => HandCover | null) | null {
+/** The same cover, and wider ones: at each point of the line by `more` pixels on both sides. */
+export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): ((more: (at: HandPoint) => number) => HandCover | null) | null {
   const fine = Math.min(3, Math.max(1, scale)), rim = wide / 2 + 1.25 * fine, start = Math.ceil(rim), room = Math.ceil(Math.max(5 * fine, 1.2 * wide)), gap = Math.ceil(3 * fine), most = start + room;
   const every = Math.max(2, wide / 6), { stations, normals, colors, n, k, middle } = bandOf(photo, line, false, most + gap, every);
   const light = (i: number, o: number) => colors[(i * k + middle + o) * 3]!;
@@ -76,6 +76,8 @@ export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide
   }
   const kept = stations.slice(s0, s1), keptN = normals.slice(s0, s1), keptL = left.subarray(s0, s1), keptR = right.subarray(s0, s1);
   if (kept.length < 2) return null;
-  const size = keptL.reduce((widest, l, i) => Math.max(widest, l + keptR[i]!), 0);
-  return (more) => coverAlong(kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: (keptL[i]! + keptR[i]! + 2 * more) / (size + 2 * more) }; }), size + 2 * more, 1.5 * fine, photo);
+  return (more) => {
+    const own = kept.map((p, i) => keptL[i]! + keptR[i]! + 2 * more(p)), size = own.reduce((widest, v) => Math.max(widest, v), 0);
+    return coverAlong(kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: own[i]! / size }; }), size, 1.5 * fine, photo);
+  };
 }
