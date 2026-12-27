@@ -1,0 +1,2375 @@
+# none.question
+where do my pictures go when i close this
+is it cropped already
+how many pixels wide is this photo
+does this upload my image to a server
+will using this tool cost me anything
+why does the sky look blotchy when i zoom in
+what is the difference between opacity and fill
+did i already sharpen this one
+how big can i print this without it looking blurry
+what file format keeps the layers intact
+does undo still work after i save
+why is this layer locked
+how do curves differ from levels
+is my original file safe if i mess up
+what does flatten mean in plain english
+can this app open raw camera files
+how much storage space is left for my drafts
+why are the shadows turning green in the corners
+what is a histogram supposed to tell me
+are my edits saved automatically on my laptop
+what happens if i close the browser tab right now
+does exporting shrink the picture quality
+how do i know if the horizon is actually straight
+what does blend mode multiply actually do
+is there a limit to how many times i can undo
+why is the brush cursor not showing up
+does this work offline on an airplane
+what resolution do i need for an eight by ten print
+is noise reduction the same thing as blur
+where does the exported file end up on my computer
+what does non destructive editing mean
+how many layers do i have right now
+why did the colors shift when i opened this scan
+what is the aspect ratio of this image right now
+do you keep a copy of my photos anywhere
+how much does the paid picture feature cost per try
+what is color depth and does it matter here
+is there a keyboard shortcut for zooming to fit
+why is the file size so huge
+what does clamping highlights mean
+did i flip this horizontally earlier or was it always like this
+how do i tell which layer is active
+what is the difference between vibrance and saturation
+does cropping delete the outside pixels forever
+why cant i paint on this adjustment layer
+what does vignette actually change
+is this photo in grayscale or rgb right now
+how does the healing tool decide what pixels to use
+can anyone else see the pictures i open here
+what is dpi when im only putting it on the web
+why does my portrait look warmer on this screen than on my phone
+what does invert selection mean
+is there a way to see the before and after side by side
+how long do recovery backups stay on my device
+what is chromatic aberration
+why is there a checkerboard pattern behind the subject
+does sharpening add grain if i push it too far
+what color profile is this file using
+how do i know if my highlights are blown out
+is this image transparent around the edges
+what does unsharp mask mean if its supposed to sharpen
+why is it called dodging and burning
+does resizing smaller lose detail permanently
+how many megapixels is this shot
+what is the difference between saving and exporting
+is there a monthly subscription to use the basic tools
+why do i see banding in the sunset gradient
+what does a layer mask do compared to an eraser
+did i already apply auto white balance to this
+how do i check the camera settings from when this was taken
+what is linear light rendering
+why does the text look jagged at three hundred percent zoom
+does this keep the location tag from my phone photo
+what is the point of a soft proof
+how do i turn off the grid overlay if i ever turn it on
+is this picture rotated ninety degrees in its metadata
+what does the eyedropper sample when there are multiple layers
+why are my blacks looking washed out grey
+what is the difference between exposure and brightness
+does merging layers save memory
+how can i tell if a photo is out of focus or just motion blur
+what does posterize do to a portrait
+is there a spending cap i can set before anything charges me
+why does the clone stamp look repetitive
+what is a clip mask
+how do i know what size this will be in centimeters
+does converting to jpeg strip out transparency
+what does clarity change compared to contrast
+why is my screen showing a red warning over the clouds
+is this tool running on my graphics card
+what does channel mixer even do
+how many steps back does history remember
+why did the crop box snap to the edge
+what is the difference between hue and temperature
+does rotating by two degrees make the image softer
+how do i see the exact hex code of that wall color
+what is median filter used for
+is my edit history sent anywhere for training
+why does the healing brush smear near high contrast edges
+what does threshold mean
+how do i know if this scan is straight enough
+does this app work without creating an account
+what is the difference between gaussian blur and lens blur
+why does the shadow slider make skin look muddy
+what does desaturate do compared to black and white mix
+how can i check the exact width and height right now
+is there an easy way to learn what all the sliders mean
+why is the preview faster than the final export
+what does color balance midtones affect
+does the magic wand care about all layers or just one
+how much battery does this use on a laptop
+what is the difference between trim and crop
+why is there a faint halo around the trees
+does saving overwrite my original camera photo
+what does emboss actually look like
+how do i find out when this picture was taken
+is there a guide for fixing old faded family prints
+what does luminance noise mean versus color noise
+why does zooming out make the grain disappear
+what is alpha channel
+how big is this file in megabytes
+is there a free tier or is everything local
+why did the saturation slider grey out
+what does high pass do
+does this work on a slow internet connection
+how do i know if i clipped the shadows
+what does anti aliasing mean when i draw a circle
+is my photo encrypted while it sits in recents
+why are there two different rotate options in the menu
+what is the difference between canvas size and image size
+did i already flatten the layers on this one
+how much does one picture generation usually cost
+what does gamma actually control
+why does png make the file ten times bigger than jpg
+is there a way to check the color histogram for just red
+what does feathering a selection edge do
+how do i tell if this photo has a transparent background
+why is the image looking darker when i export it
+what does auto levels actually look at
+does this app keep track of what photos i open
+how many bits per channel is this document
+what is the difference between smudge and blur
+why did my selection disappear when i clicked outside
+is this picture upside down or is that a reflection
+what does dithering mean in export settings
+how do i know which blend mode to pick for a texture
+does the browser delete my saved work if i clear cache
+what does solarize mean
+why does my skin tone look orange under indoor bulbs
+how can i tell what font was used in a flat image
+is there a way to pause before any money is spent
+what does content aware fill actually look at
+why is there a lock icon next to the background layer
+what is the difference between tint and warmth
+does denoising hurt the texture of fabric
+how do i see the ruler in inches instead of pixels
+what does equalise histogram do
+why are the edges of my cutout jagged
+what does smart sharpen mean compared to normal sharpen
+how long does it take to export a huge panorama
+does this app read my other folders without asking
+what is a lookup table
+why does my black and white photo still have a huge file size
+is there a shortcut list somewhere i can look at
+what does the tolerance slider do on the bucket tool
+how do i know if a filter is destructive or non destructive
+why is the histogram piled up on the left side
+what does split toning mean
+does rotating ninety degrees lose any image quality
+how can i tell if this image has been compressed before
+what is the difference between screen and lighten
+why does the eraser leave white instead of transparent
+is this going to charge my card automatically
+what does perspective warp actually adjust
+how many colors are in a sixteen bit image
+why did the white balance eyedropper turn everything blue
+what does dehaze do to distant mountains
+does this keep my camera copyright tag when exporting
+how do i know what dpi a photo from my phone has
+what is the difference between bicubic and lanczos scaling
+why is the zoom stuck at one hundred percent
+is there an undo history panel i can read
+what does posterization look like
+how do i check if two layers are aligned properly
+does compressing a jpeg twice make it worse each time
+what does selective color mean
+why are there purple fringes along the roof line
+is my work stored in the cloud or only on my machine
+what does the hardness slider on a brush change
+how can i tell how much of the photo is pure white
+what is the difference between crop and straightener
+why does my screen color not match my printer
+does this editor have a built in batch mode
+what does film grain simulation actually add
+how do i know if a photo is srgb or display p3
+why is the marquee tool making rounded corners
+what does the flow slider do versus opacity
+is there a maximum image size this can handle
+what does channel mean when people say red channel
+why did the healing tool copy part of the doorframe
+how do i check if i left any hidden layers turned on
+does exporting to webp work on older browsers
+what does sepia tone actually shift
+why does this portrait look flat even with high contrast
+is there a way to see how much i have spent this month
+what does gradient map do
+how do i know if the focus is on her eyes or her nose
+does the sharpen tool work on adjustment layers
+what is the difference between hue shift and colorize
+why are there tiny square blocks in the dark areas
+is it safe to open confidential documents here
+what does radial blur look like
+how do i tell what zoom level gives true print size
+why did the brush stroke lag on a huge canvas
+what does vibrance protect that saturation doesnt
+does saving as tiff keep full quality
+how can i check the file name of the photo im editing
+what is the difference between overlay and soft light
+why does the sky turn grey when i pull highlights down
+is there a way to test an effect without committing it
+what does invert colors do to a negative scan
+how do i know if my monitor is too bright for photo editing
+does this use my wifi when im just cropping and adjusting
+what does barrel distortion mean
+why is the magic wand selecting almost the whole room
+what is the difference between a mask and a selection
+how many undo steps does a paint stroke count as
+why does the photo look grainy only at full size
+is there a refund if a paid picture comes out weird
+what does color grading mean in simple words
+how do i know if a layer is clipped to the one below it
+does closing the project delete my original file on disk
+what does microcontrast mean
+why does my exported photo look slightly softer than the preview
+what is the difference between black point and shadows
+how can i tell if the white balance is neutral
+does this work if i turn off my internet completely
+why is there a dotted marching line around the corner
+wait does this save over my real photo or make a copy
+whats the deal with sixteen bit vs eight bit
+how come the sky looks kinda purple after i opened it
+is this already resized or is it still full camera size
+what does denoise even do to skin texture
+hey if i close my laptop lid right now will i lose everything i just did
+wheres the help manual for this thing
+does sharpening before resizing matter or should i wait til after
+what does curves s shape mean i keep hearing about it
+is there any chance my family photos get sent to a third party
+how many megabytes will a jpeg at eighty percent be
+whats a histogram clipping warning
+did i already rotate this one i cant remember
+why does the eraser not work when im on the adjustment layer
+how do you even know if a photo is level when the road slopes
+what does burn mean in photo editing it sounds scary
+is this free forever or is there a trial timer
+why is there a little eye icon next to every layer
+what does nearest neighbor scaling look like
+how come my png has a white box behind it when i wanted clear
+does this tool strip exif gps data when i export
+whats the difference between warm and yellow
+why did the shadows slider brighten the whole picture instead of just the dark parts
+can i tell from here what lens took this picture
+what does gaussian mean anyway
+how much ram does a twenty megapixel file need in here
+is this layer hidden right now or just empty
+why does red eye happen in flash photos in the first place
+what does luminosity blend mode keep and what does it throw away
+do i need to flatten everything before exporting a jpg
+whats the best file type for sending a photo by email
+how come the preview looked crisp and the small thumbnail looks soft
+does this app track which buttons i click
+what does levels middle slider control
+why are my shadows crushed to pure black
+is there a way to tell how much i already cropped off
+what does mask invert mean does it flip the colors or the hiding
+how do i know if my picture is too dark for a glossy print
+whats the difference between dodge and exposure brush
+why is there a faint checkerboard showing through her hair
+does auto contrast change the colors too or only the light
+how much does it cost if i never touch the paid image button
+what does halftone pattern mean
+why cant i see my brush strokes on a hidden layer
+is this file corrupt or just super low resolution
+what does color space srgb actually mean for normal people
+how do i check whether my photo is portrait or landscape dimensions
+does changing canvas size stretch the picture or just add border
+whats the point of duplicating a layer before editing
+why does the saturation look fine here and neon on my tablet
+is there any watermark put on exported pictures
+what does oil paint filter actually do to fine details
+how come my scanned photo has diagonal wavy lines in it
+what is moire and why is it on his striped shirt
+does this app work on huge tiff scans from a flatbed
+whats the difference between smudge and clone
+why is the white balance slider measured in kelvin
+how do i know if a photo is sharp enough to crop in tight
+does hiding a layer make the exported file smaller
+what does motion blur angle mean
+why did the colors turn dull when i switched profiles
+is there a limit on how many photos i can edit in a day
+what does pixelate mosaic look like
+how do i tell if the background is pure white or light grey
+does using the cloud picture option send my whole folder or just this one photo
+whats the difference between hue and color balance
+why does zooming past two hundred percent show little squares
+is this photo noisy because of high iso
+what does ripple distort do
+how do i know which tool is currently selected
+does export png keep the color profile
+whats the difference between brightness and gamma
+why are the skin tones looking slightly magenta
+is my billing info stored inside the browser
+what does vignette midpoint control
+how come the crop ratios say four by five and sixteen by nine what are those for
+does a smart object exist in this editor
+what does edge detect filter even get used for
+why is the eyedropper giving me three numbers instead of a color name
+is there a way to check the exact pixel coordinates of the nose
+what does despeckle remove
+how do i know if this photo has an embedded color profile
+does undo clear when i switch tools
+whats the difference between healing and spot healing
+why does the sky get noisy when i raise the saturation
+is this photo already sharpened from the camera
+what does wave distort do compared to swirl
+how much disk space does history use while im editing
+does exporting keep the original creation date of the photo
+what does threshold level one twenty eight mean
+why is the brush painting in grey instead of red on a mask
+is there any hidden fee when i export a full size image
+what does bilateral blur keep sharp
+how do i know if the vignette is too strong
+does rotating a photo change its pixel dimensions
+whats the difference between hard light and vivid light
+why does my text layer look blurry after i scaled it up
+is this editor saving to my hard drive or browser storage
+what does channel red look like in black and white
+how come there is a tiny triangle warning on the color picker
+does this app keep working if my subscription lapses
+what does color temperature five thousand kelvin look like
+why did the magic wand pick up the ceiling too
+is this image square right now
+what does noise median radius do
+how do i tell what percentage zoom im looking at
+does flipping horizontally flip the text in the background too
+whats the difference between flatten and merge visible
+why does the sharpen preview look crunchy on grass
+is there a way to see my editing time on this photo
+what does lens distortion correction fix
+how do i know if a photo is overexposed beyond recovery
+does cropping change the dpi number
+whats the difference between fade and opacity
+why are there green dots in the dark corners of my night shot
+is my draft saved if the computer restarts overnight
+what does sepia intensity mean
+how do i check the total layer count
+does this support transparent gif files
+why does the clone source crosshair move with my mouse
+is this already flipped
+what does duotone mean
+how many mb is this
+does this cost extra
+why is it so pixelated
+are my files private
+what is a raw file
+how does auto tone work
+did i save this yet
+is the horizon level here
+what does unsharp mean
+why is the corner dark
+how big is a 4x6 in pixels
+does png compress losslessly
+what is bokeh
+why are her eyes glowing red
+is this a vector or raster image
+what does rasterize mean
+how do i read a waveform monitor
+does this app use ai on my local edits
+why did the file name change to untitled
+what is the difference between tint and hue
+how do i know if a selection is active right now
+does deleting a layer remove it from undo too
+what does smart radius mean
+why does my screen look bluer at night
+is there a dark mode setting or only this theme
+what does bit depth eight mean for gradients
+how can i tell if this picture was taken with a flash
+does resizing up actually add real detail or just guess
+what is the difference between jpg and webp
+why is the eyedropper picking up white when im over her shirt
+is there a shortcut to see the original photo quickly
+what does color cast mean
+how do i know if my print will get cut off at the edges
+does this work with a drawing tablet pen
+what does pressure sensitivity control on a brush
+why does the healing tool leave a blurry patch
+is there any limit to how many layers i can stack
+what does matte finish look like in a digital photo
+how do i tell what aspect ratio four to three is
+does sharpening make jpeg artifacts worse
+what is the difference between shadows and black level
+why did the histogram jump when i moved exposure
+is this picture big enough for a desktop wallpaper
+what does keystoning mean in building photos
+how can i tell if the white shirt is pure white or light blue
+does merging down combine with the layer above or below
+what does color lookup do
+why is there a faint line around the subject after cutting them out
+is there a way to see only the mask by itself
+what does smart blur do differently from box blur
+how do i know if this photo has already been edited before
+does exporting to jpeg flatten all my layers automatically
+what is the difference between clipping and cropping
+why does the lasso tool close itself before i finish
+is there a free allowance for the picture engine
+what does dehaze do if there is no fog in the photo
+how do i tell if my image is tilted left or right
+does this app keep a log of the prompts i type
+what does colorize do when the photo is already in color
+why are the highlights clipping on the wedding dress
+is this photo high resolution enough for a magazine cover
+what does smudge strength control
+how do i know whether to use bicubic smoother or sharper
+does the eraser tool work on a vector shape layer
+what is the difference between opacity and transparency
+why does my black and white conversion look so flat
+is there any cloud sync turned on by default
+what does radial gradient mean
+how can i tell what color space my monitor uses
+does rotating by one degree add empty triangles at the corners
+what does the midpoint slider in levels do
+why is the clone stamp painting from the wrong spot
+is this app open source
+what does linear burn blend mode do
+how do i know if a noise filter is set too high
+does saving a project file embed the full original photo
+what is the difference between warm tones and highlights
+why does the magic wand ignore small holes inside the shape
+is there a way to check if any pixels are semi transparent
+what does film emulation actually change in the colors
+how do i tell if the camera missed focus on the background
+does this work offline once the page is loaded
+what does channel swap do
+why is there a red tint over the whole scan from the seventies
+is there a limit on export resolution
+what does feather radius five pixels look like on a huge photo
+how do i know which format gives the smallest file size
+does auto white balance work well under neon signs
+what is the difference between contrast and dehaze
+why did the bucket fill leave a thin white outline
+is my credit card charged immediately or at the end of the month
+what does grain roughness mean
+how can i tell if a photo is upside down in exif
+does inverting a mask hide what was visible before
+what does sharpen radius control
+why is my photo looking washed out when i share it
+is there a way to check the average color of the sky
+what does vignette feather do
+how do i know if a curve adjustment is clipping whites
+does this app ever send analytics about my photos
+what is the difference between blur and soften
+why does the spot healing brush get confused near hair
+is this layer currently at full opacity
+what does tonal range mean
+how do i tell if a jpeg has already been heavily compressed
+does flattening change how the picture looks on screen
+what does color noise look like zoomed in
+why are the edges of my panorama bent
+is there a way to compare two different crops
+what does hard mix blend mode do
+how do i know how many inches wide this will print at three hundred dpi
+does undo work across different layers
+what is the difference between saturation and chroma
+why is the brush painting outside my selection
+is there any way to recover a photo i deleted from my own hard drive
+what does local contrast mean
+how do i tell if this is a screenshot or a camera photo
+does this editor save my recents list on a server or only here
+
+# none.talk
+that is my aunt in 1974
+hm
+wow much better
+thanks a lot
+i never sharpen my photos
+oh i love how this turned out
+hold on let me think for a second
+ugh my hand shook when i took this
+okay cool
+actually forget what i was about to say
+this was taken right before the rain started
+wait i think i opened the wrong file
+lol look at the dog in the back
+i hate heavy filters on family pictures
+thats my old house before they painted it grey
+oh wow that looks way cleaner than i expected
+nevermind i figured it out myself
+i usually leave the shadows alone on night shots
+my kid grabbed my camera and took this one
+yikes the lighting in that restaurant was awful
+give me a minute im just looking at it
+well that brings back memories
+i dont really like black and white for beach photos
+haha he blinked right on the countdown
+sorry wrong button
+honestly it already looks pretty decent to me
+this is from our road trip up the coast last summer
+i always forget to check the background before snapping
+awesome thank you
+wait a sec someone is at the door
+my grandmother used to have that exact teapot
+i never touch the saturation slider unless it looks dead
+oh right i already edited this folder last week
+the sky really looked that purple in real life believe it or not
+i am terrible at taking straight photos
+nice
+thanks for your help earlier
+actually i kind of like the grain in this one
+oops i meant to type that in my notes
+that tree fell down in a storm two winters ago
+i rarely crop my scans because i like the ragged paper border
+hmm let me stare at it for a bit
+wow this old lens still holds up
+no worries
+i just wanted to see how it looks on a bigger screen
+my brother refuses to smile in pictures
+ugh i hate when fluorescent lights make everyone look sick
+neat
+so this is the cake we baked for her fiftieth
+i never use vignettes they feel too staged to me
+hold up
+wait let me grab my glasses
+oh that is such a sweet shot of the two of them
+i tried fixing this years ago and gave up
+cool thanks
+yeah im not sure what i want to do with it yet
+that was the coldest morning of the whole trip
+i hate when photos get over sharpened and look crunchy
+anyway
+look how tiny the puppy was back then
+i am just testing out how fast this thing loads
+this scan came out of a dusty shoebox in the attic
+oh shoot i thought this was the other sunset photo
+my dad loved that blue jacket
+i almost never rotate my street shots even when they lean
+haha classic
+well thats embarrassing i left the lens cap half on
+this is the view from my kitchen window in november
+i dont trust auto contrast on skin tones
+ok got it
+man i miss that old car
+just browsing through my old folders today
+oops never mind
+the colors remind me of an old postcard
+i usually keep my portraits a little on the soft side
+phew glad i didnt lose the original
+wait what was i going to ask
+that dog is fourteen years old now
+no thanks im good for now
+honestly my phone camera did a better job than i thought
+i hate when people crank up the clarity until skin looks leathery
+hmm interesting
+this was our first apartment right after college
+sorry i bumped the keyboard
+oh man look at those nineties haircuts
+i never flatten my files until the very end of the week
+just admiring how sharp the water droplets came out
+my sister is going to laugh when she sees this
+ugh why did i stand right in front of the bright window
+alrighty
+that mountain trail nearly killed my knees
+i always prefer natural light over flash
+nah forget it
+this is the last picture we have of the barn standing
+well i guess im done staring at it for tonight
+i never liked sepia tones even on old pictures
+whoa look at the clouds in the top corner
+hold on my cat just walked across the desk
+just saying hi before i start sorting these
+i used to love heavy contrast when i was younger
+my uncle swore that fish was twice as big
+ah well you win some you lose some
+i dont even know why i kept this blurry one
+thanks again
+look how green the yard was before the drought
+wait lemme check the other folder first
+i hate cropping people out of group shots
+oh nice
+thats the bakery we went to every sunday morning
+this photo is older than me
+wow i forgot how bright that yellow door was
+never mind i dont need anything
+appreciate it
+i never use blur on backgrounds i like seeing the whole room
+oh man i really messed up the focus on this one
+one second
+my mom took this right before we moved out
+haha look at his socks
+actually this is fine the way it is
+i am so tired of sorting through wedding pictures
+that bridge is gone now they tore it down
+i usually leave red eye alone unless it looks demonic
+wait a minute
+whoa the texture on that brick wall is wild
+oops wrong window
+my neighbor lent me his tripod for this shot
+i hate denoising when it makes hair look like plastic
+okay
+this is my favorite mug from pottery class
+thanks buddy
+ugh the sun was right in my eyes when i clicked
+i remember the smell of the pine trees that afternoon
+i rarely touch hue because skin turns weird so fast
+oh look you can still see the snow on the roof
+sorry ignore that
+that was our very first camping trip together
+i never flip portraits because people look like strangers to themselves
+my cousin swears he wasnt blinking here
+well that is a relief
+i just opened this to show my wife
+haha typical monday morning face
+i dislike heavy grain even when people say it looks filmic
+hold on
+this is the garden after three weeks of rain
+thank u
+man i really need to clean my camera sensor one of these days
+actually skip it
+that lighthouse was freezing windy at the top
+i always leave a little shadow in the corners naturally
+oh i found the roll of film from our graduation
+wait no i meant the other picture
+my cat refuses to look at the lens
+i hate auto white balance on sunsets it steals all the orange
+this was right before the power went out in the storm
+ugh why is the horizon always crooked when i shoot from a boat
+just checking it out
+that bakery had the best cinnamon rolls in town
+i never resize my originals i keep them huge
+hm okay
+look at how tiny the kitchen used to be
+sorry my elbow hit enter
+my grandfather built that wooden porch by hand
+i am not a fan of posterized effects at all
+great thanks
+well this brings back the whole summer
+i stopped using curves once i realized i always overdo them
+that was taken through a dirty train window
+lol oops
+my friend dared me to take a picture from the top of the slide
+i dont like super saturated greens they look radioactive
+fair enough
+this is from the night the river flooded
+thanks so much for explaining that
+ugh my finger is barely in the top left corner
+just testing
+that old bicycle is still sitting in the garage
+i never invert scans unless theyre actual film negatives
+huh
+oh hey look at the little bird on the fence post
+ignore me im just muttering to myself
+this is the only clear shot we got of the fireworks
+i hate when sharpening puts white halos around branches
+gotcha
+my aunt hated having her picture taken so this one is rare
+well thats neat
+actually im just going to stare at it with my coffee
+i usually prefer warmer light in winter shots
+no problem
+that street looks completely different twenty years later
+wait i forgot what i was doing
+my dog chewed that rug five minutes after this photo
+i dont really care for matte blacks on sunny photos
+this was taken on an old disposable camera at camp
+sorry false alarm
+look how blue the lake looked from up on the ridge
+i never trust auto levels on foggy mornings
+okay cool thanks
+that was the last day of high school
+hm interesting
+my dad stood on a chair just to get everyone in frame
+i hate vignette tools they always remind me of old yearbooks
+yup
+this is the painting my niece made for my birthday
+thanks a ton
+ugh i should have waited five minutes for the crowd to leave
+just admiring it
+that little cafe closed down right after we visited
+i rarely mess with color balance unless the bulb was really green
+hold please
+oh wow you can even read the sign on the boat
+never mind i changed my mind
+my brother wore that terrible plaid shirt all year
+i am not big on heavy hdr looks
+this was the morning after the big blizzard
+sorry didn't mean to type here
+look at the reflection in the puddle
+i never crop out the sky when the clouds are good
+right on
+my friend always crops way too tight on portraits
+this was our dog the day we brought him home from the shelter
+thx
+wait lemme think
+oh man the lighting on her face is already gorgeous
+actually i dont think this needs anything at all
+i used to love adding sepia to every vacation shot
+haha what a mess
+that is my mom holding my little brother on the beach
+sorry wrong chat
+hm let me see
+i hate when automatic brightness blows out the clouds
+cool beans
+this scan has been sitting in a folder on my desktop for three years
+nevermind
+look at that goofy grin
+i always ruin photos when i touch the curves myself
+okay then thanks
+that cabin had no running water and we loved it anyway
+whew
+my sister is going to kill me if i show anyone this one
+just browsing
+i never blur the edges of a landscape
+oh hey that reminds me of the other album
+wait a second
+this is the tree we used to climb every afternoon
+thanks very much
+ugh i should have cleaned the smudges off the glass first
+hmm yeah
+that storm rolled in ten minutes after this shot
+i dont really go for high contrast black and white
+nope never mind
+look how small the garden plants were in april
+sorry i was just testing my keyboard
+my uncle wore those same sunglasses for thirty years
+i rarely use the clone tool because i always make it obvious
+nice job
+this was taken from the back seat of a moving bus
+hold on a sec
+oh i forgot i even had this picture on my drive
+actually forget it
+that restaurant had the loudest music ever
+i never touch the tint slider unless skin looks zombie green
+alright thanks
+haha look at the photobomber behind the lamppost
+just looking at the details
+this is my grandmothers handwritten recipe card
+ugh my shadow fell right across the flowerbed
+yeah okay
+i usually keep my product shots super neutral and clean
+wait what
+that beach was freezing even in july
+thanks for the info
+oh man i wish i had taken one more step back when i shot this
+i hate heavy noise reduction on old film scans
+hm well
+this is the view from the ferry deck at dusk
+sorry ignore this
+my neighbor brought over that giant zucchini from his yard
+i never rotate scans by hand when theyre only half a degree off
+neat thanks
+look how crisp the frost is on the railing
+actually im just comparing this to the printed copy in my hand
+that was the summer we painted the whole porch white
+i dont like overly warm filters on snow scenes
+my cousin is the one waving from the top step
+ugh why did the flash fire in broad daylight
+just checking
+this is from the county fair back in ninety eight
+thank you kindly
+oh wait this is already the finished copy
+i always leave a bit of grain so it feels real
+hmm let me pause
+that sunset lasted maybe ninety seconds before it vanished
+never mind im good
+my cat looks so grumpy in this chair
+i hate when people over saturate blue skies until they look fake
+right
+this was right outside the train station in the pouring rain
+sorry typo
+look at the tiny boat way out on the horizon
+i never use automatic color fix on candlelit dinners
+sweet thanks
+that old guitar belonged to my father
+wait hold everything
+oh wow this looks totally different on a proper monitor
+i usually dont bother straightening architectural shots
+meh okay
+this is the soup we made on new years eve
+thanks heaps
+ugh i missed the exact moment she blew out the candles
+just resting my eyes
+that dog refused to sit still for even half a second
+i rarely touch exposure once the raw file looks balanced
+my aunt is standing right next to the blue mailbox
+sorry nothing
+look how empty the street was at six in the morning
+i hate harsh vignettes on bright daytime photos
+coolio
+this was taken right after we finished moving boxes all day
+actually never mind
+that museum hallway echoed so much
+i never flatten my working files on the first pass
+okay bye for now
+my friend lent me her fifty millimeter lens for the weekend
+ugh the glare on his glasses is hilarious
+just thinking out loud
+this is the last roll of film my dad ever shot
+thanks a bunch
+oh nice i didn't realize it was this sharp
+i always keep the original aspect ratio for family albums
+hm alright
+that bakery sign is still hanging there today
+wait no forget what i said
+my niece drew that chalk dragon on the driveway
+i dont trust sharpening filters on noisy night shots
+cheers thanks
+this is from the hike where we got lost before lunch
+i love this picture just the way it is
+sorry didnt mean to send that
+my mom framed a copy of this in the hallway
+i never mess with split toning it always looks muddy when i try
+uh huh
+this was taken during the eclipse a few years ago
+thanks anyway
+look how long my hair used to be
+wait a moment
+ugh i cut off the top of the steeple when i took it
+just looking
+that little bridge floods every spring
+i hate when skin gets smoothed out like wax
+ok thanks
+my brother is the tall one in the back row
+actually skip what i was going to say
+oh look you can see my reflection in the kettle
+i usually avoid dehaze because it turns the sky navy blue
+hmm ok
+this is our first snow day in the new house
+ugh why do i always blink in every single group photo
+just passing time
+that wooden table has been in the family since the sixties
+i never use emboss or gimmicky filters like that
+cool alright
+my dog sat like that for twenty minutes watching the squirrel
+sorry accidental enter
+oh man i remember how hot that afternoon was
+i dont really like high saturation on autumn leaves
+welp
+this is the ceramic bowl i dropped a week later
+thanks for that
+wait let me close my email first
+look at the dust floating in the sunbeam
+i rarely crop landscapes into squares
+nope im fine
+my dad still has that exact flannel shirt
+ugh i focused on the fence instead of the horse
+just admiring the light
+this is from the morning we drove across the valley
+thank you very much
+oh right i already printed this one at christmas
+i always dislike how flash flattens out faces
+hm okay then
+that harbor smells like salt and old rope
+never mind forget it
+my friend swears this is the best photo i ever took
+i never invert colors unless im playing around
+good grief
+this was right before the concert started
+sorry wrong box
+look how tiny the kitten looks next to the boot
+i hate when auto tone makes indoor photos ice cold
+neat okay
+my grandmother wrote the date on the back in pencil
+actually im happy with it right now
+oh wow the clouds look like painted brushstrokes
+i usually leave dust spots on old family slides for character
+yeah
+this is the trailhead before the fog lifted
+thanks mate
+ugh i tilted the camera so badly on this one
+just taking a breather
+that red barn was our landmark every summer drive
+i dont like harsh sharpening on portraits at all
+alrighty then
+my cousin brought that ridiculous giant hat to the picnic
+sorry ignore my last thought
+look how bright the marigolds came out
+i never touch the channel mixer i always break the greens
+wowza
+this was taken on the dock right after dinner
+thanks appreciate it
+wait hold on a minute
+oh hey thats the old library downtown
+i usually leave brightness alone when the mood is dark
+hmm sure
+my cat knocked over the vase right after this frame
+actually nothing
+that hill felt way steeper in person than it looks here
+i hate when resizing makes thin lines shimmer
+okay cool then
+this is my uncles workshop with all his hand planes
+tyvm
+ugh i left my backpack sitting right in the middle of the shot
+just checking how it looks
+that beach house had the squeakiest screen door
+i rarely use black and white unless the lighting is super dramatic
+oh okay
+my niece is holding her first goldfish in a bag
+sorry cat on the keyboard
+look at how still the pond was that morning
+i never use posterize on real photographs
+ha
+this was our last dinner before she moved abroad
+thanks a million
+wait let me find my notes
+oh nice the colors held up really well for a forty year old print
+i always prefer gentle shadows over flat bright lighting
+mhmm
+that old tractor is still rusting behind the shed
+never mind all good
+my sister insists her eyes were open here
+i hate when vignette darkens white wedding dresses
+fine by me
+this is the sourdough loaf i was so proud of
+sorry nothing needed
+look at the shadow of the bicycle on the pavement
+i never bother rotating photos by less than a degree
+super thanks
+this was taken from the balcony during the festival
+hold everything for a second
+oh man i totally forgot about that blue couch
+i usually keep my edits super subtle so nobody notices
+yep thanks
+that was the best cup of coffee of the whole trip
+oh look at the steam rising off the porch steps
+
+# none.picture
+put a hat on the dog
+open his eyes
+give her a red dress
+what would the room look like with blue walls
+add a rainbow behind the mountains
+turn the daytime sky into a starry night
+make him smile a little bit
+replace the dry grass with lush green clover
+put a steaming coffee mug on the empty table
+change her hair to curly blonde
+add autumn leaves falling around them
+turn the wooden fence into a rustic stone wall
+make the cat wear tiny round sunglasses
+put a white lighthouse on that distant cliff
+what would this kitchen look like with sage green cabinets
+give the baby a knitted yellow beanie
+add soft morning fog drifting over the lake
+turn the asphalt driveway into cobblestones
+put a bouquet of sunflowers in her hands
+change his plaid shirt to a plain navy sweater
+make the empty fireplace have a cozy roaring fire
+add two sailboats out on the horizon
+what would my porch look like painted deep forest green
+give the statue a small bird perched on its shoulder
+turn the summer trees into snowy winter pines
+put a classic red bicycle leaning against the brick wall
+make her look straight at the camera instead of sideways
+add warm string lights hanging across the backyard patio
+replace the cloudy sky with a dramatic golden sunset
+put a golden retriever puppy sitting next to the chair
+change the living room rug to a woven cream wool one
+make it look like gentle rain is falling on the street
+add a small wooden dock stretching into the pond
+what would this bedroom look like with wallpapered floral walls
+give him a neat salt and pepper beard
+turn the plain concrete patio into a cedar deck
+put a plate of fresh croissants beside the teacup
+add fluffy white sheep grazing on the far hillside
+change the car color from silver to deep emerald green
+make the pond reflect a full moon overhead
+put a cozy plaid blanket draped over the back of the sofa
+add a flock of birds flying across the sunset
+turn the bare branches into pink cherry blossoms
+what would this house look like with a metal standing seam roof
+give the dog a bright red bow tie
+make the empty bookshelf full of old leather bound books
+add snow piled up along the window ledges
+replace the chain link fence with a tall boxwood hedge
+put a glowing paper lantern floating above the water
+change her sneakers to brown leather boots
+make the grey ocean look like clear turquoise tropical water
+add a winding stone garden path leading to the front door
+put a sleepy orange tabby cat curled up on the windowsill
+turn the modern street lamp into an antique wrought iron one
+what would my bathroom look like with brass fixtures and white tile
+give him a pair of tortoiseshell reading glasses
+add gentle ripples spreading across the still puddle
+make the cake have lit birthday candles on top
+replace the plastic lawn chairs with wooden adirondack chairs
+put a vintage brass telescope beside the attic window
+change the tablecloth to striped blue and white linen
+add a distant snow capped mountain range behind the valley
+make her hair blow gently in the ocean breeze
+put a friendly deer standing at the edge of the meadow
+turn the plain white door into a carved dark oak door
+what would the front yard look like with lavender bushes along the walk
+give the horse a braided mane with tiny wildflowers
+add a crackling campfire in the middle of the clearing
+make the night sky shimmer with green northern lights
+replace the tiled floor with wide plank honey oak hardwood
+put a woven picnic basket filled with apples on the blanket
+change his winter coat to a tan corduroy jacket
+add a rainbow trout jumping out of the stream
+turn the empty street into a bustling cobblestone market
+what would this dresser look like painted dusty blue with gold knobs
+give the snowman a striped wool scarf and carrot nose
+make the wilted bouquet look fresh and blooming again
+add dappled sunlight filtering through leafy overhead branches
+put a red cardinal perched on the snowy fence post
+change the curtains from heavy brown drapes to sheer white linen
+make the bare desert ground bloom with purple wildflowers
+add a small wooden rowboat tied to the pier
+turn the gray sidewalk into wet pavement reflecting neon signs
+what would the garage look like with carriage style doors
+give her a delicate silver necklace with a tiny moon pendant
+make the grumpy toddler giggle with a big toothy grin
+add wispy mist curling around the base of the redwood trees
+put a stack of pancakes drizzled with syrup on the empty plate
+replace the wire shelving with floating walnut wood shelves
+change the sofa fabric to warm cognac leather
+make it look like fireflies are glowing in the garden at dusk
+add a stone bridge arching over the little creek
+put a straw sun hat resting on the beach towel
+turn the daytime beach into a twilight bonfire scene
+what would my dining room look like with a round wooden table
+give the puppy muddy paws and a stick in its mouth
+make the closed shop shutters open up to show flower boxes
+add a hot air balloon drifting high in the pale sky
+replace the gravel path with stepping stones and moss
+put a vintage glass milk bottle with daisies on the sill
+change his baseball cap to a knit charcoal wool cap
+make the calm sea have foaming white waves crashing on the rocks
+add a cozy reading nook with cushions under the staircase
+turn the plain wall behind him into an exposed red brick wall
+what would this patio look like with a wooden pergola overhead
+give the child a colorful pinwheel spinning in her hand
+make the dark hallway glow with warm wall sconces
+add a trail of footprints leading across the fresh snow
+put a friendly robin sitting on the garden shovel handle
+change the kitchen island countertop to veined white marble
+make the overcast park look bathed in late afternoon golden sun
+add a waterfall tumbling down the mossy cliffside
+replace the metal railing with clear glass panels
+put a pair of yellow rain boots by the front step
+turn the barren hillside into terraced green vineyards
+what would this hallway look like with wainscoting along the bottom
+give the dog a tiny superhero cape fluttering behind him
+make the empty birdbath have two little sparrows splashing in it
+add a crescent moon peeking through thin evening clouds
+turn this photo into a loose watercolor painting
+put a tiny crown on the kitten
+make it look like early morning frost on the grass
+open her eyes pls she blinked again
+give him a dark green linen suit instead of the tshirt
+what would the living room look like if we knocked down that half wall
+add a wooden treehouse tucked into the big oak
+turn the whole scene into a vintage travel poster illustration
+make the dog hold a rolled up newspaper in his mouth
+replace the office cubicles behind me with a sunny library
+put some fresh strawberries and mint on top of the cheesecake
+change the rusted red truck to a freshly painted sky blue one
+add a gentle snowstorm blowing past the streetlights
+what would this jacket look like in burgundy velvet
+give the old barn a fresh coat of whitewash and a tin roof
+make the baby wave both hands happily
+turn the backyard lawn into a japanese pebble garden with maples
+put a glowing jack o lantern on the front porch steps
+change her straight dark hair into shoulder length copper waves
+add a steaming bowl of ramen next to the chopsticks
+make it look like a classic oil painting with visible brushwork
+replace the plain beige carpet with patterned terracotta tiles
+put a flock of monarch butterflies fluttering near the bushes
+what would my haircut look like if it were a short pixie cut
+give the hiker a wooden walking staff and a canvas backpack
+add a wooden windmill turning slowly on the far hill
+make the closed umbrella open up into a bright yellow one
+turn the daytime city skyline into a glowing rainy midnight
+put a small potted olive tree in the empty corner by the window
+change the metal garden bench to carved pale limestone
+add a rainbow reflection shimmering in the wet street
+make him look twenty years younger with thick dark hair
+replace the bare plaster wall with dark botanical wallpaper
+put a handwritten birthday banner strung across the mantle
+what would this armchair look like reupholstered in mustard corduroy
+give the cat a tiny knitted winter sweater
+add a white picket fence running along the flower border
+make the empty swimming pool full of sparkling clear blue water
+turn this portrait into a detailed charcoal pencil drawing
+put a pair of fuzzy slippers beside the bed
+change the rainy autumn street into a sunny spring morning
+add two swans gliding peacefully across the misty lake
+make the frowning kid look excited and surprised
+replace the cracked concrete steps with wide natural slate slabs
+put a stack of colorful macarons on the porcelain stand
+what would the storefront look like with a striped canvas awning
+give her a cozy cream cable knit cardigan
+add a dramatic lightning bolt far out over the dark ocean
+make the potted fern look twice as full and lush
+turn the plain glass window into a stained glass panel
+put a curious squirrel peeking out from behind the tree trunk
+change his brown leather belt to a woven navy canvas one
+add gentle steam rising off the hot outdoor spring
+make the bare dinner table set for a festive holiday feast
+replace the modern plastic chairs with bentwood bistro chairs
+put a paper boat floating in the rain gutter stream
+what would this brick fireplace look like painted warm chalk white
+give the owl perched on the branch bright amber eyes
+add a distant steam train crossing the valley bridge
+make her hold an open hardcover book while smiling
+turn the summer meadow into a field of blooming yellow canola
+put a brass knocker shaped like a lion on the front door
+change the plain ceiling to exposed rustic timber beams
+add fluffy cumulous clouds drifting in the blue sky
+make the portrait look like a nineteenth century daguerreotype
+replace the dirt trail with a raised cedar boardwalk
+put a glowing campfire ring with marshmallows on sticks
+what would my kitchen backsplash look like in glossy emerald subway tile
+give the toddler a little red wagon to pull behind her
+add snowflakes catching in his beard and eyebrows
+make the grey concrete bridge look covered in creeping ivy
+turn the messy desk into a tidy minimalist studio with a plant
+put a calico cat napping on top of the warm radiator
+change the wedding arch flowers from white roses to wild lavender
+add a golden sunset glow reflecting off the skyscraper windows
+make him wear a vintage tweed newsboy cap
+replace the broken wooden slats with sleek horizontal cedar fencing
+put a slice of lemon and ice cubes in the empty glass
+what would this hallway look like with a long patterned runner rug
+give the garden statue a crown of fresh daisies
+add a wooden canoe resting upside down on the sandy shore
+make the nighttime backyard lit up with paper luminarias
+turn the whole photograph into a cute handmade clay diorama
+put a pair of binoculars hanging around his neck
+change the yellow taxi into an old fashioned horse carriage
+add soft pink petals scattered across the wet stone path
+make her eyebrows look slightly raised in curiosity
+replace the bland white studio backdrop with a sunlit forest glade
+put a knitted tea cozy over the ceramic teapot
+what would this bedroom look like with a canopy bed and linen curtains
+give the dog a fuzzy tennis ball tucked between his paws
+add a tiny wooden birdhouse mounted on the birch tree
+make the dull tin bucket overflow with freshly picked peaches
+turn the plain cake into a three tier woodland cake with berries
+put a cozy crackling wood stove in the corner of the cabin
+change his blue jeans to tailored charcoal wool trousers
+add a hazy summer rainbow arching above the waterfall
+make the empty clothesline full of fluttering white sheets
+replace the asphalt parking lot with a grassy courtyard and trees
+put a pair of antique brass candlesticks on the dining table
+what would this nursery look like with painted woodland animals on the wall
+give her a delicate lace veil floating behind her shoulders
+add a couple of red foxes trotting along the snowy ridge
+make the overcast beach look like a bright golden hour afternoon
+turn this landscape into a crisp japanese woodblock print
+put a sleepy beagle curled up inside the laundry basket
+change the plain white mug to speckled handmade pottery
+add a stone fountain bubbling in the center of the courtyard
+make the baby look like he is wearing a tiny pilot helmet
+replace the chain link backyard gate with an arched iron gate
+put a warm wool throw blanket across the foot of the bed
+what would my front steps look like flanked by two large clay planters
+give the scarecrow a bright patchwork jacket and straw hat
+add a distant glowing lighthouse beam cutting through the fog
+make the bare winter rosebush covered in deep crimson blooms
+turn the living room window view into a snowy alpine village
+put a basket of warm bread rolls right in the middle of the table
+change her silver earrings to dangling turquoise drops
+add a trail of soap bubbles floating through the sunlit backyard
+make him hold a vintage film camera up to his eye
+can u put a little bow on the puppys head
+make it raining outside the cafe window
+so we are thinking of remodeling this bath and id love to see how it looks with a freestanding clawfoot tub
+give him a big bushy mustache
+add some seagulls circling above the pier
+turn the gray carpet into herringbone light oak wood
+put a red balloon floating up into the clouds
+make her eyes look open and relaxed she was mid blink
+what would i look like with curtain bangs and auburn hair
+add a wooden swing hanging from the lowest branch of that oak
+change his striped polo to a crisp white button down
+make the empty vase hold a tall bunch of eucalyptus
+turn the whole picture into a cozy storybook pencil sketch
+put a tiny frog sitting on the wet lily pad
+replace the vinyl siding with natural cedar shakes
+add a warm fireplace glow coming through the cottage windows
+give the cat a miniature chef hat
+make it look like the middle of autumn with orange maples everywhere
+put a picnic blanket and two glasses of lemonade on the lawn
+what would this living room look like with built in bookshelves around the tv
+add a soft halo of snow around the streetlamps
+change the green park bench into weathered driftwood
+make the dog look like he is wearing a tiny graduation cap
+turn the daytime desert into a milky way night sky
+put a fresh lemon tart on the cake stand
+replace the fluorescent kitchen lights with woven rattan pendants
+add a small sailboat anchored in the quiet cove
+give her a dark plum wool coat and matching mittens
+make the muddy puddle reflect a bright rainbow sky
+put a pair of round wire glasses on the owl
+what would our backyard look like with a stone fire pit and gravel patio
+add a gentle dusting of powdered sugar over the brownies
+change the white picket gate to an antique turquoise wooden door
+make him smile with teeth instead of that serious face
+turn the flat concrete wall into a blooming vertical herb garden
+put a tiny wooden boat sailing in the bathtub
+replace the plain bedroom headboard with tufted sage velvet
+add a flock of geese flying in a v formation overhead
+give the horse a warm plaid stable blanket
+make the cloudy cliffside bathed in warm sunrise light
+put a steaming ceramic teapot beside the open journal
+what would this office look like with dark navy accent walls and warm brass lamps
+add a couple of ducks swimming near the reeds
+change her denim jacket to a distressed camel suede one
+make the empty street lined with glowing cherry blossom trees
+turn this family snapshot into a retro comic book panel
+put a cozy striped cat bed in the sunny spot on the floor
+replace the metal folding chairs with rustic oak dining chairs
+add a soft layer of morning dew glistening on the spiderweb
+give the statue a knitted winter scarf wrapped around its neck
+make the baby look like she is holding a tiny stuffed bear
+put a rustic wooden sign saying welcome beside the driveway
+what would this porch look like screened in with black frames
+add a bright orange kayak pulled up onto the pebbly beach
+change the boring grey roof tiles to warm spanish terracotta
+make it look like confetti is raining down over the crowd
+turn the plain glass jar into a glowing fairy light lantern
+put a tall stack of vintage suitcases next to the entryway door
+replace the overgrown weeds with neat stone raised garden beds
+add a golden retriever running happily through the surf
+give him a neat short fade haircut
+make the empty porch swing have colorful quilted pillows on it
+put a slice of pepperoni pizza on the paper plate
+what would this sofa look like in deep navy velvet instead of beige
+add a misty mountain waterfall in the background behind the cabin
+change her black flats to bright red mary janes
+make the wilted houseplants look vibrant and healthy again
+turn the daytime harbor into a foggy twilight with lit boat lanterns
+put a small wooden footbridge over the muddy ditch
+replace the plain kitchen island with a butcher block counter
+add a rainbow lorikeet perched on the balcony railing
+give the puppy a tiny blue rain poncho
+make the dark attic window look out onto a snowy pine forest
+put a classic brass compass on the wooden map table
+what would this entryway look like with black and white checkerboard tile
+add a gentle swirl of autumn wind lifting yellow leaves off the ground
+change his sweatshirt to a chunky oatmeal fisherman sweater
+make the sleepy cat stretch out its front paws
+turn the modern coffee shop interior into a nineteenth century apothecary
+put a bowl of bright red cherries next to the laptop
+replace the chain link fence with a rustic split rail wooden fence
+add a hot air balloon festival dotting the distant horizon
+give her a woven straw tote bag slung over her shoulder
+make the empty garden trellis covered in climbing pink roses
+put a tiny paper crown on the birthday dog
+what would my nails look like painted glossy forest green
+add a crackling hearth fire inside the dark brick oven
+change the silver lamp base to hammered copper
+make the gloomy winter park look like a bright sunny july afternoon
+turn this portrait of my dog into a regal oil painting in a velvet coat
+put a vintage rotary phone on the side table
+replace the cracked driveway concrete with warm brick pavers
+add a couple of deer grazing quietly in the misty orchard
+give him a tweed blazer with elbow patches
+make the empty wooden cradle filled with soft pastel quilts
+put a glass pitcher of iced tea with mint leaves on the porch rail
+what would this dining alcove look like with a built in corner bench
+add a glowing harvest moon rising just behind the barn roof
+change her yellow sundress to a floral lavender maxi dress
+make it look like gentle snow flurries are drifting through the pine grove
+turn the plain drywall behind the bed into vertical wood slats
+put a friendly hedgehogs family crossing the mossy log
+replace the plastic planter pots with aged stone urns
+add a shimmering aurora dancing across the arctic sky
+give the kid a toy wooden sword and a cardboard shield
+make the empty wooden bowl overflowing with clementines
+put a little brass bell hanging beside the garden gate
+what would this kitchen look like if we replaced the upper cabinets with open oak shelves
+add a trail of paw prints winding up the snowy steps
+change his worn sneakers to polished tan dress shoes
+make the grey gravel yard look like a blooming english cottage garden
+turn the daytime carnival into a glowing evening with lit ferris wheel
+put a ceramic butter dish beside the toasted baguette
+replace the white blinds with warm bamboo woven shades
+add a single red sailboat gliding across the misty bay
+give her a braided updo tucked with tiny white baby breath flowers
+make the grumpy bulldog look like he is grinning happily
+put a handmade patchwork quilt draped over the wooden rocker
+what would this sunroom look like with a hanging rattan egg chair
+add a rainbow arching right over the red farmhouse
+put a tiny beret on the french bulldog
+make it snow outside the bedroom window
+open both of his eyes he blinked right as i clicked
+give her a emerald satin evening gown
+what would this patio look like with string lights and a cedar pergola
+add a steaming mug of hot cocoa with marshmallows on the windowsill
+turn the bare tree into a glowing autumn maple
+make the toddler hold a giant red lollipop
+replace the old laminate counter with honed soapstone
+put a yellow canoe resting on the mossy riverbank
+change his dark jacket to a vintage olive field coat
+add soft golden dust motes floating in the cathedral light
+what would my living room look like with a dark charcoal accent wall
+give the cat a tiny knitted bow tie
+make the empty garden bench have an open sketchbook and pencils on it
+turn this snapshot into a soft pastel chalk drawing
+put a blue jay perched on the bird feeder roof
+replace the plain white door with a arched wooden Dutch door
+add gentle waves lapping against the wooden boat hull
+make her look like she is laughing with her head tilted back
+put a basket of freshly harvested tomatoes on the porch floor
+change the bedroom curtains to thick rust colored velvet
+add a distant snow covered volcano behind the green plains
+what would this bathroom look like with hexagonal penny tile on the floor
+give him a pair of vintage round gold glasses
+make the dark lantern glow with a warm flickering candle inside
+turn the asphalt road into a winding dirt country lane
+put a sleeping fox curled up beside the mossy boulder
+replace the worn sofa cushions with plump striped linen ones
+add a gentle summer drizzle falling over the lily pond
+make the empty bookshelf look cluttered with colorful paperbacks and plants
+put a vintage brass alarm clock on the nightstand
+change her cardigan from grey to warm mustard yellow
+add a pair of dolphins leaping far out in the bay
+what would this dining table look like painted matte black with natural oak top
+give the puppy a tiny party hat with a pom pom
+make the overcast meadow look lit by a low orange sunrise
+turn the whole photo into a detailed ink architectural drawing
+put a plate of chocolate chip cookies next to the milk glass
+replace the aluminum railing with rustic peeled cedar logs
+add a soft ring of mist circling the mountain peak
+make him wear a cozy maroon turtleneck sweater
+put a colorful kite soaring high above the grassy hill
+what would my porch look like with hanging fern baskets all along the beam
+add a small wooden rowboat with oars floating near the willow tree
+change the beige brick facade to painted crisp cream brick
+make the frowning baby look peaceful and fast asleep
+turn the empty windowsill into a row of blooming geraniums
+put a vintage leather briefcase leaning against the armchair
+replace the chain link fence with a blooming jasmine trellis
+add a full silver moon reflected in the quiet harbor
+give her long wavy hair with soft face framing bangs
+make the bare winter porch look decorated with pine garlands and red ribbons
+put a tiny mouse peeking out from behind the cheese wedge
+what would this study look like with dark green paneled walls
+add a flock of starlings swirling across the dusk sky
+change his plain belt to a braided brown leather one
+make it look like gentle fog is rolling in between the tall cedars
+turn this street photo into a rainy impressionist oil painting
+put a stack of warm blueberry waffles on the breakfast tray
+replace the plain concrete wall with stacked fieldstone
+add a wooden footbridge crossing the rocky mountain brook
+give the dog a fuzzy sheepskin rug to nap on
+make the closed antique chest open up to reveal old brass trinkets
+put a bright red watering can beside the rosebush
+what would this kitchen look like with a farmhouse apron sink under the window
+add a couple of colorful hot air balloons rising at dawn
+change her dark sneakers to tan suede loafers
+make the empty garden arch covered in purple wisteria vines
+turn the daytime vineyard into a glowing candlelit harvest dinner
+put a spotted ladybug resting on the green leaf
+replace the scratched glass coffee table with a live edge walnut slab
+add a dusting of fresh snow across the red barn roof
+give him a thick cable knit scarf wrapped loosely around his neck
+make her smile warmly at the baby instead of looking down
+put a woven fruit basket filled with pears on the kitchen island
+what would this bedroom look like with light blue vertical shiplap walls
+add a tiny wooden sail boat drifting across the park pond
+change the dull gray porch steps to warm slate blue painted wood
+make it look like autumn leaves are piled high along the curb
+turn this pet portrait into a playful stitched embroidery piece
+put a vintage glass vase with three white peonies on the dresser
+replace the wire patio chairs with cushioned wicker lounge chairs
+add a soft rainbow mist rising from the garden sprinkler
+give the horse a wreath of autumn leaves around its neck
+make the dark window glow warmly from a chandelier inside
+put a pair of knitted wool socks drying near the hearth
+what would my hallway look like with a gallery wall of mismatched wooden frames
+add a friendly golden lab swimming out to fetch a stick
+change his baseball jersey to a plain heather grey hoodie
+make the bare desert canyon floor bloom with orange poppies
+turn the plain glass front door into frosted etched glass
+put a freshly baked apple pie cooling on the wooden counter
+replace the bare dirt yard with clover and flagstone stepping stones
+add a crescent moon and faint stars above the snowy rooftops
+give her a vintage straw boater hat with a black ribbon
+make the sleepy owl puff up its feathers in the cold air
+put a tiny ceramic frog sitting beside the potted succulent
+what would this staircase look like with a woven jute stair runner
+add a distant sailboat catching the last pink light of sunset
+change the plain ceiling fan to a warm brass sputnik chandelier
+make it look like soft cherry petals are drifting across the bridge
+turn the whole scene into a charming miniature tilt shift toy village
+put a pair of reading glasses resting on the open crossword puzzle
+replace the old carpet stairs with warm stained maple treads
+add a crackling fire pit surrounded by cedar logs on the beach
+give the kitten a tiny blue denim bandana
+make the empty birdcage open with a canary perched on top
+put a tall glass of sparkling water with lime on the bistro table
+what would this pantry look like with sliding frosted glass barn doors
+add a misty sunrise peeking over the rolling green hills
+change her blue coat to a classic camel wool trench coat
+make the baby look like he is wearing oversized round sunglasses
+turn the concrete courtyard into a cozy cobblestone plaza with bistro tables
+put a rustic wooden wheelbarrow overflowing with pumpkins by the fence
+replace the plain white shower curtain with clear frameless glass
+add a flock of white doves taking off from the stone fountain
+give him a neat trim goatee
+make the overcast coastline glow with dramatic golden storm light
+put a cozy striped wool blanket over the back of the porch rocker
+
+# none.follow-up
+that is too much
+yes like this
+the other one was better
+the last crop was perfect
+keep it
+not like that
+dial it back halfway
+almost there just a touch softer
+no go back to how it looked a second ago
+yes keep this version
+i liked the first try more
+not on her face though
+try it again a little gentler
+leave the sky out of that change
+way too heavy
+just a tiny bit more
+perfect hold that
+no thats worse than before
+pull it back maybe thirty percent
+only on the right half
+that went too far
+keep this one
+nah i preferred the previous preview
+push it a little further
+too subtle i can barely see it
+leave the background alone for that
+yes thats the spot
+tone it down a hair
+not on the skin please
+only in the top corner
+the second version looked cleaner
+a little less intense
+go ahead and keep that
+nope take that one back
+can we meet halfway between this and before
+do that only on the foreground
+that is way overdone
+just slightly stronger
+spot on keep it
+no not that strong
+bring back the earlier draft
+only along the bottom edge
+too much on the left side
+ease off a little
+love it lock that in
+that looks unnatural pull it back
+only on the shadows not the whole thing
+more like the one before this
+a hair less please
+yes exactly like that
+keep everything except what it did to her hair
+too harsh
+nudge it up just a touch
+no i liked it better before that step
+apply that only to the upper half
+not quite enough yet
+that is right on the money
+back it off a notch
+skip that change
+only on the dark parts
+the one two tries ago was way nicer
+just a smidge less
+yep keep that draft
+too much contrast in that preview
+keep her jacket the way it was before
+do it half as strong
+more please
+no thats way too muddy
+only on the right side of the frame
+i prefer the original over this preview
+just barely less than that
+yes save this draft
+too bright on the forehead now
+take it back down a notch
+leave the grass out of that
+that last tweak ruined the skin tones
+give it a little extra
+perfect right there
+no go back one version
+only near the center
+way too subtle do more
+back off twenty percent
+keep that change
+not quite what i meant try softer
+exclude the bottom third from that
+the previous crop looked much more balanced
+a touch more of that
+yes thats the one
+too strong around the edges
+pull it back just a hair
+only on the left third
+no i want the before version
+push that just a little harder
+good keep it
+that made the clouds look weird take it off them
+half as much as what you just did
+still too much
+yep leave it like that
+the first preview was cleaner
+only on the person not the wall
+go a tiny bit further
+too heavy handed
+yes hold right there
+no scrap that preview
+leave the water alone in that change
+a little closer to the original
+just a tad stronger
+keep it just like that
+not on the white shirt
+only on the top right
+that is way too aggressive
+bring it down a tiny bit
+perfect dont touch it anymore
+no the other draft was sharper
+do that a lot more gently
+more of what you just did
+too much take it down
+less pls
+yeah thats it
+nope liked the last one better
+keep the crop part but not the rest
+that last blur was way too heavy
+only on the sky part of the change
+a little more oomph
+whoa slow down thats way too far
+yes keep that one
+not on his eyes though
+the earlier sharpen looked way more natural
+back it up just a hair
+more subtle than that
+good enough keep it
+no discard that draft
+only on the lower half
+that preview looks fake dial it down
+just a whisper more
+yep right there
+leave the trees out of what you just did
+i liked option two much better
+way less than that
+push it about twice as far
+perfect keep this
+no that ruined the shadows go back
+only on the left edge
+that last rotation felt slightly off
+a bit stronger than this
+yes im happy with that draft
+not across the whole frame just the middle
+pull back about half of what you just added
+too weak push it more
+lock it in
+nah forget that preview
+keep her face untouched by that change
+the version right before this was spot on
+just a tiny bit less
+yeah keep going in that direction
+stop right there thats great
+no thats too extreme
+apply that change only to the bright side
+that last vignette was way too dark
+ease up on it a little
+yes accept this version
+not on the dog please
+bring back the softer preview
+only on the top half
+a smidge stronger
+too heavy on the right corner
+keep this draft
+no i preferred the unedited look over that
+leave the table out of that tweak
+the first attempt had better balance
+just barely more
+perfect hold that look
+take off about a quarter of that effect
+only on the back wall
+that last denoise made it look waxy pull it back
+more intensity please
+yes thats what i wanted
+no too muddy try again softer
+exclude her dress from that change
+halfway back toward before
+a little gentler
+yep keep it
+too sharp in that preview
+only on the left side of her face
+i liked the subtler draft from earlier
+bump it up slightly
+great keep that
+no scrap that one
+leave the mountains as they were before
+that previous brightness looked better
+just a fraction less
+yes like that
+too much on the foreground
+back off just a smidge
+only along the top edge
+no go back to the previous preview
+push it slightly past where it is now
+awesome keep this version
+not on the text in the corner
+the second try was closer to what i meant
+a tiny bit softer
+way too much pull it way back
+spot on lock that in
+nah go back to the version before that
+only on the dark side of the room
+that last contrast bump was too harsh
+a hair stronger
+yes keep that exact look
+not on the baby
+leave the floor out of that edit
+i prefer the lighter draft
+reduce that by maybe forty percent
+too faint give it more
+love that keep it
+no thats way off
+only on the right third
+that last warmth tweak went too yellow
+just a touch less
+yep thats the winner
+discard that preview
+keep the shadows like they were a second ago
+the earlier crop was much cleaner
+push it a touch further
+too strong on the edges
+yes keep this
+no i liked the third preview better
+only on the building not the sky
+dial that back almost all the way
+a bit more of the same
+perfect right where it is
+not on his hair
+take away half of what that just did
+that last tint shift looked weird
+slightly stronger than that
+yes keep it as is
+no return to the earlier draft
+hmm thats a bit much honestly can we pull it back
+yes keep it like this
+no not quite go a little easier
+only on the lower left corner
+i liked how the sky looked in the last draft better
+a tad less
+more of that exact thing
+perfect stop there
+nah throw that preview away
+leave the road out of what you just changed
+too intense for a portrait dial it back
+just a hair more
+yep keep that version
+not on her hands
+only on the sunlit side
+the draft before this one felt way more natural
+tone it down by half
+push it a bit further i can hardly tell
+yes thats perfect
+no go back to how it was before that preview
+exclude the window from that change
+that last saturation jump was too neon
+a little less heavy handed
+keep this one please
+too soft bring some of it back
+only on the upper left
+i preferred the brighter preview from a minute ago
+dial it up slightly
+great hold that
+no thats not it at all
+leave his shirt untouched by that
+that previous vignette was way nicer
+just a tiny bit stronger
+yes lock that in
+not on the clouds though
+only on the people not the street
+way too dark in this preview pull it back
+a little closer to the before photo
+keep that exact draft
+nah cancel that preview
+the first version had much better skin
+push it maybe ten percent more
+too harsh on the grass
+yes im good with that
+no bring back the one right before
+only on the bottom right
+that last exposure tweak blew out her forehead
+ease off a touch
+more like that
+spot on keep this
+not on the water reflection
+leave the fence out of that tweak
+i liked the gentler version better
+back it down slightly
+too subtle crank it up a little
+yep accept that draft
+no scrap that and try lighter
+only on the right side please
+that last color shift went too green
+a fraction more
+perfect leave it alone now
+not on the frame border
+the earlier blur draft looked cleaner
+reduce that effect a bit
+push it a smidge further
+yes keep that look
+no i liked before much better
+only in the background behind her
+that last shadow lift looked flat pull it back
+just a touch stronger
+good keep this one
+nah drop that preview
+leave the flowers out of what you just did
+i prefer the warmer draft we saw first
+pull it back a tiny notch
+too light give it more weight
+yes thats great keep it
+not on the snow
+only on the shaded side
+that last straighten cut off too much of the roof
+a bit softer than this
+more of it please
+perfect keep that
+no take that preview back
+exclude her eyes from that change
+the second draft was way better balanced
+dial it down maybe twenty percent
+push it just a touch more
+yep lock that in
+not on the dark coat
+only on the top third
+that last grain preview was way too heavy
+slightly less please
+love this keep it
+no go back to the softer try
+leave the brick wall out of that change
+i liked the cooler preview better
+back off just a bit
+too mild push it further
+yes keep that
+not on the cake
+only on the bottom half
+that last clarity bump made her skin rough pull it back
+a tiny bit more
+awesome keep it
+no forget that draft
+leave the boat untouched by that tweak
+the version two steps back was nicer
+tone it down slightly
+just a smidge more of that
+yep thats the spot
+not on the sky
+only on the left side of the photo
+that last levels preview crushed the blacks
+ease it back a little
+more strength please
+yes accept that
+no revert that preview
+exclude the dog from that edit
+i liked the first crop much better than this one
+too much dial back
+just a bit more
+yes keep this draft
+no that looks worse
+only on the left side pls
+pull it back a notch
+more of the same
+perfect keep it there
+nah ditch that preview
+leave the ceiling out of that change
+the previous version was much closer
+a hair stronger please
+too heavy pull back
+yes hold that exact version
+not on his face
+only on the right half please
+that last white balance draft looked too blue
+tone it back down
+push it a bit stronger
+yep keep that one
+no go back one draft
+exclude the foreground from what you just did
+i liked the darker draft better
+a little gentler please
+too faint do more
+great keep this draft
+not on the white dress
+only in the bottom corner
+that last dehaze preview looked crunchy
+ease back by a third
+just a whisper stronger
+yes lock this version in
+no discard that one
+leave the car untouched by that change
+the earlier version had way better contrast
+pull it down just a hair
+more please thats barely showing
+spot on keep that
+not on the baby face
+only on the upper half of the frame
+that last highlight tweak dulled the sun too much
+back it off slightly
+push it just a bit past that
+yep accept this one
+no i preferred the before look
+exclude the lake from that tweak
+i liked try number one better
+a smidge less intense
+too subtle increase it a bit
+love it keep that draft
+not on her hair
+only on the bright areas
+that last sharpen preview put halos on the trees
+dial back a little
+a touch stronger than this
+yes keep it right there
+no scrap that draft
+leave the mountains out of what you just did
+the draft before this looked cleaner
+reduce that slightly
+more of that look
+perfect accept it
+not on the wooden table
+only along the left edge
+that last tone shift went too magenta
+pull back halfway
+just barely stronger
+yep keep it like that
+no take back that preview
+exclude the hands from that change
+i prefer the softer preview from before
+tone down just a tad
+too weak make it stronger
+awesome keep that one
+not on the sunset sky
+only on the center subject
+that last curve draft looked too flat
+ease off twenty percent
+push it up a hair
+yes keep this exact one
+no return to the first draft
+leave the sidewalk alone in that tweak
+the second preview was definitely better
+back off a tiny bit
+a little stronger please
+good keep that draft
+not on the glasses
+only on the shaded half
+that last denoise preview smoothed out the leaves too much
+dial it down a bit
+more intensity on that
+yep lock that in please
+no forget that preview
+exclude the jacket from that change
+i liked the subtler version way more
+pull it back just slightly
+too mild give it a boost
+yes thats the exact look keep it
+not on the background trees
+only on the right edge
+that last warmth preview made the snow yellow
+a tad gentler
+push it a little more
+perfect keep this one
+no go back to the earlier preview
+leave her eyes alone in that tweak
+the first draft was spot on
+reduce it by half
+just a tiny bit stronger please
+yep accept this draft
+not on the brick porch
+only on the top left corner
+that last exposure draft was way too bright
+ease it down a touch
+more of that please
+great lets keep that version
+no drop that preview
+exclude the cat from what you just changed
+i preferred the previous crop over this one
+back off just a little more
+
+# none.cannot
+print it at the shop around the corner
+send it to my sister
+make a video of it with music
+order a frame
+call me when it is done
+mail a postcard of this to my mom
+post this to my social feed tonight at eight
+find out what hotel this was taken at
+text it to the family group chat
+buy a matching coffee mug with this picture on it
+turn this into a thirty second slideshow with piano music
+email this to my boss with a polite note
+order twenty glossy prints for pickup tomorrow
+find out who that person in the background is
+set a reminder to print this on friday
+upload this directly to my online store listing
+translate the street sign and read it out loud to me
+print this on a canvas and ship it to my aunts house
+make a short animated movie out of this snapshot
+book a flight to the beach shown in this picture
+send a text message to my dad saying happy birthday with this attached
+order a custom puzzle made from this photo
+tell me the exact street address of that bakery
+put this on a birthday card and mail it by tuesday
+convert this into a three dimensional model for my resin printer
+play some relaxing jazz while i edit
+check if the print shop downtown is still open
+schedule this photo to go live on my blog tomorrow morning
+find where i can buy that exact blue jacket online
+add my voice narration over this picture as a video
+print two wallet sized copies at the corner store
+share this with everyone in my address book
+turn this into a wedding invitation and mail fifty of them
+look up the phone number of the restaurant in this photo
+call the framing shop and ask their prices
+make a gif movie with sound effects
+upload my whole vacation folder to my cloud drive
+order a wall calendar using twelve of my photos
+tell me what breed of dog that is and find a local breeder
+send this directly to my wireless printer in the hallway
+put this picture on a cotton tote bag and ship it here
+create a music video synced to my favorite song
+find the person who owns this car from the license plate
+set an alarm for six am so i remember to pack
+post this on my profile with three hashtags
+order a wooden photo album with my name embossed on it
+email a copy to my accountant for my receipts folder
+turn this into a talking avatar that reads my script
+check the weather forecast for the mountains in this shot
+print this as a magnet for my fridge and deliver it
+send this over to my wife while im at work
+make a stop motion clip with clapping sound effects
+find out how much that house is worth on the real estate market
+order a replacement lens cap for my camera
+text me when the export finishes
+publish this straight to my photography portfolio website
+convert this flat photo into a full architectural blueprint
+call my brother and tell him i found the old photos
+print a giant vinyl banner for the front yard
+put this photo on a throw pillow and mail it to my niece
+turn this landscape into a looping ambient video with rain sounds
+find out what year that vintage car was manufactured and if any are for sale
+email this to the print lab with my shipping address
+order five matted eight by ten frames in oak
+share this in my neighborhood group forum
+make a ringtone out of the mood of this picture
+recover the deleted photos from my broken memory card
+send this to the drugstore kiosk across town
+turn this into a narrated documentary short
+look up the recipe for the cake in this photo and add ingredients to my grocery list
+post this on my storefront and set the price to forty dollars
+order a stack of holiday cards with envelopes
+call the museum in this photo and ask their sunday hours
+print this on a mouse pad and send it to my office
+make a video reel with trending background audio
+find out who painted the mural in the background and message them
+upload this to my tax portal as proof of expense
+text this photo to my realtor right now
+order a metal wall print with mounting hardware
+turn this into a singing birthday ecard
+check my bank balance before i buy a frame
+send this straight to my mothers tablet
+print ten copies on thick matte cardstock and courier them over
+make a looping screen saver with fireplace crackling audio
+find the exact hiking trail in this picture and download maps to my watch
+email this to my insurance agent with my policy number
+order a custom phone case featuring this dog
+post this to my company newsletter automatically
+turn this into a podcast cover and submit it to the directory
+call a taxi to take me to the photo studio
+print this on a t shirt in size large
+share this directly to my sisters cloud album
+make a time lapse video from sunset to sunrise out of this single shot
+find out what restaurant serves that dish and reserve a table for two
+order a locket with this portrait fitted inside
+text my neighbor to ask if he wants a copy
+upload this photo to the passport renewal government website
+turn this into a playable video game level
+check if my home printer has enough cyan ink left
+send a fax of this scanned document to the bank
+print a hardcover photo book and gift wrap it
+make a birthday video montage with my voiceover
+find the email address of the photographer who took this
+order a set of coasters with this image printed on ceramic
+post this as an ad and run it for a week
+call my mom and describe this picture to her
+convert this into a fillable tax form and submit it
+send this picture by bluetooth to my friends phone
+print this on edible frosting paper for a bakery cake
+make a lyric video with this as the moving background
+find out if the store in this photo has parking in the back
+order a glass ornament with this family shot etched inside
+email this to all twelve guests from the dinner party
+turn this into an audio bedtime story for my kid
+check when my package of photo paper arrives
+share this to my work chat channel right now
+print this as a billboard by the highway
+make a smooth drone flyover video of this still mountain photo
+find out who lives in that yellow house on the corner
+order a roll of custom postage stamps with this picture
+crop and mail ten glossy copies to my mom
+sharpen this and text it to my boss
+resize it and post it to my blog at noon
+export this directly to the drugstore photo counter
+can u print this at the pharmacy down the street
+send this to my cousin on his phone
+make a little movie out of this with guitar music
+order a black wood frame that fits this
+ring my phone when its ready
+mail a framed copy to my grandmothers apartment
+post this to my feed and write a funny caption
+find out what town this bridge is in and get driving directions
+text this picture to my husband before dinner
+buy a spiral notebook with this picture on the cover
+turn this into a slow pan video with ocean waves audio
+email this to the school yearbook committee
+order fifty thank you cards using this photo
+identify the stranger standing by the fountain
+set a timer for twenty minutes to remind me to export
+upload this to my online listing and mark it in stock
+read the handwritten letter in this photo out loud in french
+print this on stretched canvas and hang it in my hall
+make a dancing video clip from this portrait
+book a weekend cabin near the lake in this photo
+send a group text with this image to the soccer team
+order a custom jigsaw puzzle of a thousand pieces
+tell me the exact gps coordinates where this was snapped if they arent in the file
+put this on a sympathy card and drop it in the mailbox
+convert this vase photo into a file for my ceramic kiln cutter
+play loud rock music from my speakers
+check if the local copy shop can laminate this today
+schedule this to post every monday for a month
+find a cheaper version of the sofa in this photo and buy it
+record a voice memo and attach it to this jpeg
+print four passport photos and mail them overnight
+share this with my whole contact list
+turn this into a baby announcement and mail it to forty relatives
+look up the opening hours of the cafe in the background
+call the camera repair shop and book an appointment
+make a short cartoon episode starring my dog from this photo
+sync my entire hard drive to a remote backup server
+order a desk calendar with this picture on january
+tell me what kind of rash is on my arm and prescribe a cream
+send this straight to my office laser printer
+put this picture on a fleece blanket and ship it to college
+create a karaoke video using this stage photo
+look up who owns the boat docked in this picture
+set my phone alarm for tomorrow morning
+post this on three different social sites at once
+order a silver locket engraved with the date and this face
+email this receipt photo to my reimbursement department
+turn this into a live webcam feed
+check the traffic to the beach shown here
+print this as bumper stickers and send a pack of twenty
+send this over to my brothers laptop automatically
+make a boomerang clip with cheering crowd sounds
+find out the market value of this antique chair and list it for sale
+order a new battery for my camera online
+ping me by text when the batch finishes
+publish this directly to my real estate listing portal
+convert this house photo into an official engineering permit drawing
+call my sister to ask which crop she prefers
+print a yard sign for the graduation party and deliver it
+put this photo on a ceramic plate for display
+turn this garden shot into a relaxing ten hour sleep video
+find out what year this building was built from city records
+email this to my landlord to show the leak in the ceiling
+order three floating shelves to match the wood in this photo
+share this in my book club message thread
+make a custom doorbell chime inspired by this photo
+undelete the vacation folder i emptied from my trash last month
+send this to the photo booth at the mall
+turn this into an interactive slide deck with voice narration
+look up the nutritional calories of the meal in this photo and log my lunch
+post this on the classifieds and reply to buyers for me
+order a box of custom playing cards with this on the back
+call the park ranger station shown in this sign
+print this on a beach towel and ship it before saturday
+make a video slideshow of this and the other twenty photos on my desktop
+find the social media handle of the street performer in this photo
+upload this signed contract to my lawyers portal
+text this to my roommate so he buys the right paint color
+order an acrylic photo block for my desk
+turn this into an animated greeting card that plays happy birthday
+pay my electricity bill from the paper invoice in this photo
+send this directly to my digital picture frame in the living room
+print five copies on metallic paper and leave them on my porch
+make a movie trailer with booming drums using this picture
+find the exact plant nursery where i can buy that tree today
+email this to the airline for my lost luggage claim
+order a custom embroidered patch based on this drawing
+post this to my neighborhood lost pet board with my phone number
+turn this into an audiobook cover and register the isbn
+order a ride to pick me up from this street corner
+print this on an apron for my dads birthday
+share this directly to my wifes phone gallery
+make a slow motion waterfall video with birds chirping
+find out what hotel has this pool and book two nights
+order a custom keychain with this puppy picture inside
+text my doctor this photo of my knee
+upload this id photo to the motor vehicle department portal
+turn this photo into a playable crossword puzzle on my tablet
+check how much toner is left in the downstairs printer
+fax this scanned form to my insurance company
+print a glossy magazine of my travel photos and mail two copies
+make a tribute video with violins playing in the background
+find the home address of my old classmate in this yearbook photo
+order a custom cutting board laser engraved with this recipe
+run a paid ad campaign using this product photo
+call my dad and tell him i fixed the old wedding scan
+file my state taxes using this photo of my wage form
+beam this wirelessly to the stranger sitting across from me
+print this on a birthday cake at the supermarket bakery
+make a looping music visualizer out of this sunset
+find out if the ferry in this photo is running on time today
+order a snow globe with this cabin picture inside
+email this to my dentist to confirm my appointment
+turn this into a podcast episode and publish it
+track my mail package from the photo lab
+share this to my parents tablet right now
+print this as a giant poster and tape it to my wall
+make a smooth zoom in video with cello music
+find out who owns this vintage motorcycle
+order a custom stamped wax seal from this logo
+brighten this and email it straight to my mom
+flatten the layers and post it to my storefront
+convert this scan into a notarized legal affidavit
+send a courier to pick up the original print from my desk
+make a voice call to the print shop to check my order
+order twelve magnets with our family portrait
+turn this into a thirty second commercial with a voice actor
+upload this to my medical portal for my next visit
+text my daughter to ask if she likes the colors
+print this on linen stationery and mail a box to me
+find out the exact price of that watch and order one for me
+make a video slideshow with fade transitions and acoustic guitar
+share this with my coworkers in our morning chat
+order a framed triptych of this panorama and deliver it
+call the florist in this photo and order a bouquet
+check if my external hard drive at home is plugged in
+print a set of fifty business cards from this design
+turn this into a live animated wallpaper with sound
+email this to the city council about the pothole
+find out when the museum in this photo closes on holidays
+order a custom wooden jigsaw puzzle in a tin box
+post this directly to my dating profile
+make a short film clip with rain thunder audio
+text this photo to my mechanic so he sees the dent
+print this on a canvas tote and gift wrap it
+convert this portrait into a three dimensional printable bust
+call my grandmother and read her the caption on the back
+upload this photo to my bank app to deposit the check
+order a leather bound guestbook with this on the front
+find out what brand of sneakers those are and buy size ten
+turn this into a talking video greeting for christmas
+send this to the photo printer down at the library
+share this on my community bulletin website
+make a looping video with crackling campfire noise
+email this to my teacher as my homework attachment
+order a custom doormat printed with our dog
+check the stock price of the company on that billboard
+print this on glossy sticker sheets and cut them out
+text my sister the address of this park
+turn this into a karaoke track with bouncing lyrics
+call the wedding venue shown here to ask about july dates
+upload this to my genealogy website and match relatives
+order a set of four ceramic mugs with this mountain view
+post this to my recipe blog and write the ingredient list
+make a reel with upbeat drum music
+find out who designed that dress and email their studio
+print ten holiday postcards and stamp them for me
+send this directly to my uncles email inbox
+convert this drawing into an embroidery machine stitch file and run the machine
+check if my home wifi router needs a reboot
+order a custom stained glass panel made from this photo
+turn this into a five minute guided meditation video
+text my friend to bring his tripod tomorrow
+upload this scan to my university admissions portal
+print this on aluminum metal and ship it with a hanger
+make a video where the clouds move and birds sing
+find out the phone number of the plumber on that van
+order a custom phone grip with my cats face on it
+email this to my landlord with my rent payment
+share this straight to my parents digital picture frame
+call my friend and ask him what lens he used
+print this as a roll of custom wrapping paper
+turn this into an animated gif with laughing audio
+check my calendar to see if im free to shoot next weekend
+order a brass plaque engraved with the quote in this photo
+post this to my online auction site with a starting bid of twenty dollars
+make a movie clip panning across the valley with wind sounds
+find out what restaurant is across the street from this corner
+text this picture to my tailor so she sees the hem
+upload this to my shared family cloud folder automatically
+print twenty wallet prints and drop them in my mailbox
+convert this room photo into a contractor cost estimate and hire a crew
+call the bakery in this photo and reserve a chocolate cake
+order a custom woven tapestry of this landscape
+turn this into a morning alarm sound with gentle chimes
+email this to my travel agent so she books the same resort
+share this to my hiking club mailing list
+make a music video featuring this album cover
+find out who took this photograph originally and pay them a license fee
+print this on a hardcover notebook and ship it to my studio
+text me a link when the file is uploaded to the web
+order a custom neon sign shaped like this sketch
+post this as a pinned announcement on my neighborhood page
+turn this into a narrated virtual tour of the house
+check if the camera store downtown has film in stock
+send this to my neighbor via instant message
+print this as a vinyl window cling for my shopfront
+make a slideshow movie of this folder with jazz piano
+find out the owner of the lost dog in this photo and call them
+order a set of custom wine labels with this picture
+email this directly to my editor before the five pm deadline
+convert this receipt into a wire transfer to my roommate
+call the hotel front desk in this photo to ask for a late checkout
+upload this to my job application website with my resume
+print this on a velvet throw pillow and send it by express mail
+make a slow zoom video with strings playing softly
+find out if the trail in this photo is open after the storm
+order a custom wooden coaster set with four of my photos
+text my mom to tell her i scanned the old albums
+share this straight to my aunts messaging app
+turn this into a bedtime story video with gentle voiceover
+check when the next train leaves the station in this photo
+print a banner six feet wide and deliver it before noon
+make a short video clip of the waves crashing with ocean audio
+find out the exact paint color code and buy two gallons for me
+order a custom printed shower curtain with this beach photo
+email this to my veterinarian to look at the dogs paw
+post this to my public gallery and notify my subscribers
+convert this floorplan scan into a smart home thermostat schedule
+call my sister back when this finishes saving
+print this on heavy watercolor paper and frame it in walnut
+make a stop motion animation with sound effects out of this still
+find out who is standing next to my grandfather in this old print
+order a custom embroidered baseball cap from this sketch
+text this to the group thread so everyone votes on it
+upload this directly to the county clerk website
+print this at the corner drugstore and hold it under my name
+send this to my dad on his work email
+make a video slideshow with saxophone music
+order a gold frame with non glare glass
+call my cell when the export is done
+mail a stack of ten postcards to my cousins
+post this on my feed at six thirty sharp
+find out which lighthouse this is and book a ferry ticket
+text this to my wife before she leaves the store
+buy a matching ceramic teapot like the one in this photo
+turn this into a sixty second travel vlog with narration
+email this to my dentist office right now
+order thirty glossy four by six prints for evening pickup
+find out the name of the actor on that movie poster and buy tickets
+set a reminder on my watch to mail these prints monday
+upload this straight to my apartment rental listing
+translate the menu in this photo and place a takeout order
+print this on a wooden plaque and ship it to my uncle
+make a short cartoon video with squeaky voices
+book a table at the patio cafe shown in this picture
+send a birthday text to my niece with this photo attached
+order a five hundred piece custom puzzle of this harbor
+tell me the exact house number of that brick cottage
+put this on a thank you postcard and mail it to my neighbor
+convert this chair photo into a full carpentry cut list and buy the lumber
+play classical violin music while i work on this
+check if the framing shop on main street is open sundays
+schedule this picture to publish on my portfolio friday night
+find where to buy those leather boots online and order my size
+record my voice describing this trip and save it as a video
+print six passport copies and have them ready in an hour
+share this with every member of my running club
+turn this into a graduation announcement and mail twenty copies
+look up the phone number for the bike shop in the background
+call the printer technician to fix the paper jam
+make a video reel with clapping beats and captions
+upload my whole camera roll to my online backup vault
+order a wall calendar starting in september with my shots
+tell me what kind of spider that is and call an exterminator
+send this directly to the color printer in the study
+put this picture on a canvas apron and mail it to my sister
+create a music video with my band playing over this sunset
+find the owner of this stray cat from its collar tag
+set an alarm on my bedside clock for seven
+post this to my art channel with a donation link
+order a velvet photo box with gold lettering
+email a copy to my insurance adjuster right away
+turn this into an interactive virtual reality walk through
+check the snow report for the ski slope in this picture
+print this as a car magnet and ship it overnight
+send this over to my daughters tablet before school
+make a looping video of the fireplace with crackling audio
+find out the square footage of that house and contact the agent
+order a fresh memory card for my camera and ship it here
+text me a confirmation code when the save finishes
+publish this directly to the local newspaper classifieds
+convert this garden photo into a sprinkler plumbing plan and hire a landscaper
+call my uncle and ask what year this picnic was
+print a waterproof vinyl sign for my garden gate
+put this photo on a wooden cutting board and gift wrap it
+turn this night sky into a ten minute sleep video with crickets
+find out when that antique clock was made and appraise it for insurance
+email this to my plumber so he sees the pipe under the sink
+order four matching white frames with wide mats
+share this in my neighborhood yard sale group
+make an alarm ringtone using the colors of this sunrise
+recover the corrupted photos off my old flash drive
+send this to the self service print kiosk at the mall
+turn this into a narrated family history documentary
+look up the exact recipe for this stew and order the groceries
+post this lamp for sale online and negotiate with buyers
+order a deck of custom poker cards with our dog on them
+call the botanical garden in this photo to ask about parking
+print this on a large fleece throw blanket and ship it
+make a video montage of all the portraits on my desktop
+find the email of the potter who made that bowl in the background
+upload this scanned passport to my airline checkin page
+text this photo to my contractor before he pours the concrete
+order a thick glass paperweight with this flower inside
+turn this into a musical anniversary ecard and send it to my wife
+pay the parking ticket shown in this photo from my checking account
+send this straight to my grandmothers smart frame
+print twelve copies on pearl paper and deliver them to my studio
+make a dramatic movie trailer with voiceover from this landscape
+find the garden center nearest me that sells that rosebush
+email this to my vet clinic ahead of tomorrows visit
+order a custom embroidered sweatshirt featuring this cat
+post this to the neighborhood board to ask who lost these keys
+turn this into a podcast thumbnail and upload the audio track
+book a shuttle from the airport to the beach in this photo
+print this on a ceramic tile trivet for my kitchen
+share this directly to my brothers phone album
+make a slow motion rain video with gentle thunder sounds
+find out which vineyard this is and ship me a case of wine
+order a custom silver charm bracelet with this picture
+text my barber this haircut photo so he knows what i want
+upload this form to my mortgage lenders website
+turn this photo into a playable jigsaw game on my television
+check if my home printer has glossy photo paper loaded
+fax this signed permission slip to my kids school
+print a spiral bound cookbook with my recipe photos and ship three
+make a retirement tribute video with orchestral music
+find the current phone number of my old college roommate in this shot
+order a laser etched wooden ornament from this portrait
+run a sponsored social campaign targeting local buyers with this shot
+call my brother to tell him i found dads old negatives
+submit my expense report using this photo of the hotel bill
+beam this wirelessly to my neighbors laptop across the street
+print this on a custom cake topper at the local bakery
+make a looping lo fi music video from this rainy window shot
+find out if the trail bridge in this photo is repaired yet
+order a glass snow globe with our winter cabin inside
+email this to my optometrist to check my prescription
+turn this into a live radio broadcast
+track the delivery truck carrying my framed print
+share this directly to my family messaging channel
+crop this and mail six prints to my aunts place
+rotate this and text it straight to my friend
+resize this and upload it to my online auction listing right now
+denoise this and fax it over to the office
