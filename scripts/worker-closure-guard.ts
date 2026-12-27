@@ -137,6 +137,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-recovery': 55 * KB,
   // 2026-12-26: dedicated worker for Clean Up a Page (~15.11 kB esbuild gzip-9 with multigrid lighting, 100% crops and JPEG PDF encoding).
   'worker-lazy/cleanPage.worker': 19 * KB,
+  'worker-lazy/paintByNumbers.worker': 22 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/photoMosaic.worker': 18 * KB,
@@ -183,6 +184,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/refinement.worker': 13 * KB,
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
   'worker-lazy/restoreOldPhoto.worker': 54 * KB,
+  'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).

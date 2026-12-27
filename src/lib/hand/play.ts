@@ -8,8 +8,10 @@ import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playPush } from './playPush';
 import { playSelect } from './playSelect';
+import type { NaturalTintOptions } from './naturalTint';
 import { layPatch, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
+import type { HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE } from './strokeCover';
 import { confined, type HandThing } from './thing';
@@ -34,7 +36,7 @@ export interface HandReport {
 
 export interface HandWork { readonly patch: HandPatch | null; readonly report: HandReport }
 
-/** What the hand borrows from the healing brush, fill and hair refiner; all may work elsewhere, in a worker. */
+/** What the hand borrows from the healing brush, the fill, the hair refiner and Color an Old Photo; all may work elsewhere, in a worker. */
 export interface HandPorts {
   /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. `isThing` says that a whole thing stood there: a model may help with what lay behind it. */
   readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, isThing?: boolean) => Promise<Uint8ClampedArray | null>;
@@ -42,6 +44,8 @@ export interface HandPorts {
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */
   readonly fold?: (photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }, way: readonly HandPoint[], radius: number, signal: AbortSignal) => Promise<FoundFold | null>;
+  /** Colors what lies under `cover` as its material would be (`renderNaturalTintPatch`). Null where nothing opaque lies there. */
+  readonly natural: (photo: HandPhoto, cover: HandCover, options: NaturalTintOptions, signal: AbortSignal) => Promise<HandPatch | null>;
 }
 
 /** `thing`: what a stroke without a path works on. */
@@ -84,7 +88,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
       continue;
     }
     const found = things[index] ?? null, whole = !stroke.path.length, place = strokeReadRect(stroke, now, found);
-    const tint = stroke.tool === 'tint' ? stroke.color.join() : null;
+    const tint = stroke.tool === 'tint' ? `${stroke.color.join()} ${stroke.natural ?? ''}` : null;
     // Overlapping strokes of one tint read the photo from before them, or the overlap would be dyed twice.
     if (place && pending.some((one) => rectsOverlap(one.patch.rect, place) && (!tint || one.tint !== tint))) flush();
     const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }

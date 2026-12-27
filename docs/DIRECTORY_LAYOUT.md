@@ -128,6 +128,8 @@ src/
     clipboard/       # clipboard image and text transport helpers
     codes/           # QR codes and barcodes: making them, drawing them, reading them back
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
+    colorOldPhoto/   # coloring an old photo one thing at a time: swatches, click segmentation, and preview tiles
+    paintByNumbers/  # Paint by Numbers: fields, tracing, PDF export, and layer plan
     combineGroup/    # group-photo alignment, seam blending, and worker client for Combine Group Photos
     command/         # command palette ranking/core and command aliases
     design/          # starting designs catalog, layout engine, and semantic color sets

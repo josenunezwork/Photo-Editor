@@ -33,6 +33,9 @@ const SPOT_ADJ = new RegExp(`\\b(?:little|few|bright|lens|water|skin|face|facial
 const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out|number (?:the|these|those|my|our|each)|connect\b.+\bwith a line)\b|(?:(?:add|put|place)\b.*|an? (?:(?:hand-?drawn|dotted|dashed|thin|small|big|white|black|red) )*)\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten|check ?mark|heart|speech bubble|dotted line|(?:frame|outline) around|sun in)\b)/u;
 /** An edge that is pushed or evened in one place. A tilted horizon is not: that is a turn of the whole photo. */
 const PUSHES = /^(?:(?:push|nudge|tuck|pull)\b(?!.*\b(?:colou?rs?|tones?|shadows|highlights|midtones|whites|blacks|reds|greens|blues|yellows|brightness|light)\b).+\b(?:in|out|up|down|over|back|straight)\b|stretch\b.+\bto the\b|make the edge of\b.+\bstraight\b|fill the gap in\b|the \b.+\b(?:bulges|is bumpy|is wavy)\b)/u;
+/** Coloring a black-and-white or old photo thing by thing, never whole-photo color grading or converting to B&W. */
+const COLOR_OLD_PHOTO = /^(?:colou?ri[sz]e|colou?r|add colou?r to|bring colou?r to|put colou?r (?:in|into|on)) (?:(?:this|the|my|our|an?) )?(?:(?:old|vintage|aged|faded|black[- ]and[- ]white|b\s*&\s*w|bw|monochrome|sepia|greyscale|grayscale|family|grandparents?'?s?) )+(?:photo(?:graph)?|picture|image|portrait|print|snapshot)$/u;
+const COLOR_PLAIN_OLD = /^colou?ri[sz]e (?:(?:this|the|my|our|it)(?: (?:photo(?:graph)?|picture|image|portrait|print))?)?$/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
 /** Drawn with a named pen: the device would only ask what is meant by it. */
@@ -57,6 +60,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   const said = strip(words);
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
+  if (COLOR_OLD_PHOTO.test(said) || COLOR_PLAIN_OLD.test(said)) return { first: true };
   let first: boolean | null = null, pen = false, place = false, pushed = false, other = false;
   for (const part of said.replace(/"[^"]*"/gu, 'x').split(CUT)) {
     const p = part.split(JOIN);

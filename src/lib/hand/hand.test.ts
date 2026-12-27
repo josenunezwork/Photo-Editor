@@ -27,7 +27,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -484,7 +484,7 @@ describe('what a program may ask', () => {
   });
 
   it('says of a thing, and of nothing smaller, that a whole thing stood there', async () => {
-    const seen: (boolean | undefined)[] = [], spy: HandPorts = { fill: (pixels, state, width, height, signal, isThing) => { seen.push(isThing); return ports.fill(pixels, state, width, height, signal, isThing); } };
+    const seen: (boolean | undefined)[] = [], spy: HandPorts = { ...ports, fill:(pixels, state, width, height, signal, isThing) => { seen.push(isThing); return ports.fill(pixels, state, width, height, signal, isThing); } };
     const speck = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 5 ? [20, 20, 20] : null)), thing = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 45 ? [190, 40, 40] : null));
     await playHand(speck, plan([{ tool: 'heal', path: [[160, 100]] }], speck), spy);
     await playHand(thing, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], thing), spy);

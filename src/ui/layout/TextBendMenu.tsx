@@ -12,6 +12,9 @@ const WAY_WORDS: Readonly<Record<TextBendStyle, { label: string; tooltip: string
   wave: { label: 'Wave', tooltip: 'Up and down' },
 };
 
+/** How far straight words bend when a way is picked: enough to see at once what it does. */
+const PICKED: Readonly<Record<TextBendStyle, number>> = { arc: 50, circle: 100, wave: 50 };
+
 /** The words off their path: straight, with their middle where it was. */
 function straightened(text: TextContent): TextBendChange {
   const straight = { ...text, bend: undefined };
@@ -21,7 +24,7 @@ function straightened(text: TextContent): TextBendChange {
 
 /**
  * The Bend menu's inside, loaded the first time it opens. A drag of a slider is one Undo step; picking a way or
- * flipping a path is one. A way picked while the words are straight is only remembered until they bend.
+ * flipping a path is one. Straight words show no way, and the slider bends them the way they were bent last.
  */
 export function TextBendMenu({ onChange, onCommit, onStraightWay, straightWay, text }: {
   onChange: (next: TextBendChange) => void;
@@ -50,9 +53,9 @@ export function TextBendMenu({ onChange, onCommit, onStraightWay, straightWay, t
           onValueChange={(next) => {
             const style = next as TextBendStyle;
             onStraightWay(style);
-            if (curve.amount) change({ bend: { style, amount: curve.amount } });
+            change({ bend: { style, amount: curve.amount || PICKED[style] } });
           }}
-          value={curve.style}
+          value={curve.amount ? curve.style : ''}
         />
       )}
       <div className="flex flex-col gap-1.5">

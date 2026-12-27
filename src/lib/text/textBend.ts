@@ -500,6 +500,19 @@ export function placeTextBendStops(bend: TextBend, layout: TextEditingLayout, te
   }));
 }
 
+/** Whether a point is on bent words themselves: the box round a ring or an arch also holds the empty middle. */
+export function isPointOnBentText(bend: TextBend, layout: TextEditingLayout, text: HungText, point: Point): boolean {
+  const size = layout.effectiveFontSize;
+  return placeTextBendStops(bend, layout, text).some((places) => {
+    const middles = places.map(({ angle, x, y }) => ({ x: x + MIDDLE * size * Math.sin(angle), y: y - MIDDLE * size * Math.cos(angle) }));
+    return middles.some((to, i) => {
+      const from = middles[Math.max(0, i - 1)]!, dx = to.x - from.x, dy = to.y - from.y;
+      const t = Math.max(0, Math.min(1, ((point.x - from.x) * dx + (point.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(point.x - from.x - t * dx, point.y - from.y - t * dy) <= size * 0.8;
+    });
+  });
+}
+
 /** The box round the band that bent lines fill on their curve, from the text's own origin: the bent form of `textFrameBox`. */
 export function bentTextFrameBox(bend: TextBend, layout: TextEditingLayout, text: HungText): { x: number; y: number; w: number; h: number } | null {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;

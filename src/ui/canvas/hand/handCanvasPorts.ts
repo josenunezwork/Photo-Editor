@@ -2,12 +2,15 @@ import type { Compositor } from '@/engine/Compositor';
 import type { HandPlan } from '@/lib/hand/contract';
 import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
+import type { HandPatch } from '@/lib/hand/patch';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
 import type { HairStroke } from '@/lib/selection/hairBand';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
+import ColorOldPhotoWorker from '@/ui/canvas/color-old-photo-lazy/colorOldPhoto.worker?worker';
+import type { ColorOldPhotoWorkerRequest, ColorOldPhotoWorkerResponse } from '@/ui/canvas/color-old-photo-lazy/colorOldPhotoProtocol';
 import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
@@ -191,6 +194,20 @@ function runHairRefine(
   });
 }
 
+/** A natural color, in the worker of Color an Old Photo. Rejects when it stopped or failed. */
+async function runNaturalColor({ photo, cover, options }: Extract<HandWorkerAnswer, { kind: 'natural' }>, signal: AbortSignal): Promise<HandPatch | null> {
+  signal.throwIfAborted();
+  const worker = new ColorOldPhotoWorker();
+  return new Promise<HandPatch | null>((resolve, reject) => {
+    const stop = (): void => reject(new Error('The coloring stopped.'));
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onerror = stop;
+    worker.onmessageerror = stop;
+    worker.onmessage = ({ data }: MessageEvent<ColorOldPhotoWorkerResponse>) => { if (data.kind === 'rendered-thing') resolve(data.patch); else stop(); };
+    worker.postMessage({ id: 0, kind: 'tint', photo, cover, options } satisfies ColorOldPhotoWorkerRequest, [photo.data.buffer]);
+  }).finally(() => worker.terminate());
+}
+
 function ensureHandWorker(): Worker | null {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (handWorker) return handWorker;
@@ -201,6 +218,7 @@ function ensureHandWorker(): Worker | null {
     const job = jobs.get(data.req);
     if (!job) {
       if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
+      if (data.kind === 'natural' && handWorker) handWorker.postMessage({ kind: 'colored', id: data.id, patch: null } satisfies HandWorkerAsk);
       if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
       if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
       return;
@@ -210,6 +228,13 @@ function ensureHandWorker(): Worker | null {
         if (!handWorker) return;
         const buf = pixels ? ownBuffer(pixels) : null;
         handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
+      });
+      return;
+    }
+    if (data.kind === 'natural') {
+      // A color that could not be worked out ends the whole plan: "nothing lay there" would be untrue.
+      void runNaturalColor(data, job.over.signal).catch(() => { job.settle(true); return null; }).then((patch) => {
+        handWorker?.postMessage({ kind: 'colored', id: data.id, patch } satisfies HandWorkerAsk, patch ? [patch.data.buffer] : []);
       });
       return;
     }

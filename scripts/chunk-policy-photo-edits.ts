@@ -117,6 +117,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
   ],
+  // Filter ▸ Clean Up ▸ Color an Old Photo…: its window, click overlay, layers, color swatches, and worker host.
+  'menu-rare-color-old-photo': [
+    'src/lib/colorOldPhoto/coverUnder.ts',
+    'src/lib/colorOldPhoto/materialSwatches.ts',
+    'src/lib/colorOldPhoto/previewTiles.ts',
+    'src/lib/colorOldPhoto/segmentClickedThing.ts',
+    'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',
+    'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoOverlay.tsx',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoCopy.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoHost.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoLayers.ts',
+    'src/ui/canvas/color-old-photo-lazy/colorOldPhotoProtocol.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -212,6 +225,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Filter ▸ Paint by Numbers…: its window, vector tracing/PDF code, and worker client.
+  'menu-rare-paint-by-numbers': [
+    'src/lib/paintByNumbers/paintByNumbersCurves.ts',
+    'src/lib/paintByNumbers/paintByNumbersFields.ts',
+    'src/lib/paintByNumbers/paintByNumbersLayerPlan.ts',
+    'src/lib/paintByNumbers/paintByNumbersLines.ts',
+    'src/lib/paintByNumbers/paintByNumbersPdf.ts',
+    'src/lib/paintByNumbers/paintByNumbersRegions.ts',
+    'src/lib/paintByNumbers/paintByNumbersTypes.ts',
+    'src/lib/paintByNumbers/paintByNumbersVector.ts',
+    'src/lib/paintByNumbers/paintByNumbersWorkerClient.ts',
+    'src/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog.tsx',
   ],
   // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
   'menu-rare-photo-mosaic': [
