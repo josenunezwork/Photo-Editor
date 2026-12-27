@@ -125,6 +125,6 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
   if (!thing || !marked) { if (!thing || isPartOf(subject, thing, PART)) show(subject); return; }
   if (!isPartOf(subject, thing, BITTEN)) return;
   // The finder's thing gets back what it lacks of the subject, but not the shade at the subject's foot.
-  const all = Uint8Array.from(subject.data, v => Math.round(v * 255)), whole = selectionOf(await cut(close ? { marked: all, own: all, close: { alpha: marked, width, height } } : { marked, own: all }));
+  const all = Uint8Array.from(subject.data, v => Math.round(v * 255)), whole = selectionOf(await cut({ marked, own: all, ...(close ? { close: { alpha: marked, width, height } } : {}) }));
   if (whole) show(whole);
 }

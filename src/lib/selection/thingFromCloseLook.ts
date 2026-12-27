@@ -13,6 +13,8 @@ const LEAST = 3e-5;
 const SHARPER = 1.1, BOTH = 0.7;
 /** What only color and edge have ends in a line at least this sharp beside the thing's whole one: the shade at the foot of a mug does not. */
 const PLAIN = 0.7;
+/** The light on the ground in the shadow a thing throws, as a share of that beside it. */
+const IN_SHADOW = 0.2;
 /** Least of the line round such a place that it must share with the thing: the wheel behind a person hangs on by a few cells. */
 const TOUCHES = 0.1;
 /** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
@@ -75,10 +77,10 @@ export function thingFromCloseLook(close: Uint8Array, drawn: Uint8Array, own: Ui
   const mostly = (cells: readonly number[], is: (i: number) => boolean): boolean => cells.filter(is).length * 2 >= cells.length;
   add(byDrawing, 1, ({ innerStep, outer, outerStep }) => outer > 0 && outerStep >= innerStep * SHARPER);
   if (byColor) {
-    const isGround = groundOf(small, i => !now[i] && !byColor[i], 2);
+    const isOutside = (i: number): boolean => !now[i] && !byColor[i], isGround = groundOf(small, isOutside, 2), isShade = groundOf(small, isOutside, undefined, IN_SHADOW);
     // A hole that neither of the others has, and that does not show the ground, is none.
     add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (!outer || outerStep >= innerStep * BOTH) && !mostly(cells, isGround));
-    add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isGround));
+    add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isShade));
     // The other way round, a gap that color and edge leave open in what they have of the thing stays open where it shows the ground and has a plain edge: the loop at a shoe's heel.
     const shows = new Uint8Array(n), rest = now.slice();
     for (const cells of placesBetween(now, byColor, w, least)) if (!byColor[cells[0]!]) for (const i of cells) if (isGround(i)) shows[i] = 1;

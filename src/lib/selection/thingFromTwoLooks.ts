@@ -17,11 +17,13 @@ const WEAK = 0.7;
 const CLEARER = 1.03;
 /** A gap in the thing shows the ground, perhaps in the thing's shade: its light as a share of that beside the thing, how far its hue may drift, in levels, and the step round it against the whole outline's. */
 const DARKEST = 0.55, LIGHTEST = 1.1, SAME_HUE = 16, GAP_EDGE = 0.7;
+/** The same drift where `darkest` lets in deeper shade: there little color is left, and a gray-green sofa is not its wall's shadow. */
+const SAME_HUE_DARK = 6;
 /** Side of the squares the ground's color is averaged in. */
 const TILE = 24;
 
 /** Tells a cell that shows the ground, by the mean color of the ground near it: that of the squares up to `far` away, or, without that, of the nearest ones that have enough of it. */
-export function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: number) => boolean, far?: number): (i: number) => boolean {
+export function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: number) => boolean, far?: number, darkest = DARKEST): (i: number) => boolean {
   const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sums = new Float64Array(tw * th * 4);
   for (let i = 0; i < w * h; i += 1) if (isOutside(i)) {
     const t = (Math.floor(i / w / TILE) * tw + Math.floor(i % w / TILE)) * 4;
@@ -39,7 +41,7 @@ export function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: nu
       if (count < TILE * TILE / 4) continue;
       r /= count; g /= count; b /= count;
       const pr = data[i * 4]!, pg = data[i * 4 + 1]!, pb = data[i * 4 + 2]!, level = (r * pr + g * pg + b * pb) / Math.max(1, r * r + g * g + b * b);
-      return level >= DARKEST && level <= LIGHTEST && Math.max(Math.abs(pr - r * level), Math.abs(pg - g * level), Math.abs(pb - b * level)) <= SAME_HUE;
+      return level >= darkest && level <= LIGHTEST && Math.max(Math.abs(pr - r * level), Math.abs(pg - g * level), Math.abs(pb - b * level)) <= (level >= DARKEST ? SAME_HUE : SAME_HUE_DARK);
     }
     return false;
   };
