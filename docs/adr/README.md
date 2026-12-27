@@ -453,3 +453,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2131 | [Draft ADR: a program works by hand through strokes the app plays](2131-draft-adr-a-program-works-by-hand-through-strokes-the-app.md) |
 | 2132 | [Draft ADR: a paid picture that a check doubts is shown, not thrown away](2132-draft-adr-a-paid-picture-that-a-check-doubts-is-shown-not.md) |
 | 2133 | [Draft ADR: one sentence in Ask is one picture by Google, made from the whole photo at the press of Send](2133-draft-adr-one-sentence-in-ask-is-one-picture-by-google-made.md) |
+| 2134 | [Draft ADR: a stroke may use one of the app's exact tools](2134-draft-adr-a-stroke-may-use-one-of-the-app-s-exact-tools.md) |
+| 2135 | [Draft ADR (`neon48`): Natural colorization in Ask's hand (`tint` with `natural`)](2135-draft-adr-neon48-natural-colorization-in-ask-s-hand-tint.md) |

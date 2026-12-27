@@ -34,6 +34,7 @@ import { panWithinReach } from '@/ui/canvas/hooks/canvasNavigation';
 import { PHOTO_BAR_SURFACE_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { handleSize, type HandleState } from '@/ui/canvas/overlay/markPainters';
+import { readSeenDocumentAsync } from '@/ui/canvas/pixelOps/seenPixels';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
@@ -44,7 +45,7 @@ import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { CHANGE_WORDS_COPY as COPY } from './changeWordsCopy';
 import { findTextLineInDocument, type FilledStrokePatch } from './changeWordsWorkerHost';
 import { commitChangedWords } from './commitChangedWords';
-import { readOldWords } from './readOldWords';
+import { isMostlyClear, readOldWords } from './readOldWords';
 
 const HANDLE_HIT_PX = 14;
 const CLICK_DRAG_LIMIT_PX = 6;
@@ -90,6 +91,13 @@ function edgeMidpoints(quad: Quad4): readonly [Point, Point, Point, Point] {
     { x: (quad[2].x + quad[3].x) * 0.5, y: (quad[2].y + quad[3].y) * 0.5 },
     { x: (quad[3].x + quad[0].x) * 0.5, y: (quad[3].y + quad[0].y) * 0.5 },
   ];
+}
+
+/** A tenth of the photo each way around a click. */
+function nearClick({ x, y }: Point, { height, width }: Document) {
+  const reach = Math.max(width, height) / 10;
+  const left = Math.max(0, Math.floor(x - reach)), top = Math.max(0, Math.floor(y - reach));
+  return { x: left, y: top, w: Math.min(width, Math.ceil(x + reach)) - left, h: Math.min(height, Math.ceil(y + reach)) - top };
 }
 
 function pointInsideQuad(p: Point, quad: Quad4): boolean {
@@ -482,7 +490,9 @@ function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: Show
     if (controller.signal.aborted) return;
 
     if (!found || !found.found || !found.quad) {
-      setNotice(COPY.noLine);
+      const near = await readSeenDocumentAsync(sourceDoc, nearClick(clickDoc, sourceDoc), controller.signal);
+      if (controller.signal.aborted) return;
+      setNotice(near && isMostlyClear(near.data) ? COPY.noGround : COPY.noLine);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;

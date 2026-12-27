@@ -11,7 +11,7 @@ import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSe
 const SHORT = 0.0055;
 
 /** The part of a mark that hangs together under a touch, cut out of it: a spoon beside a cup is a thing of its own. */
-function touched(mark: Float32Array, width: number, touch: HandPoint): HandCover | null {
+export function touched(mark: Float32Array, width: number, touch: HandPoint): HandCover | null {
   const height = mark.length / width, short = Math.ceil(Math.max(width, height) * SHORT), from: number[] = [], to: number[] = [], row: number[] = [], part: number[] = [];
   const first = (run: number): number => { let i = run; while (part[i] !== i) i = part[i]!; part[run] = i; return i; };
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

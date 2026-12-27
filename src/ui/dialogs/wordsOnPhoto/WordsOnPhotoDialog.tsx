@@ -194,7 +194,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
           <>
             <button className={DIALOG_RESET_BUTTON_CLASS} type="button" {...busyRefusal(isAsArranged, () => change(AS_ARRANGED))}>{COPY.reset}</button>
             <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => close()} type="button">{COPY.cancel}</button>
-            <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`} type="button" {...busyRefusal(!isTyped || !set, add, isTyped ? undefined : COPY.nothingTyped)}>{COPY.add}</button>
+            <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`} type="button" {...busyRefusal(!isTyped || !set)} onClick={() => { if (isTyped) add(); else titleRef.current?.focus(); }}>{COPY.add}</button>
           </>
         }
         icon={Type}
@@ -203,7 +203,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
         open={open}
         overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
         returnFocusTarget={() => (addedRef.current ? window.document.getElementById('canvas-workspace') : null)}
-        subtitle={COPY.hint}
+        subtitle={isTyped ? COPY.hint : COPY.nothingTyped}
         surfaceStyle={sheetStyle}
         surfaceWidthClass={SHEET_CLASS}
         title={COPY.title}

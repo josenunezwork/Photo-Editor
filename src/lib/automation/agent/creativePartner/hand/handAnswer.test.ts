@@ -24,6 +24,7 @@ describe('what a model may answer while Ask works by hand', () => {
     ['a field that the answer does not have', { action: 'strokes', strokes: [stroke], save: true }],
     ['a field that a stroke does not have', { action: 'strokes', strokes: [{ ...stroke, layer: 'Background' }] }],
     ['a tool that the hand does not have', { action: 'strokes', strokes: [{ ...stroke, tool: 'export' }] }],
+    ['a tool of the app that is not in the list', { action: 'strokes', strokes: [{ tool: 'exact', use: 'export' }] }],
     ['a picture that reaches past the photo', { action: 'strokes', strokes: [{ ...stroke, seen: { box: [3000, 0, 2000, 1500], size: [1024, 768] } }] }],
     ['a picture that is not in proportion', { action: 'strokes', strokes: [{ ...stroke, seen: { box: [0, 0, 1000, 1000], size: [1024, 768] } }] }],
     ['a point outside the picture', { action: 'strokes', strokes: [{ ...stroke, path: [[100, 100], [9000, 100]] }] }],
@@ -31,6 +32,11 @@ describe('what a model may answer while Ask works by hand', () => {
     ['more places than fit into one request', { action: 'places', places: Array.from({ length: 9 }, () => [10, 10, 50, 50]) }],
     ['words', 'I drew a line'],
   ])('is not %s', (_what, answer) => { expect(read(answer)).toHaveProperty('wrong'); });
+
+  it('may name one of the exact tools, which stands on the card under its own name', () => {
+    const answer = read({ action: 'strokes', strokes: [{ tool: 'exact', use: 'specks', box: [0, 0, 512, 384] }, stroke], lines: [{ say: 'Cleaned the wall', strokes: [1, 2] }] });
+    expect(answer).toMatchObject({ answer: { plan: { strokes: [{ exact: { use: 'specks', box: { x: 0, y: 0, w: 2000, h: 1500 } } }, {}] }, lines: [{ say: 'Specks', strokes: [0] }, { say: 'Cleaned the wall', strokes: [1] }] } });
+  });
 
   it('has no other words for the card than a few plain ones', () => {
     expect(handWords(' took the  cable away. ', 'take the cable away')).toBe('Took the cable away');
@@ -106,6 +112,19 @@ describe('which wishes the hand takes', () => {
     for (const words of ['the horizon should be straight', 'push the shadows down', 'stretch the photo to the edges', 'write a title for the box']) expect([words, readHandWork(words)]).toEqual([words, null]);
     for (const words of ['make it black and white', 'make the white balance warmer', 'color grade it warm and orange', 'make the sky blue']) {
       expect([words, asksBesidesHand(words)]).toEqual([words, true]);
+    }
+  });
+
+  it('accepts natural tint with thing touches and routes old-photo colorization wishes to the hand', () => {
+    const answer = read({
+      action: 'strokes',
+      strokes: [{ tool: 'tint', natural: 'skin', color: '#cf9574', thing: [[420, 280]] }],
+      lines: [{ say: 'Colored the face', strokes: [1] }],
+    });
+    expect(answer).toMatchObject({ answer: { action: 'strokes', plan: { strokes: [{ tool: 'tint', natural: 'skin' }] } } });
+    expect(read({ action: 'strokes', strokes: [{ tool: 'tint', natural: 'unknown', color: '#cf9574', thing: [[420, 280]] }] })).toHaveProperty('wrong');
+    for (const words of ['color this old photo', 'colorize this black and white photo', 'colorize my grandparents photo', 'add color to this vintage portrait']) {
+      expect([words, readHandWork(words)]).toEqual([words, { first: true }]);
     }
   });
 });

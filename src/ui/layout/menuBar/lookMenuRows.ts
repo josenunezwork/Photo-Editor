@@ -3,6 +3,8 @@ import { openAddLight } from '@/lib/shell/addLightState';
 import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
+import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
+import { openPaintByNumbers } from '@/lib/shell/paintByNumbersState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
@@ -270,6 +272,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           onSelect: menuRepairCommand(actions, 'restore', openRestoreOldPhoto),
         }),
         fromImage({
+          label: 'Color an Old Photo…',
+          commandId: 'editor.image.color-old-photo',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+          disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+          onSelect: openColorOldPhoto,
+        }),
+        fromImage({
           label: 'Clean Up a Page…',
           commandId: 'editor.image.clean-up-page',
           opensDialog: true,
@@ -319,6 +330,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         bakedRow('Crosshatch Sketch…', 'crosshatchImage', 'Crosshatch Sketch'),
         bakedRow('Stipple (Weighted Voronoi)…', 'stippleImage', 'Stipple (Weighted Voronoi)'),
         effectRow('comic', 'Filter'),
+        {
+          label: 'Paint by Numbers…',
+          commandId: 'editor.filter.paint-by-numbers',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: openPaintByNumbers,
+        },
         sep,
         effectRow('halftone', 'Filter'),
         bakedRow('CMYK Halftone…', 'halftoneImage', 'CMYK Halftone'),

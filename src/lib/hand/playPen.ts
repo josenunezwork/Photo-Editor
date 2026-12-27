@@ -68,9 +68,17 @@ function contrastOf(photo: HandPhoto, { rect, data }: HandPatch): { readonly con
 export async function playPen(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, hasRim, note, numbers } = await strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
+  const cr = LINEAR[stroke.color[0]]!, cg = LINEAR[stroke.color[1]]!, cb = LINEAR[stroke.color[2]]!, color: Rgb = [cr, cg, cb];
+  if (tool === 'tint' && stroke.natural) {
+    const patch = await task.ports.natural(photo, cover, {
+      color, natural: stroke.natural, amount: stroke.amount, scale: stroke.scale,
+      softEdges: stroke.area && stroke.soft <= 3 * Math.max(1, stroke.scale),
+      bounceLight: stroke.area,
+    }, task.signal);
+    return { say: patch ? `Colored it naturally as ${stroke.natural} and kept its light.${note}` : 'Nothing opaque lay under the path.', patch, path: line, numbers };
+  }
   const { rect } = cover, rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, cov = cover.data;
   const src = photo.data, pw = photo.width, ph = photo.height, data = new Uint8ClampedArray(rw * rh * 4);
-  const cr = LINEAR[stroke.color[0]]!, cg = LINEAR[stroke.color[1]]!, cb = LINEAR[stroke.color[2]]!, color: Rgb = [cr, cg, cb];
   const marker = tool === 'paint' && stroke.pen === 'marker', middle = tool === 'tint' || marker ? middleLight(photo, cover) : 0.2;
   const amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;

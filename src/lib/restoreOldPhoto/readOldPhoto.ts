@@ -13,7 +13,7 @@ import { mendSpecks } from './mendSpecks';
 import type { OldPhoto, RestoreFault, RestoreFaultId, RestoreImage, RestoreMarks } from './restoreTypes';
 
 /** Long edge of the picture that lines and colors are looked for in, and of the small pictures the window shows. */
-const LOOK_EDGE = 1600;
+export const LOOK_EDGE = 1600;
 const SMALL_EDGE = 1280;
 /** Nobody restores a smaller picture. */
 const LEAST_EDGE = 96;
@@ -27,7 +27,7 @@ const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
 const PLAIN_HAIR = 0.75;
 
 /** Certainty of a line. Of 42 clean photos none has one of the first and two have one of the last; one of twenty faded ones has a wrong one of the second. */
-const LINE = { alone: 0.948, besideDamage: 0.646, perhaps: 0.818 } as const;
+export const LINE = { alone: 0.948, besideDamage: 0.646, perhaps: 0.818 } as const;
 
 export interface OldPhotoOptions {
   readonly native: TextureFillNative | null;

@@ -27,7 +27,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -93,6 +93,14 @@ describe('the hand plays strokes', () => {
     expect(left).toBe(0);
     expect(after.data.slice(0, W * 40 * 4)).toEqual(before.slice(0, W * 40 * 4));
     expect(photo.data).toEqual(before);
+  });
+  it('heals a line once more, wider, only where it shows, and keeps that only where far less does', async () => {
+    const photo = picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null)), line = plan([{ tool: 'heal', path: [40, 100, 160, 220, 280].map((x) => [x, wave(x)]) }]);
+    const healed = async (...shows: number[]) => { const { works } = await playHand(photo, line, { ...ports, traces: async () => shows.shift()! }); return { left: shows.length, size: works[0]!.patch!.data.filter((v, i) => i % 4 === 3 && v > 0).length }; };
+    const clean = await healed(1, 0), wider = await healed(5, 0), noBetter = await healed(5, 4);
+    expect([clean.left, wider.left, noBetter.left]).toEqual([1, 0, 0]);
+    expect(wider.size).toBeGreaterThan(clean.size * 1.3);
+    expect(noBetter.size).toBe(clean.size);
   });
   it('covers a cable and the thin shade it throws, but not the pole that runs along it', () => {
     const photo = picture((x, y, under) => (Math.abs(y - 100) < 3 ? [240, 240, 238] : y > 100 && y < 107 ? [under * 0.8, under * 0.8, under * 0.75] : x > 110 && x < 230 && y > 84 && y < 97 ? [20, 20, 22] : null));
@@ -356,9 +364,26 @@ describe('what a program may ask', () => {
   it.each([
     [{ tool: 'erase', path: [[1, 1]] }, /"tool" is one of/], [{ tool: 'heal', path: [[1, 900]] }, /point 1 is not/], [{ tool: 'lighten', path: [[1, 1]], size: 9 }, /"amount" in stops/],
     [{ tool: 'heal', path: [[1, 1]], run: 'code' }, /nothing else/], [{ tool: 'paint', path: [[1, 9], [90, 9]], write: '你好', color: '#000000' }, /only Latin letters/], [{ tool: 'clone', path: [[1, 1]], size: 9 }, /"from"/],
+    [{ tool: 'exact', use: 'export' }, /"use" is one of/], [{ tool: 'exact', use: 'specks', color: '#000000' }, /is not for exact/], [{ tool: 'heal', path: [[1, 1]], box: [0, 0, 9, 9] }, /are for exact/],
   ])('refuses %j in words a program can act on', (stroke, words) => {
     const read = readHandPlan({ strokes: [stroke] }, { width: W, height: H });
     expect('wrong' in read && read.wrong).toMatch(words);
+  });
+  it('lets an exact tool work only in its box, leaves the photo alone where it finds nothing, and goes on with strokes from what it left', async () => {
+    const speck = (x: number, y: number) => Math.min(Math.hypot(x - 80, y - 60), Math.hypot(x - 240, y - 140)) < 4, photo = picture((x, y) => (speck(x, y) ? [30, 30, 30] : null));
+    const boxed = (box: number[]) => plan([{ tool: 'exact', use: 'specks', box }, { tool: 'heal', path: [[240, 140]] }]), withExact: HandPorts = { ...ports, exact: async ({ photo: { data }, box }) => {
+      const at = [80, 240].filter((x) => x >= box.x && x < box.x + box.w), rect = { x: 74, y: 54, w: 12, h: 12 }, clean = Uint8ClampedArray.from({ length: rect.w * rect.h * 4 }, (_, i) => (i % 4 === 3 ? 255 : 128));
+      expect(data.length).toBe(W * H * 4);
+      return at.includes(80) ? { say: 'One.', patch: { rect, data: clean }, path: [] } : { say: 'None.', patch: null, path: [] };
+    } };
+    const { works, photo: after } = await playHand(photo, boxed([40, 20, 90, 90]), withExact);
+    expect(works.map(({ report }) => report.done)).toEqual([true, true]);
+    expect(after.data[(60 * W + 80) * 4]).toBe(128);
+    expect(after.data[(140 * W + 240) * 4]).toBeGreaterThan(60);
+    const nothing = await playHand(photo, { strokes: boxed([130, 20, 40, 40]).strokes.slice(0, 1) }, withExact);
+    expect(nothing.works[0]).toMatchObject({ patch: null, report: { done: false, say: 'None.' } });
+    expect(nothing.photo.data).toBe(photo.data);
+    expect((await playHand(photo, { strokes: boxed([40, 20, 90, 90]).strokes.slice(0, 1) }, ports)).works[0]).toMatchObject({ patch: null, report: { done: false } });
   });
   it('shows a close-up with the numbers that go back with the strokes', () => {
     const { seen, pixels } = lookAt(picture(() => null), { x: 40, y: 20, w: 100, h: 50 });
@@ -484,7 +509,7 @@ describe('what a program may ask', () => {
   });
 
   it('says of a thing, and of nothing smaller, that a whole thing stood there', async () => {
-    const seen: (boolean | undefined)[] = [], spy: HandPorts = { fill: (pixels, state, width, height, signal, isThing) => { seen.push(isThing); return ports.fill(pixels, state, width, height, signal, isThing); } };
+    const seen: (boolean | undefined)[] = [], spy: HandPorts = { ...ports, fill:(pixels, state, width, height, signal, isThing) => { seen.push(isThing); return ports.fill(pixels, state, width, height, signal, isThing); } };
     const speck = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 5 ? [20, 20, 20] : null)), thing = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 45 ? [190, 40, 40] : null));
     await playHand(speck, plan([{ tool: 'heal', path: [[160, 100]] }], speck), spy);
     await playHand(thing, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], thing), spy);
