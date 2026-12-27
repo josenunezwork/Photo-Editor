@@ -296,7 +296,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   ripple: 'wave distort water',
   'pinch / bulge': 'pinch and bulge distort warp spherize punch',
   'lens distortion': 'distort lens barrel pincushion fisheye geometry warp',
-  'lens correction': 'fix correct barrel pincushion profile de-fringe defringe purple fringing chromatic aberration vignette fall-off optical centre photography lens',
+  'lens correction': 'fix correct auto barrel pincushion bent walls curved walls fisheye wide lens bend profile de-fringe defringe purple fringing chromatic aberration vignette fall-off optical center photography lens',
   'polar coordinates': 'distort warp polar wrap',
   'chromatic aberration': 'rgb shift fringe lens dispersion',
   kaleidoscope: 'mirror symmetry repeat',

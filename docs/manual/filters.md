@@ -93,7 +93,7 @@ and the photo is sharp there again.
 ### Bend it
 
 **Filter ▸ Distort** holds Twirl, Ripple, Waves, Pinch / Bulge, Kaleidoscope, Polar Coordinates, Lens Distortion and Chromatic Aberration. **Filter ▸ Clean Up ▸ Lens Correction** takes out what a real lens
-does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Choose **Auto** to measure the bend from straight edges on opposite sides of the photo, or set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 
