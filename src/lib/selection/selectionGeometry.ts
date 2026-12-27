@@ -268,35 +268,20 @@ function materializePermutation(plan: SelectionGeometryPlan): Float32Array {
     return output;
   }
 
-  if (operation.kind === 'rotate-90-cw') {
+  if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
+    const clockwise = operation.kind === 'rotate-90-cw';
+    const srcStep = clockwise ? -sw : sw;
     for (let by = 0; by < height; by += PERMUTATION_BLOCK) {
       const yEnd = Math.min(by + PERMUTATION_BLOCK, height);
       for (let bx = 0; bx < width; bx += PERMUTATION_BLOCK) {
         const xEnd = Math.min(bx + PERMUTATION_BLOCK, width);
+        const baseSrcRow = (clockwise ? sh - 1 - bx : bx) * sw;
         for (let y = by; y < yEnd; y += 1) {
           const outputRow = y * width;
-          let srcIndex = (sh - 1 - bx) * sw + y;
+          let srcIndex = baseSrcRow + (clockwise ? y : sw - 1 - y);
           for (let x = bx; x < xEnd; x += 1) {
             output[outputRow + x] = src[srcIndex]!;
-            srcIndex -= sw;
-          }
-        }
-      }
-    }
-    return output;
-  }
-
-  if (operation.kind === 'rotate-90-ccw') {
-    for (let by = 0; by < height; by += PERMUTATION_BLOCK) {
-      const yEnd = Math.min(by + PERMUTATION_BLOCK, height);
-      for (let bx = 0; bx < width; bx += PERMUTATION_BLOCK) {
-        const xEnd = Math.min(bx + PERMUTATION_BLOCK, width);
-        for (let y = by; y < yEnd; y += 1) {
-          const outputRow = y * width;
-          let srcIndex = bx * sw + (sw - 1 - y);
-          for (let x = bx; x < xEnd; x += 1) {
-            output[outputRow + x] = src[srcIndex]!;
-            srcIndex += sw;
+            srcIndex += srcStep;
           }
         }
       }
