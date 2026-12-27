@@ -210,8 +210,9 @@ export async function outlineOfPhoto(photo: ShownPhoto, find: FindObject): Promi
 const MOST_AWAY = 0.6;
 
 /**
- * The outline after a touch: a part beside it is added, a part of it goes. In a box a person drew, no part reaches out
- * of the box. Null where the touch found no part.
+ * The outline after a touch: a part beside it is added, a part of it goes. What lies mostly
+ * outside the box a person drew is the ground or a neighbor, and only its share of the box is added. Null where the touch
+ * found no part.
  */
 export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: number, y: number, find: Finder, box: ShownBox | null, signal?: AbortSignal): Promise<Uint8Array | null> {
   const { width, height } = photo, px = Math.min(width - 1, Math.floor(x * width)), py = Math.min(height - 1, Math.floor(y * height));
@@ -223,7 +224,10 @@ export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: 
   }
   let part = await partUnderTouch(photo, x, y, find, away ? MOST_AWAY * size / (width * height) : MOST_OF_PHOTO, signal);
   if (!part) return null;
-  if (!away && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) part = clippedTo(part, photo, frameOf(photo, box, HAND));
+  if (!away && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+    const within = clippedTo(part, photo, frameOf(photo, box, HAND)), count = (alpha: Uint8Array) => alpha.reduce((sum, v) => sum + Number(v >= 128), 0);
+    if (count(within) * 2 < count(part)) part = within;
+  }
   const next = mask.map((v, i) => part[i]! >= 128 ? away ? 0 : 255 : v);
   return next.some((v, i) => v !== mask[i]) ? next : null;
 }

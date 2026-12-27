@@ -96,7 +96,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     setNote(null);
     const mask = await on.ask(what, finder);
     setLooking(false);
-    if (mask) setSteps(before => what.kind === 'whole' ? [{ mask, box }] : [...before, { mask, box }]);
+    if (mask) setSteps(before => what.kind === 'whole' ? [{ mask, box }] : [...(before.length ? before : [NOTHING]), { mask, box }]);
     else setNote(nothing);
   }, [finder]);
 
