@@ -5,7 +5,7 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { revealAllOperation } from '@/lib/document/pastEdgesFrame';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { proposeStraightenForDocument } from '@/tools/cropGeometry';
+import { canApplyCropTip, documentHasMaskIncompatibleWithTip, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CanvasInteractionResult } from '@/ui/canvas/hooks/canvasInteractionPorts';
@@ -38,6 +38,7 @@ export function CropActionStripSeat({
 }: CropActionStripSeatProps) {
   const actions = useCanvasActions();
   const canRevealAll = useMemo(() => (cropStripSeated && document ? revealAllOperation(document) !== null : false), [cropStripSeated, document]);
+  const canTip = useMemo(() => (cropStripSeated && document ? !documentHasMaskIncompatibleWithTip(document) : false), [cropStripSeated, document]);
   const isTurning = Boolean(cropPreview && (cropPreview.turning || cropPreview.turn));
   const wasTurningRef = useRef(false);
   useLayoutEffect(() => {
@@ -51,11 +52,33 @@ export function CropActionStripSeat({
         documentSize={document}
         idle={!cropPreview}
         angle={cropPreview?.angle}
+        tip={cropPreview?.tip}
         constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
         drawing={cropPreview?.drawHorizon}
         onAngleChange={(angle) => {
           if (!cropPreviewEntry.current()) return;
-          setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
+          const source = useEditorStore.getState().document;
+          setInteraction(current => {
+            if (current?.type !== 'crop') return current;
+            const tip = current.tip && source && !canApplyCropTip(source, angle, current.tip) ? undefined : current.tip;
+            return { ...current, angle, tip };
+          });
+          dirtyRef.current = true;
+        }}
+        onTipChange={canTip ? (tip) => {
+          if (!cropPreviewEntry.current()) return;
+          const source = useEditorStore.getState().document;
+          setInteraction(current => {
+            if (current?.type !== 'crop') return current;
+            const nextTip = tip || undefined;
+            if (nextTip && source && !canApplyCropTip(source, current.angle ?? 0, nextTip)) return current;
+            return { ...current, tip: nextTip };
+          });
+          dirtyRef.current = true;
+        } : undefined}
+        onResetAngles={() => {
+          if (!cropPreviewEntry.current()) return;
+          setInteraction(current => current?.type === 'crop' ? { ...current, angle: 0, tip: undefined } : current);
           dirtyRef.current = true;
         }}
         onConstrainChange={(constrain) => {
@@ -66,7 +89,10 @@ export function CropActionStripSeat({
           setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
         }}
         onDrawHorizon={() => {
-          if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+          if (cropPreviewEntry.current()) {
+            setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+            dirtyRef.current = true;
+          }
           containerRef.current?.focus({ preventScroll: true });
         }}
         onRevealAll={canRevealAll && actions?.revealAll ? () => {
@@ -101,8 +127,8 @@ export function CropActionStripSeat({
           const source = useEditorStore.getState().document;
           const original = interactionRef.current;
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
-          const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
-            = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/printOnBed')]);
+          const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
+            = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/surePerspective'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
           const look = <Found,>(edge: number, find: (sample: ReadbackPixels) => Found | null) => proposeStraightenForDocument(source, shown => {
             const sample = compositorRef.current?.captureCompositeSample(shown, edge);
@@ -111,16 +137,23 @@ export function CropActionStripSeat({
           });
           // The paper of a scanned print tells how it lies better than the lines in its picture.
           const print = look(PRINT_SAMPLE_EDGE, findPrintOnBed);
-          const proposal = print ? { angle: -print.lean } : look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureStraighten);
+          const proposal = print ? { angle: -print.lean, tip: 0 } : look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureAutoLevel);
           // The sample comes back empty where the graphics card had no room, which says nothing about the photo.
           if (!proposal && graphicsMemoryJustRefused()) throw new Error('No graphics memory to read the photo.');
           if (!proposal) return 'unsure';
-          const angle = straightenTenths(proposal.angle) * Math.PI / 1800;
+          let angle = straightenTenths(proposal.angle) * Math.PI / 1800;
+          let tip = straightenTenths(proposal.tip) * Math.PI / 1800;
+          if (tip !== 0 && !canApplyCropTip(source, angle, tip)) {
+            const roll = look(SURE_STRAIGHTEN_SAMPLE_EDGE, proposeSureStraighten);
+            if (!roll) return 'unsure';
+            angle = straightenTenths(roll.angle) * Math.PI / 1800;
+            tip = 0;
+          }
           // A frame that the person has drawn stays as it is.
-          const framed = print !== null && cropFrameAtRest({ ...original, angle: 0 }, source);
+          const framed = print !== null && cropFrameAtRest({ ...original, angle: 0, tip: undefined }, source);
           const rect = framed ? frameInPrint(print, source, angle, sessionCropRatio(useEditorStore.getState().toolOptions.cropAspectRatio, source)) : original.rect;
-          setInteraction(current => current === original ? { ...original, angle, rect } : current);
-          return framed ? 'framed' : angle === 0 ? 'level' : 'turned';
+          setInteraction(current => current === original ? { ...original, angle, tip: tip || undefined, rect } : current);
+          return framed ? 'framed' : tip !== 0 ? 'upright' : angle === 0 ? 'level' : 'turned';
         }}
         onWholePhoto={() => {
           const { document: source, toolOptions } = useEditorStore.getState();
@@ -132,7 +165,7 @@ export function CropActionStripSeat({
         onApply={(rect) => {
           if (!cropPreviewEntry.current()) return false;
           if (interactionRef.current?.type !== 'crop') return false;
-          commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
+          commitCrop(rect, { angle: interactionRef.current.angle, tip: interactionRef.current.tip, constrain: interactionRef.current.constrain });
           return interactionRef.current === null;
         }}
         onCancel={() => {

@@ -466,6 +466,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
   // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
+  // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.
+  'menu-rare-sure-perspective': ['src/tools/surePerspective.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them

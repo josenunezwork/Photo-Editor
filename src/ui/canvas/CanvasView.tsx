@@ -3046,7 +3046,7 @@ export function CanvasView() {
                   : documentForLayerBlendPreview(liveDocument, layerBlendPreviewRef.current);
             const cropInteraction = interactionRef.current;
             const renderDocument = documentForInlineTextEdit(
-              cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
+              cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0, cropInteraction.drawHorizon ? 0 : cropInteraction.tip) : renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
             );
             const quickMaskGpuActive = latest.quickMaskActive && quickMaskStrokeRef.current === null;
@@ -3794,7 +3794,7 @@ export function CanvasView() {
           ? interaction.drag.baseRect : null;
         const drag = redrawn ? undefined : interaction.drag;
         const shownRect = redrawn ?? interaction.rect;
-        const cropRect = document ? cropOutputRect(shownRect, document, interaction.angle ?? 0, interaction.constrain !== false) : shownRect;
+        const cropRect = document ? cropOutputRect(shownRect, document, interaction.angle ?? 0, interaction.constrain !== false, interaction.drawHorizon ? 0 : interaction.tip) : shownRect;
 
         if (rectHasArea(cropRect)) {
           const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
@@ -8039,7 +8039,7 @@ export function CanvasView() {
         // live size while it is drawn. During a redraw the fields keep the box
         // being replaced until the new rectangle has area.
         const redrawBase = interaction.drag?.kind === 'draw' && rectHasArea(interaction.drag.baseRect) ? interaction.drag.baseRect : null;
-        const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
+        const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false, interaction.drawHorizon ? 0 : interaction.tip);
         if (rectHasArea(rect)) return { ...interaction, rect };
         return redrawBase ? { ...interaction, rect: redrawBase } : null;
       })()
