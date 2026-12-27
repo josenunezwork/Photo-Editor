@@ -68,6 +68,9 @@ interface FindSummary {
   readonly faceUnavailable?: boolean;
 }
 
+/** The style chosen last, for the next photo. Keeping the photo underneath is never remembered: that starts off every time. */
+let lastHideStyle: HidePrivateStyle = 'blocks';
+
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -154,7 +157,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
 
   const [preview, setPreview] = useState<RgbaImageBuffer | null>(null);
   const [regions, setRegions] = useState<readonly HidePrivateRegion[]>([]);
-  const [style, setStyle] = useState<HidePrivateStyle>('blocks');
+  const [style, setStyle] = useState<HidePrivateStyle>(() => lastHideStyle);
   const [keepBelow, setKeepBelow] = useState(false);
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [busy, setBusy] = useState<BusyProgress | null>(null);
@@ -406,6 +409,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   }, [busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy, stopLooking]);
 
   const handleHideAll = useCallback(() => {
+    setErrorText(null);
     setRegions((prev) => prev.map((item) => (
       item.status === 'suggested'
         ? { ...item, status: 'hidden', seed: freshRedactionSeed() }
@@ -415,6 +419,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
 
   const handleClear = useCallback(() => {
     stopLooking();
+    setErrorText(null);
     setRegions([]);
     setFindSummary(null);
   }, [stopLooking]);
@@ -498,7 +503,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
       .then((answer) => {
         if (signal.aborted) return;
         setPickingPoint(null);
-        if (answer?.region) { setRegions((now) => [...now, answer.region!]); return; }
+        if (answer?.region) { setErrorText(null); setRegions((now) => [...now, answer.region!]); return; }
         setNothingThere(true);
       });
   }, [actions, doc, docH, docW, getWorker, preview, sampleKey, stopLooking]);
@@ -558,6 +563,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
         const w = Math.abs(pt.x - drag.startDocX);
         const h = Math.abs(pt.y - drag.startDocY);
         if (w >= 4 && h >= 4) {
+          setErrorText(null);
           setRegions((prev) => [
             ...prev,
             { id: createId('hide-box'), kind: 'box', status: 'hidden', rect: { x, y, w, h }, seed: freshRedactionSeed() },
@@ -579,6 +585,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     // 2. Clicking a suggested thing hides it.
     const hitSuggested = hitTestRegions(regions, 'suggested', pt.x, pt.y);
     if (hitSuggested) {
+      setErrorText(null);
       setRegions((prev) => prev.map((item) => (
         item.id === hitSuggested.id
           ? { ...item, status: 'hidden', seed: freshRedactionSeed() }
@@ -614,7 +621,13 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-h-7 items-center justify-between gap-2" data-hide-private-stage-bar="">
           <span className="truncate text-[12px] text-secondary">
-            {nothingThere && !asking ? COPY.nothingThere : hiddenCount > 0 ? COPY.stageHintHidden : COPY.stageHintIdle}
+            {nothingThere && !asking
+              ? COPY.nothingThere
+              : hiddenCount > 0
+                ? COPY.stageHintHidden
+                : suggestedCount > 0
+                  ? COPY.stageHintSuggested
+                  : COPY.stageHintIdle}
           </span>
           {canZoom ? (
             <ToggleGroup
@@ -743,7 +756,10 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
             items={STYLE_ITEMS}
             label={COPY.styleSection}
             onValueChange={(value) => {
-              if (value === 'blocks' || value === 'blur' || value === 'solid') setStyle(value);
+              if (value === 'blocks' || value === 'blur' || value === 'solid') {
+                lastHideStyle = value;
+                setStyle(value);
+              }
             }}
             value={style}
           />
@@ -800,10 +816,16 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
         <button
           aria-disabled={needsSelection ? 'true' : undefined}
           className={needsSelection ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
+          data-dialog-form-submit={needsSelection ? undefined : ''}
           data-hide-private-keep=""
           disabled={busy !== null || !preview}
-          onClick={needsSelection ? (event) => event.preventDefault() : () => void handleKeep()}
-          title={needsSelection ? COPY.keepDisabledReason : undefined}
+          onClick={needsSelection
+            ? (event) => {
+                event.preventDefault();
+                setErrorText(suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason);
+              }
+            : () => void handleKeep()}
+          title={needsSelection ? (suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason) : undefined}
           type="button"
         >
           {COPY.keep}

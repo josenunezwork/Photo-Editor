@@ -180,13 +180,13 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     checks.push({
       id: 'head-size',
       status: 'warn',
-      text: `Head is too small: ${headText} (needs ${rangeText})`,
+      text: `Head is too small: ${headText} (needs ${rangeText}). ${framing.zoom >= framing.maxZoom ? 'Use a closer photo.' : 'Zoom in.'}`,
     });
   } else if (framing.headMm > rule.headMaxMm + 0.1) {
     checks.push({
       id: 'head-size',
       status: 'warn',
-      text: `Head is too large: ${headText} (needs ${rangeText})`,
+      text: `Head is too large: ${headText} (needs ${rangeText}). ${framing.zoom <= framing.minZoom ? 'Use a photo taken further back.' : 'Zoom out.'}`,
     });
   } else if (topEdgeClipped) {
     checks.push({
