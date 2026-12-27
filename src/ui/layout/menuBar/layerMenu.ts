@@ -35,7 +35,7 @@ import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithVa
 import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
-import { layerPropertyValueRows, layerValueCommand } from '@/ui/layout/menuBar/layerValueCommand';
+import { chooseLayerValueCommand, layerPropertyValueRows, layerValueCommand } from '@/ui/layout/menuBar/layerValueCommand';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { LAYER_TRANSFORM_COPY } from '@/ui/layout/menuBarCopy';
@@ -1010,6 +1010,8 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     // here so Search Commands, saved recipes and the command catalog pin keep every command id available.
     paletteOnly: [
       ...stepEditRows,
+      { commandId: 'editor.layer.choose-layer', label: 'Choose Layer', requiresInput: true, sideEffect: 'view', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: chooseLayerValueCommand('chooseLayer') },
+      { commandId: 'editor.layer.choose-layers', label: 'Choose Layers', requiresInput: true, sideEffect: 'view', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: chooseLayerValueCommand('chooseLayers') },
       ...hiddenMaskRows,
       ...hiddenSelectionRows,
       ...hiddenSmartObjectRows,

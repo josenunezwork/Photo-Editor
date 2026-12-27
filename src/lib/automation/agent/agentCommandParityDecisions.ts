@@ -598,6 +598,8 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.center-text-in-canvas': { tier: 'reviewed-local', rationale: 'Text-box layout on an existing text layer; the harness only creates text.' },
   'editor.layer.center-text-vertically': { tier: 'reviewed-local', rationale: 'Text-box layout on an existing text layer; the harness only creates text.' },
   'editor.layer.change-text': { tier: 'reviewed-local', rationale: 'Updates an existing single-style text layer through the reviewed command bridge; the harness only creates text.' },
+  'editor.layer.choose-layer': { tier: 'reviewed-local', rationale: 'Local active-layer selection by top-down row number; view-only with no History step.' },
+  'editor.layer.choose-layers': { tier: 'reviewed-local', rationale: 'Local multi-layer range selection by top-down row numbers; view-only with no History step.' },
   'editor.layer.collapse-all-groups': { tier: 'reviewed-local', rationale: 'Panel disclosure state; no typed tool and no document effect.' },
   'editor.layer.copy-layer-position-css': { tier: 'manual-only', rationale: 'Clipboard export; human gesture required.' },
   'editor.layer.copy-layer-position-html': { tier: 'manual-only', rationale: 'Clipboard export; human gesture required.' },

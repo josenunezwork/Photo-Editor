@@ -143,6 +143,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   'match color to reference': 'color match consistent color match look sample color',
 
   // Layer workflows
+  'choose layer': 'select layer active layer activate layer switch layer pick layer focus layer',
+  'choose layers': 'select layers select multiple layers choose multiple layers layer range pick layers',
   'new layer': 'create add raster pixel blank transparent layer',
   'new group': 'create folder group layers organize',
   'add text layer': 'create type font caption label text add headline title overlay words watermark',

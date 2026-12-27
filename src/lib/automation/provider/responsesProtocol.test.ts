@@ -1884,4 +1884,86 @@ describe('OpenAI Responses protocol', () => {
       bridgeWindow.removeEventListener(AUTOMATION_COMMAND_EVENT, handleCommand);
     }
   });
+
+  it('strips local-only layers and activeLayer.adjustments from instructions and get-status tool outputs sent to online providers', async () => {
+    const richStatus = {
+      activeLayer: {
+        adjustments: [{ name: 'Sepia', number: 1, on: true, strength: 0.5, values: { amount: 1 } }],
+        blendMode: 'normal',
+        effectCount: 1,
+        hasMask: false,
+        id: 'layer-1',
+        locked: false,
+        name: 'Photo',
+        opacity: 1,
+        parentId: null,
+        styleCount: 0,
+        type: 'raster',
+        visible: true,
+      },
+      document: { dpi: 72, height: 800, id: 'doc-1', name: 'Card.png', revision: 3, width: 1000 },
+      hasDocument: true,
+      layers: [
+        { blendMode: 'normal', chosen: false, name: 'Secret Text Layer', number: 1, opacity: 1, type: 'text', visible: true, words: 'CONFIDENTIAL PRICE 39' },
+        { blendMode: 'normal', chosen: true, name: 'Photo', number: 2, opacity: 1, type: 'raster', visible: true },
+      ],
+    };
+
+    const instructions = openAiAutomationInstructions(richStatus);
+    expect(instructions).toContain('"name": "Photo"');
+    expect(instructions).not.toContain('Secret Text Layer');
+    expect(instructions).not.toContain('CONFIDENTIAL PRICE 39');
+    expect(instructions).not.toContain('"layers"');
+    expect(instructions).not.toContain('"adjustments"');
+    expect(instructions).not.toContain('"Sepia"');
+
+    const requests: OpenAiResponsesRequest[] = [];
+    await runOpenAiAutomationInstruction({
+      executeToolCall: async () => richStatus,
+      instruction: 'Check status.',
+      maxRounds: 2,
+      respond: async (request) => {
+        requests.push(request);
+        return requests.length === 1
+          ? { id: 'resp-1', output: [{ arguments: '{}', call_id: 'call-status', name: 'gimpshop_get_status', type: 'function_call' }] }
+          : { id: 'resp-2', output: [], output_text: 'Done.' };
+      },
+      status: richStatus,
+      toolDefinitionSelector: () => [{ description: 'Inspect.', name: 'gimpshop_get_status', parameters: { type: 'object' }, strict: false, type: 'function' }],
+    });
+
+    const wirePayload = JSON.stringify(requests);
+    expect(wirePayload).toContain('Card.png');
+    expect(wirePayload).not.toContain('Secret Text Layer');
+    expect(wirePayload).not.toContain('CONFIDENTIAL PRICE 39');
+    expect(wirePayload).not.toContain('"layers"');
+    expect(wirePayload).not.toContain('"adjustments"');
+    expect(wirePayload).not.toContain('Sepia');
+
+    // Nested wrappers, arrays, and shared DAG references must also strip status fields without stripping non-status `layers`.
+    const nestedRequests: OpenAiResponsesRequest[] = [];
+    await runOpenAiAutomationInstruction({
+      executeToolCall: async () => ({
+        nonStatus: { layers: ['keep-non-status-entry'] },
+        result: { data: [richStatus], statusAfter: richStatus },
+      }),
+      instruction: 'Check nested status.',
+      maxRounds: 2,
+      respond: async (request) => {
+        nestedRequests.push(request);
+        return nestedRequests.length === 1
+          ? { id: 'resp-n1', output: [{ arguments: '{}', call_id: 'call-nested', name: 'gimpshop_get_status', type: 'function_call' }] }
+          : { id: 'resp-n2', output: [], output_text: 'Done.' };
+      },
+      toolDefinitionSelector: () => [{ description: 'Inspect.', name: 'gimpshop_get_status', parameters: { type: 'object' }, strict: false, type: 'function' }],
+    });
+
+    const nestedWire = JSON.stringify(nestedRequests);
+    expect(nestedWire).toContain('Card.png');
+    expect(nestedWire).toContain('keep-non-status-entry');
+    expect(nestedWire).not.toContain('Secret Text Layer');
+    expect(nestedWire).not.toContain('CONFIDENTIAL PRICE 39');
+    expect(nestedWire).not.toContain('"adjustments"');
+    expect(nestedWire).not.toContain('Sepia');
+  });
 });

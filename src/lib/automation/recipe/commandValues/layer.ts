@@ -41,6 +41,8 @@ const LAYER = whole('layer', 0, 100_000);
 const ADJUSTMENT = whole('number', 1, 1_000);
 
 export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
+  'editor.layer.choose-layer': [whole('number', 1, 100_000)],
+  'editor.layer.choose-layers': [whole('from', 1, 100_000), whole('to', 1, 100_000)],
   'editor.layer.new-layer': [line('name', LONGEST_NAME), oneOf('fill', FILLS)],
   'editor.layer.new-group': [line('name', LONGEST_NAME)],
   'editor.layer.rename-layer': [LAYER, line('name', LONGEST_NAME)],

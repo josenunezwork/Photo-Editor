@@ -2,6 +2,7 @@ import { ArrowRight, Copy, Eye, Feather, Layers, SquareDashed, TriangleAlert } f
 import { Contrast } from '@/ui/icons/moreIcons';
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { flattenAllLayersTopDown } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
@@ -227,8 +228,9 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const label = density ? COPY.densityLabel : COPY.featherLabel;
   const displayLabel = label.split(' (')[0]!;
   const safeValue = Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
+  const allRows = flattenAllLayersTopDown(request.document);
   const destination = destinations.find(candidate => candidate.id === target);
-  const destinationOrdinal = destination ? request.document.layers.indexOf(destination) + 1 : 0;
+  const destinationOrdinal = destination ? allRows.indexOf(destination) + 1 : 0;
 
   const [before, setBefore] = useState(false);
   const beforePress = useBeforePress({ onChange: setBefore, showing: before });
@@ -324,7 +326,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                 label={COPY.destination}
                 onChange={setTarget}
                 options={destinations.map(candidate => {
-                  const ordinal = request.document.layers.indexOf(candidate) + 1;
+                  const ordinal = allRows.indexOf(candidate) + 1;
                   return {
                     ariaLabel: `${ordinal}. ${candidate.name}`,
                     label: `${ordinal}. ${shortenName(candidate.name)}`,

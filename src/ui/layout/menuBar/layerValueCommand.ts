@@ -1,5 +1,7 @@
 import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { findLayerById, type Layer } from '@/model/Layer';
+import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
+import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import type { PanelDockFocusTarget } from '@/state/slices/workspaceSlice';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -94,4 +96,22 @@ export function layerPropertyValueRows(context: {
       onSelect: layerValueCommand('turnLayer', openTarget('properties', (ids) => ({ ...ids, kind: 'disclosure', id: 'position', field: 'angle' }))),
     },
   ];
+}
+
+/** Chooses one layer or a top-down range for a program; a person who runs it from Search Commands lands in the Layers panel. */
+export function chooseLayerValueCommand(kind: 'chooseLayer' | 'chooseLayers'): (parameters?: unknown) => unknown {
+  return (parameters) => {
+    const state = useEditorStore.getState();
+    if (!isEditorCommandParameters(parameters)) {
+      if (!state.showPanels) state.togglePanels();
+      if (state.hiddenPanels.includes('layers')) state.showPanel('layers');
+      revealEditorDockFromAsk(state);
+      if (state.experienceMode === 'pro') dispatchAutomationPanelCommand('hide');
+      state.focusPanel('layers');
+      state.requestPanelDockFocus('layers');
+      return undefined;
+    }
+    const { document } = state;
+    return import('@/ui/dialogs/chooseLayerCommand').then(({ runChooseLayerCommand }) => runChooseLayerCommand(kind, document, parameters));
+  };
 }

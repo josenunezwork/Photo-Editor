@@ -17,7 +17,7 @@ import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
-import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
+import { flattenAllLayersTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
 import { createTextContent, findLayerById, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
 import type { BlendMode, Size } from '@/model/types';
@@ -38,7 +38,7 @@ const EDGE_SHARE = 0.05;
 /** The chosen layer for 0, else the row of that number in the Layers panel with every group open. */
 function layerAt(document: Document, row: number): Layer | string {
   if (row === 0) return findLayerById(document.layers, document.activeLayerId) ?? 'No layer is chosen: give its number from the top.';
-  const rows = flattenLayerTreeTopDown(document, new Set(document.layers.map(({ id }) => id)));
+  const rows = flattenAllLayersTopDown(document);
   return rows[row - 1] ?? `There is no layer ${row.toString()}: this photo has ${rows.length.toString()}, and 1 is the top one.`;
 }
 
