@@ -6,6 +6,7 @@ import { fillCovers, leaveOut, type Filled } from './healCovers';
 import { cleanest } from './healWider';
 import { spotNear, withWhatIsLeft } from './leftBeside';
 import { cutOut, shrunk, type HandPatch } from './patch';
+import { lineBeside } from './placesLine';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
 import { bandOf, type HandPhoto, type HandPoint } from './snapPath';
@@ -215,6 +216,21 @@ function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { rea
   return cover;
 }
 
+/** The longer side of the picture in which a line beside the path is looked for: finer, and grain makes lines of its own. */
+const LOOKED = 1000;
+function besideLine(photo: HandPhoto, asked: readonly HandPoint[], { longSide, unit }: HandTask['stroke']): readonly (HandPoint & { readonly press: number })[] | null {
+  // Now and then a program counts one side in pixels of the photo and the other in those of the picture it saw.
+  const paths = unit > 1.15 ? [asked, asked.map((p) => ({ x: p.x / unit, y: p.y })), asked.map((p) => ({ x: p.x, y: p.y / unit }))] : [asked];
+  for (const path of paths) { const line = lineAt(photo, path, longSide); if (line) return line; }
+  return null;
+}
+function lineAt(photo: HandPhoto, path: readonly HandPoint[], longSide: number): readonly (HandPoint & { readonly press: number })[] | null {
+  const rect = rectAround(path, 0.1 * longSide, photo), k = Math.max(1, longSide / LOOKED), small = rect && shrunk(photo, rect, k);
+  if (!rect || !small) return null;
+  const kx = rect.w / small.width, ky = rect.h / small.height;
+  return lineBeside(small, path.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), longSide / k)?.map((p) => ({ x: rect.x + p.x * kx, y: rect.y + p.y * ky, press: 1 })) ?? null;
+}
+
 const NOTHING = 'Nothing near it could be used to heal it.';
 const TOO_LARGE = 'That area is too large to heal at once. Heal it in smaller pieces.';
 
@@ -239,10 +255,15 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((patch?.rect.w ?? 0) / scale, 1) } };
   }
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
-  const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE;
+  let felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), aside = false;
+  if (felt.sure < LEAST_SURE) {
+    const beside = besideLine(photo, stroke.corners ? path : curveThrough(path, false, 4), stroke), again = beside && feelFor(photo, { hold: 'line', area: false, path: beside, corners: false }, scale);
+    if (again && again.sure >= LEAST_SURE) { felt = again; aside = true; }
+  }
+  const found = felt.sure >= LEAST_SURE;
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0, felt.view);
-  if (patch) return { say: found ? 'Healed the line under the path and left what lies beside it.' : 'No clear line lies there, so only the path as given was healed: look whether it is gone.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
+  if (patch) return { say: aside ? 'The line lay beside your path: the app followed it there and healed it. Look whether it was the one you meant.' : found ? 'Healed the line under the path and left what lies beside it.' : 'No clear line lies there, so only the path as given was healed: look whether it is gone.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;
   if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };
