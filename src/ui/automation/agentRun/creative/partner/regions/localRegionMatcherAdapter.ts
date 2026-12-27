@@ -67,7 +67,7 @@ export function createLocalRegionMatcherAdapterV1(options: {
         });
         const ranking = rankCircleItCandidatesV1(results.map(result => result.score));
         return { code: 'matched', candidates: results.map(({ kind, alpha8, score }) => ({ kind, alpha8, ringCoverageBps: score.ringCoverageBps })),
-          suggested: ranking.suggested === 'ring' ? null : ranking.suggested };
+          suggested: ranking.suggested === 'ring' || ranking.suggested === 'thing' ? null : ranking.suggested };
       } catch { return { code: current(signal) ? 'unavailable' : 'stale' }; }
     },
     dispose() { disposed = true; runtime?.dispose(); runtime = null; },
