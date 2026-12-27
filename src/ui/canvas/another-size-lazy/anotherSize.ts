@@ -147,10 +147,13 @@ export function keepForTarget(heads: readonly ContentBox[], from: FrameSize, to:
   return chosen;
 }
 
+const targetKeep = (picture: PictureInHand, target: FrameSize, fit: GroundFit): ContentBox | null =>
+  picture.heads.length > 0 ? keepForTarget(picture.heads, picture.document, target, fit) : picture.keep;
+
 /** Covering share for `target`, used to check whether a preview card needs redrawing or an existing size already sits here. */
 export function placementShare(picture: PictureInHand, target: FrameSize, fit: GroundFit): number {
   if (fit !== 'cover') return 0.5;
-  const keep = picture.heads.length > 0 ? keepForTarget(picture.heads, picture.document, target, fit) : picture.keep;
+  const keep = targetKeep(picture, target, fit);
   if (keep) return shareToKeep(picture.document, target, keep);
   return !picture.look && picture.subjectX !== null ? shareForSubjectX(picture.subjectX, picture.document, target) : 0.5;
 }
@@ -167,7 +170,7 @@ export function placementForExistingSize(
   fit: GroundFit,
 ): { readonly keep: ContentBox | null; readonly subjectX: number | null } {
   if (fit !== 'cover' || !picture.photoGround) return { keep: null, subjectX: null };
-  const keep = picture.heads.length > 0 ? keepForTarget(picture.heads, picture.document, size, fit) : picture.keep;
+  const keep = targetKeep(picture, size, fit);
   const subjectX = keep || picture.look ? null : picture.subjectX;
   if (!keep && subjectX === null) return { keep: null, subjectX: null };
   let fromGround: Layer | undefined;
@@ -241,9 +244,8 @@ async function findHeadsOnDevice(
 }
 
 export interface LookAtPictureOptions {
-  /** Wait at most this long (ms) for on-device face lookup before returning the initial hand and calling `onKeep` once ready. */
+  /** Wait at most this long (ms) for on-device face lookup before returning the initial hand with `settle`. */
   readonly waitFacesMs?: number;
-  readonly onKeep?: (picture: PictureInHand) => void;
 }
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: ArrayLike<number> };
@@ -419,14 +421,9 @@ export async function lookAtPicture(
   };
   if (!facesTask) return makeHand([], null);
 
-  if (options?.waitFacesMs !== undefined && options.onKeep) {
-    const { onKeep } = options;
-    const attachSettle = () => facesTask!.then((heads) => {
-      const next = makeHand(heads, foundSubjectX);
-      if (!signal.aborted) onKeep(next);
-      return next;
-    });
-    if (startFit === 'whole' || options.waitFacesMs <= 0) return makeHand([], null, attachSettle());
+  if (options?.waitFacesMs !== undefined) {
+    const settled = () => facesTask!.then((heads) => makeHand(heads, foundSubjectX));
+    if (startFit === 'whole' || options.waitFacesMs <= 0) return makeHand([], null, settled());
     const TIMEOUT = Symbol('faces-timeout');
     let timer: ReturnType<typeof setTimeout> | null = null;
     const wait = new Promise<typeof TIMEOUT>((resolve) => { timer = setTimeout(() => resolve(TIMEOUT), options.waitFacesMs); });
@@ -434,7 +431,7 @@ export async function lookAtPicture(
     if (timer !== null) clearTimeout(timer);
     if (signal.aborted) return null;
     if (first !== TIMEOUT) return makeHand(first, foundSubjectX);
-    return makeHand([], null, attachSettle());
+    return makeHand([], null, settled());
   }
 
   const heads = await facesTask;
@@ -445,8 +442,8 @@ export async function lookAtPicture(
 export interface InAnotherSize { readonly document: Document; readonly plan: AnotherSizePlan; readonly fill: Rgb | null }
 
 export function pictureInSize(picture: PictureInHand, target: FrameSize, fit: GroundFit): InAnotherSize {
-  const { boxOf, document, edge, heads, keep: ownKeep, look, subjectX } = picture;
-  const keep = heads.length > 0 ? keepForTarget(heads, document, target, fit) : ownKeep;
+  const { boxOf, document, edge, look, subjectX } = picture;
+  const keep = targetKeep(picture, target, fit);
   const plan = planAnotherSize(document, target, fit, boxOf, look, keep, keep ? null : subjectX);
   return { document: documentInAnotherSize(document, target, plan), plan, fill: plan.needsFill ? edge : null };
 }

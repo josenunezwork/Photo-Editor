@@ -44,11 +44,21 @@ describe('shareToKeep', () => {
     expect(shareToKeep(landscape, banner, { x: 1000, y: 10, w: 300, h: 400 })).toBe(0);
   });
 
-  it('centers horizontally and keeps top intact vertically when the head is longer than the size', () => {
+  it('centers horizontally and frames upper face/eyes vertically when the head is longer than the size', () => {
     // Horizontally wider than visW (900): center at 1550 -> window [1100, 2000]
     expect(shareToKeep(landscape, story, { x: 1000, y: 200, w: 1100, h: 600 })).toBeCloseTo(1100 / 1500, 6);
-    // Vertically taller than visH (900): keep top at y=120 rather than cutting top before bottom
+    // Slight vertical overflow (visH = 900 >= 0.85 * 1050): keep top at y=120 rather than cutting top before bottom
     expect(shareToKeep(landscape, banner, { x: 1000, y: 120, w: 600, h: 1050 })).toBeCloseTo(120 / 700, 6);
+    // Tight close-up upright portrait in Banner (visH = 657 << head height 1774): frame the eyes (~55% down head), not empty scalp
+    const upright = { width: 1752, height: 2336 };
+    const head = { x: 0, y: 0, w: 1752, h: 1774 };
+    const share = shareToKeep(upright, banner, head);
+    const visH = 600 / (1600 / 1752);
+    const start = share * (upright.height - visH);
+    const eyeY = head.y + head.h * 0.52;
+    expect(start).toBeGreaterThan(200);
+    expect(eyeY).toBeGreaterThan(start + visH * 0.25);
+    expect(eyeY).toBeLessThan(start + visH * 0.75);
   });
 });
 
@@ -184,7 +194,7 @@ describe('keeping heads and subjects in planAnotherSize', () => {
     expect(placementForExistingSize(makePicture(leftHead), fromLink, replacedOldStory, 'cover').keep).toEqual(leftHead);
   });
 
-  it('handles delayed face lookup via onKeep, skips waiting on whole fit, and keeps non-face words placement steady', async () => {
+  it('handles delayed face lookup via settle, skips waiting on whole fit, and keeps non-face words placement steady', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('Worker', class FakeWorker {});
     const makeSample = (evenWhite: boolean) => {
@@ -213,41 +223,37 @@ describe('keeping heads and subjects in planAnotherSize', () => {
     };
     const spy = vi.spyOn(cutoutWorkerClient, 'runFindPrivateFacesWorker');
 
-    // 1. Delayed face on cover photo: returns at 1500 ms with keep=null, then calls onKeep once worker resolves.
+    // 1. Delayed face on cover photo: returns at 1500 ms with keep=null, then resolves settle once worker finishes.
     const d1 = defer();
     spy.mockReturnValueOnce(d1.promise);
     const bareDoc = { ...createBlankDocument(2400, 1600, 'Portrait'), layers: [part('photo', 0, 0, 2400, 1600)] };
-    const onKeep = vi.fn();
-    const pending = lookAtPicture(fakeCompositor(false), bareDoc, new AbortController().signal, { waitFacesMs: 1500, onKeep });
+    const pending = lookAtPicture(fakeCompositor(false), bareDoc, new AbortController().signal, { waitFacesMs: 1500 });
     await vi.advanceTimersByTimeAsync(1500);
     const initial = await pending;
     expect(initial?.keep).toBeNull();
     expect(initial?.settle).toBeDefined();
-    expect(onKeep).not.toHaveBeenCalled();
 
     d1.resolve([{ rect: { x: 1800, y: 200, w: 300, h: 360 }, mask: { width: 1, height: 1, alpha: new Uint8Array([255]) }, score: 0.99, fineness: 1 }]);
     const settled = await initial!.settle!;
     expect(settled.keep).not.toBeNull();
-    expect(onKeep).toHaveBeenCalledWith(settled);
+    expect(settled.settle).toBeUndefined();
 
     // 2. White-border whole-fit photo skips waiting 1500 ms and returns immediately while settling in background.
     const d2 = defer();
     spy.mockReturnValueOnce(d2.promise);
-    const onWholeKeep = vi.fn();
-    const wholeHand = await lookAtPicture(fakeCompositor(true), bareDoc, new AbortController().signal, { waitFacesMs: 1500, onKeep: onWholeKeep });
+    const wholeHand = await lookAtPicture(fakeCompositor(true), bareDoc, new AbortController().signal, { waitFacesMs: 1500 });
     expect(wholeHand?.startFit).toBe('whole');
     expect(wholeHand?.settle).toBeDefined();
-    d2.resolve([]);
-    await wholeHand!.settle!;
-    expect(onWholeKeep).toHaveBeenCalledTimes(1);
+    d2.resolve([{ rect: { x: 1800, y: 200, w: 300, h: 360 }, mask: { width: 1, height: 1, alpha: new Uint8Array([255]) }, score: 0.99, fineness: 1 }]);
+    const wholeSettled = await wholeHand!.settle!;
+    expect(wholeSettled.keep).not.toBeNull();
 
     // 3. Delayed no-face lookup on photo with words keeps subjectX null so placementShare stays 0.5 (no redraw).
     const d3 = defer();
     spy.mockReturnValueOnce(d3.promise);
     const words = { ...part('words', 100, 500, 480, 220), text: createTextContent(2400, 1600) };
     const wordsDoc = { ...createBlankDocument(2400, 1600, 'WithWords'), layers: [part('photo', 0, 0, 2400, 1600), words] };
-    const onWordsKeep = vi.fn();
-    const wordsPending = lookAtPicture(fakeCompositor(false), wordsDoc, new AbortController().signal, { waitFacesMs: 1500, onKeep: onWordsKeep });
+    const wordsPending = lookAtPicture(fakeCompositor(false), wordsDoc, new AbortController().signal, { waitFacesMs: 1500 });
     await vi.advanceTimersByTimeAsync(1500);
     const wordsInitial = await wordsPending;
     d3.resolve([]);

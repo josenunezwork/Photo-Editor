@@ -125,10 +125,13 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         const compositor = shopReadyPort()?.renderer();
         const seen = compositor && await lookAtPicture(compositor, source, stop.signal, {
           waitFacesMs: fitInto ? 0 : FACE_WAIT_MS,
-          onKeep: (updated) => { if (!stop.signal.aborted) setPicture(updated); },
         }).catch(() => null);
         if (stop.signal.aborted) return;
-        if (seen) { setPicture(seen); return; }
+        if (seen) {
+          setPicture(seen);
+          void seen.settle?.then((updated) => { if (!stop.signal.aborted) setPicture(updated); });
+          return;
+        }
         await new Promise((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
       }
       if (!stop.signal.aborted) setUnseen(true);

@@ -78,7 +78,8 @@ function groundMap(from: FrameSize, to: FrameSize, fit: GroundFit, at = 0.5): La
 /**
  * Where a covering photo sits along its cut side (0 to 1) so `keep` stays inside: 0.5 when it already lies inside,
  * else the smallest move from 0.5 with 4% air of the target's shorter side where there is room; when `keep` is longer
- * than the visible strip, centered sideways and never cutting its top before its bottom vertically.
+ * than the visible strip, centered sideways, and vertically keeps the top intact while only the chin overflows (~15%)
+ * before moving smoothly toward the eyes (~55% down the head) so tight banners frame the face rather than empty headroom.
  */
 export function shareToKeep(from: FrameSize, to: FrameSize, keep: ContentBox): number {
   if (!(from.width > 0 && from.height > 0 && to.width > 0 && to.height > 0)) return 0.5;
@@ -96,7 +97,7 @@ export function shareToKeep(from: FrameSize, to: FrameSize, keep: ContentBox): n
 
   let start: number;
   if (hi - lo > vis) {
-    start = vertical ? lo : (lo + hi - vis) / 2;
+    start = vertical ? lo + Math.max(0, 0.55 * (hi - lo - vis / 0.85)) : (lo + hi - vis) / 2;
   } else {
     const air = (0.04 * Math.min(to.width, to.height)) / scale;
     const wanted = lo < midStart ? lo - air : hi + air - vis;
