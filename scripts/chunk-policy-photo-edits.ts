@@ -12,7 +12,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/agent/creativePartner/hand/handWish.ts',
     'src/lib/hand/drawPlaces.ts',
     'src/lib/hand/likePlace.ts',
-    'src/lib/hand/pickPlace.ts',
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
   ],

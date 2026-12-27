@@ -4,7 +4,7 @@
  */
 import { randomFrom } from './removeScene';
 
-export interface Raster { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+export interface Raster { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 type Shadow = 'soft' | 'hard' | 'double';
 /** Worked on; only counted; and two products more, first counted when the work was done. */
 export const HALVES = ['work', 'count', 'fresh'] as const;
