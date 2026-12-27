@@ -1,7 +1,7 @@
 /** GPU side of the edge-safe detail rule; the rule, its constants and its CPU twin are in `@/engine/ops/edgeSafeDetail`. */
 import {
   CLARITY_CORE, CLARITY_EPS, CLARITY_GAIN, CLARITY_MARGIN_ABS, CLARITY_MARGIN_REL,
-  EDGE_SAFE_CORE, EDGE_SAFE_GAIN, EDGE_SAFE_MARGIN_ABS, EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL, EDGE_SAFE_ROLLOFF,
+  EDGE_SAFE_CALM_RAMP, EDGE_SAFE_CORE, EDGE_SAFE_GAIN, EDGE_SAFE_MARGIN_ABS, EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL, EDGE_SAFE_ROLLOFF,
 } from '@/engine/ops/edgeSafeDetail';
 
 const f = (value: number): string => value.toFixed(6);
@@ -45,7 +45,7 @@ float es_rollOff(float l, float u) {
   float k = tanh(min(abs(u) / room, 10.0));
   return u >= 0.0 ? l + room * k : l - room * k;
 }
-vec3 edgeSafeDetail(vec3 base, float baseL, vec2 range, float amount, float threshold, bool clarity) {
+vec3 edgeSafeDetail(vec3 base, float baseL, vec2 range, float amount, float threshold, bool clarity, float calm) {
   vec3 lms = es_lms(base);
   float l = dot(lms, vec3(0.2104542553, 0.7936177850, -0.0040720468));
   float d = l - baseL;
@@ -59,6 +59,7 @@ vec3 edgeSafeDetail(vec3 base, float baseL, vec2 range, float amount, float thre
     else if (target < range.x) target = range.x - margin * tanh(min((range.x - target) / margin, 10.0));
   } else {
     float weight = amount > 0.0 ? (d * d) / (d * d + ${f(EDGE_SAFE_CORE)} * ${f(EDGE_SAFE_CORE)}) : 1.0;
+    if (amount > 0.0 && calm > 0.0) weight *= smoothstep(calm, ${f(EDGE_SAFE_CALM_RAMP)} * calm, range.y - range.x);
     if (threshold > 0.0 && abs(d) < threshold) weight = 0.0;
     float margin = min(${f(EDGE_SAFE_MARGIN_CAP)}, ${f(EDGE_SAFE_MARGIN_REL)} * (range.y - range.x) + ${f(EDGE_SAFE_MARGIN_ABS)});
     target = clamp(l + amount * ${f(EDGE_SAFE_GAIN)} * d * weight, range.x - margin, range.y + margin);
@@ -92,6 +93,7 @@ uniform sampler2D uBlurred;
 uniform float uAmount;
 uniform float uThreshold;
 uniform float uClarity;
+uniform float uCalm;
 out vec4 outColor;
 ${edgeSafeDetailGLSL}
 void main() {
@@ -101,7 +103,7 @@ void main() {
   bool clarity = uClarity > 0.5;
   float baseL = clarity ? blurred.r * l + blurred.g : es_lightness(blurred.rgb);
   vec2 range = edgeSafeNeighbourRange(vUv, l);
-  outColor = vec4(edgeSafeDetail(base.rgb, baseL, range, uAmount, uThreshold, clarity), base.a);
+  outColor = vec4(edgeSafeDetail(base.rgb, baseL, range, uAmount, uThreshold, clarity, uCalm), base.a);
 }`;
 
 /** Guided filter, step 1: lightness and its square; alpha stays, so the blur that follows averages opaque pixels only. */

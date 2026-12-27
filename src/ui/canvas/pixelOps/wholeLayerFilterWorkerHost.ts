@@ -1,9 +1,11 @@
+import { PHOTO_DEBLUR_METHOD, photoBlurOf, photoDeblurHalo } from '@/lib/photoBlurShape';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
   NEWER_KERNELS,
+  NOISE_GUIDED_METHODS,
   PHOTO_NOISE_METHOD,
   workerKindForFilterMethod,
   type WholeLayerFilterWorkerKind,
@@ -220,6 +222,9 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
   [PHOTO_NOISE_METHOD]: {
     // Color is cleaned in two passes (photoDenoise.ts), the second from the first one's rows.
     halo: (params) => 2 * matchWindowHalo(params),
+  },
+  [PHOTO_DEBLUR_METHOD]: {
+    halo: (params) => photoDeblurHalo(photoBlurOf(params)),
   },
   inkSketch: {
     halo: (params) => {
@@ -551,7 +556,7 @@ export class WholeLayerFilterWorkerHost {
         workerKind,
         bandPlan,
         activeCoverage,
-        input.method === PHOTO_NOISE_METHOD && typeof input.params.noise !== 'string',
+        NOISE_GUIDED_METHODS.has(input.method) && typeof input.params.noise !== 'string',
         signal,
       );
     }

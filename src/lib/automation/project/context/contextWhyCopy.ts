@@ -31,6 +31,7 @@ const REASON_PHRASE: ReadonlyMap<ContextHoldReason, string> = new Map<ContextHol
   ...MARKS.map(reason => [reason, 'logos or text'] as const),
   ...TONE.map(reason => [reason, 'tone'] as const),
   ['margin-text', 'margin text'],
+  ['words-and-pictures', 'being words and pictures'],
   ['product-body-altered', 'a change to the product itself'],
   ['method-check-failed', 'a look step that did not pass'],
   ['failed-checks', 'a result that did not pass its checks'],

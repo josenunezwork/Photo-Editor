@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Undo2, ZoomIn } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
+import type { ThingsLeftOut } from '@/lib/automation/generalImage/thingsLeftOut';
 import type { CloserLook } from '@/lib/automation/project/jobs/shownOutlinePlaces';
 import type { OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
@@ -58,27 +59,27 @@ function closeUp({ left, top, right, bottom }: OutlinePlace): { readonly scale: 
   return { scale, transform: `scale(${scale}) translate(${50 - (left + right) * 50}%, ${50 - (top + bottom) * 50}%)` };
 }
 
-/** The photo dimmed outside the outline, with a white line on the outline itself, coral and wider where the edge is not clear. */
-function Outline({ photo, mask, places }: { readonly photo: ShownPhoto; readonly mask: Uint8Array; readonly places: readonly OutlinePlace[] }) {
+/** The photo dimmed outside the outline, with a white line on the outline itself, coral and wider where the edge is not clear. A thing left out has a coral line of its own. */
+function Outline({ photo, mask, places, leftOut }: { readonly photo: ShownPhoto; readonly mask: Uint8Array; readonly places: readonly OutlinePlace[]; readonly leftOut: Uint8Array | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current, { width, height } = photo;
     if (!canvas) return;
     canvas.width = width; canvas.height = height;
     const shade = new ImageData(width, height), line = Math.max(1, Math.round(Math.max(width, height) / 640));
-    const nearInside = (i: number, x: number, y: number, by: number) =>
-      mask[i - Math.min(by, x)] || mask[i + Math.min(by, width - 1 - x)] || mask[i - Math.min(by, y) * width] || mask[i + Math.min(by, height - 1 - y) * width];
+    const near = (of: Uint8Array, i: number, x: number, y: number, by: number) =>
+      of[i - Math.min(by, x)] || of[i + Math.min(by, width - 1 - x)] || of[i - Math.min(by, y) * width] || of[i + Math.min(by, height - 1 - y) * width];
+    const [red, green, blue] = parseHexBackgroundColor(getComputedStyle(canvas).getPropertyValue('--door').trim());
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
-      if (!mask[i]) shade.data.set(nearInside(i, x, y, line) ? [255, 255, 255, 255] : [0, 0, 0, 170], i * 4);
+      if (!mask[i]) shade.data.set(near(mask, i, x, y, line) ? [255, 255, 255, 255] : leftOut?.[i] ? [0, 0, 0, 90] : leftOut && near(leftOut, i, x, y, line * 2) ? [red, green, blue, 255] : [0, 0, 0, 170], i * 4);
     }
-    const [red, green, blue] = parseHexBackgroundColor(getComputedStyle(canvas).getPropertyValue('--door').trim());
     for (const { left, top, right, bottom } of places) for (let y = Math.floor(top * height); y < bottom * height; y += 1) for (let x = Math.floor(left * width); x < right * width; x += 1) {
       const i = y * width + x;
-      if (!mask[i] && nearInside(i, x, y, line * 2)) shade.data.set([red, green, blue, 255], i * 4);
+      if (!mask[i] && near(mask, i, x, y, line * 2)) shade.data.set([red, green, blue, 255], i * 4);
     }
     canvas.getContext('2d')?.putImageData(shade, 0, 0);
-  }, [photo, mask, places]);
+  }, [photo, mask, places, leftOut]);
   return <canvas aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" ref={ref} />;
 }
 
@@ -112,6 +113,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const [drag, setDrag] = useState<{ readonly from: Point; readonly to: Point } | null>(null);
   const [cross, setCross] = useState<Point | null>(null);
   const [closer, setCloser] = useState<{ readonly mask: Uint8Array; readonly look: CloserLook | null } | null>(null);
+  const [beside, setBeside] = useState<{ readonly mask: Uint8Array; readonly things: ThingsLeftOut | null } | null>(null);
   const [near, setNear] = useState<{ readonly place: OutlinePlace; readonly next: number } | null>(null);
   const [work, setWork] = useState({ running: 0, done: 0, still: [] as readonly { readonly index: number; readonly text: string; readonly mendable: boolean }[] });
   const ahead = useRef<{ readonly index: number; readonly aborter: AbortController; readonly held: Promise<OpenHeldPhoto | null> } | null>(null);
@@ -124,7 +126,10 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const known = model.state !== 'unknown';
   const finished = line.length === 0, last = useRef(0), at = last.current = line[0] ?? last.current;
   const photo = photos[at]!, open = typeof session === 'object' ? session : null, steps = open && drawn.on === open ? drawn.steps : NO_STEPS, step = steps.at(-1) ?? NOTHING;
-  const look = closer && closer.mask === step.mask ? closer.look : null, places = look?.places ?? NO_PLACES;
+  const look = closer && closer.mask === step.mask ? closer.look : null, unclear = look?.places ?? NO_PLACES;
+  const leftOut = beside && beside.mask === step.mask ? beside.things : null, left = leftOut?.places.length ?? 0;
+  // Where to look: what was left out of the box first, then where the edge is not clear.
+  const places = useMemo(() => leftOut ? [...leftOut.places, ...unclear] : unclear, [leftOut, unclear]);
 
   const inputOf = useCallback((index: number, signal: AbortSignal): ShownPhotoInput => {
     const { ordinal, documentRefId } = photos[index]!;
@@ -147,7 +152,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     if (ahead.current?.index !== at) dropAhead();
     const aborter = ahead.current?.aborter ?? new AbortController(), { signal } = aborter, opening = ahead.current?.held ?? openHeldPhoto(inputOf(at, signal));
     ahead.current = null;
-    setSession('opening'); setDrawn({ on: null, steps: NO_STEPS }); setNote(null); setCross(null); setDrag(null); setLooking(false); setNear(null); setCloser(null);
+    setSession('opening'); setDrawn({ on: null, steps: NO_STEPS }); setNote(null); setCross(null); setDrag(null); setLooking(false); setNear(null); setCloser(null); setBeside(null);
     void opening.then(held => {
       if (signal.aborted) return;
       if (held?.shown) setDrawn({ on: held.session, steps: [{ mask: held.shown, box: null }] });
@@ -178,6 +183,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
         if (mask) await next?.session.look(mask);
       }).catch(() => undefined);
     };
+    if (open && standing) void open.leftOut(standing).then(things => { if (current) setBeside({ mask: standing, things }); });
     if (open && standing) void open.look(standing).then(result => { if (current) { setCloser({ mask: standing, look: result }); setNear(before => before && { ...before, next: 0 }); openNext(); } });
     else if (session === 'unavailable' || session === 'missing') openNext();
     return () => { current = false; };
@@ -186,7 +192,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const canDraw = open !== null && !finished;
   const showBox = (box: ShownBox) => { if (open && box.right - box.left > 0.02 && box.bottom - box.top > 0.02) gesture(open, { kind: 'box', box }, box, COPY.nothingInBox); };
   const touch = ({ x, y }: Point) => {
-    if (open) gesture(open, { kind: 'touch', x, y, mask: step.mask ?? new Uint8Array(open.photo.width * open.photo.height), box: step.box }, step.box, COPY.nothingHere);
+    if (open) gesture(open, { kind: 'touch', x, y, mask: step.mask ?? new Uint8Array(open.photo.width * open.photo.height), box: step.box, leftOut: leftOut?.mask ?? null }, step.box, COPY.nothingHere);
   };
   const undo = () => { setNote(null); setDrawn(before => before.steps.length > 1 ? { ...before, steps: before.steps.slice(0, -1) } : before); };
   const placeOf = (event: PointerEvent): Point => {
@@ -201,7 +207,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   };
   const use = () => {
     if (!open || !step.mask) return;
-    const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places };
+    const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: unclear };
     setWork(before => ({ ...before, running: before.running + 1 }));
     const input = inputOf(index, new AbortController().signal), kept = keepShownOutline(input, outline).then(() => true, () => false);
     queue.current = queue.current.then(async () => {
@@ -256,9 +262,10 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   const box = drag ? boxOf(drag.from, drag.to) : null;
   const advice = () => {
     if (near && places.length) return COPY.place(Math.max(1, near.next), places.length);
+    if (left) return look?.stop ? `${COPY.leftOut(left)} ${stopText(look.stop)}` : COPY.leftOut(left);
     if (look?.stop) return stopText(look.stop);
     if (places.length) return COPY.places(places.length);
-    return step.mask && closer?.mask !== step.mask ? `${COPY.help} ${COPY.checking}` : COPY.help;
+    return step.mask && (closer?.mask !== step.mask || beside?.mask !== step.mask) ? `${COPY.help} ${COPY.checking}` : COPY.help;
   };
   const words = finished ? '' : session === 'opening' ? COPY.opening : session === 'unavailable' ? COPY.unavailable : session === 'missing' ? COPY.fileMissing : looking ? COPY.looking : note ?? advice();
   const status = [work.running > 0 ? COPY.running(work.running) : work.done > 0 ? COPY.done(work.done) : null, work.still.length > 1 ? COPY.moreStill(work.still.length) : null, stuck?.text].filter(Boolean).join(' ');
@@ -300,7 +307,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
             if (Math.hypot((to.x - drag.from.x) * width, (to.y - drag.from.y) * height) < DRAG) touch(to); else showBox(boxOf(drag.from, to));
           }}>
           <RgbaView className="block h-full w-full" label={photo.title} pixels={open.photo} />
-          {step.mask ? <Outline mask={step.mask} photo={open.photo} places={places} /> : null}
+          {step.mask ? <Outline leftOut={leftOut?.mask ?? null} mask={step.mask} photo={open.photo} places={unclear} /> : null}
           {box ? <span aria-hidden="true" className="pointer-events-none absolute border border-white shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
             style={{ left: `${box.left * 100}%`, top: `${box.top * 100}%`, width: `${(box.right - box.left) * 100}%`, height: `${(box.bottom - box.top) * 100}%` }} /> : null}
           {cross ? <span aria-hidden="true" className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black"

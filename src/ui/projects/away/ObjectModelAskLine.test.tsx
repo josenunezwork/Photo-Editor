@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
@@ -32,7 +33,7 @@ const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
 it('asks once with the size and one Download button, and the click downloads once', () => {
   const ask = model({});
   render(<ObjectModelAsk ask={ask} />);
-  expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.');
+  expect(screen.getByRole('status').textContent).toBe(OBJECT_MODEL_ASK_COPY.ask(176));
   const button = screen.getByRole('button', { name: 'Download' });
   expect(button.getAttribute('type')).toBe('button');
   fireEvent.click(button);
@@ -86,7 +87,7 @@ it('draws one ring before the download sentence: filling with the bytes reported
 
 it('reads its own state when the page gives none, and mounting it downloads nothing', async () => {
   render(<ObjectModelAsk />);
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.'));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(OBJECT_MODEL_ASK_COPY.ask(176)));
   await new Promise(resolve => setTimeout(resolve, 10));
   expect(client.fetchEarly).not.toHaveBeenCalled();
   expect(client.page).not.toHaveBeenCalled();

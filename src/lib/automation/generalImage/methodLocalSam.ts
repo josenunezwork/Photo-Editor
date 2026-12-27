@@ -2,7 +2,9 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
-import { quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { isWordsAndPictures } from '@/lib/marketplace/wordsAndPictures';
+import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { isCleanOnPaper, readPaper, standsWithoutModel, sureProduct } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -14,10 +16,12 @@ import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import { isThingAlone } from '@/lib/segmentation/thingOrPerson';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localMethodWorkingSource, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -61,6 +65,12 @@ interface MethodSubjectOptions {
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
+/**
+ * Share of the product at its edge that has the old paper's color, past which an outline is held though it looks clean on the paper:
+ * a white sole on pale paper measured 0.07 where the model had bitten it, and right outlines 0.05 or less.
+ */
+const MOST_PAPER_BY_COLOR = 0.06;
+type ObjectFrame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
 type Detection = { mask: Uint8Array; score: number };
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 type Attempt = { route: string; reason: string | null; prompt?: string; measures?: SubjectMatteMeasures };
@@ -259,7 +269,11 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
 /** Resolves pixel-bound subject evidence in the same order for samples, jobs and the CLI. */
 export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source,
   options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
-  const { segmenter, getObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
+  const { segmenter, getObjectModel: openObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
+  // The object model looks at a photo once, however many of the routes below ask it: a look takes about 5 s.
+  let opened: Promise<LocalObjectModelPorts> | null = null, seen: Promise<SalientObjectProbability> | null = null;
+  const getObjectModel = openObjectModel && (() => opened ??= Promise.resolve(openObjectModel()).then(model => ({
+    segmentObject: photo => (seen ??= model.segmentObject(photo)), segmentPeople: frame => model.segmentPeople(frame), readBodyShare: model.readBodyShare })));
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
@@ -332,6 +346,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     : null;
   const effectiveOverlayText = exclusionComposed ? exclusionComposed.overlayText : marginTextOutcome.overlayText;
   const effectiveOverlayPlacement = exclusionComposed ? exclusionComposed.overlayTextPlacement : marginTextOutcome.overlayTextPlacement;
+  // A person who says where the product is has answered this.
+  if (!subjectOverride && isWordsAndPictures(options.photoAnalysis?.working(source, bound.pixelDigest, null) ?? localMethodWorkingSource(source))) {
+    return {
+      evidence: { ...bound, refusalReason: 'words-and-pictures', route: 'words-and-pictures' },
+      record: { route: 'words-and-pictures', classicalReason: null, attempts: [] },
+    };
+  }
   if (effectiveOverlayText === 'high') {
     return {
       evidence: { ...bound, refusalReason: effectiveOverlayPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
@@ -648,15 +669,60 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     attempts.push(attempt.reason ? attempt : { ...attempt, reason: 'contradicts-classical-mask' });
     return attempt.reason === 'local-object-model-unavailable' ? refuse(LOCAL_OBJECT_ROUTE, attempt.reason) : null;
   };
+  // On one surface of plain colored paper it is known where the paper ends and what of it lies in shade. So the model's
+  // outline is asked first and judged: the quick one goes by color, and takes a shadow for the product or leaves a pale part out.
+  const newGround = artifact.helpers.some(helper => helper.op === 'background-fill') ? parseHexBackgroundColor(artifact.targetProfile.background) : null;
+  const paper = newGround && getObjectModel && !classical.hasAlpha && !anchorClipped ? readPaper(working, newGround) : null;
+  const onWorkingGrid = (alpha: Uint8Array) => resampleAlphaArea(alpha, source.width, source.height, working.width, working.height);
+  const paperOutline = async () => {
+    if (!paper || !newGround) return null;
+    runSignal?.throwIfAborted();
+    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
+    runSignal?.throwIfAborted();
+    // The person model takes shoes, bags and their shadows for clothes. It is read again for hair and skin, and where that settles
+    // nothing SAM 3.1 may overrule it, wherever its mask lies: on clean paper everything that is no paper is the product.
+    let product: SalientObjectProbability | null = null;
+    const ports = model && {
+      segmentObject: async (photo: ObjectFrame) => (product = await model[0].segmentObject(photo)),
+      segmentPeople: async (frame: ObjectFrame) => {
+        const people = await model[0].segmentPeople(frame), { readBodyShare } = model[0];
+        if (!people || !product) return people;
+        const isThing = readBodyShare && await isThingAlone(frame, resampleAlphaArea(product.alpha, product.width, product.height, frame.width, frame.height), readBodyShare);
+        return isThing || await samExclusions() === false ? null : people;
+      },
+    };
+    // The paper is the better second witness than a quick outline that holds its shadow.
+    const object = ports && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, ports, runSignal, {
+      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
+    });
+    runSignal?.throwIfAborted();
+    // Refused here, the outline goes on to the routes for any ground, which say why in their own words.
+    if (object?.status !== 'admitted' || isPrintOnly(object.alpha)) return null;
+    attempts.push(object.attempt);
+    const { confidence } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
+    const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
+    // The mend goes by color, as the quick outline does. It may give a part back, but what it would take off is no paper.
+    const mended = mendOutline(cleanSource, alpha, newGround, true), whole = mended ? alpha.map((value, i) => Math.max(value, mended.mask[i]!)) : alpha;
+    const mask = [whole, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
+    if (!mask) return null;
+    const held = mended && mended.before.sureIn > MOST_PAPER_BY_COLOR ? 'background-residual' as const : null;
+    return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held } });
+  };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
     // Asked only where the object model could draw a closer one.
-    const answer = getObjectModel && artifact.helpers.some(helper => helper.op === 'background-fill')
-      ? quickOutlineAnswer(cleanSource, classical, parseHexBackgroundColor(artifact.targetProfile.background)) : null;
+    let answer = getObjectModel && newGround ? quickOutlineAnswer(cleanSource, classical, newGround) : null;
+    if (answer && paper && (answer.held || !standsWithoutModel(paper, onWorkingGrid(answer.mask)))) {
+      const found = await paperOutline();
+      if (found) return tryPostSubjectCapability(found);
+      if (!isCleanOnPaper(paper, onWorkingGrid(answer.mask))) answer = { ...answer, held: answer.held ?? 'background-residual' };
+    }
     return tryPostSubjectCapability((answer?.held && await closerOutline()) || admitClassical(initial, answer));
   }
+  const onPaper = await paperOutline();
+  if (onPaper) return tryPostSubjectCapability(onPaper);
   if (anchorClipped && classicalReason === 'more-than-one-product') {
     return tryPostSubjectCapability(refuse(initial.route, classicalReason));
   }

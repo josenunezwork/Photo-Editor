@@ -29,7 +29,7 @@ export type ThingName = keyof typeof THINGS | 'sign';
 
 /** What to put where. `at` is the middle, in shares of the photo; `share` how much of the photo the thing hides. */
 export interface RemoveCase {
-  readonly half: 'work' | 'count';
+  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count';
   readonly photo: string;
   readonly ground: string;
   readonly at: readonly [number, number];
@@ -41,6 +41,8 @@ export interface RemoveCase {
   readonly ask?: string;
   readonly shadow?: boolean;
   readonly large?: boolean;
+  /** What a careless mark leaves out: the shadow, a side of the thing (the handle of a cup), or the rim at its lower right. */
+  readonly leaves?: 'shadow' | 'side' | 'rim';
 }
 
 /** The damaged photo beside the photo as it was, how much of every pixel the thing hides or tints, and the way along a line. */
@@ -48,6 +50,8 @@ export interface Scene {
   readonly truth: HandPhoto;
   readonly damaged: HandPhoto;
   readonly mark: Float32Array;
+  /** Whether a careless mark leaves this place out. */
+  readonly leftOut?: (x: number, y: number) => boolean;
   readonly box: Box;
   readonly way: readonly HandPoint[];
   /** Radius of a brush that covers the damage, for spots and lines. */
@@ -165,7 +169,8 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   // A thing in a dark room is dark too.
   const gain = Math.min(1.2, Math.max(0.3, (light / Math.max(1, seen) / 0.35) ** 0.5));
   const box: Box = { x0: Math.max(0, Math.floor(left - reach)), y0: Math.max(0, Math.floor(top)), x1: Math.min(width, Math.ceil(left + w + reach)), y1: Math.min(height, Math.ceil(top + h + Math.max(4, reach * 0.35))) };
-  const px = new Float32Array(4);
+  const px = new Float32Array(4), solid = (x: number, y: number): boolean => { sample(thing, (x - left) / by, (y - top) / by, 1 / by, px); return px[3]! > 0.5; };
+  const leftOut = (x: number, y: number): boolean => !solid(x, y) || (one.leaves === 'side' ? x > left + 0.84 * w : one.leaves === 'rim' && !solid(x + 0.09 * w, y + 0.09 * w));
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) {
     let dark = 0;
     if (one.shadow) {
@@ -183,7 +188,7 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
     for (let c = 0; c < 3; c += 1) data[p * 4 + c] = toByteFast(LINEAR[truth.data[p * 4 + c]!]! * (1 - dark) * (1 - a) + px[c]! * gain);
     mark[p] = Math.max(a, dark);
   }
-  return { truth, damaged: { width, height, data }, mark, box, way: [], radius: 0 };
+  return { truth, damaged: { width, height, data }, mark, ...(one.leaves ? { leftOut } : {}), box, way: [], radius: 0 };
 }
 
 /** Draws strokes given as points: `paint` says what a pixel becomes at a distance from the line, in shares of its half width. */
@@ -249,4 +254,30 @@ export async function sceneOf(one: RemoveCase, seed: number): Promise<Scene> {
     }
     default: return withThing(truth, one);
   }
+}
+
+/** What a person marks: the thing with all of its shadow that shows, a little wider, by an unsteady hand. */
+export function roughMark({ mark, leftOut, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
+  const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, way.length ? radius / 3 : long / 200), margin = (way.length ? radius + 4 : Math.max(6, 0.035 * long)) / f, random = randomFrom(seed + 99);
+  const pad = Math.ceil(2 * margin) + 2, w = Math.ceil((box.x1 - box.x0) / f) + 2 * pad, h = Math.ceil((box.y1 - box.y0) / f) + 2 * pad;
+  const seen = new Uint8Array(w * h);
+  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (mark[y * width + x]! > 0.07 && !leftOut?.(x, y)) seen[(Math.floor((y - box.y0) / f) + pad) * w + Math.floor((x - box.x0) / f) + pad] = 1;
+  const waves = Array.from({ length: 6 }, () => [(random() - 0.5) * 0.12, (random() - 0.5) * 0.12, random() * 6.3] as const), near = new Float32Array(w * h).fill(Infinity), reach = Math.ceil(1.8 * margin);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (seen[y * w + x] && !(seen[y * w + x - 1] && seen[y * w + x + 1] && seen[(y - 1) * w + x] && seen[(y + 1) * w + x])) {
+    for (let v = -reach; v <= reach; v += 1) for (let u = -reach; u <= reach; u += 1) { const q = (y + v) * w + x + u; if (q >= 0 && q < near.length && x + u >= 0 && x + u < w) near[q] = Math.min(near[q]!, Math.hypot(u, v)); }
+  }
+  const depth = (x: number, y: number): number => {
+    const p = Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x));
+    let wobble = 0;
+    for (const [a, b, c] of waves) wobble += Math.sin(a * x + b * y + c) / 6;
+    return seen[p] ? 3 : Math.min(3, Math.max(-3, margin * (1.1 + 0.9 * wobble) - near[p]!));
+  };
+  const hole = new Uint8Array(width * height), out: Box = { x0: width, y0: height, x1: 0, y1: 0 };
+  for (let y = Math.max(0, Math.floor(box.y0 - pad * f)); y < Math.min(height, box.y1 + pad * f); y += 1) for (let x = Math.max(0, Math.floor(box.x0 - pad * f)); x < Math.min(width, box.x1 + pad * f); x += 1) {
+    const u = (x + 0.5 - box.x0) / f + pad - 0.5, v = (y + 0.5 - box.y0) / f + pad - 0.5, i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j;
+    if ((depth(i, j) * (1 - s) + depth(i + 1, j) * s) * (1 - t) + (depth(i, j + 1) * (1 - s) + depth(i + 1, j + 1) * s) * t <= 0) continue;
+    hole[y * width + x] = 1;
+    out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x + 1); out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y + 1);
+  }
+  return { hole, box: out };
 }

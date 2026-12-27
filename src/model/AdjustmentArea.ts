@@ -18,7 +18,7 @@ import {
   validateSavedSelection,
   type SavedSelection,
 } from '@/model/SavedSelection';
-import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { createSelectionFromNormalizedMask, isKnownFullSelection, type Selection } from '@/model/Selection';
 
 export const MISSING_AREA_REASON = 'missing-area';
 /** Coverage all areas of one document may hold together: as much as one soft area over a 16,384 x 16,384 picture. */
@@ -63,7 +63,7 @@ const WHOLE: CapturedAdjustmentArea = Object.freeze({ kind: 'whole' });
  * selection is too large: its area is at most a quarter of the memory the selection itself already takes.
  */
 export function captureSelectionArea(selection: Selection | null | undefined): CapturedAdjustmentArea {
-  if (!selection?.bounds) return WHOLE;
+  if (!selection?.bounds || isKnownFullSelection(selection)) return WHOLE;
   let entry = captured.get(selection);
   if (!entry || entry.data !== selection.data) {
     const record = createSavedSelection({ id: newAreaId(), name: RECORD_NAME, selection, maxBytes: Infinity });

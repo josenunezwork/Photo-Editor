@@ -107,6 +107,7 @@ export function useAskSetDraftTiles(needs: AskSetDraftTilesNeeds) {
                 warmthScore: rendered?.warmthScore ?? item.warmthScore,
                 brightnessScore: rendered?.brightnessScore ?? item.brightnessScore,
                 ...(nextDraft.patchView ? nextDraft.patchView(item) : {}),
+                keepNote: undefined,
                 cropPlacement: askSetCropPlacement(internal),
                 noLine: false,
                 ...(!nextUrl ? { checked: false, noChange: true } : { noChange: false }),
@@ -233,7 +234,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     }
     if (admitted.size > 0) {
       commitTiles(current => current.map(tile => admitted.has(tile.id) ? {
-        ...tile, skipped: false, checked: checkedFor({ ...tile, skipped: false }), note: includedTileNote(tile, internalMapRef.current.get(tile.id)),
+        ...tile, skipped: false, checked: checkedFor({ ...tile, skipped: false }), note: includedTileNote(tile, internalMapRef.current.get(tile.id)), keepNote: undefined,
       } : tile));
     }
     if (requeued.length > 0) setEngineStarted(false);
@@ -282,7 +283,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     }
     const internal = internalMapRef.current.get(tileId);
     if (before.status === 'needs-engine' && internal) internal.queuedNote = before.note;
-    commitTiles(current => current.map(tile => tile.id === tileId ? { ...tile, skipped: true, checked: false, note: COPY.noteSkippedManual } : tile));
+    commitTiles(current => current.map(tile => tile.id === tileId ? { ...tile, skipped: true, checked: false, note: COPY.noteSkippedManual, keepNote: undefined } : tile));
   }, [commitTiles, isTileFrozen, recordSkipToggle, refuseWhileBusy, unskipTiles, engineRunActiveRef, followUpSeqRef, followUpStateRef, internalMapRef, tilesRef]);
 
   /**
@@ -322,7 +323,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
       ...item, status: 'needs-engine', checked: false, afterUrl: null, engineDraft: false,
       engineRetry: false, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
       engineResult: undefined, engineCorrecting: undefined, enginePhotoChanged: undefined,
-      subjectReview: null, matteConfidence: 'none', note: internal.engineWords === undefined ? COPY.noteWaitingForEngine : COPY.noteWaitingWithOwnWords,
+      subjectReview: null, matteConfidence: 'none', note: internal.engineWords === undefined ? COPY.noteWaitingForEngine : COPY.noteWaitingWithOwnWords, keepNote: undefined,
     } : item));
     // The engine bar offers Run again; spending is confirmed again for this run. What the set already spent
     // stays on the bar: the next run counts against the same assignment.
@@ -347,7 +348,7 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
     latestPrepRetryRef.current.set(tileId, retry);
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
-      ...item, status: 'preparing', prepRetry: false, checked: false, note: COPY.notePreparing,
+      ...item, status: 'preparing', prepRetry: false, checked: false, note: COPY.notePreparing, keepNote: undefined,
     } : item));
     // A skip typed or clicked while the photo prepares is the person's choice: however the retry ends (drafted,
     // failed, or needing a product choice), the photo stays skipped with its skip note.

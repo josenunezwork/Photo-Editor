@@ -423,6 +423,7 @@ export interface RectDragSession {
 export interface RectInteraction {
   type: 'marquee' | 'crop';
   angle?: number;
+  tip?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
   /**

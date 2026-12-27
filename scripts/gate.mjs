@@ -6,7 +6,7 @@ import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, 
 import { matchingContractTests } from './gate/contractLinks.mjs';
 import { importedFiles } from './gate/importedFiles.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
-import { viteBin } from './gate/build.mjs';
+import { BUILD_HEAP_FLAG, viteBin } from './gate/build.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 import { dirname, resolve, relative } from 'node:path';
@@ -605,7 +605,7 @@ export function artifactReason(options, changed, root = ROOT, imports = () => ar
 }
 
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
-export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
+export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build', `node scripts/gate/typecheck.mjs app && node ${BUILD_HEAP_FLAG} node_modules/vite/bin/vite.js build`]);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
@@ -720,7 +720,7 @@ export function agenticSteps(options, changed, root = ROOT, imports = undefined)
   // The build reuses minified chunks like gate/build.mjs does: the emitted bytes are the same, and it takes 34-52 s for 59.
   const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
   return { lines: [`SELECT agentic: ${reason}`], steps: [
-    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env: { GIMPSHOP_BUILD_CACHE: process.env.GIMPSHOP_BUILD_CACHE ?? '1', ...env }, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
+    { name: 'agentic:build', command: process.execPath, args: [BUILD_HEAP_FLAG, viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env: { GIMPSHOP_BUILD_CACHE: process.env.GIMPSHOP_BUILD_CACHE ?? '1', ...env }, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
     { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
     { name: 'agentic:privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: { ...env, GIMPSHOP_PRIVACY_DIST: AGENTIC_DIST }, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
   ] };

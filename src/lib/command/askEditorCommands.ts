@@ -8,6 +8,7 @@ import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { recentToolIdForAsk } from './recentToolWords';
 import { readCommandSentence } from './commandSentence';
 import { namedLayerCommands, type LayerPage } from './layerNames';
+import { isQuickPhotoEditCommandId } from './quickPhotoEditCatalog';
 import { useEditorStore } from '@/state/editorStore';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
@@ -43,7 +44,9 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false, page: LayerPage | null = useEditorStore.getState().document): PaletteCommand[] {
-  return withoutOppositeSwitch(matchedCommands(commands, words, wholeSentence, page), words);
+  // Quick photo edit commands call Ask's own compiler for Search and automation; Ask drafts those words itself.
+  const withoutQuickEdits = commands.filter(command => !isQuickPhotoEditCommandId(command.id));
+  return withoutOppositeSwitch(matchedCommands(withoutQuickEdits, words, wholeSentence, page), words);
 }
 
 /**

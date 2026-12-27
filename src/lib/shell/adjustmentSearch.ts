@@ -171,8 +171,8 @@ const ADJUSTMENT_SEARCH_METADATA = {
     keywords: ['lens', 'barrel', 'pincushion', 'distortion', 'fisheye', 'geometry', 'warp'],
   },
   'lens-correction': {
-    description: 'Fix barrel or pincushion curvature, dark corners, and color fringing. You set each amount by eye.',
-    keywords: ['lens', 'correction', 'fix', 'barrel', 'pincushion', 'profile', 'de-fringe', 'defringe', 'purple fringing', 'chromatic aberration', 'vignette', 'fall-off', 'optical centre', 'photography'],
+    description: 'Fix barrel or pincushion curvature, dark corners, and color fringing — automatically or by eye.',
+    keywords: ['lens', 'correction', 'fix', 'auto', 'barrel', 'pincushion', 'bent walls', 'curved walls', 'fisheye', 'wide lens', 'profile', 'de-fringe', 'defringe', 'purple fringing', 'chromatic aberration', 'vignette', 'fall-off', 'optical center', 'photography'],
   },
   'polar-coords': {
     description: 'Wrap the photo into a circle, or unwrap it back.',

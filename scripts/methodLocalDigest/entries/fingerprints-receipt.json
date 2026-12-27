@@ -1,61 +1,68 @@
 {
-  "base": "5f4ef77b0c160a17bfa7223bdfcfa21228f87461ad8886fc596d9f1aeb5b7bc7",
-  "result": "4c01cf5f6c2ec61f9d4c222aa78e9bdd512c1701db7d322484f74290cae37be8",
+  "base": "4c01cf5f6c2ec61f9d4c222aa78e9bdd512c1701db7d322484f74290cae37be8",
+  "result": "8ed46978b53cc390d6b0b2d037ef391522ddc3f08a1b5410af4a160ee42008fb",
   "declarations": [
     {
-      "lane": "mb-u5-colorfix",
+      "lane": "coloredground",
       "files": [
-        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
-        "src/lib/automation/generalImage/methodLocalOperations.ts",
-        "src/lib/color/toneCurveEnds.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "The ends of Ask's tone curve gained the direction they lacked: black below 0 and white above 0 were clamped to no change and now stretch the photo to a true black and a true white in linear light. A saved Look whose curve holds such an end (only a fold of several steps into one curve wrote them) draws with more contrast than before. Every curve with black at 0 or above and white at 0 or below keeps the same five points."
-    },
-    {
-      "lane": "newshops",
-      "files": [
+        "scripts/marketplaceBatch/localObjectModel.ts",
+        "src/lib/automation/generalImage/methodLocalCatalog.ts",
         "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+        "src/lib/marketplace/plainPaper.ts",
         "src/lib/segmentation/localObjectSubject.ts",
-        "src/lib/selection/subjectBackgroundFill.ts",
-        "src/lib/selection/keptShadowTears.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts"
+        "src/lib/segmentation/thingOrPerson.ts",
+        "src/lib/selection/photoSteps.ts"
       ],
       "kind": "identity-change",
-      "reason": "A kept shadow now goes on to the product where the photo is too dark or too tinted there to read as shade; a model's outline that is half clear on the product itself is made solid; the smooth-backdrop outline is held when the object model's own outline differs from it by a solid patch; an animal that is wholly a toy or a sculpture is a product, not a live animal."
+      "reason": "On plain colored paper with a new background, the object model's outline is asked first and judged by the paper around it, so a shadow no longer counts as product; what is surely no paper stays solid. On gray paper a clean quick outline stays. A person mask on a thing without hair or skin is set aside. The step beside an outline is read in proportion to photos larger than 2000 px. 65 shop photos on white: same verdicts, same pixels."
     },
     {
-      "lane": "shopmend",
+      "lane": "mb-u5-scoredetail",
       "files": [
-        "src/lib/selection/keptShadowTears.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
-      "kind": "identity-change",
-      "reason": "The faint end of a kept shadow is evened out, so that the squares a photo was saved in do not show; a grainy photo keeps its shadow as it is."
+      "kind": "equivalent",
+      "reason": "The validator also accepts two optional numbers on a sharpen operation (blurMilliPixels, blurDegrees). An operation without them is read as before, and no Look saved until now carries them, so none comes out differently."
     },
     {
-      "lane": "showproduct",
+      "lane": "neon122",
       "files": [
+        "src/model/Selection.ts",
+        "src/model/selectionBlockSummary.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Tracks full selections by backing array in a WeakMap via isKnownFullSelection, adds translated/inverted block-summary helpers, and optimizes invertSelection; 200-case equivalence tests verify bit-identical inverted masks, bounds, and block summaries."
+    },
+    {
+      "lane": "neon141",
+      "files": [
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only marks already-edited photos in projectSampleOption and prefers unedited photos in suggestProjectSamples; saved Look execution, pixels, mattes, tones and holds are unchanged."
+    },
+    {
+      "lane": "neon149",
+      "files": [
+        "src/engine/ops/edgeSafeDetail.ts",
+        "src/engine/ops/registry.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Sharpen gained the hidden versioned setting `calmFlats`, and only a node that carries it applies the flat-area spread ramp (`calm = min(0.03, 0.016 * stdDev)`). `createAdjustmentNode` does not add it, no saved Look, preset, method or recorded automation carries it yet, and both GPU and CPU paths pass `calm = 0` and skip the smoothstep line when `calmFlats` is absent, verified by `edgeSafeDetail.test.ts`, `edgeSafeDetail.browser.test.ts`, and `layerProgramAdjustments.parity.test.ts`."
+    },
+    {
+      "lane": "showproduct3",
+      "files": [
+        "src/lib/automation/generalImage/methodLocalCatalog.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/automation/generalImage/methodLocalSam.ts",
         "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
-        "scripts/catalogue/localMethod.ts"
+        "src/lib/marketplace/wordsAndPictures.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
       ],
-      "kind": "equivalent",
-      "reason": "An outline a person showed in Review (route person-outline) is read from the project and used before any route that looks for one; every other route, and the outline handed in on the command line, gives the same bytes as before."
-    },
-    {
-      "lane": "showproduct2",
-      "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only an outline a person showed in Review (route person-outline) carries the places they were asked to look at; without them the last edge check reads, mends and holds exactly as before."
+      "kind": "identity-change",
+      "reason": "A picture of many rows of words on its own ground is held as words and pictures, not a product photo; an outline a person showed may hold a set of separate things."
     }
   ]
 }

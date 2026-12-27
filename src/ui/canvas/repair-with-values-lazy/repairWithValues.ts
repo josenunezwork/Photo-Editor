@@ -21,7 +21,7 @@ async function repair(command: RepairCommand, values: EditorCommandParameters, a
     case 'private': return (await import('./hidePrivate')).hidePrivate(
       actions, { style: values.style as HidePrivateStyle, face: yes('faces'), plate: yes('plates'), text: yes('writing'), unsure: yes('unsure') }, signal);
     case 'restore': return (await import('./restorePhoto')).restorePhoto(
-      Object.fromEntries(RESTORE_FAULTS.map((id) => [id, typeof values[id] === 'number' ? values[id] : yes(id) ? 100 : 0])) as Record<RestoreFaultId, number>, yes('unsure'), signal);
+      { ...Object.fromEntries(RESTORE_FAULTS.map((id) => [id, typeof values[id] === 'number' ? values[id] : yes(id) ? 100 : 0])) as Record<RestoreFaultId, number>, faintLines: yes('unsure') ? amount('lines') : 0 }, yes('unsure'), signal);
   }
 }
 

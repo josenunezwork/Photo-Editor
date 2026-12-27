@@ -2,6 +2,7 @@ import { askTileMayJoinKeepAll } from '@/lib/automation/project/keepJoin/keepJoi
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_UNDO_ALL_COPY } from './askSetKeepAllBatch';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
@@ -93,8 +94,9 @@ export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'w
  * The header and the conversation read the same outcomes even while preparation is settling. `modelDownload` is the
  * look model's first-use download: before any photo is prepared it is the wait, so the line says so instead of 0 of N.
  */
-export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted'> & { readonly tiles: readonly CountedTile[] },
+export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'undoingAll' | 'undoProgress' | 'engineRunning' | 'engineStarted'> & { readonly tiles: readonly CountedTile[] },
   modelDownload: ObjectModelDownload | null = null): string {
+  if (view.undoingAll && view.undoProgress) return ASK_SET_UNDO_ALL_COPY.undoingAll(view.undoProgress.done, view.undoProgress.total);
   if (view.keepingAll && view.keepProgress) return COPY.keepingAll(view.keepProgress.done, view.keepProgress.total);
   const counts = countAskSetOutcomes(view.tiles);
   const prepared = askSetPreparedCount(view.tiles);
