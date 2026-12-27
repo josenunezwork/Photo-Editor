@@ -1,4 +1,4 @@
-# Draft ADR (u5-lamaapp) — A larger fill model runs on the graphics card with shaders of our own
+# ADR 2151 — Draft ADR (u5-lamaapp) — A larger fill model runs on the graphics card with shaders of our own
 
 Status: proposed (lane u5-lamaapp, 2026-12-27). Follows the rule of
 [ADR 0319](0319-the-look-model-downloads-only-on-the-person-s-yes.md). Decided by the lane under the owner's delegation

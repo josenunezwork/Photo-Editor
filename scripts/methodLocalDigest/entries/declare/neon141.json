@@ -1,6 +1,0 @@
-{
-  "lane": "neon141",
-  "files": ["src/ui/projects/project-methods-lazy/projectMethodFlow.ts"],
-  "kind": "equivalent",
-  "reason": "Only marks already-edited photos in projectSampleOption and prefers unedited photos in suggestProjectSamples; saved Look execution, pixels, mattes, tones and holds are unchanged."
-}

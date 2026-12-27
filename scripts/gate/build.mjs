@@ -19,6 +19,10 @@ export const ROLLDOWN_BY_DEFAULT = false;
 // source maps embed application source (privacy inspection fails). A rolldown dist is for measurement only.
 export const ROLLDOWN_DEFAULT_REASON = 'rolldown-vite is not drop-in for vite.config.ts; GATE_ROLLDOWN=1 builds a measurement-only dist';
 
+/** Node's flag for one whole-app build. Rollup keeps every module's syntax tree until the build ends: measured 2026-12-27, 7,268
+ * modules of the desktop app's build left 3.5 GB after a full collection, and Node's own limit of about 4 GB stopped it on a busy Mac. */
+export const BUILD_HEAP_FLAG = '--max-old-space-size=8192';
+
 /** The CLI script of an installed package's `vite` bin, or null when the package is absent.
  * @param {string} root @param {'vite' | 'rolldown-vite'} name @param {(path: string) => boolean} [exists]
  */
@@ -61,7 +65,7 @@ function main() {
   }
   const before = buildInputDigest(root);
   // Terser's result for an unchanged chunk and Tailwind's scan of an unchanged file are reused (scripts/build-cache.ts); the emitted bytes are the same.
-  const result = spawnSync(process.execPath, [builder.bin, 'build'], { cwd: root, stdio: 'inherit', env: { GIMPSHOP_BUILD_CACHE: '1', ...process.env } });
+  const result = spawnSync(process.execPath, [BUILD_HEAP_FLAG, builder.bin, 'build'], { cwd: root, stdio: 'inherit', env: { GIMPSHOP_BUILD_CACHE: '1', ...process.env } });
   const status = result.status ?? 1;
   if (status === 0) {
     const after = buildInputDigest(root);
