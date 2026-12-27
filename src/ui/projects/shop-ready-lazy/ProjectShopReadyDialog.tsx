@@ -21,7 +21,7 @@ import { runProjectShopReady, type ProjectShopReadyOutcome, type ProjectShopRead
 const focusOnce = (button: HTMLButtonElement | null) => button?.focus({ preventScroll: true });
 /** The app puts the focus on these; after a click the browser would draw the keyboard's ring there all the same. */
 const QUIET = '[html:not([data-mo-keys])_&:focus-visible]:!shadow-none [html:not([data-mo-keys])_&:focus-visible]:!outline-transparent';
-const HELD_ROW = 'flex w-full min-w-0 items-center gap-3 rounded-md p-1.5 text-left';
+const HELD_ROW = 'flex w-full min-w-0 items-center gap-3 rounded p-1.5 text-left';
 const HELD_ROW_BUTTON = `${HELD_ROW} focus-ring mo-press transition-colors duration-150 ease-pro hover:bg-control-fill-hover`;
 /** As many beside each other as leave the last row fullest: eight stand four and four. */
 const COLUMNS = { 4: 'sm:grid-cols-4', 5: 'sm:grid-cols-5', 6: 'sm:grid-cols-6' } as const;
