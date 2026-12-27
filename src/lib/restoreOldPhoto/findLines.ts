@@ -466,3 +466,18 @@ export function findLines(image: RestoreImage, least = 0.5): FoundLine[] {
   }
   return kept;
 }
+
+/**
+ * Certainty of a line. A print is scratched when one line is plain and long, as part of the long edge, or a fold from edge to edge, or when what several
+ * lines have over `besideDamage` adds up to `together`. Of 28 clean photos, as they are and with grain, none has either.
+ * These belong to the weights in `certaintyOf`: whoever fits those anew fits these anew.
+ */
+export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35 } as const;
+
+/** Whether the lines, each at least `besideDamage` certain, tell by themselves that a print is scratched. */
+export const showsScratches = (seen: readonly FoundLine[], longEdge: number): boolean =>
+  seen.some(({ certainty, points, isFold }) => certainty >= (isFold ? LINE.fold : LINE.alone) && lengthOf(points) >= LINE.long * longEdge)
+  || seen.reduce((sum, { certainty }) => sum + certainty - LINE.besideDamage, 0) >= LINE.together;
+
+/** A line that is as often a seam or an edge of the photo as damage. A thin one is mended all the same: little is lost if it was none. */
+export const isDoubtful = ({ certainty, halfWidth }: FoundLine): boolean => certainty < LINE.wide && halfWidth > 2;

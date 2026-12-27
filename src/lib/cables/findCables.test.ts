@@ -341,6 +341,95 @@ describe('Find Cables and Wires', () => {
     }
   });
 
+  const drawGlossyBlackCable = (img: CableImage, curveY: (x: number) => number, widthPx: number) => {
+    const r = widthPx / 2;
+    for (let x = 0; x < img.width; x += 1) {
+      const cy = curveY(x), k0 = Math.hypot(1, curveY(x + 1) - cy);
+      for (let v = Math.floor(cy - r * k0 - 2); v <= cy + r * k0 + 2; v += 1) {
+        const o = (v - cy) / k0, cover = Math.max(0, Math.min(1, r + 0.5 - Math.abs(o)));
+        if (!cover || v < 0 || v >= img.height) continue;
+        const k = 32 * (1 - 0.25 * (o / r) ** 2) + 18 * Math.max(0, 1 - Math.abs(o / r + 0.4) * 3);
+        const q = (v * img.width + x) * 4;
+        for (let c = 0; c < 3; c += 1) img.data[q + c] = Math.round(img.data[q + c]! * (1 - cover) + k * cover);
+      }
+    }
+  };
+
+  it('finds a 14 px black cable with a highlight on a smooth high-resolution ground', () => {
+    const W = 4800, H = 200;
+    const sky = makeImage(W, H, (_x, y) => [175 + Math.round((y / H) * 35), 198 + Math.round((y / H) * 28), 228]);
+    const sagY = (x: number) => H * 0.42 + 24 * Math.sin((x / W) * Math.PI);
+    drawGlossyBlackCable(sky, sagY, 14);
+
+    const found = findCables(sky).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.length).toBeGreaterThan(W * 0.9);
+  });
+
+  it('finds a thick 32 px cable on a high-resolution photo with width within 2 px', () => {
+    const W = 2400, H = 240;
+    const sky = makeImage(W, H, (_x, y) => [175 + Math.round((y / H) * 35), 198 + Math.round((y / H) * 28), 228]);
+    const sagY = (x: number) => H * 0.45 + 16 * Math.sin((x / W) * Math.PI);
+    drawGlossyBlackCable(sky, sagY, 32);
+
+    const found = findCables(sky).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.length).toBeGreaterThan(W * 0.9);
+    expect(Math.abs(found[0]!.width - 32)).toBeLessThanOrEqual(2);
+  });
+
+  it('deduplicates straddling cables across passes, caps width at 49 px, and keeps a thick cable beside a thin wire', () => {
+    const minShowable = leastCableScore(100);
+    // Straddling 27 px interior cable: Pass 1 and Pass 2 must collapse to one find even below default threshold.
+    const dup = makeImage(2400, 240, () => [200, 200, 200]);
+    for (let x = 820; x <= 1580; x += 1) {
+      const cy = 120 + 0.06 * (x - 1200);
+      for (let v = Math.floor(cy - 15); v <= Math.ceil(cy + 15); v += 1) {
+        const o = Math.abs(v - cy);
+        if (o > 13.5) continue;
+        const t = o <= 9.5 ? 140 : 175, q = (v * 2400 + x) * 4;
+        dup.data[q] = t; dup.data[q + 1] = t; dup.data[q + 2] = t;
+      }
+    }
+    const dupFinds = findCables(dup).finds;
+    expect(dupFinds).toHaveLength(1);
+    expect(dupFinds[0]!.score).toBeGreaterThanOrEqual(minShowable);
+
+    // 53 px banded pole whose half-res core passes evaluateCandidate but widens past 49 px in withWholeSides.
+    const pole = makeImage(2400, 280, () => [200, 200, 200]);
+    for (let x = 0; x < 2400; x += 1) {
+      const cy = 140 + 10 * Math.sin((x / 2400) * Math.PI);
+      for (let v = Math.floor(cy - 29); v <= Math.ceil(cy + 29); v += 1) {
+        const o = Math.abs(v - cy);
+        if (o > 26.6) continue;
+        const t = o <= 16 ? 40 : 135, q = (v * 2400 + x) * 4;
+        pole.data[q] = t; pole.data[q + 1] = t; pole.data[q + 2] = t;
+      }
+    }
+    expect(findCables(pole).finds).toHaveLength(0);
+
+    // Distinct 5 px wire + 32 px cable 58 px apart: width-adaptive dedup keeps both.
+    const pair = makeImage(2400, 360, (_x, y) => [175 + Math.round((y / 360) * 35), 198 + Math.round((y / 360) * 28), 228]);
+    drawLine(pair, (x) => 140 + 14 * Math.sin((x / 2400) * Math.PI), 2.5, [145, 145, 145]);
+    drawGlossyBlackCable(pair, (x) => 198 + 14 * Math.sin((x / 2400) * Math.PI), 32);
+    expect(findCables(pair).finds.filter((f) => f.score >= threshold)).toHaveLength(2);
+  });
+
+  it('suppresses parallel bars that straddle 24 px across passes and returns no unshowable finds', () => {
+    const W = 2400, H = 1200;
+    const bars = makeImage(W, H, () => [190, 200, 215]);
+    [18, 22, 28, 34].forEach((w, idx) => {
+      const y0 = 260 + idx * 200, r = w / 2;
+      for (let x = 350; x <= 2050; x += 1) for (let y = Math.floor(y0 - r - 1); y <= Math.ceil(y0 + r + 1); y += 1) {
+        const cover = Math.max(0, Math.min(1, r + 0.5 - Math.abs(y - y0)));
+        if (!cover) continue;
+        const q = (y * W + x) * 4;
+        for (let c = 0; c < 3; c += 1) bars.data[q + c] = Math.round(bars.data[q + c]! * (1 - cover) + 32 * cover);
+      }
+    });
+    expect(findCables(bars).finds).toHaveLength(0);
+  });
+
   it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
     const W = 420, H = 280;
     const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));

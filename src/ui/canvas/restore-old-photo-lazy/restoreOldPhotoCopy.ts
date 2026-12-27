@@ -23,6 +23,8 @@ export const RESTORE_OLD_PHOTO_COPY = {
     dust: counted('speck', 'specks'),
     lines: counted('line', 'lines'),
     faintLines: counted('line', 'lines'),
+    torn: (count: number) => (count === 1 ? 'Missing paper, filled from nearby' : `${String(count)} missing pieces, filled from nearby`),
     stains: counted('stain', 'stains'),
   } as Readonly<Partial<Record<string, (count: number) => string>>>,
+  tornUnfilled: 'Missing paper, not enough nearby photo to fill',
 } as const;

@@ -1,4 +1,5 @@
-import { describe, expect, it, afterEach, vi } from 'vitest';
+import { describe, expect, it, afterAll, afterEach, vi } from 'vitest';
+import { waitForUnderLoad } from '@/test/waitForUnderLoad';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
@@ -222,24 +223,46 @@ describe('kuwahara.wasm', () => {
   });
 
   describe('anisotropicKuwahara WASM path', () => {
-    it('stays within 1/255 of JS across frames, radii, anisotropy and alpha holes', { timeout: 240_000 }, async () => {
+    const parityFrames: ReadonlyArray<readonly [string, () => RgbaImage]> = [
+      ['noise 2x2', () => noise(2, 2, 1)],
+      ['noise 1x9', () => noise(1, 9, 2)],
+      ['noise 9x1', () => noise(9, 1, 3)],
+      ['noise 2x13', () => noise(2, 13, 4)],
+      ['noise 13x2', () => noise(13, 2, 5)],
+      ['noise 3x7', () => noise(3, 7, 6)],
+      ['noise 64x48', () => noise(64, 48, 7)],
+      ['flat 40x30', () => flat(40, 30)],
+      ['edge 48x40 @0', () => edge(48, 40, 0, 8)],
+      ['edge 48x40 @45', () => edge(48, 40, 45, 9)],
+      ['edge 48x40 @90', () => edge(48, 40, 90, 10)],
+    ];
+
+    it.each(parityFrames)('stays within 1/255 of JS across radii, anisotropy and alpha holes (%s)', async (_label, makeFrame) => {
       resetFiltersWasmForTests();
       expect(await loadFiltersWasm()).toBe(true);
-      const frames: RgbaImage[] = [
-        noise(2, 2, 1), noise(1, 9, 2), noise(9, 1, 3), noise(2, 13, 4), noise(13, 2, 5), noise(3, 7, 6),
-        noise(64, 48, 7), flat(40, 30), edge(48, 40, 0, 8), edge(48, 40, 45, 9), edge(48, 40, 90, 10),
-      ];
-      for (const img of frames) {
-        for (const radius of [2, 6, 8]) {
-          for (const anisotropy of [0, 2, 6]) {
-            for (const tensorRadius of [1, 2, 6]) compareCell(img, { radius, tensorRadius, anisotropy });
-          }
+      const img = makeFrame();
+      for (const radius of [2, 6, 8]) {
+        for (const anisotropy of [0, 2, 6]) {
+          for (const tensorRadius of [1, 2, 6]) compareCell(img, { radius, tensorRadius, anisotropy });
         }
       }
-      // Defaults on larger frames, plus the dialog's minimum radius (1, clamped to 2 by both paths).
-      compareCell(noise(300, 200, 11), {});
-      compareCell(edge(320, 240, 45, 12), { radius: 1, anisotropy: 0.5 });
-      compareCell(edge(640, 427, 30, 13), { radius: 6, tensorRadius: 2, anisotropy: 2 });
+    });
+
+    const largeParityFrames: ReadonlyArray<readonly [string, () => RgbaImage, KuwaharaOptions]> = [
+      ['noise 300x200 default', () => noise(300, 200, 11), {}],
+      ['edge 320x240 clamped radius', () => edge(320, 240, 45, 12), { radius: 1, anisotropy: 0.5 }],
+      ['edge 640x427', () => edge(640, 427, 30, 13), { radius: 6, tensorRadius: 2, anisotropy: 2 }],
+    ];
+
+    // Defaults on larger frames, plus the dialog's minimum radius (1, clamped to 2 by both paths).
+    // Measured up to 3.2 s per frame (640x427) in taskpolicy -b; 90 s preserves headroom under heavy parallel load.
+    it.each(largeParityFrames)('stays within 1/255 of JS on larger frames (%s)', async (_label, makeFrame, opts) => {
+      resetFiltersWasmForTests();
+      expect(await loadFiltersWasm()).toBe(true);
+      compareCell(makeFrame(), opts);
+    }, 90_000);
+
+    afterAll(() => {
       console.info(`kuwahara parity: ${totals.cells} cells, ${totals.differing} of ${totals.bytes} bytes differ`);
     });
 
@@ -346,7 +369,7 @@ describe('kuwahara.wasm', () => {
           kind: 'run', method: 'oilPaintImage', params, width: w, height: h, pixels: pixels.slice().buffer,
           identity: { requestId: 1, generation: 0, documentId: 'doc-a', layerId: 'layer-1', revision: 1 },
         });
-        for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+        await waitForUnderLoad(() => expect(posted).toHaveLength(1));
         expect(loads).toBe(1);
         expect(wasm.filtersWasmCallCount()).toBe(1);
         expect(posted[0]?.kind).toBe('ok');

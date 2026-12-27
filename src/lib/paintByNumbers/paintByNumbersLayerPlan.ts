@@ -26,8 +26,8 @@ export function buildPaintByNumbersGroupPlan({ document: doc, result, maxTexture
   const vectorLayers: Layer[] = [];
   const push = (name: string, content: VectorContent) => { const v = validateVectorContent(content); if (v?.shapes.length) vectorLayers.push(planNewShapeLayer(createRasterLayer({ width: doc.width, height: doc.height, name, parentId: group.id }), v, maxTextureSize)); };
   push('Paper', { shapes: [{ id: createId('paper'), path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: doc.width, y: 0 }, { x: doc.width, y: doc.height }, { x: 0, y: doc.height }] }] }, fill: { color: '#ffffff', alpha: 1, enabled: true }, stroke: { color: '#000000', alpha: 0, width: 0, enabled: false } }] });
-  const sIn = scale(result.innerLines); const sOut = scale(result.outerLines);
-  push('Field lines', { shapes: [...sIn.shapes, ...sOut.shapes] }); if (result.numberLines.shapes.length) push('Numbers', scale(result.numberLines));
+  const sIn = scale(result.innerLines); const sOut = scale(result.outerLines); const sFill = result.filledLines?.shapes.length ? scale(result.filledLines).shapes : [];
+  push('Field lines', { shapes: [...sFill, ...sIn.shapes, ...sOut.shapes] }); if (result.numberLines.shapes.length) push('Numbers', scale(result.numberLines));
   if (vectorLayers.length <= 1) return null;
   return { group, vectorLayers, after: replaceLayers(doc, [...doc.layers, group, ...vectorLayers], group.id), historyLabel: title };
 }

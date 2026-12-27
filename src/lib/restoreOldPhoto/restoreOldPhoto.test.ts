@@ -5,6 +5,7 @@ import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 import { findFading } from './findFading';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
+import { findTorn } from './findTorn';
 import { liftStainsInPlace } from './measureStain';
 import { mendLines } from './mendLines';
 import { readOldPhoto } from './readOldPhoto';
@@ -64,8 +65,8 @@ it('lays the repairs on a print where it lies, also when it is not laid straight
   const corners = [{ x: 60, y: 40 }, { x: 250, y: 20 }, { x: 280, y: 210 }, { x: 30, y: 200 }] as const;
   const empty = { width: 1, height: 1, data: new Uint8Array(4) };
   const old: OldPhoto = {
-    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], stains: [],
-    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null },
+    photo: { width: WIDTH, height: HEIGHT }, page: { width: 200, height: 160 }, corners: [...corners], straight: null, faults: [{ id: 'dust', isSure: true }], dust: [], lines: [], faintLines: [], torn: [], stains: [],
+    contrast: null, faded: null, yellowing: null, soft: null, small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null },
   };
   const dust = { x: 50, y: 40, width: 100, height: 80, columns: 100, rows: 80 };
   const quad = restoreLayers(old, { dust }, { width: WIDTH, height: HEIGHT, parentId: null, isStraight: false })[0]!.layer.quad!;
@@ -110,4 +111,100 @@ it('takes an uneven white line for a scratch, and the even rail of a ship for a 
   const surest = (image: RestoreImage) => Math.max(0, ...findLines(image, 0).map(({ certainty }) => certainty));
   expect(surest(withLine((y) => 215 + 25 * Math.sin(y / 9), (y) => 1.2 + 0.7 * Math.sin(y / 23)))).toBeGreaterThan(0.5);
   expect(surest(withLine(() => 165, () => 2.5))).toBeLessThan(0.5);
+});
+
+it('finds a ragged torn corner with a fiber rim, leaves it off by default, and fills only inside the tear', () => {
+  const width = 320, height = 240, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const grain = ((x * 7919 + y * 104729) % 13) - 6;
+    const base = 110 + ((x >> 3) + (y >> 3)) % 2 * 18 + grain;
+    const u = width - 1 - x, v = y;
+    const wiggle = 4.5 * Math.sin((u - v) * 0.24) + 2.5 * Math.cos((u - v) * 0.58);
+    const gone = (1 - u / 88 - v / 78) * 56 + wiggle;
+    const rgb = gone > 0 ? [250, 250, 250] : gone > -3.5 ? [238, 233, 222] : [base - 15, base, base + 12];
+    data.set([Math.max(0, Math.min(255, rgb[0]!)), Math.max(0, Math.min(255, rgb[1]!)), Math.max(0, Math.min(255, rgb[2]!)), 255], (y * width + x) * 4);
+  }
+  const image = { width, height, data };
+  expect(findTorn(image)).toHaveLength(1);
+  const old = read(image);
+  const fault = old.faults.find(({ id }) => id === 'torn');
+  expect(fault?.isSure).toBe(true);
+  expect(isRepaired(usualSettings(old.faults), 'torn')).toBe(false);
+  expect(old.torn.length).toBeGreaterThan(0);
+  // Corner pixels inside the tear are no longer bright scanner bed.
+  expect(image.data[(4 * width + (width - 5)) * 4]!).toBeLessThan(200);
+  // Pixels well outside the torn corner stay untouched.
+  const outside = ((height - 20) * width + 20) * 4;
+  expect(old.torn.some((p) => 20 >= p.x && 20 < p.x + p.width && height - 20 >= p.y && height - 20 < p.y + p.height && p.data[((height - 20 - p.y) * p.width + (20 - p.x)) * 4 + 3] === 255)).toBe(false);
+  expect(image.data[outside]).toBeLessThan(200);
+});
+
+it('leaves a plain white sky running to a corner unoffered', () => {
+  const width = 320, height = 240, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const grain = ((x * 7919 + y * 104729) % 7) - 3;
+    // Plain white sky in the top-left fading smoothly into pale blue sky, with ground below.
+    const t = Math.max(0, Math.min(1, (x / 180 + y / 110 - 0.55) / 0.45));
+    const isGround = y > 135;
+    const rgb = isGround ? [85 + grain, 98 + grain, 74 + grain]
+      : [252 - 58 * t, 252 - 36 * t, 252 - 12 * t];
+    data.set([Math.round(rgb[0]!), Math.round(rgb[1]!), Math.round(rgb[2]!), 255], (y * width + x) * 4);
+  }
+  const image = { width, height, data };
+  expect(findTorn(image)).toEqual([]);
+  const old = read(image);
+  expect(old.faults.some(({ id }) => id === 'torn')).toBe(false);
+});
+
+it('detects grayscale, warm, dark-bed and wide-bevel tears while rejecting a straight window edge', () => {
+  const makeCorner = (bed: readonly [number, number, number], rim: readonly [number, number, number], photoRgb: readonly [number, number, number], rimW = 3.5, ragged = true): RestoreImage => {
+    const width = 320, height = 240, data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const grain = ((x * 7919 + y * 104729) % 13) - 6 + (((x >> 3) + (y >> 3)) % 2 ? 10 : -10);
+      const u = width - 1 - x, v = y;
+      const wiggle = ragged ? 4.5 * Math.sin((u - v) * 0.24) + 2.5 * Math.cos((u - v) * 0.58) : 0;
+      const gone = ragged ? (1 - u / 88 - v / 78) * 56 + wiggle : (x < 90 && y < 120 ? 10 : x < 93 && y < 123 ? -1 : -20);
+      const rgb = gone > 0 ? bed : gone > -rimW ? rim : [photoRgb[0] + grain, photoRgb[1] + grain, photoRgb[2] + grain];
+      data.set([Math.max(0, Math.min(255, Math.round(rgb[0]!))), Math.max(0, Math.min(255, Math.round(rgb[1]!))), Math.max(0, Math.min(255, Math.round(rgb[2]!))), 255], (y * width + x) * 4);
+    }
+    return { width, height, data };
+  };
+  expect(findTorn(makeCorner([250, 250, 250], [232, 232, 232], [100, 100, 100]))).toHaveLength(1);
+  expect(findTorn(makeCorner([250, 250, 250], [238, 233, 222], [185, 170, 140]))).toHaveLength(1);
+  expect(findTorn(makeCorner([242, 238, 230], [235, 230, 220], [110, 100, 90]))).toHaveLength(1);
+  expect(findTorn(makeCorner([25, 25, 25], [238, 233, 222], [225, 220, 210]))).toHaveLength(1);
+  expect(findTorn(makeCorner([250, 250, 250], [238, 233, 222], [100, 105, 110], 5.5))).toHaveLength(1);
+  expect(findTorn(makeCorner([250, 250, 250], [235, 230, 220], [90, 95, 100], 3.5, false))).toEqual([]);
+});
+
+it('lifts a water stain whose rim strength varies round the ring without lifting the inside past the ground', () => {
+  const width = 480, height = 360, clean = new Uint8ClampedArray(width * height * 4), stained = new Uint8ClampedArray(width * height * 4);
+  const strongRim: number[] = [], weakRim: number[] = [], body: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = (y * width + x) * 4, dx = x - 240, dy = y - 180, r = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    const grain = 4 * Math.sin(x * 1.9) * Math.cos(y * 2.1), deep = 84 - r;
+    const share = deep <= -2 ? 0 : deep >= 2 ? 1 : ((deep + 2) / 4) ** 2 * (3 - 2 * ((deep + 2) / 4));
+    const rimStrength = 0.25 + 1.45 * (0.5 + 0.5 * Math.cos(ang));
+    const edge = share * Math.exp(-Math.max(0, deep) / 4.5) * rimStrength;
+    [192, 194, 196].forEach((value, c) => {
+      const base = value + grain;
+      clean[at + c] = base;
+      const innerGain = 1 - share * (1 - [0.95, 0.88, 0.74][c]!);
+      const rimGain = Math.exp(-edge * [0.22, 0.42, 0.78][c]!);
+      stained[at + c] = base * innerGain * rimGain;
+    });
+    clean[at + 3] = stained[at + 3] = 255;
+    if (deep > 10) body.push(at);
+    else if (deep >= 0 && deep <= 6) (Math.cos(ang) > 0.35 ? strongRim : Math.cos(ang) < -0.35 ? weakRim : []).push(at);
+  }
+  const err = (data: Uint8ClampedArray, pts: readonly number[]) =>
+    pts.reduce((sum, at) => sum + (Math.abs(data[at]! - clean[at]!) + Math.abs(data[at + 1]! - clean[at + 1]!) + Math.abs(data[at + 2]! - clean[at + 2]!)) / 3, 0) / pts.length;
+  const beforeStrong = err(stained, strongRim), beforeWeak = err(stained, weakRim);
+  const photo = { width, height, data: stained }, stains = findStains(photo);
+  expect(stains).toHaveLength(1);
+  liftStainsInPlace(photo, stains);
+  expect(err(stained, strongRim)).toBeLessThan(beforeStrong * 0.35);
+  expect(err(stained, weakRim)).toBeLessThan(beforeWeak * 0.45);
+  const meanLiftOver = body.reduce((sum, at) => sum + ((stained[at]! + stained[at + 1]! + stained[at + 2]!) - (clean[at]! + clean[at + 1]! + clean[at + 2]!)) / 3, 0) / body.length;
+  expect(meanLiftOver).toBeLessThan(6);
 });

@@ -1,4 +1,6 @@
+import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { sourceSelectionToDocument } from '@/lib/layer/layerTransform';
+import { cropMapPoint } from '@/tools/cropOutput';
 import {
   createSelectionFromNormalizedMask,
   type Selection,
@@ -10,7 +12,7 @@ import {
  */
 export type SelectionGeometryOperation =
   | Readonly<{ kind: 'resize'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
-  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }>; angle?: number; scale?: number }>
+  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }>; angle?: number; tip?: number; scale?: number }>
   | Readonly<{ kind: 'scale'; width: number; height: number; sampling?: 'bilinear' | 'nearest' }>
   | Readonly<{ kind: 'flip-horizontal' }>
   | Readonly<{ kind: 'flip-vertical' }>
@@ -41,9 +43,11 @@ function canonicalOperation(input: SelectionGeometryOperation): SelectionGeometr
     case 'crop': {
       const offset = input.offset;
       if (input.kind === 'crop' && input.angle !== undefined && !Number.isFinite(input.angle)) throw new Error('Selection crop angle must be finite.');
+      if (input.kind === 'crop' && input.tip !== undefined && !Number.isFinite(input.tip)) throw new Error('Selection crop tip must be finite.');
       if (input.kind === 'crop' && input.scale !== undefined && (!Number.isFinite(input.scale) || input.scale <= 0)) throw new Error('Selection crop scale must be positive and finite.');
       return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }),
         ...(input.kind === 'crop' && input.angle !== undefined ? { angle: input.angle } : {}),
+        ...(input.kind === 'crop' && input.tip !== undefined ? { tip: input.tip } : {}),
         ...(input.kind === 'crop' && input.scale !== undefined ? { scale: input.scale } : {}) });
     }
     case 'scale': return Object.freeze({ kind: 'scale', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
@@ -101,7 +105,7 @@ function translation(operation: SelectionGeometryOperation): { width: number; he
 
 /** A crop that rotates or rescales resamples through the layer transform instead of translating. */
 function isResamplingCrop(operation: SelectionGeometryOperation): operation is Extract<SelectionGeometryOperation, { kind: 'crop' }> {
-  return operation.kind === 'crop' && (Boolean(operation.angle) || (operation.scale ?? 1) !== 1);
+  return operation.kind === 'crop' && (Boolean(operation.angle) || Boolean(operation.tip) || (operation.scale ?? 1) !== 1);
 }
 
 function outputShape(source: Selection, operation: SelectionGeometryOperation): { width: number; height: number; unchanged: boolean } {
@@ -237,8 +241,17 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
     const scale = plan.operation.scale ?? 1;
     const sourceSize = { w: plan.source.width, h: plan.source.height };
     const size = { w: sourceSize.w * scale, h: sourceSize.h * scale };
-    const offset = { x: plan.operation.offset.x * scale, y: plan.operation.offset.y * scale };
-    return sourceSelectionToDocument(plan.source, { size, sourceSize, offset, rotation: plan.operation.angle ?? 0 }, plan);
+    const { angle = 0, offset: rawOffset, tip = 0 } = plan.operation;
+    const offset = { x: rawOffset.x * scale, y: rawOffset.y * scale };
+    if (tip) {
+      const map = (x: number, y: number) => {
+        const mapped = cropMapPoint({ x, y }, plan.source, angle, tip);
+        return { x: (mapped.x + rawOffset.x) * scale, y: (mapped.y + rawOffset.y) * scale };
+      };
+      const quad = layerQuadFromCorners([map(0, 0), map(sourceSize.w, 0), map(sourceSize.w, sourceSize.h), map(0, sourceSize.h)]);
+      return sourceSelectionToDocument(plan.source, { size, sourceSize, offset: { x: 0, y: 0 }, rotation: 0, ...(quad ? { quad } : {}) }, plan);
+    }
+    return sourceSelectionToDocument(plan.source, { size, sourceSize, offset, rotation: angle }, plan);
   }
   const shift = translation(plan.operation);
   const output = shift

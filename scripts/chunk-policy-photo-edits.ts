@@ -140,6 +140,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-color-old-photo': [
     'src/lib/colorOldPhoto/coverUnder.ts',
     'src/lib/colorOldPhoto/materialSwatches.ts',
+    'src/lib/colorOldPhoto/prepareFinderPhoto.ts',
     'src/lib/colorOldPhoto/previewTiles.ts',
     'src/lib/colorOldPhoto/segmentClickedThing.ts',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',
@@ -250,6 +251,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Filter ▸ Paint by Numbers…: its window, vector tracing/PDF code, and worker client.
   'menu-rare-paint-by-numbers': [
     'src/lib/paintByNumbers/paintByNumbersCurves.ts',
+    'src/lib/paintByNumbers/paintByNumbersFaces.ts',
     'src/lib/paintByNumbers/paintByNumbersFields.ts',
     'src/lib/paintByNumbers/paintByNumbersLayerPlan.ts',
     'src/lib/paintByNumbers/paintByNumbersLines.ts',
@@ -481,6 +483,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts', 'src/ui/canvas/look-commands-lazy/subjectInBox.ts', 'src/lib/selection/boxCutout.ts', 'src/lib/vector/traceColor.ts'],
   // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
   'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
+  // Vertical perspective and roll detection for Crop's Auto: loaded only when Auto runs.
+  'menu-rare-sure-perspective': ['src/tools/surePerspective.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
@@ -543,5 +547,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
     'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts',
+  ],
+  // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
+  'menu-rare-auto-lens-correction': [
+    'src/tools/autoLensCorrection.ts',
+    'src/tools/autoLensCorrectionClient.ts',
+    'src/tools/autoLensCorrection.worker.ts',
   ],
 } as const;

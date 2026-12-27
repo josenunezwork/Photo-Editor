@@ -39,12 +39,13 @@ function makeOldPhoto(options: { readonly withAngle?: boolean } = {}): OldPhoto 
     dust: [],
     lines: [],
     faintLines: [],
+    torn: [],
     stains: [],
     contrast: { lowInput: 0.08, highInput: 0.92, gamma: 1.05 },
     faded: null,
     yellowing: null,
     soft: null,
-    small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null },
+    small: { photo: empty, angle: null, dust: null, lines: null, faintLines: null, torn: null },
   };
 }
 
@@ -118,5 +119,13 @@ describe('keepRestoredPhoto', () => {
     const group = after.layers.find((layer) => layer.type === 'group' && layer.name === COPY.title);
     expect(group).toBeDefined();
     expect(after.activeLayerId).toBe(group!.id);
+  });
+
+  it('refuses without inserting an empty group when torn was named but had no fill patches', async () => {
+    const { document, base } = openPhoto();
+    const old: OldPhoto = { ...makeOldPhoto({ withAngle: false }), faults: [{ id: 'torn', isSure: true, count: 1 }], contrast: null, torn: [] };
+    const settings = { ...usualSettings(old.faults), on: { ...usualSettings(old.faults).on, torn: true } };
+    expect(await keepRestoredPhoto({ document, top: base, seen: document }, old, settings, new AbortController().signal, () => undefined)).toBe(COPY.failed);
+    expect(useEditorStore.getState().document!.layers).toHaveLength(1);
   });
 });

@@ -3252,7 +3252,9 @@ describe('the project page sections of waves 3 and 4', () => {
   it('keeps numeric crop and angle-rotation commands in their own on-demand chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/dialogs/cropGeometryCommands.ts', mode)).toBe('menu-rare-crop-commands');
+      expect(manualChunkForPinnedSource('/project/src/tools/surePerspective.ts', mode)).toBe('menu-rare-sure-perspective');
     }
     expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('menu-rare-sure-perspective')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });
