@@ -20,6 +20,7 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/overlay-text|margin-text|text-or-marks/u, 'There is writing in the photo.'],
   [/cropped-at-source-frame|clipped/u, 'The photo cuts the product off.'],
   [/^not-separated|no-subject|empty-subject|split-subject/u, 'The product could not be told from what is behind it.'],
+  [/edge-disagreement/u, 'The outline does not follow the edge of the product. A part of it may be missing.'],
   [/background-residual/u, 'Some of the old background is left at the edge or in the shadow of the product.'],
 ];
 

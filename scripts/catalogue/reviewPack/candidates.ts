@@ -34,7 +34,9 @@ export async function readSecondOutlines(root: string): Promise<ReadonlyMap<stri
   return new Map((value.pictures as { source: string; outputs: ReviewFile[] }[]).map(({ source, outputs }) => [source, outputs]));
 }
 
-export function lookCandidates(row: MethodRunRow, second: ReadonlyMap<string, readonly ReviewFile[]>): ReviewCandidate[] {
+/** A picture made from an outline somebody showed (`method show`) stands alone: beside another one, a reviewer would only compare outlines. */
+export function lookCandidates(row: MethodRunRow, second: ReadonlyMap<string, readonly ReviewFile[]>, shown?: readonly ReviewFile[]): ReviewCandidate[] {
   if (row.status === 'written') return candidate(row.outputs);
+  if (shown) return candidate(shown);
   return offered([...candidate(row.outputs.filter(output => output.path.startsWith('needs-check' + sep))), ...candidate(second.get(row.source) ?? [])]);
 }

@@ -20,7 +20,7 @@ export interface ThingsLeftOut { readonly mask: Uint8Array; readonly places: rea
 const MOST = 3;
 
 /** `photo` with every place of `over` in the colors of the ground beside it, along its row and its column. */
-function paintedOver({ width, height, rgba }: ShownPhoto, over: Uint8Array): ShownPhoto {
+export function paintedOver({ width, height, rgba }: ShownPhoto, over: Uint8Array): ShownPhoto {
   const out = rgba.slice(), sum = new Float32Array(over.length * 3), weight = new Float32Array(over.length);
   for (const [lines, length, step, next] of [[height, width, 1, width], [width, height, width, 1]] as const) {
     for (let line = 0; line < lines; line += 1) for (let k = 0; k < length; k += 1) {
