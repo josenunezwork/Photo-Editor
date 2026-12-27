@@ -1,5 +1,6 @@
 /** Main-thread client for `steady.worker.ts`, with AbortSignal termination and synchronous test fallback. */
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
+import { computeEdgeKeepMask } from './steadyEdgeKeep';
 import { snapClosedLasso, type SnapClosedLassoOptions, type SteadyLassoResult } from './steadyLassoMath';
 import type { SteadyWorkerJob, SteadyWorkerReply } from './steady.worker';
 
@@ -13,10 +14,7 @@ function retire(): void {
   pending.clear();
 }
 
-export async function snapClosedLassoOffMain(
-  photo: HandPhoto, rough: readonly HandPoint[], options: SnapClosedLassoOptions, signal?: AbortSignal,
-): Promise<SteadyLassoResult | null | undefined> {
-  if (signal?.aborted) return undefined;
+function ensureWorker(): Worker | null {
   if (!worker && !unavailable && typeof Worker === 'function') {
     try { worker = new Worker(new URL('./steady.worker.ts', import.meta.url), { type: 'module' }); } catch { unavailable = true; }
     if (worker) {
@@ -29,16 +27,40 @@ export async function snapClosedLassoOffMain(
       worker.onerror = () => { unavailable = true; retire(); };
     }
   }
-  if (!worker) return snapClosedLasso(photo, rough, options);
+  return worker;
+}
+
+async function runWorkerJob(work: SteadyWorkerJob, transfer: Transferable[], signal?: AbortSignal): Promise<SteadyWorkerReply | null> {
+  const active = ensureWorker();
+  if (!active) return null;
   if (idleTimer !== null) { clearTimeout(idleTimer); idleTimer = null; }
-  const id = ++seq, work: SteadyWorkerJob = { photo, rough, options };
-  const transfer: Transferable[] = photo.data.byteOffset === 0 && photo.data.byteLength === photo.data.buffer.byteLength ? [photo.data.buffer as ArrayBuffer] : [];
-  const reply = await new Promise<SteadyWorkerReply | null>((resolve) => {
+  const id = ++seq;
+  return new Promise<SteadyWorkerReply | null>((resolve) => {
     const onAbort = () => { pending.delete(id); retire(); resolve(null); };
     signal?.addEventListener('abort', onAbort, { once: true });
     pending.set(id, (r) => { signal?.removeEventListener('abort', onAbort); resolve(r); });
-    try { worker!.postMessage({ id, work }, transfer); } catch { signal?.removeEventListener('abort', onAbort); pending.delete(id); resolve(null); }
+    try { active.postMessage({ id, work }, transfer); } catch { signal?.removeEventListener('abort', onAbort); pending.delete(id); resolve(null); }
   });
+}
+
+export async function snapClosedLassoOffMain(
+  photo: HandPhoto, rough: readonly HandPoint[], options: SnapClosedLassoOptions, signal?: AbortSignal,
+): Promise<SteadyLassoResult | null | undefined> {
   if (signal?.aborted) return undefined;
-  return reply?.done ? reply.result : photo.data.byteLength === 0 ? null : snapClosedLasso(photo, rough, options);
+  if (!ensureWorker()) return snapClosedLasso(photo, rough, options);
+  const transfer: Transferable[] = photo.data.byteOffset === 0 && photo.data.byteLength === photo.data.buffer.byteLength ? [photo.data.buffer as ArrayBuffer] : [];
+  const reply = await runWorkerJob({ kind: 'lasso', photo, rough, options }, transfer, signal);
+  if (signal?.aborted) return undefined;
+  return reply?.done && reply.kind === 'lasso' ? reply.result : photo.data.byteLength === 0 ? null : snapClosedLasso(photo, rough, options);
+}
+
+export async function computeEdgeKeepMaskOffMain(
+  photo: HandPhoto, seed: HandPoint, seedRadius: number, signal?: AbortSignal,
+): Promise<Float32Array | null> {
+  if (signal?.aborted) return null;
+  if (!ensureWorker()) return computeEdgeKeepMask(photo, seed, { seedRadius }).alpha;
+  const transfer: Transferable[] = photo.data.byteOffset === 0 && photo.data.byteLength === photo.data.buffer.byteLength ? [photo.data.buffer as ArrayBuffer] : [];
+  const reply = await runWorkerJob({ kind: 'edgeKeep', photo, seed, seedRadius }, transfer, signal);
+  if (signal?.aborted) return null;
+  return reply?.done && reply.kind === 'edgeKeep' ? reply.alpha : photo.data.byteLength === 0 ? null : computeEdgeKeepMask(photo, seed, { seedRadius }).alpha;
 }

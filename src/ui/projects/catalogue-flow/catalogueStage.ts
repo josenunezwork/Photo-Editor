@@ -51,6 +51,7 @@ export type CataloguePrimary =
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
+  | { readonly kind: 'show-todo'; readonly label: string; readonly count: number }
   | { readonly kind: 'export'; readonly label: string; readonly retryRemaining?: true }
   /** Before any look: opens the Looks dialog through the header Looks… button's own handler. */
   | { readonly kind: 'open-looks'; readonly label: string }
@@ -125,7 +126,9 @@ export interface CatalogueStageInputs {
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null;
     /** Of `changed`, the originals the person chose that no export has sent yet. */
-    readonly originalsToSend?: number } | null;
+    readonly originalsToSend?: number;
+    /** Of `changed`, untouched `todo` photos left out on purpose when the last export sent finished photos. */
+    readonly untouched?: number } | null;
   readonly canChooseLook: boolean;
   /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
   readonly firstRun?: boolean;
@@ -230,7 +233,12 @@ function runSplit(waiting: ProjectWaiting, inputs: CatalogueStageInputs): Catalo
 
 function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | undefined {
   if (!delivery || delivery.changed === null || delivery.changed === 0) return undefined;
-  return delivery.originalsToSend === delivery.changed ? COPY.originalsToSend(delivery.changed) : COPY.changedSince(delivery.changed);
+  const untouched = Math.min(delivery.changed, Math.max(0, delivery.untouched ?? 0));
+  const ready = delivery.changed - untouched;
+  if (ready === 0) return COPY.stillToDoPhotos(untouched);
+  const line = delivery.originalsToSend === ready ? COPY.originalsToSend(ready)
+    : untouched > 0 ? COPY.changedSinceShort(ready) : COPY.changedSince(ready);
+  return untouched > 0 ? `${line} · ${COPY.stillToDo(untouched)}` : line;
 }
 
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
@@ -386,11 +394,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (delivery) {
     const last = COPY.lastExport(delivery.when, delivery.summary);
     if (delivery.changed !== null && delivery.changed > 0) {
-      const originalsOnly = delivery.originalsToSend === delivery.changed;
-      return result('changed-since-export', originalsOnly ? COPY.originalsToSend(delivery.changed) : COPY.changedSince(delivery.changed), 'quiet', {
-        kind: 'export-changed', count: delivery.changed,
-        label: PROJECT_DELIVERY_LEDGER_COPY.exportChanged(delivery.changed),
-        ariaLabel: PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(delivery.changed),
+      const untouched = Math.min(delivery.changed, Math.max(0, delivery.untouched ?? 0));
+      const ready = delivery.changed - untouched;
+      if (ready === 0) {
+        return result('changed-since-export', COPY.stillToDoPhotos(untouched), 'quiet', {
+          kind: 'show-todo', label: COPY.showThem, count: untouched,
+        }, importNote ?? last);
+      }
+      const originalsOnly = delivery.originalsToSend === ready;
+      const headline = originalsOnly ? COPY.originalsToSend(ready) : untouched > 0 ? COPY.changedSinceShort(ready) : COPY.changedSince(ready);
+      return result('changed-since-export', untouched > 0 ? `${headline} · ${COPY.stillToDo(untouched)}` : headline, 'quiet', {
+        kind: 'export-changed', count: ready,
+        label: PROJECT_DELIVERY_LEDGER_COPY.exportChanged(ready),
+        ariaLabel: PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(ready),
       }, importNote ?? [delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
     }
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
@@ -434,19 +450,22 @@ export function projectStatusBandShown(stage: CatalogueStage): boolean {
   return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
 }
 
-/** The band's action is an export: the header's own Export Photos… would be a second way in. */
+/** The band already carries an export door (primary or beside Show Them), so the header's Export Photos… steps into ⋯. */
 export function projectStatusBandOffersExport(stage: CatalogueStage): boolean {
-  return projectStatusBandShown(stage) && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed');
+  return projectStatusBandShown(stage)
+    && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed' || stage.primary?.kind === 'show-todo');
 }
 
 /**
  * The band owns the page's one filled primary when its action is an export, Keep All Ready, Look Through the Rest, Looks… before any look, or Review of photos
- * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
+ * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop, Show Them,
  * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function projectStatusBandFillsPrimary(stage: CatalogueStage): boolean {
-  return projectStatusBandOffersExport(stage)
-    || (projectStatusBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || stage.primary?.kind === 'open-looks' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+  return projectStatusBandShown(stage)
+    && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed'
+      || stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || stage.primary?.kind === 'open-looks'
+      || (stage.stage === 'checking' && stage.primary?.kind === 'waiting'));
 }
 
 /**

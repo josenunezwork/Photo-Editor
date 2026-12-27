@@ -1,5 +1,5 @@
 import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
-import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -13,6 +13,7 @@ import {
   type AskPrepPhotoStatisticsResponse,
   type AskPrepRecolorRequest,
   type AskPrepRecolorResult,
+  type AskPrepResolveObjectCutoutResponse,
   type AskPrepSetTileAnalyzeResponse,
   type AskPrepSetTileRenderResponse,
   type AskPrepSha256Response,
@@ -25,6 +26,10 @@ import type {
   AskSetTileRenderInput,
   AskSetTileRenderOutput,
 } from './askSetWorkerOps';
+import type {
+  AskObjectCutoutResolveInput,
+  AskObjectCutoutResolveResult,
+} from './creativePartnerCutoutChoice';
 
 export interface AskPreparationWorkerLike {
   onmessage: ((event: MessageEvent<AskPreparationWorkerResponse>) => void) | null;
@@ -43,6 +48,29 @@ for (let i = 0; i < 256; i += 1) {
 
 export function askPreparationWorkerAvailable(): boolean {
   return typeof Worker !== 'undefined';
+}
+
+/** Runs `work(start, end)` across `[0, total)` in bounded chunks, yielding whenever input is due. */
+async function runChunkedAskRange(
+  total: number,
+  chunkSize: number,
+  work: (start: number, end: number) => void,
+  options?: { readonly signal?: AbortSignal },
+): Promise<boolean> {
+  if (options?.signal?.aborted) return false;
+  const step = Math.max(1, Math.trunc(chunkSize));
+  let sliceStart = performance.now();
+  for (let start = 0; start < total; start += step) {
+    if (options?.signal?.aborted) return false;
+    const end = Math.min(total, start + step);
+    work(start, end);
+    if (end < total && shouldYieldAskSlice(sliceStart)) {
+      const ok = await yieldToAskInput(options?.signal);
+      if (!ok) return false;
+      sliceStart = performance.now();
+    }
+  }
+  return !options?.signal?.aborted;
 }
 
 async function chunkedAlpha8Digest(
@@ -524,6 +552,33 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       if (!ok) return null;
       const fallback = await executeAskPreparationRequest({ id: 0, kind: 'set-tile-render', payload });
       if (!fallback.response.ok || fallback.response.kind !== 'set-tile-render') return null;
+      return fallback.response.result;
+    },
+
+    async resolveAskObjectCutout(
+      payload: AskObjectCutoutResolveInput,
+      signal?: AbortSignal,
+    ): Promise<AskObjectCutoutResolveResult | null> {
+      if (signal?.aborted) return null;
+      const canTransfer = payload.finderAlpha.buffer instanceof ArrayBuffer
+        && payload.finderAlpha.byteOffset === 0
+        && payload.finderAlpha.byteLength === payload.finderAlpha.buffer.byteLength;
+      const response = await callWorker(
+        id => ({
+          request: { id, kind: 'resolve-ask-object-cutout', payload },
+          transfer: canTransfer ? [payload.finderAlpha.buffer] : undefined,
+        }),
+        signal,
+      );
+      if (response) {
+        if (!response.ok || response.kind !== 'resolve-ask-object-cutout') return null;
+        return (response as AskPrepResolveObjectCutoutResponse).result;
+      }
+      if (signal?.aborted || payload.finderAlpha.length === 0) return null;
+      const ok = await yieldToAskInput(signal, { background: true });
+      if (!ok) return null;
+      const fallback = await executeAskPreparationRequest({ id: 0, kind: 'resolve-ask-object-cutout', payload });
+      if (!fallback.response.ok || fallback.response.kind !== 'resolve-ask-object-cutout') return null;
       return fallback.response.result;
     },
 

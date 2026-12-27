@@ -13,7 +13,7 @@ export interface ConvolveSourceWindow {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  readonly data: Uint8Array;
+  readonly data: Uint8Array | Uint8ClampedArray;
 }
 
 function isCoverageReader(value: ArrayLike<number> | StrokeCoverageReader): value is StrokeCoverageReader {
@@ -46,7 +46,7 @@ export function convolveKernel(mode: ConvolveMode, rate: number, width: number, 
   return { sigma, gain: mode === 'blur' ? 1 : -0.8 * strength, radius: Math.ceil(sigma * 3) };
 }
 
-/** One side of the normalised gaussian: the weight at each distance from 0 to the radius. */
+/** The normalised gaussian: the weight of each tap from -radius to radius. */
 function kernelWeights({ sigma, radius }: ConvolveKernel): Float64Array {
   const weights = new Float64Array(radius + 1);
   let total = 0;
@@ -55,7 +55,7 @@ function kernelWeights({ sigma, radius }: ConvolveKernel): Float64Array {
     weights[distance] = weight;
     total += distance === 0 ? weight : 2 * weight;
   }
-  return weights.map((weight) => weight / total);
+  return Float64Array.from({ length: radius * 2 + 1 }, (_, tap) => weights[Math.abs(tap - radius)]! / total);
 }
 
 /**
@@ -96,11 +96,11 @@ export function convolveRegion(
   kernel: ConvolveKernel,
   out?: Uint8Array,
   opacity = 1,
+  edgeMask?: ((x: number, y: number) => number) | null,
 ): Uint8Array {
   const { x: rx, y: ry, w: rw, h: rh } = rect;
   const bytes = rw * rh * 4;
-  const buffer = out && out.length >= bytes ? out : new Uint8Array(bytes);
-  const output = buffer.length === bytes ? buffer : buffer.subarray(0, bytes);
+  const output = (out && out.length >= bytes ? out : new Uint8Array(bytes)).subarray(0, bytes);
   if (rw <= 0 || rh <= 0) return output;
 
   const { gain, radius } = kernel;
@@ -109,73 +109,124 @@ export function convolveRegion(
     || source.x > needed.x || source.y > needed.y
     || source.x + source.width < needed.x + needed.w || source.y + source.height < needed.y + needed.h
     || source.data.length < source.width * source.height * 4 || coverage.length < rw * rh) {
-    throw new Error('Convolve region lies outside its source window.');
+    throw new Error('Convolve: outside its source window.');
   }
 
   const src = source.data;
-  const weights = kernelWeights(kernel);
+  const srcAt = (x: number, y: number): number => ((y - source.y) * source.width + x - source.x) * 4;
+  for (let row = 0; row < rh; row += 1) {
+    const srcStart = srcAt(rx, ry + row);
+    output.set(src.subarray(srcStart, srcStart + rw * 4), row * rw * 4);
+  }
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
 
-  // Across: alpha-weighted colour and alpha, for the rows the pass down the columns reads.
-  const across = new Float32Array(rw * needed.h * 4);
-  for (let row = 0; row < needed.h; row += 1) {
-    const start = ((needed.y + row - source.y) * source.width - source.x) * 4;
-    for (let col = 0; col < rw; col += 1) {
-      const x = rx + col;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      for (let offset = -radius; offset <= radius; offset += 1) {
-        const tap = start + Math.min(width - 1, Math.max(0, x + offset)) * 4;
-        const weight = weights[Math.abs(offset)]! * (src[tap + 3]! / 255);
-        r += src[tap]! * weight;
-        g += src[tap + 1]! * weight;
-        b += src[tap + 2]! * weight;
-        a += weight;
-      }
-      const target = (row * rw + col) * 4;
-      across[target] = r;
-      across[target + 1] = g;
-      across[target + 2] = b;
-      across[target + 3] = a;
-    }
-  }
+  const weights = kernelWeights(kernel);
+  const tapCount = weights.length;
 
-  for (let row = 0; row < rh; row += 1) {
-    const y = ry + row;
-    for (let col = 0; col < rw; col += 1) {
-      const target = (row * rw + col) * 4;
-      const self = ((y - source.y) * source.width + rx + col - source.x) * 4;
-      const selfAlpha = src[self + 3]!;
-      const rawCoverage = coverage[row * rw + col] ?? 0;
-      const amount = (rawCoverage >= 1 ? 1 : rawCoverage > 0 ? rawCoverage : 0) * clampedOpacity;
-      output[target] = src[self]!;
-      output[target + 1] = src[self + 1]!;
-      output[target + 2] = src[self + 2]!;
-      output[target + 3] = selfAlpha;
-      // Nothing of a clear texel is visible; its stored colour is not image content.
-      if (!(amount > 0) || selfAlpha === 0) continue;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
-      for (let offset = -radius; offset <= radius; offset += 1) {
-        const tap = ((Math.min(height - 1, Math.max(0, y + offset)) - needed.y) * rw + col) * 4;
-        const weight = weights[Math.abs(offset)]!;
-        r += across[tap]! * weight;
-        g += across[tap + 1]! * weight;
-        b += across[tap + 2]! * weight;
-        a += across[tap + 3]! * weight;
+  // Tile large sparse rects into 64 px blocks so uncovered regions skip edgeMask evaluation and horizontal passes.
+  const stride = edgeMask ? 5 : 4;
+  const blockSize = Math.max(rw, rh) <= 128 ? 128 : 64;
+  let maskWin: Float32Array | null = null;
+  let across: Float32Array = new Float32Array(0);
+  const roomFor = (kept: Float32Array | null, length: number): Float32Array => (kept && kept.length >= length ? kept : new Float32Array(length));
+
+  for (let by0 = 0; by0 < rh; by0 += blockSize) {
+    const by1 = Math.min(rh, by0 + blockSize);
+    for (let bx0 = 0; bx0 < rw; bx0 += blockSize) {
+      const bx1 = Math.min(rw, bx0 + blockSize);
+      let cx0 = bx1;
+      let cx1 = bx0;
+      let cy0 = by1;
+      let cy1 = by0;
+      for (let row = by0; row < by1; row += 1) {
+        const covRow = row * rw;
+        const srcRow = srcAt(rx, ry + row);
+        for (let col = bx0; col < bx1; col += 1) {
+          if (!(coverage[covRow + col]! > 0) || src[srcRow + col * 4 + 3] === 0) continue;
+          cx0 = Math.min(cx0, col);
+          cx1 = Math.max(cx1, col + 1);
+          cy0 = Math.min(cy0, row);
+          cy1 = row + 1;
+        }
       }
-      const mixed = (channel: number, blurred: number): number => {
-        const own = src[self + channel]!;
-        const filtered = Math.min(255, Math.max(0, own + gain * (blurred - own * a)));
-        return Math.round(own + (filtered - own) * amount);
-      };
-      output[target] = mixed(0, r);
-      output[target + 1] = mixed(1, g);
-      output[target + 2] = mixed(2, b);
+      if (cx1 <= cx0) continue;
+
+      const bw = cx1 - cx0;
+      const { x: nx0, y: ny0, w: nw, h: nh } = convolveSourceRect({ x: rx + cx0, y: ry + cy0, w: bw, h: cy1 - cy0 }, width, height, radius);
+
+      if (edgeMask) {
+        maskWin = roomFor(maskWin, nw * nh);
+        for (let row = 0; row < nh; row += 1) {
+          const y = ny0 + row;
+          for (let col = 0; col < nw; col += 1) {
+            maskWin[row * nw + col] = Math.min(1, Math.max(0, edgeMask(nx0 + col, y)));
+          }
+        }
+      }
+
+      across = roomFor(across, bw * nh * stride);
+
+      // Across: alpha-weighted colour and alpha (plus edge-mask weight when edge-kept), for the rows the vertical pass reads.
+      for (let row = 0; row < nh; row += 1) {
+        const start = srcAt(0, ny0 + row);
+        const maskRow = row * nw - nx0;
+        const acrossRowOffset = row * bw * stride;
+        for (let col = 0; col < bw; col += 1) {
+          const x = rx + cx0 + col;
+          let r = 0, g = 0, b = 0, a = 0, mSum = 0;
+          for (let t = 0; t < tapCount; t += 1) {
+            const tx = Math.min(width - 1, Math.max(0, x + t - radius));
+            const m = maskWin ? maskWin[maskRow + tx]! : 1;
+            const tap = start + tx * 4;
+            const base = weights[t]! * m;
+            const weight = base * (src[tap + 3]! / 255);
+            r += src[tap]! * weight;
+            g += src[tap + 1]! * weight;
+            b += src[tap + 2]! * weight;
+            a += weight;
+            mSum += base;
+          }
+          const target = acrossRowOffset + col * stride;
+          across[target] = r;
+          across[target + 1] = g;
+          across[target + 2] = b;
+          across[target + 3] = a;
+          if (maskWin) across[target + 4] = mSum;
+        }
+      }
+
+      for (let row = cy0; row < cy1; row += 1) {
+
+        const covRow = row * rw;
+        const srcRow = srcAt(rx, ry + row);
+        for (let col = cx0; col < cx1; col += 1) {
+          const amount = Math.min(1, coverage[covRow + col] ?? 0) * clampedOpacity;
+          const self = srcRow + col * 4;
+          // Nothing of a clear texel is visible; its stored colour is not image content.
+          if (!(amount > 0) || src[self + 3] === 0) continue;
+          let r = 0, g = 0, b = 0, a = 0, mSum = 0;
+          for (let t = 0; t < tapCount; t += 1) {
+            const tap = ((Math.min(height - 1, Math.max(0, ry + row + t - radius)) - ny0) * bw + col - cx0) * stride;
+            const weight = weights[t]!;
+            r += across[tap]! * weight;
+            g += across[tap + 1]! * weight;
+            b += across[tap + 2]! * weight;
+            a += across[tap + 3]! * weight;
+            if (maskWin) mSum += across[tap + 4]! * weight;
+          }
+          const invM = maskWin ? (mSum > 1e-4 ? 1 / mSum : 0) : 1;
+          const alphaNorm = a * invM;
+          const target = (covRow + col) * 4;
+          const mixed = (channel: number, blurred: number): number => {
+            const own = src[self + channel]!;
+            const filtered = Math.min(255, Math.max(0, own + gain * (blurred * invM - own * alphaNorm)));
+            return Math.round(own + (filtered - own) * amount);
+          };
+          output[target] = mixed(0, r);
+          output[target + 1] = mixed(1, g);
+          output[target + 2] = mixed(2, b);
+        }
+      }
     }
   }
 
@@ -196,6 +247,7 @@ export function convolveStroke(
   rect: StrokeDirtyRect | null,
   kernel: ConvolveKernel,
   opacity = 1,
+  edgeMask?: ((x: number, y: number) => number) | null,
 ): Uint8Array {
   const output = new Uint8Array(width * height * 4);
   if (source instanceof Uint8Array && source.length >= output.length) {
@@ -229,7 +281,7 @@ export function convolveStroke(
   // `output` still holds the source here and the region result lands in its own
   // buffer, so the whole drawable can serve as the source window without a copy.
   const whole: ConvolveSourceWindow = { x: 0, y: 0, width, height, data: output };
-  const pixels = convolveRegion(whole, width, height, regionCoverage, region, kernel, undefined, opacity);
+  const pixels = convolveRegion(whole, width, height, regionCoverage, region, kernel, undefined, opacity, edgeMask);
   for (let row = 0; row < region.h; row += 1) {
     output.set(pixels.subarray(row * region.w * 4, (row + 1) * region.w * 4), ((region.y + row) * width + region.x) * 4);
   }

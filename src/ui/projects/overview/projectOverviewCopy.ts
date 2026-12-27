@@ -23,5 +23,6 @@ export function projectNextStepWords(step: ProjectNextStep): string | null {
     case 'export': return `${countNoun(step.count, 'photo')} ready to export`;
     case 'export-changed': return `${countNoun(step.count, 'photo')} changed since export`;
     case 'finish-export': return `Export cut short · ${n(step.count)} left`;
+    case 'todo': return step.edited > 0 ? `${n(step.edited)} edited · ${n(step.todo)} to do` : `${countNoun(step.todo, 'photo')} still to do`;
   }
 }

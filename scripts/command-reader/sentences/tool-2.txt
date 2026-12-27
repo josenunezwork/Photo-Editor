@@ -1,0 +1,1747 @@
+# editor.tool.blursharpen
+paint a little extra crispness just over her eyes without sharpening the whole photo
+soften only the distracting license plate in the background by brushing over it
+let me dab softness onto a harsh pore or crease locally by hand
+i want to brush gentle crispness onto the jewelry so it sparkles while everything else stays soft
+locally defocus the messy clutter behind her shoulder with a brush stroke
+hand-paint clarity onto the cat's whiskers without adding noise to the smooth wall
+soften a harsh seam by brushing blur directly onto that one spot
+give me the brush that either softens or crisps up just the tiny area i paint over
+i want to rub a slight out-of-focus look onto the distracting sign in the back
+brush local sharpness onto the text on the bottle label by hand
+soften the sharp edge of a stray background pole with a quick brush pass
+paint crisp detail back onto the slightly soft eye lashes locally
+locally smooth out a rough harsh spot by stroking over it with a softening brush
+let me switch between painting softness and painting crispness right on specific spots
+dab a bit of blur over the private street number in the corner by hand
+bring out crisp texture on just the woven fabric strap using a local brush
+lightly soften the harsh specular edge on the glass with a brush stroke
+hand-paint localized focus onto the front flower petals alone
+take the harshness off a small distracting highlight by brushing blur onto it
+switch to the touch-up brush for painting local softness or sharpness
+blur tool
+sharpen brush tool
+local blur sharpen
+paint blur tool
+spot sharpen brush
+detail focus brush
+soften brush tool
+retouch focus brush
+teardrop blur tool
+local clarity brush
+soften locally
+crisp up spot
+paint blur
+paint sharpness
+focus brush
+spot blur
+local sharpen
+blur sharpen
+um her eyes are just a tiny bit soft compared to her cheek, i do not want to sharpen the entire noisy photo, give me the brush where i can paint crispness just over her eyes
+wait i do not want a whole-image filter, i just want to brush a little softness locally over the distracting text on the poster behind him
+so on this product shot the logo on the cap looks slightly hazy, let me switch to the blur and sharpen brush so i can crisp up just the letters
+hey give me the hand tool where i can dab blur onto a harsh spot or hold alt to paint sharpness onto a tiny detail
+actually instead of masking a filter layer for one tiny area, just hand me the local blur and sharpen brush
+listen i want to gently soften the busy branches right behind her ear by painting over them with a soft brush
+okay let us switch to the blur and sharpen brush so i can locally crisp up the ring on her finger
+can you select the blur and sharpen brush tool so i can soften that harsh edge by hand
+blr sharpen brush
+blurr tool pls
+sharpen brsh tool
+local blurr brsh
+blur shrapen tool
+paint blr locally
+shrp brush tool
+use the blur and sharpen brush to crisp up her 2 eyes
+paint local blur over the white sign on the right side
+brush a little sharpness onto the red logo on the front
+soften the harsh black line in the top corner with the blur brush
+crisp up the cat's left eye locally using the sharpen brush
+
+# editor.tool.brush
+let me paint soft freehand strokes onto this layer by hand
+hand me the main painting tool so i can shade smoothly on the mask
+i want to dab warm color loosely over the canvas with a soft round tip
+give me a regular paint applicator with smooth anti-aliased edges and adjustable softness
+let me sketch smooth strokes directly onto the photo with pressure sensitivity
+i need to paint black and white onto my layer mask to hide and reveal parts
+pick up the standard digital paintbrush so i can draw smooth flowing lines
+let me color in this area by hand with soft feathered strokes
+i want to paint a subtle glow onto a new layer using a big soft tip
+hand me the main freehand painting tool with opacity and flow controls
+let me brush white over this mask to bring back her shoulder smoothly
+switch to the everyday painting tool for smooth strokes and shading
+i want to lay down soft translucent washes of color by hand
+give me the tool for painting smooth strokes with round, chalk, or bristle tips
+let me hand-paint highlights onto the hair on a fresh layer
+i need the regular paintbrush to touch up this mask edge gently
+pick up the soft-edged drawing brush for smooth coloring
+let me stroke color freely across the canvas with smoothing on
+switch to the standard paintbrush tool so i can paint on this layer
+hand me the freehand paintbrush to draw smooth strokes
+paintbrush tool
+digital brush tool
+freehand paint tool
+mask painting brush
+soft brush tool
+draw with brush
+painting tool
+standard brush
+color brush tool
+pick brush
+paint freehand
+grab paintbrush
+use brush
+paint strokes
+soft brush
+painting brush
+switch to brush
+get brush
+um i just added a layer mask and now i want to paint smoothly with black and white to hide the extra bits of wall, hand me the regular brush tool please
+wait not the hard pixelated pencil and not the eraser, i want the normal paintbrush with soft edges and flow control
+so i created a blank layer above the portrait to paint a subtle warm rim light by hand, switch me to the brush tool
+hey give me the standard paintbrush so i can dab some color onto this sketch using a soft round tip
+actually let us switch back to the main brush tool so i can finish shading this mask edge
+listen i want to draw smooth freehand strokes with a chalk tip on my new layer, pick the brush tool for me
+okay i have my foreground color picked out now, hand me the paintbrush so i can start coloring
+can you switch to the brush tool right now so i can paint over this spot
+brsh tool
+paint brsh pls
+swich to brush
+grab the brsh
+painbrush tool
+use brsh tool
+pik brush
+switch to the brush tool to paint soft white strokes on the mask
+grab the paintbrush to dab warm orange glow on the top left
+use a 40 pixel soft brush to paint dark blue shadows on the new layer
+pick the brush tool to paint black over the right side of the mask
+hand me the paintbrush to draw smooth red strokes across the center
+
+# editor.tool.bucket
+pour solid color into this enclosed flat region with one click
+drench the entire white backdrop inside this line drawing at once
+instead of coloring this big empty box by hand with a brush, flood it with one tap
+fill every matching connected pixel under my pointer with my front color
+drop a solid coat of paint across this uniform area in a single click
+color inside the closed cartoon outline instantaneously
+flood this flat background shape with one solid shade
+i want to click once inside this circle and have it completely filled with paint
+dump one flat color into this matching region up to the borders
+tap a uniform area to swap all its matching pixels to my chosen swatch
+splash a single solid tone across this whole contiguous patch
+let me click inside each closed shape on this coloring page to fill it fast
+pour my foreground color into every connected pixel of the same tone
+flood-fill this plain backdrop layer with one click
+fill this flat empty zone cleanly without stroking back and forth
+drop flat paint into a bounded area with threshold control
+one-click fill for an even region on this layer
+cover this whole matching flat surface with my active color at once
+pour solid paint into the area i click on
+switch to the single-click area-filling pour tool
+paint bucket tool
+flood fill tool
+color fill bucket
+paint can tool
+pour fill tool
+fill area tool
+magic fill bucket
+solid flood tool
+drip bucket tool
+bucket tool
+fill bucket
+tap to fill
+paint can
+drop color
+fill area
+use bucket
+um i drew a clean black outline of a banner and i do not want to spend five minutes coloring the inside with a brush, hand me the bucket fill tool so i can pour color in with one click
+wait not a smooth two-color gradient, i just want to dump one flat solid color into this uniform white area, switch to bucket fill
+so on this flat icon i want to tap the grey background and swap all matching pixels to navy blue at once, give me the paint bucket tool
+hey let me flood-fill this empty layer with my foreground swatch in a single tap, pick the bucket tool please
+actually raise threshold or not, first just switch me to the bucket fill tool so i can click inside this shape
+listen instead of brushing over every corner of this flat box, let us use the flood fill bucket to drench it instantly
+okay i picked my exact swatch, now hand me the bucket fill tool so i can pour it into the background
+can you switch to the bucket fill tool right now so i can click-fill these flat shapes
+buket fill
+paint buket pls
+buckt tool
+flod fill tool
+swich to bucket
+buket fill tool
+pour colr tool
+use the bucket fill tool to pour bright red inside the white circle
+click the empty left half with the paint bucket to flood it with black
+switch to bucket fill to drench the 3 flat shapes in dark blue
+flood the uniform yellow background using the bucket tool
+tap inside the top box with bucket fill to coat it in white
+
+# editor.tool.clone
+copy a clean patch of grass from beside the trash can and stamp it right over the trash can
+sample a good piece of brick wall from the left and paint an exact duplicate over the graffiti
+replicate pixels verbatim from one healthy spot onto a damaged section
+this wire crosses a busy patterned wallpaper where healing smudges, let me stamp exact matching texture over it
+borrow a clean section of wooden floorboards and paint it straight over the scuff mark
+duplicate a second flower onto the empty corner by sampling the first one and brushing it in
+pick a source point on the clean tablecloth and paint its exact pattern over the spill
+stamp matching tiles from the next row over the cracked tile so the grout lines line up
+copy exact pixel texture from a chosen reference spot without auto-blending colors
+paint an exact replica of the nearby tree foliage over the distracting signpost
+i want to alt-click a clean patch of fabric and brush that exact weave onto the tear
+transfer pixels directly from one spot on the photo to another spot as i stroke
+cover this large stray tourist by sampling clean cobblestone next to him and painting it over
+replicate the intact molding from the left side onto the chipped right side
+grab a source anchor on the clean sky and duplicate it pixel-for-pixel over the bird
+hand me the stamping brush that copies an exact patch from wherever i sample
+paint verbatim texture from a chosen origin point onto a messy area
+duplicate a clean bit of siding straight over the outdoor pipe
+sample a healthy spot on this old photo and stamp it directly onto the missing corner
+switch to the pixel-duplicating stamp brush
+clone stamp tool
+rubber stamp tool
+pixel copy brush
+stamp retouch tool
+source copy brush
+duplicate pixel stamp
+clone brush tool
+stamp tool
+pattern copy brush
+verbatim retouch stamp
+rubber stamp
+stamp pixels
+copy patch
+use clone
+grab stamp
+duplicate spot
+copy texture
+stamp brush
+um the healing brush keeps turning this striped wallpaper into a weird blurry smear over the electrical outlet, hand me the clone tool so i can copy an exact stripe from right next to it
+wait i do not want automatic blending here, i want to alt-click a clean section of the brick wall and paint an exact copy over the pipe, switch to the clone tool
+so there is a huge backpack sitting on the grass and content-aware fill looked muddy, let me use the clone stamp to copy clean grass piece by piece
+hey switch me to the rubber stamp tool so i can replicate a couple extra clouds onto the empty right side of the sky
+actually to fix this torn corner on the old family scan, give me the clone tool so i can borrow exact texture from the intact edge
+listen let me sample a clean tile on the floor and stamp it right over the stray cable, pick the clone tool please
+okay i made a new empty layer set to all layers, now hand me the clone tool so i can duplicate clean pavement over the trash
+can you switch to the clone tool right now so i can copy pixels from the left side over the blemish
+clne tool
+clone stmp pls
+clon brush
+swich to clone
+ruber stamp tool
+grab clne tool
+cloen stamp
+use the clone tool to copy clean green grass from the left over the white pole
+sample the red brick wall on the right and stamp it over the 2 black wires
+grab the clone stamp to duplicate the clean blue sky over the corner speck
+paint exact wooden floorboards over the dark scuff using the clone tool
+switch to clone so i can copy the top row of tiles onto the broken spot
+
+# editor.tool.crop
+cut away the messy clutter around the edges of this photograph
+trim the outer borders of the picture to tighten up the composition
+there is way too much empty wall on the left and right, slice it down
+reframe this snapshot closer on the people by trimming off the extra margins
+chop off the distracting stranger standing on the far edge of the shot
+put the adjustable framing box around the photo so i can trim it how i like
+tighten the framing around the dog by cutting off the unused floor and ceiling
+slice away the boring outer margins to make the subject stand out more
+let me pull the four sides of the photo inward to recompose the shot
+trim off the ragged dark border around this scanned print
+cut down the frame freely so the composition feels more balanced
+i want to snip away the dead space around the edges of this image
+bring up the cutting frame so i can reframe the picture by hand
+remove the awkward extra space at the top and bottom by trimming the shot
+draw a tighter rectangle over the best part of this photo and discard the rest
+recompose this wide shot closer by cutting the outer parts off
+let me drag out a fresh framing box to trim the picture down
+snip the distracting corner out of the photograph
+open the general framing and trimming tool so i can adjust the edges
+switch to the photo-trimming tool to reframe this shot
+trim frame tool
+reframe photo tool
+cut canvas frame
+photo trimmer
+composition crop box
+edge cutting tool
+framing tool
+free crop tool
+crop mode
+cut frame
+trim edges
+reframe shot
+cut borders
+use crop
+open crop
+tighten frame
+chop edges
+switch to crop
+grab crop
+um i took this picture from pretty far away and there is a bunch of empty sidewalk and a trash bin on the left, can you switch me to the crop tool so i can trim the framing tighter
+wait i do not need a fixed ratio or anything yet, just open the regular crop tool so i can pull the corners in freely and see what looks best
+so before i adjust colors or sharpen, i want to recompose this portrait by cutting off the distracting clutter around the margins, grab the crop tool
+hey let me drag a smaller frame over the best part of this landscape and cut the rest away, switch to crop please
+actually this shot would look way stronger if i trimmed the extra ceiling off, hand me the crop tool
+listen open the framing box around the photo so i can slice away the messy outer edges
+okay let us tighten up the composition first, switch to the crop tool for me
+can you activate the crop tool right now so i can trim the borders of this image
+crp tool
+cropp tool pls
+swich to crop
+open crp tool
+grab the crp
+trim photo crp
+crup tool
+use the crop tool to trim the distracting trash bin off the left side
+open crop so i can slice away the empty white wall at the top
+reframe the 2 kids closer by dragging the crop tool inward
+cut off the dark black border around this old photo with the crop tool
+switch to the crop tool to trim the messy bottom corner of the frame
+
+# editor.tool.directselect
+grab one single corner point on this vector shape and drag it without moving the whole shape
+adjust the curved bezier handles on my pen path to smooth out that bump
+i drew a path around the bottle and one anchor sits slightly off, let me nudge just that node
+tweak the individual vertices and tangent arms of this drawn vector curve
+select a single node on my polygon so i can pull it outward on its own
+drag the round corner grip inside this vector rectangle to round its four corners
+fine-tune the curve control arms on the path i just drew with the pen
+move one anchor point on this vector outline by a couple pixels without shifting the rest
+convert a sharp corner vertex on my path into a smooth curve handle
+pick and delete one stray anchor dot along my vector cutout path
+reshape just one segment of my pen path by pulling its bezier handles
+i want to edit individual path nodes instead of moving the entire shape layer
+tweak the exact curve tension on this vector outline by dragging a handle
+let me click a single vertex on this star or path and reposition it
+adjust one corner of my closed pen trace to hug the edge of the product better
+edit the raw anchor points and direction handles of this vector path
+nudge individual vertices on my shape outline with precision
+grab one bezier arm on my vector curve to bend it into place
+switch to the node-editing pointer for moving individual vector points
+fine-tune individual anchors on my drawn path
+direct selection tool
+white arrow tool
+node edit tool
+anchor point pointer
+path point selector
+subselection tool
+bezier handle tool
+vertex edit pointer
+vector node tool
+edit path points
+direct select
+white arrow
+edit nodes
+move anchor
+tweak handles
+path points
+node pointer
+edit vertices
+select nodes
+um i just finished tracing around the sneaker with the pen tool, and two of the anchor points are slightly off the edge, switch me to the direct selection tool so i can drag just those nodes
+wait not the regular move tool that drags the entire layer around, i want the white arrow that lets me grab individual vertices and bezier curve handles on my path
+so on this vector rectangle i want to pull the little round corner grip to soften the corners, hand me the direct selection tool
+hey one curve on my pen path bulges out too far, give me the direct selection pointer so i can tuck its handle back in
+actually i need to click a single stray point on this vector outline and delete it, switch to direct selection please
+listen let me adjust the individual anchor points along this drawn shape without shifting the whole layer, pick direct selection
+okay the rough vector path is closed now, switch me to the direct selection tool so i can fine-tune the curve handles
+can you activate the direct selection tool so i can nudge individual nodes on this path
+dirct selection
+direct selct tool pls
+wite arrow tool
+edit path nods
+direct selction
+node edting tool
+drct select
+use direct selection to move the top right anchor point on this path
+tweak the 2 bezier curve handles along the left edge of the bottle path
+grab the direct selection tool to round the 4 corners of this white rectangle
+nudge the bottom vertex of the red vector shape with direct selection
+switch to direct selection to fix the crooked node on the pen trace
+
+# editor.tool.dodgeburn
+brighten just the dark shadows under her eyes by brushing lightly over them
+paint extra depth and darkness onto the washed-out clouds in the upper corner
+lift the dim area on his jacket locally with a soft lightening brush
+darken the overly bright hot spot on her forehead by hand-painting shade onto it
+bring out subtle contour along the cheekbones by lightening highlights and darkening shadows
+manually brighten the shadowy side of the product without affecting the rest of the frame
+paint local darkness onto the bright distracting table corner so it recedes
+gently lift the exposure in the dark doorway by brushing light right into it
+add dramatic local shading along the edges of the canyon rock with a brush
+darken a blown-out patch on the white shirt slightly by stroking over it
+brush a touch of light into her irises so her eyes pop
+locally deepen the shadows in the folds of the curtain by hand
+sculpt the lighting on this portrait by painting brighter highlights and richer darks
+tone down a shiny glare spot on the nose by darkening just that tiny patch
+lift the dim shadowed fur on the black dog's face with a soft brush
+burn extra richness into the pale sunset sky by painting locally over it
+hand-paint subtle light onto the subject's face and shade onto the bright backdrop
+darkroom-style local lightening and darkening with a soft brush
+give me the tool that paints local exposure brighter or darker stroke by stroke
+switch to the manual local lightening and shading brush
+dodge and burn tool
+dodge burn brush
+burn in sky tool
+dodge shadows brush
+darkroom dodge burn
+local lighten darken brush
+exposure paint brush
+highlight shadow brush
+tonal retouch brush
+dodge tool
+dodge burn
+lighten locally
+darken spot
+burn shadows
+dodge highlights
+paint light
+paint shade
+burn brush
+use dodge burn
+um the bright white tablecloth in the bottom corner is way too distracting, and her face in the shade is a little dim, hand me the dodge and burn tool so i can paint a bit of shade on the table and light on her face
+wait i do not want a whole-image brightness slider, i want to brush extra darkness locally into just the pale sky and lift the shadows under his hat by hand
+so in portrait retouching i like to sculpt gentle highlights and shadows with a low-strength brush, switch me to dodge and burn
+hey there is a shiny glare spot on the ceramic mug, let me burn it down slightly by painting right over it with the dodge and burn tool
+actually instead of making an adjustment layer and masking it, just give me the dodge and burn brush so i can lighten her eyes quickly
+listen her under-eye shadows are a bit heavy, switch to dodge and burn so i can softly brighten just that tiny area
+okay i want to darken the bright edge on the left and brighten the center flower locally, pick the dodge and burn tool
+can you activate the dodge and burn brush right now so i can hand-paint local light and shadow
+dodg and burn
+dodge brn pls
+dogg burn tool
+didge burn brush
+burn in sky brsh
+swich to dodge burn
+dodg burn tool
+use dodge and burn to softly brighten the dark shadow on her left cheek
+burn down the overly bright white corner at the top right with a soft brush
+paint local light into both eyes using the dodge and burn tool
+darken the pale yellow sky along the top edge with the burn brush
+lift the dim shadows on the black jacket locally using dodge and burn
+
+# editor.tool.eraser
+rub out the stray paint stroke i accidentally put over the border
+wipe away the extra pixels hanging off the edge of this cutout layer
+clean up the messy overspray around my hand-drawn doodle by rubbing it off
+remove unwanted parts of this layer directly to transparency with a brush stroke
+scrub away the leftover dust specks i painted onto the wrong spot
+take off the sloppy edge of my brush stroke by wiping it clean
+i went outside the lines while coloring on this layer, let me rub the excess away
+clear pixels back to transparent wherever i drag my pointer
+wipe off the stray mark on this sticker layer by hand
+scrub out the unwanted corner of this overlay so the photo underneath shows through
+rub away the rough rim around my pasted graphic smoothly
+erase part of this painted highlight where it spilled onto the background
+clear away the accidental smudge on my drawing layer with a soft tip
+wipe out the unwanted half of this painted stroke directly
+scrub parts of this raster layer back to clear transparency
+rub off the messy drips on this paint layer using a soft round tip
+remove painted strokes locally wherever i drag over them
+take away the extra white margin on this top layer by brushing it out
+clean off the stray marks on this layer back to transparent
+switch to the pixel-wiping rubber tool
+erase brush
+pixel eraser
+wipe pixels tool
+remove paint brush
+clear stroke eraser
+soft eraser brush
+background wiper
+eraser brush
+wipe pixels
+rub it out
+wipe away
+grab eraser
+use eraser
+clear paint
+erase strokes
+switch to eraser
+soft eraser
+pick eraser
+um i was painting a glow on a new layer and spilled way over onto the wall behind her, hand me the eraser tool so i can rub out the extra paint
+wait i do not want to undo the whole last ten strokes, i just want to wipe away one sloppy corner of what i drew on this layer, switch to the eraser
+so i pasted a cloud sticker onto the photo and its bottom edge is way too sharp, give me the eraser with a soft tip so i can rub the bottom out smoothly
+hey switch me to the rubber eraser tool so i can clear away the stray pixels around this cutout
+actually let me scrub off the accidental red mark on this top layer back to transparency, pick the eraser tool please
+listen i need to wipe out part of this hand-drawn shadow where it overlapped the mug, grab the eraser for me
+okay switch to the eraser tool so i can clean up the messy edges of my sketch
+can you activate the eraser tool right now so i can rub away these stray pixels
+erasr tool
+erazer pls
+swich to eraser
+grab the erser
+ruber eraser tool
+use erasr
+erasser tool
+use the eraser tool to rub out the stray blue paint on the left side
+wipe away the sharp bottom edge of the cloud layer with a soft eraser
+grab the eraser to clear the 2 accidental red smudges in the corner
+scrub the extra white pixels off the right rim using the eraser tool
+switch to the eraser to rub out the messy strokes over the black frame
+
+# editor.tool.gradient
+drag a smooth color fade across the canvas from one shade into another
+lay down a seamless blend from deep blue at the top down to soft peach at the horizon
+make a gentle darkening ramp along the bottom edge so my white text stands out
+sweep a smooth transition from my front color into transparency across the sky
+create a silky multi-tone sunset backdrop by dragging a line across this empty layer
+fade a soft dark shadow cleanly into the top of the frame so the headline is readable
+blend smoothly from white in the center outward to pale grey at the edges
+paint a gradual color ramp across this poster background in one drag
+drag out a soft translucent vignette wash from one corner across the photo
+create a smooth fade on this layer mask so two photos melt seamlessly into each other
+sweep a linear or radial color transition straight across the layer
+build a clean studio-style backdrop that fades smoothly from bright center to darker rim
+fade one swatch softly into a second swatch along a draggable guide line
+put a smooth transparent-to-dark tint across the left side behind my caption
+blend two or more colors gradually across this blank background layer
+drag a silky fade across the mask so the lower reflection dissolves away naturally
+lay down a continuous tone ramp from foreground color to clear
+create a smooth rainbow or two-tone color sweep across the sheet
+transition gently from one color to another without any hard edge by dragging across
+switch to the smooth color-fade dragging tool
+color ramp tool
+linear fade tool
+radial blend tool
+shade transition tool
+gradient fill tool
+ombre background tool
+fade mask gradient
+color sweep tool
+smooth blend drag tool
+color ramp
+smooth ramp
+blend colors
+linear fade
+radial fade
+use gradient
+ombre fade
+um i want to put white text along the bottom of this bright beach photo, so i made a new layer and want to drag a smooth fade from black into transparent along the bottom, hand me the gradient tool
+wait not the flat single-color bucket fill, i want a smooth gradual transition from deep teal into warm gold across this poster backdrop, switch to the gradient tool
+so i am blending two exposures together on a layer mask and brushing by hand looks streaky, give me the gradient tool so i can drag a silky fade from white to black
+hey switch me to the gradient tool so i can pull a soft radial spotlight fade on this background layer
+actually let us drag a clean sunset color ramp across this empty layer, pick the gradient tool please
+listen i want to fade a soft dark tint gently down from the top edge behind my title, grab the gradient tool for me
+okay i set my two swatches, now hand me the gradient tool so i can drag the blend across the canvas
+can you activate the gradient tool right now so i can lay down a smooth color transition
+gradent tool
+gradiant pls
+swich to gradient
+grab the gradint
+colr gradient tool
+use gradent
+gradiet tool
+drag a smooth dark blue to transparent gradient down from the top edge
+use the gradient tool on the mask to fade the left photo smoothly into the right
+pull a radial white to grey gradient from the center of this background layer
+create a 3-color sunset ramp across the empty layer with the gradient tool
+switch to the gradient tool to fade black cleanly along the bottom behind the white text
+
+# editor.tool.hand
+im zoomed way in on the top corner and need to slide over to the earring without bumping anything
+how do i scoot across the picture without accidentally dragging the sticker
+need to look over at the bottom right while staying at this magnification
+i want to grab the page and pull it sideways so i can inspect the far side
+my screen only shows her forehead and i need to get down to the necklace without zooming out
+let me glide across the zoomed photo while keeping every layer locked in place
+tired of nudging objects by mistake when i just want to look around the frame
+can i drag the whole view left so the doorway comes into sight
+i want to drift over to the edge of the scan to check the shadow detail
+switch to something that only shifts where im looking and never edits the picture
+need a safe pointer for cruising around a giant poster at high zoom
+how do i slide the canvas under my eyes to inspect the stitching on the collar
+my cursor keeps grabbing text when all i want is to travel over to the far margin
+give me the safe grabber so i can tour the corners of this stitched panorama
+i just want to roam across the portrait without risking a stray brushstroke
+let me shove the viewport over so i can inspect the far lamp post
+need to glide from the left roofline to the right balcony while staying close up
+how do i pull the viewing area downward without moving the foreground cutout
+switch to the thing that lets me drift around the artwork like a map on a table
+im lost in the middle of a huge file and want to drag my way back to the border
+pan tool
+canvas grabber
+viewport drag mode
+scroll around tool
+grab and pan cursor
+navigation palm
+slide the artboard around
+drag to scroll across the sheet
+camera pan mode
+roam around the magnified canvas
+pan around
+just pan
+slide view
+scroll view
+palm tool
+drag viewport
+move view only
+scoot over
+canvas pan
+okay so im zoomed in really tight on the bride's veil and i want to check the cufflinks on the other side, wait no dont zoom out, just give me the thing that lets me drag my view over there
+um whenever i try to slide across the photo i keep pulling the background out of alignment, could you switch me to the safe grabber so i can just look around
+i was checking the noise in the upper trees and now i need to drift down to the lake shore without touching any pixels, yeah switch to the viewport panner
+hold on im way too close up on the mug and i want to scoot the view sideways to check the plate, not moving the plate itself just sliding where im looking
+wait i forgot which button lets you pull the sheet around like paper on a desk, i just need to travel over to the far window without editing anything
+so my trackpad is acting up and i cant two finger scroll, can you put the dragging palm in my cursor so i can glide across the banner
+i accidentally keep painting dots when i try to look at the other corner, give me the view dragger instead so nothing gets altered while i inspect
+actually before i retouch the second eye let me switch to the panning grabber so i can cruise over there at full magnification
+swich to the paning cursr pls
+grab and slid the veiw around
+paning tool so i dont mov layers
+drag the canvs veiw without editing
+scoot acros the pic no edits
+need the pam tool to roam arond
+slde over to the othr side safe
+slide the view over to the right margin while staying at 400 percent
+let me pan straight down to the red shoe in the lower left corner
+grab the viewport and pull it toward the top edge of this 24 megapixel portrait
+cruise across to the far blue window without shifting any of the three layers
+give me the safe panner to travel over to the silver clasp on the left side
+
+# editor.tool.heal
+there is a tiny pimple on his chin that needs to vanish into the skin around it
+get rid of that white dust speck on the dark jacket without leaving a blurry patch
+my scanned print has a faint coffee ring across the sky and i want it gone smoothly
+there is a stray hair cutting across her cheek that should disappear naturally
+some lint landed on the black wool coat and needs to blend away seamlessly
+clean up that small scratch running over the old porch railing
+take away the little sensor spot floating in the upper cloud
+there is a tiny chip on the painted ceramic vase that ruins the studio shot
+erase the minor blemish beside her nose while keeping real pore texture
+fix the folded crease line on my grandmother's faded snapshot
+blend away the stray breadcrumb sitting on the wooden tabletop
+remove that little water droplet mark on the glass without messing up the grain
+make the tiny snag on the sweater sleeve disappear into the knit
+wipe out that faint scuff mark on the leather loafer cleanly
+smooth away a small dead pixel cluster on the studio backdrop
+take out the tiny bug sitting on the rose petal so it looks untouched
+clean that speck of dandruff off the dark suit shoulder seamlessly
+mend the little tear mark along the edge of the vintage postcard
+make the faint ink blot disappear while keeping the paper texture underneath
+fix a tiny sparkle of glare on the spectacle rim so skin tone continues cleanly
+spot removal brush
+blemish fixer
+retouching plaster tool
+seamless patch brush
+texture-blending retoucher
+skin cleanup wand
+dust and scratch dabber
+smart dab retouch tool
+plaster retouch tool
+auto-blend spot eraser
+patch skin
+remove dust
+dab away
+blemish tool
+zap specks
+fix scratch
+retouch spots
+spot mend
+so i scanned an old family snapshot from the attic and there is this thin white scratch right across my uncle's forehead, wait not a whole cutout just a brush that blends it away
+um i took a headshot for my resume and there is a small red spot on my cheek, can you give me the retouching dabber that matches the skin around it
+hold on before i export the product shot i noticed three little lint fibers on the velvet box, give me the seamless spot fixer so i can tap them out
+yeah the clone stamp looks too repetitive on this sky, switch me to the smarter blending brush that borrows tone and texture automatically
+wait i dont want to blur the skin, i want that bandage style retoucher that keeps the natural grain while taking away stray marks
+okay there is a faint mug ring on this old print and i read you can drag over it so the brown disappears while the picture stays, give me that brush
+uh i see a couple tiny dust dots from my camera lens up in the blue part, let me grab the spot cleaner so i can click each one away
+actually forget filling the whole thing, its just a tiny scuff on the sneaker toe so put me on the blending retouch brush
+heling brush for pimples
+remove dust spcks on coat
+bandad tool for skin spots
+blnd away that little scrtch
+fix blemishs on face pls
+spot clener brush tool
+take off the tiny lint mrk
+dab away the three little dust specks sitting in the upper left blue sky
+clean that brown coffee stain ring off the lower corner of the old photo
+fix a small white scratch running down the right side of the dark velvet curtain
+blend out the red blemish right next to her left eyebrow keeping real texture
+remove the two pale lint bits on the black sleeve without leaving a smudge
+
+# editor.tool.historybrush
+i overdid the smoothing on her eyes and want to paint just the eyelashes back to how they started
+bring back the original crisp bark on this one branch while keeping my edits everywhere else
+the color grade ruined the skin on his hand so let me brush that small area back to the raw photo
+i blurred the whole background a bit too far and need to restore just the hat brim to its first state
+let me paint the unedited sky back over the top corner without undoing all my other work
+i sharpened everything too hard and want to softly restore the original smoothness on the baby's cheek
+some of my retouching went overboard on the collar so let me wipe just that strip back to opening state
+keep all my grading on the dress but brush the original white back onto the pearls
+i accidentally darkened the flower petals too much and want to paint them back as they were at the start
+restore only the porch sign to the way it looked when i first opened the file
+let me selectively un-edit the grass along the curb without touching my sky adjustments
+i want to dab the original un-retouched texture back onto one patch of the stone wall
+undoing everything would wipe my crop so give me a brush that brings back an earlier look in one spot
+paint the untouched version of the portrait back over her hair highlights only
+my filter smudged the watch face so let me brush the original sharp numbers right back in
+i need to take back my paint strokes in just the doorway while keeping the rest of the room edited
+bring just the reflection in the puddle back to how the photograph came out of the camera
+let me selectively revert the cheekbone area back to an earlier step in my session
+i messed up the shadow under the chin and want to brush the original pixels back there
+give me a brush that restores an earlier snapshot only where my cursor strokes
+revert brush
+undo painting tool
+selective rollback brush
+paint from earlier state
+restore original pixels brush
+time-machine retouch brush
+paint back from snapshot
+selective un-edit tool
+original state dabber
+rollback stroke tool
+paint back
+restore spot
+revert area
+rollback brush
+un-edit brush
+original brush
+paint original
+restore pixels
+step-back brush
+okay so i spent twenty minutes fixing the colors on the whole street and i love it, except the neon sign looks weird now, can i get a brush to paint just that sign back to how it started
+wait dont hit undo because i will lose my other retouching, i just want to brush the original crisp texture back over her eyes where i went too far
+um i remember there is a tool that lets you paint from an earlier moment in your work without losing the crop or anything else, give me that one
+so i smoothed the skin nicely everywhere but it accidentally softened her earrings too, switch me to the brush that brings back the untouched pixels there
+hold on i made the shadows too muddy around the dog's nose, let me paint just the nose back to how the photo looked when i first loaded it
+actually instead of masking the whole adjustment, can i grab the selective revert brush and just dab the original white back onto the tablecloth
+i went way too heavy with the smudge along the fence post and want to stroke that one post back to its earlier state
+yeah keep the warm look on the portrait, just hand me the rollback brush so i can bring back the original blue of the lake in one corner
+histroy brush pls
+paint bak the orginal pixels
+slective undo brush tool
+bring bak just this spot to how it strted
+revet brush for her eyes
+unedit just the colar area
+pant from earler step
+brush the original crisp white back onto the left collar without undoing my color grade
+paint back the untouched sky over the upper right corner only
+restore the first unedited texture on the red brick arch while keeping the other four edits
+selectively paint the original sharp watch dial back in at 30 percent opacity
+bring the green leaf on the bottom edge back to how it looked when i first opened the photo
+
+# editor.tool.lasso
+i want to trace loosely around the dog by hand so i can cut it out roughly
+let me draw a freehand loop around the messy pile of leaves on the grass
+need to sketch an irregular outline around the crooked branch myself
+i want to click corner by corner around the trapezoid roof to isolate it
+let me ring the coffee mug by hand without being forced into a rectangle
+i need to draw a custom squiggly boundary around just the splashing water
+trace around that oddly shaped rock manually so only it gets edited
+i want to outline the silhouette of the dancer by dragging my mouse around her
+give me something to draw a loose circle around the bowl of fruit
+let me pick out that crooked street sign by clicking its four straight corners
+i need a manual outline around the jagged cliff edge so i can darken only the rock
+sketch a quick freehand border around the tangled cables under the desk
+let me circle the stray tourist in the crowd by hand before removing him
+i want to outline the jagged torn paper edge myself with freehand strokes
+draw an uneven loop around the cloud patch i want to brighten
+let me surround that irregular puddle on the pavement with a hand-drawn boundary
+need to click point to point along the straight edges of the picture frame
+give me a free-drawing outline tool to isolate just the messy bouquet
+i want to loop around the cat's ears and tail manually on the couch
+let me carve out a rough hand-drawn shape around the spilled paint
+freehand selection tool
+polygonal outline picker
+rope select tool
+manual trace selector
+free-form marquee
+sketch-to-select loop
+hand-drawn selection loop
+freehand cutout outline
+point-to-point polygon selector
+loop selector
+draw outline
+rope tool
+trace around
+manual loop
+sketch selection
+circle around
+hand select
+free select
+okay so the automatic subject finder keeps missing the handlebars of the bike, just let me trace around the whole thing by hand with a freehand loop
+wait a rectangle wont work here because the roof is slanted, give me the tool where i can click each corner or draw loosely around it
+um i just want to draw a quick rough circle around that extra chair in the background so i can fill it in, nothing fancy
+hold on the wand is grabbing too much of the carpet, switch me to the freehand outline tool so i can just sketch around the shoe myself
+so i need to isolate this weirdly shaped driftwood on the beach, let me drag a manual loop around it with my mouse
+actually the edges are straight on this tilted billboard so give me the manual outline tool where i can click corner to corner
+i want to roughly ring the cluster of grapes on the plate by hand before i tweak their color, not a box and not a brush
+yeah forget automatic detection, just hand me the rope selector so i can draw around the crumpled napkin myself
+laso tool pls
+freehnd selection loop
+draw a rogh outline by hand
+polygonal laso around the roof
+trce around the dog manualy
+sktch a selection border
+roop select tool
+draw a freehand loop around the yellow umbrella on the left side
+click corner to corner around the four straight edges of the tilted wooden door
+sketch a loose hand-drawn ring around the two sparrows sitting on the fence
+manually outline the dark triangular shadow along the bottom right wall
+trace by hand around the crooked red signpost so only that shape is selected
+
+# editor.tool.liquify
+his jawline sticks out a little too much from the lens angle and i want to nudge it gently inward
+the breeze puffed out her coat sleeve and i need to tuck the fabric back in smoothly
+i want to swirl the cream in the latte cup into a tighter spiral
+push the stray lump on the pillow edge back down so the cushion looks plump and neat
+make the cartoon character's eyes bulge a tiny bit bigger for a funny reaction
+pinch the waist of the glass bottle slightly narrower without cutting anything out
+nudge the crooked collar tip upward so both sides sit evenly
+warp the rising steam into a playful curl above the soup bowl
+gently push the bulge in the curtain hem straight so it hangs cleanly
+swell the curl in her hair a little fuller on the flattened side
+bend the straight horizon reflection in the water into wavy ripples
+tuck in the awkward fold of the shirt beside his elbow smoothly
+pull the smile corner up a tiny millimeter so the expression looks warmer
+squeeze the bloated edge of the balloon slightly smaller in one spot
+distort the reflections on the disco ball with a playful twist
+push the stray bump on the frosting swirl back into a smooth dome
+narrow the flared sleeve cuff slightly by nudging pixels inward
+make the flower bud look a touch plumper by gently expanding its center
+shift the drooping ribbon tail upward into a graceful curve
+mold the clouds into a dreamy swirling vortex behind the tower
+pixel warp brush
+push and pull distortion tool
+bloat and pucker tool
+melt pixels brush
+meshless fluid warp
+sculpting push brush
+twirl and pinch tool
+face and body reshape brush
+nudge pixels tool
+fluid distort tool
+push pixels
+pinch and bloat
+swirl tool
+melt pixels
+reshape brush
+nudge edge
+fluid warp
+twirl pixels
+sculpt image
+so the camera was a little too close and made the side of the vase look lumpy, can you give me the pushing brush so i can gently tuck that curve back in
+um her jacket bunched up weirdly at the shoulder during the shoot, wait i dont want to cut it off, just let me nudge the fabric pixels inward smoothly
+okay this is for a goofy birthday card and i want to puff up my dog's nose and swirl the background a bit, switch me to that warping brush
+hold on the frosting on this cupcake leaned over on one side, give me the sculpting tool so i can push it back into a neat peak
+yeah i dont want to resize the whole layer, i just want to pinch a tiny bulge out of the sleeve where the wind caught it
+actually can we make the smoke trail curl in a spiral, give me the brush that pushes and twirls the picture itself
+wait i noticed a weird lump in the tablecloth hem right behind the wine glass, let me grab the pixel nudger to smooth out that curve
+so my friend blinked weirdly and one eyebrow sits lower, hand me the gentle warping brush so i can nudge it up a hair
+liqify tool pls
+push pixls inwrd on the sleve
+blote and pucker brush
+swrl the steam a bit
+nudg the bump on the jcket
+flud warp tool
+pinch the edge in smoothy
+gently push the puffed sleeve on the left shoulder inward by a few pixels
+twirl the white foam in the center of the coffee cup into a soft spiral
+swell the red berry in the middle a tiny bit rounder with a large soft brush
+pinch the two lumpy corners of the beige pillow slightly tighter
+nudge the drooping blue ribbon on the right side upward into a smooth arc
+
+# editor.tool.magneticlasso
+let me follow the crisp edge of the teapot and have the outline cling right to it as i move
+i want to trace along the sharp border of the silhouette while the line hugs the contrast automatically
+guide my pointer along the side of the red apple so the selection snaps onto its rim
+the coastline stands out clearly against the water and i want my trace to stick right to it
+follow the outline of the dark boot against the bright wall without having to stay dead steady
+i need an outline tool that latches onto the edge of the jacket as i glide beside it
+let the boundary automatically lock onto the rim of the ceramic bowl while i move my mouse around it
+my hand is too shaky for freehand tracing so give me the one that hugs crisp edges for me
+trace around the cutout of the guitar where the line clings to the dark wood border
+i want to run my cursor near the profile of the statue and have the path grab the edge itself
+follow the sharp contour of the yellow taxi so the selection snaps along the fenders
+need a smart tracing loop that sticks to high-contrast borders as i walk around the shape
+let me click along the roofline and have the line hug the silhouette against the pale sky
+i want to trace the curve of the wine bottle while the outline magnetically hugs the glass edge
+glide around the dark sunglasses so the path locks onto the frames automatically
+trace the sharp contour of the paper airplane without wobbling off the line
+help my shaky mouse stay glued to the edge of the sneakers while i outline them
+run the pointer around the leaf silhouette and let the border cling to the crisp margin
+i need an edge-hugging trace tool to follow the smooth curve of the helmet
+let the selection path stick to the clear contrast line around the handbag
+edge-snapping lasso
+smart edge trace tool
+magnetic outline selector
+intelligent scissors
+edge-hugging loop tool
+contrast-clinging trace
+auto-snap contour lasso
+magnet trace selector
+smart scissors selection
+contour-hugging rope
+snap lasso
+magnet trace
+sticky trace
+smart scissors
+hug edges
+magnet outline
+edge-clinging select
+snap contour
+auto-hug lasso
+okay so my hand wobbles way too much when i try to trace freehand, can you switch me to the lasso that sticks to the clear edge as i move along it
+wait the wand is grabbing part of the table too, give me that edge-hugging trace tool so i can glide around the dark mug and let it cling to the rim
+um i remember from another editor there is an intelligent scissors tool that locks onto sharp borders while you trace, put me on that one
+so the bicycle frame has a really clean edge against the white brick wall, let me run the edge-snapping outline around it without fighting my mouse
+hold on dont give me the plain freehand loop, i want the one that clings to high-contrast boundaries automatically when i move along the silhouette
+actually the collar stands out sharply from the backdrop, hand me the magnetic trace so i can click every inch and let it hug the line
+yeah i need to trace around this carved wooden chair and my wrist is tired, give me the contour-sticking selector so it finds the border for me
+wait is there a tracing tool that snaps onto the clear edge of the mountain ridge as i follow it with the cursor, switch to that
+magntic laso pls
+edge snping lasso tool
+inteligent scisors selector
+trce tool that stcks to the edg
+magnetc outline picker
+hug the sharp edg while i trace
+snapy contour laso
+trace along the crisp black rim of the leather handbag so the outline clings to it
+follow the bright yellow edge of the raincoat against the dark pine trees automatically
+hug the clean border around the white ceramic pitcher on the left side of the table
+glide along the sharp contrast line of the tall building silhouette against the pale sky
+trace around the green leaf contour letting the selection snap onto the crisp border
+
+# editor.tool.marquee
+draw a neat rectangular box around the logo so i can copy just that corner
+i want to isolate a clean oval around her face for a vintage cameo frame
+mark off a straight-edged square area in the middle of the banner
+let me drag a simple box over the price tag to cover it up
+i need a crisp circular selection around the round wall clock
+draw a tidy rectangle over the bottom strip so i can darken the area under the headline
+select a neat ellipse over the spotlight beam on the stage floor
+i want to drag a four-sided box around the window pane without any crooked lines
+mark a perfect square patch of sky to copy onto another layer
+drag a clean rectangular region over the sidebar of this screenshot
+i need an exact box-shaped selection around the instant print on the desk
+draw a smooth oval boundary around the plate of pasta on the tablecloth
+block off a tidy strip across the top edge so i can fill it with dark blue
+let me drag out a crisp circle around the badge emblem
+outline a clean rectangular chunk of the brick wall to duplicate it
+mark a geometric oval over the portrait for a soft vignette mask
+select a straight horizontal band along the lower edge of the poster
+drag a neat box around the paragraph of text in the scanned page
+i want to pick out a round disc right over the full moon
+draw a clean four-cornered frame around the book cover on the table
+box selection tool
+rectangular and elliptical selector
+marching-ants box tool
+oval selection picker
+square selection frame
+geometric region selector
+rect select tool
+circle and box selector
+rectangular cutout selector
+ellipse and rectangle picker
+rect select
+oval select
+draw box
+square select
+circle select
+select box
+ellipse select
+rectangle tool select
+box region
+okay so i just need to highlight a clean rectangular strip along the bottom of this flyer so i can fill it with black, give me the box selector
+wait i dont want to trace by hand, the picture frame is literally a rectangle so switch me to the box and oval selection tool
+um how do i draw a neat circle selection around my dog's head to make a round profile icon, give me that geometric selector
+hold on i grabbed the shape drawing tool by mistake and it drew a solid box, i only want to select a rectangular region without painting anything
+so i took a screenshot of a receipt and want to block off a straight rectangular chunk around the total, put me on the box selection tool
+actually i want to make a soft oval mask around the couple in the center, hand me the elliptical selection tool so i can drag an oval over them
+yeah forget the lasso, my cursor is crooked, just give me the rectangle and circle selector so i get straight clean edges
+wait before i crop to selection, let me switch to the box selector so i can drag an exact 4 by 3 region over the mountain
+marque tool pls
+box selction tool
+rectangulr select around the logo
+draw an ovl selection over her face
+sqare selection box
+circulr marqee selector
+selct a neat rectngle
+drag a clean 4:3 rectangular selection over the center of the landscape
+draw a crisp square box around the red postage stamp in the top right corner
+make an elliptical selection over the round white dinner plate in the middle
+block off a rectangular strip 120 pixels tall along the bottom edge
+select a tidy circle around the golden compass dial on the left side
+
+# editor.tool.measure
+how many pixels wide is the gap between the logo and the right edge of the banner
+i need to check the exact angle of that tilted horizon line before straightening it
+find out how far apart the two button centers sit on this mockup
+check if the left margin and right margin have the same width in pixels
+i want to lay down a line along the shelf edge to read its real length in centimeters
+see how many degrees the leaning tower is off from vertical
+check the exact height of the door frame inside this room photo
+i need to find the distance from the top border down to the headline baseline
+read the slope angle of that crooked scanned postcard
+verify whether both columns of this flyer are the exact same width
+tell me the diagonal span across the product box in inches
+check how tall the bottle stands from base to cap on screen
+i want to know the exact spacing between these two cards in my layout
+read the tilt of the ocean line so i know how much to rotate
+find the exact pixel span from the left frame edge to the lamp post
+check the dimensions of the tabletop so i can place a live size callout on it
+see how many pixels tall the header bar is in this interface screenshot
+check the angle along the slanted roof beam
+measure the gap between the portrait frame and the top margin
+find out the real-world width of the sofa by dragging along one known edge
+ruler tool
+caliper tool
+distance and angle gauge
+pixel tape measure
+protractor and ruler tool
+dimension checker
+straighten line measurer
+screen tape measure
+spacing caliper
+angle reader tool
+check distance
+pixel ruler
+read angle
+check width
+tape measure
+check gap
+measure span
+check length
+read tilt
+size gauge
+okay so the print shop asked how wide the margin is on the left side of this poster, can you give me the tape measure tool so i can drag across it
+wait before i straighten this crooked beach shot i want to drag along the horizon and read the exact angle, switch me to that gauge tool
+um i need to put a real size line on this wooden chair showing 60 cm wide, hand me the measuring tool so i can drag along the seat
+hold on dont turn on the edge rulers along the window, i want the cursor tool that lets me drag between two points to see the exact pixel distance
+so i think the two icons arent spaced evenly, put me on the caliper tool so i can check the gap between them
+actually i want to know how many degrees off level this scanned diploma is, give me the angle-reading line tool
+yeah i need to check the exact height of the vase in pixels before i resize the mockup, switch to the distance measurer
+wait is there a tool where you drag along a tilted wall to read its angle and straighten by that line, give me that one
+chekc pixel distnce between two points
+read the angl of the horzon
+ruller tool to check gap
+measur the width of the logo
+how many pixls wide is this box
+calper tool for spacing
+drag along the table edge to check if it spans 60 cm across the photo
+read the exact angle in degrees along the leaning blue fence on the left
+check how many pixels lie between the red headline and the top border
+gauge the vertical distance from the bottom edge up to the 2 inch mark
+check the width between the two white pillars on the right side of the porch
+
+# editor.tool.move
+slide that logo a little higher so it clears the collar
+i want to drag the cutout dog over to the sunny side of the lawn
+nudge the title text slightly right so it lines up with the doorway
+put the sticker down in the lower corner where there is empty sky
+reposition the floating badge so it stops covering her earring
+shift this overlay layer sideways until it centers above the mug
+i need to drag that placed photo over into the left half of the collage
+pull the arrow layer closer to the part of the diagram it points at
+slide the watermark down near the bottom margin without changing its size
+scoot the potted plant cutout a few inches away from the sofa edge
+let me drag the guide line over to the middle of the sheet
+place the speech bubble nearer to the speaker's mouth
+shift the whole group of icons together toward the upper border
+grab that dropped-in shadow layer and line it up under the shoe
+relocate the price tag so it sits cleanly beside the bottle
+drag this frame layer slightly downward so both margins match
+i want to carry the copied flower across the canvas to the empty corner
+reposition the text block without resizing or tilting it
+nudge the portrait layer over a couple pixels to center it
+drag the selected chunk of pixels over to the opposite side
+pointer tool
+layer dragger
+reposition cursor
+object arrow tool
+arrange and drag cursor
+grab layer tool
+select and drag pointer
+layer placer
+canvas object mover
+translation cursor
+arrow cursor
+reposition tool
+nudge layer
+grab object
+slide layer
+place item
+drag text
+pointer arrow
+okay so i just typed the headline and now it is sitting right over her eyes, can you switch me to the pointer so i can drag the words up into the sky
+wait i am still on the brush tool and every time i try to slide the logo over i paint a black dot instead, give me the layer dragging arrow
+um i want to scoot this cutout chair slightly to the left so it balances the lamp, no i dont want to resize it just slide it over
+hold on the hand tool only pans my view around, give me the arrow cursor that actually repositions the sticker on the canvas
+so i duplicated the badge and both copies are stacked on top of each other, put me on the dragging cursor so i can pull the top one aside
+actually i need to drag that horizontal guide line a bit lower, remind me which cursor grabs guides and switch me to it
+yeah the title looks slightly off center, hand me the normal pointer arrow so i can nudge the text layer over with my arrow keys
+wait before i export, let me drag the signature layer down into the bottom corner where it wont block the vase
+mov tool pls
+drag the lgo to the corner
+swich to normal arow pointer
+repostion the text layr
+slid this sticker over a bit
+nudge the cutot layer left
+grab and drag objct cursor
+drag the white logo layer over to the top right corner of the banner
+nudge the title text down by 10 pixels so it sits above the horizon
+slide the red arrow layer slightly left so it points at the third button
+reposition the two stacked badges toward the bottom edge without scaling them
+drag the cutout blue chair across to the empty right side of the room
+
+# editor.tool.pen
+i want to trace the smooth curve of this glass bottle with editable anchor points
+lay down a razor-clean vector outline around the sneaker for a sharp product cutout
+click point by point and pull handles to follow the sweeping arch of the bridge
+draw a crisp custom bezier silhouette around the perfume flacon
+i need an exact curved path around the watch band that stays sharp at any zoom
+plot corner points and smooth curves along the fenders of the sports car
+build a custom vector contour so i can turn it into a clean mask later
+draw an open curved line that i can bend text along afterward
+trace the graceful S-curve of the swan's neck with adjustable curve handles
+i want to craft a smooth vector logo outline point by point from my sketch
+plot precise anchor nodes along the geometric collar and curved lapel
+create a clean vector clipping boundary around the shiny kettle
+draw a sweeping custom ribbon path whose curves i can tweak later
+trace the exact outline of the guitar body using handles for the rounded bouts
+make a crisp editable path around the wine glass stem where automatic tools fail
+build a custom curved silhouette of the coffee cup handle
+lay out straight segments and smooth arcs around the vintage camera body
+draw a neat vector path following the crest of the wave
+craft an exact node-by-node outline around the shiny silver fork
+plot a curved line across the sky so i can run a headline along its arc
+vector path drawer
+anchor point tool
+cubic curve plotter
+fountain nib path tool
+spline drawing tool
+vector trace nib
+clipping path tool
+node and handle drawer
+bezier curve tool
+bezier curve
+vector path
+plot nodes
+curve handles
+trace path
+path tool
+anchor tool
+vector nib
+bezier path
+okay so the automatic cutout looks jagged on this shiny glass bottle, switch me to the curve-plotting tool so i can click points and pull handles cleanly around it
+wait i dont want to paint pixels, i want to lay down a crisp vector path with anchor nodes and then turn that path into a selection
+um i read in the guide that you can draw a curved line across the photo and put text along it, give me the anchor-point curve tool for that
+hold on the pencil draws chunky pixel lines, i need the vector nib where clicking makes corners and dragging pulls smooth bezier curves
+so i scanned my hand-drawn emblem and want to trace smooth editable curves right over it point by point, put me on that tool
+actually for this glossy white sneaker on a white floor only a hand-plotted clipping path will look clean, hand me the bezier drawer
+yeah i want to draw a custom sweeping arch that i can adjust point by point later, switch to the vector path nib
+wait give me the tool where clicking sets sharp corners and dragging creates smooth curve handles around the coffee pot
+pn tool pls
+bezir curve path tool
+draw vectr path with handls
+plot anchr points around bottle
+cliping path curve tool
+trace smoth vector outline
+bzeier nib tool
+plot a clean curved vector path around the black leather shoe on the right
+lay down anchor points along the top arch of the red doorway
+draw an open curved vector line across the blue sky to place five words along it
+trace the two smooth curves of the white teapot handle with editable handles
+build a crisp clipping path around the silver watch face in the center
+
+# editor.tool.pencil
+i want to place single crisp pixels one by one on this tiny game sprite
+draw a razor-sharp jagged stair-step outline with zero soft edges
+let me sketch raw hard-edged lines for my retro pixel-art character
+fill in individual dots on the icon grid without any anti-aliasing blur
+i need a completely hard stroke that never feathers or blends into neighbors
+draw crisp one-pixel borders around my miniature mosaic tiles
+sketch rough blocky doodles on this low-res avatar without fuzzy halos
+put down solid un-smoothed pixel dots to fix stray specs on a bitmap sprite
+i want sharp stepped diagonal lines like an old computer paint program
+draw stark binary black dots on the mask with zero gray transition pixels
+touch up the crisp pixel grid of this retro arcade spaceship
+outline the 16-by-16 favicon pixel by pixel with hard edges
+sketch a raw unfiltered line that keeps every square pixel intact
+draw clean hard-edged crosshatching on this 1-bit monochrome graphic
+fix two stray white squares on my pixel-art sword blade cleanly
+paint exact single-pixel stairs along the tiny character's cape
+i want to draw crunchy aliased strokes without any smooth edge falloff
+put down solid hard square dots to repair a tiny bitmap font glyph
+draw crisp zero-blur lines on this retro tilemap texture
+sketch sharp stepped edges where every pixel is either fully painted or untouched
+pixel brush
+aliased drawing tool
+hard-edge pixel drawer
+1px sprite pen
+bitmap dot drawer
+non-antialiased nib
+retro pixel sketcher
+sharp stair-step drawer
+hard pixel stylus
+binary edge drawer
+pixel draw
+hard edge
+draw pixels
+sprite pen
+aliased nib
+crisp dots
+1px draw
+blocky line
+hard stylus
+okay so i am editing a tiny 32 by 32 game icon and the regular brush keeps making everything blurry around the edges, give me the hard pixel-by-pixel drawer
+wait i dont want smooth vector curves and i dont want soft fuzzy paint, switch me to the tool that puts down crisp un-smoothed square pixels
+um how do i draw those retro jagged stair-step lines with zero anti-aliasing for a pixel art tree, hand me that hard drawing tool
+hold on whenever i paint a dot on this bitmap sprite it adds gray halo pixels beside it, put me on the sharp zero-blur pixel drawer instead
+so i need to fix three stray dots on the edge of my miniature favicon, give me the crisp single-pixel nib
+actually i am drawing a 1-bit black and white icon and need every stroke to stay completely hard and blocky, switch me to that stylus
+yeah the normal brush is too soft even at full hardness, give me the raw pixel-art drawing tool that never smooths edges
+wait let me draw crisp un-antialiased pixel outlines on this tiny dungeon tile, switch to the hard stepped nib
+pencl tool pls
+hard edg pixel drawer
+draw pixl art no blur
+crisp 1px pixl pen
+no antialias drawing tool
+bloky pixel stylus
+sharp stept edge drawer
+place crisp 1-pixel black outline dots around the tiny 16x16 sword icon
+draw hard un-smoothed red pixels along the left edge of the retro sprite
+touch up three stray white squares on the 32x32 game character without any gray halo
+sketch raw aliased diagonal lines across the tiny green tilemap
+put down solid hard-edged blue pixels on the bottom border of the bitmap glyph
+
+# editor.tool.picker
+grab that exact dusty rose shade from her scarf so i can paint with it
+i need to steal the precise navy tone from the jacket to match my headline
+sample the warm cream hue from the paper background so my border matches
+pull the exact teal shade off the ceramic mug for my new shape fill
+i want to copy the muted gold tint from the sunset right into my swatch
+lift the exact charcoal gray from the shadow so the text blends naturally
+read the hex value of that mint green pixel on the storefront sign
+match the exact warm beige of the studio wall before painting over a mark
+capture the bright coral color straight off the flower petal
+find out what exact shade of blue is in the upper corner of the logo
+steal the skin tone beside the cheek so i can paint a matching highlight
+pull the deep forest green right out of the pine needles for my badge
+snatch the exact off-white from the tablecloth instead of guessing pure white
+lift the terracotta hue directly from the brick wall for my accent bar
+sample the soft lavender tint from the twilight clouds
+read the exact color code sitting under the headline in this mockup
+grab the mustard yellow straight off the vintage poster border
+copy the exact slate gray from the sidewalk pixel under my cursor
+capture the exact crimson shade from the ribbon so the new icon matches
+pull that pale sky blue directly off the photo into my active paint color
+eyedropper tool
+color sampler
+swatch grabber
+pipette tool
+hue dropper
+pixel color reader
+sample shade tool
+ink dropper
+tint picker
+hex grabber
+sample color
+grab shade
+color dropper
+steal color
+match hue
+read pixel
+dropper tool
+copy color
+okay so i want my price badge to use the exact same burnt orange as the pumpkin in the photo, can you switch me to the eyedropper so i can click it
+wait stop guessing colors on the wheel, just give me the pipette tool so i can lift that exact sage green straight off the leaf
+um how do i steal the warm off-white from the studio backdrop so my border matches seamlessly, put me on the color sampler
+hold on i need to match the exact navy blue of this brand logo for the text layer, hand me the dropper cursor
+so i want to read the exact color sitting on her lipstick and load it into my brush, switch me to the sampling tool
+actually instead of typing a hex code, let me just click the terracotta pot with the color grabber to pull that shade
+yeah that beige is too hard to eyeball, give me the ink dropper so i can sample a pixel right from the wall
+wait before i fill the frame, let me grab the exact golden yellow from the sunflower petal with the pipette
+colr pickr pls
+eyedroper tool
+sampl color from pic
+pipete to match the blue
+grab that exct shade of red
+steal hue from phot
+droppr tool pls
+sample the exact dusty green shade from the bottle label on the left
+grab the warm off-white color off the paper border at the top corner
+lift that bright yellow pixel from the center sunflower into my foreground swatch
+steal the dark navy tone from the jacket sleeve so the two text lines match
+read the exact coral hue on the right shoe to match the new badge fill
+
+# editor.tool.quickselect
+let me just scribble over the golden retriever and have the outline snap outward to his fur
+paint roughly across the red sneaker so the selection grows straight to its edges
+i want to brush over the coffee pot and watch the boundary expand to hug the whole object
+swipe across the blue sweater so it grabs the whole garment in one go
+let me dab inside the houseplant leaves and have the region smartly fill out to the borders
+brush lazily over the sofa cushions to isolate the whole couch fast
+i want to paint over the person in the foreground and let the app find where they end
+stroke across the ceramic vase so the selection spreads cleanly to its silhouette
+dab over the yellow cab and let the outline auto-expand along the body panels
+sweep a brush over the birthday cake so it grabs the frosting and candles quickly
+let me scribble inside the backpack to pick it out from the wooden floor
+paint over the green apple so the selection grows right up to the skin edge
+brush across the denim jacket to isolate it without tracing around every seam
+swipe over the guitar body and let the selection cling outward to its contour
+dab inside the sailboat sails so the boundary automatically reaches the rigging
+stroke loosely across the bouquet to select all the flowers together
+paint over the wooden chair to grab its back and legs in a couple swipes
+let me brush across the lamp shade and have the selection stop cleanly at the wall
+swipe inside the red umbrella so it grabs every panel without spilling into the sky
+dab across the stack of books to isolate the whole pile quickly
+smart brush selector
+auto-expanding selection brush
+paint-to-select tool
+edge-finding selection brush
+magic brush selector
+object paint selector
+smart dab selection
+grow-to-edge brush
+intelligent brush select
+swipe selector
+brush select
+smart brush
+swipe select
+grow select
+dab select
+object brush
+fast select
+edge brush
+okay so i dont want to trace around this messy potted fern by hand, give me the brush where i just paint over the leaves and the selection grows to the edges
+wait the magic wand only grabs one tiny patch of the jacket because of the folds, switch me to the smart brush that expands over the whole coat as i swipe
+um i need to isolate the dog on the rug fast, hand me that selection brush where you just dab over the subject and it finds the borders
+hold on dont give me the freehand lasso, my mouse is too shaky, give me the paint-to-select brush so i can just scribble inside the mug
+so there are two people in the shot and i only want to select the guy on the left, put me on the edge-finding brush so i can swipe over him
+actually the sweater has lots of shadows so clicking once misses half of it, switch me to the brush that grows the selection as i paint across it
+yeah i want to quickly isolate the red backpack on the bench, hand me the smart selection brush and i will just dab over it
+wait let me brush over the armchair and let the outline expand outward to the wall, switch to that fast selection brush
+quik selct tool pls
+paint to selct brush
+smart selction brush tool
+swpe over the dog to select
+brsh that grows to edgs
+qick select brush
+dab to selct objct
+brush over the red coat in the center so the selection expands right to its edges
+swipe across the white ceramic mug on the left table to grab the whole cup
+dab over the three stacked green books until the boundary hugs the whole pile
+paint loosely inside the yellow umbrella so the outline grows cleanly to the rim
+scribble across the brown armchair on the right to isolate it from the pale wall
+
+# editor.tool.shape
+draw a crisp rounded rectangle behind the price so it pops off the photo
+put a clean five-pointed star badge in the upper corner of the flyer
+i need to place a bold red arrow pointing straight at the broken latch
+draw a neat speech bubble beside the cat's head for a comic caption
+add a solid crisp circle behind the monogram so it stays sharp at any size
+place a clean vector heart icon on the valentine card
+draw a straight divider line underneath the subheading
+put a neat hexagon frame around the portrait emblem
+i want to draw a crisp geometric pill box to hold the sale label
+drop a clean outlined triangle accent onto the poster corner
+draw a sharp scalable ellipse around the highlighted button in this tutorial
+place a tidy vector callout bubble next to the product feature
+add a solid rectangular strip along the bottom edge that stays vector-sharp
+draw an eight-pointed starburst seal for the discount sticker
+put a clean thin rectangular border frame around the invitation
+draw a crisp directional arrow showing which way the lid twists
+add a sharp scalable polygon badge behind the new arrival text
+place a neat rounded box with a colored outline around the warning icon
+draw a clean graphic sign shape directly onto the layout
+insert a scalable vector rectangle with rounded corners for a card backdrop
+vector geometry tool
+primitives drawer
+box and circle drawer
+star and polygon tool
+ready shapes tool
+graphic emblem drawer
+vector callout and arrow tool
+scalable geometry creator
+figure drawing tool
+vector box maker
+draw shape
+draw circle
+draw star
+speech bubble
+vector box
+add heart
+draw polygon
+draw line
+okay so i want to put a clean white rounded box behind my caption so it is easier to read, switch me to the vector geometry drawing tool
+wait the marquee only makes a dashed selection, i actually want to draw a real solid circle on its own layer that stays sharp when i resize it
+um i am making a quick how-to screenshot and need to draw a bright red arrow pointing at the settings icon, give me the geometric drawing tool
+hold on i read there are ready-made hearts and speech bubbles in here, put me on the figure drawing tool so i can drag a comic bubble beside the dog
+so i need a crisp five-pointed star seal in the top corner of this sale graphic, switch me to the scalable primitives tool
+actually instead of painting a wobbly line with the brush, hand me the vector geometry tool so i can drag a razor-straight divider bar
+yeah i want to place a neat outlined hexagon behind the logo, give me the vector shape creator
+wait let me draw a clean rectangle with rounded corners on the poster, switch to the geometric drawing tool
+shpe tool pls
+draw a vectr rectngle
+add a red arow pointing here
+put a spech buble by the cat
+drw a crisp circl or star
+ready shpes tool
+vectr box drwer
+draw a crisp white rounded rectangle behind the text at the bottom edge
+place a bright red arrow pointing toward the silver dial on the left
+drag out a five-pointed yellow star in the top right corner of the card
+draw a neat speech bubble beside the black cat in the middle of the frame
+add a clean 6-sided blue polygon frame around the small badge
+
+# editor.tool.smudge
+gently smear the harsh boundary between those two painted clouds together
+rub the wet pastel strokes along the horizon so they bleed smoothly into each other
+drag a tiny streak of the sunset orange outward into the dark purple sky
+blend the rough charcoal shading on her cheek like rubbing it with a fingertip
+pull the wispy paint edge of the waterfall mist downward into a soft trail
+soften the abrupt seam where two painted tones meet by smearing them across
+finger-paint the cream swirl across the coffee surface so the colors streak together
+feather out the sharp edge of the painted shadow by dragging it along the floor
+rub the harsh oil-paint strokes on the petal so they melt into one another
+stretch a soft trailing wisp from the candle flame tip upward
+blend the blocky skin paint transitions by pushing the pigments together gently
+smear the bright chalk marks on the blackboard so they look dusty and rubbed
+drag the edge of the painted smoke plume outward into wispy curls
+smooth out the rough brushstroke ridges on the digital portrait by rubbing along them
+pull small streaks of white foam across the dark blue painted waves
+rub the dry-brush lines on the fur so they taper into soft feathery tips
+blend the harsh border between the blush and foundation by smearing gently
+streak the wet acrylic colors along the mountain ridge together
+drag a soft tail off the painted comet across the starry backdrop
+mix two adjacent painted hues right on the canvas like using a blending stump
+finger blend tool
+smear brush
+paint blender tool
+blending stump
+wet-paint pusher
+pastel rub tool
+pigment streaker
+charcoal smearer
+mix-on-canvas brush
+finger-paint blender
+smear paint
+rub colors
+finger blend
+rub smooth
+smear edge
+streak paint
+rub pastel
+mix strokes
+blend wet
+drag pigment
+okay so i am painting clouds on a new layer and the edge between the pink and gray looks way too abrupt, give me the finger-rubbing tool so i can smear them together
+wait i dont want to blur the whole thing uniformly, i want to actually drag the wet paint across the boundary like rubbing charcoal with my thumb
+um my digital watercolor portrait has harsh stripes on the cheek, switch me to the blending stump tool so i can streak the tones into each other
+hold on liquify pushes the whole photo around like rubber, i just want to smear and soften the paint strokes along the edge of this mist
+so i painted a rough streak of orange light and want to pull soft feathery wisps off its edge into the shadow, put me on the smearing brush
+actually i want that dusty rubbed-chalk effect on the lettering, hand me the finger-blend tool so i can drag the edges slightly
+yeah the brush strokes on the fur look too choppy, give me the pigment streaker so i can rub them into soft tapered tips
+wait let me gently smear the two sky colors together along the horizon line, switch to the finger-painting blender
+smuge tool pls
+smear the pant strokes togther
+fnger blend tool for pastls
+blnding stump brush
+rub the harsh edg of the cloud
+strek the wet colrs across
+smudg brush pls
+smear the pink and purple cloud edges together along the upper left horizon
+rub the harsh charcoal shading on the right cheekbone into a smooth gradient
+drag thin white wisps of steam upward from the hot mug in the center
+streak the bright orange sunset paint sideways across the dark blue water
+blend the rough oil strokes along the two green hills like rubbing with a fingertip
+
+# editor.tool.sponge
+make just the red poppies pop with richer color while leaving the meadow muted
+tone down the garish neon orange on his safety vest without touching the rest of the street
+boost the vividness of her blue eyes slightly by brushing right over the irises
+suck the distracting bright green out of that plastic trash bin in the corner
+give only the ripe strawberries a juicier, deeper red right where i brush
+dull down the overly flashy yellow billboard behind the couple so it stops stealing focus
+paint extra richness into the golden autumn leaves on that one tree branch
+desaturate just the bright pink price sticker so it blends quietly into the box
+wake up the washed-out turquoise on the painted wooden door without changing the brick wall
+mute the harsh magenta reflection on the wet pavement locally with a brush
+add a touch more vibrancy solely to the coral sunset streaks in the sky
+drain the loud color out of the bystander's bright jacket in the background
+enrich the dull emerald tone of the gemstone ring right where my brush passes
+quiet down the oversaturated red ears from the cold wind locally
+bring back lively color to only the faded painted sign on the old barn
+pull back the intense cyan tint sitting on the white snowbank along one edge
+make the bouquet petals look livelier by painting richness straight onto them
+wash out the distracting bright colors on the cluttered shelf behind the portrait
+boost color intensity only along the rainbow arc without affecting the gray clouds
+locally tone down the flushed rosy patches on his cheeks with a soft stroke
+vibrance paint tool
+color-intensity dabber
+local chroma brush
+soak-up color tool
+selective vividness brush
+color-drain brush
+chroma boost and mute brush
+wet color absorber
+paint saturation
+mute spot
+boost color
+dull area
+chroma brush
+soak color
+enrich spot
+vivid brush
+tone down spot
+okay so the portrait looks great except there is a screaming neon green cone in the background, can you give me the brush that sucks the color out of just that one spot
+wait i dont want a global vibrance slider for the whole photo, i just want to paint a little extra richness onto her bouquet petals and leave the dress alone
+um his ears got super bright red in the cold wind, switch me to the brush that lets me locally tone down color intensity right where i stroke
+hold on dodge and burn only change brightness, i need the tool that boosts or drains color saturation locally as i paint over a spot
+so the turquoise shutter looks kind of faded compared to the flowers, put me on the local chroma brush so i can wake up just that paint
+actually there is a loud yellow bag sitting behind the bride that pulls your eye away, hand me the color-draining brush to mute it quietly
+yeah let me dab a little more vividness right onto the ripe cherries on the plate without oversaturating the tablecloth, switch to that brush
+wait give me the tool that lets you locally soak up or enrich color with a soft brush stroke
+spnge tool pls
+saturaton brush for the flowrs
+desaturat just that bright sign
+paint mor color onto the eyes
+lokal vibrancy brush tool
+dull down that neon jcket spot
+soak up colr brush
+locally tone down the screaming neon orange cone sitting on the far left curb
+paint richer vividness onto the red strawberries in the center bowl only
+drain the distracting bright green out of the plastic bin in the back right corner
+boost the faded blue color on the two wooden shutters without touching the gray stone
+gently mute the flushed red spot on his left ear using a low-flow brush
+
+# editor.tool.text
+i want to write happy birthday across the open sky above the cake
+put the event date and street address directly onto the bottom of this flyer
+let me type a short greeting right over the postcard photo
+add our shop hours onto the storefront image so i can post it
+i need to click on the banner and type a bold new title
+write the recipe name in the quiet corner beside the soup bowl
+let me drag a paragraph box on the right margin and type a short bio
+add a crisp copyright line along the bottom border of the photograph
+i want to place a quote over the misty mountain lake
+type the product name and weight neatly beside the coffee bag
+let me start typing labels directly onto this room layout diagram
+put a short thank-you message across the front of the holiday card
+i need to write the speaker's name underneath her headshot
+add the concert venue and time right onto the dark part of the poster
+let me click the canvas and start entering words on a new layer
+write the ingredient list in a tidy column over the blank linen background
+put a brief reminder across the top of the tutorial screenshot
+i want to letter a custom title directly onto the album cover
+type out the sale percentage across the middle of the bright ribbon
+add a neat signature name in the corner of the finished artwork
+typography tool
+type cursor
+lettering tool
+add words tool
+text box creator
+font writer tool
+write on photo tool
+title typing tool
+caption writer cursor
+string placement tool
+write words
+type tool
+enter text
+put words
+text box
+write title
+add lettering
+type caption
+okay so i finished editing the beach photo and now i want to write wish you were here across the top sky, switch me to the typing cursor
+wait i clicked on the canvas and started typing on my keyboard and it just triggered random shortcuts, give me the tool that actually lets me enter words onto the picture
+um i need to drag a neat column box on the left side of this invitation and type out the schedule, put me on the lettering tool
+hold on dont open a preset dialog, just hand me the plain typing cursor so i can click where i want and start writing my own title
+so i want to add a short quote over the quiet dark corner of the portrait, switch me to the tool for placing words on a layer
+actually let me double check the spacing after i type the date at the bottom, first switch me to the font writing cursor
+yeah i need to put the dog's name right underneath the frame, give me the cursor that lets me click and type on the photo
+wait before i style the headline, put me on the text-entry tool so i can write the words onto the banner
+txt tool pls
+typ words on the phto
+ad text box to canvs
+writ a title across the sky
+font typng cursor pls
+enter wrds on the pic
+text layr tool
+click the top right sky and let me type happy anniversary in white
+drag a fixed-width text box along the left margin to type three lines of copy
+put the date 14 october directly onto the lower corner of the invite
+type the price 25 dollars neatly beside the red mug
+write the name of the three peaks right onto the mountain panorama
+
+# editor.tool.transform
+this pasted sticker is way too huge and needs handles so i can shrink and tilt it
+grab the corners of the logo layer to scale it down until it fits the pocket
+i want to twist the placed snapshot slightly so it sits at a jaunty angle
+pull one corner of the poster mockup so it lines up with the angled brick wall
+stretch the shadow layer wider so it reaches past both wheels of the bike
+flip and resize the cutout lamp on its own frame until it matches the sofa scale
+lean the text layer sideways so it follows the slanted street sign
+give this active layer a bounding box so i can rotate, scale, or distort it freely
+adjust the perspective of the pasted screen graphic so it sits flat on the tilted laptop
+shrink the imported watermark and turn it slightly to match the notebook cover
+skew the reflection layer horizontally so it looks cast across the floor
+i need corner grips around this cutout frame to fit it over the hanging mirror
+enlarge the flower sticker while keeping its proportions and rotating it a touch
+pull the top corners inward so the pasted label wraps the angled box face
+resize the placed portrait layer interactively right on the canvas without guessing numbers
+tilt and shrink the floating badge until it sits naturally on the jacket lapel
+give me interactive handles on the current layer to scale, rotate, and shear it
+distort the four corners of the rug layer so it lies flat on the floorboards
+make the overlaid signature smaller and angle it neatly along the bottom corner
+put a resize and rotate cage around the selected layers so i can adjust them together
+bounding box tool
+scale and rotate handles
+distort and perspective cage
+interactive resize mode
+layer manipulator frame
+corner grips tool
+resize tilt and skew tool
+freehand layer scaler
+transform cage
+bounding handles mode
+scale layer
+skew layer
+distort corners
+layer handles
+stretch layer
+tilt layer
+fit handles
+okay so i pasted our logo onto the tote bag photo and it came in gigantic and crooked, give me the bounding handles so i can shrink and tilt it into place
+wait i dont want to resize the whole image canvas, i only want corner grips around this one pasted sticker so i can scale it down and angle it
+um how do i pull just one corner of this poster layer so it matches the perspective of the tilted wall frame, switch me to the interactive transform cage
+hold on the move tool only slides the layer around without letting me change its size or angle, put me on the handles mode so i can grab the corners
+so i grouped three badges together and want to shrink all of them at once right on the canvas, give me the bounding box manipulator
+actually the text looks a little too small and needs a slight tilt, hand me the resize and rotate grips for the active layer
+yeah i need to lean this shadow layer sideways and stretch it out a bit, switch to the freehand corner-dragging mode
+wait let me interactively pull the sides and corners of the cutout vase until it fits the shelf, turn on the transform handles
+free transfrom pls
+resiz and rotat this layr
+put handls around the lgo
+scle down the stickr layer
+distrot corners to fit wall
+transfrm box on layer
+tilt and shrnk this item
+grab the corner handles on the white logo layer to shrink it to half size
+tilt the placed instant photo layer about 15 degrees clockwise on the left side
+pull the four corners of the blue screen layer to match the tilted monitor perspective
+stretch the dark shadow layer slightly wider beneath the red sneaker
+scale down the two grouped icon layers together right in the top corner
+
+# editor.tool.wand
+click that flat white studio backdrop once and grab the whole background cleanly
+select the entire uniform blue sky with a single click on one pixel
+pick out that solid yellow wall behind the chair without having to trace around it
+grab every matching pixel of the plain green screen in one tap
+i want to click inside the solid black letter and select the whole filled shape
+select the smooth beige paper margin around my scanned drawing in one click
+click the even gray floor once so all matching adjacent tones get highlighted
+isolate that flat red stripe on the flag just by clicking on the red area
+pick up the whole solid white border around the comic panel in a single tap
+click one spot on the plain teal backdrop to select everything of that same shade
+grab the uniform pale cream area inside the speech bubble quickly
+select all connected pixels of that solid orange block in the graphic
+click the clean monochrome backdrop once so i can delete it fast
+pick out the flat pink background behind the cartoon sticker with one tap
+select the even dark navy region of the night sky without brushing over it
+click inside the hollow white ring of the logo to highlight only that flat interior
+grab that single solid pastel strip on the banner by clicking it once
+select the plain silver metallic backdrop that has almost no texture in one click
+pick out every connected pixel matching the flat mint wall color
+click the uniform transparent-looking white cutout box so i can remove it cleanly
+color-match click selector
+flat-region selector
+fuzzy select tool
+contiguous color picker select
+tolerance click selector
+one-click area selector
+flood select tool
+similar-pixel clicker
+auto-region color selector
+smart click-to-select
+fuzzy select
+flood select
+click select
+select flat color
+one-click select
+magic selector
+wand tool
+grab matching color
+select uniform area
+color click select
+okay so the product sits on a completely flat pure white backdrop, just give me the one-click selector where i tap the white once and it grabs the whole background
+wait i dont want to brush over every inch of this solid blue sky, switch me to the fuzzy click selector so one tap picks up all the matching blue pixels
+um i am coloring a line-art drawing and want to click inside each closed white shape to select it fast, give me that flood-select tool
+hold on quick select keeps creeping into the hair, this green screen is totally even so put me on the classic tolerance click selector instead
+so there is a plain yellow poster background behind the bold black letters, hand me the tool where one click selects all connected pixels of that color
+actually i want to click the solid gray margin around my scanned sketch and highlight the whole border at once, switch to the matching-color clicker
+yeah forget tracing the flat orange stripe by hand, give me the one-tap fuzzy selector so i can click it once
+wait let me select the uniform teal background in a single click by tolerance, switch to that wand selector
+magc wnd pls
+fuzey select tool
+clck once to selct white bg
+flod select by colr
+select matching pixls on click
+wand selctor pls
+one tap backgrond select
+click the flat white studio background once to select the whole border
+tap the solid green screen behind the chair to grab every matching pixel
+select the uniform pale blue sky across the top third with a single click
+click inside the solid black triangle on the left to highlight its whole interior
+grab all connected pixels of the plain beige wall using a tolerance click
+
+# editor.tool.zoom
+i want to draw a tight box right around her earring so the screen jumps straight in on it
+let me click straight on the tiny watch dial to blow up my view of that exact spot
+give me the magnifying glass cursor so i can inspect the jagged edge up close
+click to step closer into the stitching on the collar and option-click to pull back
+i need to marquee-zoom directly onto the small license plate in the distance
+let me click right on the pupil to inspect focus sharpness closely
+drag a small inspection box over the signature so it fills my whole viewport
+switch to the cursor that magnifies wherever i click on the canvas
+i want to dive straight into the noisy shadow corner by dragging over it
+give me a loupe pointer so i can poke at details and jump back out again
+click directly on the flyaway hairs to enlarge my view right there
+let me drag a tight rectangle over the barcode to verify it looks crisp
+magnify my view around that tiny dust spot without changing the image size
+switch to the close-up inspection cursor so i can step in and out with clicks
+drag over the distant window so the viewport zooms straight to that spot
+i want to click on the corner seam to look closely at the alignment
+give me the visual magnifier so i can check pixel alignment right under my pointer
+let me pull back the camera view by clicking while holding option
+box-zoom straight onto the delicate lace trim to check my mask edge
+click on the tiny label text so my view enlarges directly around those letters
+magnifying glass tool
+loupe cursor
+inspect close-up tool
+click-to-magnify pointer
+marquee-zoom cursor
+viewport magnifier
+enlarge view cursor
+glass loupe tool
+scrubby zoom cursor
+focal inspection glass
+loupe tool
+zoom cursor
+inspect close
+click zoom
+box zoom
+close-up glass
+zoom pointer
+drag to zoom
+okay so i want to check if her eyelashes are actually sharp without touching the zoom dropdown, give me the magnifying glass so i can drag a box right over her eye
+wait dont resize the photo itself, just switch my cursor to the loupe so wherever i click on the canvas my view steps closer
+um i saw in the manual you can drag a rectangle around one tiny spot to fill the screen with it, put me on that magnifying cursor
+hold on the hand tool only slides the view sideways, i want the glass pointer so i can click in closer on the zipper detail
+so there is a tiny smudge near the corner of the frame and i want to click straight on it to blow up my view, give me the loupe tool
+actually instead of pressing keyboard shortcuts, hand me the magnifying pointer so i can scrub or box-zoom right into the texture
+yeah let me inspect the cutout edge around the glass rim up close, switch to the magnifying glass cursor
+wait before i start retouching the pimple, put me on the zoom loupe so i can drag right around her chin
+zom tool pls
+magnfying glas cursor
+lupe tool to look clser
+drag box to zom in on eye
+clck to magnfy view
+zom pointer pls
+inspect clse up glass
+drag a magnification box right around the tiny silver clasp on the left
+click directly on the red flower center to step my view closer onto the petals
+switch to the loupe cursor so i can inspect the 2-pixel mask edge on the right collar
+box-zoom straight into the small date stamp in the bottom corner
+use the magnifying pointer to jump straight in on the dark shadow under the table

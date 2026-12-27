@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
-import { beginBrushStroke, extendBrushStroke, isTiledStrokeCoverageReader, setStrokeCoverageMask, strokeCoverageSource } from '@/tools/paint/brush';
+import { beginBrushStroke, extendBrushStroke, isTiledStrokeCoverageReader, readStrokeCoverageRegion, setStrokeCoverageMask, strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
+import { convolveKernel, convolveRegion, convolveSourceRect, convolveStroke } from '@/tools/paint/convolve';
 import { beginOverlayFrame, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
 import { computeEdgeKeepMask, createSteadyEdgeKeepSession } from './steadyEdgeKeep';
 import { snapClosedLasso } from './steadyLasso';
@@ -40,6 +41,7 @@ describe('steadyOptions', () => {
     expect(DEFAULT_STEADY_OPTIONS.eraserSteady).toBe(false);
     expect(DEFAULT_STEADY_OPTIONS.dodgeBurnSteady).toBe(false);
     expect(DEFAULT_STEADY_OPTIONS.spongeSteady).toBe(false);
+    expect(DEFAULT_STEADY_OPTIONS.blurSharpenSteady).toBe(false);
 
     const baseOpts = {
       lassoMode: 'freehand' as const,
@@ -48,12 +50,15 @@ describe('steadyOptions', () => {
       eraserSteady: true,
       dodgeBurnSteady: true,
       spongeSteady: true,
+      blurSharpenSteady: true,
       paintBlendMode: 'normal' as const,
     };
     const opts = baseOpts as never;
 
     expect(steadyEdgeKeepActive('dodgeBurn', opts, false, false)).toBe(true);
     expect(steadyEdgeKeepActive('sponge', opts, false, false)).toBe(true);
+    expect(steadyEdgeKeepActive('blurSharpen', opts, false, false)).toBe(true);
+    expect(steadyEdgeKeepActive('blurSharpen', { ...baseOpts, blurSharpenSteady: false } as never, false, false)).toBe(false);
     expect(steadyEdgeKeepActive('brush', opts, false, false)).toBe(false);
     expect(steadyEdgeKeepActive('brush', { ...baseOpts, paintBlendMode: 'color' } as never, false, false)).toBe(true);
     expect(steadyEdgeKeepActive('brush', opts, true, false)).toBe(true);
@@ -61,6 +66,7 @@ describe('steadyOptions', () => {
     expect(steadyHoldShapeActive('brush', opts)).toBe(true);
     expect(steadyHoldShapeActive('eraser', opts)).toBe(true);
     expect(steadyHoldShapeActive('dodgeBurn', opts)).toBe(false);
+    expect(steadyHoldShapeActive('blurSharpen', opts)).toBe(false);
   });
 });
 
@@ -327,6 +333,153 @@ describe('steadyEdgeKeep', () => {
     expect(session!.alphaAt(760, 60)).toBeGreaterThan(0.9);
     expect(session!.alphaAt(930, 60)).toBe(0);
     session!.dispose();
+  });
+
+  it('keeps a blur stroke across an edge from changing pixels beyond the edge in both region and whole-stroke paths', () => {
+    const w = 120, h = 80;
+    // Left half (x < 60): textured light label; right half (x >= 60): dark mug with fine stripe so any blur changes pixels.
+    const photo = makePhoto(w, h, (x, y) => {
+      if (x < 60) {
+        const grain = ((x + y) & 1) ? 14 : -14;
+        return [224 + grain, 218 + grain, 206 + grain];
+      }
+      const stripe = (x % 4 < 2) ? 20 : 65;
+      return [stripe, Math.round(stripe * 0.7), Math.round(stripe * 0.5)];
+    });
+    const source = new Uint8Array(photo.data);
+    const { alpha } = computeEdgeKeepMask(photo, { x: 35, y: 40 });
+    const opts = { size: 48, hardness: 80, opacity: 100, flow: 100, spacing: 10, kind: 'brush' as const };
+    const stroke = beginBrushStroke(w, h, { x: 0, y: 0 }, { x: 35, y: 40, pressure: 1 }, opts, null);
+    extendBrushStroke(stroke, { x: 90, y: 40, pressure: 1 }, opts, null);
+    const mask = (x: number, y: number) => alpha[y * w + x] ?? 0;
+    setStrokeCoverageMask(stroke, mask);
+
+    const kernel = convolveKernel('blur', 100, w, h);
+    const dirty = strokeDirtyRect(stroke)!;
+    const wholeOut = convolveStroke(source, w, h, strokeCoverageSource(stroke), dirty, kernel, 1, mask);
+
+    // Region frame path (`readStrokeCoverageRegion` + `convolveRegion`) must match whole-stroke byte-for-byte.
+    const srcRect = convolveSourceRect(dirty, w, h, kernel.radius);
+    const winData = new Uint8Array(srcRect.w * srcRect.h * 4);
+    for (let row = 0; row < srcRect.h; row += 1) {
+      const start = ((srcRect.y + row) * w + srcRect.x) * 4;
+      winData.set(source.subarray(start, start + srcRect.w * 4), row * srcRect.w * 4);
+    }
+    const regionCov = readStrokeCoverageRegion(stroke, dirty);
+    const regionOut = convolveRegion({ x: srcRect.x, y: srcRect.y, width: srcRect.w, height: srcRect.h, data: winData }, w, h, regionCov, dirty, kernel, undefined, 1, mask);
+
+    let insideChanged = 0;
+    let outsideMaxDiff = 0;
+    for (let row = 0; row < dirty.h; row += 1) {
+      const y = dirty.y + row;
+      for (let col = 0; col < dirty.w; col += 1) {
+        const x = dirty.x + col;
+        const wi = (y * w + x) * 4;
+        const ri = (row * dirty.w + col) * 4;
+        expect(regionOut[ri]).toBe(wholeOut[wi]);
+        expect(regionOut[ri + 1]).toBe(wholeOut[wi + 1]);
+        expect(regionOut[ri + 2]).toBe(wholeOut[wi + 2]);
+        const diff = Math.abs(wholeOut[wi]! - source[wi]!) + Math.abs(wholeOut[wi + 1]! - source[wi + 1]!) + Math.abs(wholeOut[wi + 2]! - source[wi + 2]!);
+        if (x <= 58 && y >= 30 && y <= 50 && diff > 0) insideChanged += 1;
+        if (x >= 62) outsideMaxDiff = Math.max(outsideMaxDiff, diff);
+      }
+    }
+    expect(insideChanged).toBeGreaterThan(100);
+    expect(outsideMaxDiff).toBe(0);
+    // Label pixel 2 px inside the edge (x=58, y=40) stays bright (~224) instead of darkened by the dark side across x=60.
+    expect(wholeOut[(40 * w + 58) * 4]!).toBeGreaterThan(210);
+  });
+
+  it('does not rebuild edge-keep near any document border during drag', () => {
+    const w = 1000, h = 400;
+    const photo = makePhoto(w, h, (x) => (x < 300 ? [60, 80, 105] : [230, 225, 218]));
+    let cleanReads = 0;
+    const readRect = (rx: number, ry: number, rw: number, rh: number) => {
+      const data = new Uint8ClampedArray(rw * rh * 4);
+      for (let y = 0; y < rh; y += 1) {
+        const src = ((ry + y) * w + rx) * 4;
+        data.set(photo.data.subarray(src, src + rw * 4), y * rw * 4);
+      }
+      return { width: rw, height: rh, data };
+    };
+    const compositor = {
+      isContextLost: () => false,
+      readCompositeRegionPixelsSrgb: (_doc: unknown, r: { x: number; y: number; w: number; h: number }) => readRect(r.x, r.y, r.w, r.h),
+      captureCompositeRectSample: (_doc: unknown, r: { x: number; y: number; width: number; height: number }) => readRect(r.x, r.y, r.width, r.height),
+    };
+    const layer = { id: 'l1', offset: { x: 0, y: 0 }, size: { w, h }, sourceSize: { w, h }, rotation: 0 };
+    const session = createSteadyEdgeKeepSession({
+      compositor: compositor as never,
+      document: { width: w, height: h } as never,
+      target: { kind: 'layer', layer: layer as never, width: w, height: h },
+      startDocPoints: [{ x: 30, y: 30 }],
+      brushSize: 120,
+      zoom: 1,
+      withCleanComposite: (refresh) => { cleanReads += 1; refresh(); },
+    });
+    expect(session).not.toBeNull();
+    // 10 consecutive drag frames within m=90 px of the left and top borders must trigger 0 rebuilds.
+    for (let i = 0; i < 10; i += 1) {
+      session!.ensureCovered({ x: 0, y: 0, w: 120, h: 120 + i * 10 });
+    }
+    expect(cleanReads).toBe(0);
+    // Same check near the right and bottom borders.
+    const bottomRight = createSteadyEdgeKeepSession({
+      compositor: compositor as never,
+      document: { width: w, height: h } as never,
+      target: { kind: 'layer', layer: layer as never, width: w, height: h },
+      startDocPoints: [{ x: w - 30, y: h - 30 }],
+      brushSize: 120,
+      zoom: 1,
+      withCleanComposite: (refresh) => { cleanReads += 1; refresh(); },
+    });
+    expect(bottomRight).not.toBeNull();
+    for (let i = 0; i < 10; i += 1) {
+      bottomRight!.ensureCovered({ x: w - 120, y: h - 120 - i * 10, w: 120, h: 120 });
+    }
+    expect(cleanReads).toBe(0);
+    session!.dispose();
+    bottomRight!.dispose();
+  });
+
+  it('skips uncovered blocks in sparse convolveRegion while matching whole-stroke output byte-for-byte', () => {
+    const w = 512, h = 384;
+    const photo = makePhoto(w, h, (x, y) => [((x * 17 + y * 9) & 127) + 80, ((x * 5 + y * 13) & 127) + 60, 140]);
+    const source = new Uint8Array(photo.data);
+    const opts = { size: 32, hardness: 80, opacity: 100, flow: 100, spacing: 15, kind: 'brush' as const };
+    const stroke = beginBrushStroke(w, h, { x: 0, y: 0 }, { x: 40, y: 40, pressure: 1 }, opts, null);
+    extendBrushStroke(stroke, { x: 470, y: 340, pressure: 1 }, opts, null);
+    const dirty = strokeDirtyRect(stroke)!;
+    const kernel = convolveKernel('blur', 80, w, h);
+
+    let maskCalls = 0;
+    const mask = (x: number, _y: number) => { maskCalls += 1; return x < 300 ? 1 : 0; };
+    setStrokeCoverageMask(stroke, (x) => (x < 300 ? 1 : 0));
+    const cov = readStrokeCoverageRegion(stroke, dirty);
+    const srcRect = convolveSourceRect(dirty, w, h, kernel.radius);
+    const winData = new Uint8Array(srcRect.w * srcRect.h * 4);
+    for (let row = 0; row < srcRect.h; row += 1) {
+      const start = ((srcRect.y + row) * w + srcRect.x) * 4;
+      winData.set(source.subarray(start, start + srcRect.w * 4), row * srcRect.w * 4);
+    }
+    const regionOut = convolveRegion({ x: srcRect.x, y: srcRect.y, width: srcRect.w, height: srcRect.h, data: winData }, w, h, cov, dirty, kernel, undefined, 1, mask);
+    // Uncovered diagonal corners are skipped: maskCalls must be less than half of needed.w * needed.h.
+    expect(maskCalls).toBeLessThan(Math.floor((srcRect.w * srcRect.h) / 2));
+
+    const wholeOut = convolveStroke(source, w, h, strokeCoverageSource(stroke), dirty, kernel, 1, (x) => (x < 300 ? 1 : 0));
+    let mismatches = 0;
+    for (let row = 0; row < dirty.h; row += 1) {
+      const y = dirty.y + row;
+      for (let col = 0; col < dirty.w; col += 1) {
+        const x = dirty.x + col;
+        const wi = (y * w + x) * 4;
+        const ri = (row * dirty.w + col) * 4;
+        if (regionOut[ri] !== wholeOut[wi] || regionOut[ri + 1] !== wholeOut[wi + 1] || regionOut[ri + 2] !== wholeOut[wi + 2]) {
+          mismatches += 1;
+        }
+      }
+    }
+    expect(mismatches).toBe(0);
   });
 });
 
