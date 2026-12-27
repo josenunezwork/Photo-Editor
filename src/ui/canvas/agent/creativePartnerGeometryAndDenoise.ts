@@ -327,7 +327,7 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     layers: [{ ...baseLayer, effects: [], offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined }],
   };
   // The picture is asked for once the card has drawn what it was given before, and the window lives until then.
-  await renderer.whenGpuIdle(signal);
+  await renderer.whenGpuIdle?.(signal);
   if (signal.aborted) return null;
   renderer.invalidate();
   // What a blur took is finer than a reduced picture can show, so that draft is made of every pixel, as Keep reads them.
@@ -706,7 +706,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     selection: null,
     layers: [{ ...baseLayer, effects: [] }],
   };
-  await renderer.whenGpuIdle(signal);
+  await renderer.whenGpuIdle?.(signal);
   if (signal.aborted) return null;
   renderer.invalidate();
   const sample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);

@@ -7532,7 +7532,7 @@ export function CanvasView() {
         let result;
         try {
           await hydrateDocumentResources(renderer, document);
-          result = previewAskSetLook(renderer, document, look, mode);
+          result = await previewAskSetLook(renderer, document, look, mode);
         } finally {
           try { await pageInactiveDocument(renderer, document); }
           finally { try { await refreshPagedTabBytes(); } finally { release(); } }
@@ -7544,7 +7544,7 @@ export function CanvasView() {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
         const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
-        const result = previewAskSetLook(renderer, document);
+        const result = await previewAskSetLook(renderer, document);
         if ('before' in result) throw new Error('Statistics unavailable');
         return result;
       },
