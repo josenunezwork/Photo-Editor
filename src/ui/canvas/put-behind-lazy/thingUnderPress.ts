@@ -8,8 +8,9 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { shadowOfThing } from '@/state/slices/addFromAnotherPhoto';
 
-import { edgeFromPhoto, type LinearColor } from './inFrontEdge';
-import { SAMPLE_EDGE, thingInPicture, type FinderDownload, type FinderUse, type PressedPicture, type PressPoint } from './thingInPicture';
+import type { LinearColor } from './inFrontEdge';
+import { readEdge } from './readEdge';
+import { SAMPLE_EDGE, thingInPicture, type CoarseThing, type FinderDownload, type FinderUse, type PressedPicture, type PressPoint } from './thingInPicture';
 
 /** The layer on nothing, small. */
 function layerAlone(document: Document, layerId: string, renderer: Compositor) {
@@ -47,7 +48,7 @@ export interface ThingUnderPress {
 }
 
 /** The picture without the layer, which may lie over what is looked for, and without the shadow it brought along: a lamp in half shade is not found. */
-function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
+export function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
   const { height, id, width } = document, layer = document.layers.find((each) => each.id === layerId), shadow = layer && shadowOfThing(document, layer);
   const picture: Document = {
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
@@ -103,16 +104,23 @@ export async function markedInFront(
     }
     looked = true;
   }
-  return edgeFromPhoto(whole, read(Math.max(width, height)), behind ? colorOf(alone) : null, signal);
+  return readEdge({ mask: whole, photo: read(Math.max(width, height)), letters: behind ? colorOf(alone) : null, twice: false }, signal);
 }
 
-/** What stands under a press, looked for in the picture without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
+/** Up to this many pixels hair is read twice; above it the second time costs more seconds than it shows. */
+const TWICE = 12_000_000;
+
+/** What stands under a press, looked for in `picture`, the photo without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
 export async function thingUnderPress(
   document: Document, layerId: string, point: PressPoint, renderer: Compositor, signal: AbortSignal,
-  options: { readonly guess?: boolean; readonly onDownload?: (progress: FinderDownload) => void } = {},
+  options: { readonly guess?: boolean; readonly onCoarse?: (thing: CoarseThing) => void; readonly onDownload?: (progress: FinderDownload) => void } = {},
+  picture: PressedPicture = pictureWithout(document, layerId, renderer),
 ): Promise<ThingUnderPress> {
-  const picture = pictureWithout(document, layerId, renderer), { finder, thing } = await thingInPicture(picture, point, signal, options);
+  const { finder, isPerson, thing } = await thingInPicture(picture, point, signal, options);
   if (!thing) return { inFront: null, finder };
-  const letters = colorOf(layerAlone(document, layerId, renderer));
-  return { inFront: await edgeFromPhoto(thing, picture.read(Math.max(document.width, document.height)), letters, signal), finder };
+  const photo = await picture.readAsync(Math.max(document.width, document.height), signal);
+  signal.throwIfAborted();
+  if (!photo) throw new Error('photo-unread');
+  // The thing may be kept for the next press; the worker takes what it is given.
+  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE }, signal), finder };
 }
