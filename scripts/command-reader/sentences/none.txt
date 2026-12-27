@@ -1,30 +1,20 @@
 # none.question
-how do i undo
 is my photo sent anywhere
 what does this cost
 where is my file saved
-how do i save
 is it free
 do you keep my pictures
 what is a layer
-can i go back later
-why is it blurry
 how big is this photo
 what camera took this
 does it work offline
 is there a phone app
 who can see my photos
-what does this button do
-how do i zoom
-where did my picture go
 what is a mask
 can i undo after closing
 why does the export look different
-which format should i use
 what is the difference between jpg and png
-how do i print this later
 is the original changed
-why is everything gray
 what happens if i close the tab
 do i need an account
 how do i get help
@@ -33,26 +23,17 @@ can you explain the panel on the right
 why is the button grayed out
 is this a good photo
 what do you think of the colors
-is it too dark or is it my screen
 how sharp is this actually
 will it fit on a big poster
 what resolution do i need for a mug
-how many pixels is this
-is this big enough for print
 when was this picture taken
 does this file have my location in it
 can others see where i took it
 what are the numbers under the picture
 why does it say 24 mp
-how do the looks work
-what is the history list for
 is there a limit on file size
 can it open raw files
 can it read heic
-does it keep the transparent parts
-where are the shortcuts listed
-what key moves the picture around
-how do i switch the colors of the app
 can i use a pen tablet
 does it run on an old laptop
 why is my fan so loud right now
@@ -62,10 +43,6 @@ how long will this take
 why did that take so long
 did my last change get saved
 is this saved already
-what did you just change
-what was the last step
-how do i compare with the original
-where can i see what it looked like before
 is the ai looking at my photo right now
 when does anything leave my computer
 do you train on my pictures
@@ -79,12 +56,9 @@ can my boss see what i type here
 is this safe for photos of my kids
 are my photos stored on a server
 if i clear my browser is everything gone
-how do i get my work onto another computer
 can two people work on it at once
 what is a project here
 whats the difference between a project and a photo
-how does the batch thing work
-can it do 200 photos at once
 why were some photos held back
 what does needs a look mean
 what does ready mean on that photo
@@ -100,19 +74,10 @@ what does quality 80 mean
 should i keep a copy of the original
 how do i know if the colors will print right
 what is a color profile
-why do the colors look dull on my phone
 what does the graph in the corner show
 what do those little squares mean
-why are there ants walking around the face
 what is that dotted line
-why can i not paint on this
-why does the eraser leave white
 why is nothing happening when i click
-where did the toolbar go
-how do i get the side panels back
-is there a full screen
-can i make the writing in the menus bigger
-is there a dark theme
 which language is this available in
 can it read the menus aloud
 does it work with only a keyboard
@@ -125,14 +90,11 @@ is the code public
 where do i report a bug
 how do i contact someone
 can you show me how it works
-where do i start
-i have never done this, what first
 what is the easiest way to learn this
 is there a manual
 what does feather mean
 whats opacity
 what does resample mean
-what is the histogram telling me
 what does non destructive mean
 whats a smart object
 why would i want a group
@@ -140,8 +102,6 @@ what is dpi and does it matter
 what aspect ratio is this
 is this landscape or portrait format
 how much of the picture is pure white
-is anything clipped in the sky
-do you think the horizon is straight
 is the face in focus
 can you tell if this was edited before
 is this a screenshot or a real photo
@@ -154,43 +114,29 @@ where was this probably taken
 can you read the small writing for me
 what does the sign in the back say
 is that a smudge on the lens or in the scene
-why are the eyes red
-why is there a green tint
 where do the stripes in the shirt come from
 why are the edges purple
 what causes this grain
 could a better camera have avoided this noise
 can a blurry photo be rescued at all
 would this look better cropped or is that my choice
-which of my two versions is closer to the real colors
 are you sure that is what i asked for
-did you change anything besides the sky
-why did the face change
 did it touch my original file
-can i see the steps one by one
-how far back can i go
-is redo there if i go too far
 why did my text turn fuzzy
 can i still edit the words later
-how do i pick more than one layer
 what happens to hidden layers when i export
 does flattening lose anything
 is it reversible
 will i lose quality by rotating
 does cropping throw the pixels away
-can the cut out parts come back
 is there autosave
-what if the power goes out
 how much space does this take on my disk
 how do i delete everything you have on me
-can i turn the ai off completely
 does anything run without internet
 what gets downloaded the first time
 why does it want to download a model
 how big is that download
-can i cancel it
 is my graphics card being used
-why is it slow on big photos
 is there a student price
 do you offer refunds
 what counts as one edit
@@ -202,28 +148,20 @@ hello, is my picture private here?
 sorry to ask, but where does the file go when i press save?
 i am a bit worried, are photos of my children uploaded anywhere?
 before i start, will this cost me anything at the end?
-could you tell me whether i can get the old version back tomorrow?
 my friend says you keep copies of everything, is that true?
-i have to hand this in tonight, how do i know the size is right?
 i am new at this, can you tell me what a layer actually is?
 would you mind explaining why my print came out darker than the screen?
 i scanned this from an old album, what size can i safely print it?
-excuse me, is there a way to see how it looked when i opened it?
 i only have this one copy, is it safe to work on it here?
 we take these for the club newsletter, are we allowed to use the result?
 i pressed something and the panels vanished, how do they come back?
-my screen is small, is there any way to get more room?
-how do i udno
 were is my foto saved
 is it fre
 how mcuh does it cost
 do u keep my pics
 is my photo snet anywere
 wat is a layer
-how to go bak
 whyis it so slow
-can i undoo later
-howdo i save it
 dose it work ofline
 whats this buton
 is ther a manual
@@ -231,34 +169,24 @@ y is it blury
 r my pictures private
 how big cna the file be
 do i ned an acount
-what happen if i close
 is original safe
 where is the photo going after i send
 it is possible to use without internet
-how i can return to the picture from before
 for using this i must to pay
 you keep my photo or no
 what mean this word opacity
 how much time it takes for one photo
-there is a version for telephone
 i can make bigger the letters of menu
 my picture stays in my computer only
-which is the best format for send by mail
-when i save, the old one is deleted
 why the color is different in the paper
-how i know what did you change
 it exists some help in spanish
 price per photo
 any hidden fees
 upload or local
-keyboard shortcuts where
 offline possible
-original still there
 file size limit
-which format best
 how does this work
 who sees it
-why so dark
 can i trust this
 what now
 saved or not
@@ -268,20 +196,13 @@ does a 3 mb file lose much when saved again
 why is the top left corner darker than the rest
 what is the gray checkerboard behind my logo
 why is there a second tab called untitled
-is the red car in my photo really that red or is it the screen
 how many of the 40 photos are still waiting
 what does the number 100 next to the zoom mean
-why does the white wall look blue
 does this blanket have moire or is that my screen
 do i keep the rights to the wedding pictures
 is the price in euros or dollars
-can i work on two photos side by side
-how do people usually fix a backlit face
 what is the difference between hiding and deleting
 do you save a history between visits
-can i rename the file before saving
-where do downloads end up
-how do i make the text bigger on screen
 is this thing using my camera
 does it use my microphone
 are cookies used
@@ -292,15 +213,12 @@ how do i know a paid step is coming
 is the free part really free forever
 what is different in the desktop app
 can it watch a folder
-how do i pick up where i left off yesterday
 why did it reload and is my work still there
-can the same edit go on all of them
 what is a method in a project
 who decides if a photo is good enough
 can i overrule it when it says needs a look
 why is this one marked failed
 do the originals in my folder get overwritten
-can it read the pictures straight from my camera card
 what is the biggest picture it can handle
 does turning it sideways lose pixels
 is my gps position removed on export
@@ -313,30 +231,23 @@ what is the difference between the healing tool and cloning
 when should i use levels instead of curves
 whats a blend mode for
 why would anyone want 16 bits
-why does my screenshot look soft
 what paper size matches this shape
 could you explain what resolution means, i get confused every time?
 is there any risk that someone else on this computer sees my pictures?
 how can i be sure nothing was sent when i was only cropping?
 does it rember my settings
-wher do exports go
-can i chnage the langauge
-how do i get bakc the menu
-is ther dark mode
 wat does export mean
 it is safe to put a photo of my passport here
 how many photos i can open together
 is necessary to create a user
 my work is keeped if i shut the computer
 who i can ask if something is broken
-any keyboard help
 why black screen
 how to quit
 does it autosave
 private or not
 what about copyright
 is 72 dpi a problem for printing
-why does the 6000 pixel photo open smaller on screen
 what is the coral dot next to the tab
 are the 12 photos in the folder all loaded
 how long do you keep what i send to the ai
@@ -1398,508 +1309,6 @@ a stuffed rabbit in the crib
 have the girl blow soap bubbles
 a drummer at the back of the stage
 a wheelbarrow full of apples
-
-# none.draft
-warmer
-brighter
-a bit darker
-less yellow
-more punch
-a little softer
-cooler tones
-make the sky bluer
-greener grass
-less orange skin
-tone down the reds
-richer colors
-calmer colors
-lighten the faces
-darken the background a touch
-more glow on her
-less harsh light
-brighten the whole thing
-make it moodier
-warm it up a bit
-cool it down slightly
-lift the dark corners
-pull back the whites
-deeper blacks
-make the sea more turquoise
-less green on the walls
-bring out the sunset colors
-give the snow a clean white
-soften the light on his face
-make the food look warmer
-quieten the background colors
-make the flowers pop
-more golden
-less gray
-i can hardly see her face, it is in the dark
-the whole picture feels cold and lifeless
-everyone looks a bit sunburnt
-the sky came out almost white, i want some blue in it
-it all looks washed out and tired
-the room looks so yellow from those lamps
-the trees are just one black lump
-the dress has lost all detail, it is blinding
-i want it to feel like a late summer evening
-the morning felt much pinker than this
-my teeth look yellow next to the white shirt
-the grass looks dead, i remember it greener
-it feels flat, nothing stands out
-the colors are screaming at me
-he looks like a ghost, give him some warmth
-the window behind them is far too bright
-the night was not this black, i could see the houses
-the water looked clearer and bluer that day
-i want it dreamy and gentle
-the light on the left side is much stronger than on the right
-her red coat should be the star of the picture
-the wood looks greyish, i want the honey tone back
-everything has a purple tinge
-the bread looks pale and unappetizing
-the clouds need more drama in their tones
-i want the city lights to feel warmer
-the baby's skin looks blotchy red
-the photo looks like it was taken through a dirty haze of brown
-my black cat is just a black blob
-the sunset looks weaker than it was
-it is too intense, take it down a notch
-i want it to look crisp and fresh like a cold morning
-the shadows under their eyes are too heavy
-the pool should look more inviting in its color
-the yellow leaves look mustard, make them sunnier
-the wall is supposed to be cream, not peach
-could you make the whole picture a little warmer, it was such a cosy evening
-hello, would you mind brightening my grandmother's face a bit?
-it is for a menu, so the dishes should look bright and appetizing, please
-i would be grateful if the sky could be a deeper blue
-this was taken in a church and it is very dim, can you help it along
-please tone the colors down a little, i prefer something understated
-the client says it looks cold, could we add some warmth throughout
-can you give the whole thing a bit more life, it looks so sleepy
-for the frame in our hallway i want softer, gentler colors
-my print shop says it will come out dark, so please lighten it a little
-if possible, make the flowers more vivid but leave the faces as they are
-i took this against the sun, could you rescue the people in front
-would you calm the green cast from the trees on their skin
-it is a memorial picture, please make it quiet and soft
-we want the apartment to look sunny and airy for the advert
-waarmer pls
-brigther
-les yellow
-mor punch
-darkr a bit
-bluer ksy
-to much orange
-makeit lighter
-face to dark
-colrs brighter
-softr light
-les red on nose
-mroe warmth
-tooo bright
-dul colors fix
-ligten the shadws
-gren is to strong
-whiter snwo
-coller tone pls
-brihgten her
-please the photo more clear of light
-i want the color more alive
-is very dark, make with more light
-the face of my son is too much red
-make the sky more blue please
-it has too yellow all the picture
-give to the colors more force
-the light is strong too much in the window
-can be a bit more warm the photo
-i like less intense the green
-too dark
-too yellow
-more warmth
-softer please
-less blue
-brighter faces
-deeper sky
-richer reds
-gentler light
-more sunshine
-fresher greens
-calmer overall
-warmer shadows
-cleaner whites
-the white tablecloth should be truly white, not cream
-make the red roses a deeper crimson
-cool down the yellow light in the kitchen
-the blue of the boat could be stronger
-brighten the left half a bit
-the two people by the window need more light
-the orange sunset, make it glow more
-less pink in the clouds
-darken the sky above the mountains
-the brown dog needs lifting out of the dark sofa
-make the wooden floor less red
-warm the girl's face but keep the snow cool
-a touch more light on the cake
-the green car looks too neon, settle it
-push the gold tones in the autumn forest
-take the blue out of the shadows on the snow
-a tad warmer all over
-slightly less bright
-much lighter
-not so dark at the bottom
-more color in the cheeks
-less glare on the table
-softer colors in the background
-stronger colors in the front
-let the yellows breathe a little less
-boost the blues
-mute the greens
-lighten up the hair so it is not a black mass
-brighter eyes without changing anything else about the light
-dim the lamp area
-even out the light across the group
-lift the underside of the bridge out of the gloom
-make the dusk feel bluer
-make the noon light less brutal
-give it the feel of candlelight
-a sunnier mood
-a colder, wintry feel in the colors
-pastel and airy
-dark and dramatic
-bold and saturated
-pale and quiet
-the colors of a warm afternoon
-bring back color in the faded jacket
-less magenta
-less cyan in the sky
-get rid of the orange cast
-this looks greenish under the office lights
-the picture is murky
-it looks foggy in color, i want it clean and bright
-i am squinting, it is so bright
-you cannot tell the dog from the rug in this light
-the stage lights turned everyone purple
-the fish tank made her face blue
-the red tent turned our skin pink
-the lake looks like lead, give it some color
-their faces are in shade while the background blazes
-the colors at the market were so much louder than this
-it was a gray day but not this gray
-the candles should be the warm heart of the picture
-the white car has no shape, it is all one glare
-the night sky could use more depth
-i can't see the pattern on the black dress
-the brick should look rustier
-the sand looks dirty, i want it pale and sunny
-the leaves all blend together, separate them with a bit more light
-his forehead is shining too much in the sun
-the autumn should look more like fire
-good morning, the bride's gown is too bright to see the lace, could you ease it
-i am putting these in an album, please match the warmth to a golden afternoon
-could the colors be a little more natural, the phone overdid them
-the museum lighting was poor, kindly brighten the painting on the wall
-please make my plate of pasta look as warm as it tasted
-a gentle lift in the dark parts would be lovely, thank you
-can the reds be calmed, they swallow everything else
-we are showing this on a projector, so it needs to be bolder
-it looks harsh to me, would you soften the whole mood a bit
-may i ask for a slightly cooler tone, it feels stuffy
-since it was early dawn, please keep it dim but show the faces
-the sunset was my favourite part, could you let it shine
-i think the whole left side wants a little more light, please
-my father looks very pale here, could you give him a healthier color
-it is for the school paper, can you make it clear and well lit
-brigten the sky a lil
-warm itup
-les satured
-mor color plz
-dakrer background
-skin to orang
-yelow teeth whiter
-pic too dimm
-lihter pls
-toone it down
-blue sea more blue
-les glare
-sunet more red
-its to pale
-wrmer skin
-contrsat a bit more pls
-shadwos too black
-mack it brite
-nicer lite on face
-redder apples
-in my opinion the light must be more soft
-the colors i want like in the summer
-please to make less dark the corner
-the sea, can you do it more green blue
-my skin appears gray, give a healthy tone
-all is very white, lower a little
-i wish the evening color more strong
-the photo needs more sun inside
-make not so cold the colours
-the tree is obscure, give light
-golden hour feeling
-less washed out
-more depth of color
-brighten the foreground
-darker clouds
-pinker blossoms
-warmer wood
-whiter walls
-gentle evening tone
-fix the lighting
-colors more natural
-not so flat
-livelier please
-light the church interior a bit more
-turn the grey sea a shade bluer
-the lemons should look a sunnier yellow
-the purple flowers have gone blue, bring back the purple
-my navy jacket looks black, lift it
-the pink sweater looks washed, strengthen it
-darken just the bright paper on the desk
-brighten the alley on the right side
-warm the stone of the old castle
-cool the overheated skin of the runner
-make the chocolate look a deeper brown
-let the strawberries look ripe and red
-quiet the loud yellow of the raincoat
-soften the sun on the snowfield
-bring the dim bookshelf up into the light
-make the silver spoons look less yellow
-give the olive trees a silvery cool tone
-half as much warmth as you think
-just a whisper brighter
-a lot more light please
-a hint of rose in the light
-nudge the colors up
-ease off the brightness at the top
-take the edge off that midday sun
-let it look sunlit
-let it feel like rain is coming, in the tones only
-richer evening blues
-a kinder light for the faces
-less murk in the water
-more sparkle in the colors of the lights
-make the greens less radioactive
-tame the hot pink
-bring the foreground out of the shade
-the top is bright and the bottom is dim, balance them
-warm up only the people
-cool only the background
-keep the sky, lighten the ground
-make the ground darker so the sky carries it
-the hills in the distance could be a softer blue
-i want the porch light to read as warm and the yard as cool
-brighten it like the curtains were opened
-it should feel like spring light
-it should feel like a quiet november
-the colors should match how cheerful we were
-make it less gloomy
-make it less loud
-make the whole scene feel cleaner in color
-more warmth in the whites
-less warmth in the whites
-let the dark areas stay dark but not crushed
-i want to see into the shade under the tree
-the bright parts hurt, bring them down
-the faces deserve to be the brightest thing
-this whole thing needs to breathe, make it airier
-the old kitchen looks sickly, give it a kinder tone
-the roses have no texture because they are too red
-our faces are orange from the campfire, ease it a bit
-i remember the lake being almost emerald
-the sweater was mint green, not this dull sage
-the shade turned her hair blue
-the afternoon was blazing, let it feel like that
-the dim restaurant made everything brown
-i want the ice to look icy
-it is all a bit sleepy, wake it up
-the colors are fighting each other, calm them
-let the dancer stand out by dimming what is around
-the sky took over, the land is too dim to enjoy
-a shade brighter for the group at the back
-the pumpkins could be oranger
-less warmth on the fur
-more warmth on the fur
-the marble counter looks yellowed
-the roof tiles should be a brighter terracotta
-give the peacock back its colors
-the teal of the door is weak
-the fireworks should burn brighter against a darker night
-i want the mist to stay but look less grey
-could you make the ballroom feel golden
-hi, the photo of our garden came out dull, could you cheer it up?
-please keep the night feeling but let me see her smile
-if you can, a little less shine on the bald head
-the landlord wants the rooms to look bright, can you help with that
-i am sending it to the family, so make the light flattering for everyone
-ligth is bad
-evrything looks blu
-mke the grass pop
-dimer pls
-warmth up teh room
-the colour of the dress is not true, it must be more dark red
-the image is as with a veil, clean it of this
-the sun burned the half of the face, make equal
-more brighter for my mother, she does not see well
-brighter eyes
-softer sunlight
-louder greens
-deeper twilight
-less washed
-the 3 candles should glow warmer
-the yellow school bus needs a truer yellow
-make the top right corner darker
-the white horse is too bright on the left side
-turn down the red of the barn
-cooler blue for the evening sea at the bottom
-make the overcast light feel less heavy
-give the portraits a creamier tone
-the stone walls read too blue
-warm the lips a little
-quiet the green of the lawn behind the bride
-let the violin wood gleam more
-a brighter, happier kitchen
-a moodier forest
-the desert should feel hot
-the glacier should feel cold
-pull some color back into the pale sunrise
-ease the redness in his hands
-let the night market look as colorful as it was
-the fog made everything beige
-less brown in the river
-give the peaches a rosier side
-the room by the stairs is a cave, open up the light there
-her freckles vanish in that glare, tone it down
-i want the lantern light to spill warmer on the table
-dull the shiny floor a bit
-the orange juice should look zingy
-the frosting looks grey, make it pure
-make the lavender a truer violet
-brighten the runner but not the crowd
-make the far hills paler and the near field richer
-it needs warmth at the bottom and coolness at the top
-the colors in the mural are tired
-the blanket looks drab
-the cat's eyes should look more amber
-bring the gold in the ring to life
-dim the headlights glare
-i want the whole set of tones softer and older feeling
-less intensity in the blues
-more intensity in the reds
-a little less light on the left
-a little more light on the right
-give the evening a rosy cast
-remove the sickly tint from the fluorescent tubes
-let the dark suit show its stripes through better light
-tone the sunburn down on her shoulders
-the sand should be golden, not mustard
-perk up the colors of the vegetables
-make the sky less purple
-make the sky a paler blue
-richen the brown of the horse
-i would like the shadows a bit more open
-the highlights on the water are too hot
-make it feel like a cosy winter indoors
-the chapel should be calm and dim but readable
-the balloons should look candy bright
-paler overall
-darker overall
-a smidge cooler
-much richer
-bring up the gloom in the barn
-tone back the glare on the windshield
-everything needs a touch of warmth except the snow
-the rust on the gate should look warmer
-the grapes look black, show their purple
-make the milk look white again
-the orange cat has turned red, correct the hue of its fur
-i want the sunset on the roofs to look like copper
-brighten the kids under the tree
-the evening dress should shimmer a bit more
-the moss should look lush
-less haze in the color of the mountains
-the ambulance red is too flat
-the sky needs to feel more like evening
-let her hair catch more of the light
-make the whole beach look sunbaked
-the pond is too dark to see the fish
-i want the snow less blue
-i want the snow more blue
-make the hallway less dingy
-the trophy should gleam a warmer gold
-the kids' clothes should look cheerful again
-the whole street feels washed in orange from the lamps
-the church windows should glow with color
-my lipstick looks brown, make it red again
-the carrots look pale
-the lamp makes a harsh hot spot on the wall, calm it
-please make it easier to see the faces at the dinner
-it feels too cold for a day at the beach
-it looks too cheerful for what it was, mute it
-a touch more richness in the leather
-less of that yellowish haze, please
-a cleaner, cooler white for the dentist leaflet
-could the dawn look a bit rosier, if you do not mind
-for the obituary i want dad's face gentle and clear
-we want the food photos on our menu to all feel warm and inviting
-make the reflections in the lake as bright as the sky
-the trunk of the tree is lost in darkness
-gentler on the pinks
-kinder on the skin
-a warmer grey in the stone
-a crisper white for the sails
-more gold in the wheat
-more blue in the hydrangeas
-less red in the carpet
-less yellow on the old pages
-dim the background lanterns
-light the pianist more
-darken the floorboards
-lighten the ceiling
-cool the steel
-warm the clay
-calm that neon jacket
-brihgter water
-darkr trees
-mroe pink in flowrs
-les harsh sun plz
-warmar faces plz
-colr of sea stronger
-brigth up the cake
-tooo orange
-its to drak in cornor
-make bleu more deep
-the girl face is in shadow, give light to her
-the green of the mountain i want more alive
-is too much white in the sky, is possible lower
-my shirt was more orange than in this photo
-please the night more blue and less black
-do the skin more natural, now is pink
-i like the colors more sweet
-the brown must be more warm
-more light on baby
-softer afternoon glow
-warmer brick red
-bluer mountain shadows
-less gloomy cellar
-brighter wedding dress details
-richer chocolate tones
-the two lanterns by the door should look warmer
-a 70 percent gentler version of that strong sunlight
-the pink house on the left could be pinker
-turn up the blue of the boat number three
-make the red scarf a shade darker
-the sofa's mustard color should be quieter
-let the green hills at the back look fresher
-give the silver fish some cool shine
-the yellow taxi should be a sunnier yellow
-deepen the purple of the evening over the harbor
-let the whole picture glow a touch warmer at the edges of the day
 
 # none.cannot
 send it to grandma

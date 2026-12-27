@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { openCommandReader } from '@/lib/command/learned/commandReader';
-import { commandCertainty, ONLY_BY_NAME, setCommandReader } from '@/lib/command/learned/learnedCommands';
+import { commandCertainty, nearestInsteadOfACard, ONLY_BY_NAME, setCommandReader } from '@/lib/command/learned/learnedCommands';
 import { sameAction } from './sentences';
 
 it('has sentences for every command of the catalog, and the trained file knows it', () => {
@@ -24,5 +24,15 @@ it('offers what Undo cannot bring back only when the words name it', () => {
   try {
     expect(commandCertainty('remove the steps')).toBe(0);
     expect(commandCertainty('wipe my history')).toBeGreaterThan(0.6);
+  } finally { setCommandReader(null); }
+});
+
+it('knows a job of the app where the words read like a wish for a new picture, so that no paid card opens for it', () => {
+  const commands = PINNED_EDITOR_COMMANDS.map(({ id, title, group }) => ({ id, title, group, automation: { id }, run: () => undefined })) as unknown as Parameters<typeof nearestInsteadOfACard>[0];
+  setCommandReader(openCommandReader(new Uint8Array(readFileSync(new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url))).buffer));
+  try {
+    const first = (words: string) => nearestInsteadOfACard(commands, words)[0]?.id.split('.').at(-1);
+    expect(['hide the solar panels', 'fill it with clouds', 'make it look like portra', 'take the lamp out'].map(first)).toEqual(['content-aware-fill', 'clouds', 'portra-soft', 'content-aware-fill']);
+    expect(['put it in space', 'fix her hair', 'add a dog on the sofa'].map(first)).toEqual([undefined, undefined, undefined]);
   } finally { setCommandReader(null); }
 });

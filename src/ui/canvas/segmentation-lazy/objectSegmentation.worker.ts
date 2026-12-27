@@ -1,5 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
+import { bodyShareOf, readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE, ObjectSegmentationRuntime, type ObjectSegmentationWarm } from './objectSegmentationRuntime';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -36,7 +36,7 @@ async function requireModel(): Promise<void> {
 }
 const connections = new Map<number, { port: MessagePort; controller: AbortController }>();
 
-async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: 'people' }>['frame'], signal: AbortSignal) {
+async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: 'people' | 'body-share' }>['frame'], signal: AbortSignal) {
   const identity = Object.freeze({});
   const binding = { source: identity, document: identity, documentId: 'project-method', revision: 0, generation: 0,
     sourceDigest: await sha256Bytes(frame.rgba), width: frame.width, height: frame.height };
@@ -115,9 +115,10 @@ self.onmessage = ({ data }: MessageEvent<ObjectSegmentationWorkerMessage>) => {
         if (request.kind === 'object') await requireModel();
         const value = request.kind === 'object'
           ? await objectModel!.segmentPrepared(request.input, signal)
-          : await segmentPeople(request.frame, signal);
+          : request.kind === 'people' ? await segmentPeople(request.frame, signal)
+            : bodyShareOf(await peopleModel!.classScores(request.frame.rgba, signal, request.frame));
         if (signal.aborted) return;
-        const buffer = (value instanceof Uint8Array ? value : value?.alpha)?.buffer;
+        const buffer = (value instanceof Uint8Array ? value : typeof value === 'object' ? value?.alpha : null)?.buffer;
         port.postMessage({ id: request.id, value } satisfies ObjectSegmentationReply, buffer instanceof ArrayBuffer ? [buffer] : []);
       } catch (error) {
         if (!signal.aborted) port.postMessage({ id: request.id, error: error instanceof Error ? error.message : 'Local segmentation failed.' } satisfies ObjectSegmentationReply);

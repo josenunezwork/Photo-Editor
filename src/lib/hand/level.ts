@@ -40,7 +40,7 @@ function fitRim(sm: readonly Float32Array[], rim: readonly number[], sw: number)
     let loss = 0; for (let j = 0; j < n; j += 1) { const e = Math.min(r[j]!, 0.14); loss += e * e; }
     if (loss < bestLoss) { bestLoss = loss; bestS = s; bestCoef.set(coef); bestR = r.slice(); }
   }
-  return { coef: bestCoef, r: bestR, thr: Math.max(0.35, 2.5 * bestS), cx, cy, ix, iy };
+  return { coef: bestCoef, r: bestR, thr: Math.min(1.85, Math.max(0.35, 2.5 * bestS)), cx, cy, ix, iy };
 }
 
 /** Evens out blotches, creases and uneven skin on one material by carrying the slow light of its rim smoothly over the outline. */

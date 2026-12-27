@@ -15,9 +15,32 @@ const TARGETS: Readonly<Record<string, ColorRange>> = {
   grass: 'greens', leaves: 'greens', tree: 'greens', trees: 'greens', foliage: 'greens', plants: 'greens',
 };
 
+const KEPT: Readonly<Record<string, ColorRange>> = {
+  red: 'reds', orange: 'yellows', yellow: 'yellows', gold: 'yellows', green: 'greens', cyan: 'cyans', teal: 'cyans', turquoise: 'cyans', blue: 'blues', purple: 'magentas', violet: 'magentas', pink: 'magentas', magenta: 'magentas',
+};
+const COLORLESS = '(?:black (?:and|&|n) white|b ?[&/]? ?w|gr[ae]y ?scale|monochrome|colorless|without colou?r)(?: (?:photo|picture|image))?';
+const KEPT_COLOR = `(?:the |its |all the |everything )?(?:colou?r )?(${Object.keys(KEPT).join('|')})s?(?: (?!and\\b|but\\b|then\\b|with\\b)\\p{L}+)?(?: (?:in colou?r|colou?red|as (?:it|they) (?:is|are)|stay(?:s)?(?: red)?))?`;
+const KEEPS_A_COLOR = `(?:(?:make|turn|convert|have) )?(?:(?:it|this|everything|all|the (?:photo|picture|image)) )?(?:(?:in|into|to) )?(?:a )?${COLORLESS},? (?:(?:but|and|while|except(?: for)?|apart from|with)(?: (?:only|just))? ?)(?:(?:keep(?:ing)?|leave|leaving|let|not)(?: (?:only|just))? )?${KEPT_COLOR}`;
+const ONLY_A_COLOR = `(?:(?:keep|leave|show) (?:only|just)|only (?:keep|leave|show)) ${KEPT_COLOR}`;
+/** "Black and white but keep the red", wherever it stands in a sentence: one wish, though it holds "and" and "but". */
+export const KEEPS_A_COLOR_RE = new RegExp(`\\b(?:${KEEPS_A_COLOR}|${ONLY_A_COLOR})(?=\\s*(?:$|[.,!?;]|and\\b|then\\b))`, 'giu');
+
+/** The one color that stays while every other one goes, or null. A thing of that color ("the red dress") is kept by its color. */
+export function readKeptColorV1(text: string): ColorRange | null {
+  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text), found = new RegExp(`^(?:${KEEPS_A_COLOR}|${ONLY_A_COLOR})$`, 'iu').exec(words);
+  return found ? KEPT[(found[1] ?? found[2])!.toLowerCase()] ?? null : null;
+}
+/** The range left alone while the draft takes the color out of the others. */
+export const keptColorOfV1 = (values: Readonly<Record<string, unknown>>): ColorRange | null => {
+  const left = COLOR_RANGES.filter(range => Number(values[`${range}SaturationPermille`] ?? 0) > -1000);
+  return left.length === 1 ? left[0]! : null;
+};
+
 /** Whole phrases map colours, never object boundaries or a selection. */
 export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>> }> | null {
   let words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
+  const kept = readKeptColorV1(text);
+  if (kept) return { kind: 'color-range', deltas: Object.fromEntries(COLOR_RANGES.filter(range => range !== kept).map(range => [`${range}SaturationPermille`, -2000])) };
   const small = /\b(?:slightly|a little|a bit)\b/u.test(words);
   words = words.replace(/\b(?:slightly|a little|a bit) /gu, '').replace(/ (?:slightly|a little|a bit)$/u, '');
   const amount = small ? 80 : 250;

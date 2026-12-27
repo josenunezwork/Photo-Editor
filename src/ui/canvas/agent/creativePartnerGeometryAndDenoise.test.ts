@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { photoMendParams } from '@/lib/photoBlurShape';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -27,7 +28,7 @@ describe('Ask noise reduction', () => {
     const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
     runner.dispose();
 
-    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32 } };
+    const filter = { method: 'mendPhoto', params: photoMendParams(1, undefined) };
     expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
     expect(kept).toEqual(source.data);
   });

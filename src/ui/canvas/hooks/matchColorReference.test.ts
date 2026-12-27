@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { labStats, type ColorImage } from '@/lib/matchColor';
 import type { Layer } from '@/model/Layer';
-import { sampleSeenThroughMask } from './matchColorReference';
+import { sampleSeenThroughMask } from './matchColorLook';
 
 const image: ColorImage = { width: 2, height: 1, data: new Uint8ClampedArray([255, 255, 255, 255, 20, 40, 200, 255]) };
 const layer = (patch: Partial<Layer>) => ({ id: 'cut', type: 'raster', hasMask: true, maskEnabled: true, ...patch }) as Layer;
