@@ -25,7 +25,7 @@ vi.mock('@/ui/canvas/hand/handCanvasPorts', () => ({ handCanvasPorts: {
   find: () => Promise.resolve([]),
   play: async (photo, plan, _things, _signal, _onStroke, onModelMissing) => {
     if (mockModelMissing) onModelMissing?.();
-    return (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null) })).works;
+    return (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null), match: () => Promise.resolve(null) })).works;
   },
 } satisfies HandCanvasPorts }));
 

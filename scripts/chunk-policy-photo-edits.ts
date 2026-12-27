@@ -9,6 +9,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
     'src/lib/automation/agent/creativePartner/hand/handRows.ts',
     'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/lib/hand/likePlace.ts',
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
   ],

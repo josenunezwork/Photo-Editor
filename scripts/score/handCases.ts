@@ -1,7 +1,8 @@
 /**
- * Sixty photos with a damage whose true answer is known, because `hand.ts` beside this file does the damage itself. Places are
+ * Ninety photos with a damage whose true answer is known, because `hand.ts` beside this file does the damage itself. Places are
  * shares of the photo's width and height, widths and radii shares of its longer side. `work` cases may be looked at while the
- * brush is being improved; `held` ones are only counted.
+ * brush is being improved; `held` ones were only counted, until they
+ * became work on 2026-12-27; `new` ones are only counted, each place moved by a random number and not looked at.
  */
 export type Place = readonly [number, number];
 export type Damage =
@@ -13,7 +14,7 @@ export type Damage =
   | { readonly kind: 'colorGone'; readonly outline: readonly Place[]; readonly like: Place; /** How little of the color still counts as it: lower where highlights wash it out. */ readonly from?: number; /** How far a hue may turn from it, as a sine: for a thing with another color inside. */ readonly turn?: number }
   | { readonly kind: 'noShadow'; readonly outline: readonly Place[]; readonly thing: readonly Place[] }
   | { readonly kind: 'line'; readonly way: readonly Place[]; readonly width: readonly [number, number]; readonly gap: readonly [number, number]; readonly color: readonly [number, number, number] };
-export interface HandCase { readonly half: 'work' | 'held'; readonly photo: string; readonly long?: number; readonly wish: string; readonly damage: Damage }
+export interface HandCase { readonly half: 'work' | 'held' | 'new'; readonly photo: string; readonly long?: number; readonly wish: string; readonly damage: Damage }
 
 const LARGE = 6000;
 const line = (kind: 'scratch' | 'cable', way: readonly Place[], width: number, color: readonly [number, number, number], cover = 1): Damage => ({ kind, way, width, color, cover });
@@ -92,4 +93,36 @@ export const HAND_CASES: Readonly<Record<string, HandCase>> = {
   line4: { half: 'held', photo: 'city-rain', long: LARGE, wish: 'The yellow line on the road has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.36, 1.02], [0.47, 0.56]], width: [0.01, 0.003], gap: [0.3, 0.6], color: [214, 168, 52] } },
   line5: { half: 'held', photo: 'beach-dog', long: LARGE, wish: 'The white line on the sand has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.42, 1.02], [0.56, 0.87], [0.78, 0.81], [1.02, 0.85]], width: [0.007, 0.005], gap: [0.35, 0.62], color: [238, 234, 226] } },
   line6: { half: 'held', photo: 'box-sneakers', wish: 'The blue tape line on the carpet has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.04, 0.3], [0.17, 1.02]], width: [0.006, 0.011], gap: [0.33, 0.62], color: [52, 104, 168] } },
+
+  // Random number 942202.
+  scratch7: { half: 'new', photo: 'blue-candle', long: LARGE, wish: 'A thin light scratch runs across the photo and the blue cup. Remove it.', damage: line('scratch', [[0.051, 0.304], [0.351, 0.424], [0.601, 0.504], [0.951, 0.704]], 0.0012, LIGHT, 0.8) },
+  scratch8: { half: 'new', photo: 'desk-lamp', wish: 'There is a thin dark scratch on the wall, right of the lamp. Remove it.', damage: line('scratch', [[0.557, 0.057], [0.657, 0.257], [0.807, 0.407], [0.967, 0.507]], 0.0013, DARK, 0.75) },
+  scratch9: { half: 'new', photo: 'sneaker', wish: 'Take out the thin light scratch on the cardboard box and the carpet, on the right.', damage: line('scratch', [[0.564, 0.123], [0.714, 0.253], [0.814, 0.403], [0.964, 0.603]], 0.0014, LIGHT, 0.8) },
+  cable7: { half: 'new', photo: 'steel-bottle', wish: 'Remove the dark cable that hangs down the wall on the left.', damage: line('cable', [[0.12, -0.031], [0.16, 0.199], [0.1, 0.399], [0.14, 0.519]], 0.0045, DARK) },
+  cable8: { half: 'new', photo: 'linen-lamp', long: LARGE, wish: 'Take away the black cable on the wall, left of the lamp.', damage: line('cable', [[0.1, -0.038], [0.14, 0.292], [0.08, 0.542], [0.12, 0.742]], 0.0042, DARK) },
+  cable9: { half: 'new', photo: 'box-sneakers', wish: 'The orange cable on the carpet has to go.', damage: line('cable', [[-0.044, 0.598], [0.086, 0.698], [0.156, 0.848], [0.266, 1.028]], 0.0056, [205, 92, 38]) },
+  spots7: { half: 'new', photo: 'cat-lamp', wish: 'Take the five dark spots off the lamp shade.', damage: { kind: 'spots', at: [[0.377, 0.346], [0.496, 0.316], [0.595, 0.373], [0.448, 0.444], [0.626, 0.488]], radius: 0.0039 } },
+  spots8: { half: 'new', photo: 'linen-lamp', long: LARGE, wish: 'Take the five dark spots off the white vase of the lamp.', damage: { kind: 'spots', at: [[0.423, 0.684], [0.505, 0.661], [0.563, 0.705], [0.468, 0.781], [0.553, 0.812]], radius: 0.003 } },
+  spots9: { half: 'new', photo: 'desk-lamp2', wish: 'Take the five dark spots off the wall, right of the lamp.', damage: { kind: 'spots', at: [[0.666, 0.191], [0.749, 0.12], [0.854, 0.295], [0.713, 0.412], [0.91, 0.449]], radius: 0.0027 } },
+  stain7: { half: 'new', photo: 'portrait-day', wish: 'There is a coffee stain on her shirt. Take it out.', damage: { kind: 'stain', at: [0.795, 0.916], radius: 0.0238 } },
+  stain8: { half: 'new', photo: 'new-sneaker', long: LARGE, wish: 'Somebody spilled coffee on the carpet, at the bottom left. Remove the stain.', damage: { kind: 'stain', at: [0.16, 0.886], radius: 0.0289 } },
+  stain9: { half: 'new', photo: 'cat-lamp', wish: 'Take the brown stain off the lamp shade.', damage: { kind: 'stain', at: [0.511, 0.431], radius: 0.0324 } },
+  face7: { half: 'new', photo: 'portrait-curls', long: LARGE, wish: FACE, damage: { kind: 'darkFace', at: [0.627, 0.407], reach: [0.0985, 0.2143] } },
+  face8: { half: 'new', photo: 'old-print', wish: FACE, damage: { kind: 'darkFace', at: [0.538, 0.277], reach: [0.0337, 0.0533] } },
+  face9: { half: 'new', photo: 'skin/freckles-fair-skin', wish: FACE, damage: { kind: 'darkFace', at: [0.476, 0.425], reach: [0.2325, 0.2919] } },
+  glare7: { half: 'new', photo: 'desk-lamp3', long: LARGE, wish: `The left side with the window ${GLARE}`, damage: { kind: 'glare', outline: [[-0.139, -0.154], [0.171, -0.154], [0.141, 0.476], [0.071, 0.776], [-0.139, 0.826]] } },
+  glare8: { half: 'new', photo: 'floor-backpack', wish: `The top left corner with the garage door ${GLARE}`, damage: { kind: 'glare', outline: [[-0.142, -0.132], [0.408, -0.132], [0.348, 0.148], [0.088, 0.248], [-0.142, 0.298]] } },
+  glare9: { half: 'new', photo: 'steel-bottle', wish: `The right edge, where the sun comes in, ${GLARE}`, damage: { kind: 'glare', outline: [[0.692, 0.149], [1.102, 0.099], [1.102, 0.699], [0.772, 0.619]] } },
+  patch7: { half: 'new', photo: 'blue-candle', wish: 'There is a gray patch on the blue cup. Give it its color back there.', damage: { kind: 'grayPatch', at: [0.491, 0.559], radius: 0.041 } },
+  patch8: { half: 'new', photo: 'desk-lamp3', long: LARGE, wish: 'The yellow lamp has a gray patch on its shade. Make it yellow again there.', damage: { kind: 'grayPatch', at: [0.451, 0.261], radius: 0.028 } },
+  patch9: { half: 'new', photo: 'brunch', wish: 'The wooden table has a gray patch on the left. Give the wood its color back there.', damage: { kind: 'grayPatch', at: [0.202, 0.49], radius: 0.0522 } },
+  color7: { half: 'new', photo: 'candle-amber', wish: 'The glass jar has lost its color. It was amber brown, about {hex}. Give it back.', damage: { kind: 'colorGone', outline: [[0.46, 0.2], [0.8, 0.2], [0.8, 0.9], [0.46, 0.9]], like: [0.63, 0.6] } },
+  color8: { half: 'new', photo: 'new-sneaker', long: LARGE, wish: 'The sole of the shoe has lost its color. It was light blue, about {hex}. Give it back.', damage: { kind: 'colorGone', outline: [[0.1, 0.57], [0.91, 0.57], [0.91, 0.84], [0.1, 0.84]], like: [0.25, 0.72] } },
+  color9: { half: 'new', photo: 'floor-backpack', wish: 'The backpack has lost its color. It was tan, about {hex}. Give it back.', damage: { kind: 'colorGone', outline: [[0.36, 0.3], [0.62, 0.3], [0.62, 0.76], [0.36, 0.76]], like: [0.5, 0.62] } },
+  shadow7: { half: 'new', photo: 'cat-candle', wish: 'The candle on its dish has no shadow and seems to float. Give it a soft one on the ground. The light comes from the left.', damage: { kind: 'noShadow', outline: [[0.1, 0.5], [1.05, 0.5], [1.05, 0.95], [0.1, 0.95]], thing: [[0.349, 0.34], [0.349, 0.55], [0.237, 0.61], [0.237, 0.673], [0.278, 0.725], [0.388, 0.761], [0.517, 0.774], [0.647, 0.754], [0.737, 0.704], [0.763, 0.663], [0.763, 0.611], [0.705, 0.569], [0.649, 0.549], [0.649, 0.35]] } },
+  shadow8: { half: 'new', photo: 'linen-lamp', long: LARGE, wish: 'The lamp floats, because it has no shadow. Give it a soft one on the table. The light comes from the left.', damage: { kind: 'noShadow', outline: [[0.12, 0.79], [1.05, 0.79], [1.05, 1.02], [0.12, 1.02]], thing: [[0.356, 0.66], [0.358, 0.766], [0.377, 0.849], [0.398, 0.88], [0.449, 0.894], [0.511, 0.898], [0.573, 0.89], [0.605, 0.875], [0.63, 0.818], [0.646, 0.725], [0.646, 0.662]] } },
+  shadow9: { half: 'new', photo: 'cat-sneaker', wish: 'The shoe has no shadow and seems to float. Give it a soft shadow on the ground.', damage: { kind: 'noShadow', outline: [[0.02, 0.56], [1.05, 0.5], [1.05, 0.92], [0.02, 0.92]], thing: [[0.103, 0.636], [0.106, 0.677], [0.142, 0.708], [0.233, 0.729], [0.336, 0.744], [0.453, 0.747], [0.543, 0.731], [0.621, 0.708], [0.724, 0.674], [0.828, 0.656], [0.886, 0.63], [0.899, 0.594], [0.867, 0.45], [0.6, 0.4], [0.3, 0.5]] } },
+  line7: { half: 'new', photo: 'watch-desk', wish: 'The white chalk line on the table, at the bottom right, has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.722, 1.026], [0.842, 0.766], [1.032, 0.606]], width: [0.0047, 0.0049], gap: [0.307, 0.619], color: [236, 232, 224] } },
+  line8: { half: 'new', photo: 'cat-basket', wish: 'The blue tape line on the wooden floor has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.028, 0.79], [0.202, 0.89], [0.452, 0.95], [0.752, 1.02]], width: [0.0072, 0.0068], gap: [0.381, 0.63], color: [52, 104, 168] } },
+  line9: { half: 'new', photo: 'sneaker', long: LARGE, wish: 'The yellow line on the carpet has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.036, 0.877], [0.294, 0.927], [0.694, 0.947], [1.024, 0.877]], width: [0.0066, 0.0057], gap: [0.358, 0.677], color: [214, 168, 52] } },
 };

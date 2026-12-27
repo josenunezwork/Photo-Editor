@@ -3,7 +3,8 @@ import { coverOfCable, coversOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
-import { applyLight, matchLight } from './matchLight';
+import { applyLight } from './applyLight';
+import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { playPush } from './playPush';
 import { planPlaces } from './readPlaces';
@@ -28,7 +29,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { natural: async () => null, push: async (photo, stroke, scale) => playPush({ photo, stroke, scale }), fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, push: async (photo, stroke, scale) => playPush({ photo, stroke, scale }), match: async (...asked) => matchLight(asked[0], asked[1], asked[2]), fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -236,6 +237,14 @@ describe('the hand plays strokes', () => {
     expect(mean(photo.data, 150)).toBeLessThan(100);
     expect(Math.abs(mean(after.data, 150) - 139)).toBeLessThan(7);
   });
+  it('takes out a coffee stain that dried darker along its rim, bay and all, though the outline cuts across the bay', async () => {
+    const inside = (x: number, y: number) => Math.min(62 - Math.hypot(x - 160, y - 100), Math.hypot(x - 226, y - 100) - 26);
+    const photo = picture((x, y, under) => { const deep = inside(x, y), share = Math.min(1, Math.max(0, deep / 2 + 0.5)) * (deep < 7 ? 1 : 0.78); return share > 0 ? [0.42, 0.56, 0.68].map((dark, c) => (under * (c === 2 ? 0.94 : 1)) * (1 - share * dark) ** (1 / 2.2)) : null; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', even: true, area: true, soft: 4, path: Array.from({ length: 16 }, (_, i) => [160 + 60 * Math.cos(i / 8 * Math.PI), 100 + 60 * Math.sin(i / 8 * Math.PI)]) }]), ports);
+    let off = 0, count = 0;
+    for (let y = 30; y < 170; y += 1) for (let x = 90; x < 230; x += 1) if (Math.abs(inside(x, y)) > 2) { off += Math.abs(after.data[(y * W + x) * 4 + 2]! - (120 + x * 0.12) * 0.94); count += 1; }
+    expect(off / count).toBeLessThan(4);
+  });
   it('takes a very soft shadow away without a line where its measuring ends', async () => {
     const share = (x: number, y: number) => 1 / (1 + Math.exp((Math.hypot(x - 160, y - 100) - 46) / 9));
     const photo = picture((x, y, under) => { const k = 0.7 ** share(x, y); return [under * k, under * k, under * 0.94 * k]; });
@@ -432,6 +441,34 @@ describe('what a program may ask', () => {
     const { works, photo: after } = await playHand(photo, plan([{ tool: 'darken', even: true, area: true, soft: 10, path: Array.from({ length: 12 }, (_, i) => [160 + 29 * Math.cos(i / 6 * Math.PI), 100 + 29 * Math.sin(i / 6 * Math.PI)]) }]), ports);
     expect(works[0]!.report.say).toMatch(/burnt out/);
     for (const x of [130, 140, 160, 180, 190]) expect(Math.abs(after.data[(100 * W + x) * 4]! - (120 + x * 0.12))).toBeLessThan(10);
+  });
+  it('darkens a washed-out place without turning its white gray, and darkens as before where nobody asked for that', async () => {
+    const photo = picture((x) => (x < 160 ? [255, 255, 255] : [230, 230, 230])), dark = { tool: 'darken', area: true, corners: true, amount: 1, soft: 1, path: [[-9, -9], [330, -9], [330, 210], [-9, 210]] };
+    const red = async (stroke: object) => { const { data } = (await playHand(photo, plan([stroke]), ports)).photo; return [80, 240].map((x) => data[(100 * W + x) * 4]!); };
+    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark), said = (await playHand(photo, plan([dark]), ports)).works[0]!.report.say;
+    expect(said).toContain('turned gray');
+    expect(plain).toEqual([188, 169]);
+    expect(white).toBe(255);
+    expect(under).toBeLessThan(215);
+    expect('wrong' in readHandPlan({ strokes: [{ ...dark, tool: 'lighten', keep: 'white' }] }, photo)).toBe(true);
+  });
+  it('gives a thing the shadow it lacks: darkest at its foot, away from the light, and no pixel of the thing itself', async () => {
+    const thing = (x: number, y: number) => x > 110 && x < 190 && y < 120 && y > 40, photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after, works } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[112, 122], [150, 117], [188, 122]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(works[0]!.report.done).toBe(true);
+    let hurt = 0, lighter = 0;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { if (thing(x + 0.5, y + 0.5) && change(x, y)) hurt += 1; if (change(x, y) < 0) lighter += 1; }
+    expect([hurt, lighter]).toEqual([0, 0]);
+    expect(change(150, 121)).toBeGreaterThan(3 * Math.max(2, change(150, 133)));
+    expect(change(206, 114)).toBeGreaterThan(change(94, 114) + 10);
+    expect('wrong' in readHandPlan({ strokes: [{ tool: 'darken', lightFrom: 'left', area: true, path: [[1, 1], [9, 1], [9, 9]] }] }, photo)).toBe(true);
+  });
+  it('follows the foot to its round corners when the line stops short of them, and climbs no side', async () => {
+    const bottom = (x: number) => 120 - (Math.abs(x - 150) > 24 ? (Math.abs(x - 150) - 24) * 0.7 : 0), thing = (x: number, y: number) => x > 118 && x < 182 && y > 40 && y < bottom(x);
+    const photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[128, 121], [150, 121], [172, 121]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(change(178, 118)).toBeGreaterThan(50);
+    expect(change(188, 60)).toBeLessThan(3);
   });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
