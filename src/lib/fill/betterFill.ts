@@ -2,9 +2,10 @@
  * Which of two fills of one hole a person would keep, told without knowing what stood behind it: the one of the large
  * model (largeFill.ts), unless it drew something in. The other fill copies from the photo, and fails with lines and
  * patterns; the model fails where a careless mark left a handle or a shadow standing, which it goes on with. What it
- * then draws has a color that only a small piece around the hole has, and lies off the light that spans the hole.
+ * then draws has a color that only a small piece around the hole has, and lies off the light that spans the hole. On calm
+ * ground a small piece of such a color is enough.
  *
- * Learned on 180 marked things whose ground is known (scripts/score/remove.ts and 132 more on the same photos): the seam,
+ * Learned on 284 marked things whose ground is known (scripts/score/remove.ts and 236 more on the same photos): the seam,
  * broken lines, lines from nowhere and the grain were read too, and told nothing more.
  */
 import type { Box } from './edgeRays';
@@ -14,10 +15,14 @@ import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './te
 const RARER = 2, LEAST_RARE = 8;
 /** At least so far off the light it lies, and as far as the other fill. */
 const LEAST_OFF = 4;
+/** The ground is calm when most of it beside the hole is less rare than `CALM`. There no fill has more than `FEW` cells rarer than `STRANGE`, if the other has not a quarter as many. */
+const CALM = 6, MOST = 0.8, STRANGE = 12, FEW = 30;
 /** The fills are held against each other where they differ by more than this. */
 const DIFFERS = 14;
 /** A color is common when so many of so many places around have it. */
 const COMMON = 20, PLACES = 500;
+/** So many cells are looked at for strange ones. */
+const LOOKED = 3000;
 /** The hole is so many cells long, with so many around it, and so many pixels each way stand for a cell. */
 const CELLS = 128, BAND = 30, SAMPLES = 4;
 /** Within so many cells of the hole it is seen how much the ground varies by itself. */
@@ -80,8 +85,10 @@ function nearHole({ w, h, role }: Cells, reach: number): Uint8Array {
   return Uint8Array.from(far, (cells) => Number(cells <= reach));
 }
 
+interface FillReading { readonly rare: number; readonly off: number; /** Cells of a color that is strange on this calm ground, where the other fill has none; 0 on any other ground. */ readonly strange: number }
+
 /** How rare the colors of each fill are where the two differ, and how far each lies off the light that spans the hole. */
-export function readFills(image: TextureFillImage, roles: Uint8Array, box: Box, fills: readonly [Uint8ClampedArray, Uint8ClampedArray]): readonly { readonly rare: number; readonly off: number }[] {
+export function readFills(image: TextureFillImage, roles: Uint8Array, box: Box, fills: readonly [Uint8ClampedArray, Uint8ClampedArray]): readonly FillReading[] {
   const before = cellsOver(image, roles, box), { w, role } = before, photo = before.look(image.data), hole: number[] = [], around: number[] = [];
   const isBeside = nearHole(before, BESIDE), isRim = nearHole(before, 2);
   for (let q = 0; q < role.length; q += 1) if (role[q] === FILL_HOLE) hole.push(q); else if (role[q] === FILL_KNOWN && !isRim[q]) around.push(q);
@@ -91,10 +98,10 @@ export function readFills(image: TextureFillImage, roles: Uint8Array, box: Box, 
   for (let q = 0; q < role.length; q += 1) if (isBeside[q] && role[q] === FILL_KNOWN && q % w >= step && role[q - step] === FILL_KNOWN) varies.push(apart(ground, q, ground, q - step));
   const own = at(varies, 0.7), seen = fills.map((data) => before.look(data)), soft = seen.map((rgb) => softened(before, rgb, fine));
   const differ = some(hole.filter((q) => apart(soft[0]!, q, soft[1]!, q) > DIFFERS), 600), nearest = new Float64Array(COMMON);
-  const rarity = (rgb: Float32Array, q: number): number => {
+  const rarity = (rgb: Float32Array, q: number, common = colors): number => {
     nearest.fill(Infinity);
     for (const place of places) {
-      const d = apart(rgb, q, colors, place);
+      const d = apart(rgb, q, common, place);
       let k = COMMON - 1;
       if (d >= nearest[k]!) continue;
       for (; k > 0 && nearest[k - 1]! > d; k -= 1) nearest[k] = nearest[k - 1]!;
@@ -102,14 +109,19 @@ export function readFills(image: TextureFillImage, roles: Uint8Array, box: Box, 
     }
     return nearest[COMMON - 1]!;
   };
+  const close = softened(before, photo, 1, FILL_KNOWN), beside = some(around.filter((q) => isBeside[q]), PLACES);
+  const isCalm = places.length >= COMMON && at(beside.map((q) => rarity(photo, q, close)), MOST) < CALM;
+  const unlike = isCalm ? hole.filter((q) => apart(seen[0]!, q, seen[1]!, q) > 0.6 * STRANGE) : [], looked = some(unlike, LOOKED), each = unlike.length / Math.max(1, looked.length), strange = [0, 0];
+  for (const q of looked) { const own = rarity(seen[0]!, q, close), larger = rarity(seen[1]!, q, close); if (own > STRANGE && larger < 0.6 * STRANGE) strange[0]! += each; if (larger > STRANGE && own < 0.6 * STRANGE) strange[1]! += each; }
   return seen.map((rgb, n) => {
     const whole = softened(before, rgb, wide);
-    return { rare: places.length < COMMON ? 0 : at(differ.map((q) => rarity(soft[n]!, q)), 0.9), off: Math.max(0, at(hole.map((q) => apart(whole, q, light, q)), 0.6) - own) };
+    return { rare: places.length < COMMON ? 0 : at(differ.map((q) => rarity(soft[n]!, q)), 0.9), off: Math.max(0, at(hole.map((q) => apart(whole, q, light, q)), 0.6) - own), strange: strange[n]! };
   });
 }
 
 /** Whether the large model's fill is to be kept, and not the one made without it. */
 export function isLargerBetter(image: TextureFillImage, roles: Uint8Array, box: Box, own: Uint8ClampedArray, larger: Uint8ClampedArray): boolean {
-  const [plain, drawn] = readFills(image, roles, box, [own, larger]) as [{ rare: number; off: number }, { rare: number; off: number }];
+  const [plain, drawn] = readFills(image, roles, box, [own, larger]) as [FillReading, FillReading];
+  if (drawn.strange >= FEW && drawn.strange > 4 * plain.strange) return false;
   return !(drawn.rare > LEAST_RARE && drawn.rare + 1 > RARER * (plain.rare + 1) && drawn.off > LEAST_OFF && drawn.off > plain.off);
 }
