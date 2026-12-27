@@ -1,6 +1,6 @@
 /**
  * Review override ledger: which held photos the person promoted from Review (keep size, smaller result, margin text
- * left out, product click) and the closed hold reason each override answered. Kept in localStorage beside the job
+ * left out, product click, outline shown) and the closed hold reason each override answered. Kept in localStorage beside the job
  * records, one key per project and job, so the item record and its exact-key decoder never change and older builds
  * never read it. The ledger is an index, not the record of truth: the candidate still carries the override, and a
  * reader falls back to the candidate for any photo the ledger does not name (older runs, a refused or lost write).
@@ -11,7 +11,7 @@ import { CONTEXT_HOLD_REASONS, type ContextHoldReason } from './contextTypes';
 export const MAX_REVIEW_LEDGER_ENTRIES_PER_JOB = 500;
 export const MAX_REVIEW_LEDGER_JOBS = 5;
 
-export const REVIEW_LEDGER_KINDS = ['keep-size', 'smaller-result', 'margin-text-leave-out', 'product-click'] as const;
+export const REVIEW_LEDGER_KINDS = ['keep-size', 'smaller-result', 'margin-text-leave-out', 'product-click', 'person-outline'] as const;
 export type ReviewLedgerKind = typeof REVIEW_LEDGER_KINDS[number];
 
 export interface ReviewLedgerEntry {
