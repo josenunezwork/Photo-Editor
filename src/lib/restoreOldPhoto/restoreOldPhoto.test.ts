@@ -6,6 +6,7 @@ import { findFading } from './findFading';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
+import { holeAlong } from './lineHole';
 import { liftStainsInPlace } from './measureStain';
 import { mendLines } from './mendLines';
 import { readOldPhoto } from './readOldPhoto';
@@ -59,6 +60,19 @@ it('mends a deep scratch with its dark rim, so that no scar stays beside it', ()
   let worst = 0;
   for (let x = 135; x < 166; x += 1) { let sum = 0; for (let y = 60; y < 180; y += 1) sum += image.data[(y * width + x) * 4]!; worst = Math.max(worst, Math.abs(sum / 120 - 130)); }
   expect(worst).toBeLessThan(4);
+});
+
+it('fills a scratch as wide as it is at each place, and nothing past its end', () => {
+  const width = 120, height = 300, data = new Uint8Array(width * height * 4), halfAt = (y: number) => (y > 220 ? 0 : y > 110 ? 3 : 1);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const value = Math.abs(x - 62) < halfAt(y) ? 236 : 120 + ((x * 7919 + y * 104729) % 7) - 3;
+    data.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  const { cover } = holeAlong({ width, height, data }, [{ x: 60, y: 10 }, { x: 60, y: 150 }, { x: 60, y: 290 }], 2, 1600, { least: 0, most: 8, hasRim: false, isFold: false });
+  const wideAt = (y: number) => cover.subarray(y * width, (y + 1) * width).reduce((sum, share) => sum + share, 0);
+  for (const y of [40, 60, 80]) expect(wideAt(y)).toBeLessThan(6);
+  for (const y of [140, 160, 180]) { expect(wideAt(y)).toBeGreaterThan(5); expect(wideAt(y)).toBeLessThan(10); }
+  expect(wideAt(260)).toBe(0);
 });
 
 it('lays the repairs on a print where it lies, also when it is not laid straight', () => {

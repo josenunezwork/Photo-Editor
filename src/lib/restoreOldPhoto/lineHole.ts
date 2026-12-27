@@ -15,6 +15,8 @@ const WIDEST = 1.4;
 /** How far around a place it is looked for whether the line is there, in pixels of such a print, and on what part of that it has to be: a scratch is patchy. */
 const GAP = 14;
 const PATCHY = 0.2;
+/** The least it stands out there, as part of what it does on most of its way. */
+const FAINT = 0.25;
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 const middleOf = (values: readonly number[], share = 0.5): number => values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))] ?? 0;
@@ -53,7 +55,8 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
     return { white, light, whiteGround: ground(white), lightGround: ground(light), rim: hasRim ? Math.max(0, ground(light) - Math.min(...light.subarray(1, room)) - lively) : 0 };
   }));
   // Where nothing stands out from both its sides there is nothing to fill: its way ran on along an edge of the photo.
-  const stands = looks.map(([left, right]) => Number(Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)) > LEAST || Math.min(left!.rim, right!.rim) > LEAST));
+  const heights = looks.map(([left, right]) => Math.max(0, Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)), Math.min(left!.rim, right!.rim)));
+  const plain = Math.max(LEAST, FAINT * middleOf(heights)), stands = heights.map((over) => Number(over > plain));
   const isThere = around(stands, Math.round(GAP * unit), (some) => some.reduce((sum, value) => sum + value, 0) / some.length).map((share) => isFold || share > PATCHY);
   // A rim lies along the whole scratch. What is dark in one place belongs to the photo.
   const isRimmed = [0, 1].map((k) => middleOf(looks.map((look) => look[k]!.rim)) > LEAST);
