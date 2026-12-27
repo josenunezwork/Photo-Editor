@@ -7,8 +7,8 @@
 //!
 //! `mode` packs the settings: the low byte is the quality (1-100); bit 8 turns on optimised Huffman tables; bit 9
 //! writes a progressive file; bit 10 takes the smaller, slower encoder of `small.rs` (its tables are always made for the
-//! picture, so bit 8 says nothing there). Sampling is always 1x1 for every component (4:4:4) and the quantisation tables are the
-//! standard Annex K tables scaled by quality, as in jpeg-js.
+//! picture, so bit 8 says nothing there, and below quality 90 it may halve the color). Without bit 10, sampling is always 1x1 for
+//! every component (4:4:4) and the quantisation tables are the standard Annex K tables scaled by quality, as in jpeg-js.
 
 mod small;
 

@@ -294,7 +294,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
     mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
   }
-  // Our own encoder writes every other JPEG, a fifth smaller than the browser's at the same look, and keeps full color where
+  // Our own encoder writes every other JPEG, about a sixth smaller than the browser's at the same look, and keeps full color where
   // the picture needs it. When it is unavailable, fails to load, or traps, jpeg-js writes the high qualities: the browser
   // always halves the color, which shows on red letters.
   const ownBytes = options.format === 'jpeg' && quality !== undefined && !mozjpegBytes
