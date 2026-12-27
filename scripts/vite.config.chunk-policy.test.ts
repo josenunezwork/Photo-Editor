@@ -1204,6 +1204,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/askEverydayWords.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/askLookSentence.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/assignmentCanonical.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-ask-rules'],

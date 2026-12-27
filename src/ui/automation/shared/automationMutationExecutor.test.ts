@@ -13,7 +13,11 @@ import { editorCommandAutomationMeta, type EditorCommandSource } from '@/lib/aut
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { setCropDrawHorizonActive, useCropSession } from '@/tools/cropSession';
+import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
+import { layerValueCommand } from '@/ui/layout/menuBar/layerValueCommand';
 import { pasteClipboardImage } from '@/ui/canvas/hooks/pasteInto';
 
 import { AutomationMutationExecutor } from './automationMutationExecutor';
@@ -447,6 +451,220 @@ describe('AutomationMutationExecutor', () => {
       expect(working.reason).toBeUndefined();
     } finally {
       useEditorStore.setState({ document: before });
+    }
+  });
+
+  it('hydrates spilled Undo and Redo steps inside editorStore, handles pending commits, queued loads, and mid-load refusals', async () => {
+    const previous = useEditorStore.getState();
+    const original = createBlankDocument(2400, 1600, 'Big');
+    const resized = { ...createBlankDocument(1200, 800, 'Big'), id: original.id, revision: original.revision + 1 };
+    const painted = { ...createBlankDocument(1200, 800, 'Big'), id: original.id, revision: original.revision + 2 };
+    let resident = false;
+    let hydrateOk = true;
+    let hydrateCalls = 0;
+    let beginSpillCalls = 0;
+    let releaseHydrate: (() => void) | null = null;
+    let notifyHydrateStarted: (() => void) | null = null;
+    const waitForHydrateStart = () => new Promise<void>((resolve) => { notifyHydrateStarted = resolve; });
+    const flushHydrate = () => { const fn = releaseHydrate; releaseHydrate = null; fn?.(); };
+    let holdHydrate = false;
+    let allowReplay = true;
+    const stepCommand = {
+      label: 'Image size',
+      do: () => useEditorStore.setState({ document: resized }),
+      undo: () => useEditorStore.setState({ document: original }),
+      spill: {
+        prefetch: false as const,
+        canSpill: () => resident,
+        residentMemoryBytes: () => 0,
+        needsHydration: () => !resident,
+        beginSpill: async () => { beginSpillCalls += 1; resident = false; return true; },
+        hydrate: async () => {
+          hydrateCalls += 1;
+          if (holdHydrate) {
+            await new Promise<void>((resolve) => {
+              releaseHydrate = resolve;
+              notifyHydrateStarted?.();
+              notifyHydrateStarted = null;
+            });
+          } else {
+            await Promise.resolve();
+          }
+          if (!hydrateOk) return false;
+          resident = true;
+          return true;
+        },
+      },
+    };
+    const statusFromStore = (): AutomationEditorStatus => {
+      const doc = useEditorStore.getState().document;
+      return doc
+        ? { ...status('photo'), document: { id: doc.id, name: doc.name, width: doc.width, height: doc.height, dpi: doc.dpi, revision: doc.revision } }
+        : status('none');
+    };
+    const undoSource: EditorCommandSource = {
+      automation: editorCommandAutomationMeta('Edit', 'Undo', { id: 'editor.edit.undo', sideEffect: 'reversible-edit' }),
+      enabled: true, group: 'Edit', id: 'undo', title: 'Undo',
+      run: () => useEditorStore.getState().stepHistoryForAutomation('undo', () => allowReplay),
+    };
+    const redoSource: EditorCommandSource = {
+      automation: editorCommandAutomationMeta('Edit', 'Redo', { id: 'editor.edit.redo', sideEffect: 'reversible-edit' }),
+      enabled: true, group: 'Edit', id: 'redo', title: 'Redo',
+      run: () => useEditorStore.getState().stepHistoryForAutomation('redo', () => allowReplay),
+    };
+    const { executor } = subject({
+      getEditorCommands: () => [undoSource, redoSource],
+      getStatus: statusFromStore,
+    });
+    try {
+      useEditorStore.setState({
+        document: resized,
+        history: { ...previous.history, undoStack: [stepCommand], redoStack: [], estimatedMemoryBytes: 0 },
+      });
+
+      // Pending raster commit above a spilled checkpoint settles and undoes the raster edit without hydrating or leaking the checkpoint.
+      useEditorStore.setState({ document: painted });
+      const unregisterPending = registerPendingRasterCommit(() => {
+        const before = useEditorStore.getState().history;
+        useEditorStore.setState({
+          document: painted,
+          history: {
+            ...before,
+            undoStack: [...before.undoStack, {
+              label: 'Paint',
+              do: () => useEditorStore.setState({ document: painted }),
+              undo: () => useEditorStore.setState({ document: resized }),
+            }],
+          },
+        });
+      });
+      try {
+        const undonePaint = await executor.runEditorCommand({ id: 'editor.edit.undo' });
+        expect(undonePaint.outcome).toBe('completed');
+        expect(hydrateCalls).toBe(0);
+        expect(resident).toBe(false);
+        expect(undonePaint.status.document?.revision).toBe(resized.revision);
+      } finally {
+        unregisterPending();
+      }
+
+      // Failed hydration changes nothing -> must stay unverified.
+      hydrateOk = false;
+      const failedUndo = await executor.runEditorCommand({ id: 'editor.edit.undo' });
+      expect(failedUndo.outcome).toBe('unverified');
+      expect(failedUndo.status.document?.width).toBe(1200);
+
+      // Refusal after hydration (e.g. text edit opened mid-load) skips replay, re-spills checkpoint, and stays unverified.
+      hydrateOk = true;
+      holdHydrate = true;
+      const refusedStarted = waitForHydrateStart();
+      const refusedPromise = executor.runEditorCommand({ id: 'editor.edit.undo' });
+      await refusedStarted;
+      allowReplay = false;
+      flushHydrate();
+      const refusedUndo = await refusedPromise;
+      expect(refusedUndo.outcome).toBe('unverified');
+      expect(beginSpillCalls).toBeGreaterThan(0);
+      expect(resident).toBe(false);
+      allowReplay = true;
+      holdHydrate = false;
+
+      // Successful hydration completes Undo and restores original size before returning.
+      const undone = await executor.runEditorCommand({ id: 'editor.edit.undo' });
+      expect(undone.outcome).toBe('completed');
+      expect(undone.status.document).toMatchObject({ width: 2400, height: 1600, revision: original.revision });
+
+      // Spill again before Redo, then verify Redo hydrates and completes with resized dimensions.
+      resident = false;
+      const redone = await executor.runEditorCommand({ id: 'editor.edit.redo' });
+      expect(redone.outcome).toBe('completed');
+      expect(redone.status.document).toMatchObject({ width: 1200, height: 800, revision: resized.revision });
+
+      // Automation Undo arriving while a spilled Undo is already hydrating queues behind it and resolves after replaying both steps.
+      const baseDoc = { ...createBlankDocument(3200, 2400, 'Big'), id: original.id, revision: original.revision - 1 };
+      const baseStep = {
+        label: 'Initial size',
+        do: () => useEditorStore.setState({ document: original }),
+        undo: () => useEditorStore.setState({ document: baseDoc }),
+      };
+      useEditorStore.setState({
+        document: resized,
+        history: { ...previous.history, undoStack: [baseStep, stepCommand], redoStack: [], estimatedMemoryBytes: 0 },
+      });
+      resident = false;
+      holdHydrate = true;
+      const queuedStarted = waitForHydrateStart();
+      useEditorStore.getState().undo('press');
+      await queuedStarted;
+      const queuedUndoPromise = executor.runEditorCommand({ id: 'editor.edit.undo' });
+      await Promise.resolve();
+      flushHydrate();
+      const queuedUndo = await queuedUndoPromise;
+      expect(queuedUndo.outcome).toBe('completed');
+      expect(queuedUndo.status.document).toMatchObject({ width: 3200, height: 2400, revision: baseDoc.revision });
+    } finally {
+      useEditorStore.setState({ document: previous.document, history: previous.history });
+    }
+  });
+
+  it('verifies Crop bar choices while Crop is already open, rolls back turnTo on refusal, and preserves void no-values wrapper returns', async () => {
+    const previous = useEditorStore.getState();
+    const previousCrop = useCropSession.getState();
+    const doc = createBlankDocument(800, 600, 'Crop');
+    let allowStart = true;
+    const cropSources = cropPresetCommands(() => allowStart, true).map((cmd): EditorCommandSource => ({
+      automation: editorCommandAutomationMeta(cmd.group, cmd.title, { id: 'editor.' + cmd.id.replace(/:/g, '.'), sideEffect: 'view' }),
+      enabled: cmd.enabled, group: cmd.group, id: cmd.id, run: cmd.run, title: cmd.title,
+    }));
+    const noOpEdit: EditorCommandSource = {
+      automation: editorCommandAutomationMeta('Image', 'No-op Edit', { id: 'editor.image.noop', sideEffect: 'reversible-edit' }),
+      enabled: true, group: 'Image', id: 'noop', title: 'No-op Edit',
+      run: () => undefined,
+    };
+    const statusFromStore = (): AutomationEditorStatus => {
+      const state = useEditorStore.getState();
+      return {
+        ...revisionStatus(state.document?.revision ?? 0),
+        activeTool: state.activeTool,
+      };
+    };
+    const { executor } = subject({
+      getEditorCommands: () => [...cropSources, noOpEdit],
+      getStatus: statusFromStore,
+    });
+    try {
+      useEditorStore.setState({ document: doc, activeTool: 'move', toolOptions: { ...previous.toolOptions, cropAspectRatio: 'free' } });
+      useCropSession.setState({ custom: false, flipped: false, constrain: true, turnTo: null });
+      setCropDrawHorizonActive(false);
+
+      // 1st choice opens Crop with Square -> invoked.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.square' })).outcome).toBe('invoked');
+      // 2nd choice while Crop is already open changes ratio to 16:9 -> invoked.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.16-9' })).outcome).toBe('invoked');
+      // Repeating the exact same choice does nothing -> MUST stay unverified.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.16-9' })).outcome).toBe('unverified');
+      // Switching to Straighten while Crop is open changes horizon mode -> invoked.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.straighten' })).outcome).toBe('invoked');
+      // Repeating Straighten while already in Straighten does nothing -> MUST stay unverified.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.straighten' })).outcome).toBe('unverified');
+      // Switching back to Original Ratio exits drawHorizon -> invoked.
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.original' })).outcome).toBe('invoked');
+      // A refused start leaves state unchanged -> MUST stay unverified.
+      allowStart = false;
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.4-5' })).outcome).toBe('unverified');
+      // Refused Straighten with armed turnTo restores turnTo and stays unverified.
+      useCropSession.setState({ turnTo: 0.15 });
+      expect((await executor.runEditorCommand({ id: 'editor.tool-options.crop.straighten' })).outcome).toBe('unverified');
+      expect(useCropSession.getState().turnTo).toBe(0.15);
+      // A reversible-edit command that does nothing -> MUST stay unverified.
+      expect((await executor.runEditorCommand({ id: 'editor.image.noop' })).outcome).toBe('unverified');
+      // UI-opening calls through lookCommand / layerValueCommand return undefined even if open() returns a Promise.
+      expect(lookCommand('select-sky', null, (() => Promise.resolve('ui')) as unknown as () => void)()).toBeUndefined();
+      expect(layerValueCommand('setOpacity', (() => Promise.resolve('ui')) as unknown as () => void)()).toBeUndefined();
+    } finally {
+      useEditorStore.setState({ document: previous.document, activeTool: previous.activeTool, toolOptions: previous.toolOptions });
+      useCropSession.setState(previousCrop);
+      setCropDrawHorizonActive(false);
     }
   });
 });
