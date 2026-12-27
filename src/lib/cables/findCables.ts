@@ -105,6 +105,22 @@ function buildRidgeField(image: CableImage): RidgeField {
     const x = fx < 0 ? 0 : fx > maxFx ? maxFx : fx, y = fy < 0 ? 0 : fy > maxFy ? maxFy : fy, x0 = x | 0, y0 = y | 0, tx = x - x0, ty = y - y0, p = y0 * w + x0;
     return (pl[p]! + (pl[p + 1]! - pl[p]!) * tx) * (1 - ty) + (pl[p + w]! + (pl[p + w + 1]! - pl[p + w]!) * tx) * ty;
   };
+  const hOut = new Float64Array(5), vl = new Float64Array(3), vr = new Float64Array(3), fl = new Float64Array(3), fr = new Float64Array(3), f2 = new Float64Array(3);
+  const evalHess = (pl: Float32Array, p: number, s: number, sr: number) => {
+    const v0 = pl[p]!, dxx = pl[p + s]! - 2 * v0 + pl[p - s]!, dyy = pl[p + sr]! - 2 * v0 + pl[p - sr]!;
+    const dxy = 0.25 * (pl[p + sr + s]! - pl[p + sr - s]! - pl[p - sr + s]! + pl[p - sr - s]!), tr = dxx + dyy, disc = Math.sqrt((dxx - dyy) * (dxx - dyy) + 4 * dxy * dxy);
+    const lam1 = Math.abs(tr + disc) >= Math.abs(tr - disc) ? 0.5 * (tr + disc) : 0.5 * (tr - disc);
+    hOut[0] = lam1; hOut[1] = tr - lam1; hOut[2] = dxx; hOut[3] = dyy; hOut[4] = dxy;
+  };
+  const diff3 = (out: Float64Array, c0: number, c1: number, c2: number, a0: Float32Array, a1: Float32Array, a2: Float32Array, fx: number, fy: number) => {
+    const x = fx < 0 ? 0 : fx > maxFx ? maxFx : fx, y = fy < 0 ? 0 : fy > maxFy ? maxFy : fy, x0 = x | 0, y0 = y | 0, tx = x - x0, ty = y - y0, lp = y0 * w + x0;
+    const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+    const d0 = c0 - (a0[lp]! * w00 + a0[lp + 1]! * w10 + a0[lp + w]! * w01 + a0[lp + w + 1]! * w11);
+    const d1 = c1 - (a1[lp]! * w00 + a1[lp + 1]! * w10 + a1[lp + w]! * w01 + a1[lp + w + 1]! * w11);
+    const d2 = c2 - (a2[lp]! * w00 + a2[lp + 1]! * w10 + a2[lp + w]! * w01 + a2[lp + w + 1]! * w11);
+    out[0] = d0; out[1] = d1; out[2] = d2;
+    return Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2);
+  };
 
   const sm0 = sm[0], sm1 = sm[1], sm2 = sm[2];
   const raw = new Float32Array(n), nxArr = new Float32Array(n), nyArr = new Float32Array(n), hw = new Float32Array(n), signArr = new Int8Array(n);
@@ -124,57 +140,37 @@ function buildRidgeField(image: CableImage): RidgeField {
     const p0 = sigma >= 2 ? sm0 : ch[0], p1 = sigma >= 2 ? sm1 : ch[1], p2 = sigma >= 2 ? sm2 : ch[2];
     for (let y = margin; y < h - margin; y += 1) for (let x = margin, p = y * w + margin; x < w - margin; x += 1, p += 1) {
       if (!opaque[p]) continue;
-      const v0 = sm0[p]!;
-      let dxx = sm0[p + step]! - 2 * v0 + sm0[p - step]!, dyy = sm0[p + stepRow]! - 2 * v0 + sm0[p - stepRow]!;
-      let dxy = 0.25 * (sm0[p + stepRow + step]! - sm0[p + stepRow - step]! - sm0[p - stepRow + step]! + sm0[p - stepRow - step]!);
-      const tr = dxx + dyy, disc = Math.sqrt((dxx - dyy) * (dxx - dyy) + 4 * dxy * dxy);
-      let lam1 = Math.abs(tr + disc) >= Math.abs(tr - disc) ? 0.5 * (tr + disc) : 0.5 * (tr - disc), lam2 = tr - lam1, bestMag = Math.abs(lam1), chSign = lam1 > 0 ? 1 : -1;
+      evalHess(sm0, p, step, stepRow);
+      let lam1 = hOut[0]!, lam2 = hOut[1]!, dxx = hOut[2]!, dyy = hOut[3]!, dxy = hOut[4]!, bestMag = Math.abs(lam1), chSign = lam1 > 0 ? 1 : -1;
       if (bestMag < minHess * 2.2) {
         for (let c = 1; c <= 2; c += 1) {
-          const pl = c === 1 ? sm1 : sm2, cv0 = pl[p]!;
-          const cdxx = pl[p + step]! - 2 * cv0 + pl[p - step]!, cdyy = pl[p + stepRow]! - 2 * cv0 + pl[p - stepRow]!;
-          const cdxy = 0.25 * (pl[p + stepRow + step]! - pl[p + stepRow - step]! - pl[p - stepRow + step]! + pl[p - stepRow - step]!);
-          const ctr = cdxx + cdyy, cdisc = Math.sqrt((cdxx - cdyy) * (cdxx - cdyy) + 4 * cdxy * cdxy);
-          const clam1 = Math.abs(ctr + cdisc) >= Math.abs(ctr - cdisc) ? 0.5 * (ctr + cdisc) : 0.5 * (ctr - cdisc);
-          if (Math.abs(clam1) * 1.15 > bestMag) { lam1 = clam1; lam2 = ctr - clam1; dxx = cdxx; dyy = cdyy; dxy = cdxy; bestMag = Math.abs(clam1) * 1.15; chSign = 2; }
+          evalHess(c === 1 ? sm1 : sm2, p, step, stepRow);
+          if (Math.abs(hOut[0]!) * 1.15 > bestMag) { lam1 = hOut[0]!; lam2 = hOut[1]!; dxx = hOut[2]!; dyy = hOut[3]!; dxy = hOut[4]!; bestMag = Math.abs(lam1) * 1.15; chSign = 2; }
         }
       }
       if (bestMag < minHess || Math.abs(lam2) > 0.46 * Math.abs(lam1)) continue;
       const vx = lam1 - dyy, vLen = Math.sqrt(vx * vx + dxy * dxy) || 1;
       const nx = Math.abs(dxy) > 1e-6 ? vx / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 1 : 0, ny = Math.abs(dxy) > 1e-6 ? dxy / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 0 : 1;
       const c0 = p0[p]!, c1 = p1[p]!, c2 = p2[p]!;
-      const lx = x - nx * sideD, ly = y - ny * sideD, clx = lx < 0 ? 0 : lx > maxFx ? maxFx : lx, cly = ly < 0 ? 0 : ly > maxFy ? maxFy : ly;
-      const lx0 = clx | 0, ly0 = cly | 0, ltx = clx - lx0, lty = cly - ly0, lp = ly0 * w + lx0;
-      const lw00 = (1 - ltx) * (1 - lty), lw10 = ltx * (1 - lty), lw01 = (1 - ltx) * lty, lw11 = ltx * lty;
-      const vl0 = c0 - (p0[lp]! * lw00 + p0[lp + 1]! * lw10 + p0[lp + w]! * lw01 + p0[lp + w + 1]! * lw11);
-      const vl1 = c1 - (p1[lp]! * lw00 + p1[lp + 1]! * lw10 + p1[lp + w]! * lw01 + p1[lp + w + 1]! * lw11);
-      const vl2 = c2 - (p2[lp]! * lw00 + p2[lp + 1]! * lw10 + p2[lp + w]! * lw01 + p2[lp + w + 1]! * lw11);
-      const rx = x + nx * sideD, ry = y + ny * sideD, crx = rx < 0 ? 0 : rx > maxFx ? maxFx : rx, cry = ry < 0 ? 0 : ry > maxFy ? maxFy : ry;
-      const rx0 = crx | 0, ry0 = cry | 0, rtx = crx - rx0, rty = cry - ry0, rp = ry0 * w + rx0;
-      const rw00 = (1 - rtx) * (1 - rty), rw10 = rtx * (1 - rty), rw01 = (1 - rtx) * rty, rw11 = rtx * rty;
-      const vr0 = c0 - (p0[rp]! * rw00 + p0[rp + 1]! * rw10 + p0[rp + w]! * rw01 + p0[rp + w + 1]! * rw11);
-      const vr1 = c1 - (p1[rp]! * rw00 + p1[rp + 1]! * rw10 + p1[rp + w]! * rw01 + p1[rp + w + 1]! * rw11);
-      const vr2 = c2 - (p2[rp]! * rw00 + p2[rp + 1]! * rw10 + p2[rp + w]! * rw01 + p2[rp + w + 1]! * rw11);
-      const dot = vl0 * vr0 + vl1 * vr1 + vl2 * vr2; if (dot <= 0) continue;
-      const mL = Math.sqrt(vl0 * vl0 + vl1 * vl1 + vl2 * vl2), mR = Math.sqrt(vr0 * vr0 + vr1 * vr1 + vr2 * vr2), cos = dot / Math.max(1e-6, mL * mR);
-      let resp = Math.min(mL, mR) * cos;
+      const mL = diff3(vl, c0, c1, c2, p0, p1, p2, x - nx * sideD, y - ny * sideD);
+      const mR = diff3(vr, c0, c1, c2, p0, p1, p2, x + nx * sideD, y + ny * sideD);
+      const dot = vl[0]! * vr[0]! + vl[1]! * vr[1]! + vl[2]! * vr[2]!; if (dot <= 0) continue;
+      const cos = dot / Math.max(1e-6, mL * mR); let resp = Math.min(mL, mR) * cos;
       if (cos < 0.35 || resp < minC) continue;
-      let fl0 = c0 - bil(sm0, x - nx * farD, y - ny * farD), fl1 = c1 - bil(sm1, x - nx * farD, y - ny * farD), fl2 = c2 - bil(sm2, x - nx * farD, y - ny * farD);
-      let fr0 = c0 - bil(sm0, x + nx * farD, y + ny * farD), fr1 = c1 - bil(sm1, x + nx * farD, y + ny * farD), fr2 = c2 - bil(sm2, x + nx * farD, y + ny * farD);
-      let fmL = Math.sqrt(fl0 * fl0 + fl1 * fl1 + fl2 * fl2), fmR = Math.sqrt(fr0 * fr0 + fr1 * fr1 + fr2 * fr2);
-      if (sigma <= 1.8 && (fl0 * fr0 + fl1 * fr1 + fl2 * fr2 <= 0 || Math.min(fmL, fmR) < minC * 0.65)) {
-        const fl20 = c0 - bil(sm0, x - nx * farD2, y - ny * farD2), fl21 = c1 - bil(sm1, x - nx * farD2, y - ny * farD2), fl22 = c2 - bil(sm2, x - nx * farD2, y - ny * farD2);
-        const fr20 = c0 - bil(sm0, x + nx * farD2, y + ny * farD2), fr21 = c1 - bil(sm1, x + nx * farD2, y + ny * farD2), fr22 = c2 - bil(sm2, x + nx * farD2, y + ny * farD2);
-        const fmL2 = Math.sqrt(fl20 * fl20 + fl21 * fl21 + fl22 * fl22), fmR2 = Math.sqrt(fr20 * fr20 + fr21 * fr21 + fr22 * fr22);
-        if (fl20 * vl0 + fl21 * vl1 + fl22 * vl2 > 0 && fmL2 > fmL) { fl0 = fl20; fl1 = fl21; fl2 = fl22; fmL = fmL2; }
-        if (fr20 * vr0 + fr21 * vr1 + fr22 * vr2 > 0 && fmR2 > fmR) { fr0 = fr20; fr1 = fr21; fr2 = fr22; fmR = fmR2; }
+      let fmL = diff3(fl, c0, c1, c2, sm0, sm1, sm2, x - nx * farD, y - ny * farD);
+      let fmR = diff3(fr, c0, c1, c2, sm0, sm1, sm2, x + nx * farD, y + ny * farD);
+      if (sigma <= 1.8 && (fl[0]! * fr[0]! + fl[1]! * fr[1]! + fl[2]! * fr[2]! <= 0 || Math.min(fmL, fmR) < minC * 0.65)) {
+        const fmL2 = diff3(f2, c0, c1, c2, sm0, sm1, sm2, x - nx * farD2, y - ny * farD2);
+        if (f2[0]! * vl[0]! + f2[1]! * vl[1]! + f2[2]! * vl[2]! > 0 && fmL2 > fmL) { fl[0] = f2[0]!; fl[1] = f2[1]!; fl[2] = f2[2]!; fmL = fmL2; }
+        const fmR2 = diff3(f2, c0, c1, c2, sm0, sm1, sm2, x + nx * farD2, y + ny * farD2);
+        if (f2[0]! * vr[0]! + f2[1]! * vr[1]! + f2[2]! * vr[2]! > 0 && fmR2 > fmR) { fr[0] = f2[0]!; fr[1] = f2[1]!; fr[2] = f2[2]!; fmR = fmR2; }
       }
-      if (fl0 * fr0 + fl1 * fr1 + fl2 * fr2 <= 0 || Math.min(fmL, fmR) < minC * 0.65) continue;
-      const bd0 = fr0 - fl0, bd1 = fr1 - fl1, bd2 = fr2 - fl2, bgD = Math.sqrt(bd0 * bd0 + bd1 * bd1 + bd2 * bd2);
+      if (fl[0]! * fr[0]! + fl[1]! * fr[1]! + fl[2]! * fr[2]! <= 0 || Math.min(fmL, fmR) < minC * 0.65) continue;
+      const bd0 = fr[0]! - fl[0]!, bd1 = fr[1]! - fl[1]!, bd2 = fr[2]! - fl[2]!, bgD = Math.sqrt(bd0 * bd0 + bd1 * bd1 + bd2 * bd2);
       resp *= bgD <= resp * 0.7 ? 1 : Math.max(0.15, 1 - (bgD - resp * 0.7) / (resp * 1.4));
       if (resp < minC || (raw[p]! > 0 && resp <= raw[p]! * 1.05)) continue;
       raw[p] = resp; nxArr[p] = nx; nyArr[p] = ny; hw[p] = Math.max(0.5, sigma * 1.1);
-      const lum = 0.5 * (vl0 + vr0);
+      const lum = 0.5 * (vl[0]! + vr[0]!);
       signArr[p] = Math.abs(lum) >= resp * 0.45 ? (lum < 0 ? 1 : -1) : (chSign === 2 ? 2 : lum < 0 ? 1 : -1);
     }
     if (sigma >= maxSigma) break;
