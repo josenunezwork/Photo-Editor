@@ -1,4 +1,4 @@
-import { rectAround, type HandCover } from './shape';
+import type { HandCover } from './shape';
 import type { HandPoint } from './snapPath';
 
 /** The finder's marks end up to this share of the photo short of its border. */
@@ -31,7 +31,8 @@ export function touched(mark: Float32Array, width: number, touch: HandPoint): Ha
     if (d < least) { least = d; near = i; }
   }
   if (near < 0) return null;
-  const mine = from.map((_, i) => i).filter((i) => first(i) === first(near)), rect = rectAround(mine.flatMap((i) => [{ x: from[i]!, y: row[i]! }, { x: to[i]!, y: row[i]! + 1 }]), 0, { width, height })!, data = new Float32Array(rect.w * rect.h);
+  const mine = from.map((_, i) => i).filter((i) => first(i) === first(near)), y = row[mine[0]!]!, h = row[mine.at(-1)!]! + 1 - y;
+  const x = mine.reduce((least, i) => Math.min(least, from[i]!), width), rect = { x, y, w: mine.reduce((most, i) => Math.max(most, to[i]!), 0) - x, h }, data = new Float32Array(rect.w * rect.h);
   for (const i of mine) data.fill(1, (row[i]! - rect.y) * rect.w + from[i]! - rect.x, (row[i]! - rect.y) * rect.w + to[i]! - rect.x);
   return { rect, data };
 }

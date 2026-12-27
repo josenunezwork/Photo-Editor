@@ -1685,6 +1685,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/toneMatch.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneSampling.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2332,6 +2333,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/wordsAndPictures.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'agent-image-kernels', match: 'exact', path: 'src/lib/marketplace/backdropSampler.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -2928,6 +2930,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/marketplace/plainPaper.ts',
+  'src/lib/marketplace/wordsAndPictures.ts',
 ];
 
 const CULL_PREVIEW_SOURCES: readonly string[] = [
