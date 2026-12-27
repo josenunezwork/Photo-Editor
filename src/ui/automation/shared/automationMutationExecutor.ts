@@ -10,7 +10,9 @@ import type {
   AutomationEditorCommandRunRequest,
   EditorCommandOutcomeV1,
   EditorCommandSource,
+  ExecutedEditorCommand,
 } from '@/lib/automation/recipe/editorCommands';
+import { NothingToRepairError } from '@/lib/automation/recipe/commandValues/nothingToRepair';
 import { withSynchronouslyOwnedEditorExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   EditorCommandRefusalError,
@@ -159,7 +161,13 @@ export class AutomationMutationExecutor {
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
     const statusBefore = this.deps.getStatus();
-    const execution = await withSynchronouslyOwnedEditorExecutionGate(() => executePreparedEditorCommand(prepared));
+    let execution: ExecutedEditorCommand;
+    try {
+      execution = await withSynchronouslyOwnedEditorExecutionGate(() => executePreparedEditorCommand(prepared));
+    } catch (error) {
+      if (!(error instanceof NothingToRepairError) || !prepared.descriptor) throw error;
+      return { command: prepared.descriptor, outcome: 'unverified', receipt: error.receipt, status: this.deps.getStatus(), statusBefore };
+    }
     if (!prepared.descriptor) throw new Error('Editor command descriptor is unavailable.');
     const status = this.deps.getStatus();
     const documentChanged = status.document?.id !== statusBefore.document?.id

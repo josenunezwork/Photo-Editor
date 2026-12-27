@@ -15,6 +15,7 @@ import {
   type PreparedEditorCommandExecution,
   slug,
 } from '@/lib/automation/recipe/editorCommands';
+import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
 import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
@@ -279,6 +280,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
   // every declared parameter, and an out-of-range value is refused rather than clamped.
   ...photoActionCommandParameters(),
+  ...REPAIR_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.

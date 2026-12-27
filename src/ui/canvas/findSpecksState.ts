@@ -1,13 +1,24 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type RefObject } from 'react';
+import type { Compositor } from '@/engine/Compositor';
 import type { CableSearch } from '@/lib/cables/findCables';
 import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
+import type { ShowNotification } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
+import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 
 export type ActiveFindOverlay = 'none' | 'specks' | 'cables';
 export interface InitialCableSearch { readonly documentId: string; readonly layerId: string; readonly search: CableSearch }
+/** What the canvas lends the finders to keep their work with, whether a window stands open or a program gave the values. */
+export interface FindPorts {
+  readonly commitLayerTileCommand: WholeLayerPixelOpRun['commitLayerTileCommand'];
+  readonly compositorRef: RefObject<Compositor | null>;
+  readonly dirtyRef: { current: boolean };
+  readonly editIsActive: () => boolean;
+  readonly showToast: ShowNotification;
+}
 type CableProbe = (signal: AbortSignal) => Promise<{ readonly count: number } | null>;
 
-let active: ActiveFindOverlay = 'none', pendingInitial: InitialCableSearch | null = null, lastRemovedCount: number | null = null, activeProbe: CableProbe | null = null;
+let active: ActiveFindOverlay = 'none', pendingInitial: InitialCableSearch | null = null, lastRemovedCount: number | null = null, activeProbe: CableProbe | null = null, ports: FindPorts | null = null;
 const listeners = new Set<() => void>();
 const setOverlay = (next: ActiveFindOverlay) => {
   if (active === next) return;
@@ -39,3 +50,5 @@ export async function openFindCablesIfFound(signal: AbortSignal): Promise<number
   if (!activeProbe || signal.aborted) return 0;
   try { return (await activeProbe(signal))?.count ?? 0; } catch { return 0; }
 }
+export function registerFindPorts(next: FindPorts): () => void { ports = next; return () => { if (ports === next) ports = null; }; }
+export const findPorts = (): FindPorts | null => ports;

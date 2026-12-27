@@ -23,6 +23,7 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
+import { menuRepairCommand } from '@/ui/layout/menuRepairCommand';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 const EFFECT_SHORTCUTS: Partial<Record<AdjustmentOpType, string>> = {
@@ -265,7 +266,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
           disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
-          onSelect: openRestoreOldPhoto,
+          onSelect: menuRepairCommand(actions, 'restore', openRestoreOldPhoto),
         }),
         fromImage({
           label: 'Clean Up a Page…',
@@ -274,7 +275,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openCleanPage,
+          onSelect: menuRepairCommand(actions, 'page', openCleanPage),
         }),
         {
           label: 'Find Cables and Wires…',
@@ -284,7 +285,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           disabled: !hasDocument || bakedFilterAvailability.disabled,
           disabledReason: !hasDocument ? noDocumentReason
             : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
-          onSelect: () => openFindCables(),
+          onSelect: menuRepairCommand(actions, 'cables', openFindCables),
         },
         sep,
         bakedRow(DENOISE_FILTER_COPY.title + '…', 'denoiseImage', DENOISE_FILTER_COPY.title, {
@@ -300,7 +301,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           sideEffect: 'reversible-edit',
           disabled: !hasDocument,
           disabledReason: noDocumentReason,
-          onSelect: openTouchUpPortrait,
+          onSelect: menuRepairCommand(actions, 'portrait', openTouchUpPortrait),
         },
         effectRow('smooth-skin', 'Filter'),
         sep,
