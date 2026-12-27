@@ -8,12 +8,12 @@ import { writeFileSync } from 'node:fs';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { COMMAND_PHRASES, commandAliasTitle } from '@/lib/command/commandAliases';
 import { searchPhraseKey, searchPhraseTargets } from '@/lib/command/searchWishes';
-import { guessCommands, openCommandReader, readerPlaces, readerWords, type CommandReader } from '@/lib/command/learned/commandReader';
+import { guessCommands, openCommandReader, readerPlaces, readerWords, type CommandReader, type ReaderPart } from '@/lib/command/learned/commandReader';
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
 const setting = (name: string, value: number): number => Number(process.env[name] ?? value);
-const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
+const PARTS = setting('PARTS', 2), PLACES = setting('PLACES', 8_192), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
 /** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
@@ -76,7 +76,7 @@ function changed(text: string): string {
 const ids = [...new Set([...taught, ...names].map(({ id }) => id))].sort();
 const numberOf = new Map(ids.map((id, at) => [id, at]));
 
-function train(examples: readonly Said[]): CommandReader {
+function train(examples: readonly Said[], salt: number): ReaderPart {
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
@@ -92,7 +92,7 @@ function train(examples: readonly Said[]): CommandReader {
       if (RARE_SKIP > 0 && RARELY_ASKED.test(id) && chance() < RARE_SKIP) continue;
       const want = numberOf.get(id)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
-      const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES).filter(() => chance() >= DROP);
+      const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES, salt).filter(() => chance() >= DROP);
       if (found.length === 0) continue;
       mean.fill(0); back.fill(0);
       let all = 0;
@@ -130,7 +130,7 @@ function train(examples: readonly Said[]): CommandReader {
     }
     console.log(`round ${round + 1}: ${(loss / order.length).toFixed(3)}`);
   }
-  return { ids, places: PLACES, width: WIDTH, pull, vectors, answers, bias };
+  return { places: PLACES, width: WIDTH, pull, vectors, answers, bias };
 }
 
 function report(reader: CommandReader): void {
@@ -150,7 +150,7 @@ function report(reader: CommandReader): void {
 console.log(`${taught.length} sentences, ${names.length} names, ${ids.length} answers`);
 const started = performance.now();
 const examples = [...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...names];
-const learned = train(examples);
+const learned: CommandReader = { ids, parts: Array.from({ length: PARTS }, (_, salt) => train(examples, salt)) };
 console.log(`${Math.round((performance.now() - started) / 1000)} s`);
 if (process.env.PLAIN) report(learned);
 const packed = packCommandReader(learned);

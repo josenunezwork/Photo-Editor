@@ -556,3 +556,35 @@ nothing but black and white, no grays at all
 either black or white, nothing between
 # editor.edit.set-readable-foreground
 choose a letter color that can be read on this background
+# editor.edit.hide-private-details
+blur the faces of the strangers
+make the faces in the crowd impossible to recognize
+blur out the faces of the people behind us
+nobody should recognize the kids in the background, blur their faces
+the faces and the number plate must be unreadable
+# editor.tool.heal
+remove the speck in the top right
+take the stain on the left away
+a crumb in the lower corner, make it go away
+# editor.view.zoom-in
+zoom in more
+zooom in
+closer
+# editor.layer.flip-layer-horizontal
+mirror just the logo
+only the logo should face the other way
+# editor.tool-options.picker.sample-5x5
+use a 5 by 5 average for the color picker
+# editor.tool-options.crop.18-13
+crop to a 13 by 18 print
+i want to print it 13 x 18, cut it to that
+# editor.window.toggle-scopes-panel
+where is the histogram, show it
+i want to see the histogram while i work
+# none.cannot
+keep everything the way it is
+leave it like that
+keep it exactly as it is now
+it can stay like this
+do nothing
+leave everything

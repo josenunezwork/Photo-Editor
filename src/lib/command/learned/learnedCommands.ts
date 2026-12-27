@@ -6,25 +6,28 @@ let reader: CommandReader | null = null;
 /** Until this is called, and when the file cannot be read, Ask knows only the words of its tables. */
 export function useCommandReader(opened: CommandReader | null): void { reader = opened; known = new Map(); }
 
+/** Set on the held-back sentences (`scripts/command-reader`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
 export const LIMITS = {
   /** One button: this share of the certainty, and this lead before the second. */
-  sure: 0.6, lead: 0.3,
+  sure: 0.45, lead: 0.2,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
-  together: 0.85, each: 0.2,
+  together: 0.7, each: 0.2,
   /** More than this for "no command", and Ask stays quiet. */
   quiet: 0.35,
   /** So sure that the tables' words, which name another command, only sounded alike. */
-  overrules: 0.5,
+  overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
-  clause: 0.5,
+  clause: 0.45,
   /** Likely enough to stand beside what the tables found. */
   beside: 0.25,
   /** So surely no wish at all that the tables' words were only mentioned. */
   surelyNone: 0.8,
   /** The same for words that tell or ask something: "the edges look jagged", but not "where are my photos saved". */
-  told: 0.75,
+  told: 0.65,
+  /** For words that rather say what should stay: "keep it like this", but also "keep this selection for later". */
+  kept: 0.9,
   /** So sure that a wish which reads like one for a new picture is a job of the app after all. */
-  noPicture: 0.7,
+  noPicture: 0.55,
 };
 
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
@@ -91,9 +94,9 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   const [first, second] = meant;
   if (!first) return named;
   if (named.length > 0) {
-    if (named.includes(first.command)) return [first.command, ...named.filter(command => command !== first.command)];
     if (none > LIMITS.surelyNone) return [];
-    return first.share >= LIMITS.overrules ? [first.command] : first.share >= LIMITS.beside ? [named[0]!, first.command] : named;
+    if (first.share >= LIMITS.overrules) return [first.command, ...named.filter(command => command !== first.command && named.includes(first.command))];
+    return first.share >= LIMITS.beside && !named.includes(first.command) ? [named[0]!, first.command] : named;
   }
   if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
   if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];

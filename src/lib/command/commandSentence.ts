@@ -40,6 +40,8 @@ const ASKING = new RegExp('^(?:(?:hello|hi|hey|dear \\w+|excuse me|sorry[^,]*|th
 /** Why a person wants it says nothing about what is wanted. */
 const REASON = /[\s,]+(?:so (?:that|i|it|we|they)|because|since|as i|in case|for (?:my|our|the|a) (?:blog|shop|store|website|site|friend|mother|sister|brother|boss|post|album)|for a moment|for later|right now)\b.*$/u;
 const FORBIDS = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|without)\b/u;
+/** Asks to be told something; "which photos are open" and "what are the shortcuts" may still name a list of the app. */
+const QUESTION = /^(?:did|does|do|is|are|was|were|has|have|who|why|when|where|how)\b/u;
 /** "Leave the sky as it is", but "keep this selection for later" is a job. */
 const REFUSES = /^(?:stop|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */
@@ -161,8 +163,8 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');
-  if (!plain || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
-  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.told) return [];
+  if (wordsIn(plain).length === 0 || QUESTION.test(plain) || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.kept) return [];
   return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
 }
 
