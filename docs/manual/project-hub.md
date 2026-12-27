@@ -88,7 +88,9 @@ with layers of its own, stays as it was and is listed.
 ### Find the photos that do not match
 
 **Check Consistency** measures background, light, size, position and shape, and names the photos that differ from the rest
-of the set. For each you can say **Fine, Leave It** or **Draft the Fix**.
+of the set. For each you can say **Fine, Leave It** or **Draft the Fix**. **Match All** drafts light, tint, background and size
+for the whole set at once, and leaves the products' own colors alone. In Ask, "make them all look the same" does it too, and
+"match them to the first photo" follows one photo.
 
 ## Pick the best photos
 

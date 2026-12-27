@@ -2312,14 +2312,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const startSetToMatch = ({ match, other }: Extract<AskProjectSetWords, { kind: 'match' }>, words: string, reply: AskSetReplyHandler) => {
     const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
     if (!photosProject) { reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
-    const turn = conversation.generation;
-    reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
-    const current = () => {
-      if (mounted.current && conversation.generation !== turn) reply(ASK_SET_REVIEW_COPY.measuringEnded, false);
-      return mounted.current && conversation.generation === turn;
-    };
-    void import('./startSetMatch').then(module => module.startSetMatch({ project: photosProject, refIds: photos.map(photo => photo.id), match, words, other, reply, current,
-      onDraft: askSet.repeatKeptFix, onOther: askSet.startSetDraft })).catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
+    const turn = conversation.generation, current = () => mounted.current && conversation.generation === turn;
+    void import('./startSetMatch').then(module => module.startSetMatch({ project: photosProject, refIds: photos.map(photo => photo.id), match, words, other, current,
+      reply: (line, drafted, ...rest) => { if (mounted.current) reply(line, drafted, ...rest); }, onDraft: askSet.repeatKeptFix, onOther: askSet.startSetDraft }))
+      .catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
   };
   /** Ask's own input: a request carries how the person asked, which only the recorded turn reads. */
   // Ask announces a pick's mark (`onInputMeta`) just before the submit or steer it belongs to; it is read once here.

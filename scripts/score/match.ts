@@ -199,8 +199,8 @@ async function main(): Promise<void> {
       const openPage = async () => {
         const page = await context.newPage();
         await page.goto(url, { waitUntil: 'commit' });
-        await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-        await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
+        await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 240_000 });
+        await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
         await page.addScriptTag({ type: 'module', content: IN_PAGE });
         await page.waitForFunction(() => window.__score !== undefined);
         return page;

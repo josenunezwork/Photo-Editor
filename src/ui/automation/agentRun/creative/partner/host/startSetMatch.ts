@@ -4,6 +4,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { matchProjectPhotos } from '@/ui/projects/consistency/matchProject';
 
 /** The drafts' own line, with the photos that were left out named after it. */
@@ -26,8 +27,9 @@ export async function startSetMatch(input: {
   readonly onOther: (intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => unknown;
 }): Promise<void> {
   const { project, refIds, reply, other } = input;
+  reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
   const answer = await matchProjectPhotos(project, refIds, input.match, input.words);
-  if (!input.current()) return;
+  if (!input.current()) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
   if ('line' in answer) { if (answer.mixed && other) input.onOther(other, reply); else reply(answer.line, false); return; }
   input.onDraft({
     kind: 'set', needsConsent: false, projectId: project.id, jobId: '', reason: 'unknown', words: input.words,
