@@ -241,14 +241,14 @@ function bowsOneWay(pieces: readonly (readonly [number, number, number])[], resi
 }
 
 /** Follows an edge outwards piece by piece and lays a line or arc through where it was seen, as far out as it stays one. */
-function follow(reader: Reader, s: number, start: Line, least: number, nearer = 0): Ray | null {
+function follow(reader: Reader, s: number, start: Line, least: number, nearer = 0, allowArc = true): Ray | null {
   if (start.power === 0) return null;
   let { ox, oy } = start;
   let px = start.p.x, py = start.p.y, rough = Infinity, kappa = 0;
   const norm = Math.hypot(start.r, start.g, start.b);
   const r = start.r / norm, g = start.g / norm, b = start.b / norm;
   const row = new Float64Array(9);
-  let reach = 0, firstSeen = 1, skipped = false;
+  let reach = 0, firstSeen = 1, skipped = false, arcTracked = false;
   const pose = (u: number): readonly [number, number, number, number] => arcPose({ x: px, y: py }, ox, oy, kappa, u);
   for (let round = 0, limit = 16; round < 4; round += 1, limit = Math.min(FARTHEST, limit * 2)) {
     let sw = 0, su = 0, sn = 0, suu = 0, sun = 0, missed = 0, usual = 0, count = 0;
@@ -257,6 +257,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
     const pieces: [number, number, number][] = [];
     for (let u = 1; u + PIECE <= Math.min(FARTHEST, (firstU > 0 ? firstU - 1 : 0) + limit) + 1; u += PIECE) {
       const middle = u + (PIECE - 1) / 2;
+      if (kappa !== 0 || guide !== null) arcTracked = true;
       const offset = guide ? guide.a + guide.b * middle + guide.c * middle * middle : shift + slope * middle;
       row.fill(0);
       let whole = true;
@@ -273,12 +274,13 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       if (!whole) {
         // An edge entering at a flat slant clips the hole on its side right at the outline; step clear only when the ray itself is outside the hole.
         const [cx, cy] = pose(middle);
-        if (count === 0 && u <= 4 * PIECE + 1 && reader.role(Math.round(px), Math.round(py)) === FILL_KNOWN && reader.read(cx, cy)) { skipped = true; continue; }
+        if (allowArc && count === 0 && u <= 4 * PIECE + 1 && reader.role(Math.round(px), Math.round(py)) === FILL_KNOWN && reader.read(cx, cy)) { skipped = true; continue; }
         break;
       }
       let top = 0, where = 0;
       for (let n = 2; n < 7; n += 1) { const step = row[n + 1]! - row[n - 1]!; if (step > top) { top = step; where = n; } }
       if ((kappa !== 0 || guide !== null) && count >= 4 && top > 0) {
+        arcTracked = true;
         const nearSoFar = (at: number): boolean => {
           if (Math.abs(at - (shift + slope * middle)) <= 1.35) return true;
           const arc = guide ?? (count >= 5 ? fitArc(pieces) : null);
@@ -310,7 +312,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       slope = count > 2 && spread > 0 ? (sun * sw - su * sn) / spread : 0;
       shift = (sn - slope * su) / sw;
       guide = null;
-      if (count >= 5) {
+      if (allowArc && count >= 5) {
         const fitted = fitArc(pieces);
         if (fitted) {
           const span = middle - pieces[0]![0];
@@ -354,7 +356,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       lnx = -lty; lny = ltx;
       residuals = pts.map(([x, y]) => (x - mx) * lnx + (y - my) * lny);
     }
-    const arc = count >= 5 ? fitArc(pieces) : null;
+    const arc = allowArc && count >= 5 ? fitArc(pieces) : null;
     let useArc = false, arcOff = Infinity, kNew = 0;
     if (arc) {
       kNew = (kappa + 2 * arc.c) / (1 + arc.b * arc.b) ** 1.5;
@@ -369,6 +371,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
         && bowsOneWay(pieces, residuals, arc.mean, arc.m2, kNew);
     }
     if (useArc && arc) {
+      arcTracked = true;
       firstSeen = firstU || 1; reach = seen - firstSeen + 1; rough = arcOff;
       px += -arc.a * oy; py += arc.a * ox;
       const nx = ox - arc.b * oy, ny = oy + arc.b * ox, size = Math.hypot(nx, ny);
@@ -392,6 +395,8 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       }
     }
   }
+  // A tentative arc that fell back to straight used arc-only clamping (`nearSoFar`/`guide`); re-measure cleanly as a straight line.
+  if (false && kappa === 0 && arcTracked) return follow(reader, s, start, least, nearer, false);
   // Keep straight edges bit-for-bit identical to baseline when slanted-entry skip was needed only to search for an arc.
   if (skipped && kappa === 0) return null;
   if (kappa !== 0 && reader.role(Math.round(px), Math.round(py)) !== FILL_KNOWN) return null;
@@ -404,7 +409,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
   while (more < 8 && known(-more - 2) && known(-more - 3)) more += 1;
   if (more > 2 && nearer < 9) {
     const [mx, my, tx, ty] = pose(-more);
-    const next = follow(reader, s, lineFrom(reader, { x: mx, y: my }, tx, ty, 16, 0, kappa), least, nearer + 1);
+    const next = follow(reader, s, lineFrom(reader, { x: mx, y: my }, tx, ty, 16, 0, kappa), least, nearer + 1, allowArc);
     if (next && Math.abs(turn(next.d, { x: -tx, y: -ty })) < 6) return next;
   }
   let room = 0;

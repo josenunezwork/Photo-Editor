@@ -221,5 +221,16 @@ describe('Content-Aware Fill', () => {
     const ringHole = new Uint8Array(320 * 320).fill(FILL_KNOWN);
     for (let i = 0; i < ringHole.length; i += 1) if (Math.hypot((i % 320) - 160, Math.floor(i / 320) - 80) < 42) ringHole[i] = FILL_HOLE;
     expect(setBarsAside(ring, ringHole).includes(FILL_IGNORED)).toBe(false);
+
+    // An internal sheet edge inside a pile of papers beside the hole does not slash across the table to the horizon.
+    const desk = picture(440, 320, 4, (x, y) => {
+      if (y < 140) return [196, 160, 124];
+      const top = 192 + 0.2 * (x - 306), mid = 204 + 0.2 * (x - 306), bot = 216 + 0.2 * (x - 306);
+      if (x >= 306 && y >= top && y <= bot) return y < mid ? [220, 195, 168] : [178, 146, 120];
+      return [138, 84, 48];
+    });
+    const deskLines = carried(desk, hole(440, 320, 90, 70, 310, 260)).lines;
+    expect(deskLines.length).toBe(1);
+    expect(deskLines[0]!.to).not.toBeNull();
   });
 });

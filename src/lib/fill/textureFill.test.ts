@@ -5,6 +5,7 @@ import { mulberry32 } from '@/lib/patchMatch';
 import { findSpecks } from '@/lib/specks/findSpecks';
 import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
 import { keepToPlainSurround } from './plainSurround';
+import { setThingsAside } from './thingsAside';
 import { fillSmooth } from './smoothFill';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
 
@@ -260,5 +261,36 @@ describe('a selection on plain ground', () => {
     expect(keepToPlainSurround(rail([170, 40, 50], 120, 180), state)).toBeNull();
     expect(keepToPlainSurround(rail([170, 40, 50], 120, 204), state)).toBeNull();
     expect(keepToPlainSurround(rail([60, 60, 64], 150, 240), state)).toBeNull();
+  });
+
+  it('scales to large high-resolution regions so grazed objects stay protected and scaled patterns are not treated as plain', () => {
+    const W = 2560, H = 1600;
+    const bigHole = hole(W, H, 480, 200, 2080, 1400);
+    // An object grazing 48 px (> 40 px old fixed half-res cap) into a 1600x1200 hole on a plain wall stays untouched.
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let p = 0; p < W * H * 4; p += 4) { data[p] = 230; data[p + 1] = 226; data[p + 2] = 220; data[p + 3] = 255; }
+    const paintRect = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
+        const o = (y * W + x) * 4; data[o] = 45; data[o + 1] = 55; data[o + 2] = 65;
+      }
+    };
+    paintRect(960, 40, 1400, 248);
+    paintRect(1040, 620, 1440, 940);
+    const plain = keepToPlainSurround({ width: W, height: H, data }, bigHole)!;
+    expect(plain).not.toBeNull();
+    expect(plain[224 * W + 1180]).toBe(FILL_IGNORED);
+    expect(plain[760 * W + 1240]).toBe(FILL_HOLE);
+    // Softly varying floorboard bands (24 MP scale) are patterned, not plain ground.
+    const boards = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y += 1) {
+      const v = 175 + Math.round(18 * Math.sin(y / 6));
+      for (let x = 0; x < W; x += 1) { const o = (y * W + x) * 4; boards[o] = v; boards[o + 1] = v - 15; boards[o + 2] = v - 30; boards[o + 3] = 255; }
+    }
+    expect(keepToPlainSurround({ width: W, height: H, data: boards }, bigHole)).toBeNull();
+    // Isolated tiny specks on a textured surround do not trigger `setThingsAside`.
+    const speckled = picture(400, 400, (x, y) => (
+      x === 120 && y === 99 ? [20, 20, 20] : [130 + ((x + y) % 16) * 2, 120, 100]
+    ));
+    expect(setThingsAside(speckled, state)).toBeNull();
   });
 });
