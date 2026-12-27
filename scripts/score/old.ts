@@ -27,6 +27,9 @@ const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-to
 /** About as large as the photo stands on a screen. */
 const EDGE = 1200;
 
+/** How long a window may take to come up: a busy computer needs minutes for the first. */
+const PATIENCE = 420_000;
+
 /** What the page holds of the case that is open. The pictures stay there: to send them out takes longer than to judge them. */
 interface Opened { readonly full: { readonly width: number; readonly height: number }; readonly was: Small; readonly photo: Small; readonly cover: Uint8Array }
 type OldWindow = typeof window & { readonly oldDamage: typeof import('./oldDamage'); readonly oldJudge: typeof import('./oldJudge'); oldOpened: Opened };
@@ -143,11 +146,11 @@ async function main(): Promise<void> {
     await context.route((address) => address.protocol.startsWith('http') && address.origin !== origin, (route) => route.abort());
     const openPage = async (): Promise<Page> => {
       const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'commit' });
-      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
+      await page.goto(url, { waitUntil: 'commit', timeout: PATIENCE });
+      await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: PATIENCE });
+      await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 180_000 }));
       await page.addScriptTag({ type: 'module', content: "import * as oldDamage from '/scripts/score/oldDamage.ts'; import * as oldJudge from '/scripts/score/oldJudge.ts'; Object.assign(window, { oldDamage, oldJudge });" });
-      await page.waitForFunction(() => 'oldJudge' in window, undefined, { timeout: 20_000 });
+      await page.waitForFunction(() => 'oldJudge' in window, undefined, { timeout: PATIENCE });
       return page;
     };
     // The first window fills the cache for the others.
