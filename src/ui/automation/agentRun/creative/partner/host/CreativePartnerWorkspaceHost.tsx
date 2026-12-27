@@ -8,6 +8,7 @@ import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
+import { cancelAskRedoAdmission, findExternalRedoneAskKeep, holdRedoneDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
 import { askOnePicture } from './askOnePicture';
 import { askForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { ASK_REFERENCE_DROP_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceDropCopy';
@@ -1475,41 +1476,46 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
-  const admitSource = async (requestText?: string, expectedDocument?: Document): Promise<boolean> => {
+  const admitInFlightRef = useRef<Promise<unknown> | null>(null);
+  const admitSource = (requestText?: string, expectedDocument?: Document): Promise<boolean> => {
     const live = sessionRef.current;
     const document = expectedDocument ?? useEditorStore.getState().document;
-    if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
+    if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return Promise.resolve(false);
     checkingRef.current = true;
-    // Stop takes the quick preview off the photo, which can end this read of it. What ends that way is not a failure
-    // of the photo or of the words, so nothing is said about either.
-    const stopsBefore = stopCount.current;
-    draftReplacement.retireReview();
-    setChecking(true);
-    setFailure(null); setSubjectSourceFailure(null);
-    try {
-      const deadline = performance.now() + 120_000;
-      while (useDocumentTabsStore.getState().busy && mounted.current && sessionRef.current === live
-        && useEditorStore.getState().document === document && performance.now() < deadline) {
-        await new Promise<void>(resolve => setTimeout(resolve, 25));
-      }
-      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
-      const result = await live.admitSource(document, () => stopCount.current === stopsBefore);
-      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
-      if (result.code !== 'admitted') {
-        if (stopCount.current !== stopsBefore) return false;
-        if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
-          setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
-            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source || result.reason !== 'unsupported'
-              ? askSourceRefusalCopy(result) : ASK_COPY.photoNotEditable });
-        } else setFailure(askSourceRefusalCopy(result));
-        return false;
-      }
-      sourceLabel.current = document.name;
-      admittedDocument.current = document;
-      publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
-      return true;
-    } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
-    finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
+    const run: Promise<boolean> = (async () => {
+      // Stop takes the quick preview off the photo, which can end this read of it. What ends that way is not a failure
+      // of the photo or of the words, so nothing is said about either.
+      const stopsBefore = stopCount.current;
+      draftReplacement.retireReview();
+      setChecking(true);
+      setFailure(null); setSubjectSourceFailure(null);
+      try {
+        const deadline = performance.now() + 120_000;
+        while (useDocumentTabsStore.getState().busy && mounted.current && sessionRef.current === live
+          && useEditorStore.getState().document === document && performance.now() < deadline) {
+          await new Promise<void>(resolve => setTimeout(resolve, 25));
+        }
+        if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
+        const result = await live.admitSource(document, () => stopCount.current === stopsBefore);
+        if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
+        if (result.code !== 'admitted') {
+          if (stopCount.current !== stopsBefore) return false;
+          if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
+            setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
+              ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source || result.reason !== 'unsupported'
+                ? askSourceRefusalCopy(result) : ASK_COPY.photoNotEditable });
+          } else setFailure(askSourceRefusalCopy(result));
+          return false;
+        }
+        sourceLabel.current = document.name;
+        admittedDocument.current = document;
+        publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
+        return true;
+      } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
+      finally { checkingRef.current = false; admitInFlightRef.current = null; if (mounted.current) setChecking(false); }
+    })();
+    admitInFlightRef.current = run;
+    return run;
   };
   useAskTakesUpPhoto({ session, changed: view?.sourceStatus === 'changed', document: currentDocumentRevision, engineKept: engineKeepAdmitted, checking: () => checkingRef.current, admit: () => { void admitSource(); } });
   /**
@@ -1682,15 +1688,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const admitAfterExternalUndo = useRef(admitSource);
   admitAfterExternalUndo.current = admitSource;
   useEffect(() => {
+    const initialUndoneKeep = currentDocumentRevision ? verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory) : null;
     if (!active || !session || !currentDocumentId || !currentDocumentRevision || settledUndoCursor.current === undoHistory
-      || !session.client.getView().source
-      || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+      || !isAskKeepCommand(initialUndoneKeep)) return;
+    if (initialUndoneKeep) conversation.redoableKeep = { command: initialUndoneKeep, documentId: currentDocumentRevision.id };
     const timer = window.setTimeout(() => {
       const undoneKeep = verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory);
       if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
         || !isAskKeepCommand(undoneKeep)) return;
       settledUndoCursor.current = undoHistory;
-      if (undoneKeep) redoableKeep.current = { command: undoneKeep, documentId: currentDocumentRevision.id };
+      if (undoneKeep) conversation.redoableKeep = { command: undoneKeep, documentId: currentDocumentRevision.id };
       conversation.generation++;
       conversation.pending = [];
       conversation.candidate = [];
@@ -1708,15 +1715,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
-  /** The Keep an Undo (Ask's own, Cmd+Z or the History panel) moved to Redo: what Keep again puts back. */
-  const redoableKeep = useRef<Readonly<{ command: Command; documentId: string }> | null>(null);
-  /** The Keep Ask's own Keep again put back, and the request count then (see `redone`). */
+  /** The Keep Ask's own Keep again (or an outside Redo of it) put back, and the request count then (see `redone`). */
   const [redoneKeep, setRedoneKeep] = useState<Readonly<{ command: Command; requestSeq: number }> | null>(null);
   /**
-   * The photo Keep again published, while Ask's own read of it is in flight: only that photo's change is Ask's own. It
-   * clears when the read ends, admitted or not, so a refused read or an outside edit reads "The photo changed" as ever.
+   * The photo a Redo of an Ask Keep published, while Ask's own read of it is in flight: only that photo's change is Ask's own.
+   * It clears when the read ends, admitted or not, so a refused read or an outside edit reads "The photo changed" as ever.
    */
-  const [redoAdmission, setRedoAdmission] = useState<Document | null>(null);
+  const [redoAdmission, setRedoAdmission] = useState<AskRedoAdmissionState | null>(null);
+  const redoAdmissionTracker = useRef<AskRedoAdmissionTracker>({ timer: null, token: 0, document: null });
+  useEffect(() => () => cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted), []);
+  const reconcileExternalRedoRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => { reconcileExternalRedoRef.current(); }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1737,8 +1746,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // The offer stands only while its command is the top of History, so the top is the Keep this Undo may move to Redo.
     const before = useEditorStore.getState(), keepCommand = before.history.undoStack.at(-1) ?? null, keepDocumentId = before.document?.id ?? null;
     const rememberRedoable = (settled: GeneralImageKeptUndoSettledFor) => {
+      if (settled.code === 'undone') cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted);
       if (settled.code === 'undone' && keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) {
-        redoableKeep.current = { command: keepCommand, documentId: keepDocumentId };
+        conversation.redoableKeep = { command: keepCommand, documentId: keepDocumentId };
       }
       return settled;
     };
@@ -1761,48 +1771,27 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * the top of Redo for this photo (the mirror of Undo refusing unless the Keep is the top command). Any draft the Undo
    * brought back is taken off first, so the photo carries the Keep once. It writes nothing new to History.
    */
+  const settleRedoneKeep = (after: ReturnType<typeof useEditorStore.getState>, target: RedoableAskKeep, held: AskHeldDraft | null): void => settleAskRedoneKeep(after, target, held, {
+    live: sessionRef.current, settledUndoCursor, admittedDocument, conversation, setFailure, setUndone, admitKeptUndo: keptUndo.admitCommand,
+    setMessages, requestSeq, setRedoneKeep, setRedoAdmission, redoAdmissionTracker, admitInFlight: admitInFlightRef, mounted, sessionRef,
+    admitSource: (...args) => admitAfterExternalUndo.current(...args), restageHeldDraft, giveBackHeldDraft,
+  });
+  reconcileExternalRedoRef.current = () => reconcileExternalRedoneAskKeep({
+    active, session, currentDocumentId, currentDocumentRevision, undoHistory, conversation, messages,
+    settledUndoCursor, redoAdmissionTracker, setRedoAdmission, mounted, sessionRef, settle: settleRedoneKeep,
+  });
   const redoKeep = (): boolean => {
     if (openTextEditRefusesUndo()) return false;
-    const target = redoableKeep.current, live = sessionRef.current, state = useEditorStore.getState();
-    const refuse = () => { redoableKeep.current = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
+    const target = conversation.redoableKeep, live = sessionRef.current, state = useEditorStore.getState();
+    const refuse = () => { conversation.redoableKeep = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
     if (!target || state.document?.id !== target.documentId || state.history.redoStack.at(-1) !== target.command
       || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine) return refuse();
-    const held = holdPendingDraft(live);
+    const held = holdRedoneDraft(live, target, conversation, messages);
     if (live?.client.getView().currentDraft) live.client.dispatch({ type: 'dismiss-preview' });
     state.redo();
     const after = useEditorStore.getState();
     if (after.history.undoStack.at(-1) !== target.command || !after.document?.activeLayerId) return refuse();
-    // Several Keeps undone in turn: the next one down Redo is what Keep again puts back next.
-    const nextRedo = after.history.redoStack.at(-1) ?? null;
-    redoableKeep.current = nextRedo && isAskKeepCommand(nextRedo) ? { command: nextRedo, documentId: target.documentId } : null;
-    settledUndoCursor.current = after.history;
-    admittedDocument.current = after.document;
-    conversation.generation++;
-    conversation.pending = []; conversation.candidate = []; conversation.sequence = [];
-    conversation.strength = null; conversation.draftLook = null; conversation.interrupted = null;
-    setFailure(null);
-    setUndone(false);
-    const receipt = askKeepReceipt(target.command);
-    keptUndo.admitCommand(target.command, after.document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined, true);
-    // Only the Keep's own turns read Kept again; a draft held across the Redo stays a draft.
-    const heldTurns = new Set(held?.turns ?? []);
-    setMessages(current => current.map(message => message.unkept && !heldTurns.has(message.id) ? { ...message, unkept: false } : message));
-    setRedoneKeep({ command: target.command, requestSeq });
-    // The Redo changed the photo under the session as Undo did, so Ask reads the photo again itself, as after Undo.
-    // Without it the session saw an outside change: "The photo changed" and Continue From This Photo, and no Kept.
-    const redoneDocument = after.document;
-    setRedoAdmission(redoneDocument);
-    const endAdmission = () => { if (mounted.current) setRedoAdmission(current => current === redoneDocument ? null : current); };
-    window.setTimeout(() => {
-      if (!mounted.current || sessionRef.current !== live) { endAdmission(); return; }
-      if (useEditorStore.getState().document !== redoneDocument) { endAdmission(); if (held) giveBackHeldDraft(live, held); return; }
-      void admitSource(undefined, redoneDocument).then(admitted => {
-        endAdmission();
-        if (!held) return;
-        if (admitted && useEditorStore.getState().document === redoneDocument) restageHeldDraft(live, held);
-        else giveBackHeldDraft(live, held);
-      });
-    }, UNDO_ADMISSION_DELAY_MS);
+    settleRedoneKeep(after, target, held);
     return true;
   };
   /**
@@ -1841,13 +1830,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const undoTop = undoHistory.undoStack.at(-1) ?? null, redoTop = undoHistory.redoStack.at(-1) ?? null;
   const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
     && currentDocumentRevision !== null && currentDocumentRevision !== undefined && newestCommandForDocument(currentDocumentRevision) === undoTop;
+  // An external Redo of an undone Ask Keep stands as Ask's own change from the first render, before the layout effect settles it.
+  const externalRedoneKeep = findExternalRedoneAskKeep({ active, hasSession: Boolean(session), document: currentDocumentRevision, history: undoHistory, settledUndoCursor: settledUndoCursor.current, redoable: conversation.redoableKeep });
   // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
-  const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
-  // The Keep Ask's own Keep again put back stays "redone" while it is the top of History and no request followed.
-  const redone = redoneKeep !== null && !undone && undoTop === redoneKeep.command && requestSeq === redoneKeep.requestSeq;
+  const keepRedoable = redoTop !== null && conversation.redoableKeep?.command === redoTop && conversation.redoableKeep.documentId === currentDocumentId;
+  // The Keep a Redo put back stays "redone" while it is the top of History and no request followed.
+  const redone = (redoneKeep !== null && !undone && undoTop === redoneKeep.command && requestSeq === redoneKeep.requestSeq) || externalRedoneKeep !== null;
   // Keep again rides beside Undo for the undone row, the "Undone." line and the kept pill.
-  // Ask's own read of the photo Keep again published is in flight, and that photo is still the open one.
-  const readingOwnChange = redoAdmission !== null && redoAdmission === currentDocumentRevision;
+  // Ask's own read of the photo a Redo published is in flight, and that photo is still the open one.
+  const readingOwnChange = (redoAdmission !== null && redoAdmission.document === currentDocumentRevision) || externalRedoneKeep !== null;
   const keptUndoBinding = { available: askKeptUndoAvailable, undone, redone, readingOwnChange, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
     stepUndoAvailable: askKeptUndoAvailable || earlierKeepUndoable, onStepUndo: undoTopKeep };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
@@ -3329,7 +3320,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         exportQuiet={holdWhyLinked}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
+        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable || readingOwnChange ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown} engineNothingToStart={generalImageOpen ? engineNothingToStart : null} enginePicture={enginePicture}
         engineDiscard={generalImageOpen && engineDiscardWaiting ? { ...engineDiscardWaiting, refusal: discardSendRefusal } : undefined}
         unsentEngineTurn={unsentEngineTurn?.messageId && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: reopenUnsentCard } : null}

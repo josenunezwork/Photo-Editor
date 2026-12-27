@@ -22,7 +22,8 @@ Here a click picks the shoe, "make it blue" is sent, the draft is compared with 
 ![A click marks a red shoe, "make it blue" is typed, the blue draft is compared with the photo by a line drawn across it, and kept](../screenshots/ask-recolor.webp)
 
 After Keep there is **Undo**, and the change also stands in [History](history-and-undo.md) and among the layers, where
-you can change it later. Then go on: **Export…**, **Apply to Other Photos…**, or say the next thing.
+you can change it later. Undoing a Keep and bringing it back with ⇧⌘Z, **Edit ▸ Redo**, or **History** restores
+**Undo** in Ask as well. Then go on: **Export…**, **Apply to Other Photos…**, or say the next thing.
 
 ## What you can say
 

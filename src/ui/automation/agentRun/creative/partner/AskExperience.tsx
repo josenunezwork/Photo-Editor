@@ -993,7 +993,7 @@ export function AskExperience(props: AskExperienceProps) {
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
   // Never under a turn that is still a draft (one a step row's Undo or Redo holds while its words draft again).
   const retainedKeep = keptUndo?.available === true && (view.brief === null || keptUndo.redone === true) && !draftOnPhoto && photoQuiet
-    && latestMessage?.unkept !== true;
+    && latestMessage?.unkept !== true && latestMessage?.discarded !== true && latestMessage?.replyDrafted !== false;
   const kept = !engineRouted && !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   // "Undone." answers the turn whose Keep was undone; a turn never kept (a draft, a discarded or refused one) never says it.
