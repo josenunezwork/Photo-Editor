@@ -8,6 +8,7 @@ type Ports = Readonly<{
   activeDocumentTabIdRef: { readonly current: string };
   compositorRef: RefObject<Compositor | null>;
   documentTabsRef: { readonly current: DocumentTabSession[] };
+  onBeforeLoadAhead?: () => void;
   refreshPagedTabBytes: () => Promise<void>;
   sourceDocumentEditIsActive: () => boolean;
   tabTransitionRef: { readonly current: boolean };
@@ -17,7 +18,7 @@ type Ports = Readonly<{
  * The pointer rests on another photo's tab, or on the second photo of Two Up, so a click there is likely. Reading its pixels
  * back is nearly all a change of photo waits for, and doing it now makes that click quick. The caller gives the memory back.
  */
-export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef }: Ports) {
+export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documentTabsRef, onBeforeLoadAhead, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef }: Ports) {
   return useCallback(async (tabId: string, stillWanted: () => boolean = () => true) => {
     const renderer = compositorRef.current;
     const tabOf = (id: string) => documentTabsRef.current.find((tab) => tab.id === id);
@@ -29,11 +30,12 @@ export function useLoadTabAhead({ activeDocumentTabIdRef, compositorRef, documen
     try {
       const [open, ahead] = [tabOf(activeDocumentTabIdRef.current), tabOf(tabId)];
       if (!mayLoad() || compositorRef.current !== renderer || !open || !ahead?.session?.document || !photosFitTogether(open, ahead)) return;
+      onBeforeLoadAhead?.();
       // One photo at a time is loaded beside the open one, however many tabs the pointer visits.
       await pageOtherDocuments(renderer, documentTabsRef.current, tabId);
       if (!mayLoad()) return;
       await loadDocumentAhead(renderer, ahead.session.document);
       await refreshPagedTabBytes();
     } catch { /* The switch itself loads it again, and says so if it cannot. */ } finally { release(); }
-  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, onBeforeLoadAhead, refreshPagedTabBytes, sourceDocumentEditIsActive, tabTransitionRef]);
 }
