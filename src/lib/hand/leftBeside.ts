@@ -4,7 +4,7 @@ import { rectAround, type HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 
 type Planes = readonly [Float32Array, Float32Array, Float32Array];
-const CELLS = 280;
+const CELLS = 280, MOST_PLACES = 10;
 const DIRS: readonly [number, number][] = [[1, 0], [0.707, 0.707], [0, 1], [-0.707, 0.707], [-1, 0], [-0.707, -0.707], [0, -1], [0.707, -0.707]];
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const quantile = (v: readonly number[], q: number): number => (v.length ? Float64Array.from(v).sort()[Math.min(v.length - 1, Math.floor(v.length * q))]! : 0);
@@ -163,7 +163,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
           if (onRim) {
             const vis = new Uint8Array(n), oq = [...q];
             for (const c of q) vis[c] = 1;
-            for (let at = 0; at < oq.length && !grazed; at += 1) if (initAway[oq[at]!]! > stayReach) grazed = true; else nbrs(oq[at]!, w, n, (nb) => { if (!inside[nb] && !vis[nb] && diff3(smIn, localBg, nb) > smCut * 0.9) { vis[nb] = 1; oq.push(nb); } });
+            for (let at = 0; at < oq.length && !grazed; at += 1) if (initAway[oq[at]!]! > stayReach) grazed = true; else nbrs(oq[at]!, w, n, (nb) => { if (!inside[nb] && !vis[nb] && diff3(smIn, localBg, nb) > Math.max(smCut * 0.9, peakSm * 0.45)) { vis[nb] = 1; oq.push(nb); } });
           }
           if (grazed) continue;
           compCount += 1; largestComp = Math.max(largestComp, q.length); keptCount += q.length;
@@ -300,27 +300,16 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
   };
   if (!split) return [rasterize(Array.from({ length: n }, (_, i) => i).filter((i) => finalCell[i]), true) ?? cover];
 
-  // Transitive bounding-box merging with gap >= rasterize pad so split islands never overlap.
-  const seenC = new Uint8Array(n), gap = Math.max(cPad * 2, Math.round((6 * fine) / k));
-  const merged: { cells: number[]; x0: number; y0: number; x1: number; y1: number }[] = [];
-  for (let i = 0; i < n; i += 1) if (finalCell[i] && !seenC[i]) {
-    const q = floodGrid(i, w, n, seenC, (nb) => Boolean(finalCell[nb]));
-    let x0 = w, y0 = h, x1 = 0, y1 = 0;
-    for (const c of q) { const cx = c % w, cy = Math.floor(c / w); x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy); }
-    merged.push({ cells: q, x0, y0, x1, y1 });
+  // Marks that lie close together are one place, and many small ones are gathered into a few: each place is filled on its own.
+  const gapTo = distanceFrom(finalCell, w, h);
+  let places: number[][] = [];
+  for (let gap = cPad; ; gap *= 1.4) {
+    const seen = new Uint8Array(n);
+    places = [];
+    for (let i = 0; i < n; i += 1) if (finalCell[i] && !seen[i]) places.push(floodGrid(i, w, n, seen, (nb) => gapTo[nb]! <= gap).filter((c) => finalCell[c]));
+    if (places.length <= MOST_PLACES) break;
   }
-  for (let again = true; again; ) {
-    again = false;
-    for (let i = 0; i < merged.length && !again; i += 1) for (let j = i + 1; j < merged.length; j += 1) {
-      const a = merged[i]!, b = merged[j]!;
-      if (!(b.x1 + gap < a.x0 || b.x0 - gap > a.x1 || b.y1 + gap < a.y0 || b.y0 - gap > a.y1)) {
-        a.cells.push(...b.cells); a.x0 = Math.min(a.x0, b.x0); a.y0 = Math.min(a.y0, b.y0); a.x1 = Math.max(a.x1, b.x1); a.y1 = Math.max(a.y1, b.y1);
-        merged.splice(j, 1); again = true; break;
-      }
-    }
-  }
-  if (merged.length > 10) { const one = rasterize(merged.flatMap((m) => m.cells), false); return one ? [one] : [cover]; }
-  const out = merged.map((m) => rasterize(m.cells, false)).filter((c): c is HandCover => c !== null);
+  const out = places.map((cells) => rasterize(cells, false)).filter((c): c is HandCover => c !== null);
   return out.length ? out : [cover];
 }
 

@@ -30,22 +30,27 @@ export async function fillCovers(photo: HandPhoto, covers: readonly HandCover[],
   if (covers.length === 1) return fill(covers[0]!);
   const box = boxOf(covers, photo);
   if (!box) return null;
-  const margin = Math.max(...covers.map(({ rect }) => marginOf(rect, 0.75, 180)));
-  const apart = covers.reduce((sum, { rect }) => { const m = marginOf(rect, 0.75, Infinity); return sum + (rect.w + 2 * m) * (rect.h + 2 * m); }, 0);
-  if (box.w * box.h <= TOGETHER || apart >= 0.72 * (box.w + 2 * margin) * (box.h + 2 * margin)) {
+  if (box.w * box.h <= TOGETHER) {
     const data = new Float32Array(box.w * box.h);
     for (const { rect, data: own } of covers) for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
       const to = (y + rect.y - box.y) * box.w + x + rect.x - box.x;
       data[to] = Math.max(data[to]!, own[y * rect.w + x]!);
     }
-    return fill({ rect: box, data }, [], margin);
+    return fill({ rect: box, data }, [], Math.max(...covers.map(({ rect }) => marginOf(rect, 0.75, 180))));
   }
   const patches: HandPatch[] = [];
-  for (let i = 0; i < covers.length; i += AT_ONCE) {
-    const filled = await Promise.all(covers.slice(i, i + AT_ONCE).map((cover) => fill(cover, covers.filter((other) => other !== cover), marginOf(cover.rect, 0.6, 140))));
-    signal.throwIfAborted();
-    for (const one of filled) { if (one === 'too-large') return one; if (one) patches.push(one); }
-  }
+  // The largest first, so that none is left to wait for at the end.
+  const waiting = [...covers].sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h);
+  let tooLarge = false;
+  const work = async () => {
+    for (let cover = waiting.shift(); cover && !tooLarge; cover = waiting.shift()) {
+      const own = cover, filled = await fill(own, covers.filter((other) => other !== own), marginOf(own.rect, 0.6, 140));
+      signal.throwIfAborted();
+      if (filled === 'too-large') tooLarge = true; else if (filled) patches.push(filled);
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  if (tooLarge) return 'too-large';
   const all = patches.length ? boxOf(patches, photo) : null;
   if (!all) return null;
   const data = new Uint8ClampedArray(all.w * all.h * 4);
