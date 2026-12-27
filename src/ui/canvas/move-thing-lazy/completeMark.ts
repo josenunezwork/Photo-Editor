@@ -73,10 +73,7 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
   const far = (size / f) * FAR, soft = blurred(blurred(Float32Array.from(first), w, h, Math.ceil(far / 2)), w, h, Math.ceil(far / 2));
   // Suppress soft-gradient cast shadows on the ground without suppressing crisp dark object borders (e.g. a sign frame).
   const gR = Math.max(8, Math.round(far * 1.1)), bgMask = Float32Array.from(first, (on, i) => Number(!on && soft[i]! < 0.25));
-  const bgWt = blurred(bgMask, w, h, gR);
-  const bgR = blurred(cr.map((v, i) => v * bgMask[i]!), w, h, gR);
-  const bgG = blurred(cg.map((v, i) => v * bgMask[i]!), w, h, gR);
-  const bgB = blurred(cb.map((v, i) => v * bgMask[i]!), w, h, gR);
+  const bgWt = blurred(bgMask, w, h, gR), [bgR, bgG, bgB] = [cr, cg, cb].map((p) => blurred(p.map((v, i) => v * bgMask[i]!), w, h, gR)) as [Float32Array, Float32Array, Float32Array];
   const softShade = new Uint8Array(n);
   for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
     const i = y * w + x;
@@ -84,7 +81,6 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
     const gr = bgR[i]! / bgWt[i]!, gg = bgG[i]! / bgWt[i]!, gb = bgB[i]! / bgWt[i]!;
     const r = cr[i]!, g = cg[i]!, b = cb[i]!, s = (r * gr + g * gg + b * gb) / Math.max(1, gr * gr + gg * gg + gb * gb);
     if (s < 0.45 || s > 0.98 || Math.max(Math.abs(r - gr * s), Math.abs(g - gg * s), Math.abs(b - gb * s)) > 14) continue;
-    // Measure only the outward step (away from `first`, toward lower `soft`) so a shadow beside a dark border is not fooled by the border, while a crisp dark border itself jumps sharply onto the wall.
     let outStep = 0;
     for (const j of [i - 1, i + 1, i - w, i + w]) if (!first[j] && soft[j]! <= soft[i]!) {
       outStep = Math.max(outStep, Math.abs(r - cr[j]!), Math.abs(g - cg[j]!), Math.abs(b - cb[j]!));

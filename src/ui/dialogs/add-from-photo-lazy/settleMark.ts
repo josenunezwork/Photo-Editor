@@ -63,8 +63,6 @@ interface AgainstGround {
   readonly apart: Float32Array;
   /** Brightness, 1 on average; no ground there is brighter than `BRIGHTEST`. */
   readonly level: Float32Array;
-  /** Red, green and blue together of the brightest twentieth all round. */
-  readonly brightest: number;
 }
 
 /** Adds to `solid` the pieces of the thing outside it: what `first` had of them, and what is unlike a calm ground, sharp, and ends by itself close by. Returns them. */
@@ -235,14 +233,12 @@ function stepIn({ data }: Photo) {
 
 /** Compares every pixel with the ground beside the thing, away from the thing itself and its nearest shade. */
 function againstGround(off: Uint8Array, reach: number, { data, height: h, width: w }: Photo): AgainstGround {
-  const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sum = new Float64Array(tw * th * 5), lights = new Uint32Array(766);
+  const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sum = new Float64Array(tw * th * 5);
   for (let i = 0; i < off.length; i += 1) if (off[i]! > reach / 2) {
     const x = i % w, t = (Math.floor((i - x) / w / TILE) * tw + Math.floor(x / TILE)) * 5, light = data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]!;
     for (let c = 0; c < 3; c += 1) sum[t + c]! += data[i * 4 + c]!;
-    sum[t + 3]! += 1; sum[t + 4]! += light * light; lights[light]! += 1;
+    sum[t + 3]! += 1; sum[t + 4]! += light * light;
   }
-  let brightest = 765;
-  for (let rest = lights.reduce((all, count) => all + count, 0) / 20; brightest > 0 && rest > 0; brightest -= 1) rest -= lights[brightest]!;
 
   /** Colour, and how much of what is brighter than it counts: little where the ground itself lies in light and shadow. */
   const tiles = new Float32Array(tw * th * 4).fill(-1);
@@ -266,13 +262,12 @@ function againstGround(off: Uint8Array, reach: number, { data, height: h, width:
     hueOff[i] = Math.max(Math.abs(r - gr * bright), Math.abs(g - gg * bright), Math.abs(b - gb * bright));
     apart[i] = Math.max(Math.abs(r - gr), Math.abs(g - gg), Math.abs(b - gb));
   }
-  return { apart, brightest, hueOff, level };
+  return { apart, hueOff, level };
 }
 
 /**
  * Enclosed handle or strap openings on patterned or shaded grounds where `findSubjectOpenings`'s flat-paper test abstains.
- * Runs at full mark resolution using `against`'s local tile ground, requires a thin rim on at least 3 of 4 cardinal sides
- * (excluding badges and interior panels), and checks both color and roughness against the ground right outside the rim.
+ * Runs at mark resolution, requires exactly 3 thin rim sides (excluding interior panels/badges), and checks local outside color and roughness.
  */
 function openThinLoops(solid: Uint8Array, area: number, obw: number, obh: number, { hueOff, level }: AgainstGround, photo: Photo): number[] {
   const { data, height: h, width: w } = photo, n = w * h, step = stepIn(photo);
@@ -282,28 +277,24 @@ function openThinLoops(solid: Uint8Array, area: number, obw: number, obh: number
     const i = y * w + x;
     if (solid[i] && solid[i - 1] && solid[i + 1] && solid[i - w] && solid[i + w] && level[i]! >= 0.42 && level[i]! <= 1.12 && hueOff[i]! <= 16) cand[i] = 1;
   }
-  const { components, labels } = labelComponents(cand, w, h, 4);
+  const { components, labels } = labelComponents(cand, w, h, 4), seen = new Int32Array(n), out: number[] = [];
   const reach = Math.max(6, Math.min(Math.round(Math.max(obw, obh) * 0.14), Math.round(Math.min(obw, obh) * 0.22)));
-  const minArea = Math.max(36, Math.round(area * 0.006)), maxArea = area * 0.22;
-  const outSeen = new Int32Array(n), out: number[] = [];
-  const roughAt = (i: number): number => {
-    const x = i % w, y = (i - x) / w;
-    return (x + 1 < w ? step(i, i + 1) : 0) + (y + 1 < h ? step(i, i + w) : 0);
-  };
+  const minArea = Math.max(36, Math.round(area * 0.006));
+  const roughAt = (i: number) => (i % w + 1 < w ? step(i, i + 1) : 0) + (i + w < n ? step(i, i + w) : 0);
   for (const { box, id, pixels } of components) {
-    if (pixels < minArea || pixels > maxArea) continue;
-    let touchesOut = false, perim = 0, edged = 0, thin = 0;
-    const dTot = [0, 0, 0, 0], dThin = [0, 0, 0, 0], localOut: number[] = [];
-    for (let y = box.y; y < box.y + box.height && !touchesOut; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
+    if (pixels < minArea || pixels > area * 0.22 || box.width > obw * 0.65 || box.height > obh * 0.65) continue;
+    let open = false, perim = 0, edged = 0, thin = 0, outN = 0, oR = 0, iR = 0;
+    const dTot = [0, 0, 0, 0], dThin = [0, 0, 0, 0], om = [0, 0, 0], im = [0, 0, 0];
+    for (let y = box.y; y < box.y + box.height && !open; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
       const i = y * w + x;
       if (labels[i] !== id) continue;
+      for (let c = 0; c < 3; c += 1) im[c]! += data[i * 4 + c]!;
+      iR += roughAt(i);
       for (const [d, lim, k0] of [[-1, x, 0], [1, w - 1 - x, 1], [-w, y, 2], [w, h - 1 - y, 3]] as const) {
         if (labels[i + d] === id) continue;
-        if (!solid[i + d]) { touchesOut = true; break; }
+        if (!solid[i + d]) { open = true; break; }
         perim += 1; dTot[k0]! += 1;
-        let sharp = 0;
-        for (let k = 1; k <= Math.min(4, lim); k += 1) sharp = Math.max(sharp, step(i, i + d * k));
-        if (sharp >= 18) edged += 1;
+        if ([1, 2, 3, 4].some((k) => k <= lim && step(i, i + d * k) >= 18)) edged += 1;
         let k = 1;
         while (k <= Math.min(reach, lim) && solid[i + d * k]) k += 1;
         if (k <= reach && k <= lim && !solid[i + d * k]) {
@@ -311,39 +302,20 @@ function openThinLoops(solid: Uint8Array, area: number, obw: number, obh: number
           for (let t = 2; t <= 10 && k + t <= lim; t += 2) {
             const oj = i + d * (k + t);
             if (solid[oj]) break;
-            if (outSeen[oj] !== id) { outSeen[oj] = id; localOut.push(oj); }
+            if (seen[oj] !== id) { seen[oj] = id; outN += 1; for (let c = 0; c < 3; c += 1) om[c]! += data[oj * 4 + c]!; oR += roughAt(oj); }
           }
         }
       }
     }
-    const rSide = dTot.map((t, k) => dThin[k]! / Math.max(1, t));
-    // A handle/strap loop protrudes outside the solid body: exactly 3 thin sides (1 thick body side), bounded well inside the object's span.
-    const thinSides = rSide.filter((v) => v >= 0.45).length;
-    if (touchesOut || !perim || edged < perim * 0.65 || thin < perim * 0.45 || thinSides !== 3 || localOut.length < 16) continue;
-    if (box.width > obw * 0.65 || box.height > obh * 0.65) continue;
-    let or = 0, og = 0, ob = 0, outRough = 0;
-    for (const j of localOut) {
-      or += data[j * 4]!; og += data[j * 4 + 1]!; ob += data[j * 4 + 2]!;
-      outRough += roughAt(j);
-    }
-    or /= localOut.length; og /= localOut.length; ob /= localOut.length; outRough /= localOut.length * 2;
-    let ir = 0, ig = 0, ib = 0, inRough = 0;
-    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
-      const i = y * w + x;
-      if (labels[i] !== id) continue;
-      ir += data[i * 4]!; ig += data[i * 4 + 1]!; ib += data[i * 4 + 2]!;
-      inRough += roughAt(i);
-    }
-    ir /= pixels; ig /= pixels; ib /= pixels; inRough /= pixels * 2;
-    const bright = (ir * or + ig * og + ib * ob) / Math.max(1, or * or + og * og + ob * ob);
-    if (bright < 0.42 || bright > 1.12 || Math.max(Math.abs(ir - or * bright), Math.abs(ig - og * bright), Math.abs(ib - ob * bright)) > 16) continue;
-    // Reject openings whose color dominates the rest of the object (e.g. a white sign on a white wall).
-    let sameAsObj = 0;
-    for (let i = 0; i < n; i += 3) if (solid[i] && labels[i] !== id
-      && Math.abs(data[i * 4]! - ir) <= 22 && Math.abs(data[i * 4 + 1]! - ig) <= 22 && Math.abs(data[i * 4 + 2]! - ib) <= 22) sameAsObj += 3;
-    if (sameAsObj > (area - pixels) * 0.35) continue;
-    const normInRough = inRough / Math.max(0.45, Math.min(1, bright));
-    if ((outRough > 12 && normInRough < outRough * 0.3) || (outRough < 6 && normInRough > Math.max(18, outRough * 3.5))) continue;
+    if (open || !perim || outN < 16 || edged < perim * 0.65 || thin < perim * 0.45 || dTot.filter((t, k) => dThin[k]! >= Math.max(1, t) * 0.45).length !== 3) continue;
+    for (let c = 0; c < 3; c += 1) { om[c]! /= outN; im[c]! /= pixels; }
+    oR /= outN * 2; iR /= pixels * 2;
+    const bright = (im[0]! * om[0]! + im[1]! * om[1]! + im[2]! * om[2]!) / Math.max(1, om[0]! ** 2 + om[1]! ** 2 + om[2]! ** 2);
+    if (bright < 0.42 || bright > 1.12 || im.some((v, c) => Math.abs(v - om[c]! * bright) > 16)) continue;
+    let same = 0;
+    for (let i = 0; i < n; i += 3) if (solid[i] && labels[i] !== id && im.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= 22)) same += 3;
+    const normR = iR / Math.max(0.45, Math.min(1, bright));
+    if (same > (area - pixels) * 0.35 || (oR > 12 && normR < oR * 0.3) || (oR < 6 && normR > Math.max(18, oR * 3.5))) continue;
     for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
       const i = y * w + x;
       if (labels[i] === id || (solid[i] && Number(labels[i - 1] === id) + Number(labels[i + 1] === id) + Number(labels[i - w] === id) + Number(labels[i + w] === id) >= 3)) out.push(i);

@@ -11,7 +11,7 @@ export const FAINT = 8;
 const PLACE_FEATHER = 3, FOUND = 3, EDGE = 2;
 const LEAST = 12, MIN_LEAST = 6, CAND_RATIO = 0.895, TAIL_RATIO = 0.92, PEAK_RATIO = 0.83, TINT = 0.18;
 const CHROMA_TOL = 0.048, FADE_GAIN = 0.04, HARD_STEP = 0.24, INNER_D = 3, DARKEN_TOL = 0.025;
-const LIT = 0.97, TEXTURED_STEP = 0.065;
+const LIT = 0.97, TEXTURED_STEP = 0.048;
 
 /** Where a shadow may be, over a small picture of the photo. One pixel stands for `zoom` of the photo's. */
 export interface MayBeShadow { readonly mask: Uint8Array; readonly width: number; readonly height: number; readonly zoom: number }
@@ -65,50 +65,38 @@ function normBlurField(plane: Float32Array, exclude: Uint8Array, w: number, h: n
 
 const normBlur = (plane: Float32Array, exclude: Uint8Array, w: number, h: number, r: number): Float32Array => normBlurField(plane, exclude, w, h, r).val;
 
-/** 75th-percentile 2nd-difference curvature at stride 8 (plus fine 2-px step) over `valid` cells: near zero on smooth gradients, high on fur, wood, concrete, sand and asphalt. */
+/** 75th-percentile 2nd-difference curvature over ground-luma `valid` cells (excluding dark/bright foreign objects sitting in the surround). */
 function groundRoughness(luma: Float32Array, valid: (i: number) => boolean, w: number, h: number): number {
-  const vals: number[] = [];
-  const k = Math.min(8, Math.max(2, Math.floor(Math.min(w, h) / 14)));
+  const ys: number[] = [], vals: number[] = [], k = Math.min(8, Math.max(2, Math.floor(Math.min(w, h) / 14)));
+  for (let y = k; y < h - k; y += 4) for (let x = k; x < w - k; x += 4) if (valid(y * w + x)) ys.push(luma[y * w + x]!);
+  if (!ys.length) return 0;
+  const med = ys.sort((a, b) => a - b)[ys.length >> 1]!, onGround = (i: number) => valid(i) && luma[i]! >= med * 0.5 && luma[i]! <= med * 1.6;
+  const diff = (a: number, b: number, c: number) => (onGround(a) && onGround(c) ? Math.abs(luma[a]! + luma[c]! - 2 * luma[b]!) * 0.5 : 0);
   for (let y = k; y < h - k; y += 2) for (let x = k; x < w - k; x += 2) {
     const i = y * w + x;
-    if (!valid(i)) continue;
-    const cx = valid(i - k) && valid(i + k) ? Math.abs(luma[i - k]! + luma[i + k]! - 2 * luma[i]!) * 0.5 : 0;
-    const cy = valid(i - k * w) && valid(i + k * w) ? Math.abs(luma[i - k * w]! + luma[i + k * w]! - 2 * luma[i]!) * 0.5 : 0;
-    const f2 = Math.max(valid(i - 2) ? Math.abs(luma[i]! - luma[i - 2]!) : 0, valid(i - 2 * w) ? Math.abs(luma[i]! - luma[i - 2 * w]!) : 0) * 0.7;
-    const s = Math.max(cx, cy, f2) / (luma[i]! + 0.01);
+    if (!onGround(i)) continue;
+    const f2 = Math.max(onGround(i - 2) ? Math.abs(luma[i]! - luma[i - 2]!) : 0, onGround(i - 2 * w) ? Math.abs(luma[i]! - luma[i - 2 * w]!) : 0) * 0.7;
+    const s = Math.max(diff(i - k, i, i + k), diff(i - k * w, i, i + k * w), f2) / (luma[i]! + 0.01);
     if (s > 0) vals.push(s);
   }
-  if (!vals.length) return 0;
-  vals.sort((a, b) => a - b);
-  return vals[Math.floor(vals.length * 0.75)]!;
+  return vals.length ? vals.sort((a, b) => a - b)[Math.floor(vals.length * 0.75)]! : 0;
 }
 
-/**
- * 2-pass IRLS quadratic illumination surface over the lit surround ring `dist in (reach, reach + ringW]`.
- * Falls back to a zero-padded local surround mean when the surround spans multiple surfaces.
- */
+/** 2-pass IRLS quadratic illumination over the lit surround ring `dist in (reach, reach + ringW]`, falling back to zero-padded local surround mean. */
 function surroundLight(rgb: RgbPlanes, luma: Float32Array, dist: Int16Array, w: number, h: number, reach: number, ringW: number): (x: number, y: number, c: number) => number {
   const ring: number[] = [];
   for (let i = 0; i < dist.length; i += 1) if (dist[i]! > reach && dist[i]! <= reach + ringW && luma[i]! > 0.004) ring.push(i);
   const basis = (x: number, y: number) => { const u = (x / w) * 2 - 1, v = (y / h) * 2 - 1; return [1, u, v, u * u, u * v, v * v]; };
   let coeffs: Float64Array[] | null = null;
-  const evalAt = (x: number, y: number, c: number) => {
-    const t = basis(x, y), k = coeffs![c]!;
-    let s = 0;
-    for (let i = 0; i < 6; i += 1) s += t[i]! * k[i]!;
-    return Math.max(0.002, s);
-  };
+  const evalAt = (x: number, y: number, c: number) => Math.max(0.002, basis(x, y).reduce((s, t, k) => s + t * coeffs![c]![k]!, 0));
+  const errAt = (i: number) => { const x = i % w, y = (i - x) / w, py = linearLuma709(evalAt(x, y, 0), evalAt(x, y, 1), evalAt(x, y, 2)); return Math.abs(luma[i]! - py) / Math.max(0.01, py); };
   if (ring.length >= 48) {
     for (let pass = 0; pass < 2; pass += 1) {
       const A = new Float64Array(36), B = [new Float64Array(6), new Float64Array(6), new Float64Array(6)] as const;
       let kept = 0;
       for (const i of ring) {
-        const x = i % w, y = (i - x) / w;
-        if (pass === 1) {
-          const py = linearLuma709(evalAt(x, y, 0), evalAt(x, y, 1), evalAt(x, y, 2));
-          if (Math.abs(luma[i]! - py) / Math.max(0.01, py) > 0.28) continue;
-        }
-        const t = basis(x, y);
+        if (pass === 1 && errAt(i) > 0.28) continue;
+        const x = i % w, t = basis(x, (i - x) / w);
         for (let r = 0; r < 6; r += 1) {
           for (let col = 0; col < 6; col += 1) A[r * 6 + col]! += t[r]! * t[col]!;
           for (let c = 0; c < 3; c += 1) B[c]![r]! += t[r]! * rgb[c]![i]!;
@@ -121,16 +109,9 @@ function surroundLight(rgb: RgbPlanes, luma: Float32Array, dist: Int16Array, w: 
       if (solved.some((s) => !s)) { coeffs = null; break; }
       coeffs = solved as Float64Array[];
     }
-    if (coeffs) {
-      const errs = ring.map((i) => {
-        const x = i % w, y = (i - x) / w, py = linearLuma709(evalAt(x, y, 0), evalAt(x, y, 1), evalAt(x, y, 2));
-        return Math.abs(luma[i]! - py) / Math.max(0.01, py);
-      }).sort((a, b) => a - b);
-      if (errs[errs.length >> 1]! <= 0.1) return evalAt;
-    }
+    if (coeffs && ring.map(errAt).sort((a, b) => a - b)[ring.length >> 1]! <= 0.1) return evalAt;
   }
-  const outRing = Uint8Array.from(dist, (d) => Number(d <= reach || d > reach + ringW)), win = reach + ringW;
-  const mean = [0, 1, 2].map((c) => normBlur(rgb[c]!, outRing, w, h, win));
+  const outRing = Uint8Array.from(dist, (d) => Number(d <= reach || d > reach + ringW)), mean = rgb.map((p) => normBlur(p, outRing, w, h, reach + ringW));
   return (x, y, c) => Math.max(0.002, mean[c]![y * w + x]!);
 }
 
@@ -157,29 +138,30 @@ function findShadowPass(
     }
     ringRatios.sort((a, b) => a - b);
     const p10 = ringRatios.length >= 24 ? ringRatios[Math.floor(ringRatios.length * 0.1)]! : 0.9;
-    effCand = Math.min(candRatio, Math.max(0.84, p10 + 0.04));
-    effPeak = Math.min(PEAK_RATIO, Math.max(0.72, p10 - 0.04));
-    effMean = Math.min(0.88, Math.max(0.84, p10 + 0.04));
+    effCand = Math.min(candRatio, Math.max(0.86, p10 + 0.06));
+    effPeak = Math.min(PEAK_RATIO, Math.max(0.76, p10 - 0.02));
+    effMean = Math.min(0.9, Math.max(0.86, p10 + 0.06));
   }
 
   const ratio = new Float32Array(n).fill(Number.NaN), byDist: number[][] = Array.from({ length: reach + 1 }, () => []);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const i = y * w + x, d = dist[i]!;
     if (d < 1 || d > reach) continue;
-    const lr = litAt(x, y, 0), lg = litAt(x, y, 1), lb = litAt(x, y, 2), litSum = lr + lg + lb, litY = linearLuma709(lr, lg, lb);
-    const pr = rgb[0][i]!, pg = rgb[1][i]!, pb = rgb[2][i]!, sumP = pr + pg + pb;
-    if (litY < 0.004 || litSum < 0.012 || sumP < 0.002) continue;
-    // Small floor (+0.002) damps 8-bit quantization chroma jitter in dark vignette corners without relaxing mid-tone chroma.
-    const drift = Math.max(
-      Math.abs((pr + 0.002) / (sumP + 0.006) - (lr + 0.002) / (litSum + 0.006)),
-      Math.abs((pg + 0.002) / (sumP + 0.006) - (lg + 0.002) / (litSum + 0.006)),
-      Math.abs((pb + 0.002) / (sumP + 0.006) - (lb + 0.002) / (litSum + 0.006)),
-    );
-    const r = drift <= CHROMA_TOL ? luma[i]! / litY : Number.POSITIVE_INFINITY;
+    const lr = litAt(x, y, 0), lg = litAt(x, y, 1), lb = litAt(x, y, 2), litSum = lr + lg + lb + 0.006, litY = linearLuma709(lr, lg, lb);
+    const pr = rgb[0][i]!, pg = rgb[1][i]!, pb = rgb[2][i]!, sumP = pr + pg + pb + 0.006;
+    if (litY < 0.004 || litSum < 0.018 || sumP < 0.008) continue;
+    // Small +0.002 floor damps 8-bit chroma jitter in dark vignette corners without relaxing mid-tone chroma.
+    const drift = Math.max(Math.abs((pr + 0.002) / sumP - (lr + 0.002) / litSum), Math.abs((pg + 0.002) / sumP - (lg + 0.002) / litSum), Math.abs((pb + 0.002) / sumP - (lb + 0.002) / litSum));
+    const r = drift <= CHROMA_TOL ? luma[i]! / litY : Infinity;
     ratio[i] = r;
     if (r <= effCand) byDist[d]!.push(i);
   }
   const reached = new Uint8Array(n), minFeed = new Float32Array(n).fill(1);
+  const take = (i: number, feed: number, d: number, seeds: number[]) => {
+    if (!reached[i] && ratio[i]! <= effCand && (d <= INNER_D || ratio[i]! >= feed - DARKEN_TOL)) {
+      reached[i] = 1; minFeed[i] = Math.max(feed, ratio[i]!); seeds.push(i);
+    }
+  };
   for (const i of byDist[1]!) { reached[i] = 1; minFeed[i] = ratio[i]!; }
   for (let d = 2; d <= reach; d += 1) {
     const ring = byDist[d]!, seeds: number[] = [];
@@ -187,17 +169,11 @@ function findShadowPass(
     for (const i of ring) {
       let parent = Infinity;
       near8(i, w, h, (j) => { if (reached[j] && dist[j] === d - 1 && minFeed[j]! < parent) parent = minFeed[j]!; });
-      if (parent < Infinity && (d <= INNER_D || ratio[i]! >= parent - DARKEN_TOL)) {
-        reached[i] = 1; minFeed[i] = Math.max(parent, ratio[i]!); seeds.push(i);
-      }
+      if (parent < Infinity) take(i, parent, d, seeds);
     }
     for (let head = 0; head < seeds.length; head += 1) {
       const i = seeds[head]!, feed = minFeed[i]!;
-      near8(i, w, h, (j) => {
-        if (!reached[j] && dist[j] === d && ratio[j]! <= effCand && (d <= INNER_D || ratio[j]! >= feed - DARKEN_TOL)) {
-          reached[j] = 1; minFeed[j] = Math.max(feed, ratio[j]!); seeds.push(j);
-        }
-      });
+      near8(i, w, h, (j) => { if (dist[j] === d) take(j, feed, d, seeds); });
     }
   }
   const seen = new Int32Array(n).fill(-1), components: number[][] = [];
@@ -213,15 +189,10 @@ function findShadowPass(
     const ringSum = new Float64Array(reach + 1), ringCnt = new Uint32Array(reach + 1), steps: number[] = [];
     for (const i of members) {
       const r = ratio[i]!, d = dist[i]!, x = i % w, y = (i - x) / w;
-      if (d > maxDist) maxDist = d;
-      if (r < darkest) darkest = r;
-      ratioSum += r;
+      maxDist = Math.max(maxDist, d); darkest = Math.min(darkest, r); ratioSum += r;
       ringSum[d]! += r; ringCnt[d]! += 1;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const j = ny * w + nx;
-        if (seen[j] !== seed && dist[j]! > d && dist[j]! <= reach) steps.push(Number.isFinite(ratio[j]!) ? ratio[j]! - r : 1);
+      for (const j of [x > 0 ? i - 1 : -1, x + 1 < w ? i + 1 : -1, y > 0 ? i - w : -1, y + 1 < h ? i + w : -1]) {
+        if (j >= 0 && seen[j] !== seed && dist[j]! > d && dist[j]! <= reach) steps.push(Number.isFinite(ratio[j]!) ? ratio[j]! - r : 1);
       }
     }
     if (darkest > effPeak || ratioSum / members.length > effMean) continue;
@@ -235,7 +206,7 @@ function findShadowPass(
     if ((maxDist >= 8 && bestRingDist > Math.max(5, Math.round(maxDist * 0.5))) || (rings.length >= 2 && rings[rings.length - 1]! < rings[0]! - 0.01)) continue;
     steps.sort((a, b) => a - b);
     // On rough grounds `blurR = 2` softens hard texture edges artificially, so require genuine outward fading rather than accepting any soft step.
-    const fades = rings.length >= 2 && rings[rings.length - 1]! - rings[0]! >= (isRough ? 0.06 : FADE_GAIN);
+    const fades = rings.length >= 2 && rings[rings.length - 1]! - rings[0]! >= FADE_GAIN;
     if (fades || (!isRough && steps.length >= 3 && steps[steps.length >> 1]! <= HARD_STEP)) components.push(members);
   }
   return { ratio, components };
@@ -282,7 +253,7 @@ export function darkBeside(source: PhotoPixels, cut: CutThing, photoWidth: numbe
   const sRgb: RgbPlanes = [normBlur(rawRgb[0], rim, cw, ch, blurR), normBlur(rawRgb[1], rim, cw, ch, blurR), normBlur(rawRgb[2], rim, cw, ch, blurR)];
   const sY = Float32Array.from({ length: n }, (_, i) => linearLuma709(sRgb[0][i]!, sRgb[1][i]!, sRgb[2][i]!));
 
-  const maxShadowPixels = Math.round(coreCount * 3);
+  const maxShadowPixels = Math.round(coreCount * 2.5);
   const near = findShadowPass(sRgb, sY, dist, cw, ch, tightReach, ringW, maxShadowPixels, CAND_RATIO, minPixels, rough);
   const found = new Uint8Array(n);
   let foundCount = 0, hitsOuter = 0;
@@ -290,7 +261,7 @@ export function darkBeside(source: PhotoPixels, cut: CutThing, photoWidth: numbe
 
   // Follow long directional cast shadows past `tightReach` up to `sideReach`, ring by ring while lightening smoothly.
   if (hitsOuter >= 3 && sideReach > tightReach) {
-    const wide = findShadowPass(sRgb, sY, dist, cw, ch, sideReach, ringW, maxShadowPixels, TAIL_RATIO, minPixels, rough), allowed = new Uint8Array(n);
+    const wide = findShadowPass(sRgb, sY, dist, cw, ch, sideReach, ringW, maxShadowPixels, rough > TEXTURED_STEP ? 0.88 : TAIL_RATIO, minPixels, rough), allowed = new Uint8Array(n);
     for (const members of wide.components) {
       const rSum = new Float64Array(sideReach + 1), rCnt = new Uint32Array(sideReach + 1);
       for (const i of members) { rSum[dist[i]!]! += wide.ratio[i]!; rCnt[dist[i]!]! += 1; }
@@ -298,7 +269,7 @@ export function darkBeside(source: PhotoPixels, cut: CutThing, photoWidth: numbe
       let cutAt = sideReach + 1;
       for (let d = tightReach + 1; d <= sideReach; d += 1) {
         const prev = rMean[d - 1], here = rMean[d];
-        if (prev == null || here == null || here < prev - DARKEN_TOL || here - prev > HARD_STEP) { cutAt = d; break; }
+        if (prev == null || here == null || here < prev - (rough > TEXTURED_STEP ? 0.015 : DARKEN_TOL) || here - prev > HARD_STEP) { cutAt = d; break; }
       }
       for (const i of members) if (dist[i]! > tightReach && dist[i]! < cutAt && wide.ratio[i]! >= rMean[dist[i]! - 1]! - 0.06) allowed[i] = 1;
     }
@@ -381,15 +352,15 @@ export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array
     const part = seen[labels[i]! - 1]!;
     if (nearThing[i]) part.touches = true;
     part.light.push(lit.val[i]!);
-    if (left[i]! < (isRough ? LIT : 0.94)) part.darker += 1;
+    if (left[i]! < LIT) part.darker += 1;
     if (left[i]! < part.darkest) part.darkest = left[i]!;
     for (let c = 0; c < 3; c += 1) { part.photo[c]! += photo[i * 3 + c]!; part.ground[c]! += ground[i * 3 + c]!; }
   }
-  // Smooth gradient walls vary widely in `lit` across the shadow (`even` ~0.35), while rough grounds need strict darkening to reject texture blotches.
-  const evenReq = isRough ? 0.55 : 0.3;
-  const darkerReq = isRough ? 0.78 : 0.55;
-  const meanReq = isRough ? 0.85 : 0.91;
-  const peakReq = isRough ? 0.76 : PEAK_RATIO;
+  // Smooth gradient walls vary widely in `lit` across the shadow (`even` ~0.3), while rough grounds need stricter darkening to reject texture blotches.
+  const evenReq = isRough ? 0.5 : 0.3;
+  const darkerReq = isRough ? 0.72 : 0.55;
+  const meanReq = isRough ? 0.87 : 0.91;
+  const peakReq = isRough ? 0.78 : PEAK_RATIO;
   const sure = seen.map((part) => {
     const pixels = part.light.length;
     if (!part.touches || pixels < minPixels || part.darkest > peakReq) return false;
