@@ -3,6 +3,7 @@ import { MIN_IMAGE_DPI } from '@/lib/export/resolution';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import type { FrameSize } from '@/lib/document/canvasFrame';
+import { CANVAS_ANCHORS, type ResampleMethod } from '@/lib/document/canvasWindowChoices';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 /** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and what the new size comes to. */
@@ -143,13 +144,9 @@ export function sizeWithSide(size: FrameSize, axis: keyof FrameSize, px: number,
   return { held, size: axis === 'width' ? { height: kept.other, width: kept.side } : { height: kept.side, width: kept.other } };
 }
 
-const ANCHOR_ROWS: readonly CanvasAnchor[] = [
-  'top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right',
-];
-
 /** The anchor an arrow key moves to on the 3×3 pad, stopping at its edges. Null for any other key. */
 export function anchorAfterKey(anchor: CanvasAnchor, key: string): CanvasAnchor | null {
-  const index = ANCHOR_ROWS.indexOf(anchor);
+  const index = CANVAS_ANCHORS.indexOf(anchor);
   let column = index % 3;
   let row = Math.floor(index / 3);
   if (key === 'ArrowLeft') column -= 1;
@@ -157,25 +154,14 @@ export function anchorAfterKey(anchor: CanvasAnchor, key: string): CanvasAnchor 
   else if (key === 'ArrowUp') row -= 1;
   else if (key === 'ArrowDown') row += 1;
   else return null;
-  return ANCHOR_ROWS[Math.min(2, Math.max(0, row)) * 3 + Math.min(2, Math.max(0, column))]!;
+  return CANVAS_ANCHORS[Math.min(2, Math.max(0, row)) * 3 + Math.min(2, Math.max(0, column))]!;
 }
-
-/** How Image Size makes the new pixels: `smooth` is the engine's own resize, `hard` copies the nearest pixel. */
-export type ResampleMethod = 'hard' | 'smooth';
-
-/** Where Detail's slider starts, from 0 (natural) to 100 (crisp). */
-export const DEFAULT_DETAIL_CRISPNESS = 50;
 
 /** Whether the photo grows without getting smaller either way: the only change Detail can draw. */
 export function isEnlarging(source: FrameSize, target: FrameSize): boolean {
   return target.width >= source.width && target.height >= source.height
     && (target.width > source.width || target.height > source.height);
 }
-
-export const RESAMPLE_ITEMS = [
-  { label: 'Smooth', tooltip: 'Best for photos', value: 'smooth' },
-  { label: 'Hard edges', tooltip: 'Nearest pixel, for pixel art and screenshots', value: 'hard' },
-];
 
 /** What Image Size does to the pixels, in one line. */
 export function resampleSentence(

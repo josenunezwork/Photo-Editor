@@ -288,6 +288,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
+    'src/ui/dialogs/canvasCommandRuns.ts',
     'src/ui/dialogs/canvasEdgeDrag.ts',
     'src/ui/dialogs/fillPaint.ts',
     'src/ui/dialogs/layerDuplicateReviewCopy.ts',

@@ -7,6 +7,7 @@ import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
+import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithValues';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -63,12 +64,12 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
       { label: 'Screenshot…', commandId: 'editor.image.screenshot', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: lookCommand('screenshot', actions, openScreenshotStudio) },
       { label: '-' },
-      { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
-      { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+      { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: canvasCommandWithValues('image-size', actions, () => setScaleDialogOpen(true)) },
+      { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: canvasCommandWithValues('canvas-size', actions, () => setCanvasDialogOpen(true)) },
       { label: 'Same in Another Size…', commandId: 'editor.image.same-in-another-size', humanOnly: true, opensDialog: true, sideEffect: 'external', disabled: !hasDocument, onSelect: openAnotherSize },
       { label: 'Update Sizes', commandId: 'editor.image.update-sizes', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasSizeNews,
         disabledReason: 'Every size is up to date', onSelect: updateSizes },
-      { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
+      { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: canvasCommandWithValues('content-aware-scale', actions, () => setCasDialogOpen(true)) },
       { label: '-' },
       {
         label: 'Rotate & Flip',
@@ -83,7 +84,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       },
       { label: '-' },
       { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: cropToSelection },
-      { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
+      { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: canvasCommandWithValues('trim', actions, () => setTrimDialogOpen(true)) },
       { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
       { label: '-' },
       { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: flattenImage },

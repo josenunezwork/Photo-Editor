@@ -79,6 +79,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',
     'src/ui/canvas/line-up-lazy/ManualPointsStage.tsx',
     'src/ui/canvas/line-up-lazy/lineUpBase.ts',
+    'src/ui/canvas/line-up-lazy/lineUpPhotosJob.ts',
   ],
   // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [
