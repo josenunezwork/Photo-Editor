@@ -1,6 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { EXACT_NAMES, EXACT_USES, type ExactUse } from './exactUses';
 import { cornersOf, grown, nearestOn, type HandRect, type PressedPoint } from './shape';
+import { MOST_PARTS } from '@/lib/photoMap/mapLimits';
 import { HAND_SIGNS, signPath } from './signs';
 import type { HandPoint } from './snapPath';
 import { HANDWRITINGS, missingLetters, writtenPath } from './write';
@@ -48,6 +49,8 @@ export interface HandStroke {
   readonly area: boolean;
   /** Touches on a thing that the app finds. With a path the stroke stays on it; without one, the path is empty and the work is done on all of it. */
   readonly thing: readonly HandPoint[];
+  /** In place of a path or touches: all of this number on the photo's map (`src/lib/photoMap/`). */
+  readonly part?: number;
   /** Touches on what stays as it is. */
   readonly not: readonly HandPoint[];
   /** Move the path onto the nearest edge, or onto the nearest thin line, before starting. */
@@ -98,7 +101,7 @@ interface Size { readonly width: number; readonly height: number }
 /** What the app looks for by itself over the whole photo: "what" and the number of a place in place of a tool and a path (`offerPlaces.ts`). */
 export const HAND_FAULTS = ['stain', 'dark face', 'missing shadow'] as const;
 export type HandFault = (typeof HAND_FAULTS)[number];
-const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'lightFrom', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'lightFrom', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box', 'part'] as const;
 /** What a stroke with one of the app's own tools may say: no more than a person sets there. */
 const EXACT_FIELDS: ReadonlySet<string> = new Set(['tool', 'seen', 'use', 'box', 'amount']);
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge', 'select']);
@@ -181,8 +184,9 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (s.use !== undefined || s.box !== undefined) return wrong('"use" and "box" are for exact.');
     const touches = (raw: unknown) => (raw === undefined ? [] : readDenseDataArray(raw, MOST_TOUCHES)?.map(place) ?? [null]), thing = touches(s.thing), not = touches(s.not);
     if (thing.includes(null) || not.includes(null)) return wrong(`"thing" and "not" are lists of up to ${MOST_TOUCHES} points [x, y]: on the thing, and on what stays as it is.`);
-    const path = s.path === undefined ? [] : readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place), whole = path?.length === 0 && thing.length > 0;
-    if (!path || (!path.length && !whole)) return wrong(`needs "path", a list of 1 to ${HAND_LIMITS.points} points [x, y], or "thing" for all of a thing.`);
+    const path = s.path === undefined ? [] : readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place), part = s.part, whole = path?.length === 0 && (thing.length > 0 || part !== undefined);
+    if (part !== undefined && (!isNumber(part, 1, MOST_PARTS) || !Number.isInteger(part) || s.path !== undefined || thing.length + not.length)) return wrong(`"part" is one number of the photo's map, 1 to ${MOST_PARTS}, in place of "path", "thing" and "not".`);
+    if (!path || (!path.length && !whole)) return wrong(`needs "path", a list of 1 to ${HAND_LIMITS.points} points [x, y], "thing" for all of a thing, or "part" for a number of the photo's map.`);
     if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] in the picture (${shown[0]} by ${shown[1]}). A third number, 0 to 1, thins the brush there.`);
     points += path.length;
     if (points > HAND_LIMITS.allPoints) return { wrong: `All strokes together may have ${HAND_LIMITS.allPoints} points.` };
@@ -235,7 +239,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
     const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, seenScale) : asked;
     strokes.push({
-      tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
+      tool, area, ...(whole && part !== undefined ? { part: part as number } : {}), thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
       hold: own || whole ? 'none' : s.hold ?? (tool === 'push' || lightFrom ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
       // What is drawn has a clean rim; light and blur fade out.
       soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || whole ? 0 : tool === 'level' ? 24 * scale : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),

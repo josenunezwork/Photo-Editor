@@ -1006,6 +1006,90 @@ sam select the 3rd bottle
 use sam on the red backpack
 sam outline of the horse on the left
 
+# editor.select.parts
+select parts by number
+select part 12
+select parts 12 and 13
+select number 7 on the map
+select 12 + 13 - 4
+add part 9 to the selection
+take part 4 out of the selection
+select the numbered pieces 3, 5 and 8
+select the darker half of part 7
+select the left third of part 9
+select the rim of part 5
+select all parts except 6
+use the part numbers to select the wall
+pick the parts of the photo by their numbers
+make a selection from the map numbers
+select piece 21 of the photo
+select parts 10 to 15
+select everything but part 3
+select part 8 and grow it by 3
+select part 8 with a soft edge of 2
+combine parts 14 and 15 into one selection
+subtract part 11 from the selection
+select by part number
+select region number 17
+choose the numbered part 22
+select numberd parts
+select part nr 5 pls
+could you select parts 6 and 7
+i want number 30 selected
+please select the piece with number 18
+select the lighter half of number 2
+select the top quarter of part 1
+selection by numbers of the parts
+select the area numbered 44
+mark parts 2, 3 and 4
+select the parts i name by number
+select the lower half of part 16
+intersect the selection with part 20
+part 5 only
+select numbers 1 to 6
+
+# editor.select.photo-map
+map of the photo
+make a map of the photo
+number the parts of the photo
+show the photo with numbered parts
+give every part of the picture a number
+list the parts of this photo
+what parts does the photo have
+divide the photo into numbered pieces
+split the picture into numbered regions
+number the regions
+segment the photo into parts
+read the photo map
+photo map
+part map
+map the picture
+numbered map of the picture
+which pieces is the photo made of
+show me the part numbers
+put numbers on everything in the photo
+number all areas
+number everything in the picture
+make numbered areas
+get the part numbers
+i need the numbers of the parts
+could you number the parts of the image
+please map this photo
+list all regions with their colors
+tell me the parts and their sizes
+overview of the parts in the photo
+break the photo down into parts
+mapp of the photo
+number the peices of the picture
+new numbers for the parts
+renew the photo map
+make the map again
+region map
+map with numbers
+what lies where in the photo by number
+label the parts with numbers
+numbered parts of the image
+
 # editor.select.rectangle
 select rectangle
 select a rectangle by numbers

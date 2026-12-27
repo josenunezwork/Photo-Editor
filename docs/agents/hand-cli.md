@@ -18,3 +18,4 @@ Run `npm --silent run hand -- guide` first: it is the single source of truth for
 - **One photo per plan:** passing multiple photos, a folder, or overwriting the untouched source in place is refused with one plain sentence.
 - **No accidental overwrites:** `--out`, `--sheet`, `--paint`, and `look --out` refuse to overwrite any existing file that was not made by this command (checked via `RESULT.hand.json` and file size).
 - **Object finder:** `"thing"` and `"not"` require the browser app's object finder; on the command line, draw the outline with `"area": true` and `"hold": "edge"`.
+- **A part of the photo's map:** `"part": 12` in place of a path works on all of that number. It too needs the browser app: `editor.select.photo-map` gives the numbers.

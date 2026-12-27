@@ -368,6 +368,16 @@ describe('the hand plays strokes', () => {
     expect(stayDiff).toBe(0);
   });
 
+  it('takes a number of the photo\'s map in place of an outline, and says so when there is no such number', async () => {
+    const photo = picture((x, y) => (Math.hypot(x - 150, y - 100) < 14 ? [40, 38, 36] : null)), strokes = [{ tool: 'heal', part: 7 }];
+    const on = [{ rect: { x: 0, y: 0, w: W, h: H }, data: Float32Array.from({ length: W * H }, (_, i) => (Math.hypot(i % W + 0.5 - 150, Math.floor(i / W) + 0.5 - 100) < 16 ? 1 : 0)) }];
+    const { photo: after } = await playHand(photo, plan(strokes), ports, { things: [{ on, off: [] }] });
+    expect(after.data[(100 * W + 150) * 4]).toBeGreaterThan(110);
+    const { works } = await playHand(photo, plan(strokes), ports, { things: [null] });
+    expect(works[0]!.report).toMatchObject({ done: false, say: expect.stringContaining('photo-map') });
+    for (const wrong of [{ part: 61 }, { part: 0 }, { part: 2.5 }, { part: 7, path: [[1, 1], [9, 9]] }, { part: 7, thing: [[5, 5]] }]) expect(readHandPlan({ strokes: [{ tool: 'heal', ...wrong }] }, { width: W, height: H })).toHaveProperty('wrong');
+  });
+
   it('takes the soft shadow of a named thing along', async () => {
     const photo = picture((x, y, under) => { const dark = 1 - 0.4 * Math.exp(-((x - 172) ** 2 + (y - 108) ** 2) / 260); return Math.hypot(x - 150, y - 100) < 16 ? [180, 50, 60] : [under * dark, under * dark, under * 0.94 * dark]; });
     const clean = picture(() => null), rect = { x: 134, y: 84, w: 33, h: 33 }, on = [{ rect, data: Float32Array.from({ length: 33 * 33 }, (_, i) => (Math.hypot(i % 33 - 16, Math.floor(i / 33) - 16) < 16 ? 1 : 0)) }];

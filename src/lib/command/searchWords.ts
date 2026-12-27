@@ -71,6 +71,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
   [['Image > Crop to Shape'], ['crop to shape', 'crop to ratio', 'crop to aspect ratio', 'crop shape', 'cut to shape', 'cut to ratio']],
   [['Image > Crop to Box'], ['crop to box', 'crop by pixels', 'crop coordinates', 'crop box', 'crop exact pixels', 'cut box']],
+  [['Select > Map of the Photo'], ['numbered parts', 'number the parts', 'parts of the photo', 'photo parts', 'region map', 'photo map', 'object map', 'find object', 'segment', 'segmentation']],
+  [['Select > Select Parts by Number'], ['select parts', 'select by number', 'select region', 'select area', 'select object', 'select part', 'part numbers', 'selection expression']],
   [['Select > Select Rectangle'], ['select rectangle', 'select box', 'rectangular selection', 'rectangle selection', 'select by pixels']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
   [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],

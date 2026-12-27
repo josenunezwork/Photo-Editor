@@ -165,6 +165,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
+  // 2026-12-27: the numbered map of a photo and what a sum over it selects (15.4 kB esbuild gzip-9).
+  'worker-lazy/photoMap.worker': 20 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/quietThingMask.worker': 5 * KB,
   // 2026-12-27: dedicated worker for quick photo edit statistics and white-backdrop product masks (13.70 kB esbuild gzip-9).

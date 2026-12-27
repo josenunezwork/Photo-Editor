@@ -476,6 +476,8 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Select', id: 'editor.select.luminosity', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Luminosity' },
   { group: 'Select', id: 'editor.select.manage-saved-selections', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Manage Saved Selections' },
   { group: 'Select', id: 'editor.select.none', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'None' },
+  { group: 'Select', id: 'editor.select.parts', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Select Parts by Number' },
+  { group: 'Select', id: 'editor.select.photo-map', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Map of the Photo' },
   { group: 'Select', id: 'editor.select.rectangle', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Select Rectangle' },
   { group: 'Select', id: 'editor.select.refine-edge', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Refine Edge' },
   { group: 'Select', id: 'editor.select.replace-background', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Replace Background' },
