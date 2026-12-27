@@ -38,12 +38,16 @@ moods.
 | Color | "warmer", "too yellow", "less saturated", "black and white", "teal and orange" |
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
+| One color kept | "black and white but keep the red" |
 | Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise" |
-| Shape | "crop to a square", "crop to 4:5", "rotate it 3 degrees" |
+| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "resize it to 1200 wide" |
+| A selection | "select the sky", "select everything but the dog", "select the mug" |
+| A page or a sign | "make the page flat", "straighten the receipt" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
+become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
 
 Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
 changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the

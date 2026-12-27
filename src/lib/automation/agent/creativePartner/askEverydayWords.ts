@@ -122,6 +122,12 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],
   [/\b(?:sunset|golden hour) (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
   [/\b(?:a )?warm sepia\b/giu, 'sepia'],
+  [/^((?:(?:can|could|would) you )?(?:please )?)(?:turn|convert|make|change) (it|this|that|(?:the|this|that|my) (?:photo|image|picture))(?: (?:in|into|to))? an? (black and white|b ?& ?w|b\/w|bw|monochrome|gr[ae]yscale|sepia) (?:photo|image|picture|one|version)\b/iu, '$1make $2 $3'],
+  [/\bchange the background colou?r to (?=[a-z])/iu, 'change the background to '],
+  [/\bmake the colou?rs? less (?:strong|intense|bright|vivid|saturated|loud)\b/iu, 'less saturation'],
+  [/\b(?:remove|take away|get rid of) the (?:white|black|gr[ae]y|green|blue|old|messy|ugly) background\b/iu, 'remove the background'],
+  // "Fill the background with blue" colors the background, never the light of the photo.
+  [/^fill (?:in )?(the background|the backdrop) (?:with|in) (?=[a-z]+(?: [a-z]+)?[.!?]?$)/iu, 'make $1 '],
   // "Turn this into black and white" / "turn it into sepia": "into" is not in the tone filler list.
   [/\bturn (it|this|that|(?:the|this|that|my) (?:photo|image|picture)) into (?=(?:black and white|b ?& ?w|b\/w|bw|monochrome|grayscale|greyscale|sepia|noir|vintage|retro|pastel|cinematic|moody)\b)/giu, 'make $1 '],
   // Looks the device has but cannot draft: the reply names the Look to choose.

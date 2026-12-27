@@ -17,7 +17,8 @@ import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeom
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number;
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number;
+      /** The side of a square output; with `outputHeightPixels` the width of one in the frame's own shape. */ readonly outputSquarePixels?: number; readonly outputHeightPixels?: number;
       /** The frame may start outside the photo and turn by any angle, which grows the canvas; what lies past the old edges is see-through. */
       readonly pastEdges?: true }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
@@ -124,6 +125,7 @@ function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryO
     case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height,
       ...(input.angle === undefined ? {} : { angle: input.angle }),
       ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }),
+      ...(input.outputHeightPixels === undefined ? {} : { outputHeightPixels: input.outputHeightPixels }),
       ...(input.pastEdges === true ? { pastEdges: true } : {}) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
@@ -300,9 +302,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       || !operation.pastEdges && (operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height)) return { kind: 'refused', reason: 'invalid-operation' };
     maskCrop = operation;
     const frame = { w: operation.width, h: operation.height };
-    const square = operation.outputSquarePixels;
-    if (square !== undefined && (!validDimension(square) || frame.w !== frame.h)) return { kind: 'refused', reason: 'invalid-operation' };
-    output = square === undefined ? frame : { w: square, h: square };
+    const { outputSquarePixels: width, outputHeightPixels: height } = operation;
+    // Another shape than the frame's would stretch the photo; a side rounded to whole pixels may be one off.
+    if (width === undefined ? height !== undefined : !validDimension(width) || (height === undefined ? frame.w !== frame.h
+      : !validDimension(height) || Math.abs(width * frame.h - height * frame.w) > Math.max(frame.w, frame.h))) return { kind: 'refused', reason: 'invalid-operation' };
+    output = width === undefined ? frame : { w: width, h: height ?? width };
     cropScale = output.w / frame.w;
     isIdentity = !operation.angle && cropScale === 1 && operation.x === 0 && operation.y === 0 && sameSize(frame, { w: before.width, h: before.height });
     map = (point) => {

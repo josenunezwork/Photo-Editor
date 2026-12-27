@@ -1,3 +1,4 @@
+import { readKeptColorV1 } from './colorTreatments';
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
 import { isStraightenRequestV1, readCropIntentV1 } from './geometryAndNoise';
 import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
@@ -33,7 +34,7 @@ export function readPlacedStepsV1(steps: readonly string[], size?: Pick<Creative
   if (steps.length < 2) return null;
   let remarked: LookExclusionTargetV1 | null = null;
   const read = steps.map((text): CreativeAssignmentPlacedStepV1 => {
-    const own = readSubjectBackgroundRequest(text, 'local', size) ? null : splitLookPlacementV1(text);
+    const own = readSubjectBackgroundRequest(text, 'local', size) || readKeptColorV1(text) ? null : splitLookPlacementV1(text);
     if (own?.exclusion.target && isLook(own.look)) {
       if (readPartRemarkV1(text)) remarked = own.exclusion.target;
       return { text, placed: { look: own.look, wording: text, target: own.exclusion.target } };
@@ -64,7 +65,7 @@ export function readCreativeAssignmentCompoundStepsV1(
     }
     partMayFollow = false;
     if (steps.length === 0 || !PRESERVE.test(part)) {
-      const inside = readSubjectBackgroundRequest(part, 'local', size) ? null : splitLookExclusionV1(part);
+      const inside = readSubjectBackgroundRequest(part, 'local', size) || readKeptColorV1(part) ? null : splitLookExclusionV1(part);
       if (inside && isLook(inside.look)) {
         steps.push(inside.look);
         excluded.push(inside.exclusion);
@@ -109,7 +110,7 @@ export function readCreativeAssignmentCompoundStepsV1(
   // own, which one mask cannot serve, so those keep their reading.
   // “Warmer, only on the product” arrives as two steps and is the same request.
   const placeable = steps.length === 1 ? steps[0]! : steps.length === 2 && /^(?:but )?(?:only|just)\b/iu.test(steps[1]!) ? steps.join(' ') : null;
-  if (placeable !== null && excluded.length === 0 && unboundProtection === null && !readSubjectBackgroundRequest(placeable, 'local', size)) {
+  if (placeable !== null && excluded.length === 0 && unboundProtection === null && !readSubjectBackgroundRequest(placeable, 'local', size) && !readKeptColorV1(placeable)) {
     const placed = splitLookPlacementV1(placeable);
     if (placed?.exclusion.target && isLook(placed.look)) {
       return { steps: [placed.look], unboundProtection: null, exclusion: { wording: placed.exclusion.wording, target: placed.exclusion.target } };

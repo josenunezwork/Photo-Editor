@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { leavesItBe, sayFollowUpInFull } from './sayFollowUpInFull';
 import { sayEachWishInFull, splitWishes } from './splitWishes';
-import { inWorkingOrder } from './wishOrder';
+import { inWorkingOrder, isSavedFirst } from './wishOrder';
 
 describe('a follow-up, said in full', () => {
   it.each([
@@ -41,9 +41,16 @@ describe('several wishes', () => {
     ['2000 px wide, jpg, under 1 mb', ['2000 px wide', 'save as jpg under 1 mb']],
     ['add a border of one and a half cm and save it', ['add a border of one and a half cm', 'save it']],
     ['make the title bigger and red', ['make the title bigger', 'make the title red']],
+    ['make it square with a white background', ['make it square', 'make the background white']],
+    ["I'd like it brighter, and I'd also like the background blurred", ['make it brighter', 'blur the background']],
+    ['draw a rectangle and fill it with blue', ['draw a rectangle', 'fill the rectangle with blue']],
   ])('%s', (said, wishes) => expect(splitWishes(said)).toEqual(wishes));
 
   it('leaves a sentence with nothing shared as it was typed', () => expect(sayEachWishInFull('make it warmer and crop it')).toBeNull());
+
+  it('writes the file first only where that was said', () => {
+    expect([isSavedFirst('export it, then crop it'), isSavedFirst('save it as a jpg and crop it')]).toEqual([true, false]);
+  });
 
   it('cuts before it resizes, resizes before it sharpens, and saves last', () => {
     const job = (id: string) => ({ command: { id, group: 'Image' } as PaletteCommand });
