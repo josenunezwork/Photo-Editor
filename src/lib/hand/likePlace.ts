@@ -181,6 +181,8 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   }
   const under = lightUnder(photo, parsed), color = [1, 3, 5].map((i) => LINEAR[parseInt(there!.color.slice(i, i + 2), 16)]!), light = Math.max(0.002, lightOf(color[0]!, color[1]!, color[2]!));
   if (under === null) return { wrong: 'The path lies outside the photo.' };
+  // A person who names a color means that one, whatever the place beside it looks like.
+  if (tool === 'tint' && typeof raw.color === 'string') return { stroke: { ...stroke, color: raw.color }, told: 'The color you named counts; "like" was left aside.' };
   if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under.light / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
   const goal = lightOfStuff(photo, parsed, at), stops = Math.log2(goal / under.light) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
