@@ -23,7 +23,7 @@ export interface Case { readonly photo: string; readonly half: Half; readonly ki
 /** How far each photo leans by itself, measured along its horizon, table edge, window or the axis of a vessel. */
 const OWN: Readonly<Record<string, number>> = {
   'beach-dog': 0.36, 'seaside-1960s': 0.3, 'cat-sneaker': 0.15, 'desk-lamp3': -0.13, 'steel-bottle': -0.25, 'ribbed-vase': -0.1, 'cat-mug': 0.08,
-  'clay-mug': 0.08, 'cat-vase': 0.54, sneaker: -0.2, 'new-sneaker': -0.2, 'city-rain': -0.3,
+  'clay-mug': 0.08, 'cat-vase': 0.54, sneaker: -0.2, 'new-sneaker': -0.2, 'city-rain': -0.3, 'woman-dark-skin': -0.55,
 };
 const say = (words: string): Road => ({ say: words });
 
