@@ -1,6 +1,7 @@
 import { collagePhotoSize, type BoxSize as Size } from './collagePhotoSize';
 import { decodeImageSurface } from './decodeImageSurface';
-import { unpackDecodedImageSurface, type CollageDecodeReply, type CollageDecodeRequest } from './decodeWorkerClient';
+// Types only: this file runs in the decode worker, which must not load the page's worker client and the editor with it.
+import type { CollageDecodeReply, CollageDecodeRequest, DecodedImageSurface } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { sniffForeignImageFile } from './foreignImageFormat';
 import { isTiffSignature } from './openableImageFile';
@@ -28,6 +29,10 @@ function resolveTarget(request: CollageDecodeRequest, natural: Size): Size {
   if (request.exactSize) return capSize(request.exactSize, request.maxTextureSize);
   return request.frame ? collagePhotoSize(natural, request.frame, request.maxTextureSize) : capSize(natural, request.maxTextureSize);
 }
+
+const pixelsAsImage = ({ data, height, width }: NonNullable<DecodedImageSurface['pixels']>): ImageData => (
+  new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height, { colorSpace: 'srgb' })
+);
 
 async function encodeThumbBlob(bitmap: ImageBitmap, width: number, height: number): Promise<Blob | null> {
   try {
@@ -68,9 +73,9 @@ async function decodeForeignForCollage(request: CollageDecodeRequest): Promise<C
     return { ...payload, width: target.w, height: target.h, originalWidth: natural.w, originalHeight: natural.h };
   }
   // Resize inside the worker so full-size HEIC/RAW pixels never cross to the page or GPU.
-  const surface = unpackDecodedImageSurface(reply);
+  if ('deepPixels' in reply) throw new Error('A collage asks for no deep pixels.');
   try {
-    const bitmap = await createImageBitmap(surface.bitmap as ImageBitmapSource, {
+    const bitmap = await createImageBitmap('bitmap' in reply ? reply.bitmap : pixelsAsImage(reply.pixels), {
       colorSpaceConversion: 'none', premultiplyAlpha: 'none',
       resizeWidth: target.w, resizeHeight: target.h, resizeQuality: preview ? 'low' : 'high',
     });
@@ -115,8 +120,7 @@ export async function decodeCollageInWorker(request: CollageDecodeRequest): Prom
     if ('bitmap' in payload) {
       bitmap = payload.bitmap;
     } else if ('pixels' in payload) {
-      const { data, width, height } = payload.pixels;
-      bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height, { colorSpace: 'srgb' }));
+      bitmap = await createImageBitmap(pixelsAsImage(payload.pixels));
     } else {
       return { thumb: null, width: target.w, height: target.h, originalWidth: natural.w, originalHeight: natural.h };
     }

@@ -949,12 +949,11 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               scrubLabel={COPY.scrubLabel}
             >
               <button
-                className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover disabled:opacity-dim"
+                className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover aria-disabled:opacity-dim"
                 data-photo-film-different=""
-                disabled={saving || !hydratedProject}
-                onClick={handleDifferent}
                 title={COPY.differentHint}
                 type="button"
+                {...busyRefusal(saving || !hydratedProject, handleDifferent)}
               >
                 <Shuffle aria-hidden size={12} />
                 <span>{COPY.different}</span>
