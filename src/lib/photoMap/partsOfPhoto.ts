@@ -23,7 +23,7 @@ export interface PartMap {
 /** Distance of the grid's cells; the smallest part, as a share of the photo; the difference below which two neighbors are one; and the width in pixels of the map below which a piece is only the blur of an edge. */
 const CELL = 7, LEAST_SHARE = 0.0006, SAME = 2.6, SLIVER = 2;
 /** Color says more of what a part is than its light does. */
-const TINT = 2.4;
+const TINT = 3.6;
 
 const linear = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 
