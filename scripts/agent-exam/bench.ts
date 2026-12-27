@@ -48,8 +48,8 @@ export class Bench {
     const page = await context.newPage();
     const desk = new Desk(page, more);
     try {
-      await page.goto(this.url);
-      await page.waitForFunction(() => document.documentElement.dataset.gimpshopAutomation === 'ready' && window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 60_000 });
+      await page.goto(this.url, { timeout: 240_000 });
+      await page.waitForFunction(() => document.documentElement.dataset.gimpshopAutomation === 'ready' && window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 180_000 });
       if (typeof photo === 'string') {
         for (const one of [photo, ...(more?.open ?? []).map((name) => join(more!.folder, name))]) {
           const file = readFileSync(one);
