@@ -10,6 +10,7 @@ import { isSmallPhotosAnswer, SMALL_PHOTOS_ANSWERS, SMALL_PHOTOS_WORDS } from '@
 import { editableBeside, readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 import { REVIEW_PACK_USAGE, reviewStep } from './catalogue/reviewPack/command';
+import { SHOW_USAGE } from './catalogue/showProduct/command';
 import { EXIT_CODES_HELP, exitCodes } from './run/exitCodes';
 
 const review = reviewStep(process.argv.slice(2), process.argv.slice(2).find(arg => arg !== '--') === 'run');
@@ -22,6 +23,7 @@ const usage = [
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
   'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gatesproject --name NAME',
+  'npm --silent run method -- show --out RUN_DIR [--photo PATH --pictures DIR …]',
   'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive] [--write-look FILE.look.json]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
@@ -82,6 +84,7 @@ const usage = [
   '                         Plan engine requests for eligible text overlays at the given per-photo cap in micro-dollars.',
   '                         --yes writes engine-queue.json. These options send nothing.',
   ...REVIEW_PACK_USAGE.split('\n').map(line => '  ' + line),
+  ...SHOW_USAGE.split('\n').map(line => '  ' + line),
   '  -h, --help             Show this help.',
   '',
   'Dry run requires a fresh output path and cannot be combined with resume, fresh, proof-sheet output or escalation.',
@@ -210,6 +213,11 @@ async function main() {
   if (exit.shared && !help && (subcommand !== 'run' || args.includes('--layer-program'))) {
     throw usageError('--exit-codes works only with run, without --layer-program: nothing else here answers photo by photo.');
   }
+  if (subcommand === 'show' && !help) {
+    const { runShowCommand } = await import('./catalogue/showProduct/command');
+    await runShowCommand(args);
+    return;
+  }
   if (subcommand === 'audit-set') {
     const { runAuditSetCommand } = await import('./catalogue/auditSet');
     try { await runAuditSetCommand(args); }
@@ -335,7 +343,7 @@ async function main() {
     return;
   }
 
-  if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project or audit-set.');
+  if (subcommand !== 'run') throw usageError('Choose create, upgrade, margin-marks, run, proof-sheet, package, review-project, show or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources', '--small-photos',
