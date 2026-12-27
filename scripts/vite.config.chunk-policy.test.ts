@@ -478,7 +478,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/segmentation/thingOrPerson.ts',
-        'src/lib/segmentation/paperSubject.ts',
+        'src/lib/automation/generalImage/methodLocalPaperSubject.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
         'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',

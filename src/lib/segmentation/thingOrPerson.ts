@@ -1,20 +1,4 @@
-import { softmaxSix } from '@/lib/automation/spatial/localSegmentation';
-
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
-
-/** The person model's own least confidence, and that of hair and skin together: lower, so a doubtful face or hand counts too. */
-const PERSON = 0.55, BODY = 0.3;
-
-/** Hair and bare skin as a share of the person the model found, from its raw answer: about none of a bag taken for clothes. */
-export function bodyShareOf(logits: Float32Array): number {
-  let person = 0, body = 0;
-  for (let offset = 0; offset < logits.length; offset += 6) {
-    const [background, hair, bodySkin, faceSkin] = softmaxSix(logits, offset) as [number, number, number, number];
-    if (1 - background >= PERSON) person += 1;
-    if (hair + bodySkin + faceSkin >= BODY) body += 1;
-  }
-  return body / Math.max(1, person);
-}
 
 /** Hair and skin up to this share of the person found are none. Bags and shoes: at most 0.02; people, from a portrait to a walker far off: 0.45 and more. */
 const NO_BODY_SHARE = 0.05;

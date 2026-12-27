@@ -3,8 +3,8 @@ import { isPaperAt, type PaperReading } from '@/lib/marketplace/plainPaper';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, LOCAL_OBJECT_ROUTE, resampleAlphaArea, SUBJECT_MATTE_ADMISSION,
-} from '@/lib/automation/generalImage/methodLocalSubject';
-import { objectModelDecisiveness, type LocalObjectAttempt, type LocalObjectModelPorts } from './localObjectSubject';
+} from './methodLocalSubject';
+import { objectModelDecisiveness, type LocalObjectAttempt, type LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 
 /**
  * One product on plain colored paper, seen twice by the object model: in the whole photo, and close up, where a thin arm is several

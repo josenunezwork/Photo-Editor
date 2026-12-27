@@ -669,7 +669,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const paperOutline = async () => {
     if (!paper || !newGround) return null;
     runSignal?.throwIfAborted();
-    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/paperSubject')]).catch(() => null);
+    const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('./methodLocalPaperSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
     // The person model takes shoes, bags and their shadows for clothes. It is read again for hair and skin, and where that settles
     // nothing SAM 3.1 may overrule it, wherever its mask lies: on clean paper everything that is no paper is the product.

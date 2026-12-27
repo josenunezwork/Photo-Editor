@@ -1,9 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
+import { bodyShareOf, readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE, ObjectSegmentationRuntime, type ObjectSegmentationWarm } from './objectSegmentationRuntime';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
-import { bodyShareOf } from '@/lib/segmentation/thingOrPerson';
 import { OBJECT_MODEL_NOT_ALLOWED, type ObjectModelChoiceMessage } from '@/lib/segmentation/objectModelChoice';
 import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
 import type { ObjectModelDownloadMessage } from '@/lib/segmentation/objectModelDownload';

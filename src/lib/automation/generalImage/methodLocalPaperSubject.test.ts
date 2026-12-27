@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readPaper } from '@/lib/marketplace/plainPaper';
-import { settleLooks } from './paperSubject';
+import { settleLooks } from './methodLocalPaperSubject';
 
 const W = 240, H = 200, WHITE = [255, 255, 255] as const;
 type Holds = (x: number, y: number) => boolean;
