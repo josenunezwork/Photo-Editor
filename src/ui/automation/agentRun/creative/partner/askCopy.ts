@@ -91,6 +91,8 @@ export const ASK_COPY = Object.freeze({
   brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
+  /** Under an edit whose selection was a button of its own. */
+  selectionNeedsOneMoreUndo: 'The selection is a step of its own: Undo once more takes it back.',
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */

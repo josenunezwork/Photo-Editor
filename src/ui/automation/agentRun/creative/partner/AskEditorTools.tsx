@@ -55,6 +55,9 @@ export function AskEditorTools({
   const [appliedNote, setAppliedNote] = useState<string | null>(null);
   /** An edit that took its time, so its Undo cannot be watched for at the press. */
   const [appliedLater, setAppliedLater] = useState<Command | null>(null);
+  /** The selection made for the wish by its own button: History cannot join it with the edit, so the row says that it needs an Undo too. */
+  const [selected, setSelected] = useState<{ command: Command; title: string } | null>(null);
+  const isAboveSelection = useEditorStore(state => selected !== null && state.history.undoStack.at(-2) === selected.command);
   const [failed, setFailed] = useState(false);
   const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
@@ -104,7 +107,7 @@ export function AskEditorTools({
     if (removed && topCommand) setCablePhase({ kind: 'removed', count: removed, command: topCommand });
     else if (cablePhase.kind === 'found') setCablePhase({ kind: 'cancelled' });
   }, [cablesOpen, cablePhase]);
-  const run = ({ command: { id }, values }: AskTool) => {
+  const run = ({ command: { id, title }, values }: AskTool, wish: string | undefined) => {
     const { commandId, layerId: named } = readLayerCommandId(id);
     if (named) {
       // The menu's commands work on the active layer: it is chosen first, and the menu has read it before one runs.
@@ -113,12 +116,12 @@ export function AskEditorTools({
     }
     const command = getCommands().find(entry => entry.id === commandId);
     if (!command?.enabled) return;
-    const title = commands.find(entry => entry.id === id)?.title ?? command.title;
     setFailed(false);
     setAppliedLater(null);
     setAppliedNote(values?.besideValues ? null : values?.note ?? null);
-    const words = commandWords?.get(id);
-    rememberPressedCommand(command, words ?? command.title);
+    const isBeside = commandWords !== undefined && !commandWords.has(id), words = commandWords?.get(id) ?? wish;
+    // The selection or the crop beside a wish is a part of it: "a bit less" goes on from the wish.
+    if (!isBeside) rememberPressedCommand(command, words ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false;
@@ -137,10 +140,19 @@ export function AskEditorTools({
       // Showing and hiding are no Undo step, and still have to be said.
       const after = useEditorStore.getState().document;
       if (changed || named && after !== before) setApplied({ title, words, onLayer: named && after ? new WeakRef(after) : null });
+      const newest = useEditorStore.getState().history.undoStack.at(-1);
+      if (isBeside && changed && newest) setSelected({ command: newest, title });
       // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
       if (named) spotCompleteRef.current?.();
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
+  };
+  /** After an Undo: what the next one takes back, or nothing more. */
+  const offerSelectionUndo = () => {
+    const isNext = selected !== null && useEditorStore.getState().history.undoStack.at(-1) === selected.command;
+    setAppliedNote(null);
+    setApplied(isNext && applied ? { ...applied, title: selected.title, onLayer: null } : null);
+    setAppliedLater(isNext ? selected.command : null);
   };
   const showCableProbing = cablePhase?.kind === 'probing';
   const showCableOpenNote = cablePhase?.kind === 'found' && cablesOpen;
@@ -204,7 +216,7 @@ export function AskEditorTools({
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run({ command, values })}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
+            onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>
@@ -224,12 +236,12 @@ export function AskEditorTools({
       })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
-      {ASK_COPY.editorToolApplied(applied.title)}{appliedNote ? ` ${appliedNote}` : ''}
-      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); if (applied.onLayer) spotCompleteRef.current?.(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
+      {ASK_COPY.editorToolApplied(applied.title)}{appliedNote ? ` ${appliedNote}` : ''}{isAboveSelection ? ` ${ASK_COPY.selectionNeedsOneMoreUndo}` : ''}
+      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); if (applied.onLayer) spotCompleteRef.current?.(); offerSelectionUndo(); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
         : appliedLater && newestCommand === appliedLater ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
           if (openTextEditRefusesUndo()) return;
           if (useEditorStore.getState().history.undoStack.at(-1) === appliedLater) useEditorStore.getState().undo();
-          setApplied(null); setAppliedLater(null); composerRef.current?.focus({ preventScroll: true });
+          offerSelectionUndo(); composerRef.current?.focus({ preventScroll: true });
         }}>{ASK_COPY.undoKeep}</button> : null}
     </p> : null}
     {failed ? <p role="alert" className="text-[12px] text-primary">{ASK_COPY.failedAction}</p> : null}
