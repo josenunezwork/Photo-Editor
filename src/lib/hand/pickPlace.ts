@@ -52,7 +52,7 @@ export function strokePicked(places: readonly OfferedPlace[], raw: Raw, { width,
   const stops = Math.round((place.stops ?? 1) * 100) / 100, soft = Math.min(2000, Math.round(place.soft));
   switch (what) {
     case 'stain': return { stroke: { seen, tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft, path }, told: `Place ${raw.pick}: light and color come from the ring around it.` };
-    // A shiny ring is bright on any side: unless somebody says where the light is, the shadow stays at the foot, where it is never wrong.
+    // A shiny ring is bright on any side: unless somebody says where the light is, the shadow stays at the foot, where a wrong guess cannot throw it across the ground.
     case 'missing shadow': return { stroke: { seen, tool: 'darken', lightFrom: raw.lightFrom ?? 'above', amount: 2.4, path }, told: `Place ${raw.pick}: the shadow falls from the foot of the thing, as strong as a real one: keep its strength.` };
     case 'lost color': return !named
       ? { stroke: { seen, tool: 'tint', area: true, even: true, corners: true, path }, told: `Place ${raw.pick}: its color comes from all around it, its light stays.` }
