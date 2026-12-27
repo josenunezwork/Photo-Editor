@@ -4,6 +4,7 @@ import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/cre
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { askEngineOpenLabel, askEngineOpenTarget } from './askEngineOpenRoute';
+import { askClarificationOptions } from './askExperienceHelpers';
 import { askNamesUnreadObjectV1, askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
@@ -16,12 +17,15 @@ const NOUNS = [
   'phone', 'laptop', 'camera', 'headphones', 'earbuds', 'speaker', 'keyboard', 'toaster', 'blender', 'toy', 'doll', 'ball', 'guitar',
   'bike', 'bicycle', 'ring', 'necklace', 'bracelet', 'earrings', 'perfume', 'lipstick', 'soap', 'sandals', 'slippers', 'trainers',
   'wallet', 'purse', 'suitcase', 'umbrella', 'helmet', 'table', 'gnome',
+  'bucket', 'pan', 'flowerpot', 'kennel', 'cake', 'briefcase', 'tablet', 'teddy', 'piano', 'truck',
+  'trash can', 'watering can', 'teddy bear', 'frying pan',
 ];
 /** A word no list holds, so what Ask does with it is what it did before it knew any everyday product. */
-const UNLISTED = 'spatula';
+const UNLISTED = 'trowel';
 const TEMPLATES = [
   'brighten the X', 'darken my X', 'make the X brighter', 'make the X blue', 'make the red X blue', 'make the X red', 'turn the X navy',
-  'warm the X', 'make the X warmer', 'make the X a bit cooler', 'sharpen the X', 'blur the X', 'crop to the X', 'remove the X',
+  'warm the X', 'make the X warmer', 'make the X a bit cooler', 'make the X pop', 'make the X pop more', 'make the X stand out',
+  'sharpen the X', 'blur the X', 'crop to the X', 'remove the X',
   // Adjectives and look words before the name.
   ...['matte', 'strong', 'old', 'vintage', 'soft', 'dramatic', 'coffee', 'wooden', 'red', 'big', 'left', 'whole']
     .flatMap(word => [`brighten the ${word} X`, `make the ${word} X brighter`, `make the ${word} X blue`]),
@@ -66,13 +70,15 @@ describe('knowing more names never sends more away', () => {
 
 describe('askNamesUnreadObjectV1', () => {
   it('knows a clear change to an object the device may not find', () => {
-    for (const words of ['make the spatula blue', 'Make the wooden spatula brighter.', 'please darken the old garden gnome', 'make my sweater warmer', 'make the chair blue']) {
+    for (const words of ['make the spatula blue', 'Make the wooden spatula brighter.', 'please darken the old garden gnome', 'make my sweater warmer', 'make the chair blue',
+      'make the basket pop', 'make the basket pop more', 'make the basket stand out', 'make the trash can blue']) {
       expect(askNamesUnreadObjectV1(words), words).toBe(true);
     }
+    expect(askClarificationOptions('make the basket pop more', null)).toBeNull();
   });
 
   it('is false for an unclear change, a served request, and words about the photo', () => {
-    for (const words of ['make it amazing', 'make the spatula amazing', 'make the bottle blue', 'make the mug blue', 'warm the vase', 'make it blue', 'warmer', 'make the photo brighter',
+    for (const words of ['make it amazing', 'make the spatula amazing', 'make the bottle blue', 'make the mug blue', 'make the mug pop more', 'warm the vase', 'make it blue', 'warmer', 'make the photo brighter',
       'make the colors warmer', 'make the lighting warmer', 'make the shadows blue', 'brighten the eyes', 'make the midtones brighter', 'make the darks brighter', '']) {
       expect(askNamesUnreadObjectV1(words), words).toBe(false);
     }

@@ -14,12 +14,35 @@ describe('readNamedObjectRequestV1', () => {
     expect(readNamedObjectRequestV1('make the white bowl navy')).toMatchObject({ wording: 'make the product navy', source: [255, 255, 255] });
     expect(readNamedObjectRequestV1('darken the wooden chair a bit')).toMatchObject({ noun: 'chair', wording: 'darken the product a bit', recolor: null });
     expect(readNamedObjectRequestV1('make the sofa slightly brighter')).toMatchObject({ noun: 'sofa', wording: 'make the product slightly brighter', recolor: null });
+    expect(readNamedObjectRequestV1('make the basket pop')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readNamedObjectRequestV1('make the basket pop more')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readNamedObjectRequestV1('make the basket stand out')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readSubjectBackgroundRequest('make the product pop more', 'local')).toEqual(readSubjectBackgroundRequest('make the product pop', 'local'));
+    expect(readSubjectBackgroundRequest('make the mug pop more', 'local')).toEqual(readSubjectBackgroundRequest('make the mug pop', 'local'));
+  });
+
+  it('reads added everyday nouns across all groups and two-word names', () => {
+    for (const noun of ['bucket', 'pan', 'flowerpot', 'kennel', 'cake', 'briefcase', 'tablet', 'teddy', 'piano', 'truck']) {
+      expect(readNamedObjectRequestV1(`make the ${noun} blue`), noun).toMatchObject({ noun, wording: 'make the product blue', source: null, recolor: { destinationText: 'blue', namesPart: false } });
+      expect(readNamedObjectRequestV1(`darken the ${noun}`), noun).toMatchObject({ noun, wording: 'darken the product', source: null, recolor: null });
+    }
+    expect(readNamedObjectRequestV1('make the frying pan blue')).toMatchObject({ noun: 'pan', wording: 'make the product blue', source: null, recolor: { destinationText: 'blue' } });
+    expect(readNamedObjectRequestV1('darken the frying pan')).toMatchObject({ noun: 'pan', wording: 'darken the product', recolor: null });
+    expect(readNamedObjectRequestV1('make the rocking chair blue')).toMatchObject({ noun: 'chair', wording: 'make the product blue', source: null });
+    expect(readNamedObjectRequestV1('make the flower pot blue')).toMatchObject({ noun: 'pot', wording: 'make the product blue', source: null });
+    for (const noun of ['trash can', 'watering can', 'bird feeder', 'fish tank', 'washing machine', 'coffee machine', 'coffee maker', 'cutting board', 'record player', 'teddy bear']) {
+      expect(readNamedObjectRequestV1(`make the ${noun} blue`), noun).toMatchObject({ noun, wording: 'make the product blue', source: null, recolor: { destinationText: 'blue', namesPart: false } });
+      expect(readNamedObjectRequestV1(`darken the ${noun}`), noun).toMatchObject({ noun, wording: 'darken the product', source: null, recolor: null });
+    }
+    expect(readNamedObjectRequestV1('make the red trash can blue')).toMatchObject({ noun: 'trash can', wording: 'make the red product blue', source: expect.any(Array) });
+    expect(readNamedObjectRequestV1('make the brown teddy bear blue')).toMatchObject({ noun: 'teddy bear', wording: 'make the brown product blue', source: expect.any(Array) });
   });
 
   it.each([
     'make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue, keep the handle silver', 'make the bowl lid blue', 'make the left chair blue',
     'brighten the matte bowl', 'brighten the strong chair', 'brighten the chair a lot', 'brighten the chair and add a plant', 'make the chairs blue', 'make a chair blue', 'make chair blue',
-    'make the table blue', 'make the shirt blue', 'make the clear bowl blue', 'make the bottle blue', 'make the mug blue', 'make the photo of the chair blue', 'make the chair amazing', 'make the chair blue and warmer', '',
+    'make the table blue', 'make the shirt blue', 'make the clear bowl blue', 'make the bottle blue', 'make the mug blue', 'make the photo of the chair blue', 'make the chair amazing', 'make the chair blue and warmer',
+    'make the orange brighter', 'make the buckets blue', 'make the can blue', 'make the iron blue', '',
   ])('leaves %s to its ordinary reading', words => {
     expect(readNamedObjectRequestV1(words)).toBeNull();
   });
