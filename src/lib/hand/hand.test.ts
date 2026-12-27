@@ -481,6 +481,12 @@ describe('what a program may ask', () => {
     expect(rim.shape[(30 + rim.room.top) * (gw + rim.room.left + rim.room.right) + rim.room.left]).toBeGreaterThan(0.99);
   });
 
+  it('feels as far around a point given in the pixels of a huge photo as around one read from a small picture of it', () => {
+    const huge = { width: 6144, height: 4096 }, [own] = plan([{ tool: 'heal', path: [[600, 600]] }], huge).strokes, small = readHandPlan({ seen: { box: [0, 0, 6144, 4096], size: [1024, 683] }, strokes: [{ tool: 'heal', path: [[100, 100]] }] }, huge);
+    expect(own).toMatchObject({ unit: 1, scale: 6 });
+    expect('plan' in small && small.plan.strokes[0]).toMatchObject({ unit: 6, scale: 6 });
+  });
+
   it('splits far-apart strokes into separate read regions and caps oversized area heals', async () => {
     const big = { width: 6000, height: 4000 };
     const groups = planPlaces(plan([{ tool: 'heal', path: [[50, 50]] }, { tool: 'heal', path: [[5950, 3950]] }], big), big);
