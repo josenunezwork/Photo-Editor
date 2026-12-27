@@ -3,6 +3,7 @@ import { History } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { transferableRgbaBuffer } from '@/lib/pixelOps/rgbaImage';
+import { REPAIR_AMOUNT } from '@/lib/repairChoices';
 import { RESTORE_NAMES, isRepaired, usualSettings, type OldPhoto, type RestoreFault, type RestoreFaultId, type RestoreImage, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
 import { closeRestoreOldPhoto, useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
@@ -97,7 +98,7 @@ function FaultRow({ fault, settings, isBusy, onPoint, onChange }: Readonly<{
     </button>
     {id === 'angle' ? null : <div className="mt-1 flex items-center gap-3">
       <div className="min-w-0 flex-1">
-        <Slider ariaLabel={COPY.strength(name)} defaultValue={100} disabled={!isOn || isBusy} label={COPY.strength(name)} max={100} min={0} step={1} value={percent} valueText={`${String(percent)}%`}
+        <Slider ariaLabel={COPY.strength(name)} defaultValue={100} disabled={!isOn || isBusy} label={COPY.strength(name)} {...REPAIR_AMOUNT} step={1} value={percent} valueText={`${String(percent)}%`}
           onChange={(value) => onChange({ ...settings, strength: { ...settings.strength, [id]: value / 100 } })} />
       </div>
       <span className="numeric w-9 text-right text-[12px] text-secondary">{percent}%</span>

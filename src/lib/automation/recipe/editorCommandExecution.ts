@@ -19,6 +19,7 @@ import {
 } from '@/lib/automation/recipe/editorCommands';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
+import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
 import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import { isRecord } from '@/lib/guards';
 import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
@@ -27,8 +28,8 @@ function isSatisfied(source: EditorCommandSource): boolean {
   return !source.enabled && source.alreadySatisfied === true;
 }
 
-/** A command with values looked for something in the photo and there is none: no failure, and nothing changed. */
-export const isNoneFound = (result: unknown): boolean => isRecord(result) && result.status === 'none-found';
+/** A command with values looked, and there was nothing to do: no failure, and nothing changed. Its `reason` says why. */
+export const isNothingDone = (result: unknown): boolean => isRecord(result) && result.status === 'nothing-done';
 
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {
   if (!prepared.command || !prepared.descriptor) {
@@ -53,7 +54,7 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
   const awaited = isRecord(pending) && typeof pending.then === 'function';
   const result = await pending;
 
-  if (isNoneFound(result)) return { awaited, result };
+  if (isNothingDone(result)) return { awaited, result };
 
   const explicitNoOp = isRecord(result) && result.status === 'no-op';
   const unchangedDocument = isRecord(result)
@@ -316,6 +317,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   ...LAYER_COMMAND_VALUES,
   ...SELECTION_COMMAND_VALUES,
   ...CANVAS_COMMAND_VALUES,
+  ...REPAIR_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.

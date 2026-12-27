@@ -70,6 +70,15 @@ What you get back in `outcome`:
 A refused command throws an error. Its message says why, and its `code` is one of a fixed list, such as `params-invalid`,
 `input-required` or `command-disabled`.
 
+Some commands look for something first and then repair it: Find Specks, Find Cables and Wires, Hide Private Details, Touch Up
+Portrait, Clean Up a Page and Restore Old Photo. With values they do both in one step. Their `receipt` says how many they
+`found` and where: each place is `x`, `y`, `width` and `height` in pixels of the photo as it is afterwards, at most 100 of them.
+When there was nothing to do, the outcome is `unverified` and `receipt.reason` says why.
+
+Hide Private Details covers only what it is sure of. Everything else it saw is in `stillVisible`, with `why`: `unsure` or
+`not asked for`. Look at those places, and at the whole picture: it can miss some. What it hid cannot be brought back from an
+exported picture.
+
 ### More functions
 
 | For | Functions |

@@ -2,6 +2,7 @@ import { DialogWait } from '@/ui/primitives/Waiting';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
+import { menuRepairCommand } from '@/ui/layout/menuRepairCommand';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
@@ -1794,9 +1795,9 @@ export function MenuBar() {
               { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
               { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
               { label: '-' },
-              { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: openFindSpecks },
+              { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: menuRepairCommand(actions, 'specks', openFindSpecks) },
               { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: () => document && openMoveThing(document.id) },
-              { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openHidePrivateDetails },
+              { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: menuRepairCommand(actions, 'private', openHidePrivateDetails) },
               { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: changeWordsCommand(actions) },
               { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
             ],

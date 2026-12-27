@@ -313,9 +313,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts',
     'src/lib/pixelOps/hidePrivate/redactPixels.ts',
     'src/ui/dialogs/HidePrivateDetailsDialog.tsx',
+    'src/ui/dialogs/findPrivateRegions.ts',
     'src/ui/dialogs/hidePrivateDetailsCommit.ts',
     'src/ui/dialogs/hidePrivateDetailsCopy.ts',
     'src/ui/dialogs/hidePrivateLayerErase.ts',
+  ],
+  // The windows that find and repair, run by a program with values. Each brings the chunk of its own window along.
+  'menu-rare-repair-with-values': [
+    'src/ui/canvas/repair-with-values-lazy/cleanPage.ts',
+    'src/ui/canvas/repair-with-values-lazy/hidePrivate.ts',
+    'src/ui/canvas/repair-with-values-lazy/removeMarks.ts',
+    'src/ui/canvas/repair-with-values-lazy/repairAnswer.ts',
+    'src/ui/canvas/repair-with-values-lazy/repairWithValues.ts',
+    'src/ui/canvas/repair-with-values-lazy/restorePhoto.ts',
+    'src/ui/canvas/repair-with-values-lazy/touchUpPortrait.ts',
   ],
   // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
   'menu-rare-turn-into-shapes': [

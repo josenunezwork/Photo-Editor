@@ -198,6 +198,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
     'src/lib/automation/recipe/commandValues/look.ts',
+    'src/lib/automation/recipe/commandValues/repair.ts',
     'src/lib/automation/recipe/commands.ts',
     'src/lib/automation/recipe/creativeBriefPlan.ts',
     'src/lib/automation/recipe/designerLoopTaskPacks.ts',
@@ -375,11 +376,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
     'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
+    'src/ui/canvas/find-specks-lazy/speckWork.ts',
   ],
   'menu-rare-find-cables': [
     'src/lib/cables/cableCertainty.ts',
     'src/ui/canvas/find-cables-lazy/FindCables.tsx',
     'src/ui/canvas/find-cables-lazy/cablePaths.ts',
+    'src/ui/canvas/find-cables-lazy/cableWork.ts',
     'src/ui/canvas/find-cables-lazy/cableWorkerHost.ts',
   ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.

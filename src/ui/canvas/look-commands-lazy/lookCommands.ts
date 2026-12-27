@@ -297,7 +297,7 @@ export async function runLookCommand(command: LookCommand, values: EditorCommand
     if (!after || after === source) throw new Refusal(COPY.failed);
     return { ...made, status: 'applied', sideEffect: 'document', documentRevisionBefore: source.revision, documentRevisionAfter: after.revision };
   } catch (error) {
-    if (error instanceof NothingFound) return { status: 'none-found', found: 0, reason: error.message };
+    if (error instanceof NothingFound) return { status: 'nothing-done', found: 0, reason: error.message };
     return { status: 'no-op', code: 'run-no-op', reason: error instanceof Refusal ? error.message : COPY.failed };
   } finally { stop.abort(); }
 }
