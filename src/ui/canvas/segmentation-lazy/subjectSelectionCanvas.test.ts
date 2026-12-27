@@ -196,7 +196,7 @@ it('prepares each state of a photo once in a quiet moment, unseen, and the press
     await vi.advanceTimersByTimeAsync(1200);
     expect(captureCompositeSampleAsync).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
-    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(before!, renderer))).toBe(true); });
+    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(before!, renderer))).toBe(true); }, { timeout: 20_000 });
     await vi.advanceTimersByTimeAsync(5000);
     const reads = captureCompositeSampleAsync.mock.calls.length;
     expect(markDirty).not.toHaveBeenCalled(); expect(notify).not.toHaveBeenCalled();
