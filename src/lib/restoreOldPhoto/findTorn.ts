@@ -192,7 +192,7 @@ export function findTorn(photo: RestoreImage): TornArea[] {
 
 /** Fills each torn area and its high-res fiber rim with `fillTexture`, leaving the rest of the photo untouched. */
 export function mendTorn(photo: RestoreImage, areas: readonly TornArea[], native: TextureFillNative | null, onProgress?: (share: number) => void): Patch[] {
-  const dilate = Math.max(2, Math.min(6, Math.round(Math.max(photo.width, photo.height) / 1000)));
+  const dilate = Math.max(2, Math.min(8, Math.round(Math.max(photo.width, photo.height) / 650)));
   return areas.flatMap(({ crop, bed, mask, maskWidth: mw, maskHeight: mh }, index) => {
     const before = cutOut(photo, crop), cw = crop.width, ch = crop.height, roles = new Uint8Array(cw * ch), bedL = luma(...bed);
     for (let y = 0; y < ch; y += 1) {

@@ -97,7 +97,7 @@ function FaultRow({ fault, canFill, settings, isBusy, onPoint, onChange }: Reado
         </span>
         <SwitchFace on={isOn} />
       </button>
-      {id === 'angle' ? null : <div className="mt-1 flex items-center gap-3">
+      {id === 'angle' || id === 'torn' ? null : <div className="mt-1 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <Slider ariaLabel={COPY.strength(name)} defaultValue={100} disabled={!isOn || isBusy} label={COPY.strength(name)} {...REPAIR_AMOUNT} step={1} value={percent} valueText={`${String(percent)}%`}
             onChange={(value) => onChange({ ...settings, strength: { ...settings.strength, [id]: value / 100 } })} />
