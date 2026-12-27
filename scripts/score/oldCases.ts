@@ -29,9 +29,15 @@ const FACE: Readonly<Record<string, OldBox>> = {
 const MIDDLE: OldBox = [0.35, 0.3, 0.65, 0.7];
 const LARGE = 6000;
 
-/** Kind, then the photos: `+` is a scan of 24 megapixels, `*` a black and white print. Both halves show other photos. */
-const PLAN: Readonly<Record<OldHalf, Readonly<Partial<Record<OldKind, string>>>>> = {
-  work: {
+interface Round { readonly half: OldHalf; readonly damaged: Readonly<Partial<Record<OldKind, string>>>; readonly good: string }
+
+/**
+ * Kind, then the photos: `+` is a scan of 24 megapixels, `*` a black and white print. Of the good ones, with hair, fur, weave,
+ * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. The second round was counted until its pictures were
+ * looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
+ */
+const ROUNDS: readonly Round[] = [{
+  half: 'work', good: 'portrait-curls+ city-rain candle-fur cat-basket* green-sofa/caption', damaged: {
     'fine scratches': 'portrait-curls+ skin/man-dark-skin* alpine-lake cat-cushion brunch+',
     'deep scratches': 'portrait-curls* skin/man-dark-skin+ alpine-lake+ green-sofa desk-lamp',
     fold: 'skin/man-dark-skin portrait-curls+ city-rain* bath-bottle mug-spoon',
@@ -42,7 +48,8 @@ const PLAN: Readonly<Record<OldHalf, Readonly<Partial<Record<OldKind, string>>>>
     grain: 'skin/man-dark-skin* city-rain+',
     mixed: 'portrait-curls*+ alpine-lake skin/man-dark-skin+ cat-basket*',
   },
-  count: {
+}, {
+  half: 'work', good: 'seaside-1960s+ watch-desk skin/freckles-fair-skin* desk-lamp3 beach-dog/wire', damaged: {
     'fine scratches': 'skin/woman-dark-skin+ seaside-1960s* beach-dog navy-backpack box-sneakers+',
     'deep scratches': 'skin/freckles-fair-skin seaside-1960s+ beach-dog*+ cat-lamp coral-shoe',
     fold: 'skin/woman-dark-skin* seaside-1960s skin/freckles-fair-skin+ steel-bottle sneaker',
@@ -53,16 +60,23 @@ const PLAN: Readonly<Record<OldHalf, Readonly<Partial<Record<OldKind, string>>>>
     grain: 'skin/freckles-fair-skin+ sneaker*',
     mixed: 'seaside-1960s+ skin/woman-dark-skin*+ beach-dog skin/freckles-fair-skin*',
   },
-};
-/** Hair, fur, weave, reflections, a plant; railings, spokes, a cable, a net: nothing here is damage. */
-const GOOD: Readonly<Record<OldHalf, string>> = {
-  work: 'portrait-curls+ city-rain candle-fur cat-basket* green-sofa/caption',
-  count: 'seaside-1960s+ watch-desk skin/freckles-fair-skin* desk-lamp3 beach-dog/wire',
-};
+}, {
+  half: 'count', good: 'skin/woman-dark-skin+ alpine-lake green-mug* brunch bath-bottle/wire', damaged: {
+    'fine scratches': 'skin/freckles-fair-skin+ candle-amber* cat-sneaker ribbed-vase city-rain+',
+    'deep scratches': 'skin/woman-dark-skin brunch+ cat-sneaker*+ ribbed-vase mug-spoon',
+    fold: 'beach-dog* alpine-lake desk-lamp3+ cat-sneaker candle-amber',
+    'water stain': 'portrait-day+ skin/freckles-fair-skin green-mug* watch-desk',
+    faded: 'portrait-day* alpine-lake+ cat-cushion brunch',
+    torn: 'portrait-day+ city-rain ribbed-vase*',
+    'album page': 'seaside-1960s* portrait-day+ cat-sneaker',
+    grain: 'beach-dog+ cream-headphones*',
+    mixed: 'portrait-day+ brunch*+ green-sofa cat-vase*',
+  },
+}];
 
 export function oldCases(): OldCase[] {
   const cases: OldCase[] = [];
-  for (const half of ['work', 'count'] as const) for (const [kind, photos] of [...Object.entries(PLAN[half]), ['nothing wrong', GOOD[half]]] as [OldKind, string][]) for (const word of photos.split(' ')) {
+  for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ')) {
     const own = /\/(caption|wire)/u.exec(word)?.[1] as 'caption' | 'wire' | undefined, photo = word.replace(/\/(?:caption|wire)|[+*]/gu, ''), index = cases.length;
     cases.push({
       key: `${String(index).padStart(2, '0')}-${kind.replace(' ', '-')}-${photo.split('/').at(-1)!}`, half, photo, kind,

@@ -33,39 +33,29 @@ type OldWindow = typeof window & { readonly oldDamage: typeof import('./oldDamag
 
 /** Runs in the page: damages the photo at full size and opens it. */
 async function openDamaged({ bytes, one, edge }: { bytes: string; one: OldCase; edge: number }): Promise<void> {
-  const { damagePrint } = (window as OldWindow).oldDamage;
+  const { oldDamage: { damagePrint }, oldJudge: { onScreen } } = window as OldWindow;
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]));
   const scale = one.long ? one.long / Math.max(bitmap.width, bitmap.height) : 1, width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
   const canvas = new OffscreenCanvas(width, height), pen = canvas.getContext('2d', { willReadFrequently: true })!;
   pen.imageSmoothingQuality = 'high';
   pen.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
-  const done = damagePrint(pen.getImageData(0, 0, width, height), one), by = Math.min(1, edge / Math.max(width, height)), w = Math.round(width * by), h = Math.round(height * by);
-  /** Means of the pixels, as a screen shows them; of the damage the strongest pixel counts. */
-  const smaller = (data: Uint8ClampedArray | Uint8Array, channels: 1 | 4): Uint8Array => {
-    const small = new Uint8Array(w * h * channels);
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-      const x0 = Math.floor(x / by), x1 = Math.min(width, Math.max(x0 + 1, Math.floor((x + 1) / by))), y0 = Math.floor(y / by), y1 = Math.min(height, Math.max(y0 + 1, Math.floor((y + 1) / by)));
-      for (let c = 0; c < channels; c += 1) {
-        let sum = 0, most = 0;
-        for (let j = y0; j < y1; j += 1) for (let i = x0; i < x1; i += 1) { const value = data[(j * width + i) * channels + c]!; sum += value; most = Math.max(most, value); }
-        small[(y * w + x) * channels + c] = channels === 1 ? most : Math.round(sum / ((x1 - x0) * (y1 - y0)));
-      }
-    }
-    return small;
-  };
+  const done = damagePrint(pen.getImageData(0, 0, width, height), one);
   pen.putImageData(new ImageData(new Uint8ClampedArray(done.photo.data), width, height), 0, 0);
   const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
-  (window as OldWindow).oldOpened = { full: { width, height }, was: { width: w, height: h, data: smaller(done.was.data, 4) }, photo: { width: w, height: h, data: smaller(done.photo.data, 4) }, cover: smaller(done.cover, 1) };
+  (window as OldWindow).oldOpened = { full: { width, height }, was: onScreen({ width, height, data: done.was.data }, edge), photo: onScreen({ width, height, data: done.photo.data }, edge), cover: onScreen({ width, height, data: done.cover }, edge, 1).data };
   await window.__gimpshopDriver!.seed!.openImage({ name: `${one.key}.jpg`, type: 'image/jpeg', bytes: jpeg });
   await window.__gimpshopDriver!.goto!('editor', { workspace: 'simple' });
 }
 
 /** Runs in the page: judges the photo as it is now, and packs what `--read` and the eye need when `isKept`. */
 async function judgeOpened({ one, edge, isKept }: { one: OldCase; edge: number; isKept: boolean }) {
-  const { oldOpened: { full, was, photo, cover }, oldJudge: { verdictOf } } = window as OldWindow, driver = window.__gimpshopDriver!;
-  const read = driver.photoPixels!(edge)!, size = driver.openDocument!()!, isCut = size.width !== full.width || size.height !== full.height;
-  const now = { width: read.width, height: read.height, data: Uint8Array.from(atob(read.rgba), (letter) => letter.charCodeAt(0)) };
+  const { oldOpened: { full, was, photo, cover }, oldJudge: { onScreen, verdictOf } } = window as OldWindow, driver = window.__gimpshopDriver!;
+  // Read at full size and made smaller just as the photo before it: a quicker way picks single pixels out of the grain, and the rest of a large scan looks damaged.
+  const size = driver.openDocument!()!, read = driver.photoPixels!(Math.max(size.width, size.height))!, isCut = size.width !== full.width || size.height !== full.height;
+  const letterCodes = atob(read.rgba), pixels = new Uint8Array(letterCodes.length);
+  for (let i = 0; i < pixels.length; i += 1) pixels[i] = letterCodes.charCodeAt(i);
+  const now = onScreen({ width: read.width, height: read.height, data: pixels }, edge);
   const letters = async (blob: Blob): Promise<string> => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]!); reader.readAsDataURL(blob); });
   const verdict = verdictOf(one.kind, was, photo, now, cover, isCut);
   if (!isKept) return { verdict, isCut, kept: null };
