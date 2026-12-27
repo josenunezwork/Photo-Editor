@@ -154,11 +154,6 @@ export function proposeSurePerspectiveFromLines(
   return { angle: -turn || 0, tip: tip || 0 };
 }
 
-export function proposeSurePerspective(sample: StraightenSample): SurePerspective | null {
-  if (Math.min(sample.width, sample.height) < 32) return null;
-  return proposeSurePerspectiveFromLines(photoLines(sample, { maxUprightSlope: MAX_UPRIGHT_SLOPE }), sample);
-}
-
 /** Reads lines once for Crop's Auto: returns turn + tip when falling uprights are clear, else turn only. */
 export function proposeSureAutoLevel(sample: StraightenSample): SurePerspective | null {
   if (Math.min(sample.width, sample.height) < 32) return null;

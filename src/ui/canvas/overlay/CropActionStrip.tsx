@@ -445,9 +445,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 ) : null}
               </div> : null}
               <div className="flex shrink-0 items-center gap-1">
-                <Tooltip content={moreOpen ? null : cropActionStripCopy.more} side="bottom">
+                <Tooltip content={moreOpen ? null : tip !== 0 ? `${cropActionStripCopy.more} (${cropActionStripCopy.vertical} ${rotationAngleText(tip)})` : cropActionStripCopy.more} side="bottom">
                   <Popover.Trigger asChild>
-                    <button aria-label={cropActionStripCopy.more} className={BUTTON_ICON} type="button">
+                    <button aria-label={cropActionStripCopy.more} className={BUTTON_ICON + (tip !== 0 && !moreOpen ? ' bg-accent-surface-strong text-primary' : '')} type="button">
                       <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </Popover.Trigger>
@@ -518,9 +518,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             ) : null}
             {onTipChange ? (
               <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11px] text-secondary">
+                <div className="flex items-baseline justify-between text-[11px] text-secondary">
                   <span aria-hidden="true">{cropActionStripCopy.vertical}</span>
-                  <span aria-hidden="true" className="tabular-nums">{rotationAngleText(tip)}</span>
+                  <span aria-hidden="true" className="tabular-nums text-primary">{rotationAngleText(tip)}</span>
                 </div>
                 <div
                   onLostPointerCapture={() => onTurning?.(false)}
@@ -528,7 +528,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                   onPointerDownCapture={() => { startStep(); onTurning?.(true); }}
                   onPointerUpCapture={() => onTurning?.(false)}
                 >
-                  <Slider label={cropActionStripCopy.vertical} max={24} min={-24} onChange={value => changeTip(value * Math.PI / 180)} onThumbDoubleClick={() => { if (tip !== 0) changeTip(0); }} origin={0} step={0.1} value={tip * 180 / Math.PI} valueText={rotationAngleText(tip)} />
+                  <Slider defaultValue={0} label={cropActionStripCopy.vertical} max={24} min={-24} onChange={value => changeTip(value * Math.PI / 180)} onThumbDoubleClick={() => { if (tip !== 0) changeTip(0); }} origin={0} step={0.1} tooltip={cropActionStripCopy.verticalHint} value={tip * 180 / Math.PI} valueText={rotationAngleText(tip)} />
                 </div>
               </div>
             ) : null}

@@ -7362,15 +7362,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false, interaction.tip);
+        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false, interaction.drawHorizon ? 0 : interaction.tip);
 
         if (!rectHasArea(rect)) {
           return;
         }
 
         const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
-        const nextRect = (interaction.angle || interaction.tip) && interaction.constrain !== false
-          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle ?? 0, interaction.tip)
+        const nextRect = (interaction.angle || (!interaction.drawHorizon && interaction.tip)) && interaction.constrain !== false
+          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle ?? 0, interaction.drawHorizon ? 0 : interaction.tip)
           : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
         setInteraction({
           ...interaction,

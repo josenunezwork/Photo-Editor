@@ -72,7 +72,7 @@ export function CropActionStripSeat({
             if (current?.type !== 'crop') return current;
             const nextTip = tip || undefined;
             if (nextTip && source && !canApplyCropTip(source, current.angle ?? 0, nextTip)) return current;
-            return { ...current, tip: nextTip };
+            return { ...current, tip: nextTip, drawHorizon: false };
           });
           dirtyRef.current = true;
         } : undefined}
@@ -125,8 +125,15 @@ export function CropActionStripSeat({
         } : undefined}
         onAuto={async () => {
           const source = useEditorStore.getState().document;
-          const original = interactionRef.current;
-          if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+          const started = interactionRef.current;
+          if (!source || started?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+          // Opening Straighten from Search Commands arms Draw Horizon; Auto replaces it so its message and tipped preview show.
+          const original = started.drawHorizon ? { ...started, drawHorizon: false } : started;
+          if (original !== started) {
+            interactionRef.current = original;
+            setInteraction(original);
+            dirtyRef.current = true;
+          }
           const [{ proposeSureStraighten, straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE }, { proposeSureAutoLevel }, { findPrintOnBed, frameInPrint, PRINT_SAMPLE_EDGE }]
             = await Promise.all([import('@/tools/sureStraighten'), import('@/tools/surePerspective'), import('@/tools/printOnBed')]);
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
