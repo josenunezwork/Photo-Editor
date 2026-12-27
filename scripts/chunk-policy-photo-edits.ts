@@ -442,6 +442,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/convertPhotos/readPhotos.ts',
     'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
   ],
+  // Filter ▸ Color ▸ Learn From a Pair: its window, and the host of its worker, which works the steps out.
+  'menu-rare-learn-from-pair': [
+    'src/ui/dialogs/learn-from-pair-lazy/LearnFromPairDialog.tsx',
+    'src/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy.ts',
+    'src/ui/dialogs/learn-from-pair-lazy/pairPhotos.ts',
+  ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [
     'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts',

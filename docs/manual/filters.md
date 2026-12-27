@@ -50,6 +50,7 @@ photo filters always work on the whole layer, and their window says so.
 | Single wrong pixels or speckles | **Filter ▸ Clean Up ▸ Median…** |
 | A cut-out in the light of the photo behind it | **Filter ▸ Color ▸ Match Color to Layer Below**. It stays an adjustment |
 | A photo in the colors of another one | **Filter ▸ Color ▸ Match Color to Reference…**, with the other photo open |
+| The same edit as on a finished photo | **Filter ▸ Color ▸ Learn From a Pair…**, with that photo before and after its edit |
 
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
 no skin, select the place and choose it again. Take away single spots with **Touch Up Portrait** instead.

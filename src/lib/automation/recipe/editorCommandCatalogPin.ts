@@ -209,6 +209,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.image-size', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Image Size' },
   { group: 'Image', id: 'editor.image.ink-sketch-xdog', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Ink Sketch (XDoG)' },
   { group: 'Image', id: 'editor.image.invert', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Invert' },
+  { group: 'Image', id: 'editor.image.learn-from-pair', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Learn From a Pair' },
   { group: 'Image', id: 'editor.image.less-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Less Color' },
   { group: 'Image', id: 'editor.image.levels', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Levels' },
   { group: 'Image', id: 'editor.image.linear-invert', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Linear Invert' },

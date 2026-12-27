@@ -42,6 +42,8 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   'editor.image.add-light': [whole('light', 1, MAX_ADDED_LAMPS), share('x'), share('y'), lightValue('strength'), lightValue('size'), lightValue('warmth'), lightValue('softness')],
   // `reference` is the place of an open photo in the row of tabs, from the left.
   'editor.image.match-color-to-reference': [whole('reference', 1, 1000), percent('strength', 1)],
+  // Two open photos by their place in the row of tabs, from the left: one before and one after an edit. The steps land on the photo that is open.
+  'editor.image.learn-from-pair': [whole('before', 1, 1000), whole('after', 1, 1000)],
   'editor.image.quiet-a-thing': [percent('quiet', 1)],
   // `softened` is one of the backgrounds made from the screenshot's own colors; `color` counts only for a plain background.
   'editor.image.screenshot': [

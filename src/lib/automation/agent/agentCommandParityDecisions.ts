@@ -539,6 +539,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.image-size': { tier: 'reviewed-local', rationale: 'Lossy resample method is a human visual judgment; resize_canvas deliberately carries exact geometry only.' },
   'editor.image.ink-sketch-xdog': { tier: 'agent-run', rationale: 'Provider-safe photo action ink-sketch, reachable through apply_recipe.' },
   'editor.image.invert': { tier: 'agent-run', rationale: 'Scalar effect op invert-perceptual, reachable through manage_effect.' },
+  'editor.image.learn-from-pair': { tier: 'reviewed-local', rationale: 'The person chooses two open photos; what is found lands as one reversible step of ordinary adjustments, worked out on this device.' },
   'editor.image.less-color': { tier: 'reviewed-local', rationale: 'Measured one-step color reduction as one editable adjustment layer; an ordinary reversible edit that can be undone.' },
   'editor.image.levels': { tier: 'agent-run', rationale: 'Fixed five-channel levels maps are bounded and reachable through manage_effect.' },
   'editor.image.linear-invert': { tier: 'agent-run', rationale: 'Scalar effect op invert-linear, reachable through manage_effect.' },

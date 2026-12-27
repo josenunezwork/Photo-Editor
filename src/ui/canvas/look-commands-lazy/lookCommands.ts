@@ -37,6 +37,7 @@ const COPY = {
   emptySubjectBox: 'Nothing stands out in this box. Send a box close around the one thing, in pixels of the photo.',
   sameColor: 'This color already lies behind the photo.',
   alreadyClear: 'Nothing lies behind the cut-out already.',
+  samePhoto: 'Before and after are the same photo. Send the places of two open photos.',
   photoLayer: 'Choose an unlocked photo layer first.',
 } as const;
 
@@ -312,10 +313,32 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
   } finally { tracer.close(); }
 }
 
+async function learnFromPair({ actions, signal, values }: Job): Promise<Made> {
+  const [{ learnPair, readPairTab }, { LEARN_FROM_PAIR_COPY, notExplained, stepName, stepValues }, { photoInTab }, { putLookOn }, { useDocumentTabsStore }] = await Promise.all([
+    import('@/ui/dialogs/learn-from-pair-lazy/pairPhotos'), import('@/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy'), import('@/ui/dialogs/pasteAdjustments'),
+    import('@/lib/effect/putLookOn'), import('@/state/documentTabsStore'),
+  ]);
+  const { tabs } = useDocumentTabsStore.getState();
+  const read = (place: number) => {
+    const tab = tabs[place - 1], document = tab && photoInTab(tab);
+    if (!tab) throw new Refusal(`There is no photo ${String(place)}: ${String(tabs.length)} are open. Open it in a tab of its own first.`);
+    if (!document) throw new Refusal(`Photo ${String(place)} cannot be read. Bring its tab to the front once, then go back and run this command again.`);
+    return readPairTab(document, actions, signal);
+  };
+  if (values.before === values.after) throw new Refusal(COPY.samePhoto);
+  const { learned } = await learnPair(await read(values.before as number), await read(values.after as number), signal);
+  if (!learned.ok) throw new Refusal(LEARN_FROM_PAIR_COPY.otherPhoto);
+  if (learned.nodes.length === 0) throw new NothingFound(LEARN_FROM_PAIR_COPY.noSteps);
+  const refused = putLookOn({ id: 'learn-from-pair', label: LEARN_FROM_PAIR_COPY.lookName, nodes: [...learned.nodes] }, 1, LEARN_FROM_PAIR_COPY.step);
+  if (refused) throw new Refusal(refused);
+  return { found: learned.nodes.length, note: [...learned.nodes.map((node) => `${stepName(node)}: ${stepValues(node)}.`), ...notExplained(learned)].join(' ') };
+}
+
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
   'change-words': changeWords,
+  'learn-from-pair': learnFromPair,
   'match-color': matchColor,
   'quiet-a-thing': quietThing,
   'replace-background': replaceBackground,
