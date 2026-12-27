@@ -318,7 +318,7 @@ go to the layers list to find layer 14
 jump down to Layers past the scopes
 switch my tab from Color to Layers
 
-# editor.window.focus-layers-panel
+# editor.window.go-to-layers-panel
 focus the layers panel
 put focus on layers
 make layers the active panel
@@ -438,7 +438,7 @@ go to Color to enter a 6 digit hex
 jump from Adjust over to the Color tab
 take me to the color area for the sky paint
 
-# editor.window.focus-color-panel
+# editor.window.go-to-color-panel
 focus the color panel
 put focus on color
 make color the active panel
@@ -558,7 +558,7 @@ go to History and find the step before the 5th crop
 jump from Layers to the History tab
 take me to the history for the cake photo
 
-# editor.window.focus-history-panel
+# editor.window.go-to-history-panel
 focus the history panel
 put focus on history
 make history the active panel
@@ -678,7 +678,7 @@ go to Adjust to set exposure up by 1
 jump from Color across to the Adjust tab
 take me to the adjust area for this snowy street
 
-# editor.window.focus-properties-panel
+# editor.window.go-to-properties-panel
 focus the adjust panel
 put focus on adjust
 make adjust the active panel
@@ -878,7 +878,7 @@ go to Channels and check all 3 colors
 jump from History down to Channels
 take me to the channels for the green fence
 
-# editor.window.focus-channels-panel
+# editor.window.go-to-channels-panel
 focus the channels panel
 put focus on channels
 make channels the active panel
@@ -998,7 +998,7 @@ go to Navigator and use its slider for 200%
 jump from Color down to Navigator
 take me to the navigator for the mural photo
 
-# editor.window.focus-navigator-panel
+# editor.window.go-to-navigator-panel
 focus the navigator panel
 put focus on the navigator
 make navigator the active panel
@@ -1118,7 +1118,7 @@ go to the Project panel and find job number 4
 jump from Color down to the Project section
 take me to the side project list for the florist
 
-# editor.window.focus-project-panel
+# editor.window.go-to-project-panel
 focus the project panel
 put focus on the project section
 make the project panel active
@@ -1238,7 +1238,7 @@ go to Scopes and check nothing passes 100
 jump from Color down to Scopes
 take me to the scopes for the night market photo
 
-# editor.window.focus-scopes-panel
+# editor.window.go-to-scopes-panel
 focus the scopes panel
 put focus on scopes
 make scopes the active panel
@@ -1361,3 +1361,307 @@ restore workspace
 reset the 6 panels i dragged around
 get the right side column back to normal
 reset rulers and guides to the start setup
+
+# editor.window.focus-layers-panel
+fold everything away except the layers panel
+collapse all panels but layers
+collapse the other panels and leave layer list open
+only the layers panel should stay open
+i just want the layer list open and the rest folded
+close all the other panels, keep layers
+fold the other sections so layer list has all the room
+leave only layer list unfolded
+give the layers panel the whole column
+let the layer list fill the entire sidebar
+make layer list the only open panel
+the sidebar is too crowded, i only need the layer list
+shut every panel except stack of layers
+open layers and fold up everything else
+i want to see nothing but the layer list in the side column
+there is too much stacked over there, keep just the layer list
+only layers open please
+nothing but layer list in the panel column
+layers panel alone
+just the layers panel, no others
+solo the layers panel
+one panel at a time, layers now
+the layer list need more space, fold the panels above and below
+please collapse the rest and keep stack of layers open
+could you fold up all the panels apart from layers
+hide the contents of every panel except layer list
+minimize all panels other than layers
+roll up the other panels, i am only using layer list
+expand layers and collapse the others
+keep layer list open, close the rest of the column
+isolate the layers panel
+show the layers panel by itself
+i work only with the layer list right now, put the other panels away
+colapse all but layers
+only layers panle open
+focus on just the layers panel and fold the others
+
+# editor.window.focus-color-panel
+fold everything away except the color panel
+collapse all panels but color
+collapse the other panels and leave swatches open
+only the color panel should stay open
+i just want the swatches open and the rest folded
+close all the other panels, keep color
+fold the other sections so swatches has all the room
+leave only swatches unfolded
+give the color panel the whole column
+let the swatches fill the entire sidebar
+make swatches the only open panel
+the sidebar is too crowded, i only need the swatches
+shut every panel except color mixer
+open color and fold up everything else
+i want to see nothing but the swatches in the side column
+there is too much stacked over there, keep just the swatches
+only color open please
+nothing but swatches in the panel column
+color panel alone
+just the color panel, no others
+solo the color panel
+one panel at a time, color now
+the swatches need more space, fold the panels above and below
+please collapse the rest and keep color mixer open
+could you fold up all the panels apart from color
+hide the contents of every panel except swatches
+minimize all panels other than color
+roll up the other panels, i am only using swatches
+expand color and collapse the others
+keep swatches open, close the rest of the column
+isolate the color panel
+show the color panel by itself
+i work only with the swatches right now, put the other panels away
+colapse all but color
+only color panle open
+focus on just the color panel and fold the others
+
+# editor.window.focus-history-panel
+fold everything away except the history panel
+collapse all panels but history
+collapse the other panels and leave list of steps open
+only the history panel should stay open
+i just want the list of steps open and the rest folded
+close all the other panels, keep history
+fold the other sections so list of steps has all the room
+leave only list of steps unfolded
+give the history panel the whole column
+let the list of steps fill the entire sidebar
+make list of steps the only open panel
+the sidebar is too crowded, i only need the list of steps
+shut every panel except past steps
+open history and fold up everything else
+i want to see nothing but the list of steps in the side column
+there is too much stacked over there, keep just the list of steps
+only history open please
+nothing but list of steps in the panel column
+history panel alone
+just the history panel, no others
+solo the history panel
+one panel at a time, history now
+the list of steps need more space, fold the panels above and below
+please collapse the rest and keep past steps open
+could you fold up all the panels apart from history
+hide the contents of every panel except list of steps
+minimize all panels other than history
+roll up the other panels, i am only using list of steps
+expand history and collapse the others
+keep list of steps open, close the rest of the column
+isolate the history panel
+show the history panel by itself
+i work only with the list of steps right now, put the other panels away
+colapse all but history
+only history panle open
+focus on just the history panel and fold the others
+
+# editor.window.focus-properties-panel
+fold everything away except the adjust panel
+collapse all panels but adjust
+collapse the other panels and leave sliders open
+only the adjust panel should stay open
+i just want the sliders open and the rest folded
+close all the other panels, keep adjust
+fold the other sections so sliders has all the room
+leave only sliders unfolded
+give the adjust panel the whole column
+let the sliders fill the entire sidebar
+make sliders the only open panel
+the sidebar is too crowded, i only need the sliders
+shut every panel except adjustments
+open adjust and fold up everything else
+i want to see nothing but the sliders in the side column
+there is too much stacked over there, keep just the sliders
+only adjust open please
+nothing but sliders in the panel column
+adjust panel alone
+just the adjust panel, no others
+solo the adjust panel
+one panel at a time, adjust now
+the sliders need more space, fold the panels above and below
+please collapse the rest and keep adjustments open
+could you fold up all the panels apart from adjust
+hide the contents of every panel except sliders
+minimize all panels other than adjust
+roll up the other panels, i am only using sliders
+expand adjust and collapse the others
+keep sliders open, close the rest of the column
+isolate the adjust panel
+show the adjust panel by itself
+i work only with the sliders right now, put the other panels away
+colapse all but adjust
+only adjust panle open
+focus on just the adjust panel and fold the others
+
+# editor.window.focus-channels-panel
+fold everything away except the channels panel
+collapse all panels but channels
+collapse the other panels and leave red green blue channels open
+only the channels panel should stay open
+i just want the red green blue channels open and the rest folded
+close all the other panels, keep channels
+fold the other sections so red green blue channels has all the room
+leave only red green blue channels unfolded
+give the channels panel the whole column
+let the red green blue channels fill the entire sidebar
+make red green blue channels the only open panel
+the sidebar is too crowded, i only need the red green blue channels
+shut every panel except channel list
+open channels and fold up everything else
+i want to see nothing but the red green blue channels in the side column
+there is too much stacked over there, keep just the red green blue channels
+only channels open please
+nothing but red green blue channels in the panel column
+channels panel alone
+just the channels panel, no others
+solo the channels panel
+one panel at a time, channels now
+the red green blue channels need more space, fold the panels above and below
+please collapse the rest and keep channel list open
+could you fold up all the panels apart from channels
+hide the contents of every panel except red green blue channels
+minimize all panels other than channels
+roll up the other panels, i am only using red green blue channels
+expand channels and collapse the others
+keep red green blue channels open, close the rest of the column
+isolate the channels panel
+show the channels panel by itself
+i work only with the red green blue channels right now, put the other panels away
+colapse all but channels
+only channels panle open
+focus on just the channels panel and fold the others
+
+# editor.window.focus-navigator-panel
+fold everything away except the navigator panel
+collapse all panels but navigator
+collapse the other panels and leave little overview open
+only the navigator panel should stay open
+i just want the little overview open and the rest folded
+close all the other panels, keep navigator
+fold the other sections so little overview has all the room
+leave only little overview unfolded
+give the navigator panel the whole column
+let the little overview fill the entire sidebar
+make little overview the only open panel
+the sidebar is too crowded, i only need the little overview
+shut every panel except small map of the photo
+open navigator and fold up everything else
+i want to see nothing but the little overview in the side column
+there is too much stacked over there, keep just the little overview
+only navigator open please
+nothing but little overview in the panel column
+navigator panel alone
+just the navigator panel, no others
+solo the navigator panel
+one panel at a time, navigator now
+the little overview need more space, fold the panels above and below
+please collapse the rest and keep small map of the photo open
+could you fold up all the panels apart from navigator
+hide the contents of every panel except little overview
+minimize all panels other than navigator
+roll up the other panels, i am only using little overview
+expand navigator and collapse the others
+keep little overview open, close the rest of the column
+isolate the navigator panel
+show the navigator panel by itself
+i work only with the little overview right now, put the other panels away
+colapse all but navigator
+only navigator panle open
+focus on just the navigator panel and fold the others
+
+# editor.window.focus-project-panel
+fold everything away except the project panel
+collapse all panels but project
+collapse the other panels and leave photos of this shoot open
+only the project panel should stay open
+i just want the photos of this shoot open and the rest folded
+close all the other panels, keep project
+fold the other sections so photos of this shoot has all the room
+leave only photos of this shoot unfolded
+give the project panel the whole column
+let the photos of this shoot fill the entire sidebar
+make photos of this shoot the only open panel
+the sidebar is too crowded, i only need the photos of this shoot
+shut every panel except project photos
+open project and fold up everything else
+i want to see nothing but the photos of this shoot in the side column
+there is too much stacked over there, keep just the photos of this shoot
+only project open please
+nothing but photos of this shoot in the panel column
+project panel alone
+just the project panel, no others
+solo the project panel
+one panel at a time, project now
+the photos of this shoot need more space, fold the panels above and below
+please collapse the rest and keep project photos open
+could you fold up all the panels apart from project
+hide the contents of every panel except photos of this shoot
+minimize all panels other than project
+roll up the other panels, i am only using photos of this shoot
+expand project and collapse the others
+keep photos of this shoot open, close the rest of the column
+isolate the project panel
+show the project panel by itself
+i work only with the photos of this shoot right now, put the other panels away
+colapse all but project
+only project panle open
+focus on just the project panel and fold the others
+
+# editor.window.focus-scopes-panel
+fold everything away except the scopes panel
+collapse all panels but scopes
+collapse the other panels and leave waveform open
+only the scopes panel should stay open
+i just want the waveform open and the rest folded
+close all the other panels, keep scopes
+fold the other sections so waveform has all the room
+leave only waveform unfolded
+give the scopes panel the whole column
+let the waveform fill the entire sidebar
+make waveform the only open panel
+the sidebar is too crowded, i only need the waveform
+shut every panel except exposure graphs
+open scopes and fold up everything else
+i want to see nothing but the waveform in the side column
+there is too much stacked over there, keep just the waveform
+only scopes open please
+nothing but waveform in the panel column
+scopes panel alone
+just the scopes panel, no others
+solo the scopes panel
+one panel at a time, scopes now
+the waveform need more space, fold the panels above and below
+please collapse the rest and keep exposure graphs open
+could you fold up all the panels apart from scopes
+hide the contents of every panel except waveform
+minimize all panels other than scopes
+roll up the other panels, i am only using waveform
+expand scopes and collapse the others
+keep waveform open, close the rest of the column
+isolate the scopes panel
+show the scopes panel by itself
+i work only with the waveform right now, put the other panels away
+colapse all but scopes
+only scopes panle open
+focus on just the scopes panel and fold the others

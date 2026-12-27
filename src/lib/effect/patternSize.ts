@@ -69,9 +69,21 @@ export function startSpecs(type: AdjustmentOpType, photo: PhotoSize | null): rea
   return params.map((spec) => ({ ...spec, defaultValue: startValue(type, spec, growth) }) as ParamSpec);
 }
 
+export interface AdjustmentInitialSettings {
+  readonly opacity?: number;
+  readonly params?: Readonly<Record<string, AdjustmentParamValue>>;
+}
+
 /** A node a person adds to this photo now, at the settings it starts with there. Stored nodes keep theirs. */
-export function newNodeForPhoto(type: AdjustmentOpType, photo: PhotoSize): AdjustmentNode {
+export function newNodeForPhoto(type: AdjustmentOpType, photo: PhotoSize, settings?: AdjustmentInitialSettings): AdjustmentNode {
   const node = createNewAdjustmentNode(type);
-  if (STARTS[type]) for (const { defaultValue, name } of startSpecs(type, photo)) if (name !== 'seed') node.params[name] = cloneParamValue(defaultValue);
+  // Explicit automation settings start from the declared registry defaults so callers are never surprised by photo-scaled STARTS.
+  if (!settings && STARTS[type]) {
+    for (const { defaultValue, name } of startSpecs(type, photo)) if (name !== 'seed') node.params[name] = cloneParamValue(defaultValue);
+  }
+  if (settings?.params) {
+    for (const [name, value] of Object.entries(settings.params)) node.params[name] = cloneParamValue(value);
+  }
+  if (settings?.opacity !== undefined) node.opacity = settings.opacity;
   return node;
 }

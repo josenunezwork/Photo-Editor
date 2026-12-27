@@ -1,7 +1,7 @@
 import { linearToSrgb } from '@/lib/color/color';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { dilate } from '@/lib/marketplace/morphology';
-import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
+import { enlargeMask, ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 import { SOLID_ALPHA, selectionFillMargin } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { LINEAR } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
@@ -21,12 +21,13 @@ const LEAST_COVERAGE = 0.5 / 255;
 /** A place larger than this share of the photo is more than its surround can explain. */
 const LARGE_PLACE = 0.2;
 
-
 /** The photo round the thing, with what the fill has to know of each pixel. The answer is the same pixels, filled. */
 export interface PlaceToFill {
   readonly fill: { readonly w: number; readonly h: number };
   readonly pixels: Uint8ClampedArray<ArrayBuffer>;
   readonly state: Uint8Array<ArrayBuffer>;
+  /** Drawn small, only to tell a shadow from other dark things: nobody sees it, so it needs no model. */
+  readonly onlyToLook: boolean;
 }
 
 export interface LiftedPart { readonly data: Uint8Array; readonly box: PixelBox }
@@ -67,7 +68,7 @@ function closelyCut(data: Uint8Array, place: PixelBox): LiftedPart {
 }
 
 /** The part `place` of the photo with what stood behind `hole` (0 to 1 over `place`) drawn in, clear outside it. Null when that cannot be told, or when the photo is see-through there. */
-function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox): Generator<PlaceToFill, Uint8Array | null, Uint8ClampedArray | null> {
+function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, onlyToLook = false): Generator<PlaceToFill, Uint8Array | null, Uint8ClampedArray | null> {
   const { h, w } = place, holed = boxOf(w, h, (i) => hole[i]! > LEAST_COVERAGE);
   if (!holed) return null;
   const changed = { ...holed, x: holed.x + place.x, y: holed.y + place.y }, region = widened(changed, selectionFillMargin('texture', changed.w, changed.h), photo);
@@ -84,7 +85,7 @@ function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox):
     if (known > 0) break;
   }
   if (known === 0) return null;
-  const filled = yield { fill: { w: region.w, h: region.h }, pixels, state };
+  const filled = yield { fill: { w: region.w, h: region.h }, pixels, state, onlyToLook };
   if (!filled) return null;
   const ground = partOf(photo, place);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -95,6 +96,25 @@ function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox):
     for (let c = 0; c < 3; c += 1) ground[to * 4 + c] = Math.round(ground[to * 4 + c]! * (1 - share) + filled[from * 4 + c]! * share);
   }
   return ground;
+}
+
+/** `place` of the photo and what a fill looks at round it, each `factor` pixels both ways made one; a pixel there is as much hole as the most covered one it stands for. */
+function shrunk(photo: PhotoPixels, hole: Float32Array, place: PixelBox, factor: number): { readonly photo: PhotoPixels; readonly hole: Float32Array; readonly place: PixelBox } {
+  const room = Math.ceil(selectionFillMargin('texture', place.w, place.h) / factor) * factor, round = widened(place, room, photo);
+  const left = place.x - Math.floor((place.x - round.x) / factor) * factor, top = place.y - Math.floor((place.y - round.y) / factor) * factor;
+  const width = Math.ceil((round.x + round.w - left) / factor), height = Math.ceil((round.y + round.h - top) / factor), data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const sums = [0, 0, 0, 0], toX = Math.min(photo.width, left + (x + 1) * factor), toY = Math.min(photo.height, top + (y + 1) * factor);
+    let count = 0;
+    for (let py = top + y * factor; py < toY; py += 1) for (let px = left + x * factor; px < toX; px += 1, count += 1) for (let c = 0; c < 4; c += 1) sums[c]! += photo.data[(py * photo.width + px) * 4 + c]!;
+    for (let c = 0; c < 4; c += 1) data[(y * width + x) * 4 + c] = Math.round(sums[c]! / count);
+  }
+  const small = { x: (place.x - left) / factor, y: (place.y - top) / factor, w: Math.ceil(place.w / factor), h: Math.ceil(place.h / factor) }, most = new Float32Array(small.w * small.h);
+  for (let y = 0; y < place.h; y += 1) for (let x = 0, row = Math.floor(y / factor) * small.w; x < place.w; x += 1) {
+    const to = row + Math.floor(x / factor);
+    most[to] = Math.max(most[to]!, hole[y * place.w + x]!);
+  }
+  return { photo: { width, height, data }, hole: most, place: small };
 }
 
 /** The thing over its own shadow, which goes with it: black, and as strong as `shadow` tells (0 to 1). */
@@ -144,19 +164,23 @@ export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing):
     return beside.mask[Math.min(beside.height - 1, y) * beside.width + Math.min(beside.width - 1, x)]!;
   });
   const own = ensureFeatheredAreaMask(Float32Array.from(dilate(thing, w, h, rim * 2)), w, h, { featherRadiusPx: rim });
-  /** The ground without the thing and without `shade`. */
-  const groundWithout = (shade: Uint8Array | null) => {
-    const around = shade && shadePlace(shade, cells);
-    return groundBehind(photo, around ? own.map((share, i) => Math.max(share, around[i]!)) : own, place);
+  /** The hole `share` leaves, and with it the place of `shade`. */
+  const holeWith = (share: Float32Array, shade: Uint8Array | null, at: Cells) => {
+    const around = shade && shadePlace(shade, at);
+    return around ? share.map((most, i) => Math.max(most, around[i]!)) : share;
   };
   // The ground is drawn twice: without all that is dark there, which tells what of it is shadow, and then without only that.
-  const bare = dark && (yield* groundWithout(dark)), shadow = bare && dark && shadowIn(dark, covered, partOf(photo, place), bare, cells);
-  const ground = shadow?.all ? bare : yield* groundWithout(shadow && shadow.mask);
+  // A shadow is told in cells, so on a large photo the first one is drawn about as small as they are.
+  const factor = Math.max(1, Math.floor(zoom)), small = dark && factor > 1 ? shrunk(photo, own, place, factor) : { photo, hole: own, place };
+  const smallCells: Cells = { columns, rows, w: small.place.w, h: small.place.h };
+  const bare = dark && (yield* groundBehind(small.photo, holeWith(small.hole, dark, smallCells), small.place, factor > 1));
+  const shadow = bare && dark && shadowIn(dark, covered, partOf(small.photo, small.place), bare, smallCells);
+  const ground = factor === 1 && shadow?.all ? bare : yield* groundBehind(photo, holeWith(own, shadow && shadow.mask, cells), place);
   if (!ground) return null;
   const seen = boxOf(cut.width, cut.height, (i) => cut.mask[i]! >= 0.5)!, x = seen.x + cut.at.x, y = seen.y + cut.at.y;
   const taken = own.reduce((sum, share) => sum + share, 0);
   return {
-    ground: closelyCut(ground, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow?.strength), place),
+    ground: closelyCut(ground, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow ? enlargeMask(shadow.strength, columns, rows, w, h) : undefined), place),
     hardPlace: x === 0 || y === 0 || x + seen.w === width || y + seen.h === height || taken > width * height * LARGE_PLACE,
   };
 }

@@ -237,7 +237,8 @@ export async function exportConfiguredProjectPhotoDetailed(
         ...(fileMetadata ? { metadata: fileMetadata } : {}),
         ...(aiMade ? { aiMade } : {}),
       },
-      true,
+      // A file-size cap may encode `source` several times; transferring its buffer on the first try detaches it.
+      capKb === undefined,
       watch.signal,
     );
   };
@@ -259,7 +260,9 @@ export async function exportConfiguredProjectPhotoDetailed(
         width: exactSize ? 1 : planned.width,
         height: exactSize ? 1 : planned.height,
         encode: async ({ quality, longEdge }) => {
-          const size = exactSize || longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
+          const size = exactSize || longEdge === plannedLong
+            ? planned
+            : smallerOutput(source, longEdge, planned.padToSquare !== undefined, settings.enlargeToSquare === true);
           const blob = await encodeAt(size, quality, size);
           return { bytes: blob.size, result: { blob, width: size.width, height: size.height } };
         },
@@ -285,11 +288,12 @@ export async function exportConfiguredProjectPhotoDetailed(
   };
 }
 
-/** A size step's encoder options and output size: the long edge (or square side) shrunk, never enlarged. */
+/** A size step's encoder options and output size: the long edge (or square side) shrunk, enlarged only for square when asked. */
 function smallerOutput(
-  pixels: Pick<PixelBuffer, 'width' | 'height'>, longEdge: number, square: boolean,
+  pixels: Pick<PixelBuffer, 'width' | 'height'>, longEdge: number, square: boolean, enlarge = false,
 ): Pick<EncodeOptions, 'resize' | 'padToSquare'> & { width: number; height: number } {
-  const resize: EncodeOptions['resize'] = Math.max(pixels.width, pixels.height) > longEdge
+  const sourceLong = Math.max(pixels.width, pixels.height);
+  const resize: EncodeOptions['resize'] = sourceLong > longEdge || (square && enlarge && sourceLong < longEdge)
     ? { mode: 'long-edge', value: longEdge }
     : undefined;
   const fitted = resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;

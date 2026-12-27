@@ -54,7 +54,7 @@ Find, read, run: this works for every command of the menus. What you read in the
 | Field | Means |
 | --- | --- |
 | `enabled`, `disabledReason` | Whether it can run now and, if not, why |
-| `parameters` | The values it takes without opening a window, with their limits. Give every required one (fields marked `optional` may be left out). A value outside the limits is refused, not corrected. `text` is shown as it is and never opened or run; `layer` counts from the top of the Layers panel, 0 is the chosen one; `number` for an adjustment counts from the newest, starting at 1 |
+| `parameters` | The values it takes without opening a window, with their limits. Give every required one (fields marked `optional`, or with a `default`, may be left out). A value outside the limits is refused, not corrected. `text` is shown as it is and never opened or run; `layer` counts from the top of the Layers panel, 0 is the chosen one; `number` for an adjustment counts from the newest, starting at 1 |
 | `requiresInput` | Without `parameters`, it opens a window for a person. Add `allowUi: true` only when somebody sits there |
 | `requiresConfirmation` | It deletes something, or it reaches outside the editor (files, downloads, the clipboard). Add `confirmed: true` only when the person has said yes |
 

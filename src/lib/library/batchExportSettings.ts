@@ -62,6 +62,11 @@ export interface BatchExportSettings {
   readonly folderTemplate?: string;
   readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
+  /**
+   * Enlarges smaller photos to fill the square when `longEdgePreset === 'square'`; ignored for other sizes and `canvas`.
+   * Stored only when `true` for square exports without `canvas`; an older build ignores the key, so it is not bumped.
+   */
+  readonly enlargeToSquare?: true;
   readonly includeExportListCsv?: boolean;
   readonly includeExportAuditCsv?: boolean;
   /** Stored only when not 'keep-both'; read it through batchExportConflictPolicy. */
@@ -195,6 +200,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const conflictPolicy = batchExportConflictPolicy(raw);
   const maxFileKb = normalizeBatchExportMaxFileKb(raw.maxFileKb);
   const canvas = normalizeBatchExportCanvas(raw.canvas);
+  const enlargeToSquare = raw.enlargeToSquare === true && longEdgePreset === 'square' && !canvas;
   const backgroundColor = typeof raw.backgroundColor === 'string' && /^#[0-9a-f]{6}$/.test(raw.backgroundColor) ? raw.backgroundColor : undefined;
   const fileAuthor = normalizeBatchExportFileText(raw.fileAuthor, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
   const fileCopyright = normalizeBatchExportFileText(raw.fileCopyright, MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH);
@@ -212,6 +218,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(altTextTemplate ? { altTextTemplate } : {}),
     ...(folderTemplate ? { folderTemplate } : {}),
     ...(background ? { background } : {}),
+    ...(enlargeToSquare ? { enlargeToSquare: true as const } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
     ...(conflictPolicy !== 'keep-both' ? { conflictPolicy } : {}),
