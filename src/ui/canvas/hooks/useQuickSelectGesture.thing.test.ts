@@ -26,17 +26,20 @@ vi.mock('@/tools/select/quickSelect/quickSelectController', () => ({
 beforeEach(() => { useEditorStore.getState().setDocument(createBlankDocument(SIZE, SIZE, 'Photo')); });
 afterEach(() => { useEditorStore.setState({ document: null }); });
 
-/** One press that moves by `moved` pixels before it is let go. */
-async function press(moved: number) {
+/** One press that moves by `moved` pixels before it is let go; `away` picks another tool right after it. */
+async function press(moved: number, away = false) {
   const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => { show(row(4)); return Promise.resolve(); });
   const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), findThing };
-  const { result } = renderHook(() => useQuickSelectGesture(true, { current: ports }));
+  const { result, rerender } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
   const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
   const at = (clientX: number) => ({ pointerId: 1, clientX, clientY: 2, shiftKey: false, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
-  await act(async () => {
+  act(() => {
     result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
     if (moved) result.current.move(at(2 + moved), { x: 2, y: 3 });
     result.current.end(at(2 + moved), false);
+  });
+  if (away) rerender({ on: false });
+  await act(async () => {
     await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.bounds).toBeTruthy(); });
     await vi.dynamicImportSettled();
   });
@@ -55,4 +58,8 @@ it('a stroke keeps what was painted', async () => {
   const findThing = await press(20);
   expect(findThing).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(1);
+});
+
+it('looks for nothing once another tool is picked', async () => {
+  expect(await press(0, true)).not.toHaveBeenCalled();
 });

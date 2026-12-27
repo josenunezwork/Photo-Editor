@@ -58,8 +58,8 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       const step = { coalesceKey: `quick-select-click:${(clicks += 1).toString()}`, undoDocument: before };
       setSelectionDirect(selection, HISTORY_LABEL, step);
       let shown = useEditorStore.getState().document;
-      // A press made while the patch was still settling has ended this search before it began.
-      if (!shown || [...gesturesRef.current].some((other) => other !== gesture)) return;
+      // A press made while the patch was still settling, or another tool, has ended this search before it began.
+      if (!shown || !controllerRef.current || [...gesturesRef.current].some((other) => other !== gesture)) return;
       endSearch();
       const search = new AbortController(), place = placeRef.current;
       searchRef.current = search;
