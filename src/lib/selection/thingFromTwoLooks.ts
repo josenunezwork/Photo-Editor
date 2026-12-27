@@ -3,11 +3,13 @@
 // corner off a cushion and lets go of the coffee in a cup. So neither is taken whole: each place where they differ is
 // settled by itself.
 
+import type { ObjectOutline } from './objectMark';
+
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
 /** Places that differ and are smaller than this share of the photo go to the outline that is the sharper one where both run side by side, this many pixels apart at most. */
 const LEAST = 1e-4, BESIDE = 8;
-/** Where both share less of the thing than this, color and edge have gone astray, and only fill holes in the finder's answer. */
+/** Where both share less of the thing than this, color and edge may have gone astray, and the finder is believed but where its line runs through nothing, as across a sole it bit a piece off. */
 const AGREED = 0.96;
 /** Where they agree, the finder leaves out what ends outside in a line this weak beside the thing's whole outline, and weaker than its own: the shade on the table at the foot of a cup. */
 const WEAK = 0.7;
@@ -17,6 +19,51 @@ const CLEARER = 1.03;
 const DARKEST = 0.55, LIGHTEST = 1.1, SAME_HUE = 16, GAP_EDGE = 0.7;
 /** Side of the squares the ground's color is averaged in. */
 const TILE = 24;
+
+/** Tells a cell that shows the ground, by the mean color of the ground near it: that of the squares up to `far` away, or, without that, of the nearest ones that have enough of it. */
+function groundOf({ data, height: h, width: w }: Photo, isOutside: (i: number) => boolean, far?: number): (i: number) => boolean {
+  const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sums = new Float64Array(tw * th * 4);
+  for (let i = 0; i < w * h; i += 1) if (isOutside(i)) {
+    const t = (Math.floor(i / w / TILE) * tw + Math.floor(i % w / TILE)) * 4;
+    for (let c = 0; c < 3; c += 1) sums[t + c]! += data[i * 4 + c]!;
+    sums[t + 3]! += 1;
+  }
+  return (i) => {
+    const cx = Math.floor(i % w / TILE), cy = Math.floor(i / w / TILE);
+    for (let reach = far ?? 1; reach <= (far ?? Math.max(tw, th)); reach += 1) {
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let y = Math.max(0, cy - reach); y <= Math.min(th - 1, cy + reach); y += 1) for (let x = Math.max(0, cx - reach); x <= Math.min(tw - 1, cx + reach); x += 1) {
+        const t = (y * tw + x) * 4;
+        r += sums[t]!; g += sums[t + 1]!; b += sums[t + 2]!; count += sums[t + 3]!;
+      }
+      if (count < TILE * TILE / 4) continue;
+      r /= count; g /= count; b /= count;
+      const pr = data[i * 4]!, pg = data[i * 4 + 1]!, pb = data[i * 4 + 2]!, level = (r * pr + g * pg + b * pb) / Math.max(1, r * r + g * g + b * b);
+      return level >= DARKEST && level <= LIGHTEST && Math.max(Math.abs(pr - r * level), Math.abs(pg - g * level), Math.abs(pb - b * level)) <= SAME_HUE;
+    }
+    return false;
+  };
+}
+
+/** The finder's outline without the holes it has where it was not sure, as in the wax of a candle: only one that shows the ground stays open. */
+export function closeFinderHoles({ alpha, height: h, width: w }: ObjectOutline, photo: Photo): ObjectOutline {
+  const n = w * h, out = alpha.slice(), outside = new Uint8Array(n), seen = new Uint8Array(n);
+  const spread = (from: number[], taken: Uint8Array): number[] => {
+    for (const i of from) taken[i] = 1;
+    for (const i of from) for (const j of [i % w ? i - 1 : i, i % w < w - 1 ? i + 1 : i, i - w, i + w]) if (j >= 0 && j < n && !taken[j] && !alpha[j]) { taken[j] = 1; from.push(j); }
+    return from;
+  };
+  spread(Array.from({ length: n }, (_, i) => i).filter(i => !alpha[i] && (i < w || i >= n - w || i % w === 0 || i % w === w - 1)), outside);
+  const { data, height, width } = photo, cellOf = (i: number): number => Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w);
+  const shown = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i += 1) shown.set(data.subarray(cellOf(i) * 4, cellOf(i) * 4 + 4), i * 4);
+  const isGround = groundOf({ width: w, height: h, data: shown }, i => outside[i] === 1);
+  for (let start = 0; start < n; start += 1) if (!alpha[start] && !outside[start] && !seen[start]) {
+    const hole = spread([start], seen);
+    if (hole.filter(isGround).length * 2 < hole.length) for (const i of hole) out[i] = 255;
+  }
+  return { alpha: out, width: w, height: h };
+}
 
 /** Who has the last word on a cell: the sharper of both outlines, one of them, or nobody, for a gap. */
 const SHARP = 0, OWN = 1, MARKED = 2, GAP = 3;
@@ -48,24 +95,7 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
     return [steps / Math.max(1, line), sharedSteps / Math.max(1, shared)];
   };
   const [mean, markedBeside] = sharpness(found, mine), agreed = both >= either * AGREED, sharper = !agreed || markedBeside > CLEARER * sharpness(mine, found)[1] ? marked : own;
-  const tw = Math.ceil(w / TILE), th = Math.ceil(h / TILE), sums = new Float64Array(tw * th * 4);
-  for (let i = 0; i < n; i += 1) if (!found[i] && !mine[i]) {
-    const t = (Math.floor(i / w / TILE) * tw + Math.floor(i % w / TILE)) * 4;
-    for (let c = 0; c < 3; c += 1) sums[t + c]! += data[i * 4 + c]!;
-    sums[t + 3]! += 1;
-  }
-  const isGround = (i: number): boolean => {
-    const cx = Math.floor(i % w / TILE), cy = Math.floor(i / w / TILE);
-    let r = 0, g = 0, b = 0, count = 0;
-    for (let y = Math.max(0, cy - 2); y <= Math.min(th - 1, cy + 2); y += 1) for (let x = Math.max(0, cx - 2); x <= Math.min(tw - 1, cx + 2); x += 1) {
-      const t = (y * tw + x) * 4;
-      r += sums[t]!; g += sums[t + 1]!; b += sums[t + 2]!; count += sums[t + 3]!;
-    }
-    if (count < TILE * TILE / 4) return false;
-    r /= count; g /= count; b /= count;
-    const pr = data[i * 4]!, pg = data[i * 4 + 1]!, pb = data[i * 4 + 2]!, level = (r * pr + g * pg + b * pb) / Math.max(1, r * r + g * g + b * b);
-    return level >= DARKEST && level <= LIGHTEST && Math.max(Math.abs(pr - r * level), Math.abs(pg - g * level), Math.abs(pb - b * level)) <= SAME_HUE;
-  };
+  const isGround = groundOf(small, i => !found[i] && !mine[i], 2);
   /** Everything that hangs together with `start` and is `wanted`. */
   const gather = (start: number, taken: Uint8Array, wanted: (i: number) => boolean): number[] => {
     const cells = [start];
@@ -94,7 +124,8 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
       if (found[i + side]) { left += 1; leftSteps += step(i, side); } else if (!mine[i + side]) { kept += 1; keptSteps += step(i, side); }
     }
     // Without a line of its own on the outside it is a hole in the finder's answer.
-    const who = kept && (!agreed || (left && keptSteps / kept < mean * WEAK && leftSteps / left > keptSteps / kept)) ? MARKED : OWN;
+    const its = left ? leftSteps / left : 0, owns = kept ? keptSteps / kept : 0;
+    const who = !kept ? OWN : agreed ? (owns < mean * WEAK && its > owns ? MARKED : OWN) : (its < mean * WEAK && its < owns ? OWN : MARKED);
     for (const i of place) says[i] = who;
   }
   // A place reaches one cell further than it was seen to: its rim lies between the cells.

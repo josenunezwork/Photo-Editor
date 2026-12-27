@@ -12,7 +12,7 @@ import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
 import { lookCloser, lookInRing } from './thingCloser';
-import { thingFromTwoLooks } from './thingFromTwoLooks';
+import { closeFinderHoles, thingFromTwoLooks } from './thingFromTwoLooks';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -239,7 +239,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
 
 /** A thing as a finder outlined it on a coarse grid of its own, its edge drawn as that of a clicked thing is. */
 async function drawOutlined(outline: ObjectOutline, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
-  const alpha = enlarged(outline.alpha, outline.width, outline.height, width, height);
+  const alpha = enlarged(closeFinderHoles(outline, small).alpha, outline.width, outline.height, width, height);
   return (await drawnAnew(alpha, width, height, small, full, null))?.alpha ?? alpha;
 }
 
