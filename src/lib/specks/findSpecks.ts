@@ -9,7 +9,7 @@
 import { alike, LEVEL, ramp, type Mark } from './mark';
 import { lookAt } from './markLook';
 import { dustAllOver, isStarry, outOnBackdrop, plainBackdrop, withoutTwins, type Ground, type LoneMark } from './scanDust';
-import { isScratchOnSkin, liesOnTop, traceHair } from './traceHair';
+import { brokenLines, isScratchOnSkin, liesOnTop, traceHair } from './traceHair';
 
 export interface SpeckImage {
   readonly width: number;
@@ -748,6 +748,17 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
     const score = Math.max(lint, scratch);
     const known = judged.find((one) => one.mark === mark);
     if (!known) judged.push({ mark, score }); else known.score = Math.max(known.score, score);
+  }
+  for (const { parts, pixels } of brokenLines(lines, w, WIDEST_SCRATCH * thickest)) {
+    for (const p of pixels) seen[p] = 3;
+    const mark = describeMark(pixels, w, diff, seen, 3, parts[0].floor * LEVEL);
+    for (const p of pixels) seen[p] = 1;
+    const hair = traceHair(mark, w, WIDEST_SCRATCH * thickest);
+    if (!hair || hasCompany(mark, 1.5 * hair.length + largest, lines.filter((one) => !parts.includes(one)))) continue;
+    const score = 0.8 * ramp(hair.length / Math.max(w, h), 0.02, 0.03) * isScratchOnSkin(hair, luma, w, h, isSkinAt, true);
+    if (score < 0.06 || judged.some((one) => parts.includes(one.mark) && one.score >= score)) continue;
+    for (const one of judged) if (parts.includes(one.mark)) one.score = 0;
+    judged.push({ mark, score });
   }
 
   const finds = judged
