@@ -93,7 +93,7 @@ describe('a request that is vague only in part, or not at all', () => {
     'clean it up and remove the wires', 'something is off, make the label blue', 'the background looks bad, blur it', 'make it brighter and tidy the background', 'fix it with the pen',
     'something is off and add a vignette', 'darken it', 'make it brighter', 'make it warmer', 'crop to square', 'whiten the background', 'make the label blue', 'sharpen it', 'add contrast', 'black and white',
     'clean up the label', 'whiten the teeth', 'fix the color cast', 'white balance', 'blur the background', 'increase contrast and sharpen it', 'clean it up a bit', 'clean it up more', 'whiten it more',
-    'make it pop', 'make it nicer', 'it looks flat', 'it looks dull', "it's too dark", "it's too bright",
+    'make it pop', 'it looks flat', 'it looks dull', "it's too dark", "it's too bright",
   ];
   const ENGINE = [
     'something is off with the label', 'something is wrong with the logo', 'something is weird with the shadow', 'something is wrong with the handle', 'the background is messy, replace it with marble',
@@ -104,7 +104,7 @@ describe('a request that is vague only in part, or not at all', () => {
     'it looks good', 'nothing is wrong', 'it looks amazing', 'make it amazing', 'make it look like a magazine', 'mejora la foto', 'more', 'a bit less', 'start over', 'make it less cheap', 'make it look like an ad',
   ];
   const VAGUE = [
-    'fix this', 'enhance', 'make it better', 'fix the lighting', 'fix the exposure', 'clean it up', 'make it cleaner', 'it looks bad', 'something is off', 'it looks cheap and ugly', 'the lighting is bad', 'make it look expensive',
+    'fix this', 'enhance', 'make it better', 'make it nicer', 'fix the lighting', 'fix the exposure', 'clean it up', 'make it cleaner', 'it looks bad', 'something is off', 'it looks cheap and ugly', 'the lighting is bad', 'make it look expensive',
     'it looks bad, fix it', 'something is off, can you fix it?', 'clean it up and make it better', "it doesn't look right", 'whiten it',
   ];
   const measured = (backdrop: readonly number[], product: readonly number[]) => {
