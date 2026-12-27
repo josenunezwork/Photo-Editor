@@ -62,6 +62,12 @@ export const PROJECT_STATUS_BAND_COPY = {
   /** The band's line after a clean export when the page has no result line to show. */
   exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
+  /** Shorter form paired with `stillToDo` so both counts fit on one line at 1280 px. */
+  changedSinceShort: (count: number) => `${countNoun(count, 'photo')} changed since export`,
+  /** Untouched photos left out on purpose when the last export sent finished photos. */
+  stillToDoPhotos: (count: number) => `${countNoun(count, 'photo')} still to do`,
+  stillToDo: (count: number) => `${countText(count)} still to do`,
+  showThem: 'Show Them',
   /** In its place when every one is an original the person chose that no export has sent: nothing about them changed. */
   originalsToSend: (count: number) => `${countNoun(count, 'original')} you chose, not exported yet`,
   /** After it when only some are. */

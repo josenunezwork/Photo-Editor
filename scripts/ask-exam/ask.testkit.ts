@@ -41,6 +41,13 @@ const SAME_AS: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], reado
 };
 const RATIOS: readonly (readonly [string, number])[] = [['square', 1], ['4-3', 4 / 3], ['4-5', 4 / 5], ['3-2', 3 / 2], ['18-13', 18 / 13], ['16-9', 16 / 9], ['9-16', 9 / 16]];
 const RECIPES: Readonly<Record<string, readonly string[]>> = { 'Vintage feel': ['preset.look.vintage'], 'Cinematic feel': ['preset.look.cool-cinema'], 'Golden hour': ['preset.look.warm-sunset'], 'Film look': ['preset.look.portra-soft'] };
+/** What a button carries, by the plain names a list may use: the figures as they were said, the layer it chooses first, and what its window or the export starts with. */
+function valuesOn(command: PaletteCommand, words: string, commands: readonly PaletteCommand[]): Values {
+  const read = readToolValues(command, words, { ...EXAM_PHOTO, dpi: 72 }, commands), { layerId } = readLayerCommandId(command.id), window = read?.window;
+  return { ...(layerId ? { layer: layerId } : {}), ...(window && window.window !== 'selection' ? { unit: window.unit } : {}),
+    ...(window?.window === 'canvas-size' && window.margin ? { pixels: window.margin } : {}), ...(read?.export?.longEdge ? { pixels: read.export.longEdge } : {}),
+    ...(read?.export?.maxBytes ? { kilobytes: read.export.maxBytes / 1000 } : {}), ...read?.said };
+}
 const step = (does: readonly string[], values: Values = {}): Step => ({ does: does.map(id => `editor.${id}`), values });
 
 function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string): Step {
@@ -50,6 +57,8 @@ function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string): S
     const ratio = operation.aspectWidth / operation.aspectHeight;
     if (operation.aspectWidth > 0 && operation.aspectHeight > 0) {
       values.ratio = ratio;
+      // Drafted in the photo's own shape, it is what "Original" does.
+      if (Math.abs(EXAM_PHOTO.width / EXAM_PHOTO.height - ratio) < 0.01) does = [...does, 'tool-options.crop.original'];
       does = [...does, ...RATIOS.filter(([, known]) => Math.abs(known - ratio) < 0.01).map(([name]) => `tool-options.crop.${name}`)];
     }
   } else if (operation.kind === 'straighten') values.degrees = operation.angleMillidegrees / 1000;
@@ -117,7 +126,7 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
   const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
   const answer = (offer: AskToolOffer, asks: boolean): Outcome => {
-    const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, readToolValues(command, offer.words.get(command.id) ?? text, { ...EXAM_PHOTO, dpi: 72 }, commands)?.said ?? {}] as const));
+    const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, valuesOn(command, offer.words.get(command.id) ?? text, commands)] as const));
     return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], asks };
   };
   const nothing: Outcome = { steps: [], offers: [], offered: [], asks: false };

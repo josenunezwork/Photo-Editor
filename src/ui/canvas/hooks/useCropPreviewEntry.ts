@@ -66,7 +66,7 @@ export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, z
  * Rotate would wait on it, and Undo would take it away instead of the last edit.
  */
 export function cropFrameAtRest(live: CanvasInteraction, photo = useEditorStore.getState().document): boolean {
-  if (live?.type !== 'crop' || live.angle || live.drag || live.turn || live.turning || live.horizon || live.drawHorizon) return false;
+  if (live?.type !== 'crop' || live.angle || live.drag || live.turn || live.turning || live.horizon) return false;
   if (!photo) return false;
   const start = sessionCropRect(useEditorStore.getState().toolOptions.cropAspectRatio, photo);
   return near(live.rect.x, start.x) && near(live.rect.y, start.y) && near(live.rect.w, start.w) && near(live.rect.h, start.h);
@@ -97,20 +97,26 @@ function visible(node: HTMLElement): boolean {
  * CropActionStrip owns field drafts and useCanvasInteraction owns crop geometry.
  */
 export function useCropPreviewEntry(ports: Ports) {
+  // Always read the latest rendered ports so callers that capture `start` before an edit or Undo never see a stale document.
+  const portsRef = useRef(ports);
+  portsRef.current = ports;
   const entryRef = useRef<Entry | null>(null);
   /** The frame at rest as last painted. When it stops being one untouched, the photo or the ratio changed under it. */
   const restingRef = useRef<CanvasInteraction>(null);
   const viewRef = useRef(useEditorStore.getState().viewport);
   /** The applied crop whose result is still gliding to its place. */
   const landingRef = useRef<RectInteraction['applying']>(undefined);
+  /** Frame handed to `setInteraction` by `start` before the tool-switch render commits; keeps `drawHorizon` from being replaced by a plain resting frame. */
+  const pendingStartRef = useRef<RectInteraction | null>(null);
 
   const eligible = (entering = true): boolean => {
+    const currentPorts = portsRef.current;
     const live = useEditorStore.getState(), tabs = useDocumentTabsStore.getState();
-    const workspace = ports.containerRef.current, canvas = ports.canvasRef.current;
-    const compositor = ports.compositorRef.current, state = ports.state;
+    const workspace = currentPorts.containerRef.current, canvas = currentPorts.canvasRef.current;
+    const compositor = currentPorts.compositorRef.current, state = currentPorts.state;
     const activeTab = entering ? tabs.tabs.find((tab) => tab.id === tabs.activeTabId) : null;
     try { live.assertDocumentTransitionIdle(); live.assertDocumentMutationAuthority(); } catch { return false; }
-    return !!live.document && live.document === ports.document && live.document.revision >= 0
+    return !!live.document && live.document === currentPorts.document && live.document.revision >= 0
       && live.activeTool === 'crop' && !live.hubOpen && !!live.resourceBridge
       && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
       && !live.studioPublicationTransitionQuarantine && !live.opacityDraft && !live.effectDraft
@@ -120,7 +126,7 @@ export function useCropPreviewEntry(ports: Ports) {
       && !useCreativeStudioLayoutStore.getState().open
       && !!workspace && visible(workspace) && workspace.getAttribute('aria-busy') !== 'true'
       && !!canvas && visible(canvas) && canvas.width > 0 && canvas.height > 0
-      && !!compositor && !compositor.isContextLost() && !ports.otherWorkIsActive()
+      && !!compositor && !compositor.isContextLost() && !currentPorts.otherWorkIsActive()
       && (!entering || (!state.panRef.current && !state.pinchRef.current && !state.spacePressedRef.current
         && state.touchPointersRef.current.size === 0 && state.touchGesturePointerIdsRef.current.size === 0
         && !state.strokeRef.current && !state.quickMaskStrokeRef.current && !state.cloneRef.current
@@ -131,34 +137,38 @@ export function useCropPreviewEntry(ports: Ports) {
   };
 
   const sourceMatches = (entry: Entry): boolean => {
+    const currentPorts = portsRef.current;
     const live = useEditorStore.getState();
     return live.document === entry.source.deref() && !!live.document
       && live.document.revision === entry.revision && live.history === entry.history.deref()
       && live.resourceBridge === entry.bridge.deref() && !!live.resourceBridge
-      && ports.canvasRef.current === entry.canvas.deref() && !!ports.canvasRef.current
+      && currentPorts.canvasRef.current === entry.canvas.deref() && !!currentPorts.canvasRef.current
       && live.documentReplacementEpoch === entry.epoch
       && useDocumentTabsStore.getState().activeTabId === entry.tabId;
   };
 
   const retire = (entry: Entry) => {
+    const currentPorts = portsRef.current;
     entry.retired = true;
     entry.pendingFocus = false;
     entry.opener = null;
-    const owned = ports.state.interactionRef.current === entry.interaction.deref();
+    pendingStartRef.current = null;
+    const owned = currentPorts.state.interactionRef.current === entry.interaction.deref();
     if (owned) {
-      ports.state.interactionRef.current = null;
-      ports.state.setInteraction(null);
+      currentPorts.state.interactionRef.current = null;
+      currentPorts.state.setInteraction(null);
     }
     const live = useEditorStore.getState();
     const reopens = owned && live.activeTool === 'crop' && !!live.document
       && !fullResolutionBlockReason(live.document.id) && eligible();
-    ports.showToast(reopens ? COPY.reset : owned ? COPY.ended : COPY.retired, 'info');
+    currentPorts.showToast(reopens ? COPY.reset : owned ? COPY.ended : COPY.retired, 'info');
   };
 
   const current = (): boolean => {
+    const currentPorts = portsRef.current;
     const entry = entryRef.current;
     if (!entry) return true;
-    if (!ports.state.interactionRef.current || ports.state.interactionRef.current.type !== 'crop') {
+    if (!currentPorts.state.interactionRef.current || currentPorts.state.interactionRef.current.type !== 'crop') {
       entryRef.current = null;
       return true;
     }
@@ -171,14 +181,14 @@ export function useCropPreviewEntry(ports: Ports) {
     if (useEditorStore.getState().activeTool !== 'crop') { entryRef.current = null; return true; }
     const sameSource = sourceMatches(entry);
     if (!sameSource || !eligible(false)) {
-      const workspace = ports.containerRef.current, canvas = ports.canvasRef.current;
+      const workspace = currentPorts.containerRef.current, canvas = currentPorts.canvasRef.current;
       // An open menu or popover makes the workspace inert without changing the photo: wait until it closes.
       if (sameSource && (!workspace || !visible(workspace) || !canvas || !visible(canvas))) return false;
-      if (cropFrameAtRest(ports.state.interactionRef.current, entry.source.deref() ?? undefined)) {
+      if (cropFrameAtRest(currentPorts.state.interactionRef.current, entry.source.deref() ?? undefined)) {
         entryRef.current = null;
         if (!sameSource) {
-          ports.state.interactionRef.current = null;
-          ports.state.setInteraction(null);
+          currentPorts.state.interactionRef.current = null;
+          currentPorts.state.setInteraction(null);
         }
         return sameSource;
       }
@@ -189,16 +199,17 @@ export function useCropPreviewEntry(ports: Ports) {
   };
 
   const focus = (entry: Entry): boolean => {
+    const currentPorts = portsRef.current;
     if (!entry.pendingFocus || entry.retired || !sourceMatches(entry) || !eligible()) return false;
     const active = globalThis.document.activeElement;
-    const workspace = ports.containerRef.current;
+    const workspace = currentPorts.containerRef.current;
     if (!globalThis.document.hasFocus() || !(active instanceof HTMLElement) || (active !== entry.opener?.deref() && active !== workspace
       && !active.closest('[data-crop-preview="true"]'))) {
       entry.pendingFocus = false;
       entry.opener = null;
       return false;
     }
-    const focusGeometry = ports.completionRef.current?.focusGeometry;
+    const focusGeometry = currentPorts.completionRef.current?.focusGeometry;
     if (!focusGeometry) return false;
     if (entry.reset || active.closest('[data-crop-ratio]')) {
       // Reset, or trying shapes one after another: arrow keys stay in the row, and after a click Enter and the arrows are the frame's.
@@ -241,6 +252,10 @@ export function useCropPreviewEntry(ports: Ports) {
         return;
       }
     }
+    if (live.activeTool !== 'crop' || applied !== undefined || painted === pendingStartRef.current
+      || (pendingStartRef.current && entryRef.current?.source.deref() !== live.document)) {
+      pendingStartRef.current = null;
+    }
     const stale = applied !== undefined
       || (painted !== null && painted === restingRef.current && painted === interactionRef.current && !cropFrameAtRest(painted));
     if (stale) {
@@ -249,7 +264,9 @@ export function useCropPreviewEntry(ports: Ports) {
     }
     if (interactionRef.current === null && live.activeTool === 'crop' && live.document
       && !fullResolutionBlockReason(live.document.id) && eligible()) {
-      interactionRef.current = cropFrame(sessionCropRect(live.toolOptions.cropAspectRatio, live.document));
+      const pending = pendingStartRef.current;
+      pendingStartRef.current = null;
+      interactionRef.current = pending ?? cropFrame(sessionCropRect(live.toolOptions.cropAspectRatio, live.document));
       setInteraction(interactionRef.current);
     } else if (stale) setInteraction(null);
     restingRef.current = cropFrameAtRest(interactionRef.current) ? interactionRef.current : null;
@@ -271,13 +288,14 @@ export function useCropPreviewEntry(ports: Ports) {
    * focus goes on to where the person sent it.
    */
   const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
+    const currentPorts = portsRef.current;
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
-    if (!live.document) { ports.showToast(COPY.noDocument, 'refused'); return false; }
+    if (!live.document) { currentPorts.showToast(COPY.noDocument, 'refused'); return false; }
     const blocked = fullResolutionBlockReason(live.document.id);
-    if (blocked) { ports.showToast(blocked, 'refused'); return false; }
-    if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'refused'); return false; }
-    const open = ports.state.interactionRef.current;
+    if (blocked) { currentPorts.showToast(blocked, 'refused'); return false; }
+    if (!current() || !eligible()) { currentPorts.showToast(COPY.unavailable, 'refused'); return false; }
+    const open = currentPorts.state.interactionRef.current;
     // The selection was made on the photo as it stands, so its box starts unturned.
     const reset = source === 'canvas' && opener !== undefined && !refit;
     const priorCrop = open?.type === 'crop' && source === 'canvas' && !reset ? open : null;
@@ -287,7 +305,7 @@ export function useCropPreviewEntry(ports: Ports) {
         : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
-      ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
+      currentPorts.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
       return false;
     }
     const { turnTo } = useCropSession.getState();
@@ -298,7 +316,7 @@ export function useCropPreviewEntry(ports: Ports) {
       ...(priorCrop ? { constrain: priorCrop.constrain } : {}),
       ...(drawHorizon ? { drawHorizon: true } : {}),
     };
-    const bridge = live.resourceBridge, canvas = ports.canvasRef.current;
+    const bridge = live.resourceBridge, canvas = currentPorts.canvasRef.current;
     if (!bridge || !canvas) return false;
     const entry: Entry = {
       source: new WeakRef(live.document), history: new WeakRef(live.history), interaction: new WeakRef(interaction),
@@ -310,8 +328,9 @@ export function useCropPreviewEntry(ports: Ports) {
       retired: false,
     };
     entryRef.current = entry;
-    ports.state.interactionRef.current = interaction;
-    ports.state.setInteraction(interaction);
+    pendingStartRef.current = interaction;
+    currentPorts.state.interactionRef.current = interaction;
+    currentPorts.state.setInteraction(interaction);
     return true;
   };
 

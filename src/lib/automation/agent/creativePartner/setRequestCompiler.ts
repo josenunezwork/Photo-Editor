@@ -2,7 +2,11 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { MeasuredPhotoCorrection } from './measuredPhotoCorrection';
-import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import {
+  interpretCreativeAssignmentLocallyV1,
+  splitCreativeAssignmentSubmissionV1,
+  splitLocalCreativeAssignmentSubmissionV1,
+} from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { plainSetWords, withoutPurpose } from './setPlainWords';
 import { setGeometryAsOnePhoto } from './setPhotoGeometry';
@@ -388,6 +392,33 @@ export function readAskSetRequest(
     ? taken(framed) : compiled;
 }
 
+const OPEN_PHOTO_COUNT_RE = /\ball (?:two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?) (open (?:photos|images))\b/giu;
+
+function extractSetBody(source: string): {
+  readonly body: string;
+  readonly referenceLook: AskSetReferenceIntent | null;
+} {
+  let body = source;
+  // A ratio's colon ("make all of these 16:9") heads no list. Check the header via spelling repair so a typo like "on all phots:" still strips from literal text.
+  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):(?!\d)\s*(.+)$/iu.exec(body);
+  if (header) {
+    const headWords = repairAskSpellingV1(header[1]!).text.replace(OPEN_PHOTO_COUNT_RE, 'all $1');
+    if (hasExplicitSetTarget(headWords) && !/\b(?:consistent|uniform)\b/iu.test(headWords)) {
+      body = header[2]!;
+    }
+  }
+  // A consistency header describes the clauses that follow, rather than an engine task.
+  const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\b(?:consistent|uniform)\s*:\s*(.+)$/iu.exec(body);
+  if (colonSplit) body = colonSplit[1]!.trim();
+
+  const refParsed = body ? parseReferenceLookClause(body) : null;
+  if (refParsed) return { body: refParsed.remainder, referenceLook: refParsed.reference };
+  const repairedRef = body ? parseReferenceLookClause(repairAskSpellingV1(body).text) : null;
+  return repairedRef
+    ? { body: repairedRef.remainder, referenceLook: repairedRef.reference }
+    : { body, referenceLook: null };
+}
+
 function compileAskSetRequest(
   rawText: string,
   options: ReadAskSetRequestOptions = {},
@@ -444,10 +475,7 @@ function compileAskSetRequest(
   }
 
   // "All" chooses the open tabs. The review shows their live count before any Keep.
-  const setWords = repaired.replace(
-    /\ball (?:two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?) (open (?:photos|images))\b/giu,
-    'all $1',
-  );
+  const setWords = repaired.replace(OPEN_PHOTO_COUNT_RE, 'all $1');
   const explicitSet = hasExplicitSetTarget(setWords);
   const projectOnlyContext = options.hasOpenDocument === false && (options.availableSetCount ?? 0) > 0;
   if (!explicitSet && !projectOnlyContext) return null;
@@ -456,18 +484,16 @@ function compileAskSetRequest(
   const subjectFilter = detectSubjectFilter(repaired);
   const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
-  // A ratio's colon ("make all of these 16:9") heads no list.
-  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):(?!\d)\s*(.+)$/iu.exec(setWords);
-  let working = header && hasExplicitSetTarget(header[1]!) && !/\b(?:consistent|uniform)\b/iu.test(header[1]!)
-    ? header[2]! : setWords;
-  // A consistency header describes the clauses that follow, rather than an engine task.
-  const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\b(?:consistent|uniform)\s*:\s*(.+)$/iu.exec(working);
-  if (colonSplit) working = colonSplit[1]!.trim();
-
-  const refParsed = working ? parseReferenceLookClause(working) : null;
-  const referenceLook = refParsed?.reference ?? null;
-  if (refParsed) working = refParsed.remainder;
-
+  const { body: workingRaw, referenceLook } = extractSetBody(stripConversationalEdgesV1(rawText));
+  const literalParts = workingRaw ? splitCreativeAssignmentSubmissionV1(workingRaw) : [];
+  const repairedLiteralParts = literalParts.map(clause =>
+    splitLocalCreativeAssignmentSubmissionV1(
+      stripConversationalEdgesV1(repairAskSpellingV1(clause).text).replace(OPEN_PHOTO_COUNT_RE, 'all $1'),
+    ).map(piece => stripConversationalEdgesV1(piece)),
+  );
+  const working = workingRaw
+    ? stripConversationalEdgesV1(repairAskSpellingV1(workingRaw).text).replace(OPEN_PHOTO_COUNT_RE, 'all $1')
+    : '';
   const rawParts = working ? splitLocalCreativeAssignmentSubmissionV1(working) : [];
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
@@ -479,16 +505,19 @@ function compileAskSetRequest(
   let frameSize: AskSetBackgroundFillIntent['frameSize'];
   const directParts: string[] = [];
   const engineParts: string[] = [];
+  let literalCursor = 0;
 
   for (const part of rawParts) {
     let words = stripSetFramingWords(part);
     // A colour suffix may share a clause with tone matching: “consistent on white”.
     // Only consume a complete colour/background phrase; scene descriptions remain engine words.
+    let strippedBackgroundSuffix = false;
     const onBackground = /\s+(on (?:a )?[a-z -]+?(?: backgrounds?| backdrops?)?)$/iu.exec(words);
     if (onBackground) {
       const bg = parseBackgroundClause(onBackground[1]!, mentionsConsistent || subjectFilter === 'product');
       if (bg) {
         backgroundFill = bg;
+        strippedBackgroundSuffix = true;
         words = words.slice(0, onBackground.index).replace(/^(?:put|place|set) it$/iu, '').trim();
       }
     }
@@ -528,7 +557,23 @@ function compileAskSetRequest(
     if (localCompilerServesWords(singlePhotoWords, geometry)) {
       directParts.push(singlePhotoWords);
     } else {
-      engineParts.push(singlePhotoWords);
+      // Words handed to the image engine keep what the person typed, never everyday rewrites meant for local readers.
+      const partKey = stripConversationalEdgesV1(part);
+      let engineWords = singlePhotoWords;
+      for (let i = literalCursor; i < literalParts.length; i++) {
+        const mapped = repairedLiteralParts[i]!;
+        if (mapped.length === 1 && mapped[0] === partKey) {
+          literalCursor = i + 1;
+          let origClause = stripSetFramingWords(literalParts[i]!);
+          if (strippedBackgroundSuffix) {
+            const origBg = /\s+(on (?:a )?[a-z -]+?(?: backgrounds?| backdrops?)?)$/iu.exec(origClause);
+            if (origBg) origClause = origClause.slice(0, origBg.index).replace(/^(?:put|place|set) it$/iu, '').trim();
+          }
+          if (origClause) engineWords = origClause;
+          break;
+        }
+      }
+      engineParts.push(engineWords);
     }
   }
 

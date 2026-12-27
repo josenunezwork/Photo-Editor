@@ -16,7 +16,7 @@ function renderRuns(content: string, runs: readonly TextRun[] | undefined, scale
   let cur = 0;
   for (const r of runs) {
     if (r.start > cur) out.push(<span key={`g${cur}`}>{content.slice(cur, r.start)}</span>);
-    out.push(<span key={`r${r.start}`} style={{ ...(r.style.color ? { color: r.style.color } : {}), ...(r.style.fontWeight ? { fontWeight: r.style.fontWeight } : {}), ...(r.style.fontSize ? { fontSize: Math.max(3, r.style.fontSize * scale) } : {}) }}>{content.slice(r.start, r.end)}</span>);
+    out.push(<span key={`r${r.start}`} style={{ ...(r.style.color ? { color: r.style.color } : {}), ...(r.style.fontWeight ? { fontWeight: r.style.fontWeight } : {}), ...(r.style.fontSize ? { fontSize: Math.max(3, r.style.fontSize * scale) } : {}), ...(r.style.letterSpacing !== undefined ? { letterSpacing: r.style.letterSpacing * scale } : {}) }}>{content.slice(r.start, r.end)}</span>);
     cur = r.end;
   }
   if (cur < content.length) out.push(<span key={`t${cur}`}>{content.slice(cur)}</span>);
@@ -38,12 +38,12 @@ function renderText(text: CalendarTextSpec, scale: number) {
       const start = off, end = off + line.length; off = end + 1;
       if (!line.trim()) return null;
       const lineRuns = text.runs?.map((run) => ({ start: Math.max(start, run.start) - start, end: Math.min(end, run.end) - start, style: run.style })).filter((run) => run.end > run.start);
-      return <div key={`${text.id}-${r}`} style={{ ...base, top: (text.y + r * step) * scale, lineHeight: 1, whiteSpace: 'pre' }}>{renderRuns(line, lineRuns, scale)}</div>;
+      return <div key={`${text.id}-${r}`} style={{ ...base, top: (text.y + r * step) * scale, lineHeight: 1, whiteSpace: 'pre', ...(text.overflow === 'clip' ? { overflowX: 'clip' } : {}) }}>{renderRuns(line, lineRuns, scale)}</div>;
     });
   }
-  const wraps = text.boxWidth !== undefined && text.boxHeight !== undefined;
+  const wraps = text.boxWidth !== undefined && text.boxHeight !== undefined && text.boxHeight > text.fontSize * text.lineHeight * 1.35;
   return (
-    <div key={text.id} style={{ ...base, top: text.y * scale, ...(text.boxHeight !== undefined ? { height: text.boxHeight * scale } : {}), lineHeight: wraps ? text.lineHeight : 1, whiteSpace: wraps ? 'pre-wrap' : 'pre', overflow: text.overflow === 'clip' ? 'hidden' : 'visible' }}>
+    <div key={text.id} style={{ ...base, top: text.y * scale, ...(text.boxHeight !== undefined ? { height: text.boxHeight * scale } : {}), lineHeight: wraps ? text.lineHeight : 1, whiteSpace: wraps ? 'pre-wrap' : 'pre', ...(text.overflow === 'clip' ? (wraps ? { overflow: 'hidden' } : { overflowX: 'clip' }) : { overflow: 'visible' }) }}>
       {renderRuns(text.content, text.runs, scale)}
     </div>
   );
@@ -102,7 +102,7 @@ export function CalendarPagePreview({ layout, photo, maxWidth, maxHeight, onFocu
         )}
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${layout.width} ${layout.height}`}>
           {layout.rules.map((r) => <line key={r.id} stroke={r.color} strokeDasharray={r.dash?.join(' ')} strokeWidth={Math.max(r.width, 1 / Math.max(0.01, scale))} x1={r.x1} x2={r.x2} y1={r.y1} y2={r.y2} />)}
-          {layout.dots.map((d) => <circle cx={d.cx} cy={d.cy} fill={d.color} key={d.id} r={Math.max(d.radius, 1.4 / Math.max(0.01, scale))} />)}
+          {layout.dots.map((d) => <circle cx={d.cx} cy={d.cy} fill={d.color} key={d.id} r={Math.max(d.radius, 1.15 / Math.max(0.01, scale))} />)}
         </svg>
         {layout.texts.map((t) => renderText(t, scale))}
       </div>

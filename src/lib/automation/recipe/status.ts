@@ -20,6 +20,8 @@ export interface AutomationStatusViewport {
 }
 
 export interface AutomationStatusAdjustment {
+  /** Made under a selection, it changes only what was selected: without this a program takes such a step for one on the whole photo and undoes it. */
+  changes: 'selected area' | 'whole layer';
   name: string;
   number: number;
   on: boolean;
@@ -179,6 +181,7 @@ function layerAdjustments(layer: Layer): AutomationStatusAdjustment[] {
   for (let index = layer.effects.length - 1; index >= 0; index -= 1) {
     const node = layer.effects[index]!;
     adjustments.push({
+      changes: node.area ? 'selected area' : 'whole layer',
       name: effectName(node),
       number: layer.effects.length - index,
       on: node.enabled,

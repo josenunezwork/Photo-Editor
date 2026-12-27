@@ -2286,16 +2286,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const beginConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.begin(
-    convolveRef, getDrawableTarget, { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget, mode: toolOptions.blurSharpenMode, paintFrameFlushPortRef, rate: toolOptions.blurSharpenRate, showToast }, event, docPoint,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, showToast, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+    convolveRef, getDrawableTarget, { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget, mode: toolOptions.blurSharpenMode, paintFrameFlushPortRef, rate: toolOptions.blurSharpenRate, restoreTarget, showToast, steadyHost: isSteadyEnabled('blurSharpen', toolOptions) ? steadyHost() : undefined, toolOptions, zoom: viewport.zoom }, event, docPoint,
+  ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, restoreTarget, showToast, steadyHost, toolOptions, viewport.zoom]);
 
   const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.continue(
-    convolveRef, getDrawableTarget, { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, document, smoothing: toolOptions.brushSmoothing }, event, docPoint,
-  ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, document, getDrawableTarget, toolOptions.brushSmoothing]);
+    convolveRef, getDrawableTarget, { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, document, smoothing: toolOptions.brushSmoothing, steadyHost: steadyHostRef.current ?? undefined }, event, docPoint,
+  ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, document, getDrawableTarget, steadyHostRef, toolOptions.brushSmoothing]);
 
-  const finishConvolve = useCallback((pointerId: number) => finishTrackingLine(pointerId, convolveRef.current, (commits) => convolveSessionMachine.finish(
-    convolveRef, getDrawableTarget, { applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget, restoreTarget, document, planTileHistory, showToast, ...commits }, pointerId,
-  )), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, document, finishTrackingLine, getDrawableTarget, planTileHistory, restoreTarget, showToast]);
+  const finishConvolve = useCallback((pointerId: number) => {
+    try {
+      return finishTrackingLine(pointerId, convolveRef.current, (commits) => convolveSessionMachine.finish(
+        convolveRef, getDrawableTarget, { applyImageReplaceScoped, beginBusyOverlay: beginWandBusyOverlay, brushOptions: brushOptionsForEffect, compositorRef, copyTarget, restoreTarget, document, planTileHistory, showToast, steadyHost: steadyHostRef.current ?? undefined, ...commits }, pointerId,
+      ));
+    } finally {
+      if (!convolveRef.current) steadyHostRef.current?.disposeConvolve();
+    }
+  }, [applyImageReplaceScoped, beginWandBusyOverlay, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, document, finishTrackingLine, getDrawableTarget, planTileHistory, restoreTarget, showToast, steadyHostRef]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget, { applyImageReplaceScoped, compositorRef, copyTarget, options: smudgeOptions, paintFrameFlushPortRef, showToast }, event, docPoint,
@@ -4491,6 +4497,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     for (const ref of [cloneRef, convolveRef, smudgeRef] as const) {
       const session = ref.current;
       if (session?.pointerId !== pointerId) continue;
+      if (ref === convolveRef) steadyHostRef.current?.disposeConvolve();
       bridge?.restoreLayer(session.backupId, session.layerId);
       session.sourceSnapshot?.dispose();
       bridge?.disposeBackup(session.backupId);
@@ -4571,6 +4578,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (convolve) {
+      steadyHostRef.current?.disposeConvolve();
       bridge?.restoreLayer(convolve.backupId, convolve.layerId);
       convolve.sourceSnapshot?.dispose();
       bridge?.disposeBackup(convolve.backupId);
@@ -6669,6 +6677,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (convolve?.pointerId === event.pointerId) {
+        steadyHostRef.current?.disposeConvolve();
         bridge?.restoreLayer(convolve.backupId, convolve.layerId);
         convolve.sourceSnapshot?.dispose();
         bridge?.disposeBackup(convolve.backupId);
@@ -7304,7 +7313,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
         // An untouched frame has nothing to give back: Esc leaves Crop, as Cancel does. `useCropPutAway` clears the frame.
-        if (cropFrameAtRest(interaction)) useEditorStore.getState().setActiveTool('move');
+        if (cropFrameAtRest(interaction) && !interaction.drawHorizon) useEditorStore.getState().setActiveTool('move');
         else cancelCropStep(interaction);
         event.preventDefault();
         return;
@@ -7330,7 +7339,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || quickSelect.cancel() || straightPaintGesture?.retire() || steadyHostRef.current?.cancelLassoSnap()) {
+        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || steadyHostRef.current?.cancelConvolveRefine() || quickSelect.cancel() || straightPaintGesture?.retire() || steadyHostRef.current?.cancelLassoSnap()) {
           event.preventDefault();
           return;
         }

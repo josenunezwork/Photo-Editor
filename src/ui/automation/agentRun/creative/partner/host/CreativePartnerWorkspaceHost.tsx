@@ -17,7 +17,6 @@ import { requestProjectInstructions, requestProjectMethods } from '@/ui/projects
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
 import { ASK_FIX_TURN, retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { markAskPhotoKeepTakenOff, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
@@ -51,7 +50,8 @@ import { AskConversationNotSaved, askConversationNote, askProjectNeedYouCount, u
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { useAskClearedThread } from './useAskClearedThread';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests, restoreAskPhotoMessages } from './askDocumentConversations';
+import { useAskPhotoConversationStore } from './useAskPhotoConversationStore';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -130,6 +130,7 @@ import {
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { sendDropsAskMark } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
+import { useAskCutoutFinder } from './useAskCutoutFinder';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
@@ -778,18 +779,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!projectThreadVisible) conversation.messages = messages;
     conversation.text = draft.text;
   }, [conversation, messages, draft.text, projectThreadVisible]);
-  const [photoStorageFailed, setPhotoStorageFailed] = useState(false);
-  const previousStorageKey = useRef(documentWorkspace.storageKey);
-  useLayoutEffect(() => {
-    const key = documentWorkspace.storageKey;
-    const changed = previousStorageKey.current !== key;
-    previousStorageKey.current = key;
-    if (changed && key && messages.length === 0) {
-      const restored = restoreAskPhotoMessages(key);
-      if (restored.length) { setDocumentMessages(restored); return; }
-    }
-    if (!projectThreadVisible) setPhotoStorageFailed(key ? !writeAskPhotoConversation(key, messages) : false);
-  }, [messages, documentWorkspace.storageKey, projectThreadVisible]);
+  const photoStorageFailed = useAskPhotoConversationStore(documentWorkspace.storageKey, messages, projectThreadVisible, setDocumentMessages);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
     if (restoringRef.current) return;
     setMessages(current => {
@@ -2232,7 +2222,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   /** The set request whose turn may say it stayed here: this device's words only, and only while the set confirms it. */
-  const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null);
+  const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null); useAskCutoutFinder({ active, documentId: currentDocumentId, mounted, sessionRef, admitSource, setMessages, clearFailure: () => { setSubjectSourceFailure(null); setFailure(null); } });
   const recordSetSubmission = (text: string, onDevice = false): AskSetReplyHandler => {
     const reply = recordSetRequest(text, onDevice);
     const next = { text: '', context: null };

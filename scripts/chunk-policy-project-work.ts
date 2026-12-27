@@ -17,6 +17,7 @@ export const PROJECT_WORK_SOURCE_PATHS = {
     'src/lib/automation/project/jobs/coordinator.ts',
     'src/lib/automation/project/jobs/creativeSeriesRuntimeCopy.ts',
     'src/lib/automation/project/jobs/projectBatchExecutor.ts',
+    'src/lib/automation/project/jobs/projectBatchFinishedReport.ts',
     'src/lib/automation/project/jobs/projectBatchPlan.ts',
     'src/lib/automation/project/jobs/projectBatchRetention.ts',
     'src/lib/automation/project/resolveProjectTargetCriteria.ts',

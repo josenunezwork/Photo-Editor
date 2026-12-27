@@ -51,6 +51,8 @@ The line of steps above the photos counts how far you are. Click a number to see
 | **Checked** | Photos you decided about: kept, sent as the original, or left out |
 | **Delivered** | Photos that were exported and have not changed since |
 
+Once you have edited or exported some photos, a **to do** count beside the progress bar filters to the chosen photos still untouched; press Escape to clear a filter before leaving the project.
+
 Double-click a photo to work on it in the editor. With several chosen, **Open** puts each in a tab of its own, 12 at a
 time.
 
@@ -80,8 +82,9 @@ again in this or another project. A look can also be saved to a file and
 ### Make a whole project shop-ready
 
 **Project options ▸ Make Shop-Ready** puts every product on a white square at the same size, with a soft shadow. It
-starts at once and shows each photo as it is done. **Undo All** puts everything back. A photo with a doubtful cut-out, or
-with layers of its own, stays as it was and is listed.
+starts at once, leaves out photos you have already edited, and shows each photo as it is done. **Undo All** puts
+everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
+listed photo to open it ready to mend and step through the rest with **Save & Next Photo**.
 
 ![Eight products in a project, each on a white square at the same size](../screenshots/shop-ready.webp)
 
@@ -136,7 +139,7 @@ If you have a product export from your shop, **Project options ▸ Match to a Pr
 When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them. Before
 that, **Export Photos…** stands at the top. While the page makes its own offer, you find it under **Project options**.
 
-- JPEG, PNG or WebP, at full size or a size you type, and if you like a second size in the same export.
+- JPEG, PNG or WebP, at full size, a long edge, or a square (with **Enlarge Them** when smaller photos should fill the square), and if you like a second size in the same export.
 - **Keep each file under** a number of KB, for shops that set a limit.
 - File names from the photo's name, a number, or product details.
 - One ZIP file, or straight into a folder where the browser allows it.

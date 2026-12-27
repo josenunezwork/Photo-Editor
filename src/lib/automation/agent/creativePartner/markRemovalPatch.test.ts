@@ -256,6 +256,8 @@ describe('local mark removal', () => {
     expect(readMarkRemovalRequest('remove this and warm it', { markedArea: true })).toBeNull();
     expect(readMarkRemovalRequest('make this brighter', { markedArea: true })).toBeNull();
     expect(readMarkRemovalRequest('remove this text from the product', { markedArea: true })).toMatchObject({ supported: false });
+    expect(readMarkRemovalRequest('remove this from the photo', { markedArea: true })).toMatchObject({ target: 'mark', supported: true });
+    expect(readMarkRemovalRequest('remove this from the photo')).toBeNull();
     // “Remove something…” leaves only the verb in the box, for the mark to say what.
     for (const bare of ['Remove ', 'please erase', 'Remove here', 'remove something', 'Remove. Keep everything else unchanged']) {
       expect(readMarkRemovalRequest(bare)).toBeNull();

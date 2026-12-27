@@ -24,7 +24,10 @@ import { type AutomationRecipe, type AutomationRecipeVariables, type AutomationV
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
+import { untouchedAdjustmentReason } from '@/lib/automation/recipe/commandValues/adjustments';
 import { isRecord } from '@/lib/guards';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 /**
@@ -48,10 +51,16 @@ export interface AutomationMutationExecutorDeps {
   runTaskPack: (id: string, session: AutomationRuntimeSession, source: AutomationReportSource) => Promise<AutomationRunResult | AutomationVariantRunResult>;
 }
 
+/** The adjustment that is chosen in the Adjust panel; one just added is. */
+function chosenAdjustment(): AdjustmentNode | undefined {
+  const { document, selectedEffectId } = useEditorStore.getState();
+  return activeLayerOf(document)?.effects.find(({ id }) => id === selectedEffectId);
+}
+
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
   outcome: EditorCommandOutcomeV1;
-  /** Why nothing changed, in the words the person reads on the screen. */
+  /** Why nothing changed, in the words the person reads on the screen; with `completed`, why the photo looks as before although a step was added. */
   reason?: string;
   receipt: unknown;
   status: AutomationEditorStatus;
@@ -190,7 +199,9 @@ export class AutomationMutationExecutor {
       : prepared.parameters !== null || documentChanged ? 'completed'
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';
-    return { command: prepared.descriptor, outcome, ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
+    const reason = outcome === 'unverified' ? declined
+      : outcome === 'completed' && prepared.parameters === null ? untouchedAdjustmentReason(prepared.descriptor.id, chosenAdjustment()) : null;
+    return { command: prepared.descriptor, outcome, ...(reason ? { reason } : {}), receipt: execution.result, status, statusBefore };
   }
 
   async runRecipeInSession(
