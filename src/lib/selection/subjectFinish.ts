@@ -216,8 +216,9 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
   if (!small || !found) return null;
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const outlined = (seed === found.seed ? lookCloser(small, found, x, y) : null) ?? fitSubjectOutline(seed, found.width, found.height, small);
-    const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
+    const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
+    // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
+    const alpha = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
   };
@@ -233,8 +234,8 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
 export async function cutThingInRing(ring: Uint8Array, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
   const small = await ports.preview(), found = small && ring.length === small.width * small.height ? lookInRing(small, ring) : null;
   if (!small || !found) return null;
-  const alpha = small.width === width && small.height === height ? found : await ports.refine(found, { width: small.width, height: small.height });
-  return alpha?.length === width * height ? { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null } : null;
+  const alpha = small.width === width && small.height === height ? found : enlarged(found, small.width, small.height, width, height);
+  return { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null };
 }
 
 /** The place in `mask` that lies deepest inside it, from 0 to 1. */
