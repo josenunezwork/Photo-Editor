@@ -436,4 +436,29 @@ describe('One Undo for a whole Keep All', () => {
     await act(() => hook.result.current.handleFollowUp('undo', () => (text => { typedReplies.push(text); })));
     expect(typedReplies.at(-1)).toBe('Undid 2 photos.');
   });
+
+  it('replaces "Keeping X of Y…" with a stopped summary when Keep All is stopped part-way, and Undo All reverts those kept photos', async () => {
+    await installLibraryWrites();
+    const saveMod = await import('@/ui/projects/saveProjectEdit');
+    const origImpl = vi.mocked(saveMod.saveProjectEdit).getMockImplementation()!;
+    let saved = 0;
+    const { hook, replies } = mountController();
+    vi.mocked(saveMod.saveProjectEdit).mockImplementation(async (...args) => {
+      const res = await origImpl(...args);
+      saved += 1;
+      if (saved === 2) hook.result.current.stop();
+      return res;
+    });
+    const intent = readAskSetRequest('make all photos warmer', { hasOpenDocument: false, availableSetCount: 6 });
+    await act(() => hook.result.current.startSetDraft(intent!));
+    await act(() => hook.result.current.keepAll());
+
+    expect(replies.at(-1)?.text).toBe('Stopped after keeping 2 of 6 photos.');
+    expect(replies.some(entry => entry.text.startsWith('Keeping '))).toBe(false);
+    expect(hook.result.current.view.undoAllCount).toBe(2);
+
+    await act(() => hook.result.current.undoAll());
+    expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+    expect(replies.at(-1)?.text).toBe('Undid 2 photos.');
+  });
 });

@@ -694,7 +694,7 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
       {set.preparing || busy ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
-      {!busy && (set.undoAllCount ?? 0) > 0 && set.onUndoAll ? <button type="button" className={ASK_GRID_GHOST} aria-disabled={undoHeld ? 'true' : undefined} data-swap-held={undoHeld ? 'true' : undefined} data-ask-set-grid-undo-all={set.undoAllCount} onClick={event => { if (undoHeld) { event.preventDefault(); return; } set.onUndoAll?.(); }}>{ASK_SET_GRID_COPY.undoAll}</button> : null}
+      {!busy && (set.undoAllCount ?? 0) > 0 && set.onUndoAll ? <button type="button" className={ASK_GRID_GHOST} title={ASK_SET_GRID_COPY.undoAllMeaning(set.undoAllCount!)} aria-disabled={undoHeld ? 'true' : undefined} data-swap-held={undoHeld ? 'true' : undefined} data-ask-set-grid-undo-all={set.undoAllCount} onClick={event => { if (undoHeld) { event.preventDefault(); return; } set.onUndoAll?.(); }}>{ASK_SET_GRID_COPY.undoAll}</button> : null}
       {drafting ? <>
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={busy || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!busy) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>

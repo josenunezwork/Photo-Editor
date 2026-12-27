@@ -26,7 +26,7 @@ export type UndoAllRefusalReason =
 
 export interface UndoAllLeftAlone {
   readonly name: string;
-  readonly reason: UndoAllRefusalReason;
+  readonly reason: Exclude<UndoAllRefusalReason, 'storage-full'>;
 }
 
 /** Whether a refused Undo means the kept version is permanently no longer undoable from this batch. */
@@ -34,9 +34,9 @@ export function isPermanentUndoRefusal(reason: UndoAllRefusalReason): boolean {
   return reason === 'changed';
 }
 
-const REASON_ORDER: readonly UndoAllRefusalReason[] = ['changed', 'unsaved-open', 'slots-full', 'text-edit', 'busy', 'failed'];
+const REASON_ORDER: readonly Exclude<UndoAllRefusalReason, 'storage-full'>[] = ['changed', 'unsaved-open', 'slots-full', 'text-edit', 'busy', 'failed'];
 
-function reasonSentence(reason: UndoAllRefusalReason, names: readonly string[]): string {
+function reasonSentence(reason: Exclude<UndoAllRefusalReason, 'storage-full'>, names: readonly string[]): string {
   const joined = joinNames(names);
   const one = names.length === 1;
   switch (reason) {
@@ -50,8 +50,6 @@ function reasonSentence(reason: UndoAllRefusalReason, names: readonly string[]):
       return `Left ${joined} unchanged because text editing is open.`;
     case 'busy':
       return `Left ${joined} unchanged because ${one ? 'it is' : 'they are'} busy in another tab.`;
-    case 'storage-full':
-      return `Left ${joined} unchanged because storage is full.`;
     case 'failed':
       return `Could not undo ${joined}.`;
   }
@@ -79,6 +77,8 @@ export const ASK_SET_UNDO_ALL_COPY = {
     const tail = leftAloneSentence(leftAlone);
     return tail ? `${head} ${tail}` : head;
   },
+  replyKeepAllStopped: (kept: number, total: number) =>
+    kept > 0 ? `Stopped after keeping ${kept} of ${countNoun(total, 'photo')}.` : 'Stopped. No photo changed.',
   replyUndoAllStopped: (undone: number, total: number, leftAlone: readonly UndoAllLeftAlone[] = []) => {
     const head = undone > 0 ? `Stopped after undoing ${undone} of ${countNoun(total, 'photo')}.` : 'Stopped. Nothing was undone.';
     const tail = leftAloneSentence(leftAlone);

@@ -187,6 +187,23 @@ async function linkedFileToLibraryThumbnail(file: File): Promise<string | null> 
   }
 }
 
+function newestKeepAllActionId(
+  tiles: readonly AskSetTileView[],
+  internalMap: ReadonlyMap<string, InternalTileData>,
+): string | null {
+  let actionId: string | null = null;
+  let newestSeq = -1;
+  for (const tile of tiles) {
+    if (tile.status !== 'kept' || !tile.canUndo) continue;
+    const internal = internalMap.get(tile.id);
+    if (internal?.keepAllActionId && (internal.keptSeq ?? -1) > newestSeq) {
+      newestSeq = internal.keptSeq ?? -1;
+      actionId = internal.keepAllActionId;
+    }
+  }
+  return actionId;
+}
+
 let activeStoredUndoAbort: AbortController | null = null;
 
 /**
@@ -289,12 +306,13 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
             beforeThumbnail: beforeThumbnail ?? undefined,
             beforeImportedSnapshot: entry.beforeImportedSnapshot,
           };
-        } else if (entry.kind === 'handle' && freshRef.originalHandle) {
-          receipt = {
-            kind: 'handle',
+        } else if (
+          (entry.kind === 'handle' && freshRef.originalHandle)
+          || (entry.kind === 'folder' && (entry.folder ?? freshRef.originalFolder))
+        ) {
+          const linkedBase = {
             projectId: batch.projectId,
             refId: entry.refId,
-            handle: freshRef.originalHandle,
             keptTileDocumentId: entry.keptTileDocumentId,
             keptFidelity: entry.keptFidelity,
             keptStorageBytes: entry.keptStorageBytes,
@@ -309,26 +327,9 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
             beforeFileSize: entry.beforeFileSize,
             ...(entry.keepReadFailed ? { keepReadFailed: true as const } : {}),
           };
-        } else if (entry.kind === 'folder' && (entry.folder ?? freshRef.originalFolder)) {
-          receipt = {
-            kind: 'folder',
-            projectId: batch.projectId,
-            refId: entry.refId,
-            folder: (entry.folder ?? freshRef.originalFolder)!,
-            keptTileDocumentId: entry.keptTileDocumentId,
-            keptFidelity: entry.keptFidelity,
-            keptStorageBytes: entry.keptStorageBytes,
-            keptRevision: entry.keptRevision ?? 1,
-            beforeThumbnail: undefined,
-            beforeWidth: entry.beforeWidth ?? freshRef.width,
-            beforeHeight: entry.beforeHeight ?? freshRef.height,
-            beforeLayerCount: entry.beforeLayerCount ?? freshRef.layerCount,
-            beforeRevisionAtAdd: entry.beforeRevisionAtAdd,
-            beforeStorageBytes: entry.beforeStorageBytes,
-            beforeSourceByteHash: entry.beforeSourceByteHash,
-            beforeFileSize: entry.beforeFileSize,
-            ...(entry.keepReadFailed ? { keepReadFailed: true as const } : {}),
-          };
+          receipt = entry.kind === 'handle'
+            ? { kind: 'handle', handle: freshRef.originalHandle!, ...linkedBase }
+            : { kind: 'folder', folder: (entry.folder ?? freshRef.originalFolder)!, ...linkedBase };
         }
 
         if (!receipt) {
@@ -1270,15 +1271,18 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           }
         }
       }
-      if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
+      if (reviewRevisionRef.current === batchReviewRevision) {
         if (keptOrdinals.length > 0) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
         }
+        const saved = keptOrdinals.length > 0 ? savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)) : undefined;
         actionReply?.(
-          COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
+          controller.signal.aborted
+            ? UNDO_ALL_COPY.replyKeepAllStopped(keptOrdinals.length, batchSnapshots.length)
+            : COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
           false,
           actionId,
-          savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)),
+          saved,
         );
       }
     } finally {
@@ -1299,18 +1303,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
   const undoAll = useCallback(async (targetActionId?: string) => {
     if (undoingAll || undoAbortRef.current || refuseWhileBusy()) return;
     const batchReviewRevision = reviewRevisionRef.current;
-    let batchActionId = targetActionId ?? null;
-    if (!batchActionId) {
-      let newestSeq = -1;
-      for (const tile of tilesRef.current) {
-        if (tile.status !== 'kept' || !tile.canUndo) continue;
-        const internal = internalMapRef.current.get(tile.id);
-        if (internal?.keepAllActionId && (internal.keptSeq ?? -1) > newestSeq) {
-          newestSeq = internal.keptSeq ?? -1;
-          batchActionId = internal.keepAllActionId;
-        }
-      }
-    }
+    const batchActionId = targetActionId ?? newestKeepAllActionId(tilesRef.current, internalMapRef.current);
     if (!batchActionId) return;
     const batchTiles = tilesRef.current.filter(
       tile => tile.status === 'kept' && tile.canUndo && internalMapRef.current.get(tile.id)?.keepAllActionId === batchActionId,
@@ -1331,7 +1324,6 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     const leftAlone: UndoAllLeftAlone[] = [];
 
     try {
-      reply(UNDO_ALL_COPY.undoingAll(0, batchTiles.length));
       for (let i = 0; i < batchTiles.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         const tile = batchTiles[i]!;
@@ -1346,7 +1338,6 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
         setUndoProgress({ done: i + 1, total: batchTiles.length });
-        reply(UNDO_ALL_COPY.undoingAll(i + 1, batchTiles.length));
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       if (reviewRevisionRef.current === batchReviewRevision) {
@@ -1364,17 +1355,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             : UNDO_ALL_COPY.replyUndoneAll(undoneCount));
         }
         // Refresh the active keepAllActionId to the newest remaining batch (or null) so the button never sticks.
-        let nextActionId: string | null = null;
-        let newestSeq = -1;
-        for (const tile of tilesRef.current) {
-          if (tile.status !== 'kept' || !tile.canUndo) continue;
-          const internal = internalMapRef.current.get(tile.id);
-          if (internal?.keepAllActionId && (internal.keptSeq ?? -1) > newestSeq) {
-            newestSeq = internal.keptSeq ?? -1;
-            nextActionId = internal.keepAllActionId;
-          }
-        }
-        setKeepAllActionId(nextActionId);
+        setKeepAllActionId(newestKeepAllActionId(tilesRef.current, internalMapRef.current));
       }
     } finally {
       endHubKeep?.();

@@ -955,7 +955,7 @@ export function useAskSetController(options: {
   const hasSelection = Boolean(projectObj && projectPhotoSelection(projectObj.id).length > 0);
 
   let projectLook: AskSetProjectLookOffer | undefined;
-  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !tiles.some(tile => tile.busyAction !== null)) {
+  if (open && projectObj && scope !== 'tabs' && !preparing && !keepingAll && !undoingAll && !tiles.some(tile => tile.busyAction !== null)) {
     const kept = tiles.filter(tile => tile.status === 'kept');
     const records = kept.map(tile => internalMapRef.current.get(tile.id));
     const settings = records[0]?.keptProjectLook;
