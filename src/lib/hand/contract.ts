@@ -106,10 +106,10 @@ function placed(raw: unknown, { box, size }: HandSeen, allowPress = true): HandP
   return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
 }
 
-/** How far around a pushed edge the photo moves along: at least so far that nothing folds, or is stretched much if nothing is asked. */
-function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: number, scale: number): number {
+/** How far around a pushed edge the photo moves along: at least so far that nothing folds, or is stretched much if nothing is asked. A whole thing takes less along, or what stands beside it would move too. */
+function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: number, scale: number, area: boolean): number {
   const most = Math.max(...path.map((p, i) => { const q = to.length > 2 ? to[i]! : nearestOn(p, to[0]!, to[1]!); return Math.hypot(q.x - p.x, q.y - p.y); }));
-  return asked ? Math.max(asked, 3 * most) : Math.max(7 * most, 48 * scale);
+  return asked ? Math.max(asked, 3 * most) : Math.max((area ? 4 : 7) * most, (area ? 24 : 48) * scale);
 }
 
 /** A plan as the photo needs it, or a sentence that says what to change. */
@@ -178,7 +178,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
     const asked = s.size === undefined ? 0 : (s.size as number) * scale, rough = path as HandPathPoint[];
     const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
-    const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, scale) : asked;
+    const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, scale, area) : asked;
     strokes.push({
       tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
       hold: own || whole ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,

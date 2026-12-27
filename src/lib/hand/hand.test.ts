@@ -7,7 +7,7 @@ import { applyLight, matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
-import { coverAlong, coverInside, rectAround, thinEnds } from './shape';
+import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
 import { bandOf, snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 import { piecesOf } from './strokePieces';
@@ -194,6 +194,13 @@ describe('the hand draws', () => {
     const felt = feelFor(disk, { hold: 'edge', area: false, corners: false, path: ring }, 1);
     expect(Math.hypot(felt.line[0]!.x - felt.line.at(-1)!.x, felt.line[0]!.y - felt.line.at(-1)!.y)).toBeLessThan(0.01);
   });
+  it('draws an outline calmly where the edge jumps, and keeps it closed', () => {
+    const jumpy = Array.from({ length: 121 }, (_, i) => { const a = (i % 120) / 60 * Math.PI, r = 80 + (i % 20 < 3 ? 8 : 0); return { x: 160 + Math.cos(a) * r, y: 100 + Math.sin(a) * r }; });
+    const calm = steadied(jumpy, 12), off = calm.map((p) => Math.hypot(p.x - 160, p.y - 100)), hop = (r: number[]) => Math.max(...r.slice(1).map((v, i) => Math.abs(v - r[i]!)));
+    expect(hop(off)).toBeLessThan(1.5);
+    expect(Math.min(...off)).toBeGreaterThan(76);
+    expect(Math.hypot(calm[0]!.x - calm.at(-1)!.x, calm[0]!.y - calm.at(-1)!.y)).toBeLessThan(0.01);
+  });
 });
 
 describe('the hand moves an edge', () => {
@@ -212,6 +219,8 @@ describe('the hand moves an edge', () => {
     const { photo: after } = await playHand(photo, plan([{ tool: 'push', area: true, corners: true, path: [[122, 58], [198, 61], [201, 148], [118, 151]], grow: [1.25, 1] }]), ports);
     const across = Array.from({ length: W }, (_, x) => x).filter((x) => at(after, x, 100) < 90), down = Array.from({ length: H }, (_, y) => y).filter((y) => at(after, 160, y) < 90);
     for (const [is, should] of [[across[0]!, 110], [across.at(-1)! + 1, 210], [down[0]!, 60], [down.at(-1)! + 1, 150]] as const) expect(Math.abs(is - should)).toBeLessThanOrEqual(1.5);
+    // What stands beside it, more than four times the way off, stays to the pixel.
+    for (let y = 60; y < 150; y += 1) for (const x of [70, 250]) expect(at(after, x, y)).toBe(at(photo, x, y));
   });
 });
 

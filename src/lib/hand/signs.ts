@@ -5,7 +5,7 @@ import { inked, strokesOf } from './write';
 /** Signs as strokes in a box of 10 by 10, y upwards, written like the letters in `letters.ts`. */
 const IN_BOX = {
   // Close the box cleanly at top-left so frames and boxes never leave a large open corner gap.
-  box: '-0.1,10.2 5,10.25 10.1,10.1;10.2,5 10.1,-0.1;5,-0.2 -0.1,-0.1;-0.2,5 -0.1,10.2',
+  box: '-0.1,10.15 5,10.15 10.1,10.1;10.13,5 10.1,-0.1;5,-0.14 -0.1,-0.1;-0.14,5 -0.1,10.15',
   check: '0.9,4.8 2.4,2.9 3.7,1.3;6.2,5.4 9.5,8.9',
   cross: '1.3,8.7 5,4.9 8.7,1.2|8.7,8.8 4.9,5.1 1.2,1.3',
   star: '2.3,1.1 3.6,5.3 5,9.4;6.4,5.2 7.7,1.1;4.2,3.7 0.6,6.2;5,6.3 9.4,6.2;5.8,3.6 2.7,1.4',
