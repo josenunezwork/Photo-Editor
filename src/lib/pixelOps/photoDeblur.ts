@@ -44,11 +44,27 @@ const LEAST_ROOM = 0.008;
 /**
  * Where the photo is calm within two pixels, the blur took nothing, and what the mend draws there is the echo of an edge
  * farther off. So a pixel may change by this many times what its surroundings vary beyond so many times their noise.
+ * A smear took nothing either from a pixel with calm ground on one side of it as far as the smear reaches.
  */
 const MOST_CHANGE = 3, CALM_NOISE = 6, LEAST_CHANGE = 0.003, CALM_REACH = 2;
 
+/** The pixels on either side of one along a smear, three wide, as steps across and down. Empty for a disk, which mixes in from all around. */
+function sidesOf(blur: PhotoBlur): number[][] {
+  if (blur.kind === 'disk') return [];
+  const turn = blur.degrees * Math.PI / 180, along = Math.cos(turn), aside = Math.sin(turn);
+  return [1, -1].map((way) => {
+    const cells = new Map<string, readonly [number, number]>();
+    for (let far = 0; far <= blur.length; far += 0.5) for (let wide = -1; wide <= 1; wide += 0.5) {
+      const dx = Math.round(way * far * along - wide * aside), dy = Math.round(way * far * aside + wide * along);
+      cells.set(`${String(dx)},${String(dy)}`, [dx, dy]);
+    }
+    return [...cells.values()].flat();
+  });
+}
+
 /** Holds `mended` to what `light` can answer for, both in linear light; `certain` is one over twice the noise there. Compared as square roots, which is about how they are seen. */
-function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, reach: number, certain: Float32Array): void {
+function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, blur: PhotoBlur, certain: Float32Array): void {
+  const reach = photoBlurReach(blur), sides = sidesOf(blur);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x, was = Math.sqrt(light[i]!);
     let now = Math.sqrt(mended[i]!);
@@ -60,7 +76,17 @@ function holdRims(mended: Float32Array, light: Float32Array, width: number, heig
       if (tone > high) high = tone;
       if (tone < low) low = tone;
     }
-    const change = MOST_CHANGE * Math.max(0, Math.sqrt(high) - Math.sqrt(low) - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
+    let varies = Math.sqrt(high) - Math.sqrt(low);
+    for (const side of sides) {
+      let most = 0, least = Infinity;
+      for (let k = 0; k < side.length; k += 2) {
+        const row = Math.min(height - 1, Math.max(0, y + side[k + 1]!)), tone = light[row * width + Math.min(width - 1, Math.max(0, x + side[k]!))]!;
+        if (tone > most) most = tone;
+        if (tone < least) least = tone;
+      }
+      varies = Math.min(varies, Math.sqrt(most) - Math.sqrt(least));
+    }
+    const change = MOST_CHANGE * Math.max(0, varies - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
     now = was + change * Math.tanh((now - was) / change);
     // Few pixels are still past the tones around them; most of those soon meet one as far as their own.
     for (let ring = CALM_REACH + 1; ring <= reach && (now * now > high || now * now < low); ring += 1) {
@@ -193,7 +219,7 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: Pho
       }
     }
   }
-  if (rims !== 'shown') holdRims(last, light, width, height, photoBlurReach(blur), certain);
+  if (rims !== 'shown') holdRims(last, light, width, height, blur, certain);
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < light.length; i += 1) {
     if (data[i * 4 + 3] === 0) continue;

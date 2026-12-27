@@ -28,6 +28,8 @@ import type {
 export interface WholeLayerFilterWorkerConfig {
   readonly filterSpec: (method: string) => WholeLayerFilterSpec | undefined;
   readonly preloadMethod?: (method: string) => Promise<void> | null;
+  /** Takes a message that is no filter job and answers it itself; false leaves the message to the filters. */
+  readonly answer?: (message: unknown) => boolean;
   readonly measureNoise?: (image: {
     readonly width: number;
     readonly height: number;
@@ -179,6 +181,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
 
   scope.addEventListener('message', (event: MessageEvent) => {
     const raw: unknown = event.data;
+    if (config.answer?.(raw)) return;
     const key = preloadKey(raw);
     const load = key !== null && config.preloadMethod ? config.preloadMethod(key) : null;
     if (pendingTail) {

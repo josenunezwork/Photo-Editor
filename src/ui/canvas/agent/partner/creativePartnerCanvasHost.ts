@@ -51,7 +51,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
 import { askPhotoSoftness } from './photoSharpnessParts';
-import { blurToUndo, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { blurToUndo, sharpensAsMeasured, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
@@ -2761,6 +2761,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
       if (publishing || currentRegion || preparingReview) return refused('busy');
+      // How much is read in the photo first; the fixed step, shown until then, would be another picture.
+      if (graph.operations.some(sharpensAsMeasured)) return refused('unsupported');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
       const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, peekCutout()) : null;

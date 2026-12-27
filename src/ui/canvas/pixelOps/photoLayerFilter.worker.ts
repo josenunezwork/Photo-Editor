@@ -42,10 +42,11 @@ installWholeLayerFilterWorker({
     }
     return null;
   },
-});
-
-// Ask's question before it sharpens (`photoSharpnessParts.ts`). It carries no job: the page asks once and ends the worker.
-addEventListener('message', ({ data }: MessageEvent<Partial<PhotoSoftnessRequest>>) => {
-  const { kind, strongest, spread } = data;
-  if (kind === 'read-softness' && strongest && spread) void loadFilters2Wasm().then(() => { postMessage(readPhotoSoftness(strongest, spread)); });
+  // Ask's question before it sharpens (`photoSharpnessParts.ts`): the page asks once and ends the worker.
+  answer: (message) => {
+    const { kind, strongest, spread } = (message ?? {}) as Partial<PhotoSoftnessRequest>;
+    if (kind !== 'read-softness' || !strongest || !spread) return false;
+    void loadFilters2Wasm().then(() => { postMessage(readPhotoSoftness(strongest, spread)); });
+    return true;
+  },
 });

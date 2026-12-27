@@ -18,6 +18,9 @@ const KEEPS_ITS_GRAIN: ReadonlySet<Operation['kind']> = new Set(['denoise', 'cro
 /** Words that ask for a certain amount ("a bit sharper", "sharpen 40%") keep the amount they name. */
 const OWN_AMOUNT = /\d|\b(?:bit|little|touch|tad|slightly|subtl[ey]|gently|much|very|way|lot|really|extra|super|more|still|even|strong(?:ly)?)\b/iu;
 
+/** Whether this is Ask's own step, which gives way to what the photo needs. */
+export const sharpensAsMeasured = (operation: Operation): boolean => operation.kind === 'sharpen' && operation.scalePermille === SOFT_PERMILLE && !operation.blurMilliPixels;
+
 /**
  * Ask's first sharpening of the whole photo, as the photo needs it. "Make it sharp" is one fixed step for every photo,
  * which gives a sharp one rims and rough skin, and draws the edges of a soft one harder without bringing detail back. The
@@ -31,7 +34,7 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   const { graph, brief } = read;
   // In "it's a bit blurry" the little word is about the photo, not about the step.
   const complains = complainsOfLostFocus(words);
-  const first = (operation: Operation) => operation.kind === 'sharpen' && (complains || operation.scalePermille === SOFT_PERMILLE);
+  const first = (operation: Operation) => operation.kind === 'sharpen' && (complains || sharpensAsMeasured(operation));
   const whole = ({ scope }: Pick<CreativeAssignmentGraphV1['operations'][number], 'scope'>) => scope.kind === 'whole-photo';
   if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
   const softness = await softnessOf();
