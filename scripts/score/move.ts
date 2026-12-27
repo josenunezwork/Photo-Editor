@@ -48,6 +48,9 @@ interface MoveResult {
 const caseTag = (one: MoveCase): string =>
   `${one.photo} ${one.surface} ${one.ground} ${one.light} ${one.mount} ${one.thing}${one.large ? ' 24mp' : ''}${one.overlap ? ' overlap' : ''}${one.long ? ' long' : ''}${one.scale && one.scale !== 1 ? ` scale${one.scale}` : ''}`;
 
+/** What the app says while it waits for a press; the notice has a seat of its own, away from the photo. */
+const hint = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"]')].map((one) => (one as HTMLElement).innerText.replace(/\s+/gu, ' ').trim()).filter(Boolean).join(' / '));
+
 async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveResult> {
   const begun = Date.now();
   const opened = await page.evaluate((arg) => window.__moveScore!.openCase(arg), { folder: '/__photos', one });
@@ -95,7 +98,7 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     // Check if MoveThing finished with a refusal hint while no download card is asking.
     const surfaceVisible = await surface.isVisible().catch(() => false);
     if (surfaceVisible) {
-      const text = (await surface.innerText({ timeout: GONE_SOON }).catch(() => '')).replace(/\s+/gu, ' ').trim();
+      const text = await hint(page);
       if (/Nothing stands out there|could not be taken off|Only a part of it/u.test(text)) {
         // Double-check a model card didn't just mount on the same frame.
         await page.waitForTimeout(200);
@@ -116,7 +119,7 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     const putBack = lifted ? await page.evaluate(() => window.__moveScore!.putBackOff()) : 0;
     const moved = await page.evaluate(() => window.__moveScore!.moveThingToB());
     if (!moved.found) {
-      stopped = 'timed out waiting for Moved Thing';
+      stopped = `timed out waiting for Moved Thing: ${await hint(page)}`;
       await page.keyboard.press('Escape').catch(() => undefined);
     } else {
       await idle(page, 80);

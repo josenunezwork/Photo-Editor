@@ -47,6 +47,8 @@ const BEYOND = 0.5;
 const COLORED = 0.012;
 /** Less shade than this cannot be seen. */
 const LEAST_SHADE = 0.002;
+/** Where the light falls off by itself, dark that goes on to the edge of the view is a dark corner of the photo: the thing's own shade is looked for no further from it than this share of the view. */
+const OWN_REACH = 0.06;
 
 type Planes = [Float32Array, Float32Array, Float32Array];
 
@@ -262,6 +264,10 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
   const known = Float32Array.from(weight, (v, i) => (v > 0.5 && Math.abs(dark[i]!) <= EVEN_MOST * EVEN_WIDE ? 1 : 0)), out = planes(n);
   // The shade of another thing is part of the ground here, and goes on where the thing stood.
   for (const i of theirShade) if (!shade[i]) known[i] = 1;
+  if (runsOut === FAINT_OWN && shade.some((on, i) => on && (i % w === 0 || i % w === w - 1 || i < w || i >= n - w))) {
+    const own = dilate(beside, w, h, Math.round(Math.max(w, h) * OWN_REACH));
+    for (let i = 0; i < n; i += 1) if (shade[i] && !own[i]) { shade[i] = 0; known[i] = free[i]!; }
+  }
   for (let c = 0; c < 3; c += 1) {
     const rest = carriedOn(evened(off[c]!, known, w, h, 1), known, w, h);
     for (let i = 0; i < n; i += 1) out[c]![i] = Math.exp(fit[c]![i]! + rest[i]!);
