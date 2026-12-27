@@ -30,3 +30,11 @@ A new command needs sentences; `commandSentences.test.ts` names the ones without
 - How sure the reader must be differs by the kind of command (`SURE_OF`): 0.65 for tools, crop choices, filters and files, 0.8 for the rest. A second button needs at least 0.12 of the first one's share; a stricter limit took more right buttons than wrong ones.
 - Where the paid card would open though next to nothing speaks for a new picture, up to three of the nearest free buttons stand instead.
 - What it brought, on 239 sentences by twelve new invented people, counted once: 120 right, 15 in part, 85 without an answer, 19 wrong. Of the wishes a tool can do, 16 would still open the paid card; with the earlier weights 25 did, but 2 of the 16 are new.
+
+## Amended 2026-12-27 (lane `cmdlearn5`)
+- "Take the lamp out" is answered with "Click the lamp" and one click on the photo, not with a grayed Content-Aware Fill. The click finds the thing and fills it on this device, one step of Undo for each; several things named are one click each. Creases, specks, light and shadow stay with the tools made for them.
+- Before the paid card opens, the reader is asked for the nearest job once more, with a lower bar (`noCardFirst` 0.35). It gives way only where a new picture is likelier than any job.
+- Words the reader hears as talk or a question, with less than 0.1 for a new picture, do not open the paid card or the engine by themselves. The engine chosen by a press still takes them.
+- A button found for one scrap of a message needs at least 0.02 in the whole of it, and a message the reader knows as one job (0.9) is not cut at its "and".
+- A second button stands beside the first from 0.05 on: two to choose from are better than one that may be wrong.
+- What it brought, on 240 sentences by twelve new invented people, counted once: 111 right, 32 in part, 80 without an answer, 17 wrong.

@@ -68,6 +68,10 @@ On a person, **Recolor** takes the garment you clicked and leaves skin and hair 
 **Brush** beside the box is for things Ask does not find: paint over the part. The first time, Ask wants to download the
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
+"Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
+around it. For "the lamp and the mug" you click each. If a piece stays, press **Click What Is Left**; **Undo** brings it
+back. This works on your computer. Thin or see-through things often need the brush.
+
 **Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
 the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
 
