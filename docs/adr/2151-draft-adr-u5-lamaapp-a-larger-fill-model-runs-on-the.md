@@ -29,7 +29,7 @@ over it. No file in the format of our model runtime exists for it, and we host n
    before, without a message. After a failure on the card it is not tried again until the page is opened anew.
 7. **Two fills are made and the better one stays.** The fill that copies from the surround is made too. It is kept where
    the model went on with what a careless mark left standing; otherwise the model's is. After Content-Aware Fill and
-   Move a Thing the notice offers **Other version**, which changes the two about within one step of History. Ask's draft
+   Move a Thing the notice offers **Other Version**, which changes the two about within one step of History. Ask's draft
    has the better one only: its picture is sealed with the draft.
 8. **Erase local workspace** deletes the stored model with the yes, unlike the app's other model files.
 

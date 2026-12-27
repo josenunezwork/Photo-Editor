@@ -3,7 +3,7 @@ import type { Command } from '@/state/history';
 import { undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { undoNotificationAction } from './documentEditNotifications';
 
-const OTHER_VERSION = 'Other version';
+const OTHER_VERSION = 'Other Version';
 
 type Lay = () => Command | null | Promise<Command | null>;
 
@@ -15,7 +15,7 @@ export interface StepVersions {
 }
 
 /**
- * The notice of a finished step with Undo and "Other version". The other one takes the first one's place in History: the
+ * The notice of a finished step with Undo and "Other Version". The other one takes the first one's place in History: the
  * step is undone and made the other way, so that one Undo takes it back however often they were changed about.
  */
 export function offerOtherVersion(notify: ShowNotification | undefined, command: Command | null, { message, lay: [shown, other] }: StepVersions): void {

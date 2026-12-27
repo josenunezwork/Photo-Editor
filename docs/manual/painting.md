@@ -75,7 +75,7 @@ photo around it, on your computer and for free. On a plain sky or wall, it also 
 selection sat slightly tight. A skirting board, the edge of a table, a horizon, or a round rim behind
 the thing goes on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
 side is often enough. With the 204 MB model for [larger areas](performance-and-privacy.md) on your computer, the hole is
-filled in two ways and the better one stays. Press **Other version** beside **Undo** to see the other one, and again to go
+filled in two ways and the better one stays. Press **Other Version** beside **Undo** to see the other one, and again to go
 back. If your selection left out a piece, such as the handle of a cup, the notice says so: press **Remove It Too**. This works
 once Ask’s object finder is on your computer. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
 background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can

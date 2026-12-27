@@ -25,7 +25,7 @@ it('changes between the two ways any number of times, and one Undo takes the ste
   const notify = vi.fn(), steps = stepsNow(), said = (): NotificationAction => (notify.mock.lastCall as Parameters<ShowNotification>)[2]!;
   offerOtherVersion(notify, lay('One')(), { message: 'Filled', lay: [lay('One'), lay('Other')] });
   for (const [n, name] of ['Other', 'One', 'Other'].entries()) {
-    expect(said().second!.label).toBe('Other version');
+    expect(said().second!.label).toBe('Other Version');
     said().second!.run();
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(n + 2));
     expect([nameNow(), stepsNow()]).toEqual([name, steps + 1]);

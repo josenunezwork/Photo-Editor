@@ -34,7 +34,7 @@ export interface FillVersions {
 
 /**
  * The notice of a finished fill. Where a piece of the thing still stands beside the mark, it says so and one press takes
- * that out too; else there is "Other version" beside Undo where the place was filled two ways.
+ * that out too; else there is "Other Version" beside Undo where the place was filled two ways.
  */
 export function tellOfFill(fill: FillVersions): void {
   const { again, documentId, layerId, notify, message, witness, output, other, rest } = fill, command = commandPublishedForWitness(witness);

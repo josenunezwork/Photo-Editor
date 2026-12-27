@@ -22,7 +22,7 @@ export const LEARN_FROM_PAIR_COPY = {
   unreadable: (name: string) => `“${name}” could not be opened. Choose another photo.`,
   waiting: 'The same photo with the steps appears here.',
   learning: 'Working out the steps…',
-  failed: 'The steps could not be worked out. Try again with other photos.',
+  failed: 'The steps could not be worked out, and your photos are unchanged. Try again with other photos.',
   otherPhoto: 'These two do not show the same photo. Choose the same photo before and after its edit.',
   noSteps: 'Light and color are the same in both. There is no step to learn.',
   found: (count: number) => `Found ${countNoun(count, 'Step')}`,
@@ -38,7 +38,7 @@ export const LEARN_FROM_PAIR_COPY = {
   used: 'The steps are on this photo',
   step: 'Learn From a Pair',
   already: 'These steps are on this photo already.',
-  refused: 'The steps could not be laid on this photo.',
+  refused: 'The steps could not be laid on this photo, and it is unchanged. Save them as a Look to use them on another one.',
 } as const;
 
 const signed = (value: number, unit = ''): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toString()}${unit}`;
