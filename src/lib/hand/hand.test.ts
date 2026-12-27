@@ -386,6 +386,13 @@ describe('what a program may ask', () => {
     expect(change(206, 114)).toBeGreaterThan(change(94, 114) + 10);
     expect('wrong' in readHandPlan({ strokes: [{ tool: 'darken', lightFrom: 'left', area: true, path: [[1, 1], [9, 1], [9, 9]] }] }, photo)).toBe(true);
   });
+  it('follows the foot to its round corners when the line stops short of them, and climbs no side', async () => {
+    const bottom = (x: number) => 120 - (Math.abs(x - 150) > 24 ? (Math.abs(x - 150) - 24) * 0.7 : 0), thing = (x: number, y: number) => x > 118 && x < 182 && y > 40 && y < bottom(x);
+    const photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[128, 121], [150, 121], [172, 121]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(change(180, 118)).toBeGreaterThan(20);
+    expect(change(188, 60)).toBeLessThan(3);
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);

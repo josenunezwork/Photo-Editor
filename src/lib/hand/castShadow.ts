@@ -24,6 +24,21 @@ const LIKE = 0.05, UNLIKE = 0.11, NEXT = 0.03;
 const STEEP = 4;
 /** How far back the corners of a foot lie at most, as a share of its width: what climbs higher is a handle or a side. */
 const DEEPEST = 0.23;
+/** Beside the thing a shadow lies flat: how steeply, seen from the end of the foot, it may still climb, and from where on there is none. A belly that hangs out over the foot stays clear, also one with the color of the ground. */
+const FLAT = 0.4, STEEPEST = 0.85;
+
+/** How much the ground right under the foot differs from place to place: a carpet is no less ground for its dark tufts. */
+function grainUnder(photo: HandTask['photo'], line: readonly HandPoint[], wide: number): number {
+  const all: number[] = [], own = new Float32Array(3), sum = [0, 0, 0], STEPS = 40;
+  for (const down of [0.05, 0.065, 0.08]) for (let i = 0; i < STEPS; i += 1) {
+    const p = line[Math.floor(i / STEPS * line.length)]!, y = p.y + wide * down;
+    if (p.x < 0 || p.x >= photo.width || y < 0 || y >= photo.height) continue;
+    eyeColor(photo, p.x, y, own, 0);
+    for (let c = 0; c < 3; c += 1) { all.push(own[c]!); sum[c]! += own[c]!; }
+  }
+  const n = all.length / 3;
+  return n < 2 ? 0 : Math.min(0.08, Math.sqrt(all.reduce((s, v, i) => s + (v - sum[i % 3]! / n) ** 2, 0) / n));
+}
 
 export async function castShadow({ photo, stroke, scale }: HandTask): Promise<HandAnswer> {
   const felt = feelFor(photo, stroke, scale), line = felt.sure >= LEAST_SURE ? felt.line : stroke.path, xs = line.map((p) => p.x), wide = Math.max(...xs) - Math.min(...xs), note = felt.sure < LEAST_SURE && stroke.hold !== 'none' ? ' No clear edge lies there, so the path was used as given.' : '';
@@ -39,6 +54,7 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
   const eye = new Float32Array(w * h * 3), ground = new Float32Array(w * h), list: number[] = [], mean = [0, 0, 0];
   for (let i = 0; i < w * h; i += 1) eyeColor(small, i % w + 0.5, (i / w | 0) + 0.5, eye, i * 3);
   const off = Math.max(3, Math.round(long * 0.03));
+  const grain = grainUnder(photo, line, wide);
   for (let x = 0; x < w; x += 1) { const y = Math.round(footAt[x]! + off); if (footAt[x]! >= 0 && y < h) { list.push(y * w + x); for (let c = 0; c < 3; c += 1) mean[c]! += eye[(y * w + x) * 3 + c]!; } }
   if (!list.length) return nothing('Below the path there is no ground to throw a shadow on.');
   const seeds = list.length, apart = (i: number, to: ArrayLike<number>, at: number) => Math.hypot(eye[i * 3]! - to[at]!, eye[i * 3 + 1]! - to[at + 1]!, eye[i * 3 + 2]! - to[at + 2]!);
@@ -47,7 +63,7 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
   for (const i of list) ground[i] = 1;
   for (let i = list.pop(); i !== undefined; i = list.pop()) {
     const x = i % w;
-    for (const next of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (next >= 0 && next < w * h && !ground[next] && !above(next) && apart(next, eye, i * 3) < NEXT && apart(next, mean, 0) < 2 * UNLIKE) { ground[next] = 1; list.push(next); }
+    for (const next of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (next >= 0 && next < w * h && !ground[next] && !above(next) && apart(next, eye, i * 3) < NEXT + grain && apart(next, mean, 0) < 2 * UNLIKE + 2 * grain) { ground[next] = 1; list.push(next); }
   }
   // A line that stops short of the thing's round corners would leave the shadow hidden behind it: go on along the edge of the ground.
   const lowest = Math.max(...foot.map((p) => p.y)), onward = (step: 1 | -1): void => {
@@ -82,16 +98,18 @@ export async function castShadow({ photo, stroke, scale }: HandTask): Promise<Ha
   const deep = Float32Array.from(touch, (v, i) => 1 - (1 - Math.min(1, Math.max(0, 2 * v)) ** 1.5) * (1 - AROUND * Math.min(1, 2 * around[i]!)) * (1 - AWAY * away[i]!));
 
   const data = cutOut(photo, rect), own = new Float32Array(3), between = (plane: Float32Array, u: number, v: number) => { const x0 = Math.min(w - 1, u | 0), y0 = Math.min(h - 1, v | 0), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), s = u - x0, t = v - y0; return (plane[y0 * w + x0]! * (1 - s) + plane[y0 * w + x1]! * s) * (1 - t) + (plane[y1 * w + x0]! * (1 - s) + plane[y1 * w + x1]! * s) * t; };
+  // How much of the shadow a place beside the foot may have, by how steeply it lies above the foot's end.
+  const flat = (u: number, v: number): number => { const [out, up] = u > b.x ? [u - b.x, b.y - v] : u < a.x ? [a.x - u, a.y - v] : [1, 0]; return up <= 0 ? 1 : Math.min(1, Math.max(0, (STEEPEST - up / (out + long * 0.02)) / (STEEPEST - FLAT))); };
   let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-    const at = (y * rect.w + x) * 4, u = Math.max(0, (x + 0.5) / kx - 0.5), v = Math.max(0, (y + 0.5) / ky - 0.5), dark = data[at + 3] ? between(deep, u, v) : 0;
+    const at = (y * rect.w + x) * 4, u = Math.max(0, (x + 0.5) / kx - 0.5), v = Math.max(0, (y + 0.5) / ky - 0.5), dark = data[at + 3] ? between(deep, u, v) * flat((x + 0.5) / kx, (y + 0.5) / ky) : 0;
     let share = 0;
     if (dark > 0.004) {
       const rim = footAt[Math.min(w - 1, (x + 0.5) / kx | 0)]!, sum = between(spread, u, v), below = rim < 0 ? 1 : Math.min(1, Math.max(0, y + 1 - rim * ky));
       if (below > 0 && sum > 0.02) {
         eyeColor(photo, x + rect.x + 0.5, y + rect.y + 0.5, own, 0);
         const unlike = Math.hypot(...looks.map((plane, c) => between(plane, u, v) / sum - own[c]!));
-        share = below * Math.min(1, Math.max(0, (UNLIKE - unlike) / (UNLIKE - LIKE)));
+        share = below * Math.min(1, Math.max(0, (UNLIKE + 3 * grain - unlike) / (UNLIKE - LIKE)));
       }
     }
     if (share <= 0) { data[at + 3] = 0; continue; }
