@@ -4,6 +4,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { inProjectTurn, projectChangeUndone } from '@/state/projectUndoStack';
 import { ShopReady } from '@/ui/icons/glyphs/place';
 import { Dialog } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -66,8 +67,9 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
   const [progress, setProgress] = useState(NOTHING_YET);
   const [outcome, setOutcome] = useState<ProjectShopReadyOutcome | null>(() => (start.refs.length ? null : { change: null, stopped: null }));
   const [cancelling, setCancelling] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const [openingTarget, setOpeningTarget] = useState<'all' | string | null>(null);
   const [before, setBefore] = useState(false);
+  const opening = openingTarget !== null;
   const openingRef = useRef(false);
   const run = useRef<AbortController | null>(null);
   const closing = useRef({ notify, onClose });
@@ -96,7 +98,7 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
   const { finished, held, made } = progress;
   const change = outcome?.change;
   const canGoThrough = outcome !== null && held.length > 0 && Boolean(onGoThrough);
-  const goThrough = (refId: string) => {
+  const goThrough = (refId: string, source: 'all' | string) => {
     if (!outcome || !onGoThrough || openingRef.current) return;
     const byId = new Map(project.documents.map((item) => [item.id, item]));
     const startById = new Map(start.refs.map((item) => [item.id, item]));
@@ -109,10 +111,10 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
     const pending = onGoThrough(target, all);
     if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
       openingRef.current = true;
-      setOpening(true);
+      setOpeningTarget(source);
       void Promise.resolve(pending).finally(() => {
         openingRef.current = false;
-        setOpening(false);
+        setOpeningTarget(null);
       });
     }
   };
@@ -129,7 +131,7 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
   };
 
   return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(start.project.name.trim(), total)} dismissable={outcome !== null && !opening} escapeDismissable showCloseButton={outcome !== null && !opening}
-    onOpenChange={(open) => { if (!open) { if (opening) return; if (outcome) onClose(); else cancel(); } }} surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]"
+    onOpenChange={(open) => { if (!open) { if (opening) return; if (outcome) onClose(); else cancel(); } }} surfaceWidthClass={total === 0 ? 'w-[min(440px,calc(100vw-2rem))]' : 'w-[min(920px,calc(100vw-2rem))]'}
     footer={<div className="flex w-full items-center justify-between gap-4">
       {made.length ? <button type="button" className={GHOST_TOGGLE} aria-pressed={before} data-project-shop-ready-before="true"
         onClick={() => setBefore(!before)}>{COPY.before}</button> : <span />}
@@ -164,8 +166,8 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
         <div className="grid justify-items-start gap-2">
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.held(held.length)}</h3>
           {canGoThrough ? (
-            <button type="button" className={`${PRIMARY} ${QUIET}`} disabled={opening} ref={focusOnce} data-project-shop-ready-go-through="true"
-              onClick={() => { goThrough(held[0]!.id); }}>{COPY.goThrough(held.length)}</button>
+            <button type="button" className={`${PRIMARY} ${QUIET}`} disabled={opening} aria-busy={openingTarget === 'all' || undefined} ref={focusOnce} data-project-shop-ready-go-through="true"
+              onClick={() => { goThrough(held[0]!.id, 'all'); }}>{openingTarget === 'all' ? <BusyMark size={14} onFill /> : null}{COPY.goThrough(held.length)}</button>
           ) : null}
         </div>
         <ul className="-mx-1.5 grid gap-x-2 gap-y-1 sm:grid-cols-2">
@@ -177,11 +179,12 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
                 <span className="block truncate text-[12px] text-primary" title={photo.title}>{photo.title}</span>
                 <span className="block text-[12px] text-secondary">{photo.reason}</span>
               </span>
+              {openingTarget === photo.id ? <span className="ml-auto shrink-0"><BusyMark size={14} /></span> : null}
             </>;
             return <li key={photo.id} className="min-w-0">
               {canGoThrough ? (
-                <button type="button" className={HELD_ROW_BUTTON} disabled={opening} data-project-shop-ready-held-item={photo.id}
-                  onClick={() => { goThrough(photo.id); }}>{content}</button>
+                <button type="button" className={HELD_ROW_BUTTON} disabled={opening} aria-busy={openingTarget === photo.id || undefined} data-project-shop-ready-held-item={photo.id}
+                  onClick={() => { goThrough(photo.id, photo.id); }}>{content}</button>
               ) : (
                 <div className={HELD_ROW}>{content}</div>
               )}

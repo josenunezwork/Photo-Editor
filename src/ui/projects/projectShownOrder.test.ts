@@ -88,11 +88,11 @@ describe('projectShownOrder go-through list', () => {
 
     // Ends when saving the last photo.
     rememberProjectGoThrough(project, [project.documents[0]!, project.documents[2]!]);
-    finishPhotoInProjectGoThrough(project, 'a', true);
+    stepProjectGoThrough(project, 'a', 'c').settle(true);
     expect(isInProjectGoThrough(project, 'a')).toBe(false);
     expect(isInProjectGoThrough(project, 'c')).toBe(true);
     expect(nextProjectPhoto(project, 'c')).toBeNull();
-    finishPhotoInProjectGoThrough(project, 'c', false);
+    finishPhotoInProjectGoThrough(project, 'c');
     expect(isInProjectGoThrough(project, 'c')).toBe(false);
     expect(nextProjectPhoto(project, 'c')?.id).toBe('d');
 

@@ -164,7 +164,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
         }
         return;
       }
-      finishPhotoInProjectGoThrough(project, ref.id, false);
+      finishPhotoInProjectGoThrough(project, ref.id);
       if (owner.current === ticket) { setNotice(PROJECT_LINKED_COPY.saved); focusStatusAfterSave.current = true; }
     } catch (error) {
       if (owner.current !== ticket) return;

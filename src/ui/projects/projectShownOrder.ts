@@ -209,16 +209,10 @@ export function stepProjectGoThrough(
   };
 }
 
-/** Updates the go-through list after saving a photo: drops it when stepping onward, and ends the list on its last photo. */
-export function finishPhotoInProjectGoThrough(project: LibraryProject, refId: string, openedNext: boolean): void {
+/** Ends the go-through list when saving its last photo without stepping onward. */
+export function finishPhotoInProjectGoThrough(project: LibraryProject, refId: string): void {
   const active = matchingGoThrough(project);
   if (!active || (!active.refIds.includes(refId) && active.detourRefId !== refId)) return;
-  if (openedNext) {
-    const remaining = active.refIds.filter(id => id !== refId);
-    if (!remaining.length) clearProjectGoThrough();
-    else setGoThrough({ ...active, refIds: remaining, detourRefId: active.detourRefId === refId ? null : active.detourRefId });
-    return;
-  }
   if (goThroughAfter(project, active, refId) === null) clearProjectGoThrough();
 }
 
