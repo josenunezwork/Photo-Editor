@@ -1,8 +1,10 @@
 import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { selectiveColorChannelBoundPixel } from '@/engine/shaders/ops/color';
+import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
+import { parseEffects } from '@/lib/project/gimpshop';
 
 /**
  * Real-WebGL2 checks for the colour shaders whose maths changed: each case runs OpExecutor on an RGBA32F texture in
@@ -55,6 +57,9 @@ async function render(node: Node, srgbPixels: number[][]): Promise<number[][]> {
     } finally {
       executor.release(output);
       source.destroy();
+      pool.dispose();
+      quad.destroy();
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }, { node, linear });
   return srgbPixels.map((_, i) => [toSrgb(out[i * 4]!), toSrgb(out[i * 4 + 1]!), toSrgb(out[i * 4 + 2]!), out[i * 4 + 3]!]);
@@ -193,5 +198,222 @@ describe('the newer rules of Comic, Ripple, Waves and Oil Paint on real WebGL2',
   it('Oil Paint with a wide radius takes no color from under clear pixels', async () => {
     const cut = wall.map((_, i) => (i % 7 < 2 ? [1, 0, 1, 0] : [0.3, 0.5, 0.4, 1]));
     for (const radius of [9, 16]) expectPixels(await render({ type: 'oil-paint', params: { radius } }, cut), cut, 0.002);
+  }, 60_000);
+});
+
+describe('Hue-Saturation smooth ranges on real WebGL2', () => {
+  // Verbatim pre-change shader (main at d07e266e6a); __COMMON__ is filled in the page.
+  const legacyHueSaturationShader = [
+    '#version 300 es', 'precision highp float;', 'precision highp sampler2D;', 'const float EPSILON = 1e-6;', 'in vec2 vUv;',
+    'uniform sampler2D uSource;', 'uniform float uHue[7];', 'uniform float uSaturation[7];', 'uniform float uLightness[7];',
+    'uniform float uOverlap;', 'out vec4 outColor;', '__COMMON__',
+    'vec3 rgb2hsl(vec3 c) { float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b)); float L = (mx + mn) * 0.5; float h = 0.0; float s = 0.0; float d = mx - mn; if (d > EPSILON) { float sum = mx + mn; s = (L > 0.5) ? d / (2.0 - sum) : d / sum; if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0); else if (mx == c.g) h = (c.b - c.r) / d + 2.0; else h = (c.r - c.g) / d + 4.0; h /= 6.0; } return vec3(h, s, L); }',
+    'float hue2cpn(float p, float q, float h) { if (h < 0.0) h += 1.0; if (h > 1.0) h -= 1.0; if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h; if (h < 1.0 / 2.0) return q; if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0; return p; }',
+    'vec3 hsl2rgb(vec3 hsl) { float h = fract(hsl.x); float s = hsl.y; float L = hsl.z; if (s < 1e-7) return vec3(L); float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s; float p = 2.0 * L - q; return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0)); }',
+    'vec3 hueSaturation(vec3 hsl) { float h6 = hsl.x * 6.0; int prim = 0; int sec = 0; float pI = 1.0; float sI = 0.0; bool useSec = false; for (int n = 0; n < 7; n++) { float thr = float(n) + 0.5; if (h6 < thr + uOverlap) { prim = n; if (uOverlap > 0.0 && h6 > thr - uOverlap) { useSec = true; sec = n + 1; sI = (h6 - thr + uOverlap) / (2.0 * uOverlap); pI = 1.0 - sI; } break; } } int pr = (prim % 6) + 1; int sr = (sec % 6) + 1; float hv = useSec ? (uHue[pr] * pI + uHue[sr] * sI) : uHue[pr]; float H = fract(hsl.x + (uHue[0] + hv) * 0.5); float S = clamp(hsl.y * (1.0 + uSaturation[0] + uSaturation[pr]), 0.0, 1.0); float lv = uLightness[0] + uLightness[pr]; float L = (lv < 0.0) ? hsl.z * (lv + 1.0) : hsl.z + lv * (1.0 - hsl.z); return vec3(H, S, L); }',
+    'void main() { vec4 source = texture(uSource, vUv); vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0)); rgb = hsl2rgb(hueSaturation(rgb2hsl(rgb))); outColor = vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a); }',
+  ].join('\n');
+
+  const allSeven = {
+    hue: [0.05, 0.12, -0.18, 0.25, -0.08, 0.15, -0.22],
+    saturation: [0.08, -0.45, 0.35, 0.55, -0.3, 0.4, -0.5],
+    lightness: [-0.04, 0.15, -0.2, 0.25, -0.15, -0.35, 0.2],
+  };
+
+  const cube4096 = (): Uint8Array => {
+    const data = new Uint8Array(64 * 64 * 4);
+    let idx = 0;
+    for (let r = 0; r < 16; r++) for (let g = 0; g < 16; g++) for (let b = 0; b < 16; b++) {
+      data[idx++] = Math.round((r * 255) / 15);
+      data[idx++] = Math.round((g * 255) / 15);
+      data[idx++] = Math.round((b * 255) / 15);
+      data[idx++] = 255;
+    }
+    return data;
+  };
+
+  it('matches the CPU processor within 1/255 across 4,096 colors in both modes, and keeps the old rule bit-for-bit', async () => {
+    const rgba = cube4096();
+    const savedBefore = parseEffects(JSON.parse(JSON.stringify([{
+      id: 'saved-old', type: 'hue-saturation', enabled: true, opacity: 1, params: { ...allSeven, overlap: 0.35 },
+    }])))[0]!;
+    expect(savedBefore.params).not.toHaveProperty('smoothRanges');
+
+    const gpu = await page.evaluate(async ({ bytes, allSeven, legacy, savedBefore }) => {
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Program }, { Texture }, { createAdjustmentNode }, common, color] = await Promise.all([
+        (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
+        (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+        (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+        (0, eval)('import("/src/engine/gl/program.ts")') as Promise<typeof import('@/engine/gl/program')>,
+        (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+        (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
+        (0, eval)('import("/src/engine/shaders/common.ts")') as Promise<typeof import('@/engine/shaders/common')>,
+        (0, eval)('import("/src/lib/marketplace/color.ts")') as Promise<typeof import('@/lib/marketplace/color')>,
+      ]);
+      const width = 64, height = 64;
+      const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+      if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('Required WebGL2 storage unavailable');
+      gl.disable(gl.BLEND);
+      gl.disable(gl.DITHER);
+      const formats = { internalFormat: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT };
+      const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl), executor = new OpExecutor(gl, formats, pool, quad);
+      // Match the editor's RGBA16F layer storage (exact 10-bit half floats) so both GPU and CPU read identical texels across drivers.
+      const halfTable = Float32Array.from({ length: 256 }, (_, i) => color.SRGB8_TO_LINEAR[i]!);
+      const halfBits = new Int32Array(halfTable.buffer);
+      for (let i = 0; i < halfBits.length; i++) halfBits[i] = halfBits[i]! & -8192;
+      const linear = new Float32Array(bytes.length);
+      for (let i = 0; i < bytes.length; i += 4) {
+        linear[i] = halfTable[bytes[i]!]!; linear[i + 1] = halfTable[bytes[i + 1]!]!; linear[i + 2] = halfTable[bytes[i + 2]!]!; linear[i + 3] = 1;
+      }
+      const source = new Texture(gl, { width, height, ...formats });
+      source.uploadPixels(linear, gl.RGBA, gl.FLOAT);
+      const legacyProg = new Program(gl, common.fullscreenVertexShader, legacy.replace('__COMMON__', common.colorManagementGLSL));
+      const base = createAdjustmentNode('hue-saturation');
+      const runNode = (node: AdjustmentNode) => {
+        const out = executor.applyEffects(source, [node], width, height, null);
+        out.framebuffer!.bind();
+        const px = new Float32Array(bytes.length);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, px);
+        executor.release(out);
+        return px;
+      };
+      const runLegacy = (overlap: number) => {
+        const target = pool.acquire(width, height);
+        target.bind();
+        legacyProg.use();
+        source.bind(0);
+        legacyProg.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        legacyProg.setUniform('uHue', { kind: 'floatArray', value: Float32Array.from(allSeven.hue) });
+        legacyProg.setUniform('uSaturation', { kind: 'floatArray', value: Float32Array.from(allSeven.saturation) });
+        legacyProg.setUniform('uLightness', { kind: 'floatArray', value: Float32Array.from(allSeven.lightness) });
+        legacyProg.setUniform('uOverlap', overlap);
+        quad.drawFullscreen(legacyProg);
+        const px = new Float32Array(bytes.length);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, px);
+        pool.release(target);
+        return px;
+      };
+      const results: Array<{ overlap: number; smooth: boolean; bytes: number[]; legacyBitDiffs: number }> = [];
+      try {
+        for (const overlap of [0, 0.35, 1]) {
+          const legacyPx = runLegacy(overlap);
+          for (const smooth of [false, true]) {
+            const node: AdjustmentNode = overlap === 0.35 && !smooth
+              ? savedBefore
+              : { ...base, id: 'hs', enabled: true, params: { ...base.params, ...allSeven, overlap, ...(smooth ? { smoothRanges: 1 } : {}) } };
+            const px = runNode(node);
+            let legacyBitDiffs = 0;
+            if (!smooth) {
+              for (let i = 0; i < px.length; i++) if (!Object.is(px[i], legacyPx[i])) legacyBitDiffs++;
+            }
+            results.push({ overlap, smooth, bytes: Array.from(px, (v, i) => (i % 4 === 3 ? Math.round(v * 255) : color.encodeLinear(v))), legacyBitDiffs });
+          }
+        }
+        return results;
+      } finally {
+        legacyProg.destroy();
+        source.destroy();
+        pool.dispose();
+        quad.destroy();
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }, { bytes: Array.from(rgba), allSeven, legacy: legacyHueSaturationShader, savedBefore });
+
+    for (const row of gpu) {
+      if (!row.smooth) expect(row.legacyBitDiffs).toBe(0);
+      const params = row.overlap === 0.35 && !row.smooth
+        ? savedBefore.params
+        : { ...allSeven, overlap: row.overlap, ...(row.smooth ? { smoothRanges: 1 } : {}) };
+      const cpu = applyAdjustmentNodeToRaster({ width: 64, height: 64, data: rgba }, { x: 0, y: 0, width: 64, height: 64 }, null, {
+        type: 'hue-saturation', params,
+      });
+      let worst = 0;
+      for (let i = 0; i < rgba.length; i++) worst = Math.max(worst, Math.abs(row.bytes[i]! - cpu.data[i]!));
+      expect(worst, `overlap=${row.overlap} smooth=${row.smooth}`).toBeLessThanOrEqual(1);
+    }
+  }, 60_000);
+
+  it('keeps every neighbor step across a 3,600 px 0..360 degree hue sweep (including the 0 degree seam) at most 3 of 255', async () => {
+    const cases: ReadonlyArray<Record<string, number[]>> = [
+      { saturation: [0, -1, 0, 0, 0, 0, 0] },
+      { saturation: [0, 0, 0, 0.6, 0, 0, 0] },
+      { lightness: [0, 0, 0, 0, 0, -0.4, 0] },
+    ];
+    const rows = await page.evaluate(async ({ cases }) => {
+      const [{ OpExecutor }, { FboPool }, { FullscreenQuad }, { Texture }, { createAdjustmentNode }, hsl, color] = await Promise.all([
+        (0, eval)('import("/src/engine/ops/executor.ts")') as Promise<typeof import('@/engine/ops/executor')>,
+        (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+        (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+        (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+        (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
+        (0, eval)('import("/src/lib/color/hsl.ts")') as Promise<typeof import('@/lib/color/hsl')>,
+        (0, eval)('import("/src/lib/color/color.ts")') as Promise<typeof import('@/lib/color/color')>,
+      ]);
+      const width = 3600, height = 1;
+      const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+      if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('Required WebGL2 storage unavailable');
+      gl.disable(gl.BLEND);
+      const formats = { internalFormat: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT };
+      const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl), executor = new OpExecutor(gl, formats, pool, quad);
+      const base = createAdjustmentNode('hue-saturation');
+      const px = new Float32Array(width * 4);
+      const bytes = new Uint8Array(width * 3);
+      const runJump = (source: InstanceType<typeof Texture>, params: Record<string, AdjustmentParamValue>) => {
+        const out = executor.applyEffects(source, [{ ...base, id: 'hs', enabled: true, params: { ...base.params, ...params } }], width, height, null);
+        out.framebuffer!.bind();
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, px);
+        executor.release(out);
+        for (let x = 0; x < width; x++) {
+          bytes[x * 3] = Math.round(color.linearToSrgbChannel(px[x * 4]!) * 255);
+          bytes[x * 3 + 1] = Math.round(color.linearToSrgbChannel(px[x * 4 + 1]!) * 255);
+          bytes[x * 3 + 2] = Math.round(color.linearToSrgbChannel(px[x * 4 + 2]!) * 255);
+        }
+        let maxStep = 0, seamStep = 0;
+        for (let x = 0; x < width; x++) {
+          const nx = (x + 1) % width;
+          for (let c = 0; c < 3; c++) {
+            const d = Math.abs(bytes[nx * 3 + c]! - bytes[x * 3 + c]!);
+            if (d > maxStep) maxStep = d;
+            if (x === width - 1 && d > seamStep) seamStep = d;
+          }
+        }
+        return { maxStep, seamStep };
+      };
+      const linear = new Float32Array(width * 4);
+      const results: Array<{ sat: number; caseIndex: number; smoothMax: number; smoothSeam: number; legacyMax: number }> = [];
+      try {
+        for (const sat of [0.3, 0.6, 0.9]) {
+          for (let x = 0; x < width; x++) {
+            const hsv = hsl.colorFromChannels([(x * 360) / width, sat * 100, 50], 'hsl', { h: 0, s: 0, v: 0 });
+            const rgb = color.hsvToRgb(hsv.h, hsv.s, hsv.v);
+            linear[x * 4] = color.srgbToLinear(rgb.r);
+            linear[x * 4 + 1] = color.srgbToLinear(rgb.g);
+            linear[x * 4 + 2] = color.srgbToLinear(rgb.b);
+            linear[x * 4 + 3] = 1;
+          }
+          const source = new Texture(gl, { width, height, ...formats });
+          source.uploadPixels(linear, gl.RGBA, gl.FLOAT);
+          try {
+            cases.forEach((params, caseIndex) => {
+              const smooth = runJump(source, { ...params, smoothRanges: 1 });
+              const legacy = runJump(source, params);
+              results.push({ sat, caseIndex, smoothMax: smooth.maxStep, smoothSeam: smooth.seamStep, legacyMax: legacy.maxStep });
+            });
+          } finally {
+            source.destroy();
+          }
+        }
+        return results;
+      } finally {
+        pool.dispose();
+        quad.destroy();
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }, { cases });
+    for (const row of rows) {
+      expect(row.smoothMax, `sat=${row.sat} case=${row.caseIndex}`).toBeLessThanOrEqual(3);
+      expect(row.smoothSeam, `sat=${row.sat} case=${row.caseIndex} seam`).toBeLessThanOrEqual(3);
+      expect(row.legacyMax, `sat=${row.sat} case=${row.caseIndex} legacy`).toBeGreaterThan(10);
+    }
   }, 60_000);
 });

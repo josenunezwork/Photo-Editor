@@ -815,7 +815,12 @@ export function prepareSubjectRecolor(
     const weight = Math.round(subject[i]! * chromaCoverage(chroma) * hueCoverage);
     if (!weight) continue;
     alpha8[i] = weight;
-    editedRanges.add(Math.round(hue / 60) % COLOR_RANGES.length);
+    // Live Ask hue-saturation nodes run with `smoothRanges: 1`, which blends ±15° across each 60° range
+    // border even at overlap 0; populate both neighbors for any finish pixel inside a blend zone.
+    const lowRange = Math.floor(hue / 60) % COLOR_RANGES.length;
+    const withinRange = hue % 60;
+    if (withinRange < 45) editedRanges.add(lowRange);
+    if (withinRange > 15) editedRanges.add((lowRange + 1) % COLOR_RANGES.length);
     sumWeight += weight;
     sumHue += weight * hueDifference(hue, sourceHue);
     sumSat += weight * saturationOf(max, min);
