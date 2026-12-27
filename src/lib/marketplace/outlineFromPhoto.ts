@@ -4,6 +4,8 @@ interface OutlinePhoto { readonly width: number; readonly height: number; readon
 type Rgb = readonly [number, number, number];
 /** A part of a photo, from 0 to 1 of its sides. */
 export interface OutlinePlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** A pixel on the photo, 0 to 1: old ground inside, no edge where the outline runs, or product left out. */
+export interface OutlineDoubt { readonly x: number; readonly y: number; readonly weight: number; readonly kind: 'ground' | 'plain' | 'missing' | 'hanging' }
 /** Whether a pixel of the working grid lies in a place a person has looked at and answered for. */
 type Answered = ((x: number, y: number) => boolean) | null;
 
@@ -634,13 +636,14 @@ function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineR
  * `seen`: the outline was drawn by a model that finds things, not by these same colours. It is then a second witness: where it
  * and the photo's own edge agree, a product in the backdrop's colour is not counted as backdrop left in.
  *
- * `places`: where a person was asked to look at this very outline and kept it. What is doubtful there is answered; all else counts.
+ * `places`: a person saw this very outline, so whether it is the whole product is answered. Where they were asked to look and
+ * kept it, what is doubtful is answered too; all else counts.
  */
-export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false, places: readonly OutlinePlace[] = []) {
+export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen = false, places?: readonly OutlinePlace[]) {
   const grid = reduce(photo, alpha);
   if (!grid) return null;
   const { small, smallAlpha, x0, y0, by } = grid, { width: w, height: h } = small, whole = fillPinholes(small, smallAlpha, background) ?? smallAlpha;
-  const answered: Answered = places.length ? (x, y) => {
+  const answered: Answered = places?.length ? (x, y) => {
     const px = (x0 + (x + 0.5) * by) / photo.width, py = (y0 + (y + 0.5) * by) / photo.height;
     return places.some(({ left, top, right, bottom }) => px >= left && px <= right && py >= top && py <= bottom);
   } : null;
@@ -651,12 +654,12 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false, answered));
   if (seen) mended = firmUp(small, mended, judged.read);
   const left = judged.holds;
-  const held = left.tookIn > HOLDS || judged.bare > BARE || before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
+  const held = left.tookIn > HOLDS || judged.bare > BARE || !places && before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   /** Each doubtful pixel that is left, on the photo, with its part of what holds a photo (1: enough by itself). */
-  const doubts = (): { x: number; y: number; weight: number }[] => {
-    const { fault, deep, move, label, bareAt, read: { box, contour, unit } } = judged, at = (k: number, weight: number) => ({ x: (x0 + (box.x + k % box.width + 0.5) * by) / photo.width, y: (y0 + (box.y + Math.floor(k / box.width) + 0.5) * by) / photo.height, weight });
-    const out = bareAt.map(k => at(k, 1 / contour / BARE));
-    fault.forEach((side, k) => { if (deep[k] && (side < 0 || move[k] && !label[k])) out.push(at(k, 1 / contour / unit / (side < 0 ? HOLDS : HOLDS_CUT))); });
+  const doubts = (): OutlineDoubt[] => {
+    const { fault, deep, move, label, bareAt, read: { box, contour, unit } } = judged, at = (k: number, weight: number, kind: OutlineDoubt['kind']): OutlineDoubt => ({ kind, x: (x0 + (box.x + k % box.width + 0.5) * by) / photo.width, y: (y0 + (box.y + Math.floor(k / box.width) + 0.5) * by) / photo.height, weight });
+    const out = bareAt.map(k => at(k, 1 / contour / BARE, 'plain'));
+    fault.forEach((side, k) => { if (deep[k] && (side < 0 || move[k] && !label[k])) out.push(at(k, 1 / contour / unit / (side < 0 ? HOLDS : HOLDS_CUT), side < 0 ? 'ground' : 'missing')); });
     return out;
   };
   if (mended === smallAlpha) return { mask: alpha, before, after: judged, held, doubts };

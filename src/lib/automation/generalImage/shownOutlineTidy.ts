@@ -8,12 +8,14 @@ const PART = 0.1;
 const BINS = 12;
 /** A piece that hangs on the product is ground when this share of it has the ground's colors rather than the product's. */
 const GROUND = 0.6;
+/** What a person is asked about: a part this small that hangs by a place this narrow and reaches this far out, as shares of the product. */
+const NARROW = 0.016, SMALL = 0.03, FAR_OUT = 0.05;
 /** Two parts of a product this near to each other have a gap between them that may be the product too. */
 const GAP = 0.02;
 
 interface HangingPiece { readonly pixels: readonly number[]; readonly share: number; readonly reach: number; readonly contact: number; readonly ground: number }
 
-export interface OutlineParts {
+interface OutlineParts {
   readonly side: number;
   /** 1 on the product's own solid parts, thin places left out. */
   readonly main: Uint8Array;
@@ -28,8 +30,8 @@ function sideOf(mask: Uint8Array, width: number): { side: number; area: number }
   return { side: area ? Math.max(x1 - x0, y1 - y0) + 1 : 0, area };
 }
 
-export function outlineParts({ width, height, rgba }: ShownPhoto, mask: Uint8Array): OutlineParts {
-  const { side, area } = sideOf(mask, width), on = mask.map(v => Number(v >= 128)), r = Math.max(2, Math.round(side * THIN));
+export function outlineParts({ width, height, rgba }: ShownPhoto, mask: Uint8Array, thin = THIN): OutlineParts {
+  const { side, area } = sideOf(mask, width), on = mask.map(v => Number(v >= 128)), r = Math.max(2, Math.round(side * thin));
   const broad = dilate(erode(on, width, height, r), width, height, r + 1).map((v, i) => v & on[i]!), { labels, components } = labelComponents(broad, width, height, 4);
   const most = Math.max(0, ...components.map(c => c.pixels)), own = new Set(components.filter(c => c.pixels >= most * PART).map(c => c.id));
   const main = Uint8Array.from(labels, v => Number(own.has(v))), away = squaredDistanceTransform(main, width, height);
@@ -74,4 +76,10 @@ export function withoutScraps(photo: ShownPhoto, mask: Uint8Array): Uint8Array {
   for (const { pixels, contact, ground } of hanging) if (contact === 0 || ground >= GROUND) for (const i of pixels) out[i] = 0;
   for (const { pixels, ground } of gaps) if (ground < 1 - GROUND) for (const i of pixels) out[i] = 255;
   return out;
+}
+
+/** The small parts that hang on an outline by a narrow place, and the product's longer side in pixels. */
+export function hangingPieces(photo: ShownPhoto, mask: Uint8Array): { readonly side: number; readonly pieces: readonly HangingPiece[] } {
+  const { side, hanging } = outlineParts(photo, mask, NARROW);
+  return { side, pieces: hanging.filter(({ share, reach }) => share <= SMALL && reach >= FAR_OUT) };
 }
