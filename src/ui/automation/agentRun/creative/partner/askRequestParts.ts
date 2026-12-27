@@ -5,9 +5,10 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { hasOwnVerb, splitWishes } from '@/lib/command/steps/splitWishes';
 import { aboutTheThing } from '@/lib/command/steps/thingBefore';
 import { inWorkingOrder } from '@/lib/command/steps/wishOrder';
+import { saysOnlyAnAmount } from '@/lib/command/values/spokenFigures';
 
 /** Pairs that name one look, not two changes. */
-const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal)\b/giu;
+const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|\w+ and an? (?:half|quarter))\b/giu;
 const JOINERS = /\s*(?:[,;]|\s(?:with|and|plus|then|also)\s)\s*/u;
 const FILLER = /^(?:a|an|the|some|it|this|that|too|also|please|make it|add|give it)$/u;
 const MAX_PARTS = 4, MAX_JOBS = 6;
@@ -35,6 +36,8 @@ export function askRequestParts(words: string): readonly string[] | null {
 const COLORS_OF_ALL = /^make (?:the|all the|its) colou?rs(?= \p{L}+er\b)/u;
 /** The search by names knows this verb from Free Transform. */
 const LEVELS_THE_PHOTO = /^(?:straighten|level) (?:it|(?:the|this|my) (?:photo|picture|image|shot|horizon))(?: out| up)?$/u;
+/** "Unsharp mask 120%, radius 1.5" is one wish, and so are "export webp quality 82, 1600 wide" and "a black border, 50 px wide". */
+const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b|\b(?:borders?|frame|margins?|outline|padding)\b/u.test(before.toLowerCase()) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
 /** "And keep the edges" says how, not what else. */
 const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
@@ -52,9 +55,10 @@ const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|m
  * Ask did not draft itself. Reading only: every job becomes a button.
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
-  const pieces = splitWishes(message);
+  const split = splitWishes(message);
+  const pieces = split.reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
   const level = pieces.some(piece => LEVELS_THE_PHOTO.test(piece)) ? read('straighten').slice(0, 1) : [];
-  if (pieces.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
+  if (split.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
   const readJob = (words: string): readonly PaletteCommand[] => (level.length > 0 && LEVELS_THE_PHOTO.test(words) ? level : read(words));
   const jobs: AskJob[] = [], missed: string[] = [];
   let twice: string | null = null, verb: string | null = null, thing: string | null = null;
@@ -69,8 +73,10 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
       // A verb taken over must fit: "zoom in and dance" is no second zoom.
       return found !== undefined && (!withVerb.includes(said) || STARTS_WITH_A_THING.test(piece) || knows(found, piece));
     });
+    // The amount said after a comma goes on the button of the wish before it, though that wish alone names the command.
+    const wish = piece.split(', ')[0]!;
     // "Fill it with black" opens Fill, where the color is chosen.
-    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) : readJob(words)[0];
+    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) ?? (wish === piece ? undefined : read(wish)[0]) : readJob(words)[0];
     const spoken: string = words ?? piece;
     if (command) thing = thingAfter(command, spoken) ?? thing;
     if (!STARTS_WITH_A_THING.test(spoken)) verb = verbOf(spoken);

@@ -83,6 +83,7 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  editorToolAtOnce: 'One press does this.',
   editorToolsInOrder: 'The editor’s tools do this. Press them in this order.',
   partLeftOut: (parts: readonly string[]) => `I left out ${parts.map(part => `“${part}”`).join(' and ')}. Ask for ${parts.length === 1 ? 'it' : 'each'} on its own.`,
   pressTwice: (title: string) => `Press “${title}” twice.`,

@@ -1,7 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /** One wish, whatever joins its words. */
-const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|cut (?:and|&) paste|copy (?:and|&) paste|before (?:and|&) after|shadows (?:and|&) highlights|highlights (?:and|&) shadows|(?:(?:red|green|blue),? )+(?:and|&) (?:red|green|blue)(?: channels?)?)\b/giu;
+const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|cut (?:and|&) paste|copy (?:and|&) paste|before (?:and|&) after|shadows (?:and|&) highlights|highlights (?:and|&) shadows|(?:(?:red|green|blue),? )+(?:and|&) (?:red|green|blue)(?: channels?)?|\w+ and an? (?:half|quarter))\b/giu;
 const FILLER = /^(?:a|an|the|some|it|this|that|too|also|please|make it|add|give it|thanks?|thank you)$/u;
 /** How a wish begins: a verb of the editor, or a word that says how the photo should be. */
 const BEGINS = '(?:make|crop|cut|turn|rotate|flip|mirror|save|export|download|print|add|bump|raise|lower|trim|fix|merge|flatten|group|lock|unlock|align|draw|paint|open|close|find|fit|extend|zoom|print|deselect|put|place|write|remove|delete|erase|hide|show|blur|sharpen|brighten|darken|lighten|resize|scale|straighten|select|invert|fill|center|move|duplicate|copy|undo|convert|change|set|give|take|get|reduce|increase|lift|boost|smooth|soften|share|zoom|bring|more|less|warmer|cooler|brighter|darker|sharper|smaller|bigger|lighter|square|black|sepia|vintage)';

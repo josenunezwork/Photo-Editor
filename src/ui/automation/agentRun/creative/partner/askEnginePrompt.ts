@@ -189,6 +189,9 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
   if (several?.twice && jobs.length > 0 && several.missed.length === 0) return { ...offer(jobs, true, several.ordered), twice: several.twice };
   if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
+  // An amount or a place that settles the command was read with every word around it.
+  const byAmount = ofMessage && last === null && jobs.length < 2 && (jobs.length === 0 || several?.missed.length === 0) ? commandForFigures(commands, message) : null;
+  if (byAmount && (jobs[0]?.[0] ?? byAmount).id === byAmount.id) return offer([[byAmount, message]], true);
   const whole = ofMessage ? read(message).slice(0, 3) : [];
   // One of several jobs is no answer to all of them: the part that is not understood is named beside it.
   const onlyAPart = several !== null && several.missed.length > 0 && jobs.length > 0 && [...several.missed, ...jobs.map(([, words]) => words)].every(hasOwnVerb) && (whole.length === 0 || jobs.some(([command]) => command.id === whole[0]!.id)) && jobs.every(([command, words]) => knowsAll(command, words));
