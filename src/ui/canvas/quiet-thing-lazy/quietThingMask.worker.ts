@@ -19,7 +19,7 @@ export interface QuietMaskWorkerRequest {
   readonly height: number;
   /** The photo at that size, or null when it cannot be read: the edge is then as soft as the small outline. */
   readonly rgba: Uint8Array | null;
-  /** The small outline, and the photo as small as it. */
+  /** The small outline ({@link SPARED} on the skin and hair of who wears it), and the photo as small as it. */
   readonly seed: Uint8Array;
   readonly seedRgba: Uint8Array;
   readonly seedWidth: number;
@@ -31,9 +31,14 @@ export type QuietMaskWorkerResponse =
   | { readonly ok: true; readonly masks: readonly Uint8Array[] }
   | { readonly ok: false; readonly error: string };
 
+/** In a small outline: not the thing, and to be left alone more strictly than what else stands round it. */
+export const SPARED = 1;
+
 /** How far from the small outline, in its pixels, the true edge may lie, and how far colors are looked for. */
 const BAND = 3;
 const AROUND = 7;
+/** What light counts beside color, for each of the three channels. */
+const LIGHT = 0.12;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -133,14 +138,15 @@ export function finishQuietMask(req: QuietMaskWorkerRequest): Uint8Array {
       const c = cell * 4;
       if (rgba && thing[c + 3] && round[c + 3]) {
         const o = (y * w + x) * 4;
-        let along = 0, apart = 0;
-        for (let k = 0; k < 3; k += 1) {
-          const d = thing[c + k]! - round[c + k]!;
-          along += (rgba[o + k]! - round[c + k]!) * d;
-          apart += d * d;
-        }
+        // Color before light: a lit seam is brighter than the thing, and still of its color.
+        const dr = thing[c]! - round[c]!, dg = thing[c + 1]! - round[c + 1]!, db = thing[c + 2]! - round[c + 2]!;
+        const pr = rgba[o]! - round[c]!, pg = rgba[o + 1]! - round[c + 1]!, pb = rgba[o + 2]! - round[c + 2]!;
+        const warm = dr - dg, sunny = (dr + dg) / 2 - db, light = (dr + dg + db) * LIGHT;
+        const apart = warm * warm + sunny * sunny + light * light;
+        const along = (pr - pg) * warm + ((pr + pg) / 2 - pb) * sunny + (pr + pg + pb) * LIGHT * light;
+        const [from, over] = seed[(cy + Math.floor(cell / cw)) * sw + cx + (cell % cw)] === SPARED ? [0.4, 0.3] : [0.05, 0.25];
         // A pixel with only some of the thing's color in it is changed whole: half changed, it would still be a line.
-        const told = apart > 0 ? clamp((along / apart - 0.08) / 0.32, 0, 1) : 0;
+        const told = apart > 0 ? clamp((along / apart - from) / over, 0, 1) : 0;
         // Where thing and surroundings look alike the small outline knows better.
         const trust = clamp((Math.sqrt(apart) - 18) / 30, 0, 1);
         share = share * (1 - trust) + told * trust;

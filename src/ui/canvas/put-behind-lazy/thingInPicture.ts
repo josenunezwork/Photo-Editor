@@ -95,7 +95,7 @@ function partAt({ data, height, width }: Pick<Selection, 'data' | 'height' | 'wi
 }
 
 /** Colours alone mark a shaded wall only in part, and end just short of the photo's edge. */
-function reachesSides(part: Float32Array, width: number, height: number, sides: number): boolean {
+export function reachesSides(part: Float32Array, width: number, height: number, sides: number): boolean {
   const margin = Math.ceil(Math.max(width, height) * 0.02);
   let top = false, bottom = false, left = false, right = false;
   for (let y = 0; y < height; y += 1) {

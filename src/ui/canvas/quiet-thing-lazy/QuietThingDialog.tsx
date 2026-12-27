@@ -20,7 +20,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
-import { lookAhead, thingInPicture, type PressedPicture, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
+import { lookAhead, reachesSides, thingInPicture, type PressedPicture, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt, PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -31,6 +31,7 @@ import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitive
 
 import {
   finishQuietMask,
+  SPARED,
   type QuietFaceBox,
   type QuietMaskWorkerRequest,
   type QuietMaskWorkerResponse,
@@ -296,7 +297,7 @@ function buildMaskUndoRedo(
 }
 
 function nameForThing(hex: string, existing: readonly QuietedThing[]): string {
-  const color = colorName(hex);
+  const color = colorName(hex)?.replace(/\b[a-z]/gu, (letter) => letter.toUpperCase());
   const base = color ? `Quiet ${color} Thing` : 'Quiet Thing';
   if (!existing.some((item) => item.name === base)) return base;
   for (let n = 2; n < 100; n += 1) {
@@ -647,7 +648,10 @@ function QuietThingSheet() {
 
       if (!answer || signal.aborted) return;
       let thing = answer.thing;
-      if (!thing) {
+      // The wall or the floor is what things are made quiet by, not a thing.
+      const isGround = thing !== null && thing.reduce((sum, v) => sum + (v >= 0.5 ? 1 : 0), 0) > thing.length * 0.25
+        && reachesSides(thing, sample.width, sample.height, 2);
+      if (!thing || isGround) {
         setFindingPoint(null);
         setNote(COPY.nothing);
         return;
@@ -662,7 +666,7 @@ function QuietThingSheet() {
         const clothes = clothesAt(sample, thing, samplePoint, look, await readPeople(sample, look, signal));
         if (signal.aborted) return;
         if (clothes) {
-          leaveAlone = Uint8Array.from(thing, (v, i) => (v >= 0.05 && clothes[i]! < 0.05 ? 1 : 0));
+          leaveAlone = Uint8Array.from(thing, (v, i) => (v >= 0.5 && clothes[i]! < 0.05 ? 1 : 0));
           thing = clothes;
         } else isSkin = true;
       }
@@ -712,7 +716,7 @@ function QuietThingSheet() {
       }
 
       const rimExpanded = expandColorRimMask(sample, cleanThing, analysis, excludeMask);
-      const seedAlpha8 = Uint8Array.from(rimExpanded, (v, i) => (priorMask[i] ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 255)));
+      const seedAlpha8 = Uint8Array.from(rimExpanded, (v, i) => (leaveAlone?.[i] ? SPARED : priorMask[i] ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 255)));
       const previewAlpha8 = finishQuietMask({
         width: sample.width, height: sample.height, rgba: bytesOf(sample), seed: seedAlpha8,
         seedRgba: bytesOf(sample), seedWidth: sample.width, seedHeight: sample.height,

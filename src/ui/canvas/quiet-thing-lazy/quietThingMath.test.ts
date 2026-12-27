@@ -10,6 +10,7 @@ import { finishQuietMask } from './quietThingMask.worker';
 import {
   buildQuietEffects,
   buildQuietThingPlan,
+  clothesAt,
   expandColorRimMask,
   faceOverlapShare,
   isPointOnFace,
@@ -168,6 +169,20 @@ describe('quietThingMath', () => {
     expect(finished[30 * 60 + 46]).toBe(0);
     expect(finished[30 * 60 + 30]).toBe(255);
     expect(finished[41 * 60 + 41]).toBe(0);
+  });
+
+  it('takes only the clothes of a person, and nothing for a click on skin', () => {
+    const { photo } = makeRectPhoto(64, 64, [200, 150, 120], { x: 0, y: 32, w: 64, h: 32 }, [215, 28, 30], () => null);
+    const person = new Float32Array(64 * 64).fill(1);
+    // The model sees skin above row 28 and cloth below it; the photo's own colors move the seam to row 32.
+    const scores = new Float32Array(16 * 16 * 6);
+    for (let i = 0; i < 16 * 16; i += 1) scores[i * 6 + (i >= 16 * 7 ? 4 : 2)] = 8;
+    const look = { left: 0, top: 0, side: 64 };
+    const clothes = clothesAt(photo, person, { x: 32, y: 50 }, look, scores)!;
+    expect(clothes[50 * 64 + 32]).toBe(1);
+    expect(clothes[27 * 64 + 32]).toBe(0);
+    expect(clothes[10 * 64 + 32]).toBe(0);
+    expect(clothesAt(photo, person, { x: 32, y: 10 }, look, scores)).toBeNull();
   });
 
   it('captures a thin connected red handle outside the initial mask without bleeding into calm background', () => {
