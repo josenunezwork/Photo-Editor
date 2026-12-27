@@ -79,4 +79,11 @@ describe('commands that find and repair, with values', () => {
     for (const spec of specs) await expect(runnerFor(id, run)({ ...good, [spec.name]: 101 })).rejects.toThrow(/params-(out-of-bounds|invalid)/);
     expect(run).not.toHaveBeenCalled();
   });
+
+  it('defaults torn to 0 when older restore-old-photo callers omit it', async () => {
+    const run = vi.fn(() => ({ status: 'nothing-done' }));
+    const withoutTorn = { angle: true, dust: 100, lines: 100, stains: 100, contrast: 100, faded: 100, yellowing: 100, soft: 100, toning: 100, unsure: false };
+    await runnerFor('editor.image.restore-old-photo', run)(withoutTorn);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ torn: 0 }));
+  });
 });

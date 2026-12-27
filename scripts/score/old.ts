@@ -101,7 +101,7 @@ async function runCase(page: Page, one: OldCase): Promise<Result> {
   await idle(page);
   const started = Date.now();
   const { receipt: answer } = await page.evaluate(async () => await window.gimpshopAutomation!.runEditorCommand({
-    id: 'editor.image.restore-old-photo', parameters: { angle: true, dust: 100, lines: 100, stains: 100, contrast: 100, faded: 100, yellowing: 100, soft: 100, toning: 100, unsure: false },
+    id: 'editor.image.restore-old-photo', parameters: { angle: true, dust: 100, lines: 100, torn: 100, stains: 100, contrast: 100, faded: 100, yellowing: 100, soft: 100, toning: 100, unsure: false },
   }) as unknown as { readonly receipt: { readonly status?: string; readonly reason?: string; readonly repaired?: readonly { readonly fault: string; readonly count?: number }[]; readonly left?: readonly { readonly fault: string }[] } });
   const seconds = (Date.now() - started) / 1000;
   await idle(page);

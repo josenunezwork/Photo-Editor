@@ -14,7 +14,7 @@ import { RESTORE_NAMES, type OldPhoto, type RestoreFaultId, type Stain } from '.
 /** Sepia of this strength warms a gray photo as a toned print looks. */
 const WARM = 0.48;
 
-export type PixelRepairId = 'angle' | 'dust' | 'lines';
+export type PixelRepairId = 'angle' | 'dust' | 'lines' | 'torn';
 /** A repair of pixels: where its picture lies on the page, and how many pixels it has. */
 export interface RepairPicture extends Rect { readonly columns: number; readonly rows: number }
 
@@ -117,7 +117,7 @@ export function restoreLayers(old: OldPhoto, pictures: Readonly<Partial<Record<P
   };
   return RESTORE_FAULTS.flatMap((id): RestoreLayer[] => {
     if (!old.faults.some((fault) => fault.id === id) || (id === 'angle' && !place.isStraight)) return [];
-    if (id === 'angle' || id === 'dust' || id === 'lines') { const layer = raster(id); return layer ? [{ id, layer }] : []; }
+    if (id === 'angle' || id === 'dust' || id === 'lines' || id === 'torn') { const layer = raster(id); return layer ? [{ id, layer }] : []; }
     const nodes = effects(id);
     return nodes.length ? [{ id, layer: createAdjustmentLayer({ name: RESTORE_NAMES[id], width, height, effects: nodes, parentId }) }] : [];
   });
