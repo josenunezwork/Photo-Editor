@@ -159,8 +159,7 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   if (!surely && !meansOneCommand(job)) {
     const found = settle(part, byName(part, !picture));
     if (found.length > 0 || !asksForNewPicture(message)) return found;
-    // A guess at one part would stand for all the others, so it has to be a good one.
-    return nearestInsteadOfACard(commands, job, job !== message);
+    return nearestInsteadOfACard(commands, job);
   }
   const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));

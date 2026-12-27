@@ -19,7 +19,7 @@ import { timesAsked } from './everyday';
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3, SETTLED = 5;
+const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.5, WRAP = 0.2, QUIET = 3, SETTLED = 5;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] ?? ''; };
 const part = option('--part'), fold = option('--check');
@@ -177,9 +177,9 @@ function report(reader: CommandReader): void {
     const offered = guesses.filter(({ guess }) => !guess[0]!.id.startsWith('none.') && guess[0]!.share >= least);
     console.log(`  one button from ${least}: ${count(commands, ({ guess, said }) => guess[0]!.share >= least && guess[0]!.id === said.id)} of commands right, ${count(offered, ({ said, guess }) => said.id !== guess[0]!.id)} of ${offered.length} offers wrong, ${count(quiet, ({ guess }) => guess[0]!.share >= least && !guess[0]!.id.startsWith('none.'))} of none disturbed`);
   }
-  const row = (guess: ReturnType<typeof guessCommands>) => guess.filter(({ id }) => !id.startsWith('none.')).slice(0, 3).filter(({ share }) => share >= LIMITS.each);
-  const rows = guesses.filter(({ guess }) => guess.reduce((sum, { id, share }) => id.startsWith('none.') ? sum + share : sum, 0) <= LIMITS.quiet && guess[0]!.share < LIMITS.sure && row(guess).length > 1 && row(guess).reduce((sum, { share }) => sum + share, 0) >= LIMITS.together);
-  console.log(`  a row of buttons: ${rows.length}, ${count(rows, ({ said, guess }) => row(guess).some(({ id }) => id === said.id))} with the right one among them`);
+  const row = (guess: ReturnType<typeof guessCommands>) => guess.filter(({ id }) => !id.startsWith('none.')).slice(0, 3);
+  const rows = guesses.filter(({ guess }) => row(guess).reduce((sum, { share }) => sum + share, 0) >= LIMITS.row);
+  console.log(`  a row of up to three: ${rows.length}, ${count(rows, ({ said, guess }) => row(guess).some(({ id }) => id === said.id))} with the right one among them`);
 }
 
 const TABLES = ['pull', 'bias', 'answers', 'vectors'] as const;
