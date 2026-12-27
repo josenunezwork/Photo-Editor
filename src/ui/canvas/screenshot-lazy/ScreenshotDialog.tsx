@@ -166,7 +166,7 @@ function ScreenshotSheet() {
     <Dialog
       icon={ScreenshotFrame} onOpenChange={(o) => { if (!o) handleClose(); }} open overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       subtitle={previewLayout ? dimensionText(previewLayout.canvasWidth, previewLayout.canvasHeight) : 'Trim, frame, and style'}
-      surfaceStyle={sheetStyle} surfaceWidthClass="w-[min(372px,calc(100vw-24px))]" title="Make It Presentable" tone="tool"
+      surfaceStyle={sheetStyle} surfaceWidthClass="w-[min(372px,calc(100vw-24px))]" title="Screenshot" tone="tool"
       footer={<>
         <button className={clsx(DIALOG_RESET_BUTTON_CLASS, '!px-2 whitespace-nowrap')} type="button" {...busyRefusal(isAtDefault || !prepared || keeping, () => { setComparingBefore(false); setCommitError(''); setLook(DEFAULT_LOOK); })}>Reset</button>
         <button className={clsx(DIALOG_CANCEL_BUTTON_CLASS, '!px-2.5 whitespace-nowrap')} onClick={handleClose} type="button">Cancel</button>
