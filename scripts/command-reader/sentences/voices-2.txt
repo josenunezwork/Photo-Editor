@@ -1232,7 +1232,6 @@ i need to send this to my teacher, what file do i make
 can i save it as a picture file my friend can see
 So that the deacons may look at it too, it must be put in a form any of them can open.
 Can it be exported as a jpg or pdf, provided the quality holds?
-a copy for facebook, small please, with the name ate_graduation
 The email rejects this. It's enormous, and the sender says it must be under a few megabytes.
 where does the thing go so the school can see it
 I have finished this picture and I don't know where it should go so others can see it.
@@ -2436,7 +2435,6 @@ how do i make someone look less tired in a photo
 my brother has dark circles and grey face, fix him
 ok and the cook next to me looks drained, dull eyes and sweaty skin
 how do i take the shine off the forehead
-old Ray has shiny skin like grease
 ok and now the face shine on the teacher is too much, take it down
 ok now my brother looks exhausted
 I want the skin of my niece to look soft and rested, not greasy.
@@ -2677,7 +2675,6 @@ Sorry, I want to write under the picture for my birthday card. There is no room 
 Make room for my writing on the right, the church will want my name there.
 this pic looks naked, needs a edge around it
 there should be a thin edge around the whole picture, something soft and warm
-give it a heavy black border, the drama of a Rembrandt shadow
 I'd like empty room above him for my note, everything else stays as it is.
 Extend the top edge so the notice fits, nothing cropped.
 Why is there nothing around the border? I want a thicker band of gold.
@@ -3837,7 +3834,6 @@ Change just the umbrella to a deep teal, leave the rest alone.
 # editor.image.shadows-highlights
 The left side is burnt white from the window light, and it is far too bright.
 the sun blew out the top part of the sign, can it come back
-Half of the audience sits in darkness. Rembrandt would be ashamed.
 Ok and the bright patch on the left, tone it back, and the back row lift up
 the dark side has no detail, recover it, keep the bright part the same
 the sky is fine but the bottom of the street is pitch dark
@@ -4020,7 +4016,6 @@ how i bring the back row out of the dark
 # editor.layer.add-text-layer
 put "Licencja nr 4471" at the bottom of the photo, exactly
 i need "No returns" under the picture, right in the middle
-can this text go under the car, the words are "Ask for Marco
 write "Call 555-0198" in the corner of the pic
 i wrote the words but they are not on the picture
 i want the words "Sale Friday" in the bottom right
@@ -4033,7 +4028,6 @@ add the phrase Ask About Specials in the lower right
 I need "Ask About Specials" under the pizza, as written
 please the text must be word for word, no change, under the photo
 ok and words "DO NOT TOUCH" go bottom left
-under the cow put Bessie in plain letters
 i want 'Big one' written in the top left
 the wrods "Keep door closed" should be small
 the bottom looks dead no words anywhere 💀
@@ -4053,7 +4047,6 @@ ok and add Free postage below, same words
 bottom left the words "Ask at the office" should sit there and nothing else
 put the text "Open Mon–Sat" in the top left
 can i write New in under the photo
-add "With love, Marta" in the lower right
 the poster needs the text "Open Daily" under the picture
 can i put "Fresh eggs daily" along the bottom
 add txt: Happy Birthday Grandma, bottm
@@ -4068,7 +4061,6 @@ the caption is missing
 i want my tagline under the photo, the words should be "Book online today
 the phrase "Free Estimate" goes in the right top corner
 How do I put the exact inscription I have written out under the photograph, in the lower corner?
-the words "Feliz cumpleaños Pepe" go in the corner
 pls put the words "sale 2 euro" in the corner bottom right
 write "do not bend" under the package, exactly
 the text should say "Table 7" beside the centerpiece
@@ -4116,7 +4108,6 @@ i need the text "Ready in 24h" under the picture, write it exact like this
 ok and now the words... wait where does the text box go
 Could you place the sentence "Closed for the winter season" under the picture?
 type Estate Sale Saturday somewhere on the poster
-Add the line "For Margaret, with love" across the bottom so it's clear who it's for.
 Fresh Dough Daily" in the bottom corner, word for word
 I want my little saying on the picture, the one my mother used to say, down in the bottom corner.
 I want the text "Lilac & Co. since 2019" somewhere in the corner
@@ -4155,7 +4146,6 @@ how do i add the text Thank you Nan at the bottom
 write "Summer 2026" in the top right corner
 put 'Tight lines 2026' in the bottom corner
 text saying 'Caught, not bought' down the bottom
-ok and "Call Dave 555-0142" across the bottom edge
 I need the words "Harvest Supper, Nov 14" written in the corner.
 ok and "Parking behind the garage only" goes along the top too, same white
 can you write "Fresh Today" in the top left
@@ -4182,7 +4172,6 @@ put the words "Sold as is" in the bottom corner
 where do i put exact wording like "Summer Chorus 2027" so it stays in a corner?
 i need "Pan y vino" on the photo, small, in the corner
 add "Mai 2026" in the bottom left, exactly those words
-add "Rosa 2026" somewhere on the right side
 type "Two Slices $6" in the top corner, exactly like that
 can we put "Fresh Cut Daily" down at the bottom
 ok and now write "Always here for you" in the lower corner, exactly like that
@@ -4191,7 +4180,6 @@ ok and the words, bottom right corner beside the gate, letters exactly as i type
 # editor.layer.change-text
 the year on the poster reads 1948 but it should be 1984
 ok the date is wrong on the paper, its 2019 not 2091
-the spelling of Marguerite on the card is off, fix it
 fix the wrongg numbr on the tag
 my name is spelled wrong, the letter is missing
 The name on the birthday card is spelled wrong and the letters are too small to read.
@@ -4219,14 +4207,12 @@ ok and the price, 45 not 54, fix it
 ok and now the date on the ticket needs to be 2026 not 2062
 the word "tomatos" is wrong, the spelling is bad, fix
 Why is "Sale" spelled wrong on my picture, it says Sael, fix the spelling.
-Ok and fix the spelling of Mrs, the mispelled one, and make the number bigger
 the captoin says recieve, shuld be receive, and the text is tiny
 Can the 1450 on the board become 1540?
 the number says 4500 but it should be 450
 change the year on the paper, it's 2025 and I wrote 2026 by mistake
 ok and the price, change the 8 to a 6, then the font colour
 the year is wrong on the words, 1968 not 1986
-ok and the spelling of the name, its Mueller not Muller, now...
 the number on the sign says 3 but should be 5
 ok the spelling is wrong, fix the date to 2026
 the price on the card is the wrong number, like 40 where it should read 45
@@ -4251,7 +4237,6 @@ the text is too small and it's the wrong color
 the nmber is wrnog, it shuld be 14 not 41
 The lettering on the sign reads 1952 where it should say 1925, and the red is too pale.
 can i fix the typo in the caption
-my name is spelled wrong on the photo, Margret, it should be Margaret
 the number on the sign reads 14 but it should be 41
 the text says 2 but it should be 3, and it's too small
 how do i change the spelling of my words, i typed mama with one m
@@ -4820,7 +4805,6 @@ This needs a plain background for the listing, no walls, no mess, just the objec
 
 # editor.tool-options.crop.9-16
 the phone wants long picture, skinny and tall
-how do i make the canvas tall for instagram stories
 ok now crop it into a tall narrow frame for the story
 can this be tall for the story, the shape
 make the picture long like phone screen

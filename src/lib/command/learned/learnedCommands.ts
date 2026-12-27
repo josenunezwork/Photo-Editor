@@ -25,8 +25,6 @@ export const LIMITS = {
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
   clause: 0.45,
-  /** So sure that a question is after a command: "how do I save it for my sister". */
-  asked: 0.8,
   /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
   oneOfThem: 0.75,
   /** Likely enough to stand beside what the tables found. */
@@ -96,7 +94,7 @@ export function commandCertainty(sentence: string): number {
 }
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
-/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog"). */
+/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog") or a question ("how do I save it for my sister"). */
 export function surelyMeansACommand(sentence: string): boolean {
   if (commandCertainty(sentence) >= LIMITS.noPicture) return true;
   const near = reader ? clearestReading(reader, sentence).slice(0, 3).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)) : [];
