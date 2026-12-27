@@ -179,7 +179,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/quickSelect.worker': 12 * KB,
   // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
   'worker-lazy/refinement.worker': 13 * KB,
-  'worker-lazy/restoreOldPhoto.worker': 47 * KB,
+  // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
+  'worker-lazy/restoreOldPhoto.worker': 54 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
