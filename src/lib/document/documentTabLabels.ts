@@ -35,3 +35,29 @@ export function assignDocumentTabLabels<T extends DocumentTabSummary>(tabs: read
 export function labeledDocumentTabs(tabs: readonly DocumentTabSummary[]): DocumentTabSummary[] {
   return assignDocumentTabLabels(tabs).map(tab => tab.displayTitle ? { ...tab, title: tab.displayTitle } : tab);
 }
+
+export interface OpenDocumentTab<T> {
+  readonly tabId: string;
+  readonly title: string;
+  readonly document: T;
+  readonly isOpen: boolean;
+}
+
+/** Display title without a trailing file extension, preserving any duplicate-tab ` (2)` suffix. */
+export function stripDocumentTabExtension(label: string): string {
+  return label.replace(/\.[a-z0-9]{2,8}(?= \(\d+\)$|$)/iu, '');
+}
+
+/** Open document tabs that hold a document, in tab order, using the live active document for the tab in front. */
+export function openDocumentTabs<T>(
+  tabs: readonly (DocumentTabSummary & { readonly kind?: string; readonly session?: { readonly document: T | null } | null })[],
+  activeTabId: string | null,
+  activeDocument: T | null,
+): OpenDocumentTab<T>[] {
+  return tabs.flatMap((tab) => {
+    if (tab.kind !== undefined && tab.kind !== 'document') return [];
+    const isOpen = tab.id === activeTabId;
+    const document = isOpen ? activeDocument : tab.session?.document ?? null;
+    return document ? [{ tabId: tab.id, title: stripDocumentTabExtension(tab.displayTitle ?? tab.title), document, isOpen }] : [];
+  });
+}
