@@ -313,6 +313,13 @@ describe('autoStraighten', () => {
     expect(result).not.toBeNull();
     expect(Math.abs(result! + degrees)).toBeLessThan(.5);
   });
+  // The ribs stand so close together that they once counted as a single line, which proves nothing.
+  it('Crop levels a crooked photo by the ribs of a vase', () => {
+    const ribs: Paint = (ux, uy) => Math.abs(ux) < 72 && Math.abs(uy) < 130 ? (Math.floor((ux + 72) / 12) % 2 ? 90 : 170) : 215;
+    const result = degreesOf(proposeSureStraighten(render(400, 400, 3.5, ribs)));
+    expect(result).not.toBeNull();
+    expect(Math.abs(result! + 3.5)).toBeLessThan(.5);
+  });
   it('Crop leaves the angle alone when nothing in the photo says what is level', () => {
     expect(proposeSureStraighten(render(400, 300, 0, backdrop(bar(8, 240, 18))))).toBeNull();
     const taper: Paint = (ux, uy) => Math.abs(uy) < 110 && Math.abs(ux) < 60 + uy * .15 ? 60 : -1;

@@ -141,6 +141,7 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['Layer > Add from Another Photo'], ['from another picture', 'another picture', 'put object from another picture', 'add person from another photo', 'composite into photo', 'bring someone in and match lighting']],
   [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg']],
   [['Looks > Browse Looks'], ['make a look from photos', 'look from photos', 'match mood from photos', 'copy look from photos', 'match style from photos']],
+  [['Image > Same in Another Size'], ['postcard', 'make postcard', 'postcard size', 'collage size', 'resize collage', 'collage in another size']],
 ];
 
 /**

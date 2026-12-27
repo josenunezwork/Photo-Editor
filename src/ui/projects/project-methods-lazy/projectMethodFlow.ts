@@ -607,6 +607,8 @@ export interface ProjectMethodResultRow {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
   readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
+  /** A person showed the outline of this result; the app did not find it alone. */
+  readonly outlineShown?: true;
   readonly resultSize?: Size;
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
@@ -675,6 +677,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     let derivedSummary: LocalMethodDerivedSummary | undefined;
     let appliedCapabilities: readonly LocalMethodAppliedCapability[] | undefined;
     let failure: ProjectMethodFailureSummary | undefined;
+    let outlineShown = false;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
       const summary = receipt as {
@@ -738,7 +741,9 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         const parsed = JSON.parse(item.methodResult.executionJson) as {
           derived?: LocalMethodDerivedSummary;
           appliedCapabilities?: unknown;
+          subject?: { readonly route?: unknown };
         } | null;
+        outlineShown = parsed?.subject?.route === 'person-outline';
         if (parsed?.derived && typeof parsed.derived === 'object') derivedSummary = parsed.derived;
         const resultApplied = parseAppliedCapabilities(parsed?.appliedCapabilities);
         if (resultApplied) appliedCapabilities = resultApplied;
@@ -778,6 +783,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         ? { markNotCheckedReason: notes.markNotCheckedReason ?? failureMarkNotCheckedReason }
         : {}),
       ...(appliedCapabilities ? { appliedCapabilities } : {}),
+      ...(outlineShown ? { outlineShown } : {}),
       ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'stale'
         ? PROJECT_METHODS_COPY.stalePhoto

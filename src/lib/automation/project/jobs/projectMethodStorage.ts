@@ -26,11 +26,11 @@ import {
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { classifyProjectMethodStorage } from './projectMethodStorageReclaim';
+import { methodProductPointDigest, methodShownOutlineDigest } from './heldOutlineReceipt';
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
   isMarginTextReviewOverride,
-  methodProductPointDigest,
   methodReviewFailureDigest,
   PROJECT_METHOD_JOB_KIND,
   projectMethodSource,
@@ -154,8 +154,9 @@ export function reviewLedgerEntryFor(candidate: ProjectMethodCandidateRecord, re
   if (override === 'keep-size' || override === 'smaller-result') {
     return { ordinal: candidate.ordinal, kind: override, holdReason: 'source-enlargement-required', at };
   }
-  if (candidate.receipt.subject?.route === 'product-click') {
-    return { ordinal: candidate.ordinal, kind: 'product-click', holdReason: normalizeHoldReason(reviewFailureToken(reviewFailure)), at };
+  const route = candidate.receipt.subject?.route;
+  if (route === 'product-click' || route === 'person-outline') {
+    return { ordinal: candidate.ordinal, kind: route, holdReason: normalizeHoldReason(reviewFailureToken(reviewFailure)), at };
   }
   return null;
 }
@@ -440,8 +441,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
                 && candidate.receipt.derived?.enlargement === 1
               : candidate.reviewOverride === 'smaller-result'
                 ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
-                : candidate.receipt.subject?.route === 'product-click'
-                  && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
+                : candidate.receipt.subject?.route === 'person-outline'
+                  ? methodShownOutlineDigest(authority.reviewFailure) === candidate.receipt.pixelDigest
+                  : candidate.receipt.subject?.route === 'product-click'
+                    && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
           if (!allowedReviewPromotion) return { status: 'invalid-transition' };
         } else if (candidate.reviewOverride !== undefined || (verifiedWorkerPlan ? !isNextPendingMethodItem(record, item, candidate.ordinal)
           : summary.activeOrdinal !== candidate.ordinal || item.status !== 'running')) return { status: 'invalid-transition' };

@@ -463,3 +463,6 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2141 | [Draft ADR: cropping, straightening and selecting rectangles by numbers](2141-draft-adr-cropping-straightening-and-selecting-rectangles-by.md) |
 | 2142 | [Draft ADR (neon154) — Ask's cut-out may ask the on-device object model](2142-draft-adr-neon154-ask-s-cut-out-may-ask-the-on-device-object.md) |
 | 2143 | [Ask Corrects a Named Color Cast in Full](2143-ask-corrects-a-named-color-cast-in-full.md) |
+| 2144 | [Draft ADR: a program may save a file with its own settings, go to another open photo, and select the sky](2144-draft-adr-a-program-may-save-a-file-with-its-own-settings-go.md) |
+| 2145 | [Draft: a person shows the product of a held photo](2145-draft-a-person-shows-the-product-of-a-held-photo.md) |
+| 2146 | [Ask Mends Haze, Faded Color, Lamp Light, Cut-off Light, and Shade by Measuring Them](2146-ask-mends-haze-faded-color-lamp-light-cut-off-light-and.md) |

@@ -35,6 +35,7 @@ import {
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { isMethodPersonFlagFailure, methodProductPointDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -43,12 +44,11 @@ import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, rea
 import { projectMethodFolderSource, sameProjectMethodFolderWitness } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {
   isMarginTextReviewOverride,
-  isMethodPersonFlagFailure,
-  methodProductPointDigest,
   methodReviewFailureDigest,
   projectMethodSource,
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   faceGridIsProductMarkV1,
@@ -286,13 +286,25 @@ export interface PreparedPointCutoutReview {
   retry(point: ProductCutoutPoint, signal: AbortSignal): Promise<boolean>;
 }
 
-/** Binds the point picker to the exact original and held receipt the person is reviewing. */
-export async function preparePointCutoutInReview(input: ReviewResolveContext & {
+type ParsedPlan = Awaited<ReturnType<typeof readProjectMethodPlan>>;
+interface HeldRow extends Pick<ParsedPlan, 'scope' | 'version'> {
+  readonly job: AutomationJobRecord;
+  readonly expected: MethodSampleWitness;
+  readonly failure: string;
+}
+interface HeldPhotoInput extends Pick<ReviewResolveContext, 'jobId' | 'project' | 'readSource'> {
+  readonly database: Pick<AutomationJobsDatabase, 'load' | 'listItems'>;
   readonly ordinal: number;
   readonly documentRefId: string;
   readonly signal: AbortSignal;
-}): Promise<PreparedPointCutoutReview | null> {
-  const { database, project, jobId, ordinal, documentRefId, readSource, signal } = input;
+}
+
+/**
+ * The held row a person is reviewing, or null when it has moved on. `digestOf` names the pixels a hold was about when
+ * the person's kind of answer fits it.
+ */
+export async function heldReviewRow({ database, project, jobId, ordinal, documentRefId }: HeldPhotoInput,
+  digestOf: (failure: string) => string | null): Promise<HeldRow | null> {
   const [{ job }, { items }] = await Promise.all([database.load(jobId), database.listItems(jobId)]);
   if (!job || job.lease || !['succeeded', 'interrupted', 'cancelled'].includes(job.status)) return null;
   const { scope, version } = await readProjectMethodPlan(job.plan);
@@ -303,12 +315,29 @@ export async function preparePointCutoutInReview(input: ReviewResolveContext & {
     || version.definition.schema !== 'general-image-method-v6' || !methodRequiresSubject(version.definition.artifact)
     || !projectMethodTargetCurrent(project, scope, target)) return null;
   const expected = projectMethodSource(target);
-  if (methodProductPointDigest(failure) !== expected.pixelDigest) return null;
+  return digestOf(failure) === expected.pixelDigest ? { job, scope, version, expected, failure } : null;
+}
+
+/** The held row with its exact original; null when either has moved on. */
+export async function heldReviewPhoto(input: HeldPhotoInput, digestOf: (failure: string) => string | null): Promise<(HeldRow & { readonly source: LocalMethodSource }) | null> {
+  const { project, documentRefId, readSource, signal } = input;
+  const held = await heldReviewRow(input, digestOf);
+  if (!held) return null;
+  const { expected } = held;
   signal.throwIfAborted();
   const source = await readSource(project, documentRefId);
   const witness = await methodSampleWitness(expected.id, source);
   if (!witness || !reviewSourceWitnessMatches(project, documentRefId, expected, witness)) return null;
   signal.throwIfAborted();
+  return { ...held, source };
+}
+
+/** Binds the point picker to the exact original and held receipt the person is reviewing. */
+export async function preparePointCutoutInReview(input: ReviewResolveContext & HeldPhotoInput): Promise<PreparedPointCutoutReview | null> {
+  const { ordinal } = input;
+  const held = await heldReviewPhoto(input, methodProductPointDigest);
+  if (!held) return null;
+  const { source, failure } = held;
   return {
     source,
     async retry(point, retrySignal) {
@@ -502,6 +531,30 @@ export async function resolveNeedCheckGroupInReview(input: ReviewResolveContext 
   return resolveHeldReviewRows(input);
 }
 
+/** The corner marks the run learned, read back or learned again; null when it learned none or could not. */
+export async function reviewMarkSet(job: AutomationJobRecord, project: LibraryProject, database: Pick<AutomationJobsDatabase, 'readProjectMethodMarkSetJson'>,
+  readSource: ProjectMethodSourceReader, signal?: AbortSignal): Promise<BrandMarkSet | null> {
+  const markLearning = job.methodMarkLearning;
+  if (markLearning?.status !== 'ok') return null;
+  if (markLearning.markSetDigest === NONE_MARK_SET_DIGEST) return { photos: 0, distinctPhotos: 0, templates: [] };
+  const persisted = await database.readProjectMethodMarkSetJson?.(job.id).catch(() => null);
+  const learned = persisted ? deserializeBrandMarkSet(persisted) : null;
+  return learned ?? (project.documents.length > 0 ? learnProjectBrandMarks(project, readSource, signal).catch(() => null) : null);
+}
+
+/** Opens the steps a look was taught, or null when it has none or this device cannot run them. */
+export async function openReviewCapabilities(definition: GeneralImageMethodVersion['definition'], project: LibraryProject, readSource: ProjectMethodSourceReader,
+  openCapabilitySandbox?: CapabilitySandboxFactory, signal?: AbortSignal):
+  Promise<{ readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null> {
+  const bound = definition.schema === 'general-image-method-v6' ? (definition.artifact.capabilities ?? []) : [];
+  const openSandbox = bound.length > 0 ? await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox) : null;
+  if (!openSandbox) return null;
+  const assertActive = () => signal?.throwIfAborted();
+  const setRasters = bound.some(binding => binding.inputKind === 'photo-and-set-summary')
+    ? await buildCapabilitySetRasters(projectMethodPhotos(project), doc => readSource(project, doc.id), assertActive) : null;
+  return openMethodCapabilitySessions(bound, { openSandbox, setRasters, assertActive });
+}
+
 async function resolveHeldReviewRows(input: ReviewResolveContext & {
   readonly override: ProjectMethodReviewOverride | PointCutoutRetry;
 } & ReviewGroupOptions): Promise<ReviewGroupResolveOutcome> {
@@ -521,17 +574,7 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
   const { items } = await database.listItems(jobId);
   const itemByOrdinal = new Map(items.map(item => [item.ordinal, item] as const));
 
-  let learnedMarkSet: BrandMarkSet | null = null;
-  const markLearning = job.methodMarkLearning;
-  if (markLearning?.status === 'ok' && markLearning.markSetDigest !== NONE_MARK_SET_DIGEST) {
-    const persisted = await database.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
-    if (persisted) learnedMarkSet = deserializeBrandMarkSet(persisted);
-    if (!learnedMarkSet && project.documents.length > 0) {
-      learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal).catch(() => null);
-    }
-  } else if (markLearning?.status === 'ok') {
-    learnedMarkSet = { photos: 0, distinctPhotos: 0, templates: [] };
-  }
+  const learnedMarkSet = await reviewMarkSet(job, project, database, readSource, signal);
 
   let promoted = 0;
   let stillNeedsCheck = 0;
@@ -539,29 +582,9 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
 
   const isMarginText = isMarginTextReviewOverride(reviewOverride);
   const expectedFailureToken = isMarginText ? 'margin-text' : 'source-enlargement-required';
-  const boundCapabilities = derivedDefinition.schema === 'general-image-method-v6'
-    ? (derivedDefinition.artifact.capabilities ?? [])
-    : [];
-  let openedCapabilities: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
+  let openedCapabilities: Awaited<ReturnType<typeof openReviewCapabilities>> = null;
   try {
-    if (boundCapabilities.length > 0 && total > 0) {
-      const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
-      if (openSandbox) {
-        let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
-        if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
-          setRasters = await buildCapabilitySetRasters(
-            projectMethodPhotos(project),
-            doc => readSource(project, doc.id),
-            () => signal?.throwIfAborted(),
-          );
-        }
-        openedCapabilities = await openMethodCapabilitySessions(boundCapabilities, {
-          openSandbox,
-          setRasters,
-          assertActive: () => signal?.throwIfAborted(),
-        });
-      }
-    }
+    if (total > 0) openedCapabilities = await openReviewCapabilities(derivedDefinition, project, readSource, openCapabilitySandbox, signal);
     const capabilityRunOptions = openedCapabilities && openedCapabilities.sessions.size > 0
       ? { capabilitySessions: openedCapabilities.sessions }
       : undefined;

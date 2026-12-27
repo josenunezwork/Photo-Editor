@@ -1,11 +1,11 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { HandFault, HandPlan } from '@/lib/hand/contract';
+import type { HandFault, HandPlan, HandStroke } from '@/lib/hand/contract';
 import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
 import type { MatchedLight } from '@/lib/hand/matchLight';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { OfferedPlace } from '@/lib/hand/placesStain';
-import type { HandWork } from '@/lib/hand/play';
+import type { HandAnswer, HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
 import type { HairStroke } from '@/lib/selection/hairBand';
@@ -20,7 +20,7 @@ import HandWorker from './hand.worker?worker';
 import HandFindWorker from './handFind.worker?worker';
 import HandLightWorker from './handLight.worker?worker';
 import HandLookWorker from './handLook.worker?worker';
-import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandPushAnswer, HandPushAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -65,6 +65,9 @@ const idleFillWorkers: Worker[] = [];
 const busyFillWorkers = new Set<Worker>();
 let fillIdle: ReturnType<typeof setTimeout> | null = null;
 
+let idlePushWorker: Worker | null = null;
+let pushIdle: ReturnType<typeof setTimeout> | null = null;
+
 function dropLookWorker(): void {
   if (lookIdle !== null) { clearTimeout(lookIdle); lookIdle = null; }
   lookWorker?.terminate();
@@ -100,6 +103,7 @@ function askLook(build: (id: number) => HandLookAsk, signal: AbortSignal): Promi
 function clearTimers(): void {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
+  if (pushIdle !== null) { clearTimeout(pushIdle); pushIdle = null; }
 }
 
 function scheduleHandIdle(): void {
@@ -117,6 +121,12 @@ function scheduleFillIdle(): void {
   }, IDLE_MS);
 }
 
+function schedulePushIdle(): void {
+  if (pushIdle !== null) clearTimeout(pushIdle);
+  if (!idlePushWorker) return;
+  pushIdle = setTimeout(() => { pushIdle = null; idlePushWorker?.terminate(); idlePushWorker = null; }, IDLE_MS);
+}
+
 function dropHandWorker(): void {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (handWorker) { handWorker.onmessage = null; handWorker.onerror = null; handWorker.onmessageerror = null; handWorker.terminate(); handWorker = null; }
@@ -130,6 +140,7 @@ function releaseAllWorkers(): void {
   if (jobs.size === 0 && handWorker) { handWorker.onmessage = null; handWorker.terminate(); handWorker = null; }
   if (looks.size === 0) dropLookWorker();
   while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
+  if (idlePushWorker) { idlePushWorker.terminate(); idlePushWorker = null; }
 }
 
 /** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. Where a whole thing stood, the model for that helps if it is on this device. */
@@ -239,6 +250,48 @@ function runHairRefine(
   });
 }
 
+/** Runs one push stroke in an idle-reused `handPush.worker` so `hand.worker` does not bundle `playPush.ts` and `straightLines.ts`. */
+function runPush(
+  photo: HandPhoto,
+  stroke: HandStroke,
+  scale: number,
+  signal: AbortSignal,
+): Promise<HandAnswer | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  if (pushIdle !== null) { clearTimeout(pushIdle); pushIdle = null; }
+  let worker = idlePushWorker;
+  idlePushWorker = null;
+  if (!worker) {
+    try {
+      worker = new Worker(new URL('./handPush.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+  const active = worker;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (out: HandAnswer | null, reusable: boolean): void => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', onAbort);
+      active.onmessage = null;
+      active.onerror = null;
+      active.onmessageerror = null;
+      if (reusable && !idlePushWorker) { idlePushWorker = active; schedulePushIdle(); }
+      else active.terminate();
+      resolve(out);
+    };
+    const onAbort = (): void => finish(null, false);
+    signal.addEventListener('abort', onAbort, { once: true });
+    active.onerror = () => finish(null, false);
+    active.onmessageerror = () => finish(null, false);
+    active.onmessage = ({ data }: MessageEvent<HandPushAnswer>) => finish(data.done, data.done !== null);
+    const buf = ownBuffer(photo.data);
+    try { active.postMessage({ photo, stroke, scale } satisfies HandPushAsk, buf ? [buf] : []); } catch { finish(null, false); }
+  });
+}
+
 /** A natural color, in the worker of Color an Old Photo. Rejects when it stopped or failed. */
 async function runNaturalColor({ photo, cover, options }: Extract<HandWorkerAnswer, { kind: 'natural' }>, signal: AbortSignal): Promise<HandPatch | null> {
   signal.throwIfAborted();
@@ -284,52 +337,59 @@ function ensureHandWorker(): Worker | null {
   if (handIdle !== null) { clearTimeout(handIdle); handIdle = null; }
   if (handWorker) return handWorker;
   try { handWorker = new HandWorker(); } catch { return null; }
-  handWorker.onerror = dropHandWorker;
-  handWorker.onmessageerror = dropHandWorker;
-  handWorker.onmessage = ({ data }: MessageEvent<HandWorkerAnswer>) => {
+  const worker = handWorker;
+  // Guard every async RPC reply against a replaced worker so an aborted job never resolves a new worker's RPC #0.
+  const reply = (msg: HandWorkerAsk, transfer?: Transferable[]): void => {
+    if (handWorker !== worker) return;
+    if (transfer?.length) worker.postMessage(msg, transfer);
+    else worker.postMessage(msg);
+  };
+  worker.onerror = () => { if (handWorker === worker) dropHandWorker(); };
+  worker.onmessageerror = () => { if (handWorker === worker) dropHandWorker(); };
+  worker.onmessage = ({ data }: MessageEvent<HandWorkerAnswer>) => {
+    if (handWorker !== worker) return;
     const job = jobs.get(data.req);
     if (!job) {
-      if (data.kind === 'fill' && handWorker) handWorker.postMessage({ kind: 'filled', id: data.id, pixels: null } satisfies HandWorkerAsk);
-      if (data.kind === 'natural' && handWorker) handWorker.postMessage({ kind: 'colored', id: data.id, patch: null } satisfies HandWorkerAsk);
-      if (data.kind === 'match' && handWorker) handWorker.postMessage({ kind: 'matched', id: data.id, light: null } satisfies HandWorkerAsk);
-      if (data.kind === 'hair' && handWorker) handWorker.postMessage({ kind: 'haired', id: data.id, mask: null } satisfies HandWorkerAsk);
-      if (data.kind === 'fold' && handWorker) handWorker.postMessage({ kind: 'folded', id: data.id, fold: null } satisfies HandWorkerAsk);
-      if (data.kind === 'exact' && handWorker) handWorker.postMessage({ kind: 'exacted', id: data.id, done: null } satisfies HandWorkerAsk);
-      if (data.kind === 'judge' && handWorker) handWorker.postMessage({ kind: 'judged', id: data.id, shows: null } satisfies HandWorkerAsk);
+      if (data.kind === 'fill') reply({ kind: 'filled', id: data.id, pixels: null });
+      if (data.kind === 'natural') reply({ kind: 'colored', id: data.id, patch: null });
+      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
+      if (data.kind === 'hair') reply({ kind: 'haired', id: data.id, mask: null });
+      if (data.kind === 'fold') reply({ kind: 'folded', id: data.id, fold: null });
+      if (data.kind === 'exact') reply({ kind: 'exacted', id: data.id, done: null });
+      if (data.kind === 'push') reply({ kind: 'pushed', id: data.id, done: null });
+      if (data.kind === 'judge') reply({ kind: 'judged', id: data.id, shows: null });
       return;
     }
     if (data.kind === 'fill') {
       void runPooledFill(data, job.over.signal, job.onModelMissing).then((pixels) => {
-        if (!handWorker) return;
         const buf = pixels ? ownBuffer(pixels) : null;
-        handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
+        reply({ kind: 'filled', id: data.id, pixels }, buf ? [buf] : undefined);
       });
       return;
     }
     if (data.kind === 'natural') {
       // A color that could not be worked out ends the whole plan: "nothing lay there" would be untrue.
       void runNaturalColor(data, job.over.signal).catch(() => { job.settle(true); return null; }).then((patch) => {
-        handWorker?.postMessage({ kind: 'colored', id: data.id, patch } satisfies HandWorkerAsk, patch ? [patch.data.buffer] : []);
+        reply({ kind: 'colored', id: data.id, patch }, patch ? [patch.data.buffer] : undefined);
       });
       return;
     }
     if (data.kind === 'match') {
       // As with a color: "no shadow lies there" would be untrue.
       void runMatch(data.ask, job.over.signal).catch(() => { job.settle(true); return null; }).then((light) => {
-        handWorker?.postMessage({ kind: 'matched', id: data.id, light } satisfies HandWorkerAsk, light ? light.gain.map((plane) => plane.buffer as ArrayBuffer) : []);
+        reply({ kind: 'matched', id: data.id, light }, light ? light.gain.map((plane) => plane.buffer as ArrayBuffer) : []);
       });
       return;
     }
     if (data.kind === 'judge') {
       const { id: asked, photo, patch } = data;
-      void askLook((id) => ({ kind: 'traces', id, photo, patch }), job.over.signal).then((answer) => handWorker?.postMessage({ kind: 'judged', id: asked, shows: answer?.shows ?? null } satisfies HandWorkerAsk));
+      void askLook((id) => ({ kind: 'traces', id, photo, patch }), job.over.signal).then((answer) => reply({ kind: 'judged', id: asked, shows: answer?.shows ?? null }));
       return;
     }
     if (data.kind === 'hair') {
       void runHairRefine(data.mask, data.width, data.height, data.photo, data.strokes, job.over.signal).then((mask) => {
-        if (!handWorker) return;
         const buf = mask ? ownBuffer(mask) : null;
-        handWorker.postMessage({ kind: 'haired', id: data.id, mask } satisfies HandWorkerAsk, buf ? [buf] : []);
+        reply({ kind: 'haired', id: data.id, mask }, buf ? [buf] : undefined);
       });
       return;
     }
@@ -339,26 +399,32 @@ function ensureHandWorker(): Worker | null {
         .then(({ findFoldInWorker }) => findFoldInWorker({ kind: 'fold', width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
         .catch(() => null)
         .then((fold) => {
-          if (!handWorker) return;
           const transfer: Transferable[] = [];
           const eBuf = fold?.evened ? ownBuffer(fold.evened.data) : null;
           const lBuf = fold?.line ? ownBuffer(fold.line.cover) : null;
           if (eBuf) transfer.push(eBuf);
           if (lBuf && lBuf !== eBuf) transfer.push(lBuf);
-          handWorker.postMessage({ kind: 'folded', id: data.id, fold } satisfies HandWorkerAsk, transfer);
+          reply({ kind: 'folded', id: data.id, fold }, transfer);
         });
       return;
     }
     if (data.kind === 'exact') {
       void import('./handExact').then(({ runExactHere }) => runExactHere(data.ask, job.over.signal)).catch(() => null).then((done) => {
         const buf = done?.patch ? ownBuffer(done.patch.data) : null;
-        handWorker?.postMessage({ kind: 'exacted', id: data.id, done } satisfies HandWorkerAsk, buf ? [buf] : []);
+        reply({ kind: 'exacted', id: data.id, done }, buf ? [buf] : undefined);
+      });
+      return;
+    }
+    if (data.kind === 'push') {
+      void runPush(data.photo, data.stroke, data.scale, job.over.signal).then((done) => {
+        const buf = done?.patch ? ownBuffer(done.patch.data) : null;
+        reply({ kind: 'pushed', id: data.id, done }, buf ? [buf] : undefined);
       });
       return;
     }
     job.onMessage(data);
   };
-  return handWorker;
+  return worker;
 }
 
 function run<T>(

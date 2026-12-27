@@ -238,7 +238,7 @@ async function runLastLook(
     if (data.kind === 'thing') {
       const { cutThingUnderClick } = await import('@/lib/selection/subjectFinish');
       const thing = await cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports);
-      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger) };
+      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data) };
     }
     const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
     const found = await finishFoundSubject(data.found, width, height, ports);

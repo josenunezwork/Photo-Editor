@@ -69,6 +69,7 @@ describe('look commands with their values given', () => {
   it('says that nothing was found, which is no failure', async () => {
     const before = state().document;
     expect(await run('editor.image.sky', 'sky', { mood: 'golden', strength: 80, landLight: 50 })).toMatchObject({ status: 'nothing-done', found: 0 });
+    expect(await run('editor.select.sky', 'select-sky', {})).toMatchObject({ status: 'nothing-done', found: 0 });
     expect(state().document).toBe(before);
   });
 
