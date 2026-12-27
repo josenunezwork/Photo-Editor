@@ -25,6 +25,8 @@ const NEAR_TINT = 0.13, NEAR_LIGHT = 0.16;
 const SAME_OUTLINE = 0.06, SURE_TURN = 0.035, TURN_EXPLAINS = 1.4;
 /** A smaller turn is not seen, and a larger one is a pose and not a mistake. */
 const SEEN_TURN = 1.5, MOST_TURN = 5;
+/** So many of a product's spots may be taken for paper in one photo alone: past it a part of the product is missing there. */
+const MISSED_SPOTS = 5;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -85,12 +87,14 @@ interface OneProduct {
   readonly tones: ReadonlyMap<string, readonly Rgb[]>;
   readonly wanted: readonly Rgb[];
   readonly turn: number;
+  /** Photos where a part that the others show was taken for paper: their paper cannot be lit without that part. */
+  readonly unsure: ReadonlySet<string>;
 }
 
 function oneProductOf(photos: readonly ConsistencyPhoto[], byPaper: (photo: ConsistencyMeasurement) => readonly CreativeAssignmentOperationValueV1[], pattern: string | null): OneProduct | null {
   const able = photos.filter(({ measurement }) => measurement.product && measurement.backdrop);
   const seeds = pattern === null ? able.filter((_, i) => i % Math.max(1, Math.floor(able.length / 8)) === 0).slice(0, 8) : able.filter(photo => photo.refId === pattern);
-  let best: Omit<OneProduct, 'wanted' | 'turn'> & { readonly group: readonly ConsistencyPhoto[]; readonly untidy: number } | null = null;
+  let best: Omit<OneProduct, 'wanted' | 'turn' | 'unsure'> & { readonly group: readonly ConsistencyPhoto[]; readonly untidy: number } | null = null;
   for (const seed of seeds) {
     const fits = new Map(able.flatMap(({ refId, measurement }) => { const fit = fitOutline(measurement.product!, seed.measurement.product!); return fit.apart <= SAME_OUTLINE ? [[refId, fit] as const] : []; }));
     const alike = able.filter(({ refId }) => fits.has(refId)), colors = tonesInCommon(alike.map(({ refId, measurement }) => spotsLike(measurement.product!, fits.get(refId)!)));
@@ -102,7 +106,9 @@ function oneProductOf(photos: readonly ConsistencyPhoto[], byPaper: (photo: Cons
   if (!best || best.group.length < (pattern === null ? 3 : 2) || best.group.length <= photos.length / 2) return null;
   const { group, fits, tones } = best;
   const wanted = pattern !== null ? tones.get(pattern)! : agreedTones(group.slice(0, 24).map(({ refId, measurement }) => { const own = tones.get(refId)!, change = byPaper(measurement); return change.length ? [own, relitTones(own, change)] : [own]; }));
-  return { fits, tones, wanted, turn: pattern === null ? middle([...fits.values()].map(fit => !turnShown(fit) ? 0 : fit.mirrored ? -fit.turn : fit.turn)) : 0 };
+  const shown = group.map(({ refId, measurement }) => spotsLike(measurement.product!, fits.get(refId)!).map(Boolean)), usual = shown[0]!.map((_, spot) => shown.filter(spots => spots[spot]).length > group.length / 2);
+  const unsure = new Set(group.flatMap(({ refId }, i) => usual.filter((shows, spot) => shows && !shown[i]![spot]).length > MISSED_SPOTS ? [refId] : []));
+  return { fits, tones, wanted, unsure, turn: pattern === null ? middle([...fits.values()].map(fit => !turnShown(fit) ? 0 : fit.mirrored ? -fit.turn : fit.turn)) : 0 };
 }
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
@@ -157,6 +163,10 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
         operations = byPaper(photo);
         if (!operations.length && found) unable = found;
       } else if (differs && wants.has('background')) paper = { to: backdrop, wholePhoto: false };
+      if (paper && !paper.wholePhoto && one?.unsure.has(refId)) {
+        if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
+        paper = null;
+      }
       if (paper && !photo.smooth) { paper = null; replace = true; operations = []; }
       if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found) unable = found; }
     }
