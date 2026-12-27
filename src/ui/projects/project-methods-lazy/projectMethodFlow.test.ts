@@ -500,14 +500,28 @@ describe('project method runs', () => {
 
   it('yields through a message channel while reading each source', async () => {
     const s = await methodJobTestSetup();
-    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
+    const RealMessageChannel = globalThis.MessageChannel;
+    const postMessage = vi.fn();
+    // Count only MessageChannel posts created by the submission; in Vitest threads pool, worker parentPort is also a MessagePort.
+    vi.stubGlobal('MessageChannel', class extends RealMessageChannel {
+      constructor() {
+        super();
+        for (const port of [this.port1, this.port2]) {
+          const real = port.postMessage.bind(port);
+          port.postMessage = ((...args: Parameters<MessagePort['postMessage']>) => {
+            postMessage(...args);
+            return real(...args);
+          }) as MessagePort['postMessage'];
+        }
+      }
+    });
     try {
       const ids = s.project.documents.map(photo => photo.id);
       const progress = vi.fn();
       await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
       expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
       expect(postMessage).toHaveBeenCalledTimes(ids.length);
-    } finally { postMessage.mockRestore(); }
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 
@@ -628,7 +642,7 @@ describe('hand-built methods and copy', () => {
   });
 });
 
-it('uses originals to clear thumbnail misses and preserves studio refusals', async () => {
+it.each(['light', 'dark', 'coloured', 'glass', 'two'] as const)('uses originals to clear thumbnail misses and preserves studio refusals (%s)', async kind => {
   const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Studio', request: COPY.requestDefault });
   if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected a local recipe');
   const modelSize = SALIENT_OBJECT_MODEL.size;
@@ -637,56 +651,54 @@ it('uses originals to clear thumbnail misses and preserves studio refusals', asy
     segmentPeople: async () => null,
   });
   try {
-    for (const kind of ['light', 'dark', 'coloured', 'glass', 'two'] as const) {
-      const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
-      for (let y = 0; y < height; y++) {
-        const level = Math.round(246 - 29 * y / height);
-        for (let x = 0; x < width; x++) {
-          const u = x / width, v = y / height;
-          const dark = kind === 'dark' || kind === 'two';
-          const bg = dark ? [level - 197, level - 197, level - 192]
-            : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
-          let colour = bg;
-          if (kind === 'glass') {
-            const delta = Math.abs(u - 0.5);
-            const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
-            if (v >= 0.1 && v < 0.86 && delta < half) {
-              const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
-              colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
-                : bg.map(channel => channel - (rim ? 15 : 4));
-            }
-          } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
-            : u > 0.28 && u < 0.72)) {
-            colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
+    const width = 480, height = 768, rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const level = Math.round(246 - 29 * y / height);
+      for (let x = 0; x < width; x++) {
+        const u = x / width, v = y / height;
+        const dark = kind === 'dark' || kind === 'two';
+        const bg = dark ? [level - 197, level - 197, level - 192]
+          : kind === 'coloured' ? [level - 15, level - 65, level - 50] : [level, level, level];
+        let colour = bg;
+        if (kind === 'glass') {
+          const delta = Math.abs(u - 0.5);
+          const half = Math.min(0.22, 0.09 + Math.max(0, v - 0.28) * 2.2);
+          if (v >= 0.1 && v < 0.86 && delta < half) {
+            const rim = delta > half - 0.015 || v < 0.115 || v > 0.84;
+            colour = v > 0.6 && v < 0.73 && delta < 0.15 ? [193, 132, 104]
+              : bg.map(channel => channel - (rim ? 15 : 4));
           }
-          rgba.set([...colour, 255], 4 * (y * width + x));
+        } else if (v >= 0.24 && v < 0.77 && (kind === 'two' ? (u > 0.13 && u < 0.37) || (u > 0.62 && u < 0.86)
+          : u > 0.28 && u < 0.72)) {
+          colour = kind === 'two' && u > 0.5 ? [153, 179, 232] : dark ? [226, 213, 196] : [70, 38, 27];
         }
-      }
-      const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
-      const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
-        source: { kind: 'snapshot' as const, tileDocumentId: kind } };
-      const thumb = localMethodWorkingSource(source, 240);
-      const full = await projectMethodSubjectEvidence(version.definition, source);
-      const quick = await projectSampleOption(ref, null, thumb);
-      expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
-      const confirmed = assessProjectSampleSubject(source, true);
-      if (kind === 'light' || kind === 'glass') {
-        expect(confirmed, kind).toMatchObject({ subjectConfidence: full?.confidence, subjectRefusal: null,
-          framing: { sourceSize: { width: source.width, height: source.height } } });
-        expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
-      } else if (kind === 'two') {
-        expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
-        expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
-      } else {
-        // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
-        // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
-        expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
-        expect(full?.refusalReason, kind).toBeUndefined();
-        expect(full?.confidence, kind).toBeGreaterThan(0);
+        rgba.set([...colour, 255], 4 * (y * width + x));
       }
     }
+    const source = { width, height, rgba, identity: kind, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' as const };
+    const ref = { id: kind, title: kind, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: kind } };
+    const thumb = localMethodWorkingSource(source, 240);
+    const full = await projectMethodSubjectEvidence(version.definition, source);
+    const quick = await projectSampleOption(ref, null, thumb);
+    expect(quick, kind).toMatchObject(UNASSESSED_PROJECT_SAMPLE);
+    const confirmed = assessProjectSampleSubject(source, true);
+    if (kind === 'light' || kind === 'glass') {
+      expect(confirmed, kind).toMatchObject({ subjectConfidence: full?.confidence, subjectRefusal: null,
+        framing: { sourceSize: { width: source.width, height: source.height } } });
+      expect(confirmed.subjectConfidence, kind).toBeGreaterThan(0);
+    } else if (kind === 'two') {
+      expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
+      expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
+    } else {
+      // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
+      // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
+      expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
+      expect(full?.refusalReason, kind).toBeUndefined();
+      expect(full?.confidence, kind).toBeGreaterThan(0);
+    }
   } finally { model.mockRestore(); }
-}, 15_000);
+});
 
 it('caps linked-original picker reads using the current file header before decoding', async () => {
   const header = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28]);
