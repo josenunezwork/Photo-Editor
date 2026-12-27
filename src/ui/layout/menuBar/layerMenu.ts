@@ -800,11 +800,21 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
         : heldByGroup
           ? LAYER_TRANSFORM_COPY.unlockGroup
           : undefined;
-  const openAdjustForStep = () => { rememberDialogOpener(null); goToPanel('properties'); };
+  const openAdjustForStep = () => {
+    rememberDialogOpener(null);
+    const store = useEditorStore.getState();
+    const chosen = activeLayer?.effects.find((effect) => effect.id === store.selectedEffectId) ?? activeLayer?.effects.at(-1);
+    if (document && activeLayer && chosen) {
+      store.selectEffect(chosen.id);
+      goToPanel('properties', { documentId: document.id, layerId: activeLayer.id, kind: 'effect', nodeId: chosen.id });
+      return;
+    }
+    goToPanel('properties');
+  };
   const editActiveTextInUi = () => {
     rememberDialogOpener(null);
     if (!document || !activeLayer || !actions?.editActiveTextOnCanvas?.(document.id, activeLayer.id)) {
-      useEditorStore.getState().setActiveTool('text');
+      goToPanel('properties');
     }
   };
   const stepEditRows: DropdownItem[] = [

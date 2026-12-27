@@ -65,7 +65,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Edit > Find Specks', 'Tools > Healing Brush', 'Tools > Clone'], ['remove dust', 'remove specks', 'remove spots', 'dust and scratches', 'dust', 'specks', 'spots', 'lint']],
   [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date', 'meme', 'copyright']],
   [['Layer > Words on Photo', 'Tools > Text'], ['title', 'add title', 'headline', 'add headline', 'subtitle', 'heading', 'quote', 'add quote', 'saying', 'cover', 'magazine']],
-  [['Layer > Change Text'], ['change text layer', 'edit text layer', 'update text layer', 'rewrite text', 'change layer text']],
+  [['Layer > Change Text'], ['change text layer', 'edit text', 'edit text layer', 'edit words', 'update text layer', 'rewrite text', 'change layer text']],
   [['Layer > Set Adjustment Strength'], ['adjustment strength', 'effect strength', 'fade adjustment', 'half as strong', 'less strong', 'weaker adjustment', 'stronger adjustment', 'adjustment opacity', 'effect opacity']],
   [['Layer > Remove Adjustment'], ['remove adjustment', 'delete adjustment', 'remove effect', 'delete effect', 'take off adjustment']],
   [['Edit > Change Words in Photo'], ['change words', 'change text', 'replace words', 'replace text', 'edit text in photo', 'words in photo', 'change sign', 'change label', 'change date', 'change price', 'fix typo', 'wrong word']],
