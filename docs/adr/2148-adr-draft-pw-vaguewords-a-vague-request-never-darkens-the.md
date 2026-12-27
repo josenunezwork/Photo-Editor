@@ -1,4 +1,4 @@
-# ADR draft (pw-vaguewords): a vague request never darkens the photo open in Ask
+# ADR 2148 — ADR draft (pw-vaguewords): a vague request never darkens the photo open in Ask
 
 - Status: accepted (decided by lane pw-vaguewords under the owner's delegation of product decisions)
 - Date: 2026-12-24
