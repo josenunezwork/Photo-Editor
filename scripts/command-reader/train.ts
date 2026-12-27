@@ -13,7 +13,7 @@ import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
 const setting = (name: string, value: number): number => Number(process.env[name] ?? value);
-const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 12), RATE = setting('RATE', 0.5), TITLES = setting('TITLES', 1), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), RARE = setting('RARE', 0), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5);
+const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 14), RATE = setting('RATE', 0.5), TITLES = setting('TITLES', 1), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), RARE = setting('RARE', 0), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5), WRAP = setting('WRAP', 0.2), QUIET = setting('QUIET', 2);
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
 /** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
@@ -36,6 +36,9 @@ const names: Said[] = PINNED_EDITOR_COMMANDS.flatMap(({ id, title, group }) => [
 const KEYS: Readonly<Record<string, string>> = { q: 'wa', w: 'qes', e: 'wrd', r: 'etf', t: 'ryg', y: 'tuh', u: 'yij', i: 'uok', o: 'ipl', p: 'o', a: 'sqz', s: 'adw', d: 'sfe', f: 'dgr', g: 'fht', h: 'gjy', j: 'hku', k: 'jli', l: 'ko', z: 'xa', x: 'zcs', c: 'xvd', v: 'cbf', b: 'vng', n: 'bmh', m: 'n' };
 const BEFORE = ['please', 'can you', 'could you', 'hi,', 'hello, could you please', 'i want to', 'i would like to', 'can i', 'now', 'ok', 'help me', 'would you mind', 'i need to', "let's", 'just', 'and', 'how about', 'is it possible to', 'do you think you could', 'excuse me,', 'then'];
 const AFTER = ['please', 'thanks', 'thank you', 'pls', 'now', 'a bit', 'if you can', 'for me', 'again', 'for my website', 'thank you very much', 'when you have a moment'];
+const REASONS = ['because i want to show it to my boss', 'so i can post it later', 'for my shop', 'since the printer wants it like that', 'my mother asked for it', 'it is for a birthday card', 'because it looks strange like this', 'so that people can see it better', 'i need it for school',
+  'my eyes hurt', 'it is really important to me', 'i have to send it today', 'for the front page of our newsletter', 'we want to hang it in the hallway', 'i am new to this', 'so the whole thing looks nicer', 'as it is for a client', 'my friend took this picture last summer'];
+const OPENINGS = ['sorry to bother you, but', 'i was wondering if you could', 'would it be possible to', 'it would be great if you could', 'i think it would be nice to', 'good morning, i would like to', 'dear helper, please', 'i am trying to', 'if it is not too much trouble,', 'my question is, can you', 'would you be so kind and', 'maybe you can', 'for this photo i want to', 'hey there, could you quickly'];
 function slip(text: string): string {
   const at = 1 + Math.floor(chance() * Math.max(1, text.length - 2)), letter = text[at] ?? '';
   const kind = Math.floor(chance() * 5);
@@ -54,7 +57,8 @@ const THING_LIST = [...THINGS];
 /** The sentence as another person would have typed it. */
 function changed(text: string): string {
   let said = text;
-  if (chance() < 0.25) said = `${pick(BEFORE)} ${said}`;
+  if (chance() < 0.25) said = `${pick(BEFORE)} ${said}`; else if (chance() < WRAP) said = `${pick(OPENINGS)} ${said}`;
+  if (chance() < WRAP) said = chance() < 0.7 ? `${said}, ${pick(REASONS)}` : `${pick(REASONS)}, ${said}`;
   if (chance() < 0.12) said = `${said} ${pick(AFTER)}`;
   if (chance() < SWAP) said = said.replace(/[a-z]+/gu, word => THINGS.has(word) && chance() < 0.7 ? pick(THING_LIST) : word);
   // Any amount will do; the few that name a command of their own ("90 degrees", "3:2", "75%") stay.
@@ -145,7 +149,7 @@ function report(reader: CommandReader): void {
 
 console.log(`${taught.length} sentences, ${names.length} names, ${ids.length} answers`);
 const started = performance.now();
-const learned = train([...taught, ...Array.from({ length: TITLES }, () => names).flat()]);
+const learned = train([...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...Array.from({ length: TITLES }, () => names).flat()]);
 console.log(`${Math.round((performance.now() - started) / 1000)} s`);
 if (process.env.PLAIN) report(learned);
 const packed = packCommandReader(learned);

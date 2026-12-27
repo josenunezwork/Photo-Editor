@@ -412,7 +412,64 @@ hmm not sure
 let me think
 maybe later
 that's enough
+the cropping turned out well
+nice blur
+the colors came out lovely
+the new background is ugly
+i love the sepia one
+the layers are confusing
+the history is too long for me
+all these panels annoy me
+the export took ages
+the selection is all wrong
+your cutout is bad
+the text looks silly
+that filter was a mistake
+the border is too thick for my taste
+good crop
+the sky is perfect like that
+that brush is terrible
+the mask did not work
+the straightening was perfect
+the size is fine
+the undo worked
+saving was quick this time
+i already saved it
+i cropped it myself
+i have never used a mask
+i am called Peter
+my cat is called Shadow
+my last name is Brush
+i work in a print shop
+i bought a new camera yesterday
+the menu is hard to read
+your buttons are too small
+i was just playing around
+this was only a test
+i do not understand masks
+i do not understand what a layer is for
+the other version was sharper
+it got darker for no reason
+you cut off her hand
+you made it too blue
+the arrow points the wrong way
+the shadow looks fake
+the letters are crooked now
 # none.question
+where do my pictures go
+where do you keep my photos
+in which folder is it saved
+is there a limit to the size
+can i print from here
+can a gif have layers
+do you support raw
+what happens to my selection when i close it
+will the text stay editable
+how many layers can i have
+what is the best size for a poster
+what does the blur do
+which filter did you use
+when was it saved
 can a jpg be transparent
 does a webp keep its quality
 is a png bigger than a jpg
@@ -435,6 +492,15 @@ what is the difference between fill and flow
 why is this greyed out
 why can't i click that
 # none.cannot
+turn my photo into a 3d model
+build a 3d object from the chair
+make a 3d print file
+read the label out loud
+translate the sign
+tell me what the text says
+write a story about this photo
+make a song for the video
+find out who took this
 leave the sky as it is
 keep the background like this
 do not touch the faces
@@ -451,3 +517,42 @@ keep the original colors
 leave the text alone
 please don't remove anything
 the opposite of what i said
+# editor.image.rotate-90-cw
+rotate the photo 90 degrees clockwise
+turn the picture 90 degrees to the right
+90 to the right
+turn it a quarter clockwise
+# editor.image.rotate-90-ccw
+rotate the photo 90 degrees counterclockwise
+turn the picture 90 degrees to the left
+90 to the left
+turn it a quarter anticlockwise
+# editor.image.rotate-180
+turn the picture 180 degrees
+the photo stands on its head
+# editor.image.black-white
+gray scale
+greyscale
+grey scale it
+black n white
+only gray tones please
+# editor.tool-options.crop.16-9
+crop to sixteen by nine
+16 by 9 please
+# editor.tool-options.crop.9-16
+crop to nine by sixteen
+9 by 16 please
+# editor.tool-options.crop.4-5
+crop to four by five
+4 by 5 please
+# editor.tool-options.crop.4-3
+crop to four by three
+4 by 3 please
+# editor.tool-options.crop.square
+crop square
+one by one
+# editor.image.threshold
+nothing but black and white, no grays at all
+either black or white, nothing between
+# editor.edit.set-readable-foreground
+choose a letter color that can be read on this background

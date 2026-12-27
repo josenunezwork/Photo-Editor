@@ -160,7 +160,7 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');
   if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) && !surelyMeansACommand(sentence) || SENDS.test(plain) || FILE_NAME.test(plain)) return [];
-  return offerWithLearned(commands, sentence, readNamedCommands(commands, plain));
+  return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain));
 }
 
 /** The commands these words name in the tables. */
