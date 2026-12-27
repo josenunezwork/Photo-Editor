@@ -28,6 +28,7 @@ import { preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMeth
   type ProjectMethodSizingFix } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from '@/ui/projects/project-methods-lazy/projectMethodSampleSubject';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { projectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { useProjectSampleSubjectChecks } from '@/ui/projects/project-methods-lazy/useProjectSampleSubjectChecks';
@@ -93,14 +94,20 @@ export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selecte
   const first = photos.filter(photo => selectedSet.has(photo.id));
   const unchosen = photos.filter(photo => !selectedSet.has(photo.id));
   const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
-  // Culled rejects stay out of the first reads when enough others exist, or two rejects in the seed would leave
-  // too few others (MIN_SUGGESTED_SAMPLES) for suggestProjectSamples to skip them. With fewer others than the batch, read
-  // every one of them and fill up with rejects; with none, read as before.
+  // Culled rejects and already-edited photos stay out of the first reads when enough others exist, or two of them in
+  // the seed would leave too few others (MIN_SUGGESTED_SAMPLES) for suggestProjectSamples to skip them. With fewer
+  // others than the batch, read every one of them first and fill up with edited photos, then rejects.
   const notRejected = unchosen.filter(photo => photo.flag !== 'reject');
-  if (notRejected.length > 0 && notRejected.length < count) {
+  const unedited = notRejected.filter(photo => !hasOwnEdit(photo));
+  if (unedited.length > 0 && unedited.length < count) {
+    const edited = notRejected.filter(hasOwnEdit);
+    const rejected = unchosen.filter(photo => photo.flag === 'reject');
+    return [...first, ...unedited, ...edited, ...rejected].slice(0, first.length + count);
+  }
+  if (unedited.length === 0 && notRejected.length > 0 && notRejected.length < count) {
     return [...first, ...notRejected, ...unchosen.filter(photo => photo.flag === 'reject').slice(0, count - notRejected.length)];
   }
-  const remaining = notRejected.length >= count ? notRejected : unchosen;
+  const remaining = unedited.length >= count ? unedited : notRejected.length >= count ? notRejected : unchosen;
   const size = representativeProjectMethodSize(photos);
   const matching = size ? remaining.filter(photo => withinProjectMethodSizeGroup(photo, size)) : remaining;
   const pool = matching.length >= count ? matching : remaining;
@@ -108,6 +115,53 @@ export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selecte
   const spread = Array.from({ length: count }, (_, index) =>
     pool[Math.floor(index * (pool.length - 1) / Math.max(1, count - 1))]!);
   return [...first, ...spread];
+}
+
+/**
+ * Narrows usable options to the modal size group only after applying the edited/rejected preference, so a batch of
+ * edited square photos cannot crowd out untouched photos of varied sizes.
+ */
+export function preferProjectSampleOptions<T extends ProjectSampleOption>(
+  options: readonly T[],
+  allSizes: readonly Size[],
+): readonly T[] {
+  const distinctCount = (items: readonly T[]) => new Set(items.map(item => item.sample.originalByteDigest)).size;
+  const notRejected = options.filter(option => option.rejected !== true);
+  const unedited = notRejected.filter(option => option.edited !== true);
+  if (distinctCount(unedited) >= 3) return preferModalSizeProjectMethodOptions(unedited, allSizes);
+  if (distinctCount(notRejected) >= 3) {
+    const modal = preferModalSizeProjectMethodOptions(notRejected, allSizes);
+    if (!unedited.length || modal === notRejected) return modal;
+    const seen = new Set(unedited.map(option => option.sample.id));
+    return [...unedited, ...modal.filter(option => !seen.has(option.sample.id))];
+  }
+  return preferModalSizeProjectMethodOptions(options, allSizes);
+}
+
+/** Picks a replacement for a failed suggested sample: untouched photos first, then non-rejected, then any remaining candidate. */
+export function chooseSubstituteSample(
+  options: readonly ProjectSampleOption[],
+  ids: readonly string[],
+  replacedIds: readonly string[],
+  results: ReadonlyMap<string, ProjectSampleSubject | null> | null,
+  trialSize: Size | undefined,
+): string | undefined {
+  const excluded = new Set([...ids, ...replacedIds]);
+  const chosenDigests = new Set(options.filter(option => ids.includes(option.sample.id)).map(option => option.sample.originalByteDigest));
+  const allCandidates = options.filter(({ sample, subjectRefusal }) =>
+    !excluded.has(sample.id) && !chosenDigests.has(sample.originalByteDigest) && (!subjectRefusal || results?.has(sample.id)));
+  const pick = (candidates: readonly ProjectSampleOption[]) => {
+    const checked = candidates.find(({ sample }) => {
+      const result = results?.get(sample.id);
+      return result && !result.subjectRefusal && (result.subjectConfidence ?? 0) > 0;
+    });
+    if (checked) return checked.sample.id;
+    const unchecked = candidates.filter(({ sample }) => !results?.has(sample.id));
+    return (trialSize ? unchecked.find(({ sample }) => sameProjectMethodSize(sample, trialSize)) ?? unchecked[0] : unchecked[0])?.sample.id;
+  };
+  return pick(allCandidates.filter(option => option.rejected !== true && option.edited !== true))
+    ?? pick(allCandidates.filter(option => option.rejected !== true))
+    ?? pick(allCandidates);
 }
 
 async function readSampleOptions(
@@ -360,7 +414,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const initialSuggestions = useMemo(() => {
     if (!seedOptions) return [];
     const usable = seedOptions.filter(option => !option.subjectRefusal);
-    return suggestProjectSamples(preferModalSizeProjectMethodOptions(usable, sourcePhotos), sourcePhotos.length);
+    return suggestProjectSamples(preferProjectSampleOptions(usable, sourcePhotos), sourcePhotos.length);
   }, [seedOptions, sourcePhotos]);
   const suggestSamples = useCallback((results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => {
     if (!options) return [];
@@ -380,7 +434,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       if (usableIds.has(id) && !kept.includes(id)) kept.push(id);
     }
     if (kept.length === target) return kept;
-    const prioritized = preferModalSizeProjectMethodOptions(usable, sourcePhotos);
+    const prioritized = preferProjectSampleOptions(usable, sourcePhotos);
     for (const id of suggestProjectSamples(prioritized, sourcePhotos.length)) {
       if (kept.length >= target) break;
       if (!kept.includes(id)) kept.push(id);
@@ -504,19 +558,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     : [];
   const chooseSubstitute = (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => {
     if (!failedSuggestedTrials.length || !continuedSuggestions || !options) return undefined;
-    const { ids, replacedIds } = continuedSuggestions;
-    const excluded = new Set([...ids, ...replacedIds]);
-    const chosenDigests = new Set(options.filter(option => ids.includes(option.sample.id)).map(option => option.sample.originalByteDigest));
-    const trialSize = methodSize(version);
-    const candidates = options.filter(({ sample, subjectRefusal }) =>
-      !excluded.has(sample.id) && !chosenDigests.has(sample.originalByteDigest) && (!subjectRefusal || results?.has(sample.id)));
-    const checked = candidates.find(({ sample }) => {
-      const result = results?.get(sample.id);
-      return result && !result.subjectRefusal && (result.subjectConfidence ?? 0) > 0;
-    });
-    if (checked) return checked.sample.id;
-    const unchecked = candidates.filter(({ sample }) => !results?.has(sample.id));
-    return (trialSize ? unchecked.find(({ sample }) => sameProjectMethodSize(sample, trialSize)) ?? unchecked[0] : unchecked[0])?.sample.id;
+    return chooseSubstituteSample(options, continuedSuggestions.ids, continuedSuggestions.replacedIds, results, methodSize(version));
   };
   // Wait for brand-mark learning before checking individual samples so corner-logo photos are not mislabelled.
   const { exactSubjects, suggested, substituteId } = useProjectSampleSubjectChecks(

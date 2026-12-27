@@ -28,7 +28,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
 import { acceptProjectSample, deriveProjectMethodRowFreshness, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts,
-  tryProjectMethodOnSamples } from './projectMethodFlow';
+  suggestProjectSamples, tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { savedLookDeleted } from './projectMethodSavedLooks';
@@ -1086,5 +1086,71 @@ describe('deriveProjectMethodRowFreshness at review scale', () => {
     expect(derived.some(row => row.documentRefId === 'photo-7' && row.state === 'stale')).toBe(true);
     expect(derived.filter(row => rows[row.ordinal]!.state === 'changed' && row.state === 'changed').length).toBeGreaterThan(50);
     expect(deriveProjectMethodRowFreshness(rows, { createdAt: 8, documents }, scope)).toEqual(referenceFreshness(rows, { createdAt: 8, documents }, scope));
+  });
+});
+
+describe('suggestProjectSamples prefers untouched photos', () => {
+  const makeOption = (index: number, flags: { edited?: true; rejected?: true } = {}) => {
+    const digest = index.toString(16).padStart(64, '0');
+    return {
+      sample: {
+        id: `p${index}`, sourceIdentity: `p${index}`, revision: 'thumbnail',
+        originalByteDigest: digest, pixelDigest: digest,
+        width: 1200, height: 800, decoder: 'thumbnail', orientation: 1, profile: 'srgb' as const, originalProfile: null,
+      },
+      group: index % 2 === 0 ? 'Plain background' : 'Busy background',
+      alpha: 0, plainBackground: index % 2 === 0 ? 0.9 : 0.2, tone: (index + 1) / 13, materialRisk: null, subjectConfidence: null,
+      ...flags,
+    };
+  };
+
+  it('leaves out edited photos while at least 3 untouched remain, falls back to non-rejected at 10 of 12, and still works when all 12 are edited', async () => {
+    const baseline = suggestProjectSamples(Array.from({ length: 12 }, (_, i) => makeOption(i)), 12);
+    expect(baseline).toHaveLength(3);
+
+    // 5 of 12 edited: none of the 5 edited photos are suggested.
+    const editedFive = new Set([1, 4, 5, 6, 11]);
+    const fiveOpts = Array.from({ length: 12 }, (_, i) => makeOption(i, editedFive.has(i) ? { edited: true } : {}));
+    const fiveSuggested = suggestProjectSamples(fiveOpts, 12);
+    expect(fiveSuggested).toHaveLength(3);
+    expect(fiveSuggested.every(id => !editedFive.has(Number(id.slice(1))))).toBe(true);
+
+    // 10 of 12 edited (only 2 untouched remain, below 3): keeps both untouched photos and fills the 3rd slot from edited non-rejected.
+    const tenOpts = Array.from({ length: 12 }, (_, i) =>
+      makeOption(i, i === 0 ? { rejected: true } : i < 10 ? { edited: true } : {}));
+    const tenSuggested = suggestProjectSamples(tenOpts, 12);
+    expect(tenSuggested).toHaveLength(3);
+    expect(tenSuggested).toContain('p10');
+    expect(tenSuggested).toContain('p11');
+    expect(tenSuggested).not.toContain('p0');
+
+    // Even in a 4-photo seed [u1, u2, e1, e2], both untouched photos are kept when picking 3.
+    const fourSeed = [
+      makeOption(10),
+      makeOption(11),
+      makeOption(1, { edited: true }),
+      makeOption(2, { edited: true }),
+    ];
+    const fourSuggested = suggestProjectSamples(fourSeed, 12);
+    expect(fourSuggested).toHaveLength(3);
+    expect(fourSuggested).toContain('p10');
+    expect(fourSuggested).toContain('p11');
+
+    // All 12 edited (e.g. when Looks… is opened from the header): still suggests 3 photos.
+    const allEdited = suggestProjectSamples(Array.from({ length: 12 }, (_, i) => makeOption(i, { edited: true })), 12);
+    expect(allEdited).toHaveLength(3);
+
+    // projectSampleOption sets edited: true on a saved edit (matching Overview's Edited count) and omits it on an untouched photo.
+    const untouched = await projectSampleOption({
+      id: 'u', title: 'Untouched', width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 't-u' },
+    }, null, null);
+    const edited = await projectSampleOption({
+      id: 'e', title: 'Edited', width: 100, height: 100, layerCount: 3, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 't-e2' },
+      versions: [{ id: 'v1', tileDocumentId: 't-e1', savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: 'Edited', width: 100, height: 100, layerCount: 1 }],
+    }, null, null);
+    expect(untouched.edited).toBeUndefined();
+    expect(edited.edited).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
@@ -35,6 +36,21 @@ import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
 const PAIR_EDGE = 420;
+const STAND_IN_COUNT = 3;
+
+/** Stand-in photos before samples are chosen: untouched photos first, filled up with edited then rejected ones if fewer than three remain. */
+export function proposalStandInPhotos(documents: readonly LibraryDocumentRef[]): readonly LibraryDocumentRef[] {
+  const unedited: LibraryDocumentRef[] = [];
+  const edited: LibraryDocumentRef[] = [];
+  const rejected: LibraryDocumentRef[] = [];
+  for (const photo of documents) {
+    if (photo.flag === 'reject') rejected.push(photo);
+    else if (hasOwnEdit(photo)) edited.push(photo);
+    else unedited.push(photo);
+    if (unedited.length === STAND_IN_COUNT) return unedited;
+  }
+  return [...unedited, ...edited, ...rejected].slice(0, STAND_IN_COUNT);
+}
 /** Pixels on the long side of the larger view, which fits a 1280 x 720 window beside its title bar. */
 const LARGE_EDGE = 960;
 // A pair is two frames of one fixed edge (`--look-frame-edge`, set on the strip from `lookProposalLayout`); in a
@@ -513,7 +529,10 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // the person changed it), so the line never rewrites itself from "Tight framing" to "Roomy framing".
   const [settled, setSettled] = useState(false);
   const settlesNow = availability === 'available' && (chips.adjusted || step.kind === 'ready' || step.kind === 'stuck');
-  useEffect(() => { if (settlesNow) setSettled(true); }, [settlesNow]);
+  useEffect(() => {
+    if (settlesNow) setSettled(true);
+    else if (!authoring.version && !chips.adjusted) setSettled(false);
+  }, [settlesNow, authoring.version, chips.adjusted]);
   // Project Ask reaches the look through this port: look words typed there revise this look, on this device, instead
   // of becoming a set request. Without it every look word made set drafts and folded the proposal away. The port reads
   // the newest render through the ref, so it is given once per project and never while no look applies.
@@ -647,9 +666,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
-      {/* Until samples are chosen the first photos stand in, so the strip never opens as a row of black boxes. After
+      {/* Until samples are chosen the first untouched photos stand in, so the strip never opens as a row of black boxes or shows already-edited work under Before. After
           sweeps only while something is being made; waiting for the person's answer to the download it is a pair to come. */}
-      {samples.length > 0 ? null : project.documents.slice(0, 3).map((photo, index) => <li aria-hidden="true"
+      {samples.length > 0 ? null : proposalStandInPhotos(project.documents).map((photo, index) => <li aria-hidden="true"
         className={`grid grid-cols-2 gap-1 ${PAIR}`} data-catalogue-look-proposal-stand-in key={photo.id}>
         <span className={FRAME}><LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
           value={photo.thumbnail} wrapperClassName="absolute inset-0" /><span className={CAPTION}>{METHODS_COPY.before}</span></span>

@@ -7,7 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
-import { SamplePair } from './CatalogueLookProposal';
+import { proposalStandInPhotos, SamplePair } from './CatalogueLookProposal';
 
 const EDGE = 900, OUT = 720;
 const WHITE = '#ffffff', GREY = '#f2f2f2', CUSTOM = '#1f3a5f';
@@ -104,4 +104,26 @@ describe('the suggested look’s After', () => {
       expect(after().querySelector('figcaption')!.textContent).toBe('After');
       expect(corners(shownAfter())).toEqual(Array.from({ length: 4 }, () => rgb(classes[to as keyof typeof classes])));
     });
+});
+
+describe('proposalStandInPhotos', () => {
+  const doc = (id: string, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
+    id, title: id, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: `t-${id}` }, ...over,
+  });
+  const edited = (id: string) => doc(id, {
+    layerCount: 3,
+    versions: [{ id: 'v1', tileDocumentId: `old-${id}`, savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: id, width: 100, height: 100, layerCount: 1 }],
+  });
+
+  it('keeps the first three untouched photos when none are edited, skips edited ones when enough remain, and fills up with edited before rejected', () => {
+    const plain = ['a', 'b', 'c', 'd', 'e'].map(id => doc(id));
+    expect(proposalStandInPhotos(plain).map(p => p.id)).toEqual(['a', 'b', 'c']);
+
+    const fiveEdited = [doc('1'), edited('2'), doc('3'), doc('4'), edited('5'), edited('6')];
+    expect(proposalStandInPhotos(fiveEdited).map(p => p.id)).toEqual(['1', '3', '4']);
+
+    const tenEditedWithReject = [doc('r', { flag: 'reject' }), edited('e1'), doc('u1'), edited('e2'), doc('u2')];
+    expect(proposalStandInPhotos(tenEditedWithReject).map(p => p.id)).toEqual(['u1', 'u2', 'e1']);
+  });
 });
