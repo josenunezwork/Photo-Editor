@@ -31,6 +31,8 @@ const MOST_GAPS = 4;
 /** How far to each side a found line keeps others from starting. */
 const TAKEN = 3;
 const SHORTEST = 0.05;
+/** The same for a hair-short scratch, which only a print that is known to be scratched has. */
+const SHORT = 0.018;
 /** The shortest piece that may be part of a longer line, the widest gap between two of them, and how many points back the way of an end is read. */
 const PIECE = 0.025;
 const GAP = 0.16;
@@ -188,9 +190,10 @@ function trace(width: number, height: number, down: Evidence, across: Evidence):
     const from = { x: seed.at % width, y: Math.floor(seed.at / width) }, heading = directionAt(from.x, from.y, seed.across);
     const points = [...follow(from, { x: -heading.x, y: -heading.y }, seed.at).reverse(), from, ...follow(from, heading, seed.at)];
     take(points);
-    if (lengthOf(points) >= PIECE * Math.max(width, height)) lines.push(points);
+    lines.push(points);
   }
-  return joined(lines, GAP * Math.max(width, height)).filter((points) => lengthOf(points) >= SHORTEST * Math.max(width, height));
+  const longEdge = Math.max(width, height), from = (least: number) => (points: readonly Point[]): boolean => lengthOf(points) >= least * longEdge;
+  return [...joined(lines.filter(from(PIECE)), GAP * longEdge).filter(from(SHORTEST)), ...lines.filter((points) => from(SHORT)(points) && !from(SHORTEST)(points))];
 }
 
 /**
@@ -421,6 +424,13 @@ function amongOf(look: LineLook, company: number): number {
   return 1 / (1 + Math.exp(-sum));
 }
 
+/** The same for a line shorter than `SHORTEST`, fitted in the same way on the short ones: at one false line in ten prints it finds nearly half of them. */
+function amongShort(look: LineLook): number {
+  const sum = -2.31 + 1.77 * Math.log(Math.max(1, look.contrast) / (5 + 5 * look.rough)) - 0.38 * (look.halfWidth - 1.5) - 0.77 * Math.min(2, look.uneven) - 1.15 * Math.max(0, 0.7 - look.white)
+    + 0.55 * Math.log((1 + look.flicker) / 4) - 1.02 * Math.log(Math.max(8, look.contrast) / 40) + 0.72 * look.steady + 11.55 * look.bow;
+  return 1 / (1 + Math.exp(-sum));
+}
+
 /** A line that ends right before the edge of the picture goes on to it: there was no evidence left to sum up. */
 function toTheEdge(points: readonly Point[], width: number, height: number): Point[] {
   const last = points.length - 1, reach = Math.min(4, last);
@@ -438,9 +448,9 @@ export function thinLines(image: RestoreImage): FoundLine[] {
   const pointsOf = (places: readonly Place[]): Point[] => places.filter((_, i) => i % 4 === 0 || i === places.length - 1).map(({ x, y }) => ({ x, y }));
   const isThrough = (points: readonly Point[]): boolean => [points[0]!, points.at(-1)!].every(({ x, y }) => Math.min(x, y, width - 1 - x, height - 1 - y) < 0.5);
   const paths = trace(w, h, alongRuns(halved(thinness(down, width, height), width, height), w, h), alongRuns(halved(thinness(across, height, width), height, width), h, w));
-  const found = paths.flatMap((half) => {
+  const seenLines = paths.flatMap((half) => {
     const read = readAlong(down, width, height, half.map((p) => ({ x: 2 * p.x + 0.5, y: 2 * p.y + 0.5 }))), { clear, whole } = withoutTails(read.places);
-    if (clear.length <= 12 || lengthOf(clear) < SHORTEST * longEdge) return [];
+    if (clear.length <= 12 || lengthOf(clear) < SHORT * longEdge) return [];
     const seen = (places: readonly Place[], halfWidth: number, points: readonly Point[], parts: readonly (readonly Place[])[] = []) => {
       const from = points[0]!, to = points.at(-1)!;
       return { look: lookOf(places, halfWidth, longEdge, Math.max(Math.abs(from.x - to.x) / width, Math.abs(from.y - to.y) / height)), clear: pointsOf(places), points, parts: parts.map((part) => ({ look: lookOf(part, halfWidth, longEdge, 0), points: pointsOf(part) })) };
@@ -453,16 +463,19 @@ export function thinLines(image: RestoreImage): FoundLine[] {
     // A fold runs through the whole print. What ends on the way is the edge of a thing.
     return [isThrough(points) ? seen(longer.places, read.halfWidth, points) : line];
   });
+  const isShort = ({ look }: { readonly look: LineLook }): boolean => look.length < SHORTEST, found = seenLines.filter((line) => !isShort(line));
   const all = found.map(({ look, clear }) => ({ points: clear, contrast: look.contrast })), beside = linesBeside(all, longEdge / 40, 0.95), along = linesBeside(all, longEdge / 40, 0.995);
   const withEnds = (points: readonly Point[], contrast: number): readonly Point[] =>
     [...followScratch(down, width, height, points.slice().reverse(), contrast).reverse(), ...points, ...followScratch(down, width, height, points, contrast)];
-  return found.map(({ points: seen, look, parts }, i) => {
+  const long = found.map(({ points: seen, look, parts }, i) => {
     const company = along[i]!, line = { look, points: seen, certainty: certaintyOf(look, beside[i]!), among: amongOf(look, company) };
     if (Math.max(line.certainty, line.among) >= 0.5) return line;
     // The way of a scratch may run on along a hair or an edge of the photo. Then its best part tells of it.
     const best = parts.map((part) => ({ ...part, among: amongOf(part.look, company) })).reduce((most, part) => (part.among > most.among ? part : most), { look, points: seen, among: 0 });
     return best.among >= PLAIN_PART ? { ...best, certainty: line.certainty, among: 0.5 } : line;
-  })
+  });
+  const short = seenLines.filter(isShort).map(({ points, look }) => ({ look, points, certainty: 0, among: amongShort(look) })).filter(({ among }) => among >= 0.5);
+  return [...long, ...short]
     .map(({ look, points, certainty, among }) => ({ points: Math.max(certainty, among) < 0.5 || isThrough(points) ? points : withEnds(points, look.contrast), certainty, among, look }))
     .map(({ points, look, certainty, among }) => ({ points, halfWidth: look.halfWidth, certainty, among, isFold: look.fold > 0.3 && isThrough(points) }));
 }
