@@ -39,7 +39,7 @@ import {
   BoundedRegionPixelOpIntegrityError,
   commitBoundedRegionPixelOpTransaction,
 } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
-import { eraseCoverageForTarget, type SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
+import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
 import {
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
@@ -270,14 +270,6 @@ export class RecoverDetailEngine {
     return this.#original && this.#original.byteLength > 0 ? this.#original : null;
   }
 
-  get width(): number {
-    return this.#width;
-  }
-
-  get height(): number {
-    return this.#height;
-  }
-
   /**
    * Computes full-size deblurred pixels matching Ask byte-for-byte at 100%, plus a viewport-sized
    * preview frame when the photo is larger than `RECOVER_DETAIL_FULL_PREVIEW_EDGE`.
@@ -433,7 +425,11 @@ export async function readActiveLayerBlur(
   layer: Layer,
   engine: RecoverDetailEngine,
   signal: AbortSignal,
+  coverage: WholeLayerFilterCoverage = 'whole',
 ): Promise<BlurToUndo | 'sharp' | 'rims' | null> {
+  if (coverage === 'whole' && useEditorStore.getState().history.undoStack.some((step) => BLUR_UNDONE_BY.has(step))) {
+    return 'rims';
+  }
   const { w: width, h: height } = layerSourceSize(layer);
   if (width < 1 || height < 1) return 'sharp';
   const plainLayerDoc: Document = {
@@ -522,9 +518,10 @@ export async function commitRecoverDetailPixels(input: Readonly<{
   amount: number;
   strength: number;
   signal: AbortSignal;
+  beforeCommit?: () => void;
   showToast?: ShowNotification;
 }>): Promise<{ readonly ok: true; readonly revisionAfter: number } | { readonly ok: false; readonly reason: string }> {
-  const { compositor, document, layer, width, height, output, coverage, blur, amount, strength, signal, showToast } = input;
+  const { compositor, document, layer, width, height, output, coverage, blur, amount, strength, signal, beforeCommit, showToast } = input;
   const { resourceBridge, commitCompletedResourceCommand } = useEditorStore.getState();
   const copyLayerChecked = resourceBridge?.copyLayerChecked;
   const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
@@ -557,7 +554,9 @@ export async function commitRecoverDetailPixels(input: Readonly<{
 
   let historyOwnsSnapshots = false;
   try {
-    // Synchronous publication fence: no await from here to commit.
+    // Synchronous publication fence: clear the live canvas preview before checking `editIsActive()`,
+    // with no await from here to commit so the photo never flashes back to Before.
+    beforeCommit?.();
     const live = useEditorStore.getState();
     const liveDoc = live.document;
     const liveLayer = activeLayerOf(liveDoc);
@@ -667,7 +666,7 @@ export async function commitRecoverDetailPixels(input: Readonly<{
       return { ok: false, reason: COPY.failed };
     }
 
-    BLUR_UNDONE_BY.add(publication.publishedCommand);
+    if (coverage === 'whole') BLUR_UNDONE_BY.add(publication.publishedCommand);
     recordAppliedRecoverDetail(blur, amount, strength);
     shopReadyPort()?.markDirty();
     showDocumentEditSuccess(showToast ?? shopReadyPort()?.notify, COPY.applied, commitWitness);
@@ -685,5 +684,3 @@ export async function commitRecoverDetailPixels(input: Readonly<{
     }
   }
 }
-
-export type RecoverDetailSelectionScope = SelectionEditCoverage | 'whole' | 'none';

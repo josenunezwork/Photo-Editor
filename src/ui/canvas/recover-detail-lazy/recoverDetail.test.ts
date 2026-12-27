@@ -244,24 +244,24 @@ function createStoreHarness(photo: RgbaImage, options?: Readonly<{ selection?: D
     store.set(targetId, new Uint8Array(src));
     return true;
   });
-  const captureDrawableTiles = vi.fn((_layerId: string, _kind: string, _resId: string, rects: readonly { x: number; y: number; w: number; h: number }[]) => {
+  const captureDrawableTiles = vi.fn((_layerId: string, _kind: string, _resId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => {
     const live = store.get(layer.id)!;
     return rects.map((rect) => {
-      const data = new Uint8Array(rect.w * rect.h * 4);
-      for (let y = 0; y < rect.h; y += 1) {
+      const data = new Uint8Array(rect.width * rect.height * 4);
+      for (let y = 0; y < rect.height; y += 1) {
         const from = ((rect.y + y) * width + rect.x) * 4;
-        data.set(live.subarray(from, from + rect.w * 4), y * rect.w * 4);
+        data.set(live.subarray(from, from + rect.width * 4), y * rect.width * 4);
       }
       return { rect, encoding: 'rgba8' as const, data };
     });
   });
-  const restoreDrawableTilesChecked = vi.fn((_layerId: string, _kind: string, desired: readonly { rect: { x: number; y: number; w: number; h: number }; data: Uint8Array }[]) => {
+  const restoreDrawableTilesChecked = vi.fn((_layerId: string, _kind: string, desired: readonly { rect: { x: number; y: number; width: number; height: number }; data: Uint8Array }[]) => {
     const live = store.get(layer.id);
     if (!live) return false;
     for (const tile of desired) {
-      for (let y = 0; y < tile.rect.h; y += 1) {
+      for (let y = 0; y < tile.rect.height; y += 1) {
         const to = ((tile.rect.y + y) * width + tile.rect.x) * 4;
-        live.set(tile.data.subarray(y * tile.rect.w * 4, (y + 1) * tile.rect.w * 4), to);
+        live.set(tile.data.subarray(y * tile.rect.width * 4, (y + 1) * tile.rect.width * 4), to);
       }
     }
     return true;
@@ -286,7 +286,7 @@ function createStoreHarness(photo: RgbaImage, options?: Readonly<{ selection?: D
     applyImageRegion,
     captureDrawableTiles,
     restoreDrawableTilesChecked,
-    restoreDrawableTiles: (layerId: string, kind: string, tiles: readonly { rect: { x: number; y: number; w: number; h: number }; data: Uint8Array }[]) => {
+    restoreDrawableTiles: (layerId: string, kind: string, tiles: readonly { rect: { x: number; y: number; width: number; height: number }; data: Uint8Array }[]) => {
       restoreDrawableTilesChecked(layerId, kind, tiles);
     },
   } as unknown as LayerResourceBridge;
@@ -488,33 +488,44 @@ describe('Recover Detail', () => {
       expect(publishedCommand && BLUR_UNDONE_BY.has(publishedCommand)).toBe(true);
       expect(repeatLastFilterLabel(getLastAppliedFilter())).toBe('Repeat Recover Detail');
       expect(whole.store.get('photo')).not.toEqual(new Uint8Array(photo.data));
+      // Running Recover Detail a second time in a row must not double-deblur.
+      const secondEngine = new RecoverDetailEngine(deps);
+      try {
+        expect(await readActiveLayerBlur(whole.compositor, useEditorStore.getState().document!, whole.layer, secondEngine, new AbortController().signal, 'whole')).toBe('rims');
+      } finally {
+        secondEngine.dispose();
+      }
       useEditorStore.getState().undo();
       expect(whole.store.get('photo')).toEqual(new Uint8Array(photo.data));
     } finally {
       whole.cleanup();
     }
 
-    // 2. Selection-clipped commit uses bounded tile history (`captureDrawableTiles`, NOT `copyLayerChecked`) and never alters outside pixels.
-    const selection = createEmptySelection(160, 160);
+    // 2. Selection-clipped commit on a layer large enough for tile history (`512x512`, 1 tile < half layer) uses `captureDrawableTiles`, NOT `copyLayerChecked`, and never alters outside pixels.
+    const bigData = new Uint8ClampedArray(512 * 512 * 4).fill(120);
+    for (let i = 3; i < bigData.length; i += 4) bigData[i] = 255;
+    const bigPhoto: RgbaImage = { width: 512, height: 512, data: bigData };
+    const selection = createEmptySelection(512, 512);
     for (let y = 32; y < 96; y += 1) {
-      for (let x = 24; x < 88; x += 1) selection.data[y * 160 + x] = 1;
+      for (let x = 24; x < 88; x += 1) selection.data[y * 512 + x] = 1;
     }
     selection.bounds = { x: 24, y: 32, w: 64, h: 64 };
-    const sel = createStoreHarness(photo, { selection });
+    const sel = createStoreHarness(bigPhoto, { selection });
     try {
-      const coverage = recoverDetailCoverage(sel.layer, { width: 160, height: 160 }, selection, 'selection');
+      const coverage = recoverDetailCoverage(sel.layer, { width: 512, height: 512 }, selection, 'selection');
       expect(coverage).not.toBe('whole');
       expect(coverage).not.toBe('none');
-      const mended = photoDeblur(photo, { blur: { kind: 'disk', radius: 1.6 }, amount: 1 }).data;
+      const mended = new Uint8ClampedArray(bigData);
+      for (let i = 0; i < mended.length; i += 4) { mended[i] = 180; mended[i + 1] = 160; mended[i + 2] = 140; }
       const merged = coverage !== 'whole' && coverage !== 'none'
-        ? mergeInsideSelection(new Uint8ClampedArray(photo.data), mended, 160, coverage)
+        ? mergeInsideSelection(new Uint8ClampedArray(bigPhoto.data), mended, 512, coverage)
         : mended;
       const committed = await commitRecoverDetailPixels({
         compositor: sel.compositor,
         document: sel.doc,
         layer: sel.layer,
-        width: 160,
-        height: 160,
+        width: 512,
+        height: 512,
         output: merged,
         coverage,
         blur: { kind: 'disk', radius: 1.6 },
@@ -527,10 +538,10 @@ describe('Recover Detail', () => {
       expect(sel.copyLayerChecked).not.toHaveBeenCalled();
       const after = sel.store.get('photo')!;
       // Pixel outside selection is byte-identical.
-      expect(after.slice(0, 4)).toEqual(new Uint8Array(photo.data.slice(0, 4)));
+      expect(after.slice(0, 4)).toEqual(new Uint8Array(bigPhoto.data.slice(0, 4)));
       // Undo restores exact original pixels via tiles.
       useEditorStore.getState().undo();
-      expect(sel.store.get('photo')).toEqual(new Uint8Array(photo.data));
+      expect(sel.store.get('photo')).toEqual(new Uint8Array(bigPhoto.data));
     } finally {
       sel.cleanup();
     }

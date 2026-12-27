@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Focus } from 'lucide-react';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -17,8 +17,8 @@ import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold'
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { Dialog, DraftNumberInput, Slider } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 
@@ -63,7 +63,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
   const actions = useCanvasActions();
   const surfaceStyle = usePhotoSheetOverPanels(true);
   const firstRef = useRef<HTMLSpanElement>(null);
-  const selectionNoticeId = useId();
+  const [openedDocId] = useState<string | null>(() => useEditorStore.getState().document?.id ?? null);
 
   const [phase, setPhase] = useState<ReadPhase>({ kind: 'reading' });
   const [strength, setStrength] = useState(RECOVER_DETAIL_DEFAULT_STRENGTH);
@@ -81,6 +81,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
   const applyAbortRef = useRef<AbortController | null>(null);
 
   const liveSelection = useEditorStore((state) => state.document?.selection ?? null);
+  const documentLeft = useEditorStore((state) => state.hubOpen || (openedDocId !== null && state.document?.id !== openedDocId));
 
   const session = phase.kind === 'ready' ? phase.session : null;
   const coverage = useMemo(() => {
@@ -109,11 +110,12 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
       }
       const { compositor, document, layer } = target;
       const { w: width, h: height } = layerSourceSize(layer);
-      if (recoverDetailCoverage(layer, { width, height }, document.selection, 'selection') === 'none') {
+      const initialCoverage = recoverDetailCoverage(layer, { width, height }, document.selection, 'selection');
+      if (initialCoverage === 'none') {
         setPhase({ kind: 'selection-misses' });
         return;
       }
-      const found = await readActiveLayerBlur(compositor, document, layer, engine, stop.signal);
+      const found = await readActiveLayerBlur(compositor, document, layer, engine, stop.signal, initialCoverage);
       if (stop.signal.aborted) return;
       if (!found) {
         setPhase({ kind: 'refused', reason: COPY.unread });
@@ -174,10 +176,6 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
     if (strength === 0) {
       computeAbortRef.current?.abort();
       setTrouble(null);
-      const orig = engineRef.current?.original;
-      if (orig && orig.byteLength > 0) {
-        setReadyFor({ strength: 0, computed: { output: orig, preview: { width: session.width, height: session.height, data: orig } } });
-      }
       previewRef.current?.hide();
       return undefined;
     }
@@ -272,6 +270,10 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
     onClose();
   }, [onClose]);
 
+  useEffect(() => {
+    if (documentLeft) handleClose();
+  }, [documentLeft, handleClose]);
+
   const handleUseSharpen = useCallback(() => {
     handleClose();
     openToneAdjustmentOfType('sharpen', () => useEditorStore.getState().addEffectToActiveLayer('sharpen'), true);
@@ -291,7 +293,6 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
     applyAbortRef.current = stop;
     setIsApplying(true);
     setTrouble(null);
-    previewRef.current?.hide();
     const restorePreview = () => {
       if (!effectiveBeforeRef.current && strength > 0) {
         previewRef.current?.show(readyFor.computed.preview);
@@ -310,6 +311,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
       amount: session.found.amount,
       strength,
       signal: stop.signal,
+      beforeCommit: () => previewRef.current?.hide(),
       showToast: actions?.showToast,
     }).then((result) => {
       if (stop.signal.aborted) return;
@@ -338,28 +340,44 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
   };
 
   const sliderOff = session === null || selectionMissesLayer || isApplying;
-  const shownStatus = isReading
+  const showsSpinner = isReading || (isApplying && saysWorking) || (isUpdating && saysWorking);
+  const shownNote = isReading
     ? COPY.reading
     : isApplying && saysWorking
       ? COPY.applying
       : isUpdating && saysWorking
         ? COPY.working
-        : '';
+        : session
+          ? strength === 0
+            ? COPY.unchanged
+            : session.found.blur.kind === 'smear'
+              ? COPY.foundShake
+              : COPY.foundFocus
+          : '';
+
+  const footer = phase.kind === 'no-blur' ? (
+    <>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} data-photo-sheet-cancel="" onClick={handleClose} type="button">{COPY.cancel}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={handleUseSharpen} type="button">{COPY.trySharpen}</button>
+    </>
+  ) : phase.kind === 'refused' ? (
+    <button className={DIALOG_CANCEL_BUTTON_CLASS} data-photo-sheet-cancel="" onClick={handleClose} type="button">{COPY.cancel}</button>
+  ) : (
+    <PhotoSheetFooter
+      canKeep={canApply}
+      copy={{ cancel: COPY.cancel, keep: COPY.apply }}
+      onBefore={setShowsBefore}
+      onCancel={handleClose}
+      onKeep={handleApply}
+      showsBefore={showsBefore}
+    />
+  );
 
   return (
     <Dialog
       dismissable={false}
       escapeDismissable
-      footer={(
-        <PhotoSheetFooter
-          canKeep={canApply}
-          copy={{ cancel: COPY.cancel, keep: COPY.apply }}
-          onBefore={setShowsBefore}
-          onCancel={handleClose}
-          onKeep={handleApply}
-          showsBefore={showsBefore}
-        />
-      )}
+      footer={footer}
       icon={Focus}
       initialFocusRef={firstRef}
       onOpenChange={(next) => { if (!next) handleClose(); }}
@@ -384,12 +402,7 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
         }}
       >
         {phase.kind === 'no-blur' ? (
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-[13px] leading-5 text-primary" role="status">{COPY.noBlur}</p>
-            <button className={BUTTON_SECONDARY} onClick={handleUseSharpen} type="button">
-              {COPY.trySharpen}
-            </button>
-          </div>
+          <p className="text-[13px] leading-5 text-primary" role="status">{COPY.noBlur}</p>
         ) : phase.kind === 'refused' ? (
           <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
             {phase.reason}
@@ -399,7 +412,6 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
             {selectionMissesLayer ? (
               <p
                 className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary"
-                id={selectionNoticeId}
                 role="status"
               >
                 {COPY.selectionMisses}
@@ -437,11 +449,11 @@ function RecoverDetailSheet({ onClose }: Readonly<{ onClose: () => void }>) {
                 value={strength}
                 valueText={`${String(strength)}%`}
               />
-              {shownStatus ? (
+              {!selectionMissesLayer ? (
                 <div className="flex h-4 items-center gap-1.5 text-[12px] leading-4 text-secondary">
                   <p aria-live="polite" className="flex items-center gap-1.5" role="status">
-                    <BusyMark size={12} />
-                    {shownStatus}
+                    {showsSpinner ? <BusyMark size={12} /> : null}
+                    {shownNote}
                   </p>
                 </div>
               ) : null}
