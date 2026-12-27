@@ -74,6 +74,8 @@ const SMEAR_COST = 0.12;
 const LEAST_RADIUS = 0.8, LEAST_LENGTH = 3;
 /** A stronger blur is undone this far and no farther: a reading that is a little too large draws rims, and grows less sure with size. */
 const MOST_RADIUS = 3, MOST_LENGTH = 10;
+/** Where even this disk fits best, no edge in the photo is sharp by nature, and its softness says nothing about a blur. */
+const WIDEST = 5;
 
 /** What softened the photo, or null when it is sharp enough or has too few edges to tell. */
 export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
@@ -85,7 +87,7 @@ export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
     return sum + (off < 0 ? -TOO_NARROW * off : Math.min(TOO_WIDE_MOST, off));
   }, 0) / known.length;
   let best: { blur: PhotoBlur; miss: number } = { blur: { kind: 'disk', radius: 0 }, miss: miss(() => 0) };
-  for (let radius = 0.5; radius <= 5; radius += 0.1) {
+  for (let radius = 0.5; radius <= WIDEST; radius += 0.1) {
     const off = miss(() => DISK_WIDTH * radius);
     if (off < best.miss) best = { blur: { kind: 'disk', radius }, miss: off };
   }
@@ -97,6 +99,6 @@ export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
     }
   }
   const { blur } = best;
-  if (blur.kind === 'disk') return blur.radius >= LEAST_RADIUS ? { ...blur, radius: Math.min(MOST_RADIUS, blur.radius) } : null;
+  if (blur.kind === 'disk') return blur.radius >= LEAST_RADIUS && blur.radius < WIDEST - 0.15 ? { ...blur, radius: Math.min(MOST_RADIUS, blur.radius) } : null;
   return blur.length >= LEAST_LENGTH ? { ...blur, length: Math.min(MOST_LENGTH, blur.length) } : null;
 }
