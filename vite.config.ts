@@ -1230,6 +1230,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // this root and a precached chunk, which Rollup extracts into `assets/` — the
   // cr8c failure mode, measured rather than assumed.
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/responsesProtocol.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/localOnlyStatus.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiSmoke.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },

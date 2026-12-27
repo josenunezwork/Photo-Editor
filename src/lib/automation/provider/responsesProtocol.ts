@@ -2,6 +2,7 @@ import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '@/lib/automation/recipe/bridge';
 import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
+import { stripLocalOnlyStatusForProvider } from '@/lib/automation/provider/localOnlyStatus';
 import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import {
@@ -672,58 +673,6 @@ function collectMessageText(item: unknown, depth = 0): string[] {
 
 export function openAiAutomationToolDefinitions(): OpenAiAutomationFunctionTool[] {
   return automationFullToolDefinitions();
-}
-
-const MAX_PROVIDER_REDACTION_DEPTH = 12;
-
-function isStatusLayerSummaryList(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every((entry) => (
-    isRecord(entry)
-    && typeof entry.number === 'number'
-    && typeof entry.chosen === 'boolean'
-    && typeof entry.name === 'string'
-  ));
-}
-
-function isStatusLikeRecord(value: Record<string, unknown>): boolean {
-  return 'hasDocument' in value
-    || 'activeLayer' in value
-    || ('document' in value && ('structure' in value || 'history' in value || 'viewport' in value || 'layers' in value));
-}
-
-/**
- * Removes local-only status fields (`layers`, `activeLayer.adjustments`) at any
- * depth before status JSON leaves the device to an online provider. Local
- * callers through `window.gimpshopAutomation.getStatus()` keep the full object.
- */
-function stripLocalOnlyStatusForProvider(
-  value: unknown,
-  depth = 0,
-  ancestors = new Set<object>(),
-): unknown {
-  if (depth > MAX_PROVIDER_REDACTION_DEPTH || value === null || typeof value !== 'object') return value;
-  if (ancestors.has(value)) return value;
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return value.map((entry) => stripLocalOnlyStatusForProvider(entry, depth + 1, ancestors));
-    }
-    if (!isRecord(value)) return value;
-    const statusLike = isStatusLikeRecord(value);
-    const next: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (key === 'layers' && (statusLike || isStatusLayerSummaryList(entry))) continue;
-      if (key === 'activeLayer' && isRecord(entry) && 'adjustments' in entry) {
-        const { adjustments: _adjustments, ...restLayer } = entry;
-        next[key] = stripLocalOnlyStatusForProvider(restLayer, depth + 1, ancestors);
-        continue;
-      }
-      next[key] = stripLocalOnlyStatusForProvider(entry, depth + 1, ancestors);
-    }
-    return next;
-  } finally {
-    ancestors.delete(value);
-  }
 }
 
 export function openAiAutomationInstructions(status?: unknown): string {
