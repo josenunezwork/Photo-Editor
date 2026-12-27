@@ -129,6 +129,7 @@ import {
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { sendDropsAskMark } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
+import { useAskCutoutFinder } from './useAskCutoutFinder';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
@@ -2241,7 +2242,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   /** The set request whose turn may say it stayed here: this device's words only, and only while the set confirms it. */
-  const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null);
+  const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null); useAskCutoutFinder({ active, documentId: currentDocumentId, mounted, sessionRef, admitSource, setMessages, clearFailure: () => { setSubjectSourceFailure(null); setFailure(null); } });
   const recordSetSubmission = (text: string, onDevice = false): AskSetReplyHandler => {
     const reply = recordSetRequest(text, onDevice);
     const next = { text: '', context: null };

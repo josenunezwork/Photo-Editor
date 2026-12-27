@@ -34,6 +34,18 @@ export interface SubjectBackgroundCutoutResult {
   readonly refusalReason?: SubjectCutoutRefusalReason | null;
   /** Told by an outline that lies on the photo's edges all round, so no measure of its colour casts doubt on it. */
   readonly byEdges?: boolean;
+  /** Produced by the on-device object segmentation model rather than the quick cutout. */
+  readonly fromObjectFinder?: boolean;
+  /** The object finder saw two or more separate foreground things of similar size. */
+  readonly multipleProducts?: boolean;
+  /** The object finder was not on this device (and not allowed to download) when this cutout ran. */
+  readonly finderUnavailable?: boolean;
+  /** Computed by background warming or starter thumbnails without consulting the object finder (ADR 0319). */
+  readonly quickOnly?: boolean;
+}
+export interface SubjectBackgroundCutoutOptions {
+  /** True for background warming and starter thumbnails, which must never download or run the heavy object finder. */
+  readonly quickOnly?: boolean;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -44,7 +56,7 @@ export interface SubjectBackgroundPreparationPorts {
   capturePreviewAsync?(source: SubjectBackgroundSource, signal: AbortSignal): Promise<{ width: number; height: number; data: Uint8Array } | null>;
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
-  cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
+  cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal, options?: SubjectBackgroundCutoutOptions): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
   /** The last look at a cut-out that is about to be shown or kept as one; null leaves it as found. Never part of idle preparation. */
   lastLook?(work: WorkingSubjectCutout, pixels: Uint8Array, person: boolean, signal: AbortSignal): Promise<Uint8Array | null>;
 }
@@ -54,6 +66,7 @@ export interface WorkingSubjectCutout {
   /** Found by contrast alone, with no mark from the person: the outline may run through the product. */
   readonly byContrast?: boolean;
   readonly sourceAlphaCutout?: boolean;
+  readonly fromObjectFinder?: boolean;
   readonly width: number;
   readonly height: number;
   readonly alpha: Uint8Array;
@@ -146,9 +159,11 @@ async function replacementMatteDetails(
   const least = mayAddParts && reach?.leastProduct(work.width, work.height, pixels, released) || null;
   const details = {
     tightened,
-    shadow: backdrop ? backdrop.shadow : extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
+    // Non-studio object-finder cutouts were chosen because the quick studio path failed or disagreed: reusing a fitted
+    // backdrop shadow or contact-shadow fallback would smear wooden floors, baseboards or cables onto the new backdrop.
+    shadow: work.fromObjectFinder ? null : (backdrop ? backdrop.shadow : extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace })),
     // Only a shadow read off the fitted floor: what the helper finds may be hair or a soft edge.
-    floorShadow: backdrop?.shadow ? floorShadowParams(work.width, work.height, backdrop.shadow) : null,
+    floorShadow: !work.fromObjectFinder && backdrop?.shadow ? floorShadowParams(work.width, work.height, backdrop.shadow) : null,
     most: backdrop?.most ?? null,
     least: finished && least && least !== 'unsure' && !addsLargePart(released, least) ? null : least,
   };
@@ -196,6 +211,11 @@ type CachedCutoutVersion =
       readonly guidedByRegion?: boolean;
       readonly byContrast?: boolean;
       readonly sourceAlphaCutout?: boolean;
+      readonly fromObjectFinder?: boolean;
+      readonly multipleProducts?: boolean;
+      readonly finderUnavailable?: boolean;
+      readonly cutoutIsPortrait?: boolean;
+      readonly quickOnly?: boolean;
       readonly width: number;
       readonly height: number;
       readonly workingWidth: number;
@@ -218,7 +238,19 @@ type CachedCutoutVersion =
       readonly status: 'no-subject' | 'translucent';
       readonly faceGrid?: FaceConfidenceGridV1 | null;
       readonly refusalReason?: SubjectCutoutRefusalReason | null;
+      readonly finderUnavailable?: boolean;
+      readonly quickOnly?: boolean;
     };
+
+/** True when a portrait mask covers less than 6% of the frame (likely an incidental background figure). */
+export function isMinorPortraitSubject(alpha: Uint8Array): boolean {
+  let coveredPixels = 0;
+  const minorFigureLimit = alpha.length * 0.06;
+  for (let i = 0; i < alpha.length && coveredPixels < minorFigureLimit; i += 1) {
+    if (alpha[i]! >= 128) coveredPixels += 1;
+  }
+  return coveredPixels < minorFigureLimit;
+}
 
 const MAX_CACHED_VERSIONS_PER_SCOPE = 8;
 const versionCacheByScope = new WeakMap<object, Map<string, CachedCutoutVersion>>();
@@ -291,7 +323,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let pending: Promise<void> | null = null;
   let controller: AbortController | null = null;
   let mask: Uint8Array | null = null;
-  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; byContrast?: boolean; sourceAlphaCutout?: boolean } | null = null;
+  let working: { width: number; height: number; alpha: Uint8Array; guidedByRegion?: boolean; byContrast?: boolean; sourceAlphaCutout?: boolean; fromObjectFinder?: boolean } | null = null;
   let seed: Uint8Array | null = null;
   let seedGrid: SubjectCutoutGrid | null = null;
   let details: CutoutDetailMask | null = null;
@@ -303,6 +335,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let backgroundFeatureless = false;
   let lowConfidence = false;
   let ambiguousReplacementSubject = false;
+  let multipleProducts = false;
+  let finderUnavailable = false;
+  let cutoutIsPortrait = false;
+  let preparedQuickOnly = false;
   let status: SubjectBackgroundStatus = 'idle';
   /** Set with 'unavailable' when the model could not start (modelStart.ts), so a caller can say it needs a connection once. */
   let offlineStart = false;
@@ -314,15 +350,21 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       ? a.versionKey !== undefined && a.versionKey === b.versionKey && (a.cacheScope ?? instanceScope) === (b.cacheScope ?? instanceScope)
       : a.identity === b.identity && a.revision === b.revision);
 
-  function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle'; offlineStart = false;
+  function invalidate(clearCachedVersion = false) {
+    if (clearCachedVersion) {
+      const target = source ?? ports.read();
+      if (target?.versionKey !== undefined) {
+        versionCacheByScope.get(target.cacheScope ?? instanceScope)?.delete(target.versionKey);
+      }
+    }
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; multipleProducts = false; finderUnavailable = false; cutoutIsPortrait = false; preparedQuickOnly = false; status = 'idle'; offlineStart = false;
   }
 
-  function prepare() {
+  function prepare(quickOnly = false) {
     if (disposed) return;
     const current = ports.read();
     if (!current) { invalidate(); return; }
-    if (matches(source, current) && status !== 'unavailable') {
+    if (matches(source, current) && status !== 'unavailable' && (quickOnly || !preparedQuickOnly)) {
       source = { ...current };
       return;
     }
@@ -339,10 +381,12 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
-    if (cached && cached.width === current.width && cached.height === current.height) {
+    if (cached && cached.width === current.width && cached.height === current.height && (quickOnly || !cached.quickOnly)) {
       if (cached.kind === 'absent') {
         faceGrid = cached.faceGrid ?? null;
         refusalReason = cached.refusalReason ?? null;
+        finderUnavailable = cached.finderUnavailable === true;
+        preparedQuickOnly = cached.quickOnly === true;
         status = cached.status;
         pending = Promise.resolve();
         return;
@@ -351,7 +395,11 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       backgroundFeatureless = cached.backgroundFeatureless;
       lowConfidence = cached.lowConfidence;
       ambiguousReplacementSubject = cached.ambiguousReplacementSubject;
-      working = { guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
+      multipleProducts = cached.multipleProducts === true;
+      finderUnavailable = cached.finderUnavailable === true;
+      cutoutIsPortrait = cached.cutoutIsPortrait === true;
+      preparedQuickOnly = cached.quickOnly === true;
+      working = { guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, fromObjectFinder: cached.fromObjectFinder, width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
       faceGrid = cached.faceGrid;
       refusalReason = null;
@@ -364,7 +412,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return;
     }
 
-    const held = source, abort = new AbortController(); controller = abort; status = 'preparing'; offlineStart = false;
+    const held = source, abort = new AbortController(); controller = abort; preparedQuickOnly = quickOnly; status = 'preparing'; offlineStart = false;
     const isCurrent = () => !disposed && controller === abort && !abort.signal.aborted && matches(held, ports.read());
     pending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
       try {
@@ -456,19 +504,25 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         void import('./replacementSubjectMatte').catch(() => undefined);
         void import('./backdropReach').catch(() => undefined);
         const [rawOutcome, { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 }] = await Promise.all([
-          ports.cutout(workingSource, rgba, abort.signal),
+          ports.cutout(workingSource, rgba, abort.signal, quickOnly ? { quickOnly: true } : undefined),
           import('./subjectCutoutRefinement'),
         ]);
         if (!isCurrent()) return;
         const result = rawOutcome instanceof Uint8Array ? rawOutcome : rawOutcome?.alpha ?? null;
         const cutoutMethod = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.method;
+        const fromObjectFinder = !(rawOutcome instanceof Uint8Array) && rawOutcome?.fromObjectFinder === true;
+        const multiProducts = !(rawOutcome instanceof Uint8Array) && rawOutcome?.multipleProducts === true;
+        const noFinder = !(rawOutcome instanceof Uint8Array) && rawOutcome?.finderUnavailable === true;
+        const ranQuickOnly = quickOnly || (!(rawOutcome instanceof Uint8Array) && rawOutcome?.quickOnly === true);
         details = rawOutcome instanceof Uint8Array ? null : rawOutcome?.details ?? null;
         faceGrid = rawOutcome instanceof Uint8Array ? null : rawOutcome?.faceGrid ?? null;
         refusalReason = rawOutcome instanceof Uint8Array ? null : rawOutcome?.refusalReason ?? null;
+        finderUnavailable = noFinder;
+        preparedQuickOnly = ranQuickOnly;
         const rawSeed = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.seedAlpha;
         if (!result || !regionMaskIsAdmittedV1(result, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid, refusalReason });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid, refusalReason, finderUnavailable: noFinder, quickOnly: ranQuickOnly });
           return;
         }
         let alpha: Uint8Array;
@@ -483,12 +537,12 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (!regionMaskIsAdmittedV1(alpha, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid, refusalReason });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid, refusalReason, finderUnavailable: noFinder, quickOnly: ranQuickOnly });
           return;
         }
         refusalReason = null;
         const guidedByRegion = !(rawOutcome instanceof Uint8Array) && rawOutcome?.guidedByRegion === true;
-        if (!guidedByRegion && faceGrid === null) {
+        if (!guidedByRegion && (faceGrid === null || fromObjectFinder)) {
           const { width, height } = workingSource;
           const trimmed = trimStudioWhiteMatteSpill({ width, height, data: rgba }, alpha);
           if (trimmed !== alpha && regionMaskIsAdmittedV1(trimmed, width, height)) {
@@ -505,18 +559,15 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             alpha = trimmed;
           }
         }
-        const byContrast = !guidedByRegion && faceGrid === null && cutoutMethod === 'contrast';
-        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion, byContrast };
+        const byContrast = !guidedByRegion && !fromObjectFinder && faceGrid === null && cutoutMethod === 'contrast';
+        multipleProducts = multiProducts;
+        cutoutIsPortrait = !fromObjectFinder && cutoutMethod === 'portrait' && faceGrid !== null;
+        working = { width: workingSource.width, height: workingSource.height, alpha, guidedByRegion, byContrast, fromObjectFinder };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
-        if (!guidedByRegion && cutoutMethod === 'portrait' && faceGrid !== null && !backgroundFeatureless) {
+        if (!guidedByRegion && !fromObjectFinder && cutoutMethod === 'portrait' && faceGrid !== null && !backgroundFeatureless) {
           // A small person in a detailed scene may be incidental. Replacing everything outside
           // that portrait matte would erase any other plausible subject.
-          let coveredPixels = 0;
-          const minorFigureLimit = alpha.length * 0.06;
-          for (let i = 0; i < alpha.length && coveredPixels < minorFigureLimit; i += 1) {
-            if (alpha[i]! >= 128) coveredPixels += 1;
-          }
-          ambiguousReplacementSubject = coveredPixels < minorFigureLimit;
+          ambiguousReplacementSubject = isMinorPortraitSubject(alpha);
         }
         const methodForConfidence = guidedByRegion && cutoutMethod === 'contrast' ? 'plain-background' : cutoutMethod;
         lowConfidence = (rawOutcome instanceof Uint8Array || !rawOutcome?.byEdges) && assessSubjectMatteConfidenceV1({
@@ -548,7 +599,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (held.versionKey !== undefined) {
           writeVersionCache(scope, held.versionKey, {
-            kind: 'ready', guidedByRegion, byContrast,
+            kind: 'ready', guidedByRegion, byContrast, fromObjectFinder, multipleProducts: multiProducts, finderUnavailable: noFinder, cutoutIsPortrait, quickOnly: ranQuickOnly,
             width: held.width,
             height: held.height,
             workingWidth: workingSource.width,
@@ -572,8 +623,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   }
 
   /** The cut-out as Ask shows it: after the last look, which only a wish for one pays for. */
-  async function getFinished(signal: AbortSignal): Promise<WorkingSubjectCutout | null> {
-    const work = await preparation.getWorking(signal);
+  async function getFinished(signal: AbortSignal, quickOnly = false): Promise<WorkingSubjectCutout | null> {
+    const work = await preparation.getWorking(signal, quickOnly);
     const expected = source;
     if (!work || !expected || !ports.lastLook || work.byContrast || work.guidedByRegion || work.sourceAlphaCutout) return work;
     const known = finishedCutouts.get(work.alpha);
@@ -584,7 +635,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : await (ports.captureAsync?.(expected, signal) ?? ports.capture(expected));
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     if (pixels?.length !== work.width * work.height * 4) return work;
-    const alpha = await ports.lastLook(work, pixels, faceGrid !== null, signal).catch(() => null);
+    const alpha = await ports.lastLook(work, pixels, faceGrid !== null && !work.fromObjectFinder, signal).catch(() => null);
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     const finished = alpha && regionMaskIsAdmittedV1(alpha, work.width, work.height) ? { ...work, alpha } : work;
     finishedCutouts.set(work.alpha, finished);
@@ -612,6 +663,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     needsConnection(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'unavailable' && offlineStart; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
+    hasMultipleProducts(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && multipleProducts; },
+    wasFinderUnavailable(): boolean { if (!matches(source, ports.read())) invalidate(); return finderUnavailable; },
+    /** True when the quick cutout produced a doubtful non-portrait outline that the stronger finder may fix. */
+    isDoubtfulForFinder(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence && !(cutoutIsPortrait && !ambiguousReplacementSubject); },
     /**
      * What a subject or background request does with this matte: draft with the subject found, or ask on the photo.
      * A rough edge alone drafts (the draft shows it and one click corrects it); only no subject or two likely ones ask.
@@ -650,27 +705,27 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (!current) { invalidate(); return null; }
       if (matches(source, current) && status === 'ready' && working) {
         if (reliableProductOnly && (lowConfidence || faceGrid !== null)) return null;
-        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+        return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, fromObjectFinder: working.fromObjectFinder, backgroundFeatureless };
       }
       if (current.versionKey !== undefined) {
         const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
         if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height) {
           if (reliableProductOnly && (cached.lowConfidence || cached.faceGrid !== null)) return null;
-          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, backgroundFeatureless: cached.backgroundFeatureless };
+          return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, guidedByRegion: cached.guidedByRegion, byContrast: cached.byContrast, sourceAlphaCutout: cached.sourceAlphaCutout, fromObjectFinder: cached.fromObjectFinder, backgroundFeatureless: cached.backgroundFeatureless };
         }
       }
       return null;
     },
-    async getWorking(signal: AbortSignal): Promise<WorkingSubjectCutout | null> {
+    async getWorking(signal: AbortSignal, quickOnly = false): Promise<WorkingSubjectCutout | null> {
       if (disposed || signal.aborted) return null;
-      prepare();
+      prepare(quickOnly);
       const held = pending, expected = source;
       let cancel: () => void = () => undefined;
       const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
       try { await Promise.race([held, cancelled]); }
       finally { signal.removeEventListener('abort', cancel); }
       if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working) return null;
-      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, backgroundFeatureless };
+      return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, fromObjectFinder: working.fromObjectFinder, backgroundFeatureless };
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
@@ -785,8 +840,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
     },
-    async getReplacementBackgroundDraft(signal: AbortSignal, transparent = false): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }> | null> {
-      const work = await getFinished(signal);
+    async getReplacementBackgroundDraft(signal: AbortSignal, transparent = false, quickOnly = false): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }> | null> {
+      const work = await getFinished(signal, quickOnly);
       const expected = source;
       const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
       if (!work || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
@@ -802,7 +857,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           : ports.capturePreview?.(expected);
         if (!current()) return null;
         const pixels = preview?.width === width && preview.height === height ? preview.data : null;
-        const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null, work.alpha !== working?.alpha);
+        const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
         if (!current() || least === 'unsure') return null;
         subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
         if (shadow && !transparent) groundSubject(subject, shadow);
@@ -830,7 +885,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
-      const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null, work.alpha !== working?.alpha);
+      const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
       if (least === 'unsure') return null;
 
       let subjectFull = await atFullSize(work, expected, signal);

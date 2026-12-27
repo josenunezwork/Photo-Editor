@@ -41,7 +41,8 @@ moods.
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+You can put several into one sentence. A mood changes light and color; it does not add a sun or rain. On busy backgrounds,
+Ask can offer a one-time 176 MB on-device finder download so background removal cuts cleanly without sending your photo.
 
 ## Change one thing in the photo
 

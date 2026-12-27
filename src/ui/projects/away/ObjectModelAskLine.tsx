@@ -55,6 +55,12 @@ function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
 /** A double click's second press never answers: these buttons appear where Apply, Cancel or Download just was. */
 export const onePress = (answer: () => void) => (event: MouseEvent) => { if (event.detail <= 1) answer(); };
 
+/** Capture-phase guard shared by Ask's narrow model lines so a double click never clicks the replacement button. */
+export const dropSecondPress = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
+
+/** In Ask's narrow rail the shared line wraps: its buttons get a row of their own, set off from the sentence and at the right. */
+export const ASK_MODEL_LINE_ROOM = 'min-w-0 [&>[data-object-model-ask]]:gap-y-1.5 [&>[data-object-model-ask]>:last-child:not(:first-child)]:ml-auto';
+
 function ObjectModelAskLine({ model, waiting, question, onNotNow, onReady, quiet = false }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
   const view = objectModelAskView(model, waiting, question);
   const ready = model.state === 'on-device' || model.state === 'allowed';
