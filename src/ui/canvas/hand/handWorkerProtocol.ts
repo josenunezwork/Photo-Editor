@@ -21,9 +21,9 @@ export type HandWorkerAnswer =
   | { readonly kind: 'fill'; readonly id: number; readonly req: number; readonly pixels: Uint8ClampedArray; readonly state: Uint8Array; readonly width: number; readonly height: number; readonly isThing?: boolean }
   | { readonly kind: 'hair'; readonly id: number; readonly req: number; readonly mask: Float32Array; readonly width: number; readonly height: number; readonly photo: HandPhoto; readonly strokes: readonly HairStroke[] }
   | { readonly kind: 'fold'; readonly id: number; readonly req: number; readonly pixels: Uint8Array; readonly width: number; readonly height: number; readonly way: readonly HandPoint[]; readonly radius: number }
-  | { readonly kind: 'judge'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly patch: HandPatch; readonly scale: number }
+  | { readonly kind: 'judge'; readonly id: number; readonly req: number; readonly photo: HandPhoto; readonly patch: HandPatch }
   | { readonly kind: 'failed'; readonly req: number };
 
 /** What `handLook.worker` is asked, and what it answers; neither field when it failed. */
-export type HandLookAsk = { readonly id: number; readonly photo: HandPhoto } & ({ readonly kind: 'look' } | { readonly kind: 'traces'; readonly patch: HandPatch; readonly scale: number });
+export type HandLookAsk = { readonly id: number; readonly photo: HandPhoto } & ({ readonly kind: 'look' } | { readonly kind: 'traces'; readonly patch: HandPatch });
 export interface HandLookAnswer { readonly id: number; readonly look?: HandLook; readonly shows?: number }

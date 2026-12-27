@@ -8,7 +8,7 @@ const scope = self as unknown as { onmessage: ((event: MessageEvent<HandLookAsk>
 scope.onmessage = ({ data }) => {
   const { id, photo } = data;
   try {
-    if (data.kind === 'traces') { scope.postMessage({ id, shows: findTraces(photo, data.patch, data.scale) }); return; }
+    if (data.kind === 'traces') { scope.postMessage({ id, shows: findTraces(photo, data.patch, 1) }); return; }
     const look = lookAt(photo);
     scope.postMessage({ id, look }, [look.pixels.buffer]);
   } catch { scope.postMessage({ id }); }

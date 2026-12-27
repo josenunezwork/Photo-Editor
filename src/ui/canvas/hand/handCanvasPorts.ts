@@ -254,8 +254,8 @@ function ensureHandWorker(): Worker | null {
       return;
     }
     if (data.kind === 'judge') {
-      const { id: asked, photo, patch, scale } = data;
-      void askLook((id) => ({ kind: 'traces', id, photo, patch, scale }), job.over.signal).then((answer) => handWorker?.postMessage({ kind: 'judged', id: asked, shows: answer?.shows ?? null } satisfies HandWorkerAsk));
+      const { id: asked, photo, patch } = data;
+      void askLook((id) => ({ kind: 'traces', id, photo, patch }), job.over.signal).then((answer) => handWorker?.postMessage({ kind: 'judged', id: asked, shows: answer?.shows ?? null } satisfies HandWorkerAsk));
       return;
     }
     if (data.kind === 'hair') {

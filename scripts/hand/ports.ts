@@ -8,6 +8,6 @@ import { findFold } from '@/tools/paint/healShade';
 export const ports: HandPorts = {
   fill: async (pixels, state, width, height) => fillTexture({ width, height, data: pixels }, state),
   hair: async (mask, width, height, photo, strokes) => refineHairMask(mask, width, height, photo, strokes),
-  traces: async (photo, patch, scale) => findTraces(photo, patch, scale),
+  traces: async (photo, patch) => findTraces(photo, patch, 1),
   fold: async (photo, way, radius) => findFold(photo, way, radius),
 };

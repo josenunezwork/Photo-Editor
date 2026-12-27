@@ -1,6 +1,4 @@
-import { cutOut } from '@/lib/hand/patch';
 import { playHand, type HandPorts } from '@/lib/hand/play';
-import { cornersOf, rectAround } from '@/lib/hand/shape';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** Plays strokes beside the page, which goes on meanwhile. Fills, hair passes and looks at a healed line go back to it. */
@@ -27,11 +25,7 @@ const portsFor = (req: number): HandPorts => ({
   fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
-  traces: (photo, { rect, data }, scale) => {
-    // So far around it `findTraces` reads.
-    const room = rectAround(cornersOf(rect), 48 * Math.max(1, Math.round(scale / 1.5)), photo)!, pixels = cutOut(photo, room), own = data.slice();
-    return askHost((id) => ({ kind: 'judge', id, req, photo: { width: room.w, height: room.h, data: pixels }, patch: { rect: { ...rect, x: rect.x - room.x, y: rect.y - room.y }, data: own }, scale }), [pixels, own]);
-  },
+  traces: (photo, patch) => askHost((id) => ({ kind: 'judge', id, req, photo, patch }), [photo.data, patch.data]),
 });
 
 scope.onmessage = async ({ data }) => {
