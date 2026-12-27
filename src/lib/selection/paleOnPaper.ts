@@ -27,7 +27,7 @@ const DRIP = 4;
 /** How hard a place is held to be paper (reached from the frame, or shade below the product), how gently what lies closed in is held to be product, and what a cell weighs against a cell's length of outline. */
 const REACHED = 0.12, SHADY = 0.05, CLOSED_IN = 0.05, WEIGHT = 0.35;
 /** The least cut: price of an outline along the best edge, the noises that halve the price, its rounds, and their pace. */
-const LEAST_PRICE = 0.03, HALF_PRICE = 5, ROUNDS = 120, PACE = 0.35;
+const LEAST_PRICE = 0.03, HALF_PRICE = 5, ROUNDS = 120, SETTLED = 12, PACE = 0.35;
 /** What the new outline must have on an edge; what the old one must have lost of the product or kept of the paper, and the new one may lack, as shares of the product; least and largest product, and least piece of it. */
 const ON_EDGE = 0.87, WRONG = 0.003, MAY_LACK = 0.05, LEAST_AREA = 0.01, MOST_AREA = 0.75, LEAST_PIECE = 0.02;
 /** Least share of the photo an opening takes, how near its light is to the paper's, in noises, how much of its box a square label fills, and the most sign of product in one that was open before. */
@@ -94,7 +94,7 @@ function boxMean(from: Float32Array, w: number, h: number, r: number): Float32Ar
 function middleOfPaper(paper: Uint8Array, read: (i: number) => number): number {
   const values: number[] = [];
   for (let i = 0; i < paper.length; i += 5) if (paper[i]) values.push(read(i));
-  return values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
+  return Float64Array.from(values).sort()[values.length >> 1] ?? 0;
 }
 
 /** The largest value within `r` cells along rows and columns. */
@@ -150,14 +150,14 @@ function lightOf(plane: Float32Array, paper: Uint8Array, w: number, h: number): 
 function sharpSteps(planes: readonly Float32Array[], w: number, h: number): { step: Float32Array; way: Uint8Array } {
   const n = w * h, step = new Float32Array(n), most = new Float32Array(n), way = new Uint8Array(n), slope = new Float32Array(n), margin = ALONG + FAR;
   for (let d = 0; d < 8; d += 1) {
-    const nx = Math.cos(d * Math.PI / 8), ny = Math.sin(d * Math.PI / 8), run: number[] = [], near = new Float32Array(n), far = new Float32Array(n), line = new Float32Array(n);
-    for (let k = -ALONG; k <= ALONG; k += 1) run.push(Math.round(nx * k) * w - Math.round(ny * k));
+    const nx = Math.cos(d * Math.PI / 8), ny = Math.sin(d * Math.PI / 8), near = new Float32Array(n), far = new Float32Array(n), line = new Float32Array(n);
+    // The four cells to each side along the edge, named one by one: this is the innermost loop of all.
+    const [a1, a2, a3, a4] = [1, 2, 3, ALONG].map(k => Math.round(nx * k) * w - Math.round(ny * k)) as [number, number, number, number];
+    const [b1, b2, b3, b4] = [1, 2, 3, ALONG].map(k => Math.round(-nx * k) * w - Math.round(-ny * k)) as [number, number, number, number];
     const by = Math.round(ny) * w + Math.round(nx), wide = Math.round(ny * FAR) * w + Math.round(nx * FAR);
     for (const plane of planes) {
       for (let y = ALONG; y < h - ALONG; y += 1) for (let i = y * w + ALONG, last = y * w + w - ALONG; i < last; i += 1) {
-        let sum = 0;
-        for (let k = 0; k < run.length; k += 1) sum += plane[i + run[k]!]!;
-        line[i] = sum / run.length;
+        line[i] = (plane[i + b4]! + plane[i + b3]! + plane[i + b2]! + plane[i + b1]! + plane[i]! + plane[i + a1]! + plane[i + a2]! + plane[i + a3]! + plane[i + a4]!) / 9;
       }
       for (let y = margin; y < h - margin; y += 1) for (let i = y * w + margin, last = y * w + w - margin; i < last; i += 1) {
         const a = line[i + by]! - line[i - by]!, b = line[i + wide]! - line[i - wide]!;
@@ -202,7 +202,14 @@ function leastCut(price: Float32Array, force: Float32Array, start: Uint8Array, w
   let left = w, right = 0, top = h, foot = 0;
   for (let i = 0; i < n; i += 1) if (force[i]! > -1) { const x = i % w, y = (i - x) / w; left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); foot = Math.max(foot, y); }
   left = Math.max(1, left - 1); top = Math.max(1, top - 1); right = Math.min(w - 2, right + 1); foot = Math.min(h - 2, foot + 1);
+  const side = start.slice();
   for (let round = 0; round < ROUNDS; round += 1) {
+    // Settled: in ten rounds hardly a cell has changed sides.
+    if (round > 30 && round % 10 === 0) {
+      let turned = 0;
+      for (let y = top; y <= foot; y += 1) for (let i = y * w + left, last = y * w + right; i <= last; i += 1) { const now = share[i]! > 0.5 ? 1 : 0; if (now !== side[i]) { side[i] = now; turned += 1; } }
+      if (turned < SETTLED) break;
+    }
     for (let y = top - 1; y <= foot; y += 1) for (let i = y * w + left - 1, last = y * w + right; i <= last; i += 1) {
       const a = across[i]! + PACE * (ahead[i + 1]! - ahead[i]!), b = down[i]! + PACE * (ahead[i + w]! - ahead[i]!), flow = Math.sqrt(a * a + b * b), most = price[i]!, k = flow > most ? most / flow : 1;
       across[i] = a * k; down[i] = b * k;
