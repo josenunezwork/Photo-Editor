@@ -136,7 +136,7 @@ export function listAutomationEditorCommands(
   sources: readonly EditorCommandSource[],
   request: AutomationEditorCommandListRequest = {}
 ): AutomationEditorCommandCatalog {
-  const descriptors = sources.map(editorCommandDescriptor);
+  const descriptors = sources.map((source) => descriptorForProgram(source, sources));
   const group = request.group?.trim().toLowerCase() ?? '';
   const query = request.query ?? '';
   const includeDisabled = request.includeDisabled ?? true;
@@ -164,7 +164,7 @@ export function findAutomationEditorCommand(
     const descriptor = editorCommandDescriptor(source);
 
     if (descriptor.id === normalizedId) {
-      return { descriptor, source };
+      return { descriptor: descriptorForProgram(source, sources), source };
     }
   }
 
@@ -180,6 +180,14 @@ function idsOfNamedCommands(reason: string, sources: readonly EditorCommandSourc
     return named ? [' ' + path.slice(0, path.length - rest!.length) + named.title + ' is ' + editorCommandDescriptor(named).id + '.'] : [];
   });
   return [...new Set(ids)].join('');
+}
+
+/** Finding and reading a command already tell a program the way on, not only a refused run: a careful one never runs what is off. */
+function descriptorForProgram(source: EditorCommandSource, sources: readonly EditorCommandSource[]): AutomationEditorCommand {
+  const descriptor = editorCommandDescriptor(source), reason = descriptor.disabledReason;
+  if (!reason) return descriptor;
+  const ids = idsOfNamedCommands(reason, sources);
+  return { ...descriptor, disabledReason: withChooseLayerHint((ids && !reason.endsWith('.') ? reason + '.' : reason) + ids) };
 }
 
 export function prepareEditorCommandExecution(
@@ -203,9 +211,7 @@ export function prepareEditorCommandExecution(
 
   // A command that takes input cannot be satisfied before that input is known.
   if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
-    const reason = found.descriptor.disabledReason;
-    const ids = reason ? idsOfNamedCommands(reason, sources) : '';
-    errors.push(withChooseLayerHint(reason ? (ids && !reason.endsWith('.') ? reason + '.' : reason) + ids : found.descriptor.title + ' is unavailable in the current editor state.'));
+    errors.push(found.descriptor.disabledReason ?? found.descriptor.title + ' is unavailable in the current editor state.');
     refusals.push('command-disabled');
   }
 

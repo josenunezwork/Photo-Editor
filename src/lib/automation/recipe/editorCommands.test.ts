@@ -154,6 +154,8 @@ describe('editor automation commands', () => {
     const waiting = command({ enabled: false, disabledReason: 'Make a selection first, for example with Select ▸ Subject' });
     expect(prepareEditorCommandExecution([subject, waiting], { id: editorCommandDescriptor(waiting).id }).errors).toEqual([
       `${waiting.disabledReason!}. Select ▸ Subject is editor.select.subject.`]);
+    // Finding it says so already: a careful program never runs a command that is off.
+    expect(listAutomationEditorCommands([subject, waiting]).commands[1]!.disabledReason).toContain('editor.select.subject');
   });
 
   it('resolves a satisfied command without running it, and keeps every other gate', async () => {

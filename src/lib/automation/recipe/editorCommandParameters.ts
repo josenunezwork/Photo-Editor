@@ -81,11 +81,13 @@ export function parseEditorCommandParameters(
     }
 
     if (spec.kind === 'color') {
-      if (typeof raw !== 'string' || !CANONICAL_HEX_COLOR.test(raw)) {
+      // Capital letters name the same color, so nothing is bent.
+      const color = typeof raw === 'string' ? raw.toLowerCase() : '';
+      if (!CANONICAL_HEX_COLOR.test(color)) {
         return { code: 'params-invalid', ok: false };
       }
 
-      parsed[spec.name] = raw;
+      parsed[spec.name] = color;
       continue;
     }
 
@@ -128,7 +130,7 @@ function describeParameter(spec: EditorCommandParamSpec): string {
   switch (spec.kind) {
     case 'number': return (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max;
     case 'enum': return 'one of ' + spec.options.join(', ');
-    case 'color': return 'color such as #1f3a5f, in small letters';
+    case 'color': return 'color such as #1f3a5f';
     case 'text': return 'text of ' + spec.minLength + ' to ' + spec.maxLength + ' characters' + (spec.multiline ? '' : ', on one line');
     case 'boolean': return 'true or false';
   }

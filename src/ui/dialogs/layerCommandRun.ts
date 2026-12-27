@@ -19,7 +19,7 @@ import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenAllLayersTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
-import { createTextContent, findLayerById, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
+import { createTextContent, findLayerById, startingTextFontSize, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
 import type { BlendMode, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { placeLayer } from '@/state/sharpLayerScale';
@@ -65,18 +65,20 @@ function ungroupLayer(document: Document, { layer: row }: { readonly layer: numb
 
 interface AddTextValues {
   readonly words: string;
-  readonly size: number;
-  readonly color: string;
-  readonly align: TextAlign;
-  readonly place: CanvasAnchor;
-  readonly font: string;
+  readonly size?: number;
+  readonly color?: string;
+  readonly align?: TextAlign;
+  readonly place?: CanvasAnchor;
+  readonly font?: string;
 }
 
-function addText({ height, width }: Document, { align, color, font, place, size, words }: AddTextValues): Refusal {
-  const { addTextLayer, toolOptions } = useEditorStore.getState();
+function addText({ height, width }: Document, { align, color, font, place = 'center', size: given, words }: AddTextValues): Refusal {
+  const { addTextLayer, foregroundColor, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
+  const size = given ?? (textFontSizeAutomatic ? startingTextFontSize(width, height) : toolOptions.textFontSize);
   // What has no value here starts as it does in the window.
   const style = {
-    align, bold: toolOptions.textBold, color, content: words, fontFamily: TEXT_FONT_OPTIONS.find(({ label }) => label === font)!.value, fontSize: size,
+    align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color: color ?? foregroundColor, content: words,
+    fontFamily: TEXT_FONT_OPTIONS.find(({ label }) => label === font)?.value ?? toolOptions.textFontFamily, fontSize: size,
     italic: toolOptions.textItalic, letterSpacing: toolOptions.textLetterSpacing, lineHeight: toolOptions.textLineHeight,
   };
   const text: TextContent = { ...createTextContent(width, height), ...style, fontWeight: style.bold ? 700 : 400, x: 0, y: 0 };

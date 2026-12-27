@@ -57,8 +57,11 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   ],
   'editor.layer.add-text-layer': [
     { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'words' },
-    whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE),
-    color('color'), oneOf('align', ALIGNS), oneOf('place', PLACES), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+    // What is left out is as the Text tool has it; the words stand in the middle.
+    ...[
+      whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE),
+      color('color'), oneOf('align', ALIGNS), oneOf('place', PLACES), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+    ].map((spec): EditorCommandParamSpec => ({ ...spec, optional: true })),
   ],
   'editor.layer.words-on-photo': [
     line('title', LONGEST_WORDS.title, 0), line('second', LONGEST_WORDS.second, 0), line('small', LONGEST_WORDS.small, 0),

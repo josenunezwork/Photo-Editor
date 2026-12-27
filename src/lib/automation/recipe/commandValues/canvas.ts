@@ -7,6 +7,9 @@ import { MULTI_LAYER_MERGE_MAX_INPUTS } from '@/lib/multiLayerMerge';
 const yesOrNo = (name: string): EditorCommandParamSpec => Object.freeze({ kind: 'boolean', name });
 const choice = (name: string, options: readonly string[]): EditorCommandParamSpec => Object.freeze({ kind: 'enum', name, options: Object.freeze([...options]) });
 const whole = (name: string, min: number, max: number): EditorCommandParamSpec => Object.freeze({ integer: true, kind: 'number', max, min, name });
+const optional = (spec: EditorCommandParamSpec): EditorCommandParamSpec => Object.freeze({ ...spec, optional: true });
+/** Counts only when another value asks for a color; the command says so when it is missing then. */
+const COLOR = optional({ kind: 'color', name: 'color' });
 const SIDES = [whole('width', 1, MAX_PROJECT_DIMENSION), whole('height', 1, MAX_PROJECT_DIMENSION)];
 
 /** What fills the space Canvas Size adds: nothing, or the command's `color`. */
@@ -20,17 +23,17 @@ export const IMAGE_SIZE_COMMAND_PIXELS = [...RESAMPLE_ITEMS.map((item) => item.v
 export const CANVAS_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
   // With `keepShape` the width decides, and a height that does not go with it is refused.
   'editor.image.image-size': [...SIDES, yesOrNo('keepShape'), choice('pixels', IMAGE_SIZE_COMMAND_PIXELS)],
-  'editor.image.canvas-size': [...SIDES, choice('anchor', CANVAS_ANCHORS), choice('fill', CANVAS_COMMAND_FILLS), { kind: 'color', name: 'color' }],
+  'editor.image.canvas-size': [...SIDES, choice('anchor', CANVAS_ANCHORS), choice('fill', CANVAS_COMMAND_FILLS), COLOR],
   'editor.image.content-aware-scale': SIDES,
   'editor.image.trim': [
     choice('basis', TRIM_COMMAND_BASES), whole('tolerance', TRIM_TOLERANCE.min, TRIM_TOLERANCE.max), whole('margin', 0, MAX_PROJECT_DIMENSION),
     yesOrNo('top'), yesOrNo('right'), yesOrNo('bottom'), yesOrNo('left'),
   ],
   'editor.view.new-guide': [choice('direction', ['vertical', 'horizontal']), whole('position', 0, MAX_PROJECT_DIMENSION)],
-  // `color` counts only with `with: 'color'`.
+  // What is left out is as the window starts: normal, 100, false, false.
   'editor.edit.fill': [
-    choice('with', FILL_WITH), { kind: 'color', name: 'color' }, choice('blend', FILL_BLENDS.map((item) => item.value)),
-    whole('opacity', FILL_OPACITY.min, FILL_OPACITY.max), yesOrNo('preserveTransparency'), yesOrNo('onNewLayer'),
+    choice('with', FILL_WITH), COLOR, optional(choice('blend', FILL_BLENDS.map((item) => item.value))),
+    optional(whole('opacity', FILL_OPACITY.min, FILL_OPACITY.max)), optional(yesOrNo('preserveTransparency')), optional(yesOrNo('onNewLayer')),
   ],
   // The layer's number from the top of the Layers panel, layers in groups included; 0 is the chosen one.
   'editor.layer.duplicate-layer-with-options': [whole('layer', 0, 100_000)],
