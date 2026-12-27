@@ -4,6 +4,7 @@
  */
 import type { Compositor } from '@/engine/Compositor';
 import { touched } from '@/lib/hand/touched';
+import { clickContactSeeds } from '@/lib/segmentation/sam2MaskSelection';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
 import { between } from '@/lib/selection/subjectByHue';
@@ -54,6 +55,39 @@ async function askHeld<T extends { readonly ok: true } | { readonly ok: false; r
   return frame && (await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false })).ok ? ask() : answer;
 }
 
+/** Cells along each side of the grid on which the finder is asked what lies beyond a thing's ends. */
+const ENDS = 256;
+/** What it answers there is the same thing with one more part where it has this much of the thing, adds this much of it, and the part sits on it over this much of its own width. */
+const SAME = 0.9, ADDS = [0.03, 0.6] as const, SITS = 0.5;
+/** How far such a part may reach out beside the thing, in cells: a cap does not, the table does. */
+const BESIDE = 3;
+/** Adds the cap of a bottle, which the finder leaves out when it is asked at the bottle and has with all of it when it is asked at the cap. */
+async function addEnds(photo: PhotoForFinder, alpha: Uint8Array, width: number, height: number, at: { readonly x: number; readonly y: number }, signal: AbortSignal): Promise<void> {
+  const size = { width: ENDS, height: ENDS }, on = Uint8Array.from({ length: ENDS * ENDS }, (_, i) => Number(alpha[Math.floor((Math.floor(i / ENDS) + 0.5) * height / ENDS) * width + Math.floor((i % ENDS + 0.5) * width / ENDS)]! >= 128));
+  const boxOf = (cells: Uint8Array) => {
+    let area = 0, l = ENDS, r = -1, t = ENDS, b = -1;
+    cells.forEach((v, i) => { if (v) { const x = i % ENDS, y = Math.floor(i / ENDS); area += 1; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = y; } });
+    return { area, l, r, t, b };
+  };
+  const thing = boxOf(on), pieceAt = async (point: { readonly x: number; readonly y: number }, output: { readonly width: number; readonly height: number }) => {
+    const told = signal.aborted ? null : await promptSegmentationClient().decode({ sampleKey: photo.name, mode: 'stroke', points: [{ x: point.x * output.width / ENDS, y: point.y * output.height / ENDS }], output, signal });
+    return told?.ok ? told.value.alpha : null;
+  };
+  for (const end of clickContactSeeds(Float32Array.from(on, v => v - 0.5), { x: at.x * ENDS / width, y: at.y * ENDS / height }, ENDS, ENDS)) {
+    const piece = await pieceAt(end, size);
+    if (!piece || piece.reduce((sum, v, i) => sum + Number(v >= 128 && on[i]), 0) < thing.area * SAME) continue;
+    const part = touched(Float32Array.from(piece, (v, i) => Number(v >= 128 && !on[i])), ENDS, end), more = new Uint8Array(ENDS * ENDS);
+    part?.data.forEach((v, i) => { if (v) more[(Math.floor(i / part.rect.w) + part.rect.y) * ENDS + i % part.rect.w + part.rect.x] = 1; });
+    const { area, b, l, r, t } = boxOf(more), upright = t < thing.t || b > thing.b;
+    if (area < thing.area * ADDS[0] || area > thing.area * ADDS[1] || [l, t].some(v => v === 0) || [r, b].some(v => v === ENDS - 1)) continue;
+    if (upright ? l < thing.l - BESIDE || r > thing.r + BESIDE : t < thing.t - BESIDE || b > thing.b + BESIDE) continue;
+    const sits = new Set<number>();
+    more.forEach((v, i) => { if (v && (upright ? [i - ENDS, i + ENDS] : [i - 1, i + 1]).some(j => on[j])) sits.add(upright ? i % ENDS : Math.floor(i / ENDS)); });
+    if (sits.size < (upright ? r - l + 1 : b - t + 1) * SITS) continue;
+    (await pieceAt(end, { width, height }))?.forEach((v, i) => { if (v >= 128) alpha[i] = 255; });
+  }
+}
+
 /** The thing at a place (in the photo's pixels), hard, on the finder's own grid; null where the finder is not here or finds nothing that the place lies in. */
 export async function outlineByFinder(photo: PhotoForFinder, { x, y }: { readonly x: number; readonly y: number }, signal: AbortSignal): Promise<ObjectOutline | null> {
   if (!await isHere() || signal.aborted) return null;
@@ -63,7 +97,9 @@ export async function outlineByFinder(photo: PhotoForFinder, { x, y }: { readonl
     frame: async () => { const frame = await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE); if (!frame) throw new Error('no pixels'); return frame; },
     ...(Math.max(photo.width, photo.height) > ASK_OBJECT_SELECTOR_EDGE ? { source: (edge: number) => frameOf(photo, edge) } : {}),
   }));
-  const cover = found.ok ? touched(Float32Array.from(found.value.alpha, v => Number(v >= 128)), width, at) : null;
+  const told = found.ok ? found.value.alpha.slice() : null;
+  if (told) await addEnds(photo, told, width, height, at, signal);
+  const cover = told ? touched(Float32Array.from(told, v => Number(v >= 128)), width, at) : null;
   if (!cover) return null;
   const alpha = new Uint8Array(width * height), { data, rect } = cover;
   for (let v = 0, i = 0; v < rect.h; v += 1) for (let u = 0; u < rect.w; u += 1, i += 1) if (data[i]) alpha[(v + rect.y) * width + u + rect.x] = 255;

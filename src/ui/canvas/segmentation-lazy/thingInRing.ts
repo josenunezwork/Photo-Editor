@@ -17,6 +17,8 @@ const ROOM = 0.5;
 const LEAST = 0.02, MOST = 0.97;
 /** Least of a found thing that lies in the ring: otherwise it is another one, or the ring marks a part of it. */
 const INSIDE = 0.95;
+/** A ring is drawn by hand and cuts a corner or a handle here and there: what the thing puts over it comes back where it ends within this share of the ring's longer side. A lamp's cord runs on, and stays cut. */
+const OVER = 0.12;
 /** A ring is drawn close round its thing: one that reaches over less of it than this, either way, may be a part, and is held against what the ring itself tells. */
 const FILLS = 0.8;
 /** A step in color across an outline that counts as a whole edge, and the least share of such an edge that is trusted. */
@@ -72,17 +74,33 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const roomX = Math.round(tight.width * ROOM), roomY = Math.round(tight.height * ROOM), wideLeft = Math.max(0, left - roomX), wideTop = Math.max(0, top - roomY);
   const wide: Part = { left: wideLeft, top: wideTop, width: Math.min(width, right + 1 + roomX) - wideLeft, height: Math.min(height, bottom + 1 + roomY) - wideTop };
 
-  /** What was found in a part, at its place in the photo, where nearly all of it lies in the ring. */
-  const inTheRing = (alpha: Uint8Array | null | undefined, w: number, h: number, part: Part): Uint8Array | null => {
+  /** Where a found thing (hard, on the grid of its part) reaches over the ring and ends close by. */
+  const overRing = (on: Uint8Array, w: number, h: number, part: Part): Uint8Array => {
+    const inside = Uint8Array.from({ length: w * h }, (_, i) => Number(ring[(Math.floor((Math.floor(i / w) + 0.5) * part.height / h) + part.top) * width + Math.floor((i % w + 0.5) * part.width / w) + part.left] === 255));
+    const far = Math.max(tight.width, tight.height) * OVER * w / part.width, steps = new Uint16Array(w * h), kept = new Uint8Array(w * h), done = new Uint8Array(w * h), front: number[] = [];
+    const next = (i: number): number[] => [i % w ? i - 1 : -1, (i + 1) % w ? i + 1 : -1, i - w, i + w].filter(j => j >= 0 && j < w * h && on[j] && !inside[j]);
+    on.forEach((is, i) => { if (is && inside[i]) for (const j of next(i)) if (!steps[j]) { steps[j] = 1; front.push(j); } });
+    for (const i of front) for (const j of next(i)) if (!steps[j]) { steps[j] = steps[i]! + 1; front.push(j); }
+    for (const start of front) if (!done[start]) {
+      const piece = [start];
+      done[start] = 1;
+      for (const i of piece) for (const j of next(i)) if (!done[j]) { done[j] = 1; piece.push(j); }
+      if (piece.every(i => steps[i]! <= far)) for (const i of piece) kept[i] = 1;
+    }
+    return kept;
+  };
+  /** What was found in a part, at its place in the photo, where nearly all of it lies in the ring; `whole` with what ends just over it. Color and edge alone would bring the shadow in. */
+  const inTheRing = (alpha: Uint8Array | null | undefined, w: number, h: number, part: Part, whole = false): Uint8Array | null => {
     if (alpha?.length !== w * h) return null;
     const out = new Uint8Array(width * height), at = (x: number, y: number) => alpha[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]!;
+    const over = whole && overRing(alpha.map(v => Number(v >= 128)), w, h, part);
     let inside = 0, all = 0;
     for (let y = 0; y < part.height; y += 1) for (let x = 0; x < part.width; x += 1) {
       const u = (x + 0.5) * w / part.width - 0.5, v = (y + 0.5) * h / part.height - 0.5, u0 = Math.floor(u), v0 = Math.floor(v), a = u - u0, b = v - v0;
       if ((at(u0, v0) * (1 - a) + at(u0 + 1, v0) * a) * (1 - b) + (at(u0, v0 + 1) * (1 - a) + at(u0 + 1, v0 + 1) * a) * b < 127.5) continue;
       const i = (y + part.top) * width + x + part.left;
       all += 1;
-      if (ring[i] === 255) { out[i] = 255; inside += 1; }
+      if (ring[i] === 255) { out[i] = 255; inside += 1; } else if (over && over[Math.min(h - 1, Math.max(0, Math.round(v))) * w + Math.min(w - 1, Math.max(0, Math.round(u)))]) out[i] = 255;
     }
     return inside >= inRing * LEAST && inside <= inRing * MOST && (part === tight || inside >= all * INSIDE) ? out : null;
   };
@@ -165,7 +183,7 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   if (parts.length > 1) { outline = together(parts.map(part => part.outline)); if (!measure(outline).fills) parts.length = 1; }
   if (parts.length === 1) outline = parts[0]!.outline;
   if (!outline) return own;
-  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
+  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide, true);
   signal.throwIfAborted();
   if (!drawn?.drawn || !marked || (own && fills(own) && !fills(marked))) return own;
   // What color and edge tell from where the finder knows the thing may fit it far better than what they told from the ring: the loop at a shoe's heel, open.
@@ -188,5 +206,5 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   if (!byColor && !close) return marked;
   const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.drawn, own: byColor && { alpha: byColor, width: w, height: h }, close: close || drawn.drawn }).catch(() => null);
   signal.throwIfAborted();
-  return inTheRing(joined?.thing, w, h, wide) ?? marked;
+  return inTheRing(joined?.thing, w, h, wide, true) ?? marked;
 }
