@@ -28,6 +28,10 @@ export const EDGE_SAFE_GAIN = 2;
 export const EDGE_SAFE_MARGIN_REL = 0.2;
 export const EDGE_SAFE_MARGIN_ABS = 0.015;
 export const EDGE_SAFE_MARGIN_CAP = 0.04;
+/** Sharpen (`calmFlats: 1`): 3x3 lightness spread below `calm` stays quiet, ramping smoothly to full gain by this multiple. */
+export const EDGE_SAFE_CALM_PER_SIGMA = 0.016;
+export const EDGE_SAFE_CALM_CAP = 0.03;
+export const EDGE_SAFE_CALM_RAMP = 2.5;
 
 /**
  * Clarity: guided-filter regularisation. A window whose lightness spread is well above sqrt(0.004) ≈ 0.06 (a step of
@@ -57,6 +61,11 @@ export const EDGE_SAFE_ROLLOFF = 0.6;
 /** Gaussian sigma of Clarity's guided filter for a node radius. */
 export function clarityGuideSigma(radius: number): number {
   return Math.max(1, radius) / CLARITY_RADIUS_DIVISOR;
+}
+
+/** Lightness spread below which Sharpen (`calmFlats: 1`) leaves flat areas alone, growing with radius up to `EDGE_SAFE_CALM_CAP`. */
+export function sharpenCalmFloor(stdDev: number): number {
+  return Math.min(EDGE_SAFE_CALM_CAP, Math.max(0, stdDev) * EDGE_SAFE_CALM_PER_SIGMA);
 }
 
 /** Oklab (Björn Ottosson, 2020) of a linear sRGB triple, written to `out` as [L, a, b]. */
@@ -95,28 +104,35 @@ export function edgeSafeDetailLinear(
   baseL: number, lMin: number, lMax: number,
   amount: number, threshold: number, clarity: boolean,
   out: Float64Array | number[],
+  calm = 0,
 ): void {
-  const cl = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const cm = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const cs = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const { abs, cbrt, max, min } = Math;
+  const cl = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const cm = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const cs = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   const l = 0.2104542553 * cl + 0.793617785 * cm - 0.0040720468 * cs;
   const d = l - baseL;
+  const spread = lMax - lMin;
   let target: number;
   if (clarity) {
     const weight = (d * d) / (d * d + CLARITY_CORE * CLARITY_CORE);
-    const mid = 1 - Math.abs(Math.min(1, Math.max(0, l)) * 2 - 1);
-    const margin = CLARITY_MARGIN_REL * (lMax - lMin) + CLARITY_MARGIN_ABS;
+    const mid = 1 - abs(min(1, max(0, l)) * 2 - 1);
+    const margin = CLARITY_MARGIN_REL * spread + CLARITY_MARGIN_ABS;
     // A negative amount smooths towards the base: -1 removes mid-tone detail, never inverts it.
     target = l + amount * (amount >= 0 ? CLARITY_GAIN : 1) * (0.5 + 0.5 * mid) * d * weight;
-    if (target > lMax) target = lMax + margin * Math.tanh(Math.min((target - lMax) / margin, 10));
-    else if (target < lMin) target = lMin - margin * Math.tanh(Math.min((lMin - target) / margin, 10));
+    if (target > lMax) target = lMax + margin * Math.tanh(min((target - lMax) / margin, 10));
+    else if (target < lMin) target = lMin - margin * Math.tanh(min((lMin - target) / margin, 10));
   } else {
     let weight = amount > 0 ? (d * d) / (d * d + EDGE_SAFE_CORE * EDGE_SAFE_CORE) : 1;
-    if (threshold > 0 && Math.abs(d) < threshold) weight = 0;
-    const margin = Math.min(EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL * (lMax - lMin) + EDGE_SAFE_MARGIN_ABS);
-    target = Math.min(lMax + margin, Math.max(lMin - margin, l + amount * EDGE_SAFE_GAIN * d * weight));
+    if (amount > 0 && calm > 0) {
+      const s = min(1, max(0, (spread - calm) / ((EDGE_SAFE_CALM_RAMP - 1) * calm)));
+      weight *= s * s * (3 - 2 * s);
+    }
+    if (threshold > 0 && abs(d) < threshold) weight = 0;
+    const margin = min(EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL * spread + EDGE_SAFE_MARGIN_ABS);
+    target = min(lMax + margin, max(lMin - margin, l + amount * EDGE_SAFE_GAIN * d * weight));
   }
-  const delta = Math.max(0, rollOff(l, target - l)) - l;
+  const delta = max(0, rollOff(l, target - l)) - l;
   // Back to linear RGB with a and b kept, as a change to the pixel: Oklab adds lightness to each cube-rooted cone
   // response with weight 1, so the change is M⁻¹ · ((c + δ)³ − c³). A zero move returns the pixel bit for bit.
   const dl = delta * (3 * cl * cl + 3 * cl * delta + delta * delta);
@@ -127,18 +143,12 @@ export function edgeSafeDetailLinear(
   let oB = b - 0.0041960863 * dl - 0.7034186147 * dm + 1.707614701 * ds;
   // Out of gamut (past white, or below black): step back towards the original pixel, which is in gamut and has the
   // same a and b, just far enough. Moving towards grey instead would change colourfulness at saturated edges.
-  const ceiling = Math.max(1, r, g, b);
-  const floor = Math.min(0, r, g, b);
-  let t = 0;
-  const from = [oR, oG, oB];
-  const to = [r, g, b];
-  for (let c = 0; c < 3; c += 1) {
-    const o = from[c]!; const o0 = to[c]!;
-    if (o > ceiling) t = Math.max(t, (o - ceiling) / Math.max(o - o0, 1e-6));
-    else if (o < floor) t = Math.max(t, (floor - o) / Math.max(o0 - o, 1e-6));
-  }
+  const ceiling = max(1, r, g, b);
+  const floor = min(0, r, g, b);
+  const clip = (o: number, o0: number): number =>
+    o > ceiling ? (o - ceiling) / max(o - o0, 1e-6) : o < floor ? (floor - o) / max(o0 - o, 1e-6) : 0;
+  const t = min(1, max(clip(oR, r), clip(oG, g), clip(oB, b)));
   if (t > 0) {
-    t = Math.min(1, t);
     oR += (r - oR) * t; oG += (g - oG) * t; oB += (b - oB) * t;
   }
   out[0] = oR; out[1] = oG; out[2] = oB;

@@ -1,0 +1,10 @@
+{
+  "lane": "neon149",
+  "files": [
+    "src/engine/ops/edgeSafeDetail.ts",
+    "src/engine/ops/registry.ts",
+    "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Sharpen gained the hidden versioned setting `calmFlats`, and only a node that carries it applies the flat-area spread ramp (`calm = min(0.03, 0.016 * stdDev)`). `createAdjustmentNode` does not add it, no saved Look, preset, method or recorded automation carries it yet, and both GPU and CPU paths pass `calm = 0` and skip the smoothstep line when `calmFlats` is absent, verified by `edgeSafeDetail.test.ts`, `edgeSafeDetail.browser.test.ts`, and `layerProgramAdjustments.parity.test.ts`."
+}
