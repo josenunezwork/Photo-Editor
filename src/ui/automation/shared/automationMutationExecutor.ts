@@ -67,10 +67,9 @@ function chosenAdjustment(): AdjustmentNode | undefined {
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
   outcome: EditorCommandOutcomeV1;
-  /** Why nothing changed, in the words the person reads on the screen; with `completed`, why the photo looks as before although a step was added. */
   /** How much the finished command changed the picture; missing when it changed only the selection, or the photo's size. */
   picture?: PictureChange;
-  /** Why nothing changed, in the words the person reads on the screen. */
+  /** Why nothing changed, in the words the person reads on the screen; with `completed`, why the photo looks as before although a step was added. */
   reason?: string;
   receipt: unknown;
   status: AutomationEditorStatus;
@@ -216,9 +215,8 @@ export class AutomationMutationExecutor {
           : 'unverified';
     const reason = outcome === 'unverified' ? declined
       : outcome === 'completed' && prepared.parameters === null ? untouchedAdjustmentReason(prepared.descriptor.id, chosenAdjustment()) : null;
-    return { command: prepared.descriptor, outcome, ...(reason ? { reason } : {}), receipt: execution.result, status, statusBefore };
     const picture = outcome === 'completed' && documentChanged ? await this.changeSince(before, readPicture) : null;
-    return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
+    return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(reason ? { reason } : {}), receipt: execution.result, status, statusBefore };
   }
 
   /** The photo as it is, for a command that may change how it looks. A command that cannot run is refused here already. */

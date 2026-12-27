@@ -9,7 +9,7 @@ import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playSelect } from './playSelect';
 import type { NaturalTintOptions } from './naturalTint';
-import { layPatch, OUTSIDE, type HandPatch } from './patch';
+import { layPatch, OUTSIDE, rounded, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
 import type { HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
@@ -58,7 +58,7 @@ export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStro
 /** What each family of tools hands back; `playHand` makes the report out of it. */
 export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>>; readonly spotFound?: boolean; readonly lineFound?: boolean }
 
-export { rounded } from './patch';
+export { rounded };
 
 const playExact = async ({ photo, stroke: { exact, amount, path }, ports, signal }: HandTask): Promise<HandAnswer> =>
   await ports.exact?.({ ...exact!, photo, amount }, signal) ?? { say: 'This tool did not run: use strokes.', patch: null, path };
