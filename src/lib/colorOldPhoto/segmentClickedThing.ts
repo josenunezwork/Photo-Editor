@@ -330,6 +330,11 @@ export function guessThingMaterial(
 }
 
 /** How much of `cover` the map holds, 0..1. */
+const coverAt = ({ rect, data }: HandCover, x: number, y: number): number => {
+  const cx = Math.floor(x) - rect.x, cy = Math.floor(y) - rect.y;
+  return cx >= 0 && cy >= 0 && cx < rect.w && cy < rect.h ? data[cy * rect.w + cx]! : 0;
+};
+
 function shareOf(cover: HandCover, photo: HandPhoto, value: (nx: number, ny: number) => number): number {
   const { rect, data } = cover, step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 4000)));
   let sum = 0, all = 0;
@@ -357,13 +362,14 @@ function personPartsAt(p: PersonClassMaps, nx: number, ny: number): Record<Perso
  * two minds, and then it counts whether the place is as light as the face or as the cloth.
  */
 function partOfPerson(photo: HandPhoto, person: HandCover, maps: PersonClassMaps, part: PersonPart): HandCover {
-  const { rect } = person, { w, h } = rect, n = w * h, light = new Float32Array(n), shares = PERSON_PARTS.map(() => new Float32Array(n));
+  const { rect } = person, { w, h } = rect, n = w * h, edge = Math.max(photo.width, photo.height), light = new Float32Array(n), vague = new Float32Array(n), shares = PERSON_PARTS.map(() => new Float32Array(n));
   const seen = PERSON_PARTS.map(() => new Uint32Array(100));
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) light[y * w + x] = lumaAt(photo.data, ((rect.y + y) * photo.width + rect.x + x) * 4);
-  const calm = fadeOver(light, w, h, Math.max(3, Math.max(photo.width, photo.height) / 200));
+  const calm = fadeOver(light, w, h, Math.max(3, edge / 200));
   for (let i = 0; i < n; i += 1) {
     if (person.data[i]! < 0.004) continue;
     const nx = (rect.x + i % w + 0.5) / photo.width, ny = (rect.y + Math.floor(i / w) + 0.5) / photo.height, at = personPartsAt(maps, nx, ny);
+    vague[i] = person.data[i]! * clamp((0.6 - at.any) / 0.2);
     for (const [k, name] of PERSON_PARTS.entries()) {
       const share = (at[name] + 0.004) / (at.any + 0.016);
       shares[k]![i] = share;
@@ -375,12 +381,25 @@ function partOfPerson(photo: HandPhoto, person: HandCover, maps: PersonClassMaps
     const all = counts.reduce((sum, v) => sum + v, 0), at = (part: number) => { let sum = 0, i = 0; while (i < 99 && (sum += counts[i]!) < all * part) i += 1; return i / 100; };
     return all > 50 ? { mean: at(0.5), spread: Math.max(0.05, (at(0.7) - at(0.3)) * 0.95) } : null;
   });
+  // The maps know faces, hair and cloth, but not bare arms and legs of somebody further away: a broad place that they cannot
+  // name, that is as light as the face and not beside the hair, is skin.
+  const skin = known[0], bare = new Float32Array(n);
+  if (skin) {
+    const vagueNear = fadeOver(vague, w, h, edge / 90), near = fadeOver(person.data, w, h, edge / 90), hairNear = fadeOver(shares[1]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 40);
+    for (let i = 0; i < n; i += 1) bare[i] = clamp((vagueNear[i]! / (near[i]! + 1e-6) - 0.6) / 0.2) * clamp((0.24 - Math.abs(calm[i]! - skin.mean)) / 0.06) * clamp(1 - hairNear[i]! * 20);
+  }
+  // Curls that fall over a shirt are cloth to them: close to the hair, as dark as it, and not as light as the cloth.
+  const hair = known[1], cloth = known[2], curls = new Float32Array(n);
+  if (hair && cloth && Math.abs(hair.mean - cloth.mean) > 0.2) {
+    const hairNear = fadeOver(shares[1]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 4);
+    for (let i = 0; i < n; i += 1) curls[i] = clamp((Math.abs(calm[i]! - cloth.mean) / Math.abs(hair.mean - cloth.mean) - 0.45) / 0.25) * clamp((hairNear[i]! - 0.03) / 0.05) * shares[2]![i]!;
+  }
   const data = new Float32Array(n), mine = PERSON_PARTS.indexOf(part);
   for (let i = 0; i < n; i += 1) {
     if (person.data[i]! < 0.004) continue;
     let own = 0, other = 0;
     for (let k = 0; k < shares.length; k += 1) {
-      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, v = shares[k]![i]! * fits;
+      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, taken = k === 0 ? bare[i]! : k === 1 ? curls[i]! : 0, v = (shares[k]![i]! * (1 - Math.max(bare[i]!, curls[i]!)) + taken) ** 1.5 * Math.sqrt(fits);
       if (k === mine) own = v; else other = Math.max(other, v);
     }
     const t = clamp((own / (own + other + 1e-6) - 0.36) / 0.28);
@@ -454,8 +473,13 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
   if (person && here && here.any >= 0.4) {
     const part = PERSON_PARTS.reduce((a, b) => (here[b] > here[a] ? b : a));
     const body = found?.whole ?? found?.part, isPerson = body && shareOf(body, photo, (u, v) => (personPartsAt(person, u, v).any >= 0.4 ? 1 : 0)) >= 0.5;
+    if (hints.isAdded && isPerson) {
+      // A bare knee that went to the dress: only the place itself, never the whole dress it was taken for.
+      const here = found?.part && coverArea(found.part) < 0.35 * coverArea(body) ? withoutBreaks(found.part, photo) : segmentMonochromeRegion(photo, point, (u, v) => coverAt(body, u * width, v * height) >= 0.5);
+      const piece = here && overlapOf(here, body);
+      if (piece) return done(piece, true, part === 'skin' || part === 'hair' ? part : 'wool');
+    }
     // A dog reads as hair and a cushion as cloth: a person shows some skin.
-    if (hints.isAdded && found?.part && body && coverArea(found.part) < 0.35 * coverArea(body)) return done(withoutBreaks(found.part, photo), true, part === 'skin' || part === 'hair' ? part : 'wool');
     if (part !== 'worn' && isPerson && shareOf(body, photo, (u, v) => personPartsAt(person, u, v).skin) >= 0.03) {
       // Where the finder tells one garment from the rest of the person it is right: the maps take a sleeve in the shade for skin.
       const alone = part === 'clothes' && !hints.wantsMore && found?.part && coverArea(found.part) < 0.75 * coverArea(body) ? found.part : null;
@@ -463,7 +487,8 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
       const all = partOfPerson(photo, body, person, part), piece = part === 'clothes' && !hints.wantsMore && found?.part ? overlapOf(all, found.part) : null;
       // One garment of several, but never a button or a pocket.
       const mine = piece && coverArea(piece) >= 0.12 * coverArea(all) ? piece : all;
-      return part === 'clothes' ? done(withoutBreaks(mine, photo), true, 'wool') : refine(mine, true, part);
+      if (part === 'clothes') return done(withoutBreaks(mine, photo), true, 'wool');
+      return refine(mine, true, part);
     }
     if (!outlined) {
       const n = person.width * person.height, soft = new Float32Array(n);

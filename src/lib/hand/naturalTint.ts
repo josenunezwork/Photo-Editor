@@ -22,39 +22,41 @@ export function rgbToOklab(r: number, g: number, b: number): Lab {
   ];
 }
 
-/** Oklab (L, a, b) to linear sRGB; channels may lie outside 0..1 before gamut clamping. */
-function oklabToRgb(L: number, a: number, b: number): Rgb {
-  const l = Math.max(0, L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = Math.max(0, L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = Math.max(0, L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-}
-
 /**
  * Gives a pixel of linear luminance `Y` the Oklab chromaticity `(a, b)` without changing its light:
  * the linear Rec.709 luminance of the output equals `Y`, and chroma pulls smoothly toward gray only where sRGB runs out.
  */
 export function colorAtLight(Y: number, a: number, b: number): Rgb {
-  if (Y <= 1e-5) return [0, 0, 0];
-  if (Y >= 0.9999) return [1, 1, 1];
-  const fade = Math.min(1, Y / 0.005);
-  const [r0, g0, b0] = oklabToRgb(Math.cbrt(Y), a * fade, b * fade);
-  const Y0 = lumaOf(r0, g0, b0);
-  if (!(Y0 > 1e-6)) return [Y, Y, Y];
-  const k = Y / Y0, r1 = r0 * k, g1 = g0 * k, b1 = b0 * k;
-  let s = 1;
-  for (const v of [r1, g1, b1]) {
-    const d = v - Y;
-    if (v < 0 && d < -1e-9) s = Math.min(s, -Y / d);
-    else if (v > 1 && d > 1e-9) s = Math.min(s, (1 - Y) / d);
-  }
-  s = clamp(s);
-  return [Y + (r1 - Y) * s, Y + (g1 - Y) * s, Y + (b1 - Y) * s];
+  const into = new Float64Array(3);
+  setColorAtLight(into, Y, Math.cbrt(Y), a, b);
+  return [into[0]!, into[1]!, into[2]!];
 }
+
+/** `colorAtLight` into `into`, for the loops over all pixels; `root` is the cube root of `Y`. */
+function setColorAtLight(into: Float64Array, Y: number, root: number, a: number, b: number): void {
+  if (Y <= 1e-5 || Y >= 0.9999) { into.fill(Y >= 0.9999 ? 1 : 0); return; }
+  const fade = Math.min(1, Y / 0.005), fa = a * fade, fb = b * fade;
+  const l = Math.max(0, root + 0.3963377774 * fa + 0.2158037573 * fb) ** 3;
+  const m = Math.max(0, root - 0.1055613458 * fa - 0.0638541728 * fb) ** 3;
+  const n = Math.max(0, root - 0.0894841775 * fa - 1.291485548 * fb) ** 3;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * n;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * n;
+  const u = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * n;
+  const now = lumaOf(r, g, u);
+  if (!(now > 1e-6)) { into.fill(Y); return; }
+  const k = Y / now, dr = r * k - Y, dg = g * k - Y, du = u * k - Y;
+  const low = Math.min(dr, dg, du), high = Math.max(dr, dg, du);
+  let s = 1;
+  if (low < -Y) s = -Y / low;
+  if (high > 1 - Y) s = Math.min(s, (1 - Y) / high);
+  into[0] = Y + dr * s; into[1] = Y + dg * s; into[2] = Y + du * s;
+}
+
+/** `toByte` from a table; the steps are finer than one byte even in the shadows. */
+const BYTE = Uint8Array.from({ length: 16_385 }, (_, i) => toByte(i / 16_384));
+const quickByte = (v: number): number => BYTE[v <= 0 ? 0 : v >= 1 ? 16_384 : Math.round(v * 16_384)]!;
+/** The cube root of the light of a gray pixel. Old photos are gray once the paper tone is off. */
+const GRAY_ROOT = Float64Array.from(LINEAR, (v) => Math.cbrt(v));
 
 /** Material response: how shadows deepen/cool, highlights warm/pale, chroma cap, hue turn, and bounce strength. */
 interface MaterialPhysics {
@@ -143,6 +145,16 @@ function sampleGrid(g: Float32Array, gw: number, gh: number, u: number, v: numbe
   const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1);
   const fx = x - x0, fy = y - y0, r0 = y0 * gw, r1 = y1 * gw;
   return (g[r0 + x0]! * (1 - fx) + g[r0 + x1]! * fx) * (1 - fy) + (g[r1 + x0]! * (1 - fx) + g[r1 + x1]! * fx) * fy;
+}
+
+/** Where each of `size` pixels lies between the `cells` of a grid: `sampleGrid` for whole rows. */
+function gridSteps(size: number, cells: number): { readonly at: Int32Array; readonly next: Int32Array; readonly share: Float32Array } {
+  const at = new Int32Array(size), next = new Int32Array(size), share = new Float32Array(size);
+  for (let i = 0; i < size; i += 1) {
+    const v = clamp((i + 0.5) * cells / size - 0.5, 0, cells - 1);
+    at[i] = Math.floor(v); next[i] = Math.min(cells - 1, at[i]! + 1); share[i] = v - at[i]!;
+  }
+  return { at, next, share };
 }
 
 /**
@@ -492,9 +504,9 @@ function buildMaterialField(photo: HandPhoto, cover: HandCover, natural: HandNat
       const u = (rect.x + (x + 0.5) * rect.w / gw) / Math.max(1, photo.width) * 90;
       const v = (rect.y + (y + 0.5) * rect.h / gh) / Math.max(1, photo.height) * 90;
       const board = smoothNoise(u / 6, v / 6, 89);
-      da[i] = board * 0.004 - grain * 0.002;
-      db[i] = board * 0.006 + grain * 0.008;
-      cMul[i] = 1 - grain * 0.10 + board * 0.08;
+      da[i] = board * 0.0015 - grain * 0.002;
+      db[i] = board * 0.0025 + grain * 0.008;
+      cMul[i] = 1 - grain * 0.10 + board * 0.03;
     }
     return { gw, gh, da, db, cMul, localL };
   }
@@ -608,70 +620,70 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
   const { gw, gh, da: fDa, db: fDb, cMul: fC, lipZone, eyeZone, cheekL = mid } = field;
   let any = false;
 
+  // What depends on the pixel's light alone, for 1024 steps of lightness.
+  const STEPS = 1023, toneC = new Float32Array(STEPS + 1), turnCos = new Float32Array(STEPS + 1), turnSin = new Float32Array(STEPS + 1), addA = new Float32Array(STEPS + 1), addB = new Float32Array(STEPS + 1);
+  // On a muted color the full shift would be stronger than the color: oatmeal cloth and walnut turned blue and mauve.
+  const shift = clamp(cappedC / 0.09);
+  for (let i = 0; i <= STEPS; i += 1) {
+    const L = i / STEPS, t = clamp((L - mid) / halfSpan, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t), angle = (lt - sh) * phys.turn;
+    // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
+    toneC[i] = (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+    // Hue rotation: cooler in shadows, warmer in lights.
+    turnCos[i] = Math.cos(angle); turnSin[i] = Math.sin(angle);
+    addA[i] = (sh * phys.coolA + lt * phys.warmA) * shift; addB[i] = (sh * phys.coolB * smooth(0.12, 0.4, L) + lt * phys.warmB) * shift;
+  }
+  const cols = gridSteps(cRect.w, gw), rows = gridSteps(cRect.h, gh), rgb = new Float64Array(3), pixels = photo.data;
+
   for (let y = 0; y < outRect.h; y += 1) {
     const py = outRect.y + y, cy = py - cRect.y, inY = cy >= 0 && cy < cRect.h;
-    const vField = inY ? (cy + 0.5) * gh / cRect.h : 0;
+    const row0 = inY ? rows.at[cy]! * gw : 0, row1 = inY ? rows.next[cy]! * gw : 0, fy = inY ? rows.share[cy]! : 0;
     const vBounce = bounce ? (y + 0.5) * bounce.gh / outRect.h : 0;
     for (let x = 0; x < outRect.w; x += 1) {
-      const px = outRect.x + x, cx = px - cRect.x, inMask = inY && cx >= 0 && cx < cRect.w;
-      const m = inMask ? cData[cy * cRect.w + cx]! : 0;
-      const p = (py * photo.width + px) * 4, srcA = photo.data[p + 3]!;
+      const px = outRect.x + x, cx = px - cRect.x;
+      const m = inY && cx >= 0 && cx < cRect.w ? cData[cy * cRect.w + cx]! : 0;
+      if (m <= 0.004 && !bounce) continue;
+      const p = (py * photo.width + px) * 4, srcA = pixels[p + 3]!;
       if (!srcA) continue;
-      const Y = lumaOf(LINEAR[photo.data[p]!]!, LINEAR[photo.data[p + 1]!]!, LINEAR[photo.data[p + 2]!]!);
-      const L = Math.cbrt(Y);
+      const red = pixels[p]!, green = pixels[p + 1]!, blue = pixels[p + 2]!, isGray = red === green && green === blue;
+      const Y = isGray ? LINEAR[red]! : lumaOf(LINEAR[red]!, LINEAR[green]!, LINEAR[blue]!), L = isGray ? GRAY_ROOT[red]! : Math.cbrt(Y);
+      let alpha = 0;
 
       if (m > 0.004) {
-        const t = clamp((L - mid) / halfSpan, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t);
-        const uField = (cx + 0.5) * gw / cRect.w;
-        const mDa = sampleGrid(fDa, gw, gh, uField, vField);
-        const mDb = sampleGrid(fDb, gw, gh, uField, vField);
-        let cFactor = sampleGrid(fC, gw, gh, uField, vField);
-        // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
-        cFactor *= (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
-        // Hue rotation: cooler in shadows, warmer in lights.
-        const angle = (lt - sh) * phys.turn, cos = Math.cos(angle), sin = Math.sin(angle);
-        let a = (baseA * cos - baseB * sin) * cFactor + mDa + sh * phys.coolA + lt * phys.warmA;
-        let b = (baseA * sin + baseB * cos) * cFactor + mDb + sh * phys.coolB + lt * phys.warmB;
+        const c0 = cols.at[cx]!, c1 = cols.next[cx]!, fx = cols.share[cx]!;
+        const w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy, i00 = row0 + c0, i01 = row0 + c1, i10 = row1 + c0, i11 = row1 + c1;
+        const tone = Math.min(STEPS, Math.round(L * STEPS)), cos = turnCos[tone]!, sin = turnSin[tone]!;
+        const cFactor = (fC[i00]! * w00 + fC[i01]! * w01 + fC[i10]! * w10 + fC[i11]! * w11) * toneC[tone]!;
+        let a = (baseA * cos - baseB * sin) * cFactor + fDa[i00]! * w00 + fDa[i01]! * w01 + fDa[i10]! * w10 + fDa[i11]! * w11 + addA[tone]!;
+        let b = (baseA * sin + baseB * cos) * cFactor + fDb[i00]! * w00 + fDb[i01]! * w01 + fDb[i10]! * w10 + fDb[i11]! * w11 + addB[tone]!;
 
         if (lipZone) {
-          const lipW = sampleGrid(lipZone, gw, gh, uField, vField);
+          const lipW = lipZone[i00]! * w00 + lipZone[i01]! * w01 + lipZone[i10]! * w10 + lipZone[i11]! * w11;
           if (lipW > 0.01) {
             // Lips hug the slightly darker lip tissue softly and never paint flat lipstick over skin.
-            const darker = smooth(0.005, 0.11, cheekL - L);
-            const lip = lipW * (0.28 + 0.72 * darker);
-            a += 0.021 * lip;
+            const lip = lipW * (0.28 + 0.72 * smooth(0.005, 0.11, cheekL - L));
+            a += 0.044 * lip;
             b -= 0.003 * lip;
           }
         }
-        if (eyeZone) {
-          const eyeW = sampleGrid(eyeZone, gw, gh, uField, vField);
-          if (eyeW > 0.08 && L > cheekL + 0.10) {
+        if (eyeZone && L > cheekL + 0.10) {
+          const eyeW = eyeZone[i00]! * w00 + eyeZone[i01]! * w01 + eyeZone[i10]! * w10 + eyeZone[i11]! * w11;
+          if (eyeW > 0.08) {
             const keep = 1 - 0.28 * eyeW * smooth(0.10, 0.22, L - cheekL);
             a *= keep; b *= keep;
           }
         }
-        const [r, g, bl] = colorAtLight(Y, a, b);
-        const alpha = Math.round(clamp(m * amount * (srcA / 255)) * 255);
-        if (alpha > 0) {
-          const i = (y * outRect.w + x) * 4;
-          out[i] = toByte(r); out[i + 1] = toByte(g); out[i + 2] = toByte(bl); out[i + 3] = alpha;
-          any = true;
-        }
+        alpha = Math.round(clamp(m * amount * (srcA / 255)) * 255);
+        if (alpha > 0) setColorAtLight(rgb, Y, L, a, b);
       } else if (bounce) {
         const sp = sampleGrid(bounce.spill, bounce.gw, bounce.gh, (x + 0.5) * bounce.gw / outRect.w, vBounce);
-        if (sp > 0.015) {
-          // Diffuse reflectance of neighbor: midtones and pale walls catch bounce light; pure black/white stay clean.
-          const recv = 4 * L * (1 - L);
-          const ba = clamp(sp * bounceStrength * recv * (srcA / 255), 0, 0.10);
-          const alpha = Math.round(ba * 255);
-          if (alpha > 0) {
-            const [r, g, bl] = colorAtLight(Y, baseA * 0.85, baseB * 0.85);
-            const i = (y * outRect.w + x) * 4;
-            out[i] = toByte(r); out[i + 1] = toByte(g); out[i + 2] = toByte(bl); out[i + 3] = alpha;
-            any = true;
-          }
-        }
+        // Diffuse reflectance of neighbor: midtones and pale walls catch bounce light; pure black/white stay clean.
+        if (sp > 0.015) alpha = Math.round(clamp(sp * bounceStrength * 4 * L * (1 - L) * (srcA / 255), 0, 0.10) * 255);
+        if (alpha > 0) setColorAtLight(rgb, Y, L, baseA * 0.85, baseB * 0.85);
       }
+      if (!(alpha > 0)) continue;
+      const i = (y * outRect.w + x) * 4;
+      out[i] = quickByte(rgb[0]!); out[i + 1] = quickByte(rgb[1]!); out[i + 2] = quickByte(rgb[2]!); out[i + 3] = alpha;
+      any = true;
     }
   }
   return any ? { rect: outRect, data: out } : null;
@@ -709,24 +721,29 @@ export function renderRestOfPhotoPatch(
   if (!(amount > 0.002)) return null;
   const { width, height, data } = photo;
   const out = new Uint8ClampedArray(width * height * 4);
-  const [ta, tb] = tone;
+  const [ta, tb] = tone, rgb = new Float64Array(3);
+  const setTone = (Y: number, L: number): void => {
+    const t = clamp((L - 0.5) / 0.38, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t);
+    setColorAtLight(rgb, Y, L, ta * (1 - 0.55 * lt) - 0.001 * sh + 0.001 * lt, tb * (1 - 0.55 * lt) - 0.003 * sh + 0.003 * lt);
+  };
+  const grays = new Uint8Array(256 * 3);
+  for (let v = 0; v < 256; v += 1) { setTone(LINEAR[v]!, GRAY_ROOT[v]!); for (let c = 0; c < 3; c += 1) grays[v * 3 + c] = quickByte(rgb[c]!); }
   let any = false;
   for (let i = 0; i < width * height; i += 1) {
-    const rest = 1 - covered[i]!;
-    if (!(rest > 0.004)) continue;
-    const p = i * 4, srcA = data[p + 3]!;
-    if (!srcA) continue;
-    const Y = lumaOf(LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!);
-    const L = Math.cbrt(Y);
-    const t = clamp((L - 0.5) / 0.38, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t);
-    const a = ta * (1 - 0.55 * lt) - 0.001 * sh + 0.001 * lt;
-    const b = tb * (1 - 0.55 * lt) - 0.003 * sh + 0.003 * lt;
-    const [r, g, bl] = colorAtLight(Y, a, b);
+    const rest = 1 - covered[i]!, p = i * 4, srcA = data[p + 3]!;
+    if (!(rest > 0.004) || !srcA) continue;
     const alpha = Math.round(clamp(rest * amount * (srcA / 255)) * 255);
-    if (alpha > 0) {
-      out[p] = toByte(r); out[p + 1] = toByte(g); out[p + 2] = toByte(bl); out[p + 3] = alpha;
-      any = true;
+    if (!(alpha > 0)) continue;
+    const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
+    if (r === g && g === b) {
+      out[p] = grays[r * 3]!; out[p + 1] = grays[r * 3 + 1]!; out[p + 2] = grays[r * 3 + 2]!;
+    } else {
+      const Y = lumaOf(LINEAR[r]!, LINEAR[g]!, LINEAR[b]!);
+      setTone(Y, Math.cbrt(Y));
+      out[p] = quickByte(rgb[0]!); out[p + 1] = quickByte(rgb[1]!); out[p + 2] = quickByte(rgb[2]!);
     }
+    out[p + 3] = alpha;
+    any = true;
   }
   return any ? { rect: { x: 0, y: 0, w: width, h: height }, data: out } : null;
 }

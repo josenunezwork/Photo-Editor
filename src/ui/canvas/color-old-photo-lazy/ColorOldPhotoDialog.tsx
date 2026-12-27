@@ -8,7 +8,6 @@ import type { HandNatural } from '@/lib/hand/contract';
 import type { HandCover } from '@/lib/hand/shape';
 import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { closeColorOldPhoto, useColorOldPhotoDialog } from '@/lib/shell/colorOldPhotoState';
-import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Point } from '@/model/types';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -24,7 +23,7 @@ import { SwitchFace } from '@/ui/primitives/Switch';
 import { WaitBlock } from '@/ui/primitives/Waiting';
 
 import { COLOR_OLD_PHOTO_COPY as COPY } from './colorOldPhotoCopy';
-import { openColorOldPhotoSession, type ColorOldPhotoSession } from './colorOldPhotoHost';
+import { KEEP_EDGE, openColorOldPhotoSession, type ColorOldPhotoSession } from './colorOldPhotoHost';
 import { createColorOldPhotoLayers, type ColorOldPhotoLayers } from './colorOldPhotoLayers';
 import { ColorOldPhotoOverlay } from './ColorOldPhotoOverlay';
 import type { RestMood } from './colorOldPhotoProtocol';
@@ -368,7 +367,7 @@ function ColorOldPhotoSheet() {
     const stop = new AbortController();
     keepAbortRef.current = stop;
     setTrouble(null);
-    const needsFull = session.workWidth < session.photo.document.width || session.workHeight < session.photo.document.height;
+    const { width, height } = session.photo.document, needsFull = Math.max(session.workWidth, session.workHeight) < Math.min(KEEP_EDGE, Math.max(width, height));
     const state = {
       removePaperTone,
       restVisible: restEnabled && things.some((t) => t.visible && t.strength > 0),

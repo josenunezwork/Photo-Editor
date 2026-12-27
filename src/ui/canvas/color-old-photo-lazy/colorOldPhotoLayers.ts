@@ -17,7 +17,6 @@ export interface ColorLayerEntry {
   readonly visible: boolean;
 }
 
-const PAPER_LAYER_KEY = '__paper__';
 const REST_LAYER_KEY = '__rest__';
 
 function paperToneAdjustmentLayer(width: number, height: number, parentId: string): Layer {
@@ -38,6 +37,8 @@ function patchToKept(
   return {
     layer: createRasterLayer({
       name,
+      // Only hue and strength of the color come from the layer; the light stays the photo's own, at its full size.
+      blendMode: 'lch-color',
       sourceSize: { w: rect.w, h: rect.h },
       width: Math.max(1, Math.round(rect.w * scaleX)),
       height: Math.max(1, Math.round(rect.h * scaleY)),
@@ -143,7 +144,7 @@ export function createColorOldPhotoLayers(
     },
 
     /**
-     * Commits full-resolution layers in one History step. When `fullPatches` is omitted (photo already at full size),
+     * Commits the finer layers in one History step. When `fullPatches` is omitted (the previews are fine enough),
      * promotes the already-installed preview layers directly.
      */
     async keep(
@@ -154,6 +155,8 @@ export function createColorOldPhotoLayers(
         readonly entries: readonly ColorLayerEntry[];
       },
       fullPatches: {
+        readonly width: number;
+        readonly height: number;
         readonly thingPatches: readonly { readonly id: string; readonly patch: HandPatch | null }[];
         readonly restPatch: HandPatch | null;
       } | null,
@@ -172,7 +175,7 @@ export function createColorOldPhotoLayers(
           const toInstall: { readonly pixel: KeptPixels; readonly opacity: number }[] = [];
           if (state.restVisible && state.restOpacity > 0 && fullPatches.restPatch) {
             toInstall.push({
-              pixel: patchToKept(fullPatches.restPatch, COPY.restOfPhoto, group.id, 1, 1),
+              pixel: patchToKept(fullPatches.restPatch, COPY.restOfPhoto, group.id, document.width / fullPatches.width, document.height / fullPatches.height),
               opacity: state.restOpacity,
             });
           }
@@ -181,7 +184,7 @@ export function createColorOldPhotoLayers(
             const patch = byId.get(entry.id);
             if (!patch || !entry.visible || !(entry.opacity > 0)) continue;
             toInstall.push({
-              pixel: patchToKept(patch, entry.name, group.id, 1, 1),
+              pixel: patchToKept(patch, entry.name, group.id, document.width / fullPatches.width, document.height / fullPatches.height),
               opacity: entry.opacity,
             });
           }
@@ -221,7 +224,6 @@ export function createColorOldPhotoLayers(
         }
         // Remove promoted preview keys so `letGo` will not dispose committed layers.
         for (const key of keptPreviewKeys) previewPixels.delete(key);
-        if (PAPER_LAYER_KEY) { /* Adjustment layer has no pixel texture to dispose. */ }
         return null;
       } catch {
         over.drop(newlyInstalled);

@@ -4,7 +4,7 @@ import type { HandCover } from '@/lib/hand/shape';
 import type { HandPoint } from '@/lib/hand/snapPath';
 import type { PersonClassMaps } from '@/lib/colorOldPhoto/segmentClickedThing';
 import type { SwatchPreviewTile } from '@/lib/colorOldPhoto/previewTiles';
-import { readSmall, readWhole, type SeenPhoto } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
+import { readSmall, type SeenPhoto } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
 import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
 import { touched } from '@/ui/canvas/hand/handThings';
 import type { FinderDownload, FinderUse } from '@/ui/canvas/put-behind-lazy/thingInPicture';
@@ -17,8 +17,13 @@ import { COLOR_OLD_PHOTO_COPY as COPY } from './colorOldPhotoCopy';
 import ColorOldPhotoWorker from './colorOldPhoto.worker?worker';
 import type { ColorOldPhotoWorkerRequest, ColorOldPhotoWorkerResponse, ColorThingSpec, RestMood } from './colorOldPhotoProtocol';
 
-/** Working edge for fast interactive clicks and previews; Keep renders full document resolution on larger photos. */
+/** Working edge for fast interactive clicks and previews. */
 const WORK_EDGE = 1280;
+/**
+ * The layers of Keep are no larger. They hold color alone and the photo below them its own full-size light, so nothing
+ * gets softer, and a photo of 24 megapixels with many colored things stays inside the memory limit.
+ */
+export const KEEP_EDGE = 3072;
 const PEOPLE_SIDE = 256;
 const PEOPLE_CLASSES = 6;
 
@@ -198,7 +203,7 @@ export interface ColorOldPhotoSession {
     },
     signal: AbortSignal,
     onProgress: (share: number) => void,
-  ) => Promise<{ readonly thingPatches: readonly { readonly id: string; readonly patch: HandPatch | null }[]; readonly restPatch: HandPatch | null } | null>;
+  ) => Promise<{ readonly width: number; readonly height: number; readonly thingPatches: readonly { readonly id: string; readonly patch: HandPatch | null }[]; readonly restPatch: HandPatch | null } | null>;
   dispose: () => void;
 }
 
@@ -344,7 +349,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
     async renderFull(options, reqSignal, onProgress) {
       const compositor = shopReadyPort()?.renderer();
       if (!compositor || useEditorStore.getState().document !== seen.document) return null;
-      const whole = await readWhole(compositor, seen, reqSignal);
+      const whole = await readSmall(compositor, seen, KEEP_EDGE, reqSignal);
       if (!whole || reqSignal.aborted) return null;
       const copy = new Uint8ClampedArray(whole.data);
       const reply = await ask({
@@ -352,7 +357,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
         fullWidth: whole.width, fullHeight: whole.height, fullPixels: copy.buffer,
         ...options,
       }, [copy.buffer], reqSignal, onProgress);
-      return reply.kind === 'rendered-full' ? { thingPatches: reply.thingPatches, restPatch: reply.restPatch } : null;
+      return reply.kind === 'rendered-full' ? { width: whole.width, height: whole.height, thingPatches: reply.thingPatches, restPatch: reply.restPatch } : null;
     },
 
     dispose() {

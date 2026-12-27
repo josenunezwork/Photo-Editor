@@ -5,7 +5,7 @@ export const COLOR_OLD_PHOTO_COPY = {
   hint: 'Click the same thing again to take more of it. Shift-click adds a part, Alt-click takes one away.',
   reading: 'Reading the photo…',
   finding: 'Finding that part…',
-  keeping: 'Rendering full size…',
+  keeping: 'Making the layers…',
   nothingFound: 'Nothing distinct stood under that click. Try clicking near its middle.',
   noPhoto: 'Open a photo first.',
   busy: 'Finish the current edit first.',

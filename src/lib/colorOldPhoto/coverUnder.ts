@@ -48,7 +48,7 @@ export function coverUnder(photo: HandPhoto, cover: HandCover, above: readonly H
     let between = 0;
     if (isGround && topNear[i]! > 0.004) {
       const p = ((Math.floor(i / w) + y0) * photo.width + i % w + x0) * 4, off = Math.abs(lightAt(photo, p) - ownLight[i]! / ownNear[i]!);
-      between = Math.min(1, Math.max(0, 2 - off / LIKE)) * Math.min(1, ownNear[i]! * 8) * Math.min(1, topNear[i]! * 8);
+      between = Math.min(1, Math.max(0, 2 - off / LIKE)) * Math.min(1, Math.max(0, ownNear[i]! - 0.08) * 8) * Math.min(1, topNear[i]! * 8);
     }
     own[i] = Math.max(own[i]!, under, between);
   }

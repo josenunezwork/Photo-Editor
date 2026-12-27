@@ -50,7 +50,7 @@ export const MATERIAL_CATALOG: readonly MaterialEntry[] = [
       { name: 'Honey pine', hex: '#bf8d52' },
       { name: 'Warm oak', hex: '#9c6a3e' },
       { name: 'Red cedar', hex: '#8e4d33' },
-      { name: 'Walnut', hex: '#5f4331' },
+      { name: 'Walnut', hex: '#6a4a2a' },
       { name: 'Driftwood', hex: '#8a8074' },
     ],
   },
@@ -164,7 +164,7 @@ export const MATERIAL_CATALOG: readonly MaterialEntry[] = [
   },
   {
     id: 'stone',
-    label: 'Stone, sand',
+    label: 'Stone',
     swatches: [
       { name: 'Pale sand', hex: '#cdb891' },
       { name: 'Wet sand', hex: '#a68a66' },

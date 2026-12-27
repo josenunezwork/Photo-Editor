@@ -45,22 +45,19 @@ export function ColorOldPhotoOverlay({ activeCover, isBusy, onTouch, questionSea
   const doc = useEditorStore((state) => state.document);
   const box = useCanvasBox();
   const surface = useRef<HTMLDivElement>(null);
-  const downPoint = useRef<Point | null>(null);
-  const mods = useRef<{ shift: boolean; alt: boolean }>({ shift: false, alt: false });
+  const pressed = useRef<{ readonly at: Point; readonly mode: 'replace' | 'add' | 'subtract' } | null>(null);
   const [hoverPoint, setHoverPoint] = useState<Point | null>(null);
 
   usePhotoPress(surface, {
     onHover: (at, isHere) => setHoverPoint(isHere ? at : null),
-    onDown: (at) => { downPoint.current = at; },
+    onDown: (at, { alt, shift }) => { pressed.current = { at, mode: alt ? 'subtract' : shift ? 'add' : 'replace' }; },
     onMove: () => undefined,
     onUp: (isDrag) => {
-      const at = downPoint.current;
-      downPoint.current = null;
-      if (!at || isDrag || isBusy) return;
-      const mode = mods.current.alt ? 'subtract' : mods.current.shift ? 'add' : 'replace';
-      onTouch(at, mode);
+      const press = pressed.current;
+      pressed.current = null;
+      if (press && !isDrag && !isBusy) onTouch(press.at, press.mode);
     },
-    onCancel: () => { downPoint.current = null; },
+    onCancel: () => { pressed.current = null; },
   });
 
   const dots = useMemo(
@@ -74,7 +71,6 @@ export function ColorOldPhotoOverlay({ activeCover, isBusy, onTouch, questionSea
       aria-hidden="true"
       className={`pointer-events-auto fixed z-dialog touch-none select-none overflow-hidden ${isBusy ? 'cursor-progress' : 'cursor-crosshair'}`}
       data-color-old-photo-canvas=""
-      onPointerDownCapture={(event) => { mods.current = { shift: event.shiftKey, alt: event.altKey }; }}
       ref={surface}
       style={{ height: box.height, left: box.left, top: box.top, width: box.width }}
     >
