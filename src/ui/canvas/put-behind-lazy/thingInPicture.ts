@@ -40,7 +40,7 @@ const LARGE = 4_000_000;
 const PART_GRID = 1024;
 
 /** The subject of a picture, found on this device as Select Subject finds it; `pressed` says which, where there are several. */
-async function subjectOf(picture: PressedPicture, pressed: PressPoint | null, signal: AbortSignal, onCoarse?: OnCoarse): Promise<Subject> {
+export async function findSubjectInPicture(picture: PressedPicture, pressed: PressPoint | null, signal: AbortSignal, onCoarse?: OnCoarse): Promise<Subject> {
   const { height, width } = picture, edge = Math.max(width, height);
   const source: SubjectBackgroundSource = { identity: picture, width, height, revision: 0, sourceTier: 'S0' };
   const sample = (longest: number) => signal.aborted ? Promise.resolve(null) : picture.readAsync(longest, signal);
@@ -89,7 +89,7 @@ const subjectsAhead = new WeakMap<PressedPicture, Ahead>();
 export async function lookAhead(picture: PressedPicture, signal: AbortSignal): Promise<void> {
   let tell: (coarse: Parameters<OnCoarse> | null) => void = () => undefined;
   const coarse = new Promise<Parameters<OnCoarse> | null>((resolve) => { tell = resolve; });
-  const subject = subjectOf(picture, null, signal, (...seen) => tell(seen)).catch(() => NOBODY).finally(() => tell(null));
+  const subject = findSubjectInPicture(picture, null, signal, (...seen) => tell(seen)).catch(() => NOBODY).finally(() => tell(null));
   subjectsAhead.set(picture, { subject, coarse });
   const { warmAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
   await warmAskObjectSelector({ sampleKey: picture.sampleKey, read: () => picture.readAsync(SAMPLE_EDGE, signal), signal }).catch(() => false);
@@ -198,7 +198,7 @@ export async function thingInPicture(
   // 'no-object': it looked and saw bare wall or table, which a guess would take for a thing.
   else if (answer.reason !== 'no-object') finder = 'cannot-run';
 
-  const whole = part ? NOBODY : await (ahead?.subject ?? subjectOf(picture, null, signal, showCoarse));
+  const whole = part ? NOBODY : await (ahead?.subject ?? findSubjectInPicture(picture, null, signal, showCoarse));
   if (signal.aborted) return answered(null);
   const subject = whole.selection && partAt(whole.selection, point), person = subject && isPerson(subject, whole.face);
   // A press on a face or a sleeve means the person, hair and all; the finder answers it with the face.
@@ -206,7 +206,7 @@ export async function thingInPicture(
   if (subject && (person || !reachesSides(subject, width, height, 2))) return answered(subject, false, person ?? false);
   // What is left is a guess that takes a patch of sand or wall as readily as a thing, so the finder is offered before it.
   if (finder === 'used' || (finder !== 'cannot-run' && !guess)) return answered(null);
-  const near = part ? NOBODY : await subjectOf(picture, point, signal);
+  const near = part ? NOBODY : await findSubjectInPicture(picture, point, signal);
   if (signal.aborted) return answered(null);
   const nearby = near.selection && partAt(near.selection, point);
   if (nearby && (isPerson(nearby, near.face) || !reachesSides(nearby, width, height, 2))) return answered(nearby);

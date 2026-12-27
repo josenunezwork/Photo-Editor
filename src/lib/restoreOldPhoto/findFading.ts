@@ -37,6 +37,11 @@ const YELLOW_LIGHTS = -0.21;
 /** Fresh paper may be a warm white, but not this warm. */
 const YELLOW_PAPER = -0.07;
 const VEILED = { black: 24, blackest: 110, white: 226 } as const;
+/** Many old prints keep a light paper. Then blacks this gray under lights this yellow (blue under green) tell of the years; no clean photo has both. */
+const PALE = { black: 30, lights: -0.055 } as const;
+/** A gray print strays from its one tint at most this far where it yellowed unevenly, and a photo of beige things further. */
+const ONE_TINT = 0.004;
+const TINTED = 0.012;
 const DYES_GONE = { red: 0.68, blue: 0.9, black: 20, blackest: 130 } as const;
 
 interface Small { readonly width: number; readonly height: number; readonly channels: readonly [Float32Array, Float32Array, Float32Array] }
@@ -214,9 +219,9 @@ function readPaper(small: Small, lights: number): { readonly isMonochrome: boole
   }
   const yellow = quantile(yellows, 0.5);
   const spread = quantile(along, 0.99) - quantile(along, 0.01);
-  // Yellow paper leaves no white; a cream candle in a beige room does.
-  const isYellow = yellow > 0.02 && lights < -0.08;
-  return { isMonochrome: quantile(across, 0.98) < 0.0065 && (spread < 0.012 || (isYellow && spread < 0.05)), isYellow };
+  const strays = quantile(across, 0.98), isGray = strays < ONE_TINT && spread < 0.05;
+  // Yellow paper leaves no white; a cream candle in a beige room does. A gray print has no tint of its own.
+  return { isMonochrome: isGray || (strays < 0.0065 && spread < 0.012), isYellow: isGray ? yellow > TINTED : yellow > 0.02 && lights < -0.08 };
 }
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
@@ -233,7 +238,8 @@ export function findFading(image: RestoreImage, isDamaged = false): Fading {
   const white = quantile(luma, 0.995);
   const light = small.channels.map((channel) => logOf(quantile(channel, 0.995))), lights = light[2]! - light[GREEN]!;
   const paper = readPaper(small, lights), { isMonochrome } = paper;
-  const isVeiled = black >= VEILED.black && blackest <= VEILED.blackest && white <= VEILED.white;
+  const isPale = isMonochrome ? paper.isYellow : black >= PALE.black && lights <= PALE.lights;
+  const isVeiled = black >= VEILED.black && blackest <= VEILED.blackest && (white <= VEILED.white || isPale);
 
   let contrast: ContrastParams | null = null;
   if (isVeiled) {

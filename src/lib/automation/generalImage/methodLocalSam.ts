@@ -143,6 +143,29 @@ export function confidentExclusions<T extends { mask: Uint8Array; score: number 
   });
 }
 
+/**
+ * Things made in an animal's shape. Six live animals got no answer to either; a clay bull, a jackal statue and a plush
+ * lion each got one at 0.84 or more.
+ */
+const MADE_ANIMAL_NOUNS = ['toy', 'sculpture'] as const;
+
+/** Share of every animal's mask that toys and sculptures must cover. A live pet beside its toy leaves its own mask bare. */
+const MADE_ANIMAL_COVER = 0.9;
+
+/** SAM 3.1 calls a figurine an animal too: whether every animal it found is wholly a toy or a sculpture, so the product itself. */
+export async function areMadeAnimals(animals: readonly Uint8Array[], ask: (noun: string) => Promise<readonly Uint8Array[]>): Promise<boolean> {
+  const made: Uint8Array[] = [];
+  for (const noun of MADE_ANIMAL_NOUNS) {
+    made.push(...await ask(noun));
+    if (animals.every(animal => {
+      let area = 0, covered = 0;
+      animal.forEach((value, i) => { if (value >= 128) { area += 1; if (made.some(mask => mask[i]! >= 128)) covered += 1; } });
+      return covered >= area * MADE_ANIMAL_COVER;
+    })) return true;
+  }
+  return false;
+}
+
 type SamSession = {
   readonly model: { readonly width: number; readonly height: number };
   readonly base: Pick<MethodSamRequest, 'version' | 'requestId' | 'source'>;
@@ -405,10 +428,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     return outcome(route, { refusalReason });
   };
   // Last on-device answer: a smooth backdrop that is not one colour (vignette, gradient) behind an outlined product.
-  const refuseUnlessSmoothBackdrop = (route: string, reason: string) => {
+  // `witness`: the outline the object model drew and was not sure enough of to finish with.
+  const refuseUnlessSmoothBackdrop = (route: string, reason: string, witness?: Uint8Array) => {
     const refusalReason = classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason;
     if (!smoothBackdropMayAnswer(refusalReason, classical, attempts.map(attempt => attempt.reason))) return refuse(route, reason);
-    const smooth = deriveSmoothBackdropSubject(cleanSource, working);
+    const smooth = deriveSmoothBackdropSubject(cleanSource, working, witness);
     attempts.push({ route: SMOOTH_BACKDROP_ROUTE, reason: smooth.status === 'admitted' ? null : smooth.reason });
     if (smooth.status === 'refused' && !smooth.quietBackdrop) return refuse(route, reason);
     // This route may only add an outline or say that a studio photo has none. Its piece count and frame contact are
@@ -524,13 +548,15 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     if (!answer) exclusionAnswers.set(noun, answer = text(noun));
     return answer;
   };
-  /** Whether SAM 3.1 confidently sees a person or an animal anywhere in the photo; null when it cannot say. */
+  /** Whether SAM 3.1 confidently sees a person or a live animal anywhere in the photo; null when it cannot say. */
   const samExclusions = async (): Promise<boolean | null> => {
     if (!segmenter) return null;
     try {
       const { decode } = await openSam(segmenter);
-      for (const noun of EXCLUDED_NOUNS) if (confidentExclusions(decode(await askExcluded(segmenter, noun))).length) return true;
-      return false;
+      const seen = async (noun: string) => confidentExclusions(decode(await askExcluded(segmenter, noun))).map(entry => entry.mask);
+      if ((await seen('person')).length) return true;
+      const animals = await seen('animal');
+      return animals.length > 0 && !await areMadeAnimals(animals, seen);
     } catch {
       runSignal?.throwIfAborted();
       return null;
@@ -599,7 +625,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
     }
     const reason = object?.reason ?? 'local-object-model-unavailable';
-    const last = refuseUnlessSmoothBackdrop(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason);
+    const last = refuseUnlessSmoothBackdrop(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason,
+      object?.status === 'refused' ? object.mask : undefined);
     return tryPostSubjectCapability((!last.evidence.alpha && freeStandingOutline(object?.attempt.measures)) || last, excludedMasks);
   };
   /**
