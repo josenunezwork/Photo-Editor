@@ -81,17 +81,11 @@ export function planCollage(document: Document, target: FrameSize): AnotherSizeP
   const frames = photoFramesInOrder(document);
   // Require plain rectangular frames: circles and edited shapes would turn oval under uneven scaling.
   if (!frames.every((frame) => isPlainPhotoFrame(frame) && photoFrameRadius(frame) !== null)) return null;
-  const frameSet = new Set(frames);
-  const inside = new Map<Layer, Layer[]>();
-  const insideSet = new Set<Layer>();
-  for (const frame of frames) {
-    const own = layersInPhotoFrame(document.layers, frame);
-    inside.set(frame, own);
-    for (const layer of own) insideSet.add(layer);
-  }
+  const inside = new Map(frames.map((frame) => [frame, layersInPhotoFrame(document.layers, frame)] as const));
+  const known = new Set<Layer>([...frames, ...[...inside.values()].flat()]);
   const isPart = (layer: Layer) => isLayoutPart(layer, 'background') || isLayoutPart(layer, 'line');
   if (document.layers.some((layer) => layer.type === 'raster' && layerHasVisibleAncestry(document, layer)
-    && !frameSet.has(layer) && !insideSet.has(layer) && !isPart(layer))) return null;
+    && !known.has(layer) && !isPart(layer))) return null;
 
   const ratio = newShort / oldShort;
   const oldCanvas = { w: document.width, h: document.height }, newCanvas = { w: target.width, h: target.height };

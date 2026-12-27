@@ -188,12 +188,13 @@ export async function lookAtPicture(compositor: Compositor, document: Document, 
     measured.set(layer.id, shownBox(pixels, document));
   }
   const boxOf = (layer: Layer) => (measured.has(layer.id) ? measured.get(layer.id)! : layerContentBounds(layer));
-  const collage = planCollage(document, document) !== null;
-  const { bare, front, ground } = planAnotherSize(document, document, 'cover', boxOf);
-  const groundPixels = !collage && ground.size > 0 ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
+  const collage = planCollage(document, document);
+  const { bare, front, ground } = collage ?? planAnotherSize(document, document, 'cover', boxOf);
+  const needsGround = !collage && ground.size > 0;
+  const groundPixels = needsGround ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), GROUND_EDGE, true) : null;
   const all = await sample(document, LOOK_EDGE);
-  if (signal.aborted || !all || (!collage && ground.size > 0 && !groundPixels)) return null;
-  const photoGround = !collage && ground.size > 0 && !(groundPixels && isSmooth(groundPixels));
+  if (signal.aborted || !all || (needsGround && !groundPixels)) return null;
+  const photoGround = needsGround && !(groundPixels && isSmooth(groundPixels));
   const edge = edgesOf(all);
   const photo = photoGround && !bare ? await sample(onlyLayers(document, ({ id }) => ground.has(id)), PHOTO_EDGE, true) : null;
   if (signal.aborted || (photoGround && !bare && !photo)) return null;
