@@ -1209,6 +1209,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/colorRanges.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/cropOperationRect.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handAgreement.ts': ['agent-ask-hand', 'agent-ask-rules'],

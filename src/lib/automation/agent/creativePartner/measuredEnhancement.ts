@@ -161,3 +161,7 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   }
   return out;
 }
+
+/** With the light the draft already gives this thing, so that the same words twice do not give all of it twice. */
+export const withDraftedLight = (statistics: PhotoStatistics, drafted: CreativeAssignmentOperationValueV1 | null | undefined): PhotoStatistics =>
+  drafted?.kind === 'exposure' ? { ...statistics, draftExposureMilliEv: drafted.exposureMilliEv } : statistics;

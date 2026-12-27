@@ -1,7 +1,7 @@
 import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
 import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement, saysThingIsDark } from './namedProblems';
-import { measuredEnhancement } from './measuredEnhancement';
+import { measuredEnhancement, withDraftedLight } from './measuredEnhancement';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { readNewSizeV1, sizeAfterFrameV1 } from './newSizeRequest';
@@ -16,7 +16,8 @@ import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelect
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
-import { KEEPS_A_COLOR_RE, keptColorOfV1, COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { COLOR_RANGES } from './colorRanges';
+import { KEEPS_A_COLOR_RE, keptColorOfV1, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -478,11 +479,6 @@ const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssign
   return { ...rest } as Values;
 };
 type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
-/** The light the draft already gives this thing, so that the same words twice do not give all of it twice. */
-function withThingsLight(statistics: PhotoStatistics, program: Parameters<typeof findOperation>[0], scope: CreativeAssignmentScopeV1): PhotoStatistics {
-  const drafted = findOperation(program, 'exposure', scope);
-  return drafted?.kind === 'exposure' ? { ...statistics, draftExposureMilliEv: drafted.exposureMilliEv } : statistics;
-}
 /** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
 const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
   once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
@@ -1831,7 +1827,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
       const existingWb = existingTemp?.kind === 'temperature'
         ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
         : undefined;
-      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(scope.kind === 'region' ? withThingsLight(statistics, request.program, scope) : statistics, wish!);
+      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(scope.kind === 'region' ? withDraftedLight(statistics, findOperation(request.program, 'exposure', scope)) : statistics, wish!);
       return corrections.map(correction => {
         const current = valuesOf(findOperation(request.program, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };

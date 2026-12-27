@@ -22,7 +22,7 @@ const CHATTER = /\b(?:lol|lmao|haha|tbh|rn|btw|ugh|hmm+|umm?|oh|kinda|kind of|so
 export const plainWords = (text: string): string => text.toLowerCase().replace(/[’‘]/gu, "'").replace(/["“”()]|\p{Extended_Pictographic}/gu, ' ')
   .replace(/\blike,\s*/gu, 'like ').replace(/\bu\b/gu, 'you').replace(/\b(?:pls|plz)\b/gu, 'please').replace(/\bcolour/gu, 'color').replace(/\bgrey/gu, 'gray')
   .replace(new RegExp(`\\b(?:${Object.keys(FIGURES).join('|')})\\b(?=(?: \\w+)? ?(?:percent|%|degrees|or so|out of|steps? (?:toward|warmer|cooler)))`, 'gu'), word => FIGURES[word]!)
-  .replace(/\b(way|really|very|much),? \1\b/gu, '$1').replace(/(?<=\b(?:maybe|about|around|by|like) )(?:ten|fifteen|twenty|thirty|forty|fifty)\b(?! (?:years?|people|times))/gu, word => FIGURES[word]!).replace(/ percent\b/gu, '%').replace(/\b(make (?:it|this|that|them|the \w+)) bit (?=\w+er\b)/gu, '$1 a bit ').replace(CHATTER, ' ').replace(/\s+/gu, ' ').replace(/\bmake (it|them|that) (bright|dark|warm)(?![a-z])/gu, 'make $1 $2er').trim();
+  .replace(/\b(way|really|very|much),? \1\b/gu, '$1').replace(/(?<=\b(?:maybe|about|around|by|like) )(?:ten|fifteen|twenty|thirty|forty|fifty)\b(?! (?:years?|people|times))/gu, word => FIGURES[word]!).replace(/ percent\b/gu, '%').replace(/\b(make (?:it|this|that|them|the \w+)) bit (?=\w+er\b)/gu, '$1 a bit ').replace(CHATTER, ' ').replace(/\s+/gu, ' ').replace(/\bmake (it|them|that) (bright|dark|warm)(?![a-z]| (?:red|orange|yellow|green|teal|blue|navy|purple|pink|brown|gray|beige|gold)\b)/gu, 'make $1 $2er').trim();
 
 /** "I want it softer": a wish when no other is said, and otherwise the reason for one. */
 const WANTS = /^(?:so )?i(?: want| need| would like|'d like) (it|them|that|him|her|(?:the|that) \w+) (?=(?:(?:a (?:bit|little|touch|tad)|much|way|more) )?(?:brighter|lighter|darker|warmer|cooler|sharper|softer|clearer|greener|bluer|bright|dark|warm)\b)/u;
@@ -40,7 +40,7 @@ const OTHER_JOB = new RegExp([
 ].join('|'), 'u');
 /** What stands for a place must be a thing or a spot; words like these mean the sentence was cut in the wrong spot. */
 const NO_PLACE = /\b(?:straight|squarely|smoothly|while|without|instead|keeping|using|turning|until|rather|i can|i want|to be|enough|distracts?|grabs?|hurts?|screams?|sits?|feels?|looks?|makes?|making|view|area i|tone|mood|look|wash|reflection from|all$)\b|^(?:the |my |its )?(?:boundary|contour|line|lines|curve)\b/u;
-const LEAD = /^(?:(?:ok|okay|so|and|but|also|then|now|hey|well|please|maybe|perhaps|just|only|like|can|could|would|will|you|we|ya|kindly|try to|(?:would )?(?:it be possible|is it possible|be so kind as|be kind enough|be able|(?:is there )?a way)(?: for you)? to|i wonder (?:if|whether)|i was hoping|i'd love it if|do me a favou?r|i want you to|i'd like you to|i would like you to|i want to)[\s,]+)+/u;
+const LEAD = /^(?:(?:wait|sorry|(?:one|1) (?:more|last|other) thing|ok|okay|so|and|but|also|then|now|hey|well|please|maybe|perhaps|just|only|like|can|could|would|will|you|we|ya|kindly|try to|(?:would )?(?:it be possible|is it possible|be so kind as|be kind enough|be able|(?:is there )?a way)(?: for you)? to|i wonder (?:if|whether)|i was hoping|i'd love it if|do me a favou?r|i want you to|i'd like you to|i would like you to|i want to)[\s,]+)+/u;
 const REQUEST = new RegExp(`^${VERB}\\b(?! (?:is|was)\\b)`, 'u');
 /** "Leave the wall alone", "not the cloth under it", "the rest is fine": it says where, which the place says already. */
 const GUARD = /^(?:and |but |or )?(?:not\b|nothing\b|no\b|without\b|leave\b|keep\b|don'?t\b|do not\b|(?:just |only )?(?:the |everything |everybody |anything )?(?:rest|else)\b)/u;
@@ -362,7 +362,7 @@ function ownSpot(spot: string, about: string | null): string | null {
 function spotIn(remarks: readonly string[]): string | null {
   const said = remarks.join(' , ');
   if (/^(?:now )?the sky\b(?!.*\b(?:fine|good)\b)/u.test(said)) return 'the sky';
-  const looks = /\b((?:the|his|her|my|their) (?!photo|picture|whole|image|rest)[a-z]+) (?:looks?|is|went|turned) (?:(?:too|so|all|way|a bit) )*(?:orange|yellow|blue|dark|bright|white)\b/u.exec(said)?.[1];
+  const looks = /\b((?:the|his|her|my|their) (?!photo|picture|whole|image|rest)[a-z]+) (?:looks?|is|went|turned) (?:(?:too|so|all|way|a bit) )*(?:orange|yellow|blue|dark|bright|white)\b/u.exec(said)?.[1] ?? /\b(the (?:left|right|top|bottom|upper|lower) (?:side|half|part|corner|edge)) (?:looks?|is|went|turned) (?:(?:way|a bit|much|now) )*too (?:dark|bright|white|black|light)\b/u.exec(said)?.[1];
   if (looks && !/ (?:colors?|light|edges?|corners?|way)$/u.test(looks)) return looks;
   const thing = /\b(?:the|those|these) (?:[a-z]+ ){1,2}(?:in|on|under|around|behind) (?:the|his|her|my|their) (?!photo|picture|whole|way|image)[a-z]+\b/u.exec(said)?.[0];
   const where = /\btoo (?:dark|bright|white|black|light) (?:in|on|under|around|behind) (the|his|her|my|their) (?!photo|picture|whole|image)([a-z]+)\b/u.exec(said);

@@ -1,12 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { COLOR_NEUTRAL, COLOR_RANGES, type ColorField, type ColorRange, type ColorRangeValues } from './colorRanges';
 import { repairAskSpellingV1 } from './spellingRepair';
-
-export const COLOR_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas'] as const;
-export type ColorRange = typeof COLOR_RANGES[number];
-export type ColorField = `${ColorRange}${'Hue' | 'Saturation' | 'Lightness'}Permille`;
-export type ColorRangeValues = Readonly<Record<ColorField, number>>;
-export const COLOR_FIELDS = COLOR_RANGES.flatMap(range => [`${range}HuePermille`, `${range}SaturationPermille`, `${range}LightnessPermille`] as const);
-export const COLOR_NEUTRAL = Object.freeze(Object.fromEntries(COLOR_FIELDS.map(field => [field, 0]))) as ColorRangeValues;
 
 const COMP: Readonly<Record<string, ColorRange>> = { bluer: 'blues', greener: 'greens', lusher: 'greens', redder: 'reds' };
 const TARGETS: Readonly<Record<string, ColorRange>> = {

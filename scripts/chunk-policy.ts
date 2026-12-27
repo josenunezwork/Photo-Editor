@@ -741,6 +741,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/askEverydayWords.ts',
   'src/lib/automation/agent/creativePartner/askLookSentence.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
+  'src/lib/automation/agent/creativePartner/colorRanges.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',

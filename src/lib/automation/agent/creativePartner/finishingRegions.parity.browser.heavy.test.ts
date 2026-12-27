@@ -1,4 +1,4 @@
-import { COLOR_NEUTRAL, COLOR_FIELDS } from './colorTreatments';
+import { COLOR_NEUTRAL, COLOR_FIELDS } from './colorRanges';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';

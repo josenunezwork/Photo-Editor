@@ -19,11 +19,11 @@ export const LIMITS = {
    * Up to three buttons, when the likeliest jobs together hold this much: the right one is among the first three far more often than
    * it is alone. All the words of a message count. The surest of its clauses is no measure, for it is often sure of the wrong thing.
    */
-  row: 0.5,
-  /** Up to so many words say all there is, and doubt about them is real: from 0.5 to 0.8 that was wrong more often than right. In a long message it is mostly the story around the wish: right three times in four from 0.4 on. */
-  fewWords: 7, few: 0.8, manyWords: 18, many: 0.4,
+  row: 0.58,
+  /** Up to so many words say all there is, and doubt about them is real: from 0.5 to 0.88 that was wrong more often than right. In a long message it is mostly the story around the wish: right three times in four from there on. */
+  fewWords: 7, few: 0.88, manyWords: 18, many: 0.48,
   /** The same for words that tell something ("the ink looks gray"), that ask for the way ("where is the zoom"), that ask or refuse otherwise ("should I crop it"), and where the paid card would open. */
-  told: 0.6, way: 0.6, asked: 0.88, noCard: 0.4,
+  told: 0.7, way: 0.6, asked: 0.88, noCard: 0.4,
   /** A button stands in the row with this share, and this part of the first one's. */
   inRow: 0.03, near: 0.05,
   /** One job beyond doubt. */
@@ -35,7 +35,7 @@ export const LIMITS = {
   /** So sure of all the words together that they are not cut at their "and": "scale and turn this layer by hand". */
   oneJob: 0.9,
   /** A button found for one piece of a message has at least this in the whole of it. */
-  heard: 0.02,
+  heard: 0.05,
   /** Likely enough to stand beside what the tables found. */
   beside: 0.3,
   /** So likely that it stands beside the tables' button too. */

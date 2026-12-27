@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import type { CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
-import { COLOR_RANGES } from './colorTreatments';
+import { COLOR_RANGES } from './colorRanges';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';

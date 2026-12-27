@@ -9,6 +9,11 @@ describe('sayPlainly', () => {
     expect(sayPlainly('Sofa could use a bit more pop, push it up maybe twenty percent')).toBe('more pop at: the sofa');
   });
 
+  it('never changes the whole photo for a thing named after other words, nor takes a dark color for less light', () => {
+    expect(sayPlainly('wait one more thing the hay looks a bit too bright can u tone that down')).toBe('make the hay darker');
+    expect(sayPlainly('Make it dark green and keep the cloth shine, the pink sheen should go but the silk gloss has to stay')).toBeNull();
+  });
+
   it('never drops a named place', () => {
     expect(readPlacedWish('more pop at: the sofa')).toMatchObject({ say: 'more pop', place: 'the sofa' });
   });
@@ -26,6 +31,10 @@ describe('sayPlainly', () => {
 });
 
 describe('sayNextPlainly', () => {
+  it('keeps to the side that is wrong now', () => {
+    expect(sayNextPlainly('no, now the left side is too dark, make only that one lighter.', 'make the edges look a little worn')).toBe('brighter at: the left side');
+  });
+
   it('leaves an undo that keeps one step to the reader of steps', () => {
     expect(sayNextPlainly('undo that but keep the crop', 'crop it square and make it warmer')).toBeNull();
   });
