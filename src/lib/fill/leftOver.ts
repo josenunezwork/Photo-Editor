@@ -82,12 +82,13 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
   const photo = cellsOf(shown), first = cellsOf(drawn), ground = cellsOf(even), off = Float32Array.from(far, (_, q) => apart(photo, q, ground, q));
 
   // The thing in the hole, and from it on out over what has its colors.
-  const seen = new Set<number>(), thing: number[] = [];
+  const pieces: number[][] = [], seen = new Set<number>();
   for (const start of hole) if (!seen.has(start) && off[start]! >= THING) {
-    const piece = reached([start], (cell, from) => inHole(cell) && off[cell]! >= THING && apart(photo, cell, photo, from) < STEP);
-    for (const q of piece) seen.add(q);
-    if (piece.length >= LEAST_THING * hole.length) thing.push(...piece);
+    pieces.push(reached([start], (cell, from) => inHole(cell) && off[cell]! >= THING && apart(photo, cell, photo, from) < STEP));
+    for (const q of pieces.at(-1)!) seen.add(q);
   }
+  // A cable is many small pieces.
+  const larger = (share: number): number[] => pieces.filter((piece) => piece.length >= share * hole.length).flat(), most = larger(LEAST_THING), thing = most.length ? most : larger(LEAST_THING / 3);
   /** The model's first picture still has it there. */
   const isRedrawn = (q: number): boolean => inHole(q) && off[q]! >= BESIDE && apart(first, q, photo, q) < REDRAWN * off[q]!;
   const some = (cells: readonly number[]): number[] => Array.from({ length: Math.min(COLORS, cells.length) }, (_, n) => cells[Math.floor((n * cells.length) / Math.min(COLORS, cells.length))]!);
@@ -100,25 +101,28 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
   const aside = new Set<number>();
   const isLeft = (q: number): boolean => clear[q]! < CELL ** 2 && far[q]! <= reach && off[q]! >= BESIDE && nearest(q, colors) < Math.max(OWN, Math.min(NEARER * off[q]!, nearest(q, others)));
   // All that hangs together; where that is none of the thing, what hangs together without an edge.
-  for (const most of [Infinity, STEP]) if (aside.size === 0) {
+  for (const step of [Infinity, STEP]) if (aside.size === 0) {
     const met = new Set<number>();
     for (const start of reached(thing, (cell, from) => !inHole(from) ? false : isLeft(cell))) {
       if (inHole(start) || met.has(start)) continue;
-      const piece = reached([start], (cell, from) => isLeft(cell) && apart(photo, cell, photo, from) < most);
+      const piece = reached([start], (cell, from) => isLeft(cell) && apart(photo, cell, photo, from) < step);
       for (const q of piece) met.add(q);
-      if (piece.length < LEAST_CELLS || piece.some((q) => far[q]! > ENDS * reach) || reached(piece, isRedrawn).length - piece.length < LEAST_GONE * hole.length) continue;
+      if (piece.length < LEAST_CELLS) continue;
+      // What goes on out there is the photo's, unless hardly anything there has that color: then the mark cut through the thing.
+      const isRare = mean(piece, (q) => nearest(q, colors)) <= SAME / 2 && mean(piece, (q) => others.filter((far) => apart(photo, far, photo, q) < SAME).length) <= 0.05 * others.length;
+      if ((!isRare && piece.some((q) => far[q]! > ENDS * reach)) || reached(piece, isRedrawn).length - piece.length < LEAST_GONE * hole.length) continue;
       const own = new Set(piece), edge = new Map<number, boolean>();
       reached(piece, (cell, from) => {
         if (own.has(from) && !inHole(cell)) edge.set(cell, edge.get(cell) === true || ((far[cell]! > reach || off[cell]! >= BESIDE) && apart(photo, cell, photo, from) < SAME));
         return false;
       });
-      if ([...edge.values()].filter(Boolean).length > GOES_ON * edge.size) continue;
+      if (!isRare && [...edge.values()].filter(Boolean).length > GOES_ON * edge.size) continue;
       // Its color stands nowhere further out. Or the ground has that color too: then it is all in the thing's own, and has light and shade as no ground has.
       const share = (cells: readonly number[], is: (q: number) => boolean): number => cells.filter(is).length / piece.length;
       const isItsOwn = share(piece, (q) => nearest(q, others) > SAME) >= MOSTLY;
       const isShaded = (): boolean => mean(piece, (q) => nearest(q, colors)) <= SAME / 2
         && share(reached(core, (cell, from) => (inHole(cell) ? off[cell]! >= BESIDE : own.has(cell)) && apart(photo, cell, photo, from) < SMOOTH), (q) => own.has(q)) < MOSTLY;
-      if (mean(piece, (q) => off[q]!) >= CLEARLY && (isItsOwn || isShaded())) for (const q of piece) aside.add(q);
+      if (mean(piece, (q) => off[q]!) >= CLEARLY && (isRare || isItsOwn || isShaded())) for (const q of piece) aside.add(q);
     }
   }
   if (aside.size === 0) return null;
