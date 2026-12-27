@@ -6,6 +6,7 @@ export const MENU_BAR_COPY = {
   manageSavedSelections: 'Manage Saved Selections…',
   /** Image, Layer, Select or Filter when its code could not be fetched; opening the menu asks again. */
   menuDidNotLoad: 'This menu did not load. Open it again to retry.',
+  commandDidNotLoad: 'This command did not load. Try again.',
 } as const;
 
 /** Disabled reasons for Layer > Transform (reset, flip, rotate 90°). */

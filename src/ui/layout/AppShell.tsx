@@ -155,12 +155,10 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // `src/lib/automation` graph (recipes, jobs database, agent + responses
 // protocols, AI-treatment planner) into the entry chunk for every cold boot,
 // including boots that never touch automation. They mount on every visit, right
-// after the first screen is drawn (`useAfterFirstScreen`), so
-// `window.gimpshopAutomation` still appears and queued jobs still resume
+// after the first screen is drawn, with the menus whose commands the bridge describes. So `window.gimpshopAutomation` still appears and queued jobs still resume
 // without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
 // A defect here still reaches the application boundary: this root owns document isolation, and an editor left
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
-// The menus' code comes first: the bridge describes the commands MenuBar registers with it.
 const AutomationRoot = retryableSurface(async () => (await Promise.all([import('@/automationRuntime/AutomationRoot'), loadPhotoMenus()]))[0].loadAutomationRoot(),
   'Automation', 'corner', false, { catches: 'loads', quietOffline: true });
 

@@ -7,6 +7,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import type { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 
 interface PhotoMenusState {
   readonly menus: typeof import('./photoMenus') | null;
@@ -31,6 +33,15 @@ export function loadPhotoMenus(): Promise<void> {
       publish({ menus: null, failed: true });
     },
   );
+}
+
+/** For a chosen row. The menus are here before a photo shows, so null means they could not be fetched: it says so and asks again. */
+export function photoMenusForRow(actions: ReturnType<typeof useCanvasActions>): PhotoMenusState['menus'] {
+  if (!state.menus) {
+    void loadPhotoMenus();
+    actions?.showToast(MENU_BAR_COPY.commandDidNotLoad, 'refused');
+  }
+  return state.menus;
 }
 
 registerEditorEntryWarmup(() => { void loadPhotoMenus(); });

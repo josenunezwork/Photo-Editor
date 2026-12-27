@@ -28,7 +28,6 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
-import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
@@ -38,7 +37,6 @@ import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
-import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import {
@@ -73,7 +71,6 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
-import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
@@ -199,7 +196,7 @@ import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
 import { hasPhotoColors } from './menuBar/hasPhotoColors';
-import { loadPhotoMenus, usePhotoMenus } from './menuBar/lazyPhotoMenus';
+import { loadPhotoMenus, photoMenusForRow, usePhotoMenus } from './menuBar/lazyPhotoMenus';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { useDesignPickerDialog } from '@/ui/layout/menuBar/useDesignPickerDialog';
@@ -1182,17 +1179,15 @@ export function MenuBar() {
       actions?.showToast('Select an editable text layer first.', 'refused');
       return;
     }
-    // Its row is one of these menus, so they are here.
-    if (!photoMenus) return;
-
-    const payload = photoMenus.textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+    const payload = photoMenusForRow(actions)?.textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
       });
-  }, [actions, photoMenus]);
+  }, [actions]);
 
   const copyActiveLayerHandoff = useCallback((format: LayerClipboardFormat) => {
     const currentDocument = useEditorStore.getState().document;
@@ -1203,16 +1198,15 @@ export function MenuBar() {
       return;
     }
 
-    if (!photoMenus) return;
-
-    const payload = photoMenus.layerClipboardPayload(format, layer);
+    const payload = photoMenusForRow(actions)?.layerClipboardPayload(format, layer);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
       });
-  }, [actions, photoMenus]);
+  }, [actions]);
 
   const copyLayerStackSummary = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -1222,7 +1216,8 @@ export function MenuBar() {
       return;
     }
 
-    const payload = layerStackSummaryPayload(currentDocument);
+    const payload = photoMenusForRow(actions)?.layerStackSummaryPayload(currentDocument);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1366,7 +1361,8 @@ export function MenuBar() {
       return;
     }
 
-    const payload = historySummaryPayload(state.history, { documentName: state.document.name });
+    const payload = photoMenusForRow(actions)?.historySummaryPayload(state.history, { documentName: state.document.name });
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1398,12 +1394,14 @@ export function MenuBar() {
     }
 
     const state = useEditorStore.getState();
-    saveTextFile(editorHandoffDownloadFilename(state.document?.name ?? null), text);
+    const fileName = photoMenusForRow(actions)?.editorHandoffDownloadFilename(state.document?.name ?? null);
+    if (!fileName) return;
+    saveTextFile(fileName, text);
     actions?.showToast('Saved the full editor report', 'success');
   }, [actions]);
   const copyEditorHandoffPack = useCallback(() => {
     const state = useEditorStore.getState();
-    const payload = editorHandoffPayload({
+    const payload = photoMenusForRow(actions)?.editorHandoffPayload({
       canvasSize: state.canvasSize,
       dirty: state.dirty,
       document: state.document,
@@ -1430,8 +1428,8 @@ export function MenuBar() {
       },
     });
 
-    copyEditorHandoffText(payload.text);
-  }, [copyEditorHandoffText]);
+    if (payload) copyEditorHandoffText(payload.text);
+  }, [actions, copyEditorHandoffText]);
   const copyAutomationRecipePack = useCallback(() => {
     void importRecipePackText()
       .then(({ recipePackText }) => copyTextToClipboard(recipePackText()))
