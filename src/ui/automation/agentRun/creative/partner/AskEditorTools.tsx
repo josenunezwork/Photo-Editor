@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { readLayerCommandId } from '@/lib/command/layerNames';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -38,7 +40,10 @@ export function AskEditorTools({
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
   const undo = useInspectorEffectUndo({ active: true, documentId, layerId, rootRef });
-  const [applied, setApplied] = useState<string | null>(null);
+  const [receipt, setApplied] = useState<{ title: string; /** The photo as the button for a named layer left it. */ onLayer: WeakRef<object> | null } | null>(null);
+  // Undone or edited since, “Delete “Logo” applied” would no longer be true.
+  const isReceiptCurrent = useEditorStore(state => !receipt?.onLayer || receipt.onLayer.deref() === state.document);
+  const applied = isReceiptCurrent ? receipt : null;
   /** What the command did not take, still to be done by hand after it ran. */
   const [appliedNote, setAppliedNote] = useState<string | null>(null);
   /** An edit that took its time, so its Undo cannot be watched for at the press. */
@@ -93,26 +98,38 @@ export function AskEditorTools({
     else if (cablePhase.kind === 'found') setCablePhase({ kind: 'cancelled' });
   }, [cablesOpen, cablePhase]);
   const run = ({ command: { id }, values }: AskTool) => {
-    const command = getCommands().find(entry => entry.id === id);
+    const { commandId, layerId: named } = readLayerCommandId(id);
+    if (named) {
+      // The menu's commands work on the active layer: it is chosen first, and the menu has read it before one runs.
+      flushSync(() => useEditorStore.getState().setActiveLayer(named));
+      if (useEditorStore.getState().activeLayerId !== named) return;
+    }
+    const command = getCommands().find(entry => entry.id === commandId);
     if (!command?.enabled) return;
+    const title = commands.find(entry => entry.id === id)?.title ?? command.title;
     setFailed(false);
     setAppliedLater(null);
     setAppliedNote(values?.note ?? null);
-    persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+    persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false;
       const invoke = () => {
         invoked = true;
-        const before = useEditorStore.getState().history.undoStack.at(-1);
+        const newestBefore = useEditorStore.getState().history.undoStack.at(-1);
         const result = runWithValues(command, values, useEditorStore.getState().document);
         if (result instanceof Promise) void result.then(() => {
           const newest = useEditorStore.getState().history.undoStack.at(-1);
-          if (values?.parameters && newest && newest !== before) { setApplied(command.title); setAppliedLater(newest); }
+          if (values?.parameters && newest && newest !== newestBefore) { setApplied({ title, onLayer: null }); setAppliedLater(newest); }
         }, () => setFailed(true));
       };
-      const changed = undo.observeMutation(invoke, command.title);
+      const before = useEditorStore.getState().document;
+      const changed = undo.observeMutation(invoke, title);
       if (!invoked) invoke();
-      if (changed) setApplied(command.title);
+      // Showing and hiding are no Undo step, and still have to be said.
+      const after = useEditorStore.getState().document;
+      if (changed || named && after !== before) setApplied({ title, onLayer: named && after ? new WeakRef(after) : null });
+      // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
+      if (named) spotCompleteRef.current?.();
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
@@ -195,8 +212,8 @@ export function AskEditorTools({
       })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
-      {ASK_COPY.editorToolApplied(applied)}{appliedNote ? ` ${appliedNote}` : ''}
-      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
+      {ASK_COPY.editorToolApplied(applied.title)}{appliedNote ? ` ${appliedNote}` : ''}
+      {undo.offerLabel !== null ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { if (openTextEditRefusesUndo()) return; undo.undo(); if (applied.onLayer) spotCompleteRef.current?.(); setApplied(null); composerRef.current?.focus({ preventScroll: true }); }}>{ASK_COPY.undoKeep}</button>
         : appliedLater && newestCommand === appliedLater ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
           if (openTextEditRefusesUndo()) return;
           if (useEditorStore.getState().history.undoStack.at(-1) === appliedLater) useEditorStore.getState().undo();

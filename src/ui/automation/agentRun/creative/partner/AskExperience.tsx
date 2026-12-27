@@ -70,6 +70,7 @@ import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAskQuestionV1, describeCreativeAssignmentGraphSummaryV1, describeNearestOnDeviceV1, isNearestToolReplyV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
+import { layerCommandLine } from '@/lib/command/layerNames';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskDraftRefineControl, type AskDraftSettledControl, type AskSeamLoupeHandle } from './AskPhotoDraft';
@@ -1103,9 +1104,11 @@ export function AskExperience(props: AskExperienceProps) {
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal, subjectBackgroundFailure ?? causeLine)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
-  const engineFallbackReply = !engineRouted && withoutAnEdit === null && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
+  // A layer that was called by name is there already: neither a new picture nor placing a file is the way.
+  const layerLine = hasTools ? layerCommandLine(toolCommands) : null;
+  const engineFallbackReply = layerLine === null && !engineRouted && withoutAnEdit === null && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   // The one thing that does the job, said by name, beats a general “can’t” beside its button.
-  const nearestReply = !engineRouted && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
+  const nearestReply = layerLine === null && !engineRouted && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
   const toolOnlyReply = !nearestReply && !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // "I can't do this" over the button that does it would contradict itself.
   const toolAnswers = toolOnlyReply && causeLine === null && currentFailure === ASK_REFUSAL_COPY.unsupported;
@@ -1135,7 +1138,7 @@ export function AskExperience(props: AskExperienceProps) {
   const removalHint = withoutAnEdit === null && (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
+    : !replySettled ? null : layerLine ?? retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint && !toolAnswers ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
@@ -1595,7 +1598,7 @@ export function AskExperience(props: AskExperienceProps) {
   const status = (text: string | null | undefined, key?: string) => text ? { text, key } : null;
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest || nativeCableRequest ? null : setReviewOpen ? status(requestReply)
     : question && !explicitQuestion ? status(question, questionKey) : needsAnswer ? null : offTopic ? status(ASK_COPY.photoEditsOnly, replyRequestKey)
-    : retouchReply ? status(retouchReply, `retouch-${replyRequestKey}`) : subjectBackgroundFailure && !unservedReply ? status(subjectBackgroundFailure)
+    : layerLine ? status(layerLine, `layer-${replyRequestKey}`) : retouchReply ? status(retouchReply, `retouch-${replyRequestKey}`) : subjectBackgroundFailure && !unservedReply ? status(subjectBackgroundFailure)
     : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? causeLine ?? (toolAnswers ? ASK_COPY.editorTools : null) ?? engineFallbackReply ?? nearestReply ?? currentFailure, `unserved-${replyRequestKey}`)
     : kept ? status(ASK_ANNOUNCEMENT_COPY.committed, `kept-${replyRequestKey}`) : enginePrompt.kind === 'full' ? status(enginePrompt.message, `engine-disconnected-${replyRequestKey}`)
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? status(enginePrompt.linkLabel, `engine-disconnected-link-${replyRequestKey}`)
@@ -1942,7 +1945,7 @@ export function AskExperience(props: AskExperienceProps) {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
               setAskAreaToolMode(areaMode);
             }
-          }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm && !liveDraftActive ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{refusalStepButton ? <div className="flex flex-wrap gap-2 px-1"><button type="button" data-ask-refusal-step={refusalStep} className={`${ASK_CHIP_CLASS} w-fit`} onClick={refusalStepButton.run}>{refusalStepButton.label}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} cableRequestKey={cableRequestKey} onCableMissed={setCableMissedKey} commands={stepCommands.length > 0 ? stepCommands : hasTools && refusalStep !== 'brush' ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null || nearestReply !== null || stepCommands.length > 0} /> : null}{replySettled && !currentRequestDrafted && !engineRouted && !setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && asksToAddLogo(latestWords) ? <AskBrandLogoHint /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} />
+          }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm && !liveDraftActive ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{refusalStepButton ? <div className="flex flex-wrap gap-2 px-1"><button type="button" data-ask-refusal-step={refusalStep} className={`${ASK_CHIP_CLASS} w-fit`} onClick={refusalStepButton.run}>{refusalStepButton.label}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} cableRequestKey={cableRequestKey} onCableMissed={setCableMissedKey} commands={stepCommands.length > 0 ? stepCommands : hasTools && refusalStep !== 'brush' ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={layerLine !== null || retouchReply !== null || nearestReply !== null || stepCommands.length > 0} /> : null}{replySettled && !currentRequestDrafted && !engineRouted && !setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && layerLine === null && asksToAddLogo(latestWords) ? <AskBrandLogoHint /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} />
         {/* Where the photo is kept (or that it is not): said with the Keep receipt, never as a line above the thread. */}
         {!taskWorkspaceActive && !keptNoteFirst ? slots?.conversationNote : null}
         {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}

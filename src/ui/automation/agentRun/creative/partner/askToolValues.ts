@@ -12,10 +12,17 @@ import { filterStartValues, markGrowth } from '@/ui/dialogs/filterPatternSize';
 
 export interface AskTool { readonly command: PaletteCommand; readonly values: CommandValues | null }
 
+/** Figures go straight into a command only when nothing else has to be known: a filter starts with its window's own values, one value is all there is. */
+export function readToolValues(command: PaletteCommand, words: string, photo: PhotoSize, all: readonly PaletteCommand[]): CommandValues | null {
+  const { id, parameters = [] } = editorCommandDescriptor(command);
+  const isWhole = parameters.length === 1 || Object.values(WHOLE_LAYER_FILTER_COMMAND_IDS).includes(id);
+  return readCommandValues(command, words, photo, all, isWhole ? parameters : []);
+}
+
 /** The commands with the figures of the sentence on them, a crop beside a size that needs one, and the one line about what is left. */
 export function toolsWithValues(commands: readonly PaletteCommand[], all: readonly PaletteCommand[], words: string | undefined, photo: PhotoSize | null): { tools: readonly AskTool[]; note: string | null } {
   if (!words || !photo) return { tools: commands.map(command => ({ command, values: null })), note: null };
-  const read = commands.map(command => ({ command, values: readCommandValues(command, words, photo, all, editorCommandDescriptor(command).parameters) }));
+  const read = commands.map(command => ({ command, values: readToolValues(command, words, photo, all) }));
   const tools = read.flatMap((tool): AskTool[] => {
     const beside = tool.values?.beside;
     return beside && !commands.some(({ id }) => id === beside.id) ? [tool, { command: beside, values: null }] : [tool];

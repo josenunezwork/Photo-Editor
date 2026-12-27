@@ -1,6 +1,7 @@
 /** What Ask would do with a sentence on the device, through its own readers in its own order: `AskExperience.tsx`, its host and the runtime. */
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readLayerCommandId } from '@/lib/command/layerNames';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -9,10 +10,10 @@ import { creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, inter
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
-import { readCommandValues } from '@/lib/command/commandValues';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { answerWithoutAnEdit, askToolsFor, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
+import { readToolValues } from '@/ui/automation/agentRun/creative/partner/askToolValues';
 import { EXAM_PHOTO } from './catalog.testkit';
 
 export type Values = Readonly<Record<string, string | number>>;
@@ -118,7 +119,6 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
   const wordings = device.unmet.length === 0 || parts ? [] : imageEngineFallbackKind(text) && device.steps.length === 0 ? [text] : device.unmet;
   const offered = new Map(wordings.flatMap(words => askToolsFor(commands, words, text)).slice(0, 3)
-    .map(command => ({ command, descriptor: editorCommandDescriptor(command) }))
-    .map(({ command, descriptor }) => [descriptor.id, readCommandValues(command, text, { ...EXAM_PHOTO, dpi: 72 }, commands, descriptor.parameters)?.said ?? {}] as const));
+    .map(command => [editorCommandDescriptor({ ...command, id: readLayerCommandId(command.id).commandId }).id, readToolValues(command, text, { ...EXAM_PHOTO, dpi: 72 }, commands)?.said ?? {}] as const));
   return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], asks: device.asks };
 }
