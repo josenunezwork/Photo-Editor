@@ -41,6 +41,7 @@ describe('a message of several sentences', () => {
 
   it('knows what "it" speaks of, and does not blur the whole photo for one part', () => {
     expect(stepsOf('the brick is too loud, can you blur it? thanks man')).toEqual(['blur the background']);
+    expect(stepsOf('The brown behind it looks dirty, I’d rather have dark blue. It was a present.')).toEqual(['make the background dark blue']);
     expect(stepsOf('I forge knives. The shadow above it is ugly, can you soften it?')).toEqual(['soften the shadows']);
     expect(stepsOf('Good morning. My granddaughter says the wall behind the vase is dreary. Could it be a nice pale blue instead?')).toEqual(['make the background pale blue']);
   });
@@ -50,6 +51,8 @@ describe('a message of several sentences', () => {
     expect(stepsOf('This is our bestseller but the photo is full of grain. Please clean that up.')).toEqual(['reduce the grain']);
     expect(stepsOf('We got lost in Tokyo. I’d love it in black and white.')).toEqual(['make it black and white']);
     expect(stepsOf('The shelf looks empty. put them on a clean light grey background?')).toEqual(['make the background light grey']);
+    expect(stepsOf('The photo is underexposed. Please correct the exposure. The background should be white, like on Amazon.')).toEqual(['The photo is underexposed', 'make the background white']);
+    expect(stepsOf('This was my husband’s cup. The crumbs embarrass me, would you wipe them away? And perhaps a warmer tone.')).toEqual(['wipe them away', 'a warmer tone']);
     expect(stepsOf('need this for a banner, so wide format please, 16:9. bit brighter too')).toEqual(['crop it to 16:9', 'bit brighter']);
   });
 });
