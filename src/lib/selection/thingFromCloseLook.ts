@@ -22,8 +22,8 @@ const IN_SHADOW = 0.2;
 const TOUCHES = 0.1;
 /** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
 const ROUND = 0.3;
-/** A hole all round of at least this share of the thing is one whatever it shows: the wood of a bangle colors the light on the table in its opening. The false ones are all smaller. */
-const OPENING = 0.03;
+/** A hole all round of at least this share of the thing is one whatever it shows: the wood of a bangle colors the light on the table in its opening. The windows of a paper bag are smaller. */
+const OPENING = 0.06;
 /** A gap of more cells than this reaches further than the ground beside the thing is looked for. */
 const LARGE = 96 * 96;
 /** How much sharper the redrawn line must be to take something away: a thin cord is lost more easily than found. */
