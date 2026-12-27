@@ -8,8 +8,12 @@ export const SOLID_ALPHA = 250;
 
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
 export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
-  const long = Math.max(width, height), most = kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * long)));
+  const most = ownFillMargin(kind, width, height);
   return kind === 'texture' && fillsLarge() ? Math.max(most, largeMargin(width, height)) : most;
+}
+/** As much of it as the fill that needs no model looks at. */
+export function ownFillMargin(kind: SelectionFillKind, width: number, height: number): number {
+  return kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
 }
 
 export interface SelectionFillWorkerRequest {
@@ -20,9 +24,16 @@ export interface SelectionFillWorkerRequest {
   readonly state: ArrayBuffer;
   /** The page answers a `view` (fillIdea.ts). */
   readonly takesIdea: boolean;
-  /** The large model is on this device: it fills the hole, and the rest is for when it cannot (largeFill.ts). */
-  readonly isLarge?: boolean;
+  /**
+   * The large model is on this device, so the hole is filled twice, by a worker each: `large` by the model (largeFill.ts),
+   * which then asks for the other fill to compare the two, and `own` without it, from no more surround than ever.
+   * `both`: one worker makes the two, one after the other, where several places are filled at a time.
+   */
+  readonly way?: 'large' | 'own' | 'both';
 }
+
+/** The answer to `compare`: what the other worker made of the hole, or null when it made nothing. */
+export interface SelectionFillOther { readonly kind: 'other'; readonly pixels: ArrayBuffer | null }
 
 /** The answer to a `view`: a small model's picture of the same place with the hole filled, or null to go on without one. */
 export interface SelectionFillIdea {
@@ -36,7 +47,10 @@ export type SelectionFillWorkerResponse =
   | { readonly kind: 'progress'; readonly fraction: number }
   /** The surround alone cannot say what stood behind the hole: `VIEW_SIZE` square, RGBA, clear where the hole is. */
   | { readonly kind: 'view'; readonly view: Uint8Array<ArrayBuffer>; readonly isLarge?: true }
-  | { readonly kind: 'done'; readonly pixels: ArrayBuffer }
+  /** The model has filled the hole. */
+  | { readonly kind: 'compare' }
+  /** `other`: the fill that looked worse (betterFill.ts), where there are two. */
+  | { readonly kind: 'done'; readonly pixels: ArrayBuffer; readonly other?: ArrayBuffer }
   /** No known pixel touches the hole. */
   | { readonly kind: 'no-surround' }
   | { readonly kind: 'failed' };

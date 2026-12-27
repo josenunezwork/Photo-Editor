@@ -39,10 +39,10 @@ const letGo = runInNewContext('gc') as () => void;
 let turn: Promise<unknown> = Promise.resolve();
 function fillWorker(): Worker {
   const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: (data: unknown) => {
-    if ((data as { kind: string }).kind === 'idea') { page.onmessage?.({ data }); return; }
+    if (['idea', 'other'].includes((data as { kind: string }).kind)) { page.onmessage?.({ data }); return; }
     turn = turn.then(() => new Promise<void>((resolve) => {
       letGo();
-      page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if (!['progress', 'view'].includes((answer as { kind: string }).kind)) resolve(); };
+      page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if (!['progress', 'view', 'compare'].includes((answer as { kind: string }).kind)) resolve(); };
       page.onmessage?.({ data });
     }));
   } };
