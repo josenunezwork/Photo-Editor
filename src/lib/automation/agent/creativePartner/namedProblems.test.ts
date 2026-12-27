@@ -50,6 +50,8 @@ describe('what a person says is wrong is measured on the photo', () => {
     // A black jar in a hand: skin and wood are the lightest things, and the edges have all their blue.
     const jar = { ...room([1, 1, 1]), brightColor: [0.98, 0.77], lightestColor: [0.91, 0.67], faultEvidence: { grayShare: 0.017, upperLight: 0.64, cutOffShare: 0.002 } } as const;
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.883] })).toBeNull();
+    // The same photo as the app's own smaller copy shows it: a shade less blue, but gray is still left in it.
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.865] })).toBeNull();
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.8] })).toBe('yellow');
   });
 
