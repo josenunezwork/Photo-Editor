@@ -212,15 +212,107 @@ function borders({ colors, n, k }: Band, closed: boolean): Float32Array {
   return found;
 }
 
+/** What a pixel on the wrong side of a closed outline costs, and the most that all of them cost together. */
+const WRONG_SIDE = 0.06, MOST_WRONG = 0.9, BIN = 24, SIDE_WIN = 48, SIDE_STEP = 16, SIDE_EPS = 2e-3, SIDE_CUT = 0.5;
+/** Soft chroma compression over `eyeColor`'s true ±0.65 gamut: keeps muted tones fine without clipping vivid hues. */
+const HUE_KNEE = 0.38, HUE_MAX = 0.65, HUE_SCALE = 0.5 * (HUE_KNEE + HUE_MAX) / HUE_MAX;
+
+/**
+ * For every place of a closed band: how many pixels a border there would leave on the side whose local color counts
+ * disagree with them. Slides one local window around the outline and smooths each color cell on demand.
+ */
+function wrongSides(
+  { stations, normals, colors, n, k, middle }: Band,
+  { width, height }: HandPhoto,
+  pin: readonly boolean[],
+  reach: number,
+  start: number,
+  places: number,
+): Float32Array | null {
+  let turn = 0;
+  for (let i = 0; i < n; i++) { const a = stations[i]!, b = stations[(i + 1) % n]!; turn += a.x * b.y - b.x * a.y; }
+  if (!turn) return null;
+  const inward = turn > 0 ? 1 : -1, cells = BIN * BIN * BIN, cell = new Int32Array(n * k);
+  const bin = (t: number) => Math.min(BIN - 1, Math.max(0, (t * BIN) | 0));
+  const chroma = (v: number) => 0.5 + HUE_SCALE * (v / (HUE_KNEE + Math.abs(v)));
+  for (let at = 0; at < n * k; at++) cell[at] = (bin(colors[at * 3]!) * BIN + bin(chroma(colors[at * 3 + 1]!))) * BIN + bin(chroma(colors[at * 3 + 2]!));
+  // The rough line is off by some pixels: what lies well inside and well outside of it says what each side looks like.
+  const off = Math.max(3, Math.round(reach * 0.5)), inn = new Int32Array(cells), out = new Int32Array(cells);
+  const inA = inward > 0 ? middle + off : 0, inB = inward > 0 ? k : middle - off + 1;
+  const outA = inward > 0 ? 0 : middle + off, outB = inward > 0 ? middle - off + 1 : k;
+  let inside = 0, outside = 0;
+  // Skip border-pinned stations and out-of-frame samples so clamped border pixels do not pollute the outside counts.
+  const addStation = (i: number, delta: number) => {
+    if (pin[i]) return;
+    const base = i * k, p = stations[i]!, nm = normals[i]!;
+    for (let o = inA; o < inB; o++) {
+      const sx = p.x + nm.x * (o - middle), sy = p.y + nm.y * (o - middle);
+      if (sx >= 0 && sy >= 0 && sx < width && sy < height) { inn[cell[base + o]!]! += delta; inside += delta; }
+    }
+    for (let o = outA; o < outB; o++) {
+      const sx = p.x + nm.x * (o - middle), sy = p.y + nm.y * (o - middle);
+      if (sx >= 0 && sy >= 0 && sx < width && sy < height) { out[cell[base + o]!]! += delta; outside += delta; }
+    }
+  };
+  const whole = n <= SIDE_STEP + 2 * SIDE_WIN;
+  if (whole) for (let i = 0; i < n; i++) addStation(i, 1);
+  else for (let j = -SIDE_WIN; j < SIDE_STEP + SIDE_WIN; j++) addStation(((j % n) + n) % n, 1);
+  const wrong = new Float32Array(n * places), row = new Float32Array(places), leanVal = new Float32Array(cells), leanMark = new Int32Array(cells);
+  let mark = 0;
+  for (let from = 0; from < n; from += SIDE_STEP) {
+    if (!whole && from > 0) {
+      for (let j = from - SIDE_STEP - SIDE_WIN; j < from - SIDE_WIN; j++) addStation(((j % n) + n) % n, -1);
+      for (let j = from + SIDE_WIN; j < from + SIDE_STEP + SIDE_WIN; j++) addStation(((j % n) + n) % n, 1);
+    }
+    if (!whole || from === 0) mark += 1;
+    if (inside <= 0 || outside <= 0) continue;
+    const invIn = 1 / inside, invOut = 1 / outside, end = Math.min(n, from + SIDE_STEP);
+    for (let i = from; i < end; i++) {
+      if (pin[i]) continue;
+      let sum = 0, least = Infinity;
+      // From one end of the reach to the other, each pixel changes sides once.
+      for (let p = 0; p < places; p++) {
+        const c = cell[i * k + start + p]!;
+        if (leanMark[c] !== mark) {
+          const b0 = c % BIN, t = (c - b0) / BIN, a0 = t % BIN, l0 = (t - a0) / BIN;
+          let sIn = 0, sOut = 0;
+          for (let dl = -1; dl <= 1; dl++) {
+            const ll = l0 + dl; if (ll < 0 || ll >= BIN) continue;
+            const wl = dl ? 1 : 2;
+            for (let da = -1; da <= 1; da++) {
+              const aa = a0 + da; if (aa < 0 || aa >= BIN) continue;
+              const wla = wl * (da ? 1 : 2), base = (ll * BIN + aa) * BIN + b0;
+              for (let db = -1; db <= 1; db++) {
+                const bb = b0 + db; if (bb < 0 || bb >= BIN) continue;
+                const w = wla * (db ? 1 : 2), idx = base + db;
+                sIn += inn[idx]! * w; sOut += out[idx]! * w;
+              }
+            }
+          }
+          const wSum = (l0 === 0 || l0 === BIN - 1 ? 3 : 4) * (a0 === 0 || a0 === BIN - 1 ? 3 : 4) * (b0 === 0 || b0 === BIN - 1 ? 3 : 4);
+          const invW = 1 / wSum, pIn = sIn * invW * invIn, pOut = sOut * invW * invOut, v = (pIn - pOut) / (pIn + pOut + SIDE_EPS);
+          leanVal[c] = v > SIDE_CUT ? (v - SIDE_CUT) / (1 - SIDE_CUT) : v < -SIDE_CUT ? (v + SIDE_CUT) / (1 - SIDE_CUT) : 0;
+          leanMark[c] = mark;
+        }
+        const step = leanVal[c]! * inward, mid = sum + 0.5 * step;
+        row[p] = mid; if (mid < least) least = mid;
+        sum += step;
+      }
+      for (let p = 0; p < places; p++) wrong[i * places + p] = Math.min(MOST_WRONG, (row[p]! - least) * WRONG_SIDE);
+    }
+  }
+  return wrong;
+}
+
 /** The border of a thing near a roughly drawn outline: the nearest place where one side as a whole looks unlike the other. */
 export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions = {}): SnappedPath {
   const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12)), start = DEEP + 1, places = reach * 2 + 1;
   const band = bandOf(photo, rough, closed, reach + start), { n, k } = band;
   if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
-  const border = borders(band, closed), cost = new Float32Array(n * places);
   // The photo's border is no edge of a thing: a line drawn along or beyond it stays there, and says nothing about how sure the rest is.
   const pin = band.stations.map(({ x, y }) => x <= 1.5 || y <= 1.5 || x >= photo.width - 1.5 || y >= photo.height - 1.5);
-  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = pin[i] ? (p === reach ? 0 : 1 + Math.abs(p - reach)) : 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
+  const border = borders(band, closed), cost = new Float32Array(n * places), wrong = closed ? wrongSides(band, photo, pin, reach, start, places) : null;
+  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = pin[i] ? (p === reach ? 0 : 1 + Math.abs(p - reach)) : 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach) + (wrong ? wrong[i * places + p]! : 0);
   const way = cheapestWay(cost, n, places, 2, STEP, closed), at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
   const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => (pin[i] ? 0 : between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1))));
   const inside = pin.reduce((sum, v) => sum + Number(!v), 0);

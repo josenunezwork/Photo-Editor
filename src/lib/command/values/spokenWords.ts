@@ -1,0 +1,46 @@
+import { withoutUnitSlips } from './spokenFigures';
+
+/** The words somebody wants written, or the name they give, in their own spelling: `write "Summer Sale" at the top`. */
+
+export interface SaidWords {
+  /** By the name a command has for them (`words`, `name`, `content`), and as `text` for any of these. */
+  readonly [name: string]: string | undefined;
+  /** The rest of the sentence, in small letters: color, size and place are read here and never out of the person's own words. */
+  readonly around: string;
+}
+
+const TAIL = String.raw`(?=\s*(?:[,.!]\s|[.!]?$|\b(?:in|on|at|to|into|across|with|using|over|near|down|under)\s+(?:the\s+|my\s+|this\s+|an?\s+|big\s+|large\s+|small\s+)?(?:very\s+)?(?:top|bottom|bot+om|upper|lower|left|right|middle|center|centre|corner|photo|picture|photograph|pic|image|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|big|bold|size)\b))`;
+const QUOTED = /["“”]([^"“”]+)["“”]|(?<=^|\s)['‘]([^'‘’]+)['’](?=\s|$|[,.!])/u;
+const SAYING = new RegExp(String.raw`\b(?:that\s+(?:says|reads)|saying|reading|which\s+says|says|with\s+the\s+(?:words?|text))\s+(.+?)${TAIL}`, 'iu');
+const WRITTEN = new RegExp(String.raw`\b(?:write|wite|type|add|put|place|insert)\s+(?:down\s+)?(?:the\s+|a\s+|some\s+)?(?:words?|text|title|headline|caption)\s+(?!layer\b|box\b|in\b|on\b|at\b|to\b|above\b|below\b|behind\b|over\b|around\b|under\b)(.+?)${TAIL}`, 'iu');
+const WRITE = new RegExp(String.raw`^\W*(?:.{0,60}\s)?(?:write|wite)\s+(?!(?:something|some|a|the|text|words?|on|in|over|here|my|it)\b)(.+?)${TAIL}`, 'iu');
+/** "Put POV in the middle": capitals are somebody's words, "put the logo in the middle" is not. */
+const CAPITALS = /\b(?:put|add|place)\s+((?:\p{Lu}[\p{Lu}\d!&'’-]+)(?:\s+[\p{Lu}\d!&'’%-]+)*)(?=\s+(?:in|on|at|across|over|to)\s)/u;
+const NAMED = /\b(?:rename\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))\s+(?:to|as|into)|rename\s+.+?\s+to|(?:call|name)\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))|(?:layer|group)\s+(?:called|named|with\s+the\s+name))\s+(.+?)\s*[.!]?$/iu;
+const ADDRESS = /\b(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|[\w.+-]+@[\w-]+\.\w+)/iu;
+const BADGE = /\bbadge\s+(?:with\s+|for\s+)?(.+?)\s*[.!]?$/iu;
+
+/** "At the botom" still ends the words; the words themselves keep their spelling. */
+const withoutSlips = (text: string): string => text.replace(/(?<=\b(?:at|in|on|to) the )\p{L}+(?: \p{L}+)?$/iu, place => withoutUnitSlips(place));
+
+const EDGES = /^["“”'‘’\s]+|["“”'‘’\s.,]+$/gu;
+
+export function readSaidWords(sentence: string, title: string): SaidWords {
+  const plain = withoutSlips(sentence.replace(/\s+/gu, ' ').trim()), found = (text: string | undefined): SaidWords => {
+    const words = text?.replace(EDGES, '');
+    if (!words) return { around: plain.toLowerCase() };
+    const at = plain.indexOf(words);
+    return { text: words, words, title: words, content: words, name: words, around: `${plain.slice(0, at)} ${plain.slice(at + words.length)}`.toLowerCase() };
+  };
+  const quoted = QUOTED.exec(plain);
+  if (quoted) return found(quoted[1] ?? quoted[2]);
+  if (/^rename\b|\bnew (?:layer|group)\b/iu.test(title)) return found(NAMED.exec(plain)?.[1]);
+  if (/\bcode\b/iu.test(title)) return found(ADDRESS.exec(plain)?.[0]);
+  if (/\bbadge\b/iu.test(title)) return found(SAYING.exec(plain)?.[1] ?? BADGE.exec(plain)?.[1]);
+  if (!/\b(?:text|words)\b/iu.test(title)) return found(undefined);
+  return found([SAYING, WRITTEN, CAPITALS, WRITE].map(pattern => pattern.exec(plain)?.[1]).find(Boolean));
+}
+
+/** Whether a sentence holds words to be written on the photo. */
+export const saysWordsToWrite = (sentence: string): boolean => readSaidWords(sentence, 'Text').text !== undefined
+  && /\b(?:write|wite|type|text|words?|title|caption|headline|says|saying)\b/iu.test(sentence) || CAPITALS.test(sentence);

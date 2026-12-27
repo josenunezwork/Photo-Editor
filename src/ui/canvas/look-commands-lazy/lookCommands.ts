@@ -4,6 +4,7 @@
  */
 import type { Compositor } from '@/engine/Compositor';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { isRecord } from '@/lib/guards';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { addedLightEditRefusalReason, lightToEdit } from '@/lib/shell/addLightState';
@@ -11,7 +12,7 @@ import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
 import { normalizeAddedLamp } from '@/model/AddedLight';
 import { activeLayerOf, createId } from '@/model/Layer';
 import type { Document } from '@/model/Document';
-import type { Selection } from '@/model/Selection';
+import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { doubtNeedsMending } from '@/tools/paint/cutoutMend';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -31,6 +32,9 @@ const COPY = {
   nothingToKeep: 'With a strength of 0 there is nothing to keep. Send a higher strength.',
   emptyBox: 'The box is too small to hold words. Send a right well past left, and a bottom well past top.',
   noWords: 'No words found in that box. Send a box close around one line of words, as shares of the photo from its upper left corner.',
+  wholeBox: 'Give x, y, width and height together, in pixels of the photo, or none of them.',
+  boxOutside: 'This box lies outside the photo. Its size is in the status.',
+  emptySubjectBox: 'Nothing stands out in this box. Send a box close around the one thing, in pixels of the photo.',
   sameColor: 'This color already lies behind the photo.',
   alreadyClear: 'Nothing lies behind the cut-out already.',
   photoLayer: 'Choose an unlocked photo layer first.',
@@ -116,6 +120,42 @@ async function blurBackground(job: Job): Promise<Made> {
   await drawn;
   refuseWith(photo.keep(), BACKGROUND_BLUR_COPY);
   return { note };
+}
+
+/** The sky the app finds, selected at once: what a person sees first in the Sky window, before they mend it. */
+async function selectSky({ renderer, signal, source, values }: Job): Promise<Made> {
+  const [{ findSky }, { subjectAlphaSelection }, { SKY_MOOD_COPY }] = await Promise.all([
+    import('@/ui/canvas/sky-lazy/findSky'), import('@/lib/selection/subjectSelection'), import('@/ui/canvas/sky-lazy/skyMoodCopy'),
+  ]);
+  const seen = await renderer.readCompositePixelsSrgbAsync(source, signal);
+  if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
+  const sky = await findSky(seen.data, seen.width, seen.height, { strictness: 0.55, signal });
+  if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
+  const { applySelection, document } = useEditorStore.getState();
+  if (document !== source) throw new Refusal(COPY.changed);
+  applySelection(subjectAlphaSelection(seen.width, seen.height, sky.alpha8), values.mode as SelectionCombineMode, 'Select sky');
+  return { found: 1 };
+}
+
+/** Without a box this is Select Subject as a person has it; with one, the thing in the box. */
+async function selectSubject({ actions, port, renderer, signal, source, values }: Job): Promise<Made> {
+  const { height, width, x, y } = values as Partial<Record<'height' | 'width' | 'x' | 'y', number>>, mode = values.mode as SelectionCombineMode;
+  const given = [x, y, width, height].filter((value) => value !== undefined).length;
+  if (given === 0) {
+    const said = await actions.openLocalSegmentationSelection('subject', mode, false);
+    if (!isRecord(said) || said.status !== 'applied') throw new Refusal(isRecord(said) && typeof said.reason === 'string' ? said.reason : COPY.failed);
+    return {};
+  }
+  if (x === undefined || y === undefined || width === undefined || height === undefined) throw new Refusal(COPY.wholeBox);
+  if (x >= source.width || y >= source.height) throw new Refusal(COPY.boxOutside);
+  const { findSubjectInBox } = await import('./subjectInBox');
+  const found = await findSubjectInBox(source, { x, y, width: Math.min(width, source.width - x), height: Math.min(height, source.height - y) }, renderer, signal);
+  if (!found) throw new NothingFound(COPY.emptySubjectBox);
+  const { applySelection, document } = useEditorStore.getState();
+  if (document !== source) throw new Refusal(COPY.changed);
+  applySelection(found, mode, 'Select Subject');
+  port.markDirty();
+  return { found: 1 };
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
@@ -280,6 +320,8 @@ const RUN = {
   'quiet-a-thing': quietThing,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
+  'select-sky': selectSky,
+  'select-subject': selectSubject,
   sky: changeSky,
   'turn-into-shapes': turnIntoShapes,
 } satisfies Record<string, (job: Job) => Promise<Made>>;

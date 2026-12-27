@@ -83,12 +83,16 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  editorToolAtOnce: 'One press does this.',
   editorToolsInOrder: 'The editor’s tools do this. Press them in this order.',
   partLeftOut: (parts: readonly string[]) => `I left out ${parts.map(part => `“${part}”`).join(' and ')}. Ask for ${parts.length === 1 ? 'it' : 'each'} on its own.`,
+  pressTwice: (title: string) => `Press “${title}” twice.`,
   /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
   brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
+  /** Under an edit whose selection was a button of its own. */
+  selectionNeedsOneMoreUndo: 'The selection is a step of its own: Undo once more takes it back.',
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
@@ -609,6 +613,7 @@ export const ASK_THREAD_COPY = Object.freeze({
   },
   pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
+  nothingBefore: 'I can’t tell what that goes on from. Say it in full, like “make it brighter”.',
   healingBrush: 'Healing Brush',
   point: 'Click It on Photo',
   engineAbsentSummary: 'Engine not in this build',

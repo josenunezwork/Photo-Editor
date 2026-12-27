@@ -1,7 +1,9 @@
 import type {
   CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import type { PhotoStepRequest } from './creativePartnerProductSteps';
 
 /**
  * `interpreted` when the photo's white backdrop leaves nothing for its look to hold: the look goes back to what `before`
@@ -24,4 +26,19 @@ export function withoutUnheldLook<T extends Readonly<{ brief: CreativeAssignment
         ? { ...clause, support: 'already-satisfied', assessment: 'unattempted', ...(framing ? { required: false } : {}) } : clause),
     },
   };
+}
+
+/** The brief's clauses with these words added as something the photo has already. */
+export function alreadyDoneClauses(request: PhotoStepRequest, stepOffset: number | undefined) {
+  const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
+  const consolidated = consolidateCreativeAssignmentClausesV1({
+    clauses: [...request.brief.clauses, {
+      clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
+      operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
+      assessment: 'unattempted', dependsOn: [], conflictsWith: [],
+    }],
+    operations: request.graph.operations,
+    submittedIds: new Set([clauseId]),
+  });
+  return { clauseId, consolidated };
 }

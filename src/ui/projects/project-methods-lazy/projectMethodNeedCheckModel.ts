@@ -16,7 +16,7 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
-import { isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { isMethodOutlineFailure, isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/library/photoMeasurementCache';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -356,6 +356,12 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'implausible-subject-size',
   'admitted-matte-required',
 ]);
+
+/** Whether the hold is about the product's outline alone, so a person who shows the product answers it. */
+export function canShowNeedCheckProduct({ state, missing, peerBusy, failure }: ProjectMethodResultRow): boolean {
+  return state === 'needs-check' && !missing && !peerBusy && failure !== undefined && !failure.failedCapability
+    && !failure.capabilityVerdicts?.some(verdict => !verdict.pass) && isMethodOutlineFailure(failure.failures);
+}
 
 /**
  * Whether the person can retry the cutout by clicking the product. A person-or-pet flag is offered only on a plain

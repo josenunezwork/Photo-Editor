@@ -6901,7 +6901,7 @@ export class Compositor {
    */
   captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192, selection: Selection | null = null): HistogramData | null {
     const sample = this.captureLayerEffectSample(layer, maxSampleEdge);
-    return sample ? histogramFromPixels(sample.data, bins, this.histogramSelectionWeights(layer, sample.width, sample.height, selection, false)) : null;
+    return sample ? histogramFromPixels(sample.data, bins, this.histogramSelectionWeights(layer, sample.width, sample.height, selection, false), sample.width) : null;
   }
 
   /** Coverage of the active selection over a layer sample grid; null keeps every pixel. */
@@ -7169,7 +7169,7 @@ export class Compositor {
 
       const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
       // PBO rows are bottom-up (not flipped like the sync sample), so weights read rows in that order.
-      return pixels ? histogramFromPixels(pixels, bins, this.histogramSelectionWeights(layer, width, height, selection, true)) : null;
+      return pixels ? histogramFromPixels(pixels, bins, this.histogramSelectionWeights(layer, width, height, selection, true), width) : null;
     });
   }
 
