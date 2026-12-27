@@ -8,7 +8,7 @@ import { photoLines, proposeSureStraightenFromLines, type PhotoLine } from './su
  * the tip. So all of them vote for one turn and one tip at once, and the plainest answer that explains them wins: only
  * turned, only tipped, then both. A thing standing alone is asked for its own axis instead.
  */
-export interface LevelVote {
+interface LevelVote {
   /** Radians the photo leans, clockwise on screen, at its middle. */
   readonly turn: number;
   /** Radians the camera looked up or down. 0 where the uprights stand side by side. */
@@ -25,6 +25,8 @@ const MAX_TURN = 14 * DEGREE, MAX_TIP = 24 * DEGREE;
 const MAX_UPRIGHT_SLOPE = Math.tan(22 * DEGREE);
 /** Less tip than this is how people hold a camera, and stays. */
 const MIN_TIP = 4.5 * DEGREE;
+/** A photo this close to level is level: nobody sees it, and turning it would cost sharpness and an edge. */
+const LEVEL = 0.3 * DEGREE;
 
 interface Hypothesis { readonly turn: number; readonly k: number }
 const leanAt = ({ turn, k }: Hypothesis, away: number): number => turn + Math.atan(k * away);
@@ -66,13 +68,16 @@ function settle(uprights: readonly PhotoLine[], middle: number, start: Hypothesi
 const agreeWith = (uprights: readonly PhotoLine[], middle: number, said: Hypothesis) => uprights.filter(line => Math.abs(line.lean - leanAt(said, line.place - middle)) < REACH);
 const lengthOf = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen, 0);
 
+/** The lines worth starting from: a busy photo has hundreds, and each pair is tried on all of them. */
+const longest = (lines: readonly PhotoLine[]) => [...lines].sort((a, b) => b.seen - a.seen).slice(0, 40);
+
 /** The uprights of a whole scene. Null where they are few, stand close together, or half of them say something else. */
 export function voteOfScene(upright: readonly PhotoLine[], level: readonly PhotoLine[], size: { readonly width: number; readonly height: number }): LevelVote | null {
   const shorter = Math.min(size.width, size.height), middle = size.width / 2 / shorter, focal = CROP_TIP_FOCAL * Math.max(size.width, size.height) / shorter;
   const lines = upright.filter(line => line.seen >= 0.12).sort((a, b) => a.place - b.place);
   if (lines.length < 3) return null;
   const mostK = Math.tan(MAX_TIP) / focal;
-  const seeds = [...lines].sort((a, b) => b.seen - a.seen).slice(0, 40);
+  const seeds = longest(lines);
   const best = (free: 'turn' | 'tip' | 'both', starts: readonly Hypothesis[]) => {
     let top: Hypothesis = { turn: 0, k: 0 }, most = 0;
     for (const start of starts) {
@@ -115,10 +120,12 @@ export function voteOfThing(upright: readonly PhotoLine[], level: readonly Photo
   const shorter = Math.min(size.width, size.height), middle = size.width / 2 / shorter;
   const lines = upright.filter(line => line.seen >= 0.12 && Math.abs(line.lean) < MAX_TURN).sort((a, b) => a.place - b.place), all = lengthOf(lines);
   const settled = (turn: number): LevelVote | null => (Math.abs(turn) > 10 * DEGREE || level.some(line => line.seen > 0.45 && Math.abs(line.lean - turn) > 1.5 * DEGREE) ? null : { turn, tip: 0 });
+  const isInMiddle = (first: number, last: number) => Math.abs((first + last) / 2 - middle) < 0.05;
   // Ribs: many, close together, each leaning a little more than the one before.
   if (lines.length >= 7) {
     let top: Hypothesis | null = null, most = 0;
-    for (const one of lines) for (const other of lines) {
+    const seeds = longest(lines);
+    for (const one of seeds) for (const other of seeds) {
       if (other.place - one.place < 0.08) continue;
       const k = (Math.tan(other.lean) - Math.tan(one.lean)) / (other.place - one.place), said = { turn: one.lean - Math.atan(k * (one.place - middle)), k };
       const found = lengthOf(agreeWith(lines, middle, said));
@@ -126,13 +133,14 @@ export function voteOfThing(upright: readonly PhotoLine[], level: readonly Photo
     }
     if (top && most > 0.75 * all && most > 2) {
       const said = settle(lines, middle, top, 'both'), ribs = agreeWith(lines, middle, said), first = ribs[0]!.place, last = ribs[ribs.length - 1]!.place;
-      if (last - first > 0.12 && last - first < 0.5 && Math.abs((first + last) / 2 - middle) < 0.05 && ribs.every((rib, i) => !i || rib.place - ribs[i - 1]!.place < 0.06)) return settled(leanAt(said, (first + last) / 2 - middle));
+      const close = ribs.every((rib, i) => !i || rib.place - ribs[i - 1]!.place < 0.06);
+      if (close && last - first > 0.12 && last - first < 0.5 && isInMiddle(first, last)) return settled(leanAt(said, (first + last) / 2 - middle));
     }
   }
-  const [one, other] = [...lines].sort((a, b) => b.seen - a.seen);
+  const [one, other] = longest(lines);
   if (!one || !other || Math.min(one.seen, other.seen) < 0.15 || other.seen < 0.5 * one.seen || one.seen + other.seen < 0.55 * all) return null;
   const apart = Math.abs(one.place - other.place), turn = (one.lean + other.lean) / 2;
-  if (apart < 0.2 || Math.abs((one.place + other.place) / 2 - middle) > 0.05 || Math.abs(one.lean - other.lean) > 16 * DEGREE) return null;
+  if (apart < 0.2 || !isInMiddle(one.place, other.place) || Math.abs(one.lean - other.lean) > 16 * DEGREE) return null;
   return settled(turn);
 }
 
@@ -147,21 +155,12 @@ export function voteOfHorizon(upright: readonly PhotoLine[], level: readonly Pho
   return Math.abs(turn) < 10 * DEGREE && lengthOf(square) > 0.8 && lengthOf(square) > 0.55 * lengthOf(posts) ? { turn, tip: 0 } : null;
 }
 
-export interface SureAutoLevel {
-  /** Radians clockwise on screen to turn the photo level. */
-  readonly angle: number;
-  /** Radians of vertical pitch correction (`cropMapPoint`). */
-  readonly tip: number;
-}
-
-/** What Crop's Auto and Ask do to a photo: turn, tip or both, or null when nothing in it settles how it was held. */
-export function proposeSureAutoLevel(sample: StraightenSample): SureAutoLevel | null {
+/** What Crop's Auto and Ask do to a photo: turn it by `angle`, tip it by `tip` (`cropMapPoint`), or null when nothing in it settles how it was held. */
+export function proposeSureAutoLevel(sample: StraightenSample): { readonly angle: number; readonly tip: number } | null {
   if (Math.min(sample.width, sample.height) < 32) return null;
   const { level, upright } = photoLines(sample, { maxUprightSlope: MAX_UPRIGHT_SLOPE });
   const vote = voteOfScene(upright, level, sample) ?? voteOfHorizon(upright, level);
-  if (vote) return { angle: -vote.turn || 0, tip: vote.tip };
-  const line = proposeSureStraightenFromLines({ level, upright: upright.filter(({ lean }) => Math.abs(lean) <= MAX_TURN) }, sample);
-  if (line) return { angle: line.angle, tip: 0 };
-  const thing = voteOfThing(upright, level, sample);
-  return thing && { angle: -thing.turn || 0, tip: 0 };
+  const line = vote ? null : proposeSureStraightenFromLines({ level, upright: upright.filter(({ lean }) => Math.abs(lean) <= MAX_TURN) }, sample);
+  const found = vote ?? (line ? { turn: -line.angle, tip: 0 } : voteOfThing(upright, level, sample));
+  return found && { angle: !found.tip && Math.abs(found.turn) < LEVEL ? 0 : -found.turn || 0, tip: found.tip };
 }

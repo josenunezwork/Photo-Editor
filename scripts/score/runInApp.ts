@@ -90,7 +90,7 @@ export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (on
     await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
     const openPage = async () => {
       const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'commit' });
+      await page.goto(url, { waitUntil: 'commit', timeout: 300_000 });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 300_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
       return page;
