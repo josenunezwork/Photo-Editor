@@ -2,7 +2,7 @@
 // the ground, and ends toward the ground in a line of its own; a shadow fades out. Whether it belongs to the thing is not
 // told here: the finder is asked at the piece, and has the thing in its answer when it does.
 
-import { depthOf, lookAt, middle, offGround, type Box, type Photo } from './openingsByGround';
+import { depthOf, lookAt, middle, offGround, type Box, type Photo } from './groundAround';
 
 /** Room round the thing's box in which a piece is looked for, and up to where the ground is read, as shares of the box. */
 const ROOM = 0.12, GROUND_ROOM = 0.4;

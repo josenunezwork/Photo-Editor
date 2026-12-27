@@ -175,19 +175,26 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   };
   const together = (all: readonly ObjectOutline[]): ObjectOutline => ({ ...all[0]!, alpha: all[0]!.alpha.map((v, i) => all.reduce((most, { alpha }) => Math.max(most, alpha[i]!), v)) });
   let outline: ObjectOutline | null = null;
-  for (let k = 0; k < places.length || (k === places.length && ownHere && fills(own)); k += 1) {
-    // Last, where nothing told so far has what color and edge have of a thing that reaches across the ring: the plate under a stack of pancakes.
-    const place = places[k] ?? deepestIn(ownHere!.map((on, i) => on && !parts.some(({ outline: part }) => partHas(part, i % w + 0.5, Math.floor(i / w) + 0.5)) ? on : 0), w, h)[0];
-    // A place in a part that is known already would only bring the same answer.
-    if (!place || parts.some(({ outline: part }) => partHas(part, place.x, place.y))) continue;
+  const isKnown = (place: { readonly x: number; readonly y: number }): boolean => parts.some(({ outline: part }) => partHas(part, place.x, place.y));
+  /** Asks at a place; true when the answer reaches across the ring, and then it is the only one. `onlyWhole`: any other answer is left out. */
+  const ask = async (place: { readonly x: number; readonly y: number }, all = (told: ObjectOutline): ObjectOutline => told, onlyWhole = false): Promise<boolean> => {
     const told = await outlineByFinder(photoHere, place, signal).catch(() => null);
     signal.throwIfAborted();
-    if (!told) continue;
+    if (!told) return false;
     const { area, fills: reaches, inside } = measure(told);
-    if (area <= least * told.alpha.length || inside < area * INSIDE) continue;
-    if (reaches) { parts.length = 0; parts.push({ outline: k < places.length ? told : withWhatLiesIn(told), place, area }); break; }
-    parts.push({ outline: told, place, area });
-  }
+    if (area <= least * told.alpha.length || inside < area * INSIDE || (onlyWhole && !reaches)) return false;
+    if (reaches) parts.length = 0;
+    parts.push({ outline: reaches ? all(told) : told, place, area });
+    return reaches;
+  };
+  let isWhole = false;
+  const again: typeof places = [];
+  for (const place of places) if (!isWhole) { if (isKnown(place)) again.push(place); else isWhole = await ask(place); }
+  // Another place in a part that is known mostly brings the same answer. Where all parts together do not reach across the ring it is asked as well: on a stack of pancakes one place means the stack, the next one the plate.
+  if (!isWhole && parts.length && !measure(together(parts.map(part => part.outline))).fills) for (const place of again) if (!isWhole) isWhole = await ask(place, undefined, true);
+  // Last, where nothing told so far has what color and edge have of a thing that reaches across the ring: the plate under a stack of pancakes.
+  const last = !isWhole && ownHere && fills(own) ? deepestIn(ownHere.map((on, i) => on && !parts.some(({ outline: part }) => partHas(part, i % w + 0.5, Math.floor(i / w) + 0.5)) ? on : 0), w, h)[0] : null;
+  if (last && !isKnown(last)) await ask(last, withWhatLiesIn);
   parts.sort((a, b) => b.area - a.area);
   // The shade of a lamp and its foot, each a thing by itself to the finder: all of what lies in the ring, where only that reaches across it.
   if (parts.length > 1) { outline = together(parts.map(part => part.outline)); if (!measure(outline).fills) parts.length = 1; }

@@ -3,10 +3,9 @@
 // differs from it, ends in a plain step all round and lies behind a thin part of the thing is a hole. A white label on a
 // white bottle has no such step; a print on a shirt has it, but lies far inside.
 
+import { depthOf, lookAt, middle, offGround, type Box, type Look, type Photo } from './groundAround';
 import { clearSubjectOpenings, type SubjectOpening } from './subjectOpenings';
 import type { PhotoPart } from './thingFromCloseLook';
-
-export interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
 /** Longest side the photo is looked at in, in cells: the mean of each cell also takes out the grain. */
 const LOOK = 800;
@@ -32,46 +31,6 @@ const ROUND = 0.35, NARROW = 3;
 const PANEL = 0.88;
 /** Smallest hole, as a share of the longer side squared, and the largest, of the thing. */
 const LEAST = 1.2e-4, MOST = 0.97;
-/** Terms of the smooth ground: every product of x and y up to the third power. */
-const TERMS = Array.from({ length: 4 }, (_, j) => Array.from({ length: 4 - j }, (_, i) => [i, j] as const)).flat(), SIZE = TERMS.length;
-
-const LINEAR = Float32Array.from({ length: 256 }, (_, v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-/** Cube roots for Lab, read from a table. */
-const ROOTS = Float32Array.from({ length: 4097 }, (_, k) => (k / 4096 > 0.008856 ? Math.cbrt(k / 4096) : 7.787 * k / 4096 + 16 / 116));
-const root = (v: number): number => ROOTS[Math.min(4096, Math.round(v * 4096))]!;
-export const middle = (values: Float32Array | Float64Array): number => values.sort()[values.length >> 1] ?? 0;
-
-export interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
-interface Look { readonly w: number; readonly h: number; readonly lab: Float32Array; /** 1 in the thing. */ readonly inside: Uint8Array }
-/** The photo and the thing within `wide`, in cells of `by` pixels, each the mean of its pixels and then of its neighbours. */
-export function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h: number, { x0, x1, y0, y1 }: Box): Look {
-  const lab = new Float32Array(w * h * 3), inside = new Uint8Array(w * h), share = 1 / (by * by);
-  for (let v = y0; v < y1; v += 1) for (let u = x0, k = v * w + x0; u < x1; u += 1, k += 1) {
-    let r = 0, g = 0, b = 0, held = 0;
-    for (let y = 0; y < by; y += 1) for (let x = 0, i = (v * by + y) * width + u * by; x < by; x += 1, i += 1) { r += LINEAR[data[i * 4]!]!; g += LINEAR[data[i * 4 + 1]!]!; b += LINEAR[data[i * 4 + 2]!]!; held += on[i]!; }
-    r *= share; g *= share; b *= share;
-    const fx = root((0.412453 * r + 0.35758 * g + 0.180423 * b) / 0.950456), fy = root(0.212671 * r + 0.71516 * g + 0.072169 * b), fz = root((0.019334 * r + 0.119193 * g + 0.950227 * b) / 1.088754);
-    lab[k * 3] = 116 * fy - 16; lab[k * 3 + 1] = 500 * (fx - fy); lab[k * 3 + 2] = 200 * (fy - fz);
-    if (held * 2 * share >= 1) inside[k] = 1;
-  }
-  const soft = lab.slice();
-  for (let v = y0 + 1; v < y1 - 1; v += 1) for (let o = (v * w + x0 + 1) * 3, end = (v * w + x1 - 1) * 3; o < end; o += 1) soft[o] = lab[o]! / 2 + (lab[o - 3]! + lab[o + 3]! + lab[o - w * 3]! + lab[o + w * 3]!) / 8;
-  return { w, h, lab: soft, inside };
-}
-
-/** Solves for three right sides at once, in place; false when the equations do not hold together. */
-function solve(rows: Float64Array[]): boolean {
-  for (let k = 0; k < SIZE; k += 1) {
-    let best = k;
-    for (let r = k + 1; r < SIZE; r += 1) if (Math.abs(rows[r]![k]!) > Math.abs(rows[best]![k]!)) best = r;
-    [rows[k], rows[best]] = [rows[best]!, rows[k]!];
-    const pivot = rows[k]!, by = pivot[k]!;
-    if (Math.abs(by) < 1e-9) return false;
-    for (let c = k; c < SIZE + 3; c += 1) pivot[c]! /= by;
-    for (let r = 0; r < SIZE; r += 1) if (r !== k) { const times = rows[r]![k]!; for (let c = k; c < SIZE + 3; c += 1) rows[r]![c]! -= times * pivot[c]!; }
-  }
-  return true;
-}
 
 /** The thing with every hole filled that it has already: one may be open only in part. */
 function filledIn({ h, inside, w }: Look): Uint8Array {
@@ -83,63 +42,11 @@ function filledIn({ h, inside, w }: Look): Uint8Array {
   return out.map(v => 1 - v);
 }
 
-/** How far each cell of the thing lies from the ground, in Lab. The ground is read between `box` and `wide`; a place counts less the further off it is, so that something else standing there does not bend it. */
-export function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Array | null {
-  const every = Math.max(2, Math.floor((wide.x1 - wide.x0) / 90)), at: number[] = [], terms: number[] = [];
-  const sx = 2 / (wide.x1 - wide.x0), sy = 2 / (wide.y1 - wide.y0);
-  for (let v = wide.y0; v < wide.y1; v += every) for (let u = wide.x0; u < wide.x1; u += every) if (u < box.x0 || v < box.y0 || u >= box.x1 || v >= box.y1) {
-    const s = (u - wide.x0) * sx - 1, t = (v - wide.y0) * sy - 1;
-    at.push((v * w + u) * 3); for (const [i, j] of TERMS) terms.push(s ** i * t ** j);
-  }
-  const many = at.length;
-  if (many < 80) return null;
-  const T = Float64Array.from(terms), weight = new Float64Array(many).fill(1), off = new Float64Array(many);
-  let rows: Float64Array[] = [];
-  for (let round = 0; round < 12; round += 1) {
-    rows = Array.from({ length: SIZE }, () => new Float64Array(SIZE + 3));
-    for (let k = 0; k < many; k += 1) for (let r = 0; r < SIZE; r += 1) {
-      const row = rows[r]!, f = T[k * SIZE + r]! * weight[k]! ** 2, o = at[k]!;
-      for (let c = 0; c < SIZE; c += 1) row[c]! += f * T[k * SIZE + c]!;
-      for (let c = 0; c < 3; c += 1) row[SIZE + c]! += f * lab[o + c]!;
-    }
-    if (!solve(rows)) return null;
-    for (let k = 0; k < many; k += 1) {
-      let sum = 0;
-      for (let c = 0; c < 3; c += 1) { let is = -lab[at[k]! + c]!; for (let r = 0; r < SIZE; r += 1) is += T[k * SIZE + r]! * rows[r]![SIZE + c]!; sum += is * is; }
-      off[k] = Math.sqrt(sum);
-    }
-    const spread = Math.max(0.4, 1.48 * middle(off.slice()));
-    for (let k = 0; k < many; k += 1) weight[k] = 1 / (1 + (off[k]! / (2 * spread)) ** 2);
-  }
-  const out = new Float32Array(w * h).fill(1e3), line = new Float64Array(12);
-  for (let v = Math.max(2, box.y0); v < Math.min(h - 2, box.y1); v += 1) {
-    // Along a row only the powers of x change.
-    const t = (v - wide.y0) * sy - 1;
-    line.fill(0);
-    TERMS.forEach(([i, j], r) => { for (let c = 0; c < 3; c += 1) line[i * 3 + c]! += rows[r]![SIZE + c]! * t ** j; });
-    for (let u = Math.max(2, box.x0), i = v * w + u; u < Math.min(w - 2, box.x1); u += 1, i += 1) if (inside[i]) {
-      const s = (u - wide.x0) * sx - 1;
-      let sum = 0;
-      for (let c = 0; c < 3; c += 1) sum += (((line[9 + c]! * s + line[6 + c]!) * s + line[3 + c]!) * s + line[c]! - lab[i * 3 + c]!) ** 2;
-      out[i] = Math.sqrt(sum);
-    }
-  }
-  return out;
-}
-
 /** What of `among` differs less than `most`, without bridges and specks of two cells. */
 function likeGround(off: Float32Array, among: readonly number[], most: number, w: number): Uint8Array {
   const out = new Uint8Array(off.length);
   for (const i of among) if (off[i]! < most && off[i - 1]! < most && off[i + 1]! < most && off[i - w]! < most && off[i + w]! < most) out[i] = out[i - 1] = out[i + 1] = out[i - w] = out[i + w] = 1;
   return out;
-}
-
-/** Steps from each cell that is set to the nearest one that is not, near enough to a circle. */
-export function depthOf(set: Uint8Array, w: number, h: number): Float32Array {
-  const deep = new Float32Array(w * h);
-  for (let i = w + 1; i < w * h; i += 1) if (set[i]) { const a = Math.min(deep[i - 1]!, deep[i - w]!) + 1, b = Math.min(deep[i - w - 1]!, deep[i - w + 1]!) + 1.41; deep[i] = a < b ? a : b; }
-  for (let i = w * h - w - 2; i >= 0; i -= 1) if (set[i]) { const a = Math.min(deep[i + 1]!, deep[i + w]!) + 1, b = Math.min(deep[i + w + 1]!, deep[i + w - 1]!) + 1.41, c = a < b ? a : b; if (c < deep[i]!) deep[i] = c; }
-  return deep;
 }
 
 /** The line round a place: its cells, the share of them that lie in the thing, and how large the place is with all it encloses. */
