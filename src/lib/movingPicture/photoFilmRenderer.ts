@@ -45,24 +45,30 @@ function wrapTitleLines(ctx: FilmDrawContext, text: string, maxWidth: number, ma
   return lines;
 }
 
-/** A photo's own colors, softened, as a small picture to lay behind a photo that stands whole. */
+/** The colors along a photo's two free edges, spread softly outward, so a plain background simply runs on. */
 const backdrops = new WeakMap<object, OffscreenCanvas>();
+const EDGE_POINTS = 7;
 
-function backdropOf(source: CanvasImageSource, width: number, height: number): OffscreenCanvas | null {
+function backdropOf({ height, source, width }: FilmPhotoDrawable, sideways: boolean): OffscreenCanvas | null {
   const known = backdrops.get(source);
   if (known) return known;
-  // Down to a few points and up again in two steps: soft without a blur filter, which not every browser has.
-  const points = new OffscreenCanvas(9, 9);
+  const points = sideways ? new OffscreenCanvas(2, EDGE_POINTS) : new OffscreenCanvas(EDGE_POINTS, 2);
   const soft = new OffscreenCanvas(96, 96);
   const small = points.getContext('2d');
   const large = soft.getContext('2d');
   if (!small || !large) return null;
   small.imageSmoothingQuality = 'high';
-  small.drawImage(source, 0, 0, width, height, 0, 0, 9, 9);
+  if (sideways) {
+    const edge = width * 0.04;
+    small.drawImage(source, 0, 0, edge, height, 0, 0, 1, EDGE_POINTS);
+    small.drawImage(source, width - edge, 0, edge, height, 1, 0, 1, EDGE_POINTS);
+  } else {
+    const edge = height * 0.04;
+    small.drawImage(source, 0, 0, width, edge, 0, 0, EDGE_POINTS, 1);
+    small.drawImage(source, 0, height - edge, width, edge, 0, 1, EDGE_POINTS, 1);
+  }
   large.imageSmoothingQuality = 'high';
-  large.drawImage(points, 1, 1, 7, 7, 0, 0, 96, 96);
-  large.fillStyle = 'rgba(13, 13, 15, 0.22)';
-  large.fillRect(0, 0, 96, 96);
+  large.drawImage(points, 0, 0, 96, 96);
   backdrops.set(source, soft);
   return soft;
 }
@@ -76,8 +82,9 @@ function drawPhotoLayer(
   width: number,
   height: number,
 ): void {
-  if (crop.width > photo.width + 1 || crop.height > photo.height + 1) {
-    const backdrop = backdropOf(photo.source, photo.width, photo.height);
+  const sideways = crop.width > photo.width + 1;
+  if (sideways || crop.height > photo.height + 1) {
+    const backdrop = backdropOf(photo, sideways);
     if (backdrop) ctx.drawImage(backdrop, 0, 0, backdrop.width, backdrop.height, x, y, width, height);
   }
   // The canvas itself leaves out what lies beyond the photo's edges.
