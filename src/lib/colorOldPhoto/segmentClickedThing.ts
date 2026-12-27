@@ -5,7 +5,7 @@ import { fadeOver, type HandCover } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
-import { coverArea } from './coverUnder';
+import { coverArea, fillsGround } from './coverUnder';
 
 /** Soft 0..255 class probabilities from the bundled 6-class person model, at the working photo's size or 256px grid. */
 export interface PersonClassMaps {
@@ -25,6 +25,8 @@ export interface ClickedThingHints {
   readonly found?: { readonly part: HandCover | null; readonly whole: HandCover | null } | null;
   /** The same thing was clicked again: take all it belongs to. */
   readonly wantsMore?: boolean;
+  /** Shift-click: the person says that this belongs to the thing, whatever the maps take it for. */
+  readonly isAdded?: boolean;
 }
 
 export interface SegmentedThing {
@@ -307,14 +309,13 @@ export function guessThingMaterial(
     return { guess, suggestions: [guess, ...alts.filter((m) => m !== guess)].slice(0, 4), swatchIndex: swatchesIdx };
   };
 
-  if (forced) return pick(forced, ['wool', 'wood', 'leaves', 'denim']);
+  if (forced) return pick(forced, forced === 'sky' ? ['water', 'wall', 'paper'] : ['wool', 'hair', 'skin', 'denim']);
   if (pSkin >= 0.34 && pSkin >= pHair && pSkin >= pClothes) return pick('skin', ['hair', 'wool', 'paper']);
   if (pHair >= 0.34 && pHair >= pClothes) return pick('hair', ['wool', 'skin', 'wood']);
   if (pClothes >= 0.34) return pick('wool', ['denim', 'metal', 'hair']);
   if (pSky >= 0.42 || (!hints.person && meanY < 0.3 && meanL > 0.62 && meanTex < 0.025)) return pick('sky', ['paper', 'wool', 'metal']);
   // What fills two or more sides of the photo is a wall above and ground below.
-  const { x, y, w, h } = rect, sides = Number(x <= 2) + Number(y <= 2) + Number(x + w >= photo.width - 2) + Number(y + h >= photo.height - 2);
-  if (sides >= 2 && meanTex < 0.05) return meanY < 0.55 ? pick('wall', ['paper', 'sky', 'wood']) : pick('stone', ['water', 'wood', 'grass']);
+  if (fillsGround(cover, photo) && meanTex < 0.05) return meanY < 0.55 ? pick('wall', ['paper', 'sky', 'wood']) : pick('stone', ['water', 'wood', 'grass']);
   // High fine texture -> foliage (upper/mid) or grass (lower).
   if (meanTex > 0.055 && aniso < 0.22) return meanY > 0.56 ? pick('grass', ['leaves', 'wood', 'brick']) : pick('leaves', ['hair', 'stone', 'wool']);
   // Crisp directional grain/masonry -> brick or wood.
@@ -339,26 +340,69 @@ function shareOf(cover: HandCover, photo: HandPhoto, value: (nx: number, ny: num
   return all ? sum / all : 0;
 }
 
-type PersonPart = 'skin' | 'hair' | 'clothes';
+const PERSON_PARTS = ['skin', 'hair', 'clothes', 'worn'] as const;
+/** `worn`: glasses, an earring, a bag. It is no part of the skin or the clothes and gets no color with them. */
+type PersonPart = (typeof PERSON_PARTS)[number];
 
 /** What each place of a person is, 0..1 each: the maps say how sure they are of the person too, which is not asked here. */
 function personPartsAt(p: PersonClassMaps, nx: number, ny: number): Record<PersonPart | 'any', number> {
   const at = (map: Uint8Array) => sampleMap(map, p.width, p.height, nx, ny);
-  const skin = at(p.faceSkin) + at(p.bodySkin), hair = at(p.hair), clothes = at(p.clothes) + at(p.accessories);
-  return { skin, hair, clothes, any: skin + hair + clothes };
+  const skin = at(p.faceSkin) + at(p.bodySkin), hair = at(p.hair), clothes = at(p.clothes), worn = at(p.accessories);
+  return { skin, hair, clothes, worn, any: skin + hair + clothes + worn };
 }
 
-/** Of the outlined person only the skin, the hair or the clothes. Inside the outline every pixel is one of the three, so arms, a braid and dark folds are not left gray. */
+/**
+ * Of the outlined person only the skin, the hair or the clothes. Inside the outline every pixel is one of them, so arms, a
+ * braid and dark folds are not left gray. The maps were made for color photos: on a gray arm beside a dress they are of
+ * two minds, and then it counts whether the place is as light as the face or as the cloth.
+ */
 function partOfPerson(photo: HandPhoto, person: HandCover, maps: PersonClassMaps, part: PersonPart): HandCover {
-  const { rect } = person, data = new Float32Array(rect.w * rect.h);
-  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-    const i = y * rect.w + x, inside = person.data[i]!;
-    if (inside < 0.004) continue;
-    const at = personPartsAt(maps, (rect.x + x + 0.5) / photo.width, (rect.y + y + 0.5) / photo.height), mine = at[part], other = Math.max(...(['skin', 'hair', 'clothes'] as const).filter((k) => k !== part).map((k) => at[k]));
-    const t = clamp((mine / (mine + other + 1e-3) - 0.36) / 0.28);
-    data[i] = inside * t * t * (3 - 2 * t);
+  const { rect } = person, { w, h } = rect, n = w * h, light = new Float32Array(n), shares = PERSON_PARTS.map(() => new Float32Array(n));
+  const seen = PERSON_PARTS.map(() => new Uint32Array(100));
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) light[y * w + x] = lumaAt(photo.data, ((rect.y + y) * photo.width + rect.x + x) * 4);
+  const calm = fadeOver(light, w, h, Math.max(3, Math.max(photo.width, photo.height) / 200));
+  for (let i = 0; i < n; i += 1) {
+    if (person.data[i]! < 0.004) continue;
+    const nx = (rect.x + i % w + 0.5) / photo.width, ny = (rect.y + Math.floor(i / w) + 0.5) / photo.height, at = personPartsAt(maps, nx, ny);
+    for (const [k, name] of PERSON_PARTS.entries()) {
+      const share = (at[name] + 0.004) / (at.any + 0.016);
+      shares[k]![i] = share;
+      // A face is never taken for cloth, so it says how light the skin is.
+      if ((name === 'skin' ? sampleMap(maps.faceSkin, maps.width, maps.height, nx, ny) : share) > 0.7) seen[k]![Math.min(99, Math.floor(calm[i]! * 100))]! += 1;
+    }
   }
-  return { rect, data };
+  const known = seen.map((counts) => {
+    const all = counts.reduce((sum, v) => sum + v, 0), at = (part: number) => { let sum = 0, i = 0; while (i < 99 && (sum += counts[i]!) < all * part) i += 1; return i / 100; };
+    return all > 50 ? { mean: at(0.5), spread: Math.max(0.05, (at(0.7) - at(0.3)) * 0.95) } : null;
+  });
+  const data = new Float32Array(n), mine = PERSON_PARTS.indexOf(part);
+  for (let i = 0; i < n; i += 1) {
+    if (person.data[i]! < 0.004) continue;
+    let own = 0, other = 0;
+    for (let k = 0; k < shares.length; k += 1) {
+      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, v = shares[k]![i]! * fits;
+      if (k === mine) own = v; else other = Math.max(other, v);
+    }
+    const t = clamp((own / (own + other + 1e-6) - 0.36) / 0.28);
+    data[i] = person.data[i]! * t * t * (3 - 2 * t);
+  }
+  return part === 'hair' ? strandsOnly(photo, { rect, data }, person, light) : { rect, data };
+}
+
+/** Along the rim of the hair the wall behind it shows between the strands: as far as a pixel is as light as the wall, it is wall. */
+function strandsOnly(photo: HandPhoto, { rect, data }: HandCover, person: HandCover, light: Float32Array): HandCover {
+  const { w, h } = rect, soft = Math.max(photo.width, photo.height) / 11, out = data.map((v) => v);
+  const outside = person.data.map((v) => (v < 0.05 ? 1 : 0)), ground = fadeOver(outside, w, h, soft), hair = fadeOver(data, w, h, soft);
+  const groundLight = fadeOver(outside.map((v, i) => v * light[i]!), w, h, soft, true), hairLight = fadeOver(data.map((v, i) => v * light[i]!), w, h, soft, true);
+  for (let i = 0; i < out.length; i += 1) {
+    if (out[i]! < 0.004 || ground[i]! < 0.03 || hair[i]! < 0.01) continue;
+    const behind = groundLight[i]! / ground[i]!, own = hairLight[i]! / hair[i]!, apart = own - behind;
+    if (Math.abs(apart) < 0.1) continue;
+    // Gleaming strands are lighter than hair is on the whole, so half of the way already counts as hair.
+    const share = clamp((light[i]! - behind) / (apart * 0.6)), reach = clamp((ground[i]! - 0.03) / 0.12) * clamp((Math.abs(apart) - 0.1) / 0.1);
+    out[i] = out[i]! * (1 - reach * (1 - share));
+  }
+  return { rect, data: out };
 }
 
 /** Both, where they lie on each other. */
@@ -372,38 +416,23 @@ function overlapOf(a: HandCover, b: HandCover): HandCover {
 }
 
 /**
- * Thin breaks in an outlined thing are scratches of the old print: they are colored with it. So are bays and rims that
- * the outline left beside a curl or a small figure, as far as they are as light as the thing itself is there.
+ * Thin breaks in an outlined thing are scratches of the old print: they are colored with it. So are the bays that a
+ * wall's or a sky's outline left beside a curl or a small figure, as far as they are as light as the wall itself is there.
  */
 function withoutBreaks(cover: HandCover, photo: HandPhoto): HandCover {
   const long = Math.max(photo.width, photo.height), { x, y, w, h } = cover.rect;
   const closed = (reach: number) => { const outside = fadeOver(cover.data, w, h, reach * 1.8).map((v) => (v > 0.004 ? 0 : 1)); return fadeOver(outside, w, h, reach * 1.8, true); };
   const thin = closed(Math.max(2, Math.round(long / 320))), wide = closed(Math.max(6, Math.round(long / 34)));
+  const isGround = fillsGround(cover, photo);
   const light = Float32Array.from(cover.data, (v, i) => lumaAt(photo.data, ((Math.floor(i / w) + y) * photo.width + i % w + x) * 4) * v);
   const soft = Math.max(8, long / 22), sum = fadeOver(cover.data, w, h, soft), mean = fadeOver(light, w, h, soft, true);
   return { rect: { x, y, w, h }, data: cover.data.map((v, i) => {
     if (v > 0.996) return v;
     if (thin[i]! <= 0.004) return 1;
-    if (wide[i]! > 0.004 || sum[i]! < 0.01) return v;
+    if (!isGround || wide[i]! > 0.004 || sum[i]! < 0.01) return v;
     const off = Math.abs(lumaAt(photo.data, ((Math.floor(i / w) + y) * photo.width + i % w + x) * 4) - mean[i]! / sum[i]!);
     return Math.max(v, clamp((0.13 - off) / 0.05));
   }) };
-}
-
-const settledMaps = new WeakMap<PersonClassMaps, PersonClassMaps>();
-
-/** The maps as they are asked inside an outline: where they are unsure of the person, as in a shadow, what is sure round about decides. */
-function settled(maps: PersonClassMaps): PersonClassMaps {
-  const known = settledMaps.get(maps);
-  if (known) return known;
-  const { width, height } = maps, empty = new Uint8Array(width * height);
-  const calm = (...from: Uint8Array[]) => {
-    const own = Float32Array.from(empty, (_, i) => Math.min(1, from.reduce((sum, map) => sum + map[i]!, 0) / 255)), round = fadeOver(own.map((v) => v * v), width, height, Math.max(width, height) / 5);
-    return Uint8Array.from(own, (v, i) => Math.min(255, (v * v * 0.7 + round[i]! * 0.3) * 255));
-  };
-  const made: PersonClassMaps = { width, height, hair: calm(maps.hair), faceSkin: calm(maps.faceSkin, maps.bodySkin), bodySkin: empty, clothes: calm(maps.clothes, maps.accessories), accessories: empty };
-  settledMaps.set(maps, made);
-  return made;
 }
 
 /**
@@ -423,20 +452,24 @@ export function segmentClickedThing(photo: HandPhoto, point: HandPoint, hints: C
 
   const outlined = hints.wantsMore ? found?.whole ?? found?.part : found?.part ?? found?.whole;
   if (person && here && here.any >= 0.4) {
-    const part = (['skin', 'hair', 'clothes'] as const).reduce((a, b) => (here[b] > here[a] ? b : a));
+    const part = PERSON_PARTS.reduce((a, b) => (here[b] > here[a] ? b : a));
     const body = found?.whole ?? found?.part, isPerson = body && shareOf(body, photo, (u, v) => (personPartsAt(person, u, v).any >= 0.4 ? 1 : 0)) >= 0.5;
     // A dog reads as hair and a cushion as cloth: a person shows some skin.
-    if (isPerson && shareOf(body, photo, (u, v) => personPartsAt(person, u, v).skin) >= 0.03) {
-      const all = partOfPerson(photo, body, settled(person), part), piece = part === 'clothes' && !hints.wantsMore && found?.part ? overlapOf(all, found.part) : null;
+    if (hints.isAdded && found?.part && body && coverArea(found.part) < 0.35 * coverArea(body)) return done(withoutBreaks(found.part, photo), true, part === 'skin' || part === 'hair' ? part : 'wool');
+    if (part !== 'worn' && isPerson && shareOf(body, photo, (u, v) => personPartsAt(person, u, v).skin) >= 0.03) {
+      // Where the finder tells one garment from the rest of the person it is right: the maps take a sleeve in the shade for skin.
+      const alone = part === 'clothes' && !hints.wantsMore && found?.part && coverArea(found.part) < 0.75 * coverArea(body) ? found.part : null;
+      if (alone && shareOf(alone, photo, (u, v) => { const p = personPartsAt(person, u, v); return p.clothes > Math.max(p.skin, p.hair) ? 1 : 0; }) >= 0.7) return done(withoutBreaks(alone, photo), true, 'wool');
+      const all = partOfPerson(photo, body, person, part), piece = part === 'clothes' && !hints.wantsMore && found?.part ? overlapOf(all, found.part) : null;
       // One garment of several, but never a button or a pocket.
       const mine = piece && coverArea(piece) >= 0.12 * coverArea(all) ? piece : all;
-      return part === 'clothes' ? done(withoutBreaks(mine, photo), true) : refine(mine, true, part);
+      return part === 'clothes' ? done(withoutBreaks(mine, photo), true, 'wool') : refine(mine, true, part);
     }
     if (!outlined) {
       const n = person.width * person.height, soft = new Float32Array(n);
       for (let i = 0; i < n; i += 1) soft[i] = (part === 'skin' ? person.faceSkin[i]! + person.bodySkin[i]! : part === 'hair' ? person.hair[i]! : person.clothes[i]! + person.accessories[i]!) / 255;
       const own = connectedAt(Uint8Array.from(soft, (v) => (v >= 0.35 ? 1 : 0)), person.width, person.height, Math.floor(nx * person.width), Math.floor(ny * person.height));
-      return refine(upsampleGridToCover(soft.map((v, i) => (own[i] ? Math.min(1, v / 0.7) : 0)), person.width, person.height, width, height), true, part === 'clothes' ? undefined : part);
+      return refine(upsampleGridToCover(soft.map((v, i) => (own[i] ? Math.min(1, v / 0.7) : 0)), person.width, person.height, width, height), true, part === 'skin' || part === 'hair' ? part : 'wool');
     }
   }
   if (outlined) return done(withoutBreaks(outlined, photo), true, skyShare(outlined) >= 0.5 ? 'sky' : undefined);

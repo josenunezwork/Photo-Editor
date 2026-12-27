@@ -68,7 +68,7 @@ scope.onmessage = ({ data: req }) => {
     }
 
     if (req.kind === 'segment') {
-      const seg = segmentClickedThing(photo, req.point, { ...hints, found: req.found, wantsMore: req.wantsMore });
+      const seg = segmentClickedThing(photo, req.point, { ...hints, found: req.found, wantsMore: req.wantsMore, isAdded: req.combine !== 'replace' });
       if (!seg) {
         scope.postMessage({
           id: req.id, kind: 'segmented', matchedExistingId: null, isSure: false, cover: null,

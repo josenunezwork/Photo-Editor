@@ -123,7 +123,7 @@ export const MATERIAL_CATALOG: readonly MaterialEntry[] = [
       { name: 'Sage tweed', hex: '#6d7a69' },
       { name: 'Red', hex: '#b5403a' },
       { name: 'Burgundy', hex: '#7d3b42' },
-      { name: 'Navy wool', hex: '#384b69' },
+      { name: 'Navy wool', hex: '#3a4763' },
     ],
   },
   {

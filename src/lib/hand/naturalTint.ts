@@ -80,7 +80,7 @@ const DEFAULT_PHYSICS: MaterialPhysics = { cap: 0.145, depth: 0.24, pale: 0.34, 
 
 const PHYSICS: Readonly<Record<HandNatural, MaterialPhysics>> = {
   // Skin shadows lean slightly cooler rose-umber (never green/cyan); lights turn paler golden.
-  skin: { cap: 0.150, depth: 0.18, pale: 0.16, coolA: 0.004, coolB: -0.011, warmA: -0.002, warmB: 0.010, turn: 0.06, bounce: 0.055 },
+  skin: { cap: 0.150, depth: 0.05, pale: 0.16, coolA: 0.001, coolB: -0.005, warmA: -0.001, warmB: 0.005, turn: 0.03, bounce: 0.055 },
   hair: { cap: 0.140, depth: 0.16, pale: 0.32, coolA: 0.000, coolB: -0.004, warmA: 0.003, warmB: 0.011, turn: 0.05, bounce: 0.035 },
   wood: { cap: 0.125, depth: 0.26, pale: 0.30, coolA: -0.002, coolB: -0.015, warmA: 0.003, warmB: 0.015, turn: 0.09, bounce: 0.075 },
   leaves: { cap: 0.120, depth: 0.10, pale: 0.24, coolA: -0.002, coolB: -0.008, warmA: 0.002, warmB: 0.020, turn: 0.14, bounce: 0.085 },
@@ -367,7 +367,7 @@ function fillSkinField(L: Float32Array, M: Float32Array, gw: number, gh: number,
       const rEye = Math.exp(-sq((nx - 0.21) / 0.045) - sq(ny / 0.028));
       eyeZone[i] = Math.min(1, lEye + rEye) * faceConf;
 
-      da[i] = mottleA + strength * toneScale * (-0.0038 * forehead + 0.0115 * cheeks + 0.0105 * ears - 0.002 * jaw);
+      da[i] = mottleA + strength * toneScale * (-0.0038 * forehead + 0.0140 * cheeks + 0.0105 * ears - 0.002 * jaw);
       db[i] = mottleB + strength * toneScale * (0.0110 * forehead - 0.0020 * cheeks - 0.0012 * ears - 0.0035 * jaw);
       cMul[i] = 1 + strength * (0.04 * cheeks + 0.02 * forehead);
     }
@@ -589,7 +589,7 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
   const { lo, mid, hi } = toneRange(photo, cover);
   // The same color in less light is as much weaker. In more light it is stronger, which holds for skin and hair (dark skin
   // in good light came out gray); a floor or a wall that is lighter than its color was painted lighter.
-  const cScale = rawC > 1e-6 ? cappedC / rawC * clamp(mid / Math.max(0.05, targetL), 0.6, natural === 'skin' || natural === 'hair' ? 1.4 : 1) : 0;
+  const cScale = rawC > 1e-6 ? cappedC / rawC * clamp(mid / Math.max(0.05, targetL), 0.6, natural === 'skin' ? 1.4 : natural === 'hair' ? 1.2 : 1) : 0;
   const baseA = rawA * cScale, baseB = rawB * cScale;
 
   const halfSpan = Math.max(0.16, (hi - lo) * 0.55);
@@ -627,7 +627,7 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
         const mDb = sampleGrid(fDb, gw, gh, uField, vField);
         let cFactor = sampleGrid(fC, gw, gh, uField, vField);
         // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
-        cFactor *= (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.4 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+        cFactor *= (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
         // Hue rotation: cooler in shadows, warmer in lights.
         const angle = (lt - sh) * phys.turn, cos = Math.cos(angle), sin = Math.sin(angle);
         let a = (baseA * cos - baseB * sin) * cFactor + mDa + sh * phys.coolA + lt * phys.warmA;
@@ -693,7 +693,7 @@ export function quietRestTone(colored: readonly { readonly color: Rgb; readonly 
   // Gentle harmony: follow the scene's overall warmth/coolness at quiet, low ambient saturation.
   const avgA = sumA / total, avgB = sumB / total;
   // Little red: a gray wall beside skin and a red shirt otherwise turns mauve.
-  const rawA = avgA * 0.04 + 0.0008, rawB = Math.max(0.003, avgB * 0.18 + 0.006);
+  const rawA = avgA * 0.03 - 0.001, rawB = Math.max(0.003, avgB * 0.18 + 0.006);
   const c = Math.hypot(rawA, rawB), maxC = 0.020;
   const k = c > maxC ? maxC / c : 1;
   return [rawA * k, rawB * k];
