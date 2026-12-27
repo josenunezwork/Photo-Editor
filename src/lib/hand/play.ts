@@ -6,8 +6,10 @@ import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playPush } from './playPush';
 import { playSelect } from './playSelect';
+import type { NaturalTintOptions } from './naturalTint';
 import { layPatch, type HandPatch } from './patch';
 import { outsideStroke, rectsOverlap, strokeReadRect } from './readPlaces';
+import type { HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE } from './strokeCover';
 import { confined, type HandThing } from './thing';
@@ -32,10 +34,12 @@ export interface HandReport {
 
 export interface HandWork { readonly patch: HandPatch | null; readonly report: HandReport }
 
-/** What the hand borrows from the healing brush and the fill; both may work elsewhere, in a worker. */
+/** What the hand borrows from the fill and from Color an Old Photo; both may work elsewhere, in a worker. */
 export interface HandPorts {
   /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. */
   readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
+  /** Colors what lies under `cover` as its material would be (`renderNaturalTintPatch`). Null where nothing opaque lies there. */
+  readonly natural: (photo: HandPhoto, cover: HandCover, options: NaturalTintOptions, signal: AbortSignal) => Promise<HandPatch | null>;
 }
 
 /** `thing`: what a stroke without a path works on. */

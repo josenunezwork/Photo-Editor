@@ -1278,6 +1278,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  // Ask's strokes and Color an Old Photo both start the color worker, and both load the hand.
+  { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/hand/hand.worker.ts' },
+  { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/color-old-photo-lazy/colorOldPhoto.worker.ts' },
+  { chunk: 'menu-rare-paint-by-numbers', match: 'prefix', path: 'src/lib/paintByNumbers/paintByNumbers.worker.ts' },
   // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },

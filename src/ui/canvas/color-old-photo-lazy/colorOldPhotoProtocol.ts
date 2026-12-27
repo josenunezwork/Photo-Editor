@@ -1,7 +1,8 @@
 import type { HandNatural } from '@/lib/hand/contract';
+import type { NaturalTintOptions } from '@/lib/hand/naturalTint';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandCover } from '@/lib/hand/shape';
-import type { HandPoint } from '@/lib/hand/snapPath';
+import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import type { PersonClassMaps } from '@/lib/colorOldPhoto/segmentClickedThing';
 import type { SwatchPreviewTile } from '@/lib/colorOldPhoto/previewTiles';
 
@@ -17,6 +18,8 @@ export interface ColorThingSpec {
 }
 
 export type ColorOldPhotoWorkerRequest =
+  /** One color for a photo that comes along, as Ask's strokes need it: no window is open for it. */
+  | { readonly id: number; readonly kind: 'tint'; readonly photo: HandPhoto; readonly cover: HandCover; readonly options: NaturalTintOptions }
   | {
       readonly id: number;
       readonly kind: 'init';

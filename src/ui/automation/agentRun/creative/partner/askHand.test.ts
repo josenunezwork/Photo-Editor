@@ -17,7 +17,7 @@ vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async (original) =
 vi.mock('@/ui/canvas/hand/handCanvasPorts', () => ({ handCanvasPorts: {
   look: (photo) => Promise.resolve(lookAt(photo)),
   find: () => Promise.resolve([]),
-  play: async (photo, plan) => (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels) })).works,
+  play: async (photo, plan) => (await playHand(photo, plan, { fill: (pixels) => Promise.resolve(pixels), natural: () => Promise.resolve(null) })).works,
 } satisfies HandCanvasPorts }));
 
 const SIZE = 64;

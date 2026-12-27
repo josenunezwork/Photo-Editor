@@ -26,7 +26,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);

@@ -1,10 +1,13 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { HandPlan } from '@/lib/hand/contract';
 import { lookAt, type HandLook } from '@/lib/hand/look';
+import type { HandPatch } from '@/lib/hand/patch';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
 import type { Document } from '@/model/Document';
+import ColorOldPhotoWorker from '@/ui/canvas/color-old-photo-lazy/colorOldPhoto.worker?worker';
+import type { ColorOldPhotoWorkerRequest, ColorOldPhotoWorkerResponse } from '@/ui/canvas/color-old-photo-lazy/colorOldPhotoProtocol';
 import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import HandWorker from './hand.worker?worker';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
@@ -28,11 +31,24 @@ async function fill({ pixels, state, width, height }: Extract<HandWorkerAnswer, 
   return result.kind === 'ok' ? result.pixels : null;
 }
 
+/** A natural color, in the worker of Color an Old Photo. Rejects when it stopped or failed. */
+function color({ photo, cover, options }: Extract<HandWorkerAnswer, { kind: 'natural' }>, signal: AbortSignal): Promise<HandPatch | null> {
+  const worker = new ColorOldPhotoWorker();
+  return new Promise<HandPatch | null>((resolve, reject) => {
+    const stop = (): void => reject(new Error('The coloring stopped.'));
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onerror = stop;
+    worker.onmessageerror = stop;
+    worker.onmessage = ({ data }: MessageEvent<ColorOldPhotoWorkerResponse>) => { if (data.kind === 'rendered-thing') resolve(data.patch); else stop(); };
+    worker.postMessage({ id: 0, kind: 'tint', photo, cover, options } satisfies ColorOldPhotoWorkerRequest, [photo.data.buffer]);
+  }).finally(() => worker.terminate());
+}
+
 function run<T>(ask: Extract<HandWorkerAsk, { photo: HandPhoto }>, signal: AbortSignal, answer: (from: HandWorkerAnswer) => T | undefined): Promise<T | null> {
   if (signal.aborted) return Promise.resolve(null);
   let worker: Worker;
   try { worker = new HandWorker(); } catch { return Promise.resolve(null); }
-  // Fills that are still running end with the worker they were for.
+  // Fills and colors that are still running end with the worker they were for.
   const over = new AbortController();
   return new Promise((resolve) => {
     const settle = (value: T | null): void => { signal.removeEventListener('abort', stop); worker.onmessage = null; worker.terminate(); over.abort(); resolve(value); };
@@ -42,7 +58,12 @@ function run<T>(ask: Extract<HandWorkerAsk, { photo: HandPhoto }>, signal: Abort
     worker.onmessageerror = stop;
     worker.onmessage = ({ data }: MessageEvent<HandWorkerAnswer>) => {
       if (data.kind === 'fill') void fill(data, over.signal).then((pixels) => { if (!over.signal.aborted) worker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk); });
-      else if (data.kind === 'failed') settle(null);
+      else if (data.kind === 'natural') {
+        void color(data, over.signal).then(
+          (patch) => { if (!over.signal.aborted) worker.postMessage({ kind: 'colored', id: data.id, patch } satisfies HandWorkerAsk, patch ? [patch.data.buffer] : []); },
+          () => { if (!over.signal.aborted) settle(null); },
+        );
+      } else if (data.kind === 'failed') settle(null);
       else { const value = answer(data); if (value !== undefined) settle(value); }
     };
     try { worker.postMessage(ask, [ask.photo.data.buffer]); } catch { settle(null); }

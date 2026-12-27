@@ -52,11 +52,12 @@ function setColorAtLight(into: Float64Array, Y: number, root: number, a: number,
   into[0] = Y + dr * s; into[1] = Y + dg * s; into[2] = Y + du * s;
 }
 
+// Both tables are marked pure: the page reads only `rgbToOklab` from here and need not build them.
 /** `toByte` from a table; the steps are finer than one byte even in the shadows. */
-const BYTE = Uint8Array.from({ length: 16_385 }, (_, i) => toByte(i / 16_384));
+const BYTE = /* @__PURE__ */ Uint8Array.from({ length: 16_385 }, (_, i) => toByte(i / 16_384));
 const quickByte = (v: number): number => BYTE[v <= 0 ? 0 : v >= 1 ? 16_384 : Math.round(v * 16_384)]!;
 /** The cube root of the light of a gray pixel. Old photos are gray once the paper tone is off. */
-const GRAY_ROOT = Float64Array.from(LINEAR, (v) => Math.cbrt(v));
+const GRAY_ROOT = /* @__PURE__ */ Float64Array.from(LINEAR, (v) => Math.cbrt(v));
 
 /** Material response: how shadows deepen/cool, highlights warm/pale, chroma cap, hue turn, and bounce strength. */
 interface MaterialPhysics {

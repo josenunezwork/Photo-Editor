@@ -46,6 +46,12 @@ function buildCoveredMap(photo: HandPhoto, covers: readonly { readonly cover: Ha
 
 scope.onmessage = ({ data: req }) => {
   try {
+    if (req.kind === 'tint') {
+      const patch = renderNaturalTintPatch(req.photo, req.cover, req.options);
+      scope.postMessage({ id: req.id, kind: 'rendered-thing', patch }, patch ? [patch.data.buffer as ArrayBuffer] : []);
+      return;
+    }
+
     if (req.kind === 'init') {
       workRaw = { width: req.width, height: req.height, data: new Uint8ClampedArray(req.pixels) };
       const inspected = inspectOldPaperTone(workRaw);

@@ -1,5 +1,4 @@
 import { lightOfPlace } from './matchCopy';
-import { renderNaturalTintPatch } from './naturalTint';
 import { LINEAR, toByte, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import type { HandCover } from './shape';
@@ -60,19 +59,18 @@ function contrastOf(photo: HandPhoto, { rect, data }: HandPatch): { readonly con
 }
 
 /** Paint, tint and clone: what puts something new on the photo. */
-export function playPen(task: HandTask): HandAnswer {
+export function playPen(task: HandTask): HandAnswer | Promise<HandAnswer> {
   const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, data = new Uint8ClampedArray(rect.w * rect.h * 4), color = linearAt(stroke.color, 0), middle = middleLight(photo, cover), marker = tool === 'paint' && stroke.pen === 'marker';
   if (tool === 'tint' && stroke.natural) {
-    const patch = renderNaturalTintPatch(photo, cover, {
+    return task.ports.natural(photo, cover, {
       color, natural: stroke.natural, amount: stroke.amount, scale: stroke.scale,
       softEdges: stroke.area && stroke.soft <= 3 * Math.max(1, stroke.scale),
       bounceLight: stroke.area,
-    });
-    return patch
+    }, task.signal).then((patch) => (patch
       ? { say: `Colored it naturally as ${stroke.natural} and kept its light.${note}`, patch, path: line, numbers }
-      : { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
+      : { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers }));
   }
   const ink = tool === 'tint' ? dye(color, middle) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
