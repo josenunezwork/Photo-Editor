@@ -1,6 +1,7 @@
 import { fitDarkOutline, outlineLiesInTheDark } from './darkOutline';
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
-import { between, findSubjectByHue, productByHue } from './subjectByHue';
+import { between } from './betweenCells';
+import { findSubjectByHue, productByHue } from './subjectByHue';
 import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
 import type { ObjectOutline } from './objectMark';

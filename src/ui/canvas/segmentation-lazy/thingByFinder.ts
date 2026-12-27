@@ -6,7 +6,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { touched } from '@/lib/hand/touched';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
-import { between } from '@/lib/selection/subjectByHue';
+import { between } from '@/lib/selection/betweenCells';
 import type { Document } from '@/model/Document';
 
 import { ASK_OBJECT_SELECTOR_EDGE, askObjectSelectorDeclined, askObjectSelectorWorkSize } from './askObjectSelector';
