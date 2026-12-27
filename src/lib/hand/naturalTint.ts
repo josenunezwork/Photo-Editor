@@ -621,13 +621,15 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
   let any = false;
 
   // What depends on the pixel's light alone, for 1024 steps of lightness.
-  const STEPS = 1023, toneC = new Float32Array(STEPS + 1), turnCos = new Float32Array(STEPS + 1), turnSin = new Float32Array(STEPS + 1), addA = new Float32Array(STEPS + 1), addB = new Float32Array(STEPS + 1);
+  const STEPS = 1023, toneC = new Float32Array(STEPS + 1), turnCos = new Float32Array(STEPS + 1), turnSin = new Float32Array(STEPS + 1), addA = new Float32Array(STEPS + 1), addB = new Float32Array(STEPS + 1), blush = new Float32Array(STEPS + 1);
   // On a muted color the full shift would be stronger than the color: oatmeal cloth and walnut turned blue and mauve.
   const shift = clamp(cappedC / 0.09);
   for (let i = 0; i <= STEPS; i += 1) {
     const L = i / STEPS, t = clamp((L - mid) / halfSpan, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t), angle = (lt - sh) * phys.turn;
     // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
     toneC[i] = (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.7 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+    // A cheek's or a lip's own red needs light to show: at full strength it stood as a dark red spot under the chin.
+    blush[i] = smooth(0.35, 0.85, L / Math.max(0.05, mid));
     // Hue rotation: cooler in shadows, warmer in lights.
     turnCos[i] = Math.cos(angle); turnSin[i] = Math.sin(angle);
     addA[i] = (sh * phys.coolA + lt * phys.warmA) * shift; addB[i] = (sh * phys.coolB * smooth(0.12, 0.4, L) + lt * phys.warmB) * shift;
@@ -653,15 +655,15 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
         const w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy, i00 = row0 + c0, i01 = row0 + c1, i10 = row1 + c0, i11 = row1 + c1;
         const tone = Math.min(STEPS, Math.round(L * STEPS)), cos = turnCos[tone]!, sin = turnSin[tone]!;
         const cFactor = (fC[i00]! * w00 + fC[i01]! * w01 + fC[i10]! * w10 + fC[i11]! * w11) * toneC[tone]!;
-        let a = (baseA * cos - baseB * sin) * cFactor + fDa[i00]! * w00 + fDa[i01]! * w01 + fDa[i10]! * w10 + fDa[i11]! * w11 + addA[tone]!;
-        let b = (baseA * sin + baseB * cos) * cFactor + fDb[i00]! * w00 + fDb[i01]! * w01 + fDb[i10]! * w10 + fDb[i11]! * w11 + addB[tone]!;
+        let a = (baseA * cos - baseB * sin) * cFactor + (fDa[i00]! * w00 + fDa[i01]! * w01 + fDa[i10]! * w10 + fDa[i11]! * w11) * blush[tone]! + addA[tone]!;
+        let b = (baseA * sin + baseB * cos) * cFactor + (fDb[i00]! * w00 + fDb[i01]! * w01 + fDb[i10]! * w10 + fDb[i11]! * w11) * blush[tone]! + addB[tone]!;
 
         if (lipZone) {
           const lipW = lipZone[i00]! * w00 + lipZone[i01]! * w01 + lipZone[i10]! * w10 + lipZone[i11]! * w11;
           if (lipW > 0.01) {
-            // Lips hug the slightly darker lip tissue softly and never paint flat lipstick over skin.
-            const lip = lipW * (0.28 + 0.72 * smooth(0.005, 0.11, cheekL - L));
-            a += 0.044 * lip;
+            // Only the darker tissue is lip: teeth in a smile stay white, and no flat lipstick lies over the skin.
+            const lip = lipW * smooth(0.01, 0.13, cheekL - L) * blush[tone]!;
+            a += 0.050 * lip;
             b -= 0.003 * lip;
           }
         }
