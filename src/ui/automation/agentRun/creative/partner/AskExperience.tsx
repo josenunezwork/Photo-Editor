@@ -1134,7 +1134,8 @@ export function AskExperience(props: AskExperienceProps) {
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest || nativeCableRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
-    ?? (currentFailure && hasTools && !noStraightenLineHint ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
+    // "I can't do this" over the button that does it would contradict itself.
+    ?? (currentFailure && hasTools && !noStraightenLineHint && !(toolOnlyReply && causeLine === null && currentFailure === ASK_REFUSAL_COPY.unsupported) ? causeLine ?? engineFallbackReply ?? nearestReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
