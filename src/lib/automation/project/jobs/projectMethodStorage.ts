@@ -26,13 +26,12 @@ import {
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { classifyProjectMethodStorage } from './projectMethodStorageReclaim';
+import { methodProductPointDigest, methodShownOutlineDigest } from './heldOutlineReceipt';
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
   isMarginTextReviewOverride,
-  methodProductPointDigest,
   methodReviewFailureDigest,
-  methodShownOutlineDigest,
   PROJECT_METHOD_JOB_KIND,
   projectMethodSource,
   type ProjectMethodCandidateRecord,

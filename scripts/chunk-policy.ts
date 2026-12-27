@@ -481,6 +481,9 @@ const CUTOUT_MEND_SOURCE_PATHS = [
 
 /** Small files only these on-demand chunks read: left alone, each becomes a stray file in every install. */
 const STRAY_SOURCE_HOMES = [
+  ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
+  ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
+  ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingInRing.ts'],
   ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
   ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
@@ -495,6 +498,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
+  ['menu-rare-photo-measurements', 'src/lib/color/toneCurveEnds.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.

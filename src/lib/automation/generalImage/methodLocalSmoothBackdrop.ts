@@ -85,7 +85,8 @@ export function deriveSmoothBackdropSubject(source: { width: number; height: num
   // this matte's contour already lies on linked edges that hold across edge levels.
   if (assessSubjectMattePlacementV1({ width, height, rgba: working.data, subjectAlpha: alpha, method: 'plain-background', hasFace: false }) === 'low') return refused('not-separated');
   if (countSubjectMattePieces(alpha, width, height) > 1) return refused('more-than-one-product');
-  if (witness && differByPatch(alpha, witness, width, height)) return refused('not-separated');
+  // A model that takes the whole frame for the product has drawn no outline, so it cannot speak against this one.
+  if (witness?.some(value => value < 128) && differByPatch(alpha, witness, width, height)) return refused('not-separated');
   return { status: 'admitted', alpha: upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height), confidence: 0.95, borderContact };
 }
 
