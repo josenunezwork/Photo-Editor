@@ -5535,12 +5535,60 @@ paste the clipboard mask onto the shadow sheet I just picked
 attach the copied cutout from memory onto layer 3
 
 # editor.layer.mask-refine-selection
+clean up and soften the rough edges around my current marching ants
+fine-tune the border of the area I highlighted so wispy edges look natural
 polish the outline of my active cutout before I turn it into a mask or copy it
+smooth out the choppy perimeter of what I just traced around the subject
+adjust the edge transition of my current marquee so it hugs the subject cleanly
+tweak the boundary of my active selection to get rid of harsh stair-stepped fringes
+soften and perfect the contour of the zone I currently have marked
+improve the rough rim around my lasso outline so it doesn't look jagged
+tidy up the border of the region I selected before I do anything with it
+refine the edge of my highlighted patch so fine details blend smoothly
+fix the choppy outline on my active selection so the cutout will look seamless
+dial in a cleaner, gentler transition along my current marching ants
+smooth and clean the rim of the area I marked around the foreground
+tighten up and soften the perimeter of my current selection border
+polish my rough marquee edge so there are no blocky corners left
+upgrade the boundary of what I currently have selected so it blends cleanly
+make the rim of my active outline look less harsh and more natural
+tune the edge softness of the patch I already selected
 clean up the jagged border on my current marquee before masking
+perfect the edge around my active selection so the transition isn't abrupt
+refine edge dialog
+improve marquee boundary
+polish selection contour
+selection edge refinement
+feather and refine selection
+clean up selection fringe
+fine-tune active marquee
+polish selection
+clean up ants
+smooth marquee
+fix selection edge
+refine marquee
+tidy selection
+soften selection rim
+tune selection edge
 okay I traced around her coat with the lasso and the border is super choppy, can we refine the edge of my active selection before I mask it
 uh wait I haven't made a mask yet, I just want to open the edge refinement controls to clean up and soften my current marching ants
+so the outline around the dog's fur is way too jagged right now, let's polish the selection boundary so it blends cleanly
 hmm before I copy this subject out, let's open Select and Mask to fine-tune the rim of what I highlighted
+wait let me fix this harsh stair-stepped perimeter first, smooth out and refine my active selection edge please
+I selected the foreground tree and the outline feels super blocky, can we tune the transition along my marquee
+actually let's refine the border of my current selection so there's no ugly halo when I cut it out
+yeah let's clean up the rough edges on these marching ants before I turn them into a cutout
+refin selction edge
+slect and msk
+polish marchng ants
+clen up selction border
+refne edge of marqe
 selct n mask
+refine the rough edge of my selection around the wool sweater
+clean up and soften the active marquee border around her hair
+fine-tune the 200 pixel selection outline around the foreground plant
+polish the jagged marching ants on the left side of the portrait
+open selection edge refinement for the highlighted bottle cutout
 
 # editor.layer.mask-selection-add
 expand my current marching ants by folding in the visible shape of this layer's cutout

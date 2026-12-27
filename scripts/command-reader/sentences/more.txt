@@ -666,3 +666,96 @@ make this thing red
 make her dress green
 turn the lamp off
 turn off the screen in the shop
+
+# editor.filter.gaussian-blur
+blur just the right half
+blur the upper part of the picture
+make the bottom strip blurry
+blur this layer only
+put a blur on the lower left corner
+blur the area at the top
+only the right side should be out of focus
+blur the photo layer and leave the text alone
+soften the bottom half with blur
+
+# editor.tool.marquee
+select the right half of the picture
+select the upper half
+i want to select the bottom third
+mark a box around the left part
+select a strip along the top
+select the lower right quarter
+box select the middle of the photo
+select everything left of the middle
+
+# editor.edit.free-transform
+make the headline bigger
+make the lower text smaller
+the title should be larger
+scale up the words at the top
+the logo at the bottom is too small
+shrink the text on the left
+enlarge the sticker
+the caption is too tiny, make it larger
+
+# editor.layer.duplicate-layer-with-options
+copy this layer over to the other file
+send a copy of this layer to another tab
+i need this layer in my other project too
+duplicate the layer into a different photo
+put a copy of the layer in the open poster file
+
+# editor.layer.align-layer-to-selection-vertical-center
+line the layer up with the middle of the selection, top to bottom
+same space above and below it inside the selection
+center the logo vertically within the selected box
+halfway between top and bottom of the selection
+move it up or down until it is in the middle of the marquee
+
+# editor.tool-options.crop.4-5
+the picture has to be 4 by 5 for my feed
+i need a 4:5 version for instagram
+make it a 4 to 5 portrait format
+crop to 4x5 since instagram shows it bigger
+portrait post size 4:5
+
+# none.question
+can a jpg have a see-through background
+can jpegs be transparent
+can a layer be bigger than the canvas
+can a gif be sharp
+can a psd be opened on a phone
+can you hear me
+can you read this
+can you look at my screen
+can you tell who that is
+are pngs bigger than jpgs
+is a tiff better than a png
+do gifs lose colors
+can text be curved after it is flattened
+is webp sharper
+
+# none.talk
+my name is Anna
+hi i am Peter
+this is my dog Rufus
+her name is Rose
+we call him Shadow
+i am Jordan by the way
+the opposite of what i said
+the reverse of that i guess
+the contrast between the two of us
+that was the mirror image of my day
+i meant the other word
+the shape of things to come
+
+# none.cannot
+no filters please
+no blur please
+no sepia please
+no text on it please
+no crop please
+not in black and white
+do not turn it gray
+no vignette this time
+no frame around it please

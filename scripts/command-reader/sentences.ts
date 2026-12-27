@@ -9,14 +9,14 @@ export const sameAction = (id: string): string => TWINS[id] ?? id.replace(/^edit
 
 export interface Said { readonly text: string; readonly id: string }
 
-/** One in five of every command is held back: never trained on, only to measure and to set the thresholds. */
-export function readSentences(): Readonly<{ taught: readonly Said[]; heldBack: readonly Said[] }> {
+/** `fold`, 0 to 4: this one in five of every command is held back, to measure and to set the limits. Without it all are taught. */
+export function readSentences(fold?: number): Readonly<{ taught: readonly Said[]; heldBack: readonly Said[] }> {
   const taught: Said[] = [], heldBack: Said[] = [];
   const folder = new URL('./sentences/', import.meta.url);
   for (const name of readdirSync(folder).filter(name => name.endsWith('.txt')).sort()) {
     let id = '', count = 0;
     for (const line of readFileSync(new URL(name, folder), 'utf8').split('\n')) {
-      if (line.startsWith('# ')) { id = line.slice(2).trim(); count = 0; } else if (line) { (count % 5 === 3 ? heldBack : taught).push({ text: line, id: sameAction(id) }); count += 1; }
+      if (line.startsWith('# ')) { id = line.slice(2).trim(); count = 0; } else if (line) { (count % 5 === fold ? heldBack : taught).push({ text: line, id: sameAction(id) }); count += 1; }
     }
   }
   return { taught, heldBack };

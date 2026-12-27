@@ -13,16 +13,14 @@ export function withoutLearnedReader<T>(read: () => T): T {
   try { return read(); } finally { reader = kept; }
 }
 
-/** Set on the held-back sentences (`scripts/command-reader`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
+/** Set on sentences held back in five turns (`scripts/command-reader/train.ts --check 0` to `4`), so that few offers are wrong; the unseen list of `scripts/ask-exam` is the proof. */
 export const LIMITS = {
   /** One button: this share of the certainty, and this lead before the second. */
-  sure: 0.55, lead: 0.2,
+  sure: 0.8, lead: 0.3,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
-  together: 0.7, each: 0.2,
+  together: 0.7, each: 0.05,
   /** More than this for "no command", and Ask stays quiet. */
-  quiet: 0.35,
-  /** The same for a row: words that may be no wish at all do not get three buttons. */
-  quietRow: 0.15,
+  quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
@@ -122,7 +120,6 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   }
   if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
   if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
-  if (none > LIMITS.quietRow) return [];
   const likely = meant.filter(({ share }) => share >= LIMITS.each);
   return likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together ? likely.map(({ command }) => command) : [];
 }

@@ -1,24 +1,30 @@
 /**
  * Teaches the command reader of Ask from the sentences beside this file, and writes the weights the app loads.
  *   npx vite-node scripts/command-reader/train.ts            the same sentences give the same file, byte for byte
- *   … --check                                                writes nothing, only prints how it reads the held-back sentences
- * One sentence in five of every command is held back: never trained on, only to measure and to set the thresholds.
+ *   … --check 3                                              holds back one sentence in five of every command (0 to 4: which one),
+ *                                                            writes nothing, and prints how it reads those; the limits come from all five turns
+ * The two parts learn apart from each other, each in a process of its own.
  */
-import { writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { COMMAND_PHRASES, commandAliasTitle } from '@/lib/command/commandAliases';
 import { searchPhraseKey, searchPhraseTargets } from '@/lib/command/searchWishes';
 import { guessCommands, openCommandReader, readerPlaces, readerWords, type CommandReader, type ReaderPart } from '@/lib/command/learned/commandReader';
+import { LIMITS } from '@/lib/command/learned/learnedCommands';
+import { timesAsked } from './everyday';
 import { packCommandReader } from './packCommandReader';
 import { readSentences, sameAction, type Said } from './sentences';
 
-const PARTS = 2, PLACES = 8_192, WIDTH = 48, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, SWAP = 0.5, DROP = 0.5, RARE_SKIP = 0.5, WRAP = 0.2, QUIET = 2;
+const PARTS = 2, PLACES = 16_384, WIDTH = 64, ROUNDS = 14, RATE = 0.5, CHANGED = 0.6, OTHER_WORD = 0.2, SWAP = 0.5, DROP = 0.4, WRAP = 0.2, QUIET = 3;
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
+const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1] ?? ''; };
+const part = option('--part'), fold = option('--check');
 
-/** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
-const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast/u;
-
-let seed = 20_261_226;
+let seed = 20_261_226 + Number(part ?? 0) * 7_919;
 /** Always the same row of numbers between 0 and 1. */
 function chance(): number {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -28,9 +34,25 @@ function chance(): number {
 }
 const pick = <T>(items: readonly T[]): T => items[Math.floor(chance() * items.length)]!;
 
-const { taught, heldBack } = readSentences();
+const { taught, heldBack } = readSentences(fold === undefined ? undefined : Number(fold));
 const names: Said[] = PINNED_EDITOR_COMMANDS.flatMap(({ id, title, group }) => [title, ...(COMMAND_PHRASES[commandAliasTitle(title)] ?? []),
   ...searchPhraseTargets(searchPhraseKey(group, title)).filter(({ place }) => place === 0).map(({ phrase }) => phrase)].map(text => ({ text, id: sameAction(id) })));
+
+/**
+ * What people say instead of a word: `word = another, a third`. A pair is not in the list when it turned the name of one command into
+ * that of another ("color" and "tint"), or made more than one clear sentence in five read as another command.
+ */
+const otherWords = new Map(readFileSync(new URL('./otherWords.txt', import.meta.url), 'utf8').split('\n').filter(Boolean).map(line => {
+  const [word, others] = line.split(' = ') as [string, string];
+  return [word, others.split(', ')] as const;
+}));
+function withOtherWord(text: string): string {
+  const words = text.toLowerCase().split(' '), known = words.flatMap((word, at) => otherWords.has(word) ? [at] : []);
+  if (known.length === 0) return text;
+  const at = pick(known);
+  words[at] = pick(otherWords.get(words[at]!)!);
+  return words.join(' ');
+}
 
 const KEYS: Readonly<Record<string, string>> = { q: 'wa', w: 'qes', e: 'wrd', r: 'etf', t: 'ryg', y: 'tuh', u: 'yij', i: 'uok', o: 'ipl', p: 'o', a: 'sqz', s: 'adw', d: 'sfe', f: 'dgr', g: 'fht', h: 'gjy', j: 'hku', k: 'jli', l: 'ko', z: 'xa', x: 'zcs', c: 'xvd', v: 'cbf', b: 'vng', n: 'bmh', m: 'n' };
 const BEFORE = ['please', 'can you', 'could you', 'hi,', 'hello, could you please', 'i want to', 'i would like to', 'can i', 'now', 'ok', 'help me', 'would you mind', 'i need to', "let's", 'just', 'and', 'how about', 'is it possible to', 'do you think you could', 'excuse me,', 'then'];
@@ -59,7 +81,7 @@ const THING_LIST = [...THINGS];
 
 /** The sentence as another person would have typed it. */
 function changed(text: string): string {
-  let said = text;
+  let said = chance() < OTHER_WORD ? withOtherWord(text) : text;
   if (chance() < 0.25) said = `${pick(BEFORE)} ${said}`; else if (chance() < WRAP) said = `${pick(OPENINGS)} ${said}`;
   if (chance() < WRAP) said = chance() < 0.7 ? `${said}, ${pick(REASONS)}` : `${pick(REASONS)}, ${said}`;
   if (chance() < 0.12) said = `${said} ${pick(AFTER)}`;
@@ -72,23 +94,25 @@ function changed(text: string): string {
   return said;
 }
 
-const ids = [...new Set([...taught, ...names].map(({ id }) => id))].sort();
+const ids = [...new Set([...taught, ...heldBack, ...names].map(({ id }) => id))].sort();
 const numberOf = new Map(ids.map((id, at) => [id, at]));
 
-function train(examples: readonly Said[], salt: number): ReaderPart {
+function train(salt: number): ReaderPart {
+  const examples = [...taught, ...names], own = new Set(names);
+  // How often each sentence is seen in one round; what is no command counts more, since a wrong offer is worse than none.
+  const times = examples.map(one => own.has(one) ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
   const vectorsMoved = new Float32Array(vectors.length).fill(0.01), pullMoved = new Float32Array(PLACES).fill(0.01), answersMoved = new Float32Array(answers.length).fill(0.01), biasMoved = new Float32Array(ids.length).fill(0.01);
   const mean = new Float32Array(WIDTH), back = new Float32Array(WIDTH), scores = new Float32Array(ids.length);
-  const order = examples.map((_, at) => at);
   for (let round = 0; round < ROUNDS; round += 1) {
     const rate = RATE * (1 - round / ROUNDS * 0.85);
+    const order = examples.flatMap((_, at) => Array.from({ length: Math.floor(times[at]! + chance()) }, () => at));
     for (let at = order.length - 1; at > 0; at -= 1) { const other = Math.floor(chance() * (at + 1)); [order[at], order[other]] = [order[other]!, order[at]!]; }
     let loss = 0;
     for (const one of order) {
       const { text, id } = examples[one]!;
-      if (RARE_SKIP > 0 && RARELY_ASKED.test(id) && chance() < RARE_SKIP) continue;
       const want = numberOf.get(id)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
       const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES, salt).filter(() => chance() >= DROP);
@@ -99,13 +123,21 @@ function train(examples: readonly Said[], salt: number): ReaderPart {
       found.forEach((place, k) => { const weight = weights[k]!, start = place * WIDTH; for (let i = 0; i < WIDTH; i += 1) mean[i]! += weight * vectors[start + i]!; });
       for (let i = 0; i < WIDTH; i += 1) mean[i]! /= all;
       let top = -Infinity;
-      for (let c = 0; c < ids.length; c += 1) { let score = bias[c]!; const start = c * WIDTH; for (let i = 0; i < WIDTH; i += 1) score += answers[start + i]! * mean[i]!; scores[c] = score; if (score > top) top = score; }
+      for (let c = 0; c < ids.length; c += 1) {
+        // Four sums side by side: half of the whole time goes here, and one sum would wait for itself at every step.
+        let a = bias[c]!, b = 0, d = 0, e = 0;
+        for (let i = 0, at = c * WIDTH; i < WIDTH; i += 4, at += 4) { a += answers[at]! * mean[i]!; b += answers[at + 1]! * mean[i + 1]!; d += answers[at + 2]! * mean[i + 2]!; e += answers[at + 3]! * mean[i + 3]!; }
+        const score = a + b + d + e;
+        scores[c] = score;
+        if (score > top) top = score;
+      }
       let sum = 0;
       for (let c = 0; c < ids.length; c += 1) { scores[c] = Math.exp(scores[c]! - top); sum += scores[c]!; }
       loss -= Math.log(scores[want]! / sum + 1e-9);
       for (let c = 0; c < ids.length; c += 1) {
-        // Part of the certainty is spread over all answers, so that a share stays an honest number.
-        const error = scores[c]! / sum - (c === want ? 0.92 : 0) - 0.08 / ids.length;
+        const error = scores[c]! / sum - (c === want ? 1 : 0);
+        // Too small to matter, and most of the work. This holds only while the whole certainty goes to the right answer: when a part of
+        // it was spread over all answers, far-off commands were never pushed down, and more sentences made the reader worse.
         if (Math.abs(error) < 2e-4) continue;
         const start = c * WIDTH;
         biasMoved[c]! += error * error; bias[c]! -= rate * error / Math.sqrt(biasMoved[c]!);
@@ -116,18 +148,18 @@ function train(examples: readonly Said[], salt: number): ReaderPart {
         }
       }
       found.forEach((place, k) => {
-        const part = weights[k]! / all, start = place * WIDTH;
+        const share = weights[k]! / all, start = place * WIDTH;
         let along = 0;
         for (let i = 0; i < WIDTH; i += 1) {
           along += back[i]! * (vectors[start + i]! - mean[i]!);
-          const slope = back[i]! * part;
+          const slope = back[i]! * share;
           vectorsMoved[start + i]! += slope * slope; vectors[start + i]! -= rate * slope / Math.sqrt(vectorsMoved[start + i]!);
         }
-        const slope = along * part;
+        const slope = along * share;
         pullMoved[place]! += slope * slope; pull[place]! -= rate * 0.5 * slope / Math.sqrt(pullMoved[place]!);
       });
     }
-    console.log(`round ${round + 1}: ${(loss / order.length).toFixed(3)}`);
+    console.log(`part ${salt + 1}, round ${round + 1}: ${(loss / order.length).toFixed(3)}`);
   }
   return { places: PLACES, width: WIDTH, pull, vectors, answers, bias };
 }
@@ -136,21 +168,35 @@ function report(reader: CommandReader): void {
   const guesses = heldBack.map(said => ({ said, guess: guessCommands(reader, said.text) }));
   const count = (of: typeof guesses, test: (one: (typeof guesses)[number]) => boolean) => `${(of.filter(test).length / Math.max(1, of.length) * 100).toFixed(1)}%`;
   const commands = guesses.filter(({ said }) => !said.id.startsWith('none.')), quiet = guesses.filter(({ said }) => said.id.startsWith('none.'));
-  console.log(`held back: ${commands.length} for commands, first ${count(commands, ({ said, guess }) => guess[0]?.id === said.id)}, among three ${count(commands, ({ said, guess }) => guess.slice(0, 3).some(({ id }) => id === said.id))}; ${quiet.length} for none, quiet ${count(quiet, ({ guess }) => guess[0]?.id.startsWith('none.') === true)}, same kind ${count(quiet, ({ said, guess }) => guess[0]?.id === said.id)}`);
-  const everyday = commands.filter(({ said }) => !RARELY_ASKED.test(said.id));
-  console.log(`  everyday commands: ${everyday.length}, first ${count(everyday, ({ said, guess }) => guess[0]?.id === said.id)}`);
-  for (const least of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) {
+  console.log(`held back: ${commands.length} for commands, first ${count(commands, ({ said, guess }) => guess[0]?.id === said.id)}, among three ${count(commands, ({ said, guess }) => guess.slice(0, 3).some(({ id }) => id === said.id))}; ${quiet.length} for none, quiet ${count(quiet, ({ guess }) => guess[0]?.id.startsWith('none.') === true)}`);
+  for (const least of [0.5, 0.6, LIMITS.sure, 0.8, 0.9]) {
     const offered = guesses.filter(({ guess }) => !guess[0]!.id.startsWith('none.') && guess[0]!.share >= least);
-    console.log(`  from ${least}: ${count(commands, ({ guess, said }) => guess[0]!.share >= least && guess[0]!.id === said.id)} of commands right, ${count(offered, ({ said, guess }) => said.id !== guess[0]!.id)} of ${offered.length} offers wrong, ${count(quiet, ({ guess }) => guess[0]!.share >= least && !guess[0]!.id.startsWith('none.'))} of none disturbed`);
+    console.log(`  one button from ${least}: ${count(commands, ({ guess, said }) => guess[0]!.share >= least && guess[0]!.id === said.id)} of commands right, ${count(offered, ({ said, guess }) => said.id !== guess[0]!.id)} of ${offered.length} offers wrong, ${count(quiet, ({ guess }) => guess[0]!.share >= least && !guess[0]!.id.startsWith('none.'))} of none disturbed`);
   }
+  const row = (guess: ReturnType<typeof guessCommands>) => guess.filter(({ id }) => !id.startsWith('none.')).slice(0, 3).filter(({ share }) => share >= LIMITS.each);
+  const rows = guesses.filter(({ guess }) => guess.reduce((sum, { id, share }) => id.startsWith('none.') ? sum + share : sum, 0) <= LIMITS.quiet && guess[0]!.share < LIMITS.sure && row(guess).length > 1 && row(guess).reduce((sum, { share }) => sum + share, 0) >= LIMITS.together);
+  console.log(`  a row of buttons: ${rows.length}, ${count(rows, ({ said, guess }) => row(guess).some(({ id }) => id === said.id))} with the right one among them`);
 }
 
-console.log(`${taught.length} sentences, ${names.length} names, ${ids.length} answers`);
-const started = performance.now();
-const examples = [...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...names];
-const learned: CommandReader = { ids, parts: Array.from({ length: PARTS }, (_, salt) => train(examples, salt)) };
-console.log(`${Math.round((performance.now() - started) / 1000)} s`);
-const packed = packCommandReader(learned);
-report(openCommandReader(packed.buffer as ArrayBuffer));
-console.log(`${packed.length} bytes`);
-if (!process.argv.includes('--check')) writeFileSync(FILE, packed);
+const TABLES = ['pull', 'bias', 'answers', 'vectors'] as const;
+if (part !== undefined) {
+  const tables = train(Number(part));
+  for (const name of TABLES) writeFileSync(`${option('--into')}/${part}.${name}`, new Uint8Array(tables[name].buffer));
+} else {
+  console.log(`${taught.length} sentences, ${names.length} names, ${ids.length} answers`);
+  const started = performance.now(), folder = mkdtempSync(join(tmpdir(), 'command-reader-'));
+  try {
+    await Promise.all(Array.from({ length: PARTS }, (_, salt) => new Promise<void>((done, failed) => {
+      const learning = spawn('npx', ['vite-node', fileURLToPath(import.meta.url), '--part', String(salt), '--into', folder, ...(fold === undefined ? [] : ['--check', fold])], { stdio: 'inherit' });
+      learning.on('error', failed);
+      learning.on('exit', code => { if (code === 0) done(); else failed(new Error(`Part ${salt + 1} stopped with ${code}.`)); });
+    })));
+    const parts = Array.from({ length: PARTS }, (_, salt): ReaderPart => {
+      const [pull, bias, answers, vectors] = TABLES.map(name => new Float32Array(new Uint8Array(readFileSync(`${folder}/${salt}.${name}`)).buffer)) as [Float32Array, Float32Array, Float32Array, Float32Array];
+      return { places: PLACES, width: WIDTH, pull, bias, answers, vectors };
+    });
+    const packed = packCommandReader({ ids, parts });
+    console.log(`${Math.round((performance.now() - started) / 1000)} s, ${packed.length} bytes`);
+    if (fold === undefined) writeFileSync(option('--out') ?? FILE, packed); else report(openCommandReader(packed.buffer as ArrayBuffer));
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+}

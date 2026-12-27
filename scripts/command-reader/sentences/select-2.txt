@@ -1,111 +1,3 @@
-# editor.select.refine-edge
-clean up and soften the rough edges around my current marching ants
-fine-tune the border of the area I highlighted so wispy edges look natural
-smooth out the choppy perimeter of what I just traced around the subject
-adjust the edge transition of my current marquee so it hugs the subject cleanly
-tweak the boundary of my active selection to get rid of harsh stair-stepped fringes
-soften and perfect the contour of the zone I currently have marked
-improve the rough rim around my lasso outline so it doesn't look jagged
-tidy up the border of the region I selected before I do anything with it
-refine the edge of my highlighted patch so fine details blend smoothly
-fix the choppy outline on my active selection so the cutout will look seamless
-dial in a cleaner, gentler transition along my current marching ants
-smooth and clean the rim of the area I marked around the foreground
-tighten up and soften the perimeter of my current selection border
-polish my rough marquee edge so there are no blocky corners left
-upgrade the boundary of what I currently have selected so it blends cleanly
-make the rim of my active outline look less harsh and more natural
-tune the edge softness of the patch I already selected
-perfect the edge around my active selection so the transition isn't abrupt
-refine edge dialog
-improve marquee boundary
-polish selection contour
-selection edge refinement
-feather and refine selection
-clean up selection fringe
-fine-tune active marquee
-polish selection
-clean up ants
-smooth marquee
-fix selection edge
-refine marquee
-tidy selection
-soften selection rim
-tune selection edge
-so the outline around the dog's fur is way too jagged right now, let's polish the selection boundary so it blends cleanly
-wait let me fix this harsh stair-stepped perimeter first, smooth out and refine my active selection edge please
-I selected the foreground tree and the outline feels super blocky, can we tune the transition along my marquee
-actually let's refine the border of my current selection so there's no ugly halo when I cut it out
-yeah let's clean up the rough edges on these marching ants before I turn them into a cutout
-refin selction edge
-slect and msk
-polish marchng ants
-clen up selction border
-refne edge of marqe
-refine the rough edge of my selection around the wool sweater
-clean up and soften the active marquee border around her hair
-fine-tune the 200 pixel selection outline around the foreground plant
-polish the jagged marching ants on the left side of the portrait
-open selection edge refinement for the highlighted bottle cutout
-her curly hair still has chunks of the old wall trapped between the strands
-my cutout around the dog's fur looks choppy and blocky, clean up the fine wisps
-there is a pale halo clinging to the fuzzy sweater along this outline
-fix the wispy fringe around her braids so the cutout looks natural
-the boundary missed the stray hairs sticking out against the bright window
-i need to brush over the furry ears so the cutout catches every delicate strand
-clean up the messy border where the tree leaves meet the sky
-this silhouette looks clunky around the feathers, dial in the fine detail
-get rid of the leftover background color bleeding through the lace edge
-the transition around her loose curls needs careful fine-edge work
-my outline cut straight through the cat's whiskers, rescue the fine border
-tidy up the intricate boundary around the fluffy coat before i mask it
-the cutout edge around the grass blades is too crude, polish the fine details
-separate the wispy bangs cleanly from the backdrop behind them
-there are bright fringes stuck along the hair tips, clean that perimeter
-work on the delicate flyaway strands around the head in this outline
-the rough trace grabbed chunks of sky between the pine needles, clean the fringe
-polish the tricky hair-and-fur boundary on my active cutout
-open the fine-detail edge cleanup workspace for this outline
-fix the ragged halo along the fluffy edges of my cutout
-select and mask edge
-hair brush refinement
-decontaminate selection edge
-edge detection panel
-smart radius edge cleanup
-refine mask border
-feather and shift edge workspace
-clean cutout fringe
-hair and fur edge tool
-clean hair edge
-fix wispy fringe
-polish fine edge
-hair cutout fix
-defringe outline
-clean fur border
-refine wisps
-edge cleanup
-fix halo edge
-um so i selected the portrait and the body looks great, but her frizzy hair has big ugly blocks of grey wall stuck between the curls, can we open the edge refinement tool to clean that up
-wait regular feathering just makes the dog's fur look blurry instead of sharp, i need the panel with the hair brush where i can paint along the furry boundary
-so before i put her on a new backdrop, the flyaway strands around her shoulders still look super choppy, let us refine the edge on this selection
-hey the outline around this fluffy sweater is leaving a bright rim on black, open the fine edge cleanup screen so i can brush over the fuzzy border
-actually i do not want to redraw the whole cutout, i just want to clean up the tricky wispy hair tips along the current selection
-listen the branches against the clouds have tons of tiny gaps trapped inside my outline, can we run edge refinement on this selection
-i can still see a faint white halo along the cat's ears when i preview on dark, bring up the refine edge panel please
-okay the main silhouette is solid now, open the edge refinement controls so i can tidy up the delicate strands around her face
-refin edge
-refne the selction edg
-clean hairr edge pls
-refin cutout bordr
-fix frnge on selction
-refine edg panel
-tidy hairr outlin
-clean up the wispy white fur along the dog's left ear
-refine the fine edge around her dark curls against the white wall
-polish the feathery border on the 2 wings in this selection
-remove the green fringe trapped along the hair tips on the right side
-open edge refinement for the fluffy red scarf boundary
-
 # editor.select.all
 put marching ants around the entire canvas from edge to edge
 grab the whole picture so I can copy every pixel to another document
@@ -893,6 +785,66 @@ drop the marching ants around the top corner
 deselect the 1 tiny box that is blocking my brush
 release the active outline on the right side of the frame
 cancel the selection around the blue sky now
+
+# editor.select.refine-edge
+her curly hair still has chunks of the old wall trapped between the strands
+my cutout around the dog's fur looks choppy and blocky, clean up the fine wisps
+there is a pale halo clinging to the fuzzy sweater along this outline
+fix the wispy fringe around her braids so the cutout looks natural
+the boundary missed the stray hairs sticking out against the bright window
+i need to brush over the furry ears so the cutout catches every delicate strand
+clean up the messy border where the tree leaves meet the sky
+this silhouette looks clunky around the feathers, dial in the fine detail
+get rid of the leftover background color bleeding through the lace edge
+the transition around her loose curls needs careful fine-edge work
+my outline cut straight through the cat's whiskers, rescue the fine border
+tidy up the intricate boundary around the fluffy coat before i mask it
+the cutout edge around the grass blades is too crude, polish the fine details
+separate the wispy bangs cleanly from the backdrop behind them
+there are bright fringes stuck along the hair tips, clean that perimeter
+work on the delicate flyaway strands around the head in this outline
+the rough trace grabbed chunks of sky between the pine needles, clean the fringe
+polish the tricky hair-and-fur boundary on my active cutout
+open the fine-detail edge cleanup workspace for this outline
+fix the ragged halo along the fluffy edges of my cutout
+select and mask edge
+hair brush refinement
+decontaminate selection edge
+edge detection panel
+smart radius edge cleanup
+refine mask border
+feather and shift edge workspace
+clean cutout fringe
+hair and fur edge tool
+clean hair edge
+fix wispy fringe
+polish fine edge
+hair cutout fix
+defringe outline
+clean fur border
+refine wisps
+edge cleanup
+fix halo edge
+um so i selected the portrait and the body looks great, but her frizzy hair has big ugly blocks of grey wall stuck between the curls, can we open the edge refinement tool to clean that up
+wait regular feathering just makes the dog's fur look blurry instead of sharp, i need the panel with the hair brush where i can paint along the furry boundary
+so before i put her on a new backdrop, the flyaway strands around her shoulders still look super choppy, let us refine the edge on this selection
+hey the outline around this fluffy sweater is leaving a bright rim on black, open the fine edge cleanup screen so i can brush over the fuzzy border
+actually i do not want to redraw the whole cutout, i just want to clean up the tricky wispy hair tips along the current selection
+listen the branches against the clouds have tons of tiny gaps trapped inside my outline, can we run edge refinement on this selection
+i can still see a faint white halo along the cat's ears when i preview on dark, bring up the refine edge panel please
+okay the main silhouette is solid now, open the edge refinement controls so i can tidy up the delicate strands around her face
+refin edge
+refne the selction edg
+clean hairr edge pls
+refin cutout bordr
+fix frnge on selction
+refine edg panel
+tidy hairr outlin
+clean up the wispy white fur along the dog's left ear
+refine the fine edge around her dark curls against the white wall
+polish the feathery border on the 2 wings in this selection
+remove the green fringe trapped along the hair tips on the right side
+open edge refinement for the fluffy red scarf boundary
 
 # editor.select.replace-background
 swap the messy bedroom behind her for a clean studio backdrop
