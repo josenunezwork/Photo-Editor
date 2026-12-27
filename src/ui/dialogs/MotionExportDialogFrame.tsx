@@ -15,7 +15,6 @@ export interface MotionExportFooterState<F extends string> {
   readonly progressPercent: number | null;
   readonly canSave: boolean;
   readonly saveLabel: string;
-  readonly sizeState: 'estimate' | 'measured';
   readonly workingFormat: F;
 }
 
@@ -37,7 +36,6 @@ interface MotionExportDialogFrameProps<F extends string> {
   readonly initialFormat: F;
   readonly initialSaveLabel: string;
   readonly workingLabel: (format: F, percent: number | null) => string;
-  readonly dataNamespace: 'moving-picture' | 'before-after';
   readonly Body: ComponentType<MotionExportBodyBridge<F>>;
 }
 
@@ -45,7 +43,6 @@ interface MotionExportDialogFrameProps<F extends string> {
 export function MotionExportDialogFrame<F extends string>({
   Body,
   cancelLabel,
-  dataNamespace,
   icon,
   initialFormat,
   initialSaveLabel,
@@ -65,7 +62,6 @@ export function MotionExportDialogFrame<F extends string>({
     progressPercent: null,
     canSave: false,
     saveLabel: initialSaveLabel,
-    sizeState: 'estimate',
     workingFormat: initialFormat,
   });
 
@@ -81,10 +77,6 @@ export function MotionExportDialogFrame<F extends string>({
     onOpenChange(false);
   }, [onOpenChange]);
 
-  const sizeStateProp = dataNamespace === 'before-after'
-    ? { 'data-before-after-size-state': footerState.sizeState }
-    : { 'data-moving-picture-size-state': footerState.sizeState };
-
   return (
     <Dialog
       footer={(
@@ -97,7 +89,6 @@ export function MotionExportDialogFrame<F extends string>({
             form={formId}
             ref={submitRef}
             type="submit"
-            {...sizeStateProp}
             {...busyRefusal(footerState.busy || !footerState.canSave)}
           >
             <SteadyLabel

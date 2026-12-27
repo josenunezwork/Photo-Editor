@@ -66,7 +66,6 @@ export function encodePhotoFilm(
         onProgress(message.fraction);
         return;
       }
-      if (message.type === 'estimate') return;
       if (message.type === 'need-photo') {
         void request.loadPhotoBitmap(message.index, signal).then((bitmap) => {
           if (settled || signal.aborted) {

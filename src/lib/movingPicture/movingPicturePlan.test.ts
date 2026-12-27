@@ -7,7 +7,6 @@ import {
   buildGifFrameSchedule,
   computeCropRect,
   computeOutputDimensions,
-  estimateMovingPictureBytes,
   evaluateMotionPhase,
   GIF_MAX_LONG_EDGE,
   MP4_MAX_LONG_EDGE,
@@ -176,23 +175,5 @@ describe('buildGifFrameSchedule', () => {
         }
       }
     }
-  });
-});
-
-describe('estimateMovingPictureBytes', () => {
-  it('scales small MP4s down proportionally and estimates compact GIFs under 10 MB at 800×800 5 s', () => {
-    const tinyMp4 = estimateMovingPictureBytes({ width: 300, height: 200 }, 3, 'mp4', 'slow-zoom');
-    const hdMp4 = estimateMovingPictureBytes({ width: 1920, height: 1280 }, 3, 'mp4', 'slow-zoom');
-    expect(tinyMp4).toBeLessThan(400_000);
-    expect(hdMp4).toBeGreaterThan(5_000_000);
-    expect(hdMp4).toBeLessThan(7_000_000);
-
-    const wipeGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'before-after');
-    const builtGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'built-up', 3);
-    const zoomGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'slow-zoom');
-    expect(zoomGif).toBeGreaterThan(wipeGif * 3);
-    expect(builtGif).toBeGreaterThan(wipeGif);
-    expect(zoomGif).toBeGreaterThan(5_000_000);
-    expect(zoomGif).toBeLessThan(10_000_000);
   });
 });

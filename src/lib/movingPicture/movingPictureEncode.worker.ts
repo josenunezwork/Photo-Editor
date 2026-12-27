@@ -15,7 +15,7 @@ import {
   type MovingPictureFormat,
   type MovingPictureKind,
 } from './movingPicturePlan';
-import { encodeMp4Bytes, encodeMp4FromRenderer } from './mp4EncodeCore';
+import { encodeMp4Bytes, encodeMp4Frames } from './mp4EncodeCore';
 import { encodeFilmBytes } from './photoFilmEncodeCore';
 import type { FilmTimeline } from './photoFilmPlan';
 import type { FilmRenderVisuals } from './photoFilmRenderer';
@@ -87,7 +87,6 @@ export type MovingPictureWorkerInbound =
 export type MovingPictureWorkerResponse =
   | { readonly type: 'progress'; readonly fraction: number }
   | { readonly type: 'need-photo'; readonly index: number }
-  | { readonly type: 'estimate'; readonly bytes: number }
   | { readonly type: 'done'; readonly buffer: ArrayBuffer; readonly audioDropped?: boolean }
   | { readonly type: 'error'; readonly message: string };
 
@@ -108,7 +107,6 @@ function encodeGif(
   { durationSec, focus, height, kind, width }: MovingPictureWorkerRequest,
   sources: MovingPictureFrameSet,
   onProgress: (fraction: number) => void,
-  onEstimateBytes: (bytes: number) => void,
 ): Uint8Array {
   const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
   try {
@@ -120,7 +118,6 @@ function encodeGif(
       delayCs: schedule[0]?.delayCs ?? 10,
       frameDelaysCs: schedule.map((slot) => slot.delayCs),
       onProgress,
-      onEstimateBytes,
       renderFrame: (index) => renderer.renderRgba(schedule[index]!.phase),
     });
   } finally {
@@ -131,7 +128,6 @@ function encodeGif(
 async function encodeBeforeAfterWorker(
   request: BeforeAfterWorkerRequest,
   onProgress: (fraction: number) => void,
-  onEstimateBytes: (bytes: number) => void,
 ): Promise<Uint8Array> {
   const before = toFrame(request.before);
   const after = toFrame(request.after);
@@ -169,11 +165,12 @@ async function encodeBeforeAfterWorker(
       }
     }
     if (request.format !== 'gif') {
-      return await encodeMp4FromRenderer({
+      const totalFrames = beforeAfterFrameCount(request.durationSec);
+      return await encodeMp4Frames({
         width: request.width,
         height: request.height,
-        totalFrames: beforeAfterFrameCount(request.durationSec),
-        renderToContext: (phase, drawing) => renderer.renderToContext(phase, drawing),
+        totalFrames,
+        drawFrame: (index, drawing) => renderer.renderToContext(index / totalFrames, drawing),
         xmpPacket: request.xmpPacket,
         onProgress,
       });
@@ -186,7 +183,6 @@ async function encodeBeforeAfterWorker(
       delayCs: schedule[0]!.delayCs,
       frameDelaysCs: schedule.map((slot) => slot.delayCs),
       onProgress,
-      onEstimateBytes,
       renderFrame: (index) => renderer.renderRgba(schedule[index]!.phase),
     });
   } finally {
@@ -208,7 +204,6 @@ self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureW
 
   void (async () => {
     const onProgress = (fraction: number) => page.postMessage({ type: 'progress', fraction });
-    const onEstimateBytes = (bytes: number) => page.postMessage({ type: 'estimate', bytes });
     try {
       if (request.mode === 'film') {
         const audio = request.audio
@@ -232,7 +227,7 @@ self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureW
 
       let bytes: Uint8Array;
       if (request.mode === 'before-after') {
-        bytes = await encodeBeforeAfterWorker(request, onProgress, onEstimateBytes);
+        bytes = await encodeBeforeAfterWorker(request, onProgress);
       } else {
         const after = toFrame(request.after);
         const sources: MovingPictureFrameSet = {
@@ -240,7 +235,7 @@ self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureW
         };
         bytes = request.format === 'mp4'
           ? await encodeMp4Bytes({ ...request, sources, onProgress })
-          : encodeGif(request, sources, onProgress, onEstimateBytes);
+          : encodeGif(request, sources, onProgress);
       }
       const buffer = bytes.buffer as ArrayBuffer;
       page.postMessage({ type: 'done', buffer }, [buffer]);

@@ -21,7 +21,6 @@ import {
   computeOutputDimensions,
   DEFAULT_DURATION_SEC,
   DURATION_STEP_SEC,
-  estimateMovingPictureBytes,
   evaluateMotionPhase,
   MAX_DURATION_SEC,
   MIN_DURATION_SEC,
@@ -35,7 +34,7 @@ import {
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Slider, Switch, ToggleGroup } from '@/ui/primitives';
+import { Slider, Switch } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -48,6 +47,7 @@ import {
   MotionPlaybackBar,
   type MotionPlaybackBarHandle,
 } from './MotionPlaybackBar';
+import { MotionFormatRow, MotionShapeRow } from './MotionShapeAndFormat';
 import { MOVING_PICTURE_COPY as COPY } from './movingPictureCopy';
 import {
   canCompareBeforeAfter,
@@ -69,6 +69,8 @@ const STAGE_H = 384;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
 const FOCUS_FLASH_MS = 900;
+const MOVING_PICTURE_SHAPES: readonly MovingPictureSize[] = ['photo', 'square', 'upright'];
+const MOVING_PICTURE_FORMATS: readonly MovingPictureFormat[] = ['mp4', 'gif'];
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 
@@ -230,11 +232,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     [aiMadeInFile, doc?.id, doc?.revision, durationSec, effectiveFormat, focus.x, focus.y, kind, size],
   );
 
-  const estimatedBytes = useMemo(
-    () => estimateMovingPictureBytes(outputDims, durationSec, effectiveFormat, kind, sources?.stageCount ?? 2),
-    [durationSec, effectiveFormat, kind, outputDims, sources?.stageCount],
-  );
-
   // Obtain sources sharp enough for the target export resolution, reusing cached frames incrementally.
   const ensureExportSources = useCallback(async (signal: AbortSignal): Promise<CapturedMovingPictureSources> => {
     if (!sources || !doc) throw new Error(COPY.loadFailed);
@@ -282,7 +279,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const encodeCurrent = useCallback(async (
     onProgress: (fraction: number) => void,
     signal: AbortSignal,
-    onEstimate: (bytes: number) => void,
   ) => {
     const exportSources = await ensureExportSources(signal);
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -299,11 +295,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       },
       onProgress,
       signal,
-      onEstimate,
     );
   }, [aiMadeInFile, durationSec, effectiveFormat, ensureExportSources, focus, kind, outputDims.height, outputDims.width]);
 
-  const { activeMeasured, encodeError, handleSave, liveEstimateBytes, saveJob, saving } = useMotionExportJob<MovingPictureFormat>({
+  const { activeMeasured, encodeError, handleSave, saveJob, saving } = useMotionExportJob<MovingPictureFormat>({
     settingsKey,
     effectiveFormat,
     canSave: Boolean(doc && previewReady),
@@ -321,9 +316,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     cancelWorkRef,
   });
 
-  const sizeReadout = activeMeasured
-    ? formatExportBytes(activeMeasured.size)
-    : COPY.aboutSize(formatExportBytes(liveEstimateBytes ?? estimatedBytes));
+  const sizeReadout = activeMeasured ? formatExportBytes(activeMeasured.size) : null;
 
   useLayoutEffect(() => {
     onSubtitle(`${outputDims.width.toString()} × ${outputDims.height.toString()} · ${COPY.seconds(durationSec)} · ${COPY.formats[effectiveFormat]}`);
@@ -335,7 +328,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       progressPercent: saveJob?.percent ?? null,
       canSave: previewReady && loadError === null && mp4Supported !== null,
       saveLabel: COPY.saveLabel(effectiveFormat, sizeReadout),
-      sizeState: activeMeasured ? 'measured' : 'estimate',
       workingFormat: saveJob?.format ?? effectiveFormat,
     });
   }, [activeMeasured, effectiveFormat, loadError, mp4Supported, onFooterState, previewReady, saveJob, saving, sizeReadout]);
@@ -678,44 +670,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.size}</div>
-          <ToggleGroup
-            coarse="floor"
-            items={[
-              { disabled: saving, label: COPY.sizes.photo, value: 'photo' },
-              { disabled: saving, label: COPY.sizes.square, value: 'square' },
-              { disabled: saving, label: COPY.sizes.upright, value: 'upright' },
-            ]}
-            label={COPY.size}
-            onValueChange={(next) => {
-              if (!saving && (next === 'photo' || next === 'square' || next === 'upright')) setSize(next);
-            }}
-            value={size}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.format}</div>
-          {mp4Supported === false ? (
-            <p className="text-[12px] leading-4 text-secondary" data-moving-picture-mp4-unavailable="">
-              {COPY.mp4Unavailable}
-            </p>
-          ) : (
-            <ToggleGroup
-              coarse="floor"
-              items={[
-                { disabled: saving, label: COPY.formats.mp4, value: 'mp4' },
-                { disabled: saving, label: COPY.formats.gif, value: 'gif' },
-              ]}
-              label={COPY.format}
-              onValueChange={(next) => {
-                if (!saving && (next === 'mp4' || next === 'gif')) setFormat(next);
-              }}
-              value={effectiveFormat}
-            />
-          )}
-        </div>
+        <MotionShapeRow disabled={saving} onChange={setSize} shapes={MOVING_PICTURE_SHAPES} value={size} />
+        <MotionFormatRow disabled={saving} formats={MOVING_PICTURE_FORMATS} mp4Supported={mp4Supported !== false} onChange={setFormat} value={effectiveFormat} />
 
         {aiMade ? (
           <div className="border-t border-hairline pt-2.5">
@@ -747,7 +703,6 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
     <MotionExportDialogFrame<MovingPictureFormat>
       Body={MovingPictureBody}
       cancelLabel={COPY.cancel}
-      dataNamespace="moving-picture"
       icon={Film}
       initialFormat="mp4"
       initialSaveLabel="Save MP4"

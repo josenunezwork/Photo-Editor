@@ -1,7 +1,6 @@
 import { APP_NAME } from '@/lib/brand';
 import type {
   BeforeAfterFormat,
-  BeforeAfterShape,
   BeforeAfterStillLayout,
 } from '@/lib/movingPicture/beforeAfterPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -35,13 +34,6 @@ export const BEFORE_AFTER_COPY = {
     split: 'Both halves',
     'side-by-side': 'Side by side',
   } as Readonly<Record<BeforeAfterStillLayout, string>>,
-  shape: 'Shape',
-  shapes: {
-    square: 'Square',
-    tall: 'Tall',
-    wide: 'Wide',
-  } as Readonly<Record<BeforeAfterShape, string>>,
-  format: 'Format',
   formats: {
     mp4: 'MP4',
     gif: 'GIF',
@@ -54,7 +46,6 @@ export const BEFORE_AFTER_COPY = {
   beforeFieldLabel: 'Before label',
   afterFieldLabel: 'After label',
   appMarkToggle: `Show ${APP_NAME} mark`,
-  mp4Unavailable: 'Only GIF is available in this browser.',
   gifNoAiNote: 'GIF has no place for the AI note.',
   preparing: 'Preparing preview…',
   previewLabel: 'Before and after preview',
@@ -73,9 +64,8 @@ export const BEFORE_AFTER_COPY = {
     const base = countNoun(count, 'step');
     return joined > 0 ? `${base} · ${joined.toString()} similar joined` : base;
   },
-  aboutSize: (size: string) => `About ${size}`,
-  saveLabel: (format: BeforeAfterFormat, sizeText: string) =>
-    `Save ${format === 'jpeg' ? 'JPEG' : format.toUpperCase()} · ${sizeText}`,
+  saveLabel: (format: BeforeAfterFormat, sizeText: string | null) =>
+    `Save ${format.toUpperCase()}${sizeText ? ` · ${sizeText}` : ''}`,
   workingLabel: (format: BeforeAfterFormat, percent: number | null) => {
     const label = format === 'jpeg' ? 'JPEG' : format.toUpperCase();
     return percent !== null && percent > 0 && percent < 100

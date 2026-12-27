@@ -2,7 +2,6 @@ import { stripExportExtension } from '@/lib/export/exportFormats';
 
 import {
   MP4_FPS,
-  mp4TargetBitrate,
   type CropRect,
   type MovingPictureDimensions,
   type MovingPictureFormat,
@@ -549,23 +548,6 @@ export function evaluateFilmAtTime(timeline: FilmTimeline, rawTimeSec: number): 
 }
 
 /** Honest upfront file size estimate for a photo film before encoding. */
-export function estimateFilmBytes(
-  dims: MovingPictureDimensions,
-  totalDurationSec: number,
-  format: MovingPictureFormat,
-  hasAudio: boolean,
-): number {
-  const sec = Math.max(1, totalDurationSec);
-  if (format === 'mp4') {
-    const videoBitrate = Math.min(8_000_000, mp4TargetBitrate(dims.width, dims.height));
-    const audioBitrate = hasAudio ? 128_000 : 0;
-    return Math.round(((videoBitrate * 0.85 + audioBitrate) * sec) / 8 + 32_768);
-  }
-  const frames = filmFrameCount(sec, 'gif');
-  const pixels = dims.width * dims.height;
-  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * 0.16 + 4_096);
-}
-
 export function filmFileName(title: string, format: MovingPictureFormat): string {
   const base = stripExportExtension(title || 'film').trim() || 'film';
   const safe = base.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80).trim() || 'film';

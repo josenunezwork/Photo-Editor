@@ -3,7 +3,6 @@ import { stripExportExtension } from '@/lib/export/exportFormats';
 import type { RgbaFrame } from './frameRenderer';
 import {
   MP4_FPS,
-  mp4TargetBitrate,
   type GifFrameSlot,
   type MovingPictureDimensions,
 } from './movingPicturePlan';
@@ -441,28 +440,6 @@ export function beforeAfterGifSchedule(
     start = end;
   }
   return slots;
-}
-
-export function estimateBeforeAfterBytes(
-  output: MovingPictureDimensions,
-  kind: BeforeAfterKind,
-  durationSec: number,
-  format: BeforeAfterFormat,
-  stepDeltas: readonly number[] = [],
-): number {
-  const pixels = output.width * output.height;
-  if (kind === 'still') {
-    if (format === 'png') return Math.round(pixels * 1.4 + 8_192);
-    return Math.round(pixels * 0.28 + 12_288);
-  }
-  const sec = clampBeforeAfterDuration(durationSec);
-  if (format === 'mp4') {
-    const bitrate = mp4TargetBitrate(output.width, output.height);
-    return Math.round((bitrate * sec * 0.9) / 8 + 16_384);
-  }
-  const frames = beforeAfterGifSchedule(kind, sec, stepDeltas).length;
-  const bytesPerPixelFrame = kind === 'film' ? 0.13 : 0.11;
-  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
 }
 
 export function beforeAfterFileName(

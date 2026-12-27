@@ -378,7 +378,7 @@ describe('gifWriter', () => {
     expect(totalAbsErr / count).toBeLessThan(2.5);
   });
 
-  it('keeps static regions bit-identical across frames, honors variable delays, and emits mid-stream byte estimates', () => {
+  it('keeps static regions bit-identical across frames and honors variable delays', () => {
     const width = 96;
     const height = 64;
     const base = new Uint8ClampedArray(width * height * 4);
@@ -393,7 +393,6 @@ describe('gifWriter', () => {
     }
 
     const delays = [12, 8, 8, 8, 8, 8, 8, 16, 12, 12];
-    const estimates: number[] = [];
     const buf = new Uint8ClampedArray(base.length);
     const bytes = writeGifStream({
       width,
@@ -401,7 +400,6 @@ describe('gifWriter', () => {
       frameCount: delays.length,
       delayCs: 10,
       frameDelaysCs: delays,
-      onEstimateBytes: (est) => estimates.push(est),
       renderFrame: (index) => {
         buf.set(base);
         // Change only a small moving box in the right half; the left half never changes.
@@ -421,8 +419,6 @@ describe('gifWriter', () => {
     const decoded = decodeGif(bytes);
     expect(decoded.frames).toHaveLength(delays.length);
     expect(decoded.frames.map((f) => f.delayCs)).toEqual(delays);
-    expect(estimates.length).toBeGreaterThanOrEqual(1);
-    expect(estimates[0]!).toBeGreaterThan(0);
 
     // Every pixel in the untouched left half must stay 100% identical across all frames (zero flicker).
     const first = decoded.frames[0]!.rgba;

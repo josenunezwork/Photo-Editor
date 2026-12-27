@@ -89,9 +89,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Print'], [
     'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['File > Export Moving Picture'], [
-    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'before and after video', 'before and after gif', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
+    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['File > Export Before and After'], [
-    'before and after film', 'before and after still', 'before and after sliding line', 'before after split', 'how it was made', 'making of', 'process video', 'edit replay', 'step by step video', 'export before and after', 'comparison video', 'comparison image']],
+    'before and after film', 'before and after video', 'before and after gif', 'before and after still', 'before and after sliding line', 'before after split', 'how it was made', 'making of', 'process video', 'edit replay', 'step by step video', 'export before and after', 'comparison video', 'comparison image']],
   [['File > Make a Film'], [
     'make a film', 'photo film', 'film from photos', 'slideshow', 'slide show', 'video from photos', 'photos to video', 'photos to mp4', 'movie from photos', 'music video']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],

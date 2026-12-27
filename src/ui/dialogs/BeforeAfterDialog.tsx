@@ -24,7 +24,6 @@ import {
   computeBeforeAfterDimensions,
   computeBeforeAfterSourceLongEdge,
   defaultBeforeAfterShape,
-  estimateBeforeAfterBytes,
   type BeforeAfterFormat,
   type BeforeAfterKind,
   type BeforeAfterLabels,
@@ -69,6 +68,7 @@ import {
   MotionPlaybackBar,
   type MotionPlaybackBarHandle,
 } from './MotionPlaybackBar';
+import { MotionFormatRow, MotionShapeRow } from './MotionShapeAndFormat';
 import {
   computePreviewStageDisplay,
   hasFocusMoved,
@@ -87,6 +87,9 @@ const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 const MAX_LABEL_CHARS = 24;
 const SPLIT_GRAB_HALF_PX = 18;
+const BEFORE_AFTER_SHAPES: readonly BeforeAfterShape[] = ['wide', 'square', 'tall'];
+const MOTION_FORMATS: readonly BeforeAfterMotionFormat[] = ['mp4', 'gif'];
+const STILL_FORMATS: readonly BeforeAfterStillFormat[] = ['png', 'jpeg'];
 
 function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubtitle }: MotionExportBodyBridge<BeforeAfterFormat>) {
   const actions = useCanvasActions();
@@ -246,11 +249,6 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
     ],
   );
 
-  const estimatedBytes = useMemo(
-    () => estimateBeforeAfterBytes(outputDims, kind, durationSec, effectiveFormat, sources?.stepDeltas),
-    [durationSec, effectiveFormat, kind, outputDims, sources?.stepDeltas],
-  );
-
   const ensureExportSources = useCallback(async (signal: AbortSignal): Promise<CapturedBeforeAfterSources> => {
     if (!sources || !doc) throw new Error(COPY.loadFailed);
     const needed = computeBeforeAfterSourceLongEdge(sourceW, sourceH, outputDims);
@@ -289,7 +287,6 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
   const encodeCurrent = useCallback(async (
     onProgress: (fraction: number) => void,
     signal: AbortSignal,
-    onEstimate: (bytes: number) => void,
   ) => {
     const exportSources = await ensureExportSources(signal);
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -327,14 +324,13 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
       },
       onProgress,
       signal,
-      onEstimate,
     );
   }, [
     aiMadeInFile, durationSec, ensureExportSources, focus, kind, labels, motionFormat,
     mp4Supported, outputDims.height, outputDims.width, stillFormat, stillLayout, stillSplit,
   ]);
 
-  const { activeMeasured, encodeError, handleSave, liveEstimateBytes, saveJob, saving } = useMotionExportJob<BeforeAfterFormat>({
+  const { activeMeasured, encodeError, handleSave, saveJob, saving } = useMotionExportJob<BeforeAfterFormat>({
     settingsKey,
     effectiveFormat,
     canSave: Boolean(doc && previewReady),
@@ -352,9 +348,7 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
     cancelWorkRef,
   });
 
-  const sizeReadout = activeMeasured
-    ? formatExportBytes(activeMeasured.size)
-    : COPY.aboutSize(formatExportBytes(liveEstimateBytes ?? estimatedBytes));
+  const sizeReadout = activeMeasured ? formatExportBytes(activeMeasured.size) : null;
 
   useLayoutEffect(() => {
     const middle = kind === 'still' ? COPY.layouts[stillLayout] : COPY.seconds(durationSec);
@@ -367,7 +361,6 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
       progressPercent: saveJob?.percent ?? null,
       canSave: previewReady && loadError === null && (kind === 'still' || mp4Supported !== null),
       saveLabel: COPY.saveLabel(effectiveFormat, sizeReadout),
-      sizeState: activeMeasured ? 'measured' : 'estimate',
       workingFormat: saveJob?.format ?? effectiveFormat,
     });
   }, [activeMeasured, effectiveFormat, kind, loadError, mp4Supported, onFooterState, previewReady, saveJob, saving, sizeReadout]);
@@ -781,57 +774,12 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.shape}</div>
-          <ToggleGroup
-            coarse="floor"
-            items={[
-              { disabled: saving, label: COPY.shapes.square, value: 'square' },
-              { disabled: saving, label: COPY.shapes.tall, value: 'tall' },
-              { disabled: saving, label: COPY.shapes.wide, value: 'wide' },
-            ]}
-            label={COPY.shape}
-            onValueChange={(next) => {
-              if (!saving && (next === 'square' || next === 'tall' || next === 'wide')) setShape(next);
-            }}
-            value={shape}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.format}</div>
-          {kind === 'still' ? (
-            <ToggleGroup
-              coarse="floor"
-              items={[
-                { disabled: saving, label: COPY.formats.png, value: 'png' },
-                { disabled: saving, label: COPY.formats.jpeg, value: 'jpeg' },
-              ]}
-              label={COPY.format}
-              onValueChange={(next) => {
-                if (!saving && (next === 'png' || next === 'jpeg')) setStillFormat(next);
-              }}
-              value={stillFormat}
-            />
-          ) : mp4Supported === false ? (
-            <p className="text-[12px] leading-4 text-secondary" data-before-after-mp4-unavailable="">
-              {COPY.mp4Unavailable}
-            </p>
-          ) : (
-            <ToggleGroup
-              coarse="floor"
-              items={[
-                { disabled: saving, label: COPY.formats.mp4, value: 'mp4' },
-                { disabled: saving, label: COPY.formats.gif, value: 'gif' },
-              ]}
-              label={COPY.format}
-              onValueChange={(next) => {
-                if (!saving && (next === 'mp4' || next === 'gif')) setMotionFormat(next);
-              }}
-              value={effectiveFormat}
-            />
-          )}
-        </div>
+        <MotionShapeRow disabled={saving} onChange={setShape} shapes={BEFORE_AFTER_SHAPES} value={shape} />
+        {kind === 'still' ? (
+          <MotionFormatRow disabled={saving} formats={STILL_FORMATS} mp4Supported onChange={setStillFormat} value={stillFormat} />
+        ) : (
+          <MotionFormatRow disabled={saving} formats={MOTION_FORMATS} mp4Supported={mp4Supported !== false} onChange={setMotionFormat} value={mp4Supported === false ? 'gif' : motionFormat} />
+        )}
 
         <div className="space-y-2 border-t border-hairline pt-2.5">
           <Switch
@@ -913,7 +861,6 @@ export function BeforeAfterDialog({ onOpenChange, open }: { readonly onOpenChang
     <MotionExportDialogFrame<BeforeAfterFormat>
       Body={BeforeAfterBody}
       cancelLabel={COPY.cancel}
-      dataNamespace="before-after"
       icon={Contrast}
       initialFormat="mp4"
       initialSaveLabel="Save MP4"

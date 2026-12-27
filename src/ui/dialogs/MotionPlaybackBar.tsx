@@ -1,4 +1,4 @@
-import { forwardRef, memo, useImperativeHandle, useState } from 'react';
+import { forwardRef, memo, useImperativeHandle, useState, type ReactNode } from 'react';
 import { Pause, Play } from 'lucide-react';
 
 import { Slider } from '@/ui/primitives';
@@ -16,7 +16,11 @@ export interface MotionPlaybackBarProps {
   readonly pauseLabel: string;
   readonly scrubLabel: string;
   readonly durationText: string;
-  readonly dataNamespace: 'moving-picture' | 'before-after';
+  /** How the clock is written; seconds with one decimal unless said otherwise. */
+  readonly formatTime?: (seconds: number) => string;
+  readonly dataNamespace: 'moving-picture' | 'before-after' | 'photo-film';
+  /** Another button at the end of the row. */
+  readonly children?: ReactNode;
   readonly onTogglePlay: () => void;
   readonly onScrub: (nextPhase: number) => void;
 }
@@ -25,13 +29,15 @@ function formatClock(seconds: number): string {
   return `${seconds.toFixed(1)} s`;
 }
 
-/** Isolated playback scrubber + clock updated at ~12 Hz so live playback never re-renders the dialog form. */
+/** The player under every film's picture. Its own clock moves ~12 times a second, so playback never redraws the window. */
 export const MotionPlaybackBar = memo(forwardRef<MotionPlaybackBarHandle, MotionPlaybackBarProps>(function MotionPlaybackBar(
   {
+    children,
     dataNamespace,
     disabled,
     durationSec,
     durationText,
+    formatTime = formatClock,
     initialPhase,
     onScrub,
     onTogglePlay,
@@ -46,13 +52,6 @@ export const MotionPlaybackBar = memo(forwardRef<MotionPlaybackBarHandle, Motion
 
   useImperativeHandle(ref, () => ({ setPhase }), []);
 
-  const playDataProps = dataNamespace === 'before-after'
-    ? { 'data-before-after-play': '' }
-    : { 'data-moving-picture-play': '' };
-  const scrubberDataProps = dataNamespace === 'before-after'
-    ? { 'data-before-after-scrubber': '' }
-    : {};
-
   return (
     <div className="flex items-center gap-2.5 px-0.5">
       <button
@@ -61,11 +60,11 @@ export const MotionPlaybackBar = memo(forwardRef<MotionPlaybackBarHandle, Motion
         disabled={disabled}
         onClick={onTogglePlay}
         type="button"
-        {...playDataProps}
+        {...{ [`data-${dataNamespace}-play`]: '' }}
       >
         {playing ? <Pause size={13} /> : <Play size={13} />}
       </button>
-      <div className="min-w-0 flex-1" {...scrubberDataProps}>
+      <div className="min-w-0 flex-1" {...{ [`data-${dataNamespace}-scrubber`]: '' }}>
         <Slider
           disabled={disabled}
           label={scrubLabel}
@@ -76,14 +75,15 @@ export const MotionPlaybackBar = memo(forwardRef<MotionPlaybackBarHandle, Motion
             setPhase(clamped);
             onScrub(clamped);
           }}
-          step={0.005}
+          step={Math.min(0.005, 0.05 / durationSec)}
           value={phase}
-          valueText={formatClock(phase * durationSec)}
+          valueText={formatTime(phase * durationSec)}
         />
       </div>
       <span className="numeric min-w-[68px] shrink-0 text-right text-[11px] text-secondary">
-        {formatClock(phase * durationSec)} / {durationText}
+        {formatTime(phase * durationSec)} / {durationText}
       </span>
+      {children}
     </div>
   );
 }));

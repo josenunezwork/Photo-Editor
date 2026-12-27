@@ -10,8 +10,6 @@ export interface GifStreamEncodeOptions {
   readonly frameDelaysCs?: readonly number[];
   /** From 0 to 1, over both passes. */
   readonly onProgress?: (fraction: number) => void;
-  /** Called partway through encoding with a photo-specific total byte estimate. */
-  readonly onEstimateBytes?: (estimatedTotalBytes: number) => void;
 }
 
 /** 255 opaque colors + index 255 reserved for unchanged-pixel delta transparency. */
@@ -865,7 +863,7 @@ export async function writeGifStreamAsync(
 function* gifSteps(
   options: Omit<GifStreamEncodeOptions, 'renderFrame'>,
 ): Generator<number, Uint8Array, Uint8ClampedArray> {
-  const { width, height, frameCount, delayCs, frameDelaysCs, onProgress, onEstimateBytes } = options;
+  const { width, height, frameCount, delayCs, frameDelaysCs, onProgress } = options;
   if (width < 1 || height < 1 || frameCount < 1) {
     throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
   }
@@ -909,10 +907,6 @@ function* gifSteps(
   const palCb = palette.cb;
   const palCr = palette.cr;
 
-  const estimateProbeFrame = frameCount >= 8 ? Math.min(frameCount - 2, Math.max(5, Math.floor(frameCount * 0.38))) : -1;
-  const estimateMidFrame = frameCount >= 16 ? Math.floor(frameCount * 0.62) : -1;
-  let frame0EndBytes = 0;
-
   for (let f = 0; f < frameCount; f += 1) {
     const rgba = yield f;
     const frameDelay = Math.max(2, Math.round(frameDelaysCs?.[f] ?? delayCs));
@@ -938,7 +932,6 @@ function* gifSteps(
       lzw.encodeSubRect(
         rgba, currIndices, canvasIndices, prevIdealIndices, width, 0, 0, width, height, false, palY, palCb, palCr, out,
       );
-      frame0EndBytes = out.byteLength;
     } else {
       // Unchanged stationary-dither pixels stay locked to what is already on the canvas (zero flicker);
       // changed pixels keep the on-canvas color when within sub-JND YCbCr tolerance. `prevIdealIndices` is
@@ -1012,12 +1005,6 @@ function* gifSteps(
         lzw.encodeSubRect(
           rgba, currIndices, canvasIndices, prevIdealIndices, width, minX, minY, subW, subH, true, palY, palCb, palCr, out,
         );
-      }
-
-      if (onEstimateBytes && (f === estimateProbeFrame || f === estimateMidFrame)) {
-        const deltaBytesSoFar = out.byteLength - frame0EndBytes;
-        const estimatedTotal = Math.round(frame0EndBytes + (deltaBytesSoFar / f) * (frameCount - 1) + 1);
-        onEstimateBytes(estimatedTotal);
       }
     }
 

@@ -113,7 +113,6 @@ interface UseMotionExportJobParams<F extends string> {
   readonly encode: (
     onProgress: (fraction: number) => void,
     signal: AbortSignal,
-    onEstimate: (bytes: number) => void,
   ) => Promise<Blob>;
   readonly fileName: () => string;
   readonly encodeFailedMessage: string;
@@ -145,7 +144,6 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
   } = params;
 
   const [measured, setMeasured] = useState<{ readonly key: string; readonly file: Blob } | null>(null);
-  const [liveEstimate, setLiveEstimate] = useState<{ readonly key: string; readonly bytes: number } | null>(null);
   const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
   const [saveJob, setSaveJob] = useState<SaveJobProgress<F> | null>(null);
   const [encodeError, setEncodeError] = useState<string | null>(null);
@@ -206,9 +204,6 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
           for (const listener of entry.progressListeners) listener(fraction);
         },
         controller.signal,
-        (bytes) => {
-          if (!controller.signal.aborted) setLiveEstimate({ key, bytes });
-        },
       );
       const cache = measuredCacheRef.current;
       cache.delete(key);
@@ -238,7 +233,6 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
   const activeMeasured = measured?.key === settingsKey
     ? measured.file
     : measuredCacheRef.current.get(settingsKey) ?? null;
-  const liveEstimateBytes = liveEstimate?.key === settingsKey ? liveEstimate.bytes : null;
 
   useEffect(() => {
     if (!autoMeasureReady || saving) return undefined;
@@ -339,7 +333,6 @@ export function useMotionExportJob<F extends string>(params: UseMotionExportJobP
     activeMeasured,
     encodeError,
     handleSave,
-    liveEstimateBytes,
     saveJob,
     saving,
   };

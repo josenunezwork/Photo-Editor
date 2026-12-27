@@ -398,30 +398,6 @@ export function mp4TargetBitrate(width: number, height: number): number {
   return Math.round(clamp(pixels * MP4_FPS * 0.32, 400_000, 16_000_000));
 }
 
-/** Honest upfront size estimate before real encoding completes, calibrated on real photographs. */
-export function estimateMovingPictureBytes(
-  output: MovingPictureDimensions,
-  durationSec: number,
-  format: MovingPictureFormat,
-  kind: MovingPictureKind,
-  stageCount = 2,
-): number {
-  const sec = clampDuration(durationSec);
-  if (format === 'mp4') {
-    const bitrate = mp4TargetBitrate(output.width, output.height);
-    // VBR encodes calm loops close to target bitrate (~92–96%).
-    const factor = kind === 'slow-zoom' ? 0.96 : 0.92;
-    return Math.round((bitrate * sec * factor) / 8 + 16_384);
-  }
-  const frames = buildGifFrameSchedule(kind, sec, stageCount).length;
-  const pixels = output.width * output.height;
-  // Stationary Bayer-pair dithering + contrast-adaptive lossy LZW + collapsed holds:
-  // frame 0 is ~0.28 B/px, subsequent frames average ~0.29 B/px (Slow zoom),
-  // ~0.10 B/px (Built up), and ~0.036 B/px (Before and after wipe strip).
-  const bytesPerPixelFrame = kind === 'slow-zoom' ? 0.29 : kind === 'built-up' ? 0.1 : 0.036;
-  return Math.round(pixels * 0.28 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
-}
-
 export function movingPictureFileName(documentName: string, format: MovingPictureFormat): string {
   const base = stripExportExtension(documentName || 'photo').trim() || 'photo';
   const safe = base.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80).trim() || 'photo';

@@ -1,20 +1,10 @@
-import {
-  forwardRef,
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { Film, Music, Pause, Play, Shuffle, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Clapperboard, Music, Shuffle, X } from 'lucide-react';
 
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { hasProjectFilm } from '@/lib/library/projectFilmDatabase';
-import { readProjectFilm, writeProjectFilm, type SavedProjectFilm } from '@/lib/library/projectFilmStore';
+import { MAX_STORED_FILM_AUDIO_BYTES, readProjectFilm, writeProjectFilm, type SavedProjectFilm } from '@/lib/library/projectFilmStore';
 import { isAacEncodingSupported } from '@/lib/movingPicture/mp4AudioSupport';
 import { pickAvcConfig } from '@/lib/movingPicture/mp4Support';
 import type { MovingPictureFormat } from '@/lib/movingPicture/movingPicturePlan';
@@ -23,7 +13,6 @@ import {
   buildFilmTimeline,
   canSaveFilmAsGif,
   clampPhotoDuration,
-  estimateFilmBytes,
   evaluateFilmAtTime,
   FILM_TEMPOS,
   filmFileName,
@@ -37,6 +26,8 @@ import {
 } from '@/lib/movingPicture/photoFilmPlan';
 import { drawFilmFrame } from '@/lib/movingPicture/photoFilmRenderer';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MotionPlaybackBar, type MotionPlaybackBarHandle } from '@/ui/dialogs/MotionPlaybackBar';
+import { MotionFormatRow, MotionShapeRow } from '@/ui/dialogs/MotionShapeAndFormat';
 import { MultiPhotoPickStage } from '@/ui/dialogs/MultiPhotoPickStage';
 import {
   isPhotoFile,
@@ -44,8 +35,9 @@ import {
   readOpenTabPhotos,
   type ChosenPhoto,
 } from '@/ui/dialogs/multiPhotoDocument';
+import { prefersReducedMotion } from '@/ui/dialogs/useMotionExportJob';
 import { notifyProjectFilmSaved, type PhotoFilmLaunch } from '@/ui/layout/menuBar/photoFilmEvent';
-import { Dialog, Slider, ToggleGroup } from '@/ui/primitives';
+import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -73,85 +65,12 @@ const STAGE_H = 384;
 const STAGE_PAD = 12;
 const PREVIEW_STAGE_MAX_EDGE = 960;
 const PLAYBACK_UI_STEP_MS = 80;
-const PROGRESS_DELAY_MS = 1000;
 const PROJECT_SAVE_DEBOUNCE_MS = 450;
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-interface TransportHandle {
-  setTime(seconds: number): void;
-}
-
-interface TransportBarProps {
-  readonly durationSec: number;
-  readonly playing: boolean;
-  readonly disabled: boolean;
-  readonly onTogglePlay: () => void;
-  readonly onScrub: (seconds: number) => void;
-  readonly onDifferent: () => void;
-}
-
-/** Isolated transport row updated at ~12 Hz so live playback never re-renders the settings rail. */
-const FilmTransportBar = memo(forwardRef<TransportHandle, TransportBarProps>(function FilmTransportBar(
-  { disabled, durationSec, onDifferent, onScrub, onTogglePlay, playing },
-  ref,
-) {
-  const [timeSec, setTimeSec] = useState(0);
-
-  useImperativeHandle(ref, () => ({ setTime: setTimeSec }), []);
-
-  return (
-    <div className="flex items-center gap-2.5 px-0.5">
-      <button
-        aria-label={playing ? COPY.pause : COPY.play}
-        className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded bg-control-fill text-primary transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover disabled:opacity-dim"
-        data-photo-film-play=""
-        disabled={disabled}
-        onClick={onTogglePlay}
-        type="button"
-      >
-        {playing ? <Pause size={13} /> : <Play size={13} />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <Slider
-          disabled={disabled}
-          label={COPY.scrubLabel}
-          max={Math.max(0.5, durationSec)}
-          min={0}
-          onChange={(next) => {
-            const clamped = Math.min(durationSec, Math.max(0, next));
-            setTimeSec(clamped);
-            onScrub(clamped);
-          }}
-          step={0.05}
-          value={Math.min(durationSec, timeSec)}
-          valueText={formatFilmClock(timeSec)}
-        />
-      </div>
-      <span className="numeric min-w-[74px] shrink-0 text-right text-[11px] text-secondary" data-photo-film-clock="">
-        {formatFilmClock(timeSec)} / {formatFilmClock(durationSec)}
-      </span>
-      <button
-        className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover disabled:opacity-dim"
-        data-photo-film-different=""
-        disabled={disabled}
-        onClick={onDifferent}
-        title={COPY.differentHint}
-        type="button"
-      >
-        <Shuffle aria-hidden size={12} />
-        <span>{COPY.different}</span>
-      </button>
-    </div>
-  );
-}));
+const FILM_SHAPES: readonly FilmShape[] = ['wide', 'square', 'tall'];
+const FILM_FORMATS: readonly MovingPictureFormat[] = ['mp4', 'gif'];
 
 interface SaveJobState {
   readonly format: MovingPictureFormat;
-  readonly showProgress: boolean;
   readonly percent: number | null;
 }
 
@@ -171,6 +90,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
   const formId = useId();
   const titleInputId = useId();
   const chooseRef = useRef<HTMLButtonElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
   const addMoreInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
@@ -206,7 +126,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
   const [saveJob, setSaveJob] = useState<SaveJobState | null>(null);
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
-  const transportRef = useRef<TransportHandle>(null);
+  const transportRef = useRef<MotionPlaybackBarHandle>(null);
   const timelineStripRef = useRef<PhotoFilmTimelineHandle>(null);
   const previewCacheRef = useRef<FilmPreviewBitmapCache | null>(null);
   const audioPlayerRef = useRef<FilmPreviewAudioPlayer | null>(null);
@@ -599,7 +519,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
     if (stage !== 'studio' || !open || !hydratedProject || photos.length === 0) return;
     if (timeRef.current > timeline.totalDurationSec) timeRef.current = 0;
     drawFrameAt(timeRef.current);
-    transportRef.current?.setTime(timeRef.current);
+    transportRef.current?.setPhase(timeRef.current / timeline.totalDurationSec);
   }, [drawFrameAt, hydratedProject, open, photos.length, stage, timeline.totalDurationSec]);
 
   // Imperative RAF loop + synchronized preview audio.
@@ -628,7 +548,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
       drawFrameAt(nextTime);
       if (now - lastUiSync >= PLAYBACK_UI_STEP_MS) {
         lastUiSync = now;
-        transportRef.current?.setTime(nextTime);
+        transportRef.current?.setPhase(nextTime / timeline.totalDurationSec);
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -730,12 +650,14 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
   const handleSeek = useCallback((seconds: number) => {
     const clamped = Math.min(timeline.totalDurationSec, Math.max(0, seconds));
     timeRef.current = clamped;
-    transportRef.current?.setTime(clamped);
+    transportRef.current?.setPhase(clamped / timeline.totalDurationSec);
     drawFrameAt(clamped);
     if (playing && audio) {
       audioPlayerRef.current?.start(audio, clamped, timeline.totalDurationSec);
     }
   }, [audio, drawFrameAt, playing, timeline.totalDurationSec]);
+
+  const handleScrub = useCallback((phase: number) => handleSeek(phase * timeline.totalDurationSec), [handleSeek, timeline.totalDurationSec]);
 
   const handleTogglePlay = useCallback(() => {
     setPlaying((prev) => !prev);
@@ -798,13 +720,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
 
     const controller = new AbortController();
     savingControllerRef.current = controller;
-    setSaveJob({ format: jobFormat, showProgress: false, percent: 0 });
-
-    const progressTimer = window.setTimeout(() => {
-      if (!controller.signal.aborted) {
-        setSaveJob((curr) => (curr ? { ...curr, showProgress: true } : curr));
-      }
-    }, PROGRESS_DELAY_MS);
+    setSaveJob({ format: jobFormat, percent: null });
 
     try {
       const { audioDropped, blob } = await encodePhotoFilm(
@@ -835,7 +751,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
       const fileName = filmFileName(title || 'film', jobFormat);
       downloadBlob(blob, fileName);
       actionsRef.current?.showToast(
-        audioDropped ? COPY.savedWithoutSoundNotice(fileName) : COPY.savedNotice(fileName),
+        audioDropped ? COPY.savedWithoutSoundNotice(fileName) : COPY.savedNotice(fileName, formatExportBytes(blob.size)),
         audioDropped ? 'info' : 'success',
       );
       onOpenChange(false);
@@ -843,7 +759,6 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
       if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
       setEncodeError(COPY.encodeFailed);
     } finally {
-      window.clearTimeout(progressTimer);
       savingControllerRef.current = null;
       setSaveJob(null);
     }
@@ -866,11 +781,6 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
     title,
     visuals,
   ]);
-
-  const estimatedBytes = useMemo(
-    () => estimateFilmBytes(outputDims, timeline.totalDurationSec, effectiveFormat, effectiveFormat === 'mp4' && audio !== null),
-    [audio, effectiveFormat, outputDims, timeline.totalDurationSec],
-  );
 
   const subtitle = stage === 'studio'
     ? `${COPY.photoCountLabel(photos.length)} · ${formatFilmClock(timeline.totalDurationSec)} · ${outputDims.width.toString()} × ${outputDims.height.toString()}`
@@ -899,6 +809,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               data-photo-film-start=""
               disabled={photos.length < MIN_FILM_PHOTOS}
               onClick={() => setStage('studio')}
+              ref={startRef}
               type="button"
             >
               {COPY.startFilm}
@@ -907,7 +818,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
         ) : (
           <div className="flex w-full items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
-              {saveJob?.showProgress ? (
+              {saveJob ? (
                 <div className="flex max-w-xs items-center gap-2.5" data-photo-film-progress="">
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-control-fill">
                     <div
@@ -934,7 +845,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
                 </div>
               ) : savedNoticeOn && launch.project ? (
                 <span className="text-[12px] text-secondary" data-photo-film-saved-note="">
-                  {COPY.savedWithProject}
+                  {audio && audio.blob.size > MAX_STORED_FILM_AUDIO_BYTES ? COPY.savedWithProjectNoSound : COPY.savedWithProject}
                 </span>
               ) : null}
             </div>
@@ -950,13 +861,13 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               <button
                 className={DIALOG_SUBMIT_BUTTON_CLASS}
                 data-photo-film-save=""
-                disabled={!canSave}
                 form={formId}
                 type="submit"
+                {...busyRefusal(!canSave)}
               >
                 <SteadyLabel
                   busy={saving}
-                  rest={COPY.saveLabel(effectiveFormat, COPY.aboutSize(formatExportBytes(estimatedBytes)))}
+                  rest={COPY.saveLabel(effectiveFormat)}
                   working={COPY.workingLabel(saveJob?.format ?? effectiveFormat, saveJob?.percent ?? null)}
                 />
               </button>
@@ -964,7 +875,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
           </div>
         )
       }
-      icon={Film}
+      icon={Clapperboard}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) handleCancelWork();
         else onOpenChange(true);
@@ -988,6 +899,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
           openPhotos={openPhotos}
           photos={pickerPhotos}
           shape="wide"
+          submitRef={startRef}
         />
       ) : (
         <form
@@ -1021,15 +933,33 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               </div>
             </div>
 
-            <FilmTransportBar
+            <MotionPlaybackBar
+              dataNamespace="photo-film"
               disabled={saving || !hydratedProject}
               durationSec={timeline.totalDurationSec}
-              onDifferent={handleDifferent}
-              onScrub={handleSeek}
+              durationText={formatFilmClock(timeline.totalDurationSec)}
+              formatTime={formatFilmClock}
+              initialPhase={0}
+              onScrub={handleScrub}
               onTogglePlay={handleTogglePlay}
+              pauseLabel={COPY.pause}
+              playLabel={COPY.play}
               playing={playing}
               ref={transportRef}
-            />
+              scrubLabel={COPY.scrubLabel}
+            >
+              <button
+                className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-[var(--mo-hover)] hover:bg-control-fill-hover disabled:opacity-dim"
+                data-photo-film-different=""
+                disabled={saving || !hydratedProject}
+                onClick={handleDifferent}
+                title={COPY.differentHint}
+                type="button"
+              >
+                <Shuffle aria-hidden size={12} />
+                <span>{COPY.different}</span>
+              </button>
+            </MotionPlaybackBar>
 
             <PhotoFilmTimeline
               disabled={saving || !hydratedProject}
@@ -1111,23 +1041,15 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               />
             </div>
 
-            {/* Shape */}
-            <div className="space-y-1.5">
-              <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.shapeSection}</div>
-              <ToggleGroup
-                items={[
-                  { value: 'wide', label: COPY.shapes.wide, disabled: saving || !hydratedProject },
-                  { value: 'square', label: COPY.shapes.square, disabled: saving || !hydratedProject },
-                  { value: 'tall', label: COPY.shapes.tall, disabled: saving || !hydratedProject },
-                ]}
-                label={COPY.shapeSection}
-                onValueChange={(value) => {
-                  setShape(value as FilmShape);
-                  setDirty(true);
-                }}
-                value={shape}
-              />
-            </div>
+            <MotionShapeRow
+              disabled={saving || !hydratedProject}
+              onChange={(next) => {
+                setShape(next);
+                setDirty(true);
+              }}
+              shapes={FILM_SHAPES}
+              value={shape}
+            />
 
             {/* Own sound file (no bundled music) */}
             <div className="space-y-1.5">
@@ -1191,36 +1113,21 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
               />
             </div>
 
-            {/* Format: MP4 or GIF for short films */}
-            <div className="space-y-1.5">
-              <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.formatSection}</div>
-              {mp4Supported === false ? (
-                <p className="text-[12px] leading-4 text-secondary" data-photo-film-no-mp4="">
-                  {COPY.mp4Unavailable}
-                </p>
-              ) : (
-                <ToggleGroup
-                  items={[
-                    { value: 'mp4', label: COPY.formats.mp4, disabled: saving },
-                    {
-                      value: 'gif',
-                      label: COPY.formats.gif,
-                      disabled: saving || !gifAllowed,
-                      disabledReason: !gifAllowed ? COPY.gifTooLong : undefined,
-                    },
-                  ]}
-                  label={COPY.formatSection}
-                  onValueChange={(value) => setFormat(value as MovingPictureFormat)}
-                  value={effectiveFormat}
-                />
-              )}
+            <MotionFormatRow
+              disabled={saving}
+              formats={FILM_FORMATS}
+              mp4Supported={mp4Supported !== false}
+              onChange={setFormat}
+              refused={gifAllowed ? undefined : { gif: COPY.gifTooLong }}
+              value={effectiveFormat}
+            >
               {!gifAllowed && mp4Supported !== false ? (
                 <p className="text-[11px] leading-4 text-secondary">{COPY.gifTooLong}</p>
               ) : null}
               {effectiveFormat === 'gif' && audio ? (
                 <p className="text-[11px] leading-4 text-secondary">{COPY.soundGifNote}</p>
               ) : null}
-            </div>
+            </MotionFormatRow>
 
             {encodeError ? (
               <div className="rounded bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">

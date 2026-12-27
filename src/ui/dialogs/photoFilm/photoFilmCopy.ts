@@ -1,5 +1,5 @@
 import type { MovingPictureFormat } from '@/lib/movingPicture/movingPicturePlan';
-import type { FilmShape, FilmTempo, FilmTitleStyle } from '@/lib/movingPicture/photoFilmPlan';
+import type { FilmTempo, FilmTitleStyle } from '@/lib/movingPicture/photoFilmPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PHOTO_FILM_COPY = {
@@ -45,13 +45,6 @@ export const PHOTO_FILM_COPY = {
     brisk: 'Brisk',
   } as Readonly<Record<FilmTempo, string>>,
 
-  shapeSection: 'Shape',
-  shapes: {
-    wide: 'Wide',
-    square: 'Square',
-    tall: 'Tall',
-  } as Readonly<Record<FilmShape, string>>,
-
   soundSection: 'Sound',
   addSound: 'Add sound…',
   removeSound: 'Remove sound',
@@ -61,26 +54,20 @@ export const PHOTO_FILM_COPY = {
   soundMp4Unsupported: 'This browser cannot keep sound in MP4 files. The saved file will be silent.',
   soundReadFailed: 'Could not read that audio file. Try MP3, M4A, or WAV.',
 
-  formatSection: 'Format',
-  formats: {
-    mp4: 'MP4',
-    gif: 'GIF',
-  } as Readonly<Record<MovingPictureFormat, string>>,
-  mp4Unavailable: 'This browser cannot make MP4 files. Saving as GIF instead.',
   gifTooLong: 'GIF is for short films up to 25 seconds. Use MP4 for longer films.',
 
   savedWithProject: 'Saved with this project.',
+  savedWithProjectNoSound: 'Saved with this project, but not the sound: its file is over 25 MB.',
   existingProjectFilmNote: 'This project already has a saved film.',
   replaceSavedFilm: 'Replace saved film',
-  aboutSize: (size: string) => `About ${size}`,
-  saveLabel: (format: MovingPictureFormat, sizeText: string) => `Save ${format === 'mp4' ? 'MP4' : 'GIF'} (${sizeText})`,
+  saveLabel: (format: MovingPictureFormat) => `Save ${format.toUpperCase()}`,
   workingLabel: (format: MovingPictureFormat, percent: number | null) => {
     const base = format === 'mp4' ? 'Making MP4' : 'Making GIF';
     return percent === null ? `${base}…` : `${base} · ${percent.toString()}%`;
   },
   cancel: 'Cancel',
   close: 'Close',
-  savedNotice: (name: string) => `Saved ${name}`,
+  savedNotice: (name: string, size: string) => `Saved ${name} · ${size}`,
   savedWithoutSoundNotice: (name: string) => `Saved ${name} without sound.`,
   encodeFailed: 'Could not make the film file. Try again or pick another format.',
   photoCountLabel: (count: number) => countNoun(count, 'photo'),
