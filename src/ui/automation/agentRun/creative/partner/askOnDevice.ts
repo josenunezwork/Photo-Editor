@@ -1,3 +1,5 @@
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
+import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { autoCorrectionKind, namedCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -112,9 +114,10 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     || generalImageUpscaleRequestForSource(step, source) !== null || namedCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
 
-/** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto". */
+/** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto", "why is it so gray?", "it is faded". */
 export const askOnDeviceHasOwnWayV1 = (text: string): boolean => autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null
-  || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null;
+  || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null
+  || readWhyQuestionV1(text) !== null || isOldPhotoRequest(stripConversationalEdgesV1(text));
 
 /** Words about the subject or its background: when they need an area, one click on the object gives it. */
 export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null

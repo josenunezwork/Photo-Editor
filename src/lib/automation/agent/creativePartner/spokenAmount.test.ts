@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askOnDeviceGraphV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { splitCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { analysePhotoStatistics } from './photoStatistics';
@@ -68,3 +68,6 @@ describe('why a photo looks as it does', () => {
     for (const { mend } of [why('gray', 80, 200), why('dark', 2, 90), why('dark', 190, 255)]) expect(operations(mend.text).length, mend.text).toBeGreaterThan(0);
   });
 });
+
+it.each(['it is faded', 'remove the scratches', 'crop the photo out of the album page', 'Why is it so gray?', 'why does she look so dark?', 'I like it but it is too warm', 'cinematic look at 60 percent'])(
+  '%s never leaves the device', words => expect(askOnDeviceHasOwnWayV1(words) || askOnDeviceServesV1(words, photo)).toBe(true));

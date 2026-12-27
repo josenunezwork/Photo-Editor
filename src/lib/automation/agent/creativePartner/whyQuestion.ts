@@ -34,7 +34,6 @@ export function readWhyQuestionV1(text: string): WhyQuestionV1 | null {
 export type WhyAnswerV1 = Readonly<{ answer: string; mend: Readonly<{ label: string; text: string }> }>;
 const say = (answer: string, label: string, text: string): WhyAnswerV1 => ({ answer, mend: { label, text } });
 
-const LIGHT_NAMES = { yellow: 'yellow', blue: 'blue', green: 'green', pink: 'pink' } as const;
 const LIGHT_CAUSES = { yellow: 'Lamps and evening sun do that.', blue: 'Shade and an overcast sky do that.', green: 'Fluorescent tubes and light through leaves do that.', pink: 'Some lamps and a wrong white balance do that.' } as const;
 /** Less than this, in thousandths of the white balance, nobody sees. */
 const SEEN_CAST = 60;
@@ -52,9 +51,9 @@ export function answerWhyV1({ quality, person }: WhyQuestionV1, stats: PhotoStat
   }
   const [temperature, tint] = stats.lightColor ? whiteBalanceOf(...stats.lightColor) : [0, 0];
   const cast = quality === 'yellow' ? -temperature : quality === 'blue' ? temperature : quality === 'green' ? tint : -tint;
-  const name = LIGHT_NAMES[quality], mend: readonly [string, string] = [`Take Out the ${name[0]!.toUpperCase()}${name.slice(1)}`, `It looks ${quality === 'pink' ? 'magenta' : name}`];
-  return cast >= SEEN_CAST ? say(`The light on it was ${name}, so even white and gray things look ${name}. ${LIGHT_CAUSES[quality]}`, ...mend)
-    : say(`White and gray things in it are close to neutral, so the ${name} comes from the things themselves, not from the light.`, ...mend);
+  const mend: readonly [string, string] = [`Take Out the ${quality[0]!.toUpperCase()}${quality.slice(1)}`, `It looks ${quality === 'pink' ? 'magenta' : quality}`];
+  return cast >= SEEN_CAST ? say(`The light on it was ${quality}, so even white and gray things look ${quality}. ${LIGHT_CAUSES[quality]}`, ...mend)
+    : say(`White and gray things in it are close to neutral, so the ${quality} comes from the things themselves, not from the light.`, ...mend);
 }
 
 function whyLight(quality: 'dark' | 'bright', person: boolean, stats: PhotoStatistics): WhyAnswerV1 {
