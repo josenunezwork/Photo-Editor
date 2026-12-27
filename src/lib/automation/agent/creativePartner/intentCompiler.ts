@@ -265,8 +265,8 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   grain: p1('film-grain', 'grainPermille', 200, 70),
   vignette: p1(K_VG, 'vignettePermille', -350, -120),
   temperature: p1(K_TE, F_TE, 480, 160),
-  exposure: p1(K_EX, F_EX, 350, 120, 'ev'),
-  brightness: p1(K_BC, F_BR, 150, 50),
+  exposure: p1(K_EX, F_EX, 350, 240, 'ev'),
+  brightness: p1(K_BC, F_BR, 150, 100),
   contrast: p1(K_BC, F_CO, 150, 50),
   vibrance: p1(K_VI, F_VI, 250, 80),
   saturation: p1(K_VI, F_SA, 150, 50),
@@ -1129,16 +1129,16 @@ function planPhotoAwareValues(
   }
 
   if (property === 'exposure' && direction > 0) {
-    const wanted = small ? 120 : 350 * boost;
+    const wanted = small ? 240 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
     const studioWhiteLift = singleClause && !small && studio
       && effectiveMedianLuminance < 0.35
       && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
     if (ev >= wanted) return studioWhiteLift ? [opEx(Math.min(wanted, 180 * boost)), opSh(200)] : null;
     if (!singleClause) {
-      return ev >= (small ? 80 : 180)
+      return ev >= (small ? 125 : 180)
         ? [opEx(ev)]
-        : [opBc(Math.max(small ? 75 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
+        : [opBc(Math.max(small ? 120 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
     }
     const out: [OperationKind, Values][] = [];
     if (ev >= 60) out.push(opEx(ev));
@@ -1147,13 +1147,13 @@ function planPhotoAwareValues(
     const bCap = canLiftShadows ? 225 : 280;
     const bScale = canLiftShadows ? 0.65 : 0.8;
     const hiGuard = (stats.safeHighlightByte ?? 0) >= 251 || ev >= 60 ? -8 : 0;
-    out.push(opBc(Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
+    out.push(opBc(Math.max(small ? 125 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
     if (canLiftShadows) out.push(opSh(200));
     return out;
   }
 
   if (property === 'exposure' && direction < 0) {
-    const wanted = -(small ? 120 : 350 * boost);
+    const wanted = -(small ? 240 : 350 * boost);
     const ev = safeNegativeExposureMilliEv(stats.safeShadowByte, wanted);
     if (ev <= wanted) return null;
     return [singleClause ? opBc(Math.max(-360, Math.round(wanted * 0.85))) : opEx(Math.min(-40, ev))];
