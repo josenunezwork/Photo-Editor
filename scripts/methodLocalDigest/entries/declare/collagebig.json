@@ -1,6 +1,0 @@
-{
-  "lane": "collagebig",
-  "files": ["src/lib/image/decode.worker.ts", "src/lib/image/decodeWorkerClient.ts"],
-  "kind": "equivalent",
-  "reason": "Adds an opt-in 'collage' worker request type and lets collageDecodeSession.ts use the same worker exchange; existing ImageDecodeRequest and ForeignImageDecodeRequest code paths and outputs are unchanged."
-}

@@ -1,23 +1,38 @@
 {
-  "base": "4118887537393a1f0c8532d750d91f5b463db6899149c61d333c1d67f5ea0661",
-  "result": "15d43a606627304bcacdc7b3b3dc9ce9d6da19766d1a3449969a8781a52e8c37",
+  "base": "15d43a606627304bcacdc7b3b3dc9ce9d6da19766d1a3449969a8781a52e8c37",
+  "result": "3c85ac3ea0fcf8be7d38fd27125466bd828c7ccac6fdfd77199a913863919abf",
   "declarations": [
     {
-      "lane": "askkeep",
+      "lane": "collagebig",
       "files": [
-        "src/lib/automation/generalImage/sources/types.ts"
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeWorkerClient.ts"
       ],
       "kind": "equivalent",
-      "reason": "Types only: the callback that receives the plain sentence about a paid logo print is also told whether that print was used. No code runs in this file, and a saved Look never makes a paid print, so every pixel a saved Look gives stays the same."
+      "reason": "Adds an opt-in 'collage' worker request type and lets collageDecodeSession.ts use the same worker exchange; existing ImageDecodeRequest and ForeignImageDecodeRequest code paths and outputs are unchanged."
     },
     {
-      "lane": "mb-u5-quickedit",
+      "lane": "mb-u5-looksvisible",
       "files": [
-        "src/lib/automation/generalImage/areaEdit.ts",
-        "src/lib/automation/generalImage/wholePhotoScale.ts"
+        "src/engine/ops/presets.ts",
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
       ],
       "kind": "equivalent",
-      "reason": "Two optional fields for one picture by Google. onePicture lets its photo keep its own shape and size on the way out. part is the part of the photo its card showed (directPicturePart.ts): exactly this box is cut out, with no room added and no strip widened. Only the start of that picture sets them (onePictureLaunch.ts); without them every branch reads exactly as before. A saved Look never makes such a picture, so every pixel a saved Look gives stays the same."
+      "reason": "Only the settings of the app's own Looks in the Adjust panel changed. A saved method uses neither them nor a Look's name: it takes only the mapping of its own stored treatments from treatmentMapping.ts, which is untouched. What Ask drafts for a Look by name is the same as before for all 24 Looks."
+    },
+    {
+      "lane": "mb-u5-spelling",
+      "files": [
+        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+        "src/lib/automation/generalImage/catalogueSetSummary.ts",
+        "src/lib/automation/generalImage/roleProgram.ts",
+        "src/lib/automation/generalImage/sceneModelBuilder.ts",
+        "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Spelling only: every changed line is the wording of an error, a note, a report line or a log line. No value a Look stores or a pixel is computed from changed; method names, error codes and accepted values keep their spelling."
     }
   ]
 }

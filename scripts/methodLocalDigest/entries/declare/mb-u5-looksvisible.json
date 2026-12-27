@@ -1,9 +1,0 @@
-{
-  "lane": "mb-u5-looksvisible",
-  "files": [
-    "src/engine/ops/presets.ts",
-    "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only the settings of the app's own Looks in the Adjust panel changed. A saved method uses neither them nor a Look's name: it takes only the mapping of its own stored treatments from treatmentMapping.ts, which is untouched. What Ask drafts for a Look by name is the same as before for all 24 Looks."
-}
