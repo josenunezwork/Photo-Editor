@@ -13,7 +13,9 @@ const JOINERS = /\s*(?:[,;]\s*(?!\d)|(?<!\b(?:ca?|st|nr|mrs?|dr|vol))[.!?]\s+|\n
 const LEAD = /^(?:first(?: of all)?|firstly|second(?:ly)?|third(?:ly)?|next|finally|lastly|at the end|in the end|afterwards|if possible|with)[\s,]+(?=\S)/iu;
 
 const ING: Readonly<Record<string, string>> = { cropping: 'crop', cutting: 'cut', flipping: 'flip', saving: 'save', making: 'make', resizing: 'resize', rotating: 'rotate', removing: 'remove', erasing: 'erase', duplicating: 'duplicate', scaling: 'scale', putting: 'put', hiding: 'hide', reducing: 'reduce', increasing: 'increase', smoothing: 'smooth', setting: 'set', taking: 'take', giving: 'give', blurring: 'blur', moving: 'move' };
-const plainVerb = (words: string): string => words.replace(/^(\p{L}+)ing\b/iu, (all, stem: string) => ING[all.toLowerCase()] ?? stem);
+/** "Sharpening it" is an order, "including the background" is none. */
+const plainVerb = (words: string): string => words.replace(/^(\p{L}+)ing\b/iu, (all, stem: string) =>
+  ING[all.toLowerCase()] ?? [stem, `${stem}e`].find(verb => OWN_VERB.test(verb)) ?? all);
 
 const DONE: Readonly<Record<string, string>> = { blurred: 'blur', darkened: 'darken', warmed: 'warm', cropped: 'crop', croped: 'crop', flipped: 'flip', saved: 'save', exported: 'export', resized: 'resize', rotated: 'rotate', straightened: 'straighten', sharpened: 'sharpen', brightened: 'brighten', removed: 'remove' };
 /** "Have it saved as a PNG" and "cropped to a square": what should be done to the photo, said as if it were done. */

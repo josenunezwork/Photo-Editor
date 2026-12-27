@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-scoredetail",
-  "files": [
-    "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The validator also accepts three optional numbers on a sharpen operation (blurMilliPixels, blurDegrees, blurHeldBack). An operation without them is read as before, and no Look saved until now carries them, so none comes out differently."
-}
