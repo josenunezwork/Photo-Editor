@@ -67,9 +67,11 @@ fn encode(pixels: &[u8], width: u16, height: u16, mode: u32) -> bool {
     let buffer = out();
     buffer.clear();
     if mode & 0x400 != 0 {
+        #[cfg(not(feature = "tune"))]
         let set = small::Settings::for_quality(quality);
         #[cfg(feature = "tune")]
         let set = unsafe { small::Settings::tuned(&*core::ptr::addr_of!(TUNE)) };
+        // The whole module is refused by an engine without these instructions, and the caller then writes with another encoder.
         small::encode(buffer, pixels, width as usize, height as usize, quality, mode & 0x200 != 0, set);
         return true;
     }
@@ -140,10 +142,10 @@ pub extern "C" fn encode_rgba8(ptr: *const u8, len: usize, width: u32, height: u
     if encode(pixels, width as u16, height as u16, mode) { 1 } else { out().clear(); 0 }
 }
 
-/// Tuning only (feature `tune`): eight numbers steer the small encoder in place of `Settings::for_quality`.
+/// Tuning only (feature `tune`): nine numbers steer the small encoder in place of `Settings::for_quality`.
 #[cfg(feature = "tune")]
 #[no_mangle]
-pub static mut TUNE: [f32; 8] = [0.0; 8];
+pub static mut TUNE: [f32; 9] = [0.0; 9];
 
 #[cfg(feature = "tune")]
 #[no_mangle]

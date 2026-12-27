@@ -5,12 +5,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /** sha256 of native/jpeg-wasm/jpeg_encoder.wasm as built by native/jpeg-wasm/build.sh. */
-export const JPEG_WASM_SHA256 = 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5';
+export const JPEG_WASM_SHA256 = 'd8239b955fa168457fc1f89ad77ea3df36a8f03b427eda1d00b878ad848ff409';
 export const JPEG_WASM_URL = new URL('../../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url);
 /** Recorded as `encoder.name` in reports; the crate version is part of the name. */
 export const JPEG_WASM_ENCODER_NAME = 'jpeg-encoder-wasm@0.7.1';
 
-/** Mode bits: low byte quality (1-100), bit 8 optimised Huffman tables, bit 9 progressive. Sampling is always 4:4:4. */
+/** Mode bits: low byte quality (1-100), bit 8 optimised Huffman tables, bit 9 progressive. Sampling is always 4:4:4. Bit 10 is the browser's smaller JPEG (`small.rs`), not used here. */
 export const jpegWasmMode = (quality: number, options: { optimizeHuffman?: boolean; progressive?: boolean } = {}) =>
   (quality & 0xff) | (options.optimizeHuffman ? 0x100 : 0) | (options.progressive ? 0x200 : 0);
 

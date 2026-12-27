@@ -1,24 +1,25 @@
 /**
- * Browser (and Node) loader for native/jpeg-wasm/jpeg_encoder.wasm (jpeg-encoder 0.7.1, MIT OR Apache-2.0), the
- * full-quality JPEG export's encoder: always 4:4:4, standard Annex K tables scaled by quality, as in jpeg-js.
+ * Browser (and Node) loader for native/jpeg-wasm/jpeg_encoder.wasm. Every JPEG export takes its smaller encoder
+ * (native/jpeg-wasm/src/small.rs): full color from quality 90 on, below that color at half size where the picture loses
+ * nothing by it. The CLI writes with the same binary's other encoder (jpeg-encoder 0.7.1, MIT OR Apache-2.0).
  *
- * Reached only from the lazily imported q >= 0.90 JPEG export branch, never from boot (ADR 0011, 2026-12-11 rule).
+ * Reached only from the lazily imported JPEG export branch, never from boot (ADR 0011, 2026-12-11 rule).
  * The bytes are checked against the pinned sha256 before compiling, the same pin as the CLI's Node loader
  * (scripts/marketplaceBatch/jpegWasmEncoder.ts). Every failure (fetch, digest, compile, instantiate, encoder
- * refusal, trap) resolves to null and the caller writes the file with jpeg-js instead. A load failure (fetch, digest,
+ * refusal, trap) resolves to null and the caller writes the file with jpeg-js (or, below 90, the canvas) instead. A load failure (fetch, digest,
  * compile, instantiate) or a trap sets one session latch that keeps every later export on jpeg-js, including exports
  * already waiting on the module, so the same pixels give the same bytes all session (ADR 0011 rule 2). An export that
  * finished before the latch was set keeps its WASM bytes.
  */
 
 /** sha256 of native/jpeg-wasm/jpeg_encoder.wasm; equal to the CLI loader's `JPEG_WASM_SHA256` (pinned by a test). */
-export const JPEG_WASM_SHA256 = 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5';
+export const JPEG_WASM_SHA256 = 'd8239b955fa168457fc1f89ad77ea3df36a8f03b427eda1d00b878ad848ff409';
 
 /**
- * Mode bits for a quality (1-100): baseline, standard Huffman tables, not progressive. This is what the CLI's
- * `encodeOutput` passes (`jpegWasmMode(quality)` with no options), so both write the same scan for the same pixels.
+ * Mode bits for a quality (1-100): the smaller encoder, in progressive scans. From 95 on, the quality of the Print
+ * choice, the file has one plain scan: it is 4 percent larger and opens in every print shop's program.
  */
-export const jpegWasmExportMode = (quality: number): number => quality & 0xff;
+export const jpegWasmExportMode = (quality: number): number => (quality & 0xff) | (quality >= 95 ? 0x400 : 0x600);
 
 /** After a call leaves linear memory above this, the instance is dropped (memory cannot shrink) and rebuilt. */
 const RETAIN_MEMORY_BYTES = 256 * 1024 * 1024;
