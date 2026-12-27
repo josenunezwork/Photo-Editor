@@ -189,12 +189,18 @@ export async function finishFoundSubject(
     }
   }
   if (!result || (found?.person && result === found)) return result;
+  const last = await drawnAnew(result.alpha, width, height, small, full, outline);
+  return last ? { alpha: last.alpha, unsure: result.unsure || last.doubtful, byEdges: result.byEdges } : result;
+}
+
+/** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */
+async function drawnAnew(from: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full'], outline: SubjectByOutline | null): Promise<{ readonly alpha: Uint8Array; readonly doubtful: boolean } | null> {
   const { width: w, height: h } = small, sameSize = w === width && h === height;
-  const openings = findSubjectOpenings(sameSize ? result.alpha : sampled(result.alpha, width, height, w, h), small);
+  const openings = findSubjectOpenings(sameSize ? from : sampled(from, width, height, w, h), small);
   const photo = sameSize ? small : await full();
-  if (photo?.width !== width || photo.height !== height) return result;
-  const alpha = openings.length ? clearSubjectOpenings(result.alpha, photo, openings, w, h) : result.alpha;
-  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), unsure: result.unsure || openings.some(opening => opening.doubtful), byEdges: result.byEdges };
+  if (photo?.width !== width || photo.height !== height) return null;
+  const alpha = openings.length ? clearSubjectOpenings(from, photo, openings, w, h) : from;
+  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), doubtful: openings.some(opening => opening.doubtful) };
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
@@ -212,7 +218,8 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
     const outlined = (seed === found.seed ? lookCloser(small, found, x, y) : null) ?? fitSubjectOutline(seed, found.width, found.height, small);
     const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
-    return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
+    // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
+    return alpha?.length === width * height ? (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha : null;
   };
   const thing = await cut(found.seed);
   return thing && {
