@@ -2,12 +2,15 @@ import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { hasOwnVerb, splitWishes } from '@/lib/command/steps/splitWishes';
+import { aboutTheThing } from '@/lib/command/steps/thingBefore';
+import { inWorkingOrder } from '@/lib/command/steps/wishOrder';
 
 /** Pairs that name one look, not two changes. */
 const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal)\b/giu;
 const JOINERS = /\s*(?:[,;]|\s(?:with|and|plus|then|also)\s)\s*/u;
 const FILLER = /^(?:a|an|the|some|it|this|that|too|also|please|make it|add|give it)$/u;
-const MAX_PARTS = 4;
+const MAX_PARTS = 4, MAX_JOBS = 6;
 
 /**
  * Splits one sentence that asks for several changes ("warm golden hour glow with a soft vignette") into the changes it
@@ -28,8 +31,10 @@ export function askRequestParts(words: string): readonly string[] | null {
   return parts.length < 2 ? null : parts;
 }
 
-const JOB_JOINERS = /\s*(?:[,;]\s+|[.!?]\s+|\s(?:and|then|plus|also|after that)\s)(?:(?:and|then|also|plus|after that)\s+)*/iu;
-const OBJECT = /\b(?:it|them|the copy)\b/u;
+/** "Make the colors warmer" is said of the photo. */
+const COLORS_OF_ALL = /^make (?:the|all the|its) colou?rs(?= \p{L}+er\b)/u;
+/** The search by names knows this verb from Free Transform. */
+const LEVELS_THE_PHOTO = /^(?:straighten|level) (?:it|(?:the|this|my) (?:photo|picture|image|shot|horizon))(?: out| up)?$/u;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
 /** "And keep the edges" says how, not what else. */
 const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
@@ -37,31 +42,35 @@ const CONDITION = /^(?:no|not|without|keep|leave|don't|do not|only|never)\b/u;
 const ON_SCREEN_ONLY = new Set(['View', 'Window', 'Help']);
 
 export interface AskJob { readonly command: PaletteCommand; /** The words that name it, said out in full. */ readonly words: string }
-export interface AskJobs { readonly jobs: readonly AskJob[]; /** The order said changes the result. */ readonly ordered: boolean; /** Pieces no command answers, in the person's words. */ readonly missed: readonly string[] }
+export interface AskJobs { readonly jobs: readonly AskJob[]; /** The order said changes the result. */ readonly ordered: boolean; /** Pieces no command answers, in the person's words. */ readonly missed: readonly string[]; /** The command to press two times, by its title. */ readonly twice: string | null }
 
 /** The verb a piece without one takes over: "hide" for "the guides" after "hide the rulers", "turn off" after "turn off the rulers". */
 const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|my|our|this|that|all)\b/u.exec(piece)?.[1]?.trim() ?? piece.split(' ')[0]!;
 
 /**
- * One command for each job a sentence names, in the order said. Null when it names one job only. `open` keeps the jobs
+ * One command for each job a sentence names, in the order to do them. Null when it names one job only. `open` keeps the jobs
  * Ask did not draft itself. Reading only: every job becomes a button.
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
-  const pieces = stripConversationalEdgesV1(message).replace(ONE_LOOK, look => look.replaceAll(' ', '\u0001')).split(JOB_JOINERS)
-    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece));
-  if (pieces.length < 2 || pieces.length > MAX_PARTS || pieces.some(piece => CONDITION.test(piece))) return null;
+  const pieces = splitWishes(message);
+  const level = pieces.some(piece => LEVELS_THE_PHOTO.test(piece)) ? read('straighten').slice(0, 1) : [];
+  if (pieces.length < 2 || pieces.length > MAX_JOBS || pieces.some(piece => CONDITION.test(piece))) return null;
+  const readJob = (words: string): readonly PaletteCommand[] => (level.length > 0 && LEVELS_THE_PHOTO.test(words) ? level : read(words));
   const jobs: AskJob[] = [], missed: string[] = [];
-  let verb: string | null = null, thing: string | null = null;
+  let twice: string | null = null, verb: string | null = null, thing: string | null = null;
   for (const piece of pieces) {
-    const withVerb: string[] = verb ? [`${verb} ${piece}`] : [];
-    const tries: readonly string[] = [...thing && OBJECT.test(piece) ? [piece.replace(OBJECT, `the ${thing}`)] : [], ...STARTS_WITH_A_THING.test(piece) ? [...withVerb, piece] : [piece, ...withVerb]];
+    // "Rotate it left, then again": the one button is to be pressed twice.
+    if (/^(?:(?:do )?(?:it|that|the same) )?(?:again|once more|twice)$/u.test(piece) && jobs.length > 0) { twice = jobs.at(-1)!.command.title; continue; }
+    const aboutThing = thing && aboutTheThing(piece, thing);
+    const withVerb: string[] = verb && !hasOwnVerb(piece) ? [`${verb} ${piece}`] : [];
+    const tries: readonly string[] = [...aboutThing ? [aboutThing] : [], ...STARTS_WITH_A_THING.test(piece) ? [...withVerb, piece] : [piece, ...withVerb], ...COLORS_OF_ALL.test(piece) ? [piece.replace(COLORS_OF_ALL, 'make it')] : []];
     const words: string | undefined = tries.find(said => {
-      const found = read(said)[0];
+      const found = readJob(said)[0];
       // A verb taken over must fit: "zoom in and dance" is no second zoom.
       return found !== undefined && (!withVerb.includes(said) || STARTS_WITH_A_THING.test(piece) || knows(found, piece));
     });
     // "Fill it with black" opens Fill, where the color is chosen.
-    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) : read(words)[0];
+    const command: PaletteCommand | undefined = words === undefined ? read(piece.replace(/ with .+$/u, '')).find(found => found.automation?.requiresInput) : readJob(words)[0];
     const spoken: string = words ?? piece;
     if (command) thing = thingAfter(command, spoken) ?? thing;
     if (!STARTS_WITH_A_THING.test(spoken)) verb = verbOf(spoken);
@@ -69,7 +78,7 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
     if (!command) missed.push(piece);
     else if (!jobs.some(job => job.command.id === command.id)) jobs.push({ command, words: spoken });
   }
-  return { jobs, missed, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
+  return { jobs: inWorkingOrder(jobs), missed, twice, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };
 }
 
 const plainWords = (words: string): string => ` ${words.toLowerCase().replace(/[’‘]/gu, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;

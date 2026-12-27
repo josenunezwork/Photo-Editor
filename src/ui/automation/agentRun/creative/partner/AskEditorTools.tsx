@@ -30,6 +30,8 @@ export interface AskEditorToolsProps {
   readonly numbered?: boolean;
   /** Parts of the request no command answers. */
   readonly missed?: readonly string[];
+  /** The button to press two times, by its title. */
+  readonly twice?: string;
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
   readonly onCableMissed?: (key: string | null) => void;
@@ -38,7 +40,7 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, missed = [],
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [],
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -203,6 +205,7 @@ export function AskEditorTools({
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>
+      {twice ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.pressTwice(twice)}</p> : null}
       {missed.length > 0 ? <p className="break-words text-[12px] leading-5 text-secondary" data-ask-left-out="true">{ASK_COPY.partLeftOut(missed)}</p> : null}
     </> : null}
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
