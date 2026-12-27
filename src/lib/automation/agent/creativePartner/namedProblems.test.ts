@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
 import { colourCastOperations, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
@@ -51,6 +52,32 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(exposure).toMatchObject({ kind: 'exposure' });
     expect(Math.abs((exposure as { exposureMilliEv: number }).exposureMilliEv - 2000)).toBeLessThan(250);
     expect(measuredEnhancement({ ...room([0.25, 0.25, 0.25]), draftExposureMilliEv: 2000 }, 'light')).toEqual([{ kind: 'exposure', exposureMilliEv: 350 }]);
+  });
+
+  it('gives a dark thing its own light, whatever its lit rim and the photo around it say, and a black one little', () => {
+    const thing = (paint: number) => {
+      const data = new Uint8Array(96 * 96 * 4), coverage = new Uint8Array(96 * 96);
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+        const inside = x > 20 && x < 70 && y > 20 && y < 70, v = !inside ? 245 : x < 24 ? 240 : paint;
+        data.set([v, v, v, 255], (y * 96 + x) * 4);
+        if (inside) coverage[y * 96 + x] = 255;
+      }
+      const stats = withExposureEvidence(analysePhotoStatistics(data, coverage), data, coverage)!;
+      return measuredEnhancement(stats, 'light').reduce((sum, op) => op.kind === 'exposure' ? sum + op.exposureMilliEv : sum, 0);
+    };
+    expect(thing(110)).toBeGreaterThan(1500);
+    expect(thing(110)).toBeLessThan(2200);
+    expect(thing(25)).toBeLessThan(500);
+  });
+
+  it('measures each of two faults as if the other were mended, haze and color before the light', () => {
+    expect(inMendingOrder(['it is too dark', 'crop it', "it's yellow"])).toEqual(["it's yellow", 'crop it', 'it is too dark']);
+    expect(inMendingOrder(['it is too dark', 'it looks hazy'])).toEqual(['it looks hazy', 'it is too dark']);
+    const light = (stats: ReturnType<typeof room>, words: readonly string[]) => (measuredEnhancement(besideOtherFaults(stats, words[0]!, words), 'light')[0] as { exposureMilliEv: number }).exposureMilliEv;
+    // The lamp's red is as bright as white would be under half the light; that is no light the photo has.
+    const lamp = room([0.375, 0.25, 0.12]);
+    expect(light(lamp, ['it is too dark'])).toBeLessThan(1600);
+    expect(Math.abs(light(lamp, ['it is too dark', "it's yellow"]) - 2150)).toBeLessThan(250);
   });
 
   it('takes haze off down to a true black, once', () => {

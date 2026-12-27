@@ -42,6 +42,7 @@ import {
   solveSafeContrast,
   estimateWhiteBalance,
 } from './photoCorrection';
+import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { enhancePhoto } from './unnamedFaults';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -2340,8 +2341,9 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
       }
     }
   }
-  const parsed = words.flatMap(wording => {
-    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
+  const parsed = inMendingOrder(words).flatMap(wording => {
+    const seen = !singleClause && request.photoStatistics ? { ...request, photoStatistics: besideOtherFaults(request.photoStatistics, wording, words) } : request;
+    const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), seen, singleClause, siblingAddsGrain);
     // Keep a recipe's own native order inside its step, even when several steps are requested.
     return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
       .map(item => ({ wording, ...item }));
