@@ -164,6 +164,8 @@ export interface InteractiveExportRequest extends ExportRequest {
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;
+  /** Lower lossy quality per file until it fits `maxBytes` (human batch exports). */
+  fitQualityToLimit?: true;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;
   /** Receives the finished file instead of the browser's downloads: no save, no notice, no recent entry. */
@@ -457,7 +459,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   revertToSaved?: () => Promise<void>;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
-  readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;
+  readProjectSaveDestination: (tabId?: string) => Readonly<ProjectSaveDestination>;
   readProjectSaveAttempt: () => Readonly<ProjectSaveAttempt> | null;
   exportOpenRaster: LayeredExportAction;
   exportFlattenedOpenRaster: LayeredExportAction;

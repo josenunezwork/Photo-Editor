@@ -16,7 +16,7 @@ import {
 import { ADJUSTMENT_LAYER_MENU_ROWS, adjustmentOriginMenu } from '@/lib/effect/adjustmentLayerMenuRows';
 import { effectParamDisplaySpec, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import type { AdjustmentInitialSettings } from '@/lib/effect/patternSize';
-import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 interface RangeArrayConfig {
   readonly about: string;
@@ -274,6 +274,20 @@ export function adjustmentNoOpReason(type: AdjustmentOpType, values: EditorComma
     return `${label} changes nothing with ${zeroKeys.length === 1 ? zeroKeys[0]! : 'all active settings'} at 0. Give a non-zero value for ${ask}.`;
   }
   return null;
+}
+
+/**
+ * The same sentence for an adjustment a command has just added without values, when it stands at a start that changes
+ * nothing. The step stays in History, but a program must hear that the photo looks as before. Null when it already works.
+ */
+export function untouchedAdjustmentReason(commandId: string, node: AdjustmentNode | undefined): string | null {
+  if (!node || !Object.hasOwn(ADJUSTMENT_COMMAND_VALUES, commandId)) return null;
+  const values: Record<string, number | string | boolean> = { [adjustmentOpacityParamName(node.type)]: node.opacity ?? 1 };
+  for (const [name, value] of Object.entries(node.params)) {
+    if (Array.isArray(value)) values[name] = value.find((one) => one !== 0) ?? 0;
+    else if (typeof value !== 'object') values[name] = value;
+  }
+  return adjustmentNoOpReason(node.type, values);
 }
 
 /**

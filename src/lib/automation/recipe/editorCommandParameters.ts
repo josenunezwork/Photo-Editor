@@ -65,8 +65,8 @@ export function parseEditorCommandParameters(
 
   for (const spec of specs) {
     if (!OWN_PROPERTY.call(candidate, spec.name)) {
-      if (spec.default !== undefined) parsed[spec.name] = spec.default;
-      if (spec.default !== undefined || spec.optional) continue;
+      if (spec.optional) continue;
+      if (spec.default !== undefined) { parsed[spec.name] = spec.default; continue; }
       return { code: 'params-missing', ok: false };
     }
 

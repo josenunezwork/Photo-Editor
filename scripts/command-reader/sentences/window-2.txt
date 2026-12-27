@@ -1,0 +1,2028 @@
+# editor.window.agent-run
+I want to just describe what is wrong with this photo in plain words and let the editor draft a fix
+open the chat-like helper beside my picture so I can tell it what to tweak
+I do not know which slider fixes hazy daylight so let me type what I want instead
+bring up the assistant next to the canvas so I can request a warmer mood
+I would rather explain the look I am after in a sentence than hunt through menus
+start the natural-language editing helper for this photograph
+let me talk to the built-in photo assistant about changing the background
+pull up the side pane where I can type requests and preview drafts before keeping them
+I want to tell the editor to brighten the jacket and soften the glare in my own words
+launch the prompt-based editing helper beside the image
+show me the assistant panel where I can describe edits and compare drafts
+I need help figuring out how to rescue this backlit portrait let me ask the editor directly
+open the conversational editing pane so I can try out ideas in plain English
+bring out the helper that turns written wishes into reversible photo drafts
+I want to ask the app for a golden-hour look without hunting for filters
+open the AI editing sidekick next to my photo
+let me type a plain-English instruction to tweak the colors on this shot
+start a guided edit session where I just say what should change
+bring up the text-to-edit helper for this picture
+I want to describe my changes in words and preview them on the canvas
+launch AI helper
+start prompt editor
+bring up copilot
+chat edit mode
+magic assistant
+smart helper
+text edit pane
+editing concierge
+voice-to-edit helper
+start ask
+ask helper
+launch ask
+ask panel
+show ask
+ask assistant
+use ask
+run ask
+ask mode
+hey I honestly have no idea which filter gives a moody rainy-day vibe so could you open that helper where I can just type what I want
+um I closed the assistant beside my photo earlier to get more room and now I want to bring it back so I can tell it to clean up the background
+wait I do not want to dig through five adjustment menus right now just open the natural-language helper so I can ask for a warmer tone
+I am trying to fix a weird green cast on this product shot and I would rather just explain the problem in plain words to the built-in assistant
+so I heard I can type things like make the sky deeper blue and preview a draft before keeping it can you launch that helper for me
+actually instead of doing this by hand let us open the editing assistant next to the photo and see what it drafts
+I want to tell the app to put this mug on a clean white backdrop in one sentence so please bring up the assistant workspace
+could you open the prompt helper beside the canvas so I can describe the edits I want for this portrait
+opn ask
+lanch ask assistant
+open the ask helpr
+start agnt run
+ask panl pls
+bring up askk
+opne ask editor
+open the assistant beside the photo so I can type a request
+launch the conversational helper on the side of my picture
+bring up the prompt-based assistant next to the current photo
+open the plain-language editing pane beside this image
+start the helper where I can type a wish and preview a draft
+
+# editor.window.collapse-all-panels
+the right column is way too tall and crowded fold every single panel down to its title bar
+shut all the open docks along the right edge without hiding the top menu or left tools
+I want every panel in the sidebar rolled up into a compact strip so I can breathe
+tuck away the contents of all the right-hand panels at once
+my right sidebar is a wall of sliders and lists fold every section shut
+minimize every dock panel down to its header row
+shrink all the expanded panels on the right so only their headers show
+close up every panel drawer in the dock without leaving the editor view
+I am tired of scrolling past five open docks fold them all down together
+roll up every panel on the right side so the dock looks tidy
+collapse every open section in the right column in one go
+fold all the side drawers shut while keeping the menus and toolbar visible
+pack all the panels down to their compact bars
+zip up every dock panel so none of their controls are sprawling out
+tuck all the right-side panel bodies away at once
+I want every panel folded shut before I open just the one I need
+clear the clutter inside the right dock by folding every single panel
+close all panel bodies down to their little headers
+shrink the entire stack of right panels into folded headers
+shut every drawer in the panel dock together
+fold all docks
+minimize all drawers
+roll up sidebars
+shut all palettes
+pack all panels
+tuck away palettes
+fold every inspector
+close all drawers
+compress panel stack
+dock fold all
+collapse panels
+fold all
+shut panels
+close drawers
+minimize docks
+pack panels
+fold dock
+tuck panels
+shrink docks
+wow I opened like six different panels on the right and now it is a huge mess can you just fold all of them down to their headers at once
+wait no I do not want zen mode that hides the top menu and left tools I only want to fold all the right-side panels shut
+um my panel stack is way too cluttered with sliders and lists sticking out could you minimize every dock panel together
+before I start painting I want every single drawer in the right column tucked away so I am not accidentally clicking sliders
+I hate closing these panels one by one by clicking every little arrow can you just roll all of them up in one move
+actually keep the main toolbar and menu bar right where they are just fold down every panel inside the right dock
+there is way too much going on in the right sidebar right now so pack every panel down to its title strip
+could you shut the contents of all the stacked panels on the right so I can start fresh with a tidy dock
+colapse all panls
+fold all panles
+collaps all docks
+minmize all panels
+colapse panls pls
+shut al panels
+fold evry panel
+fold every stacked panel on the right side down to its header
+collapse all panels in the right dock at once
+roll up every drawer along the right edge of the window
+minimize all right-hand panel bodies without hiding the left toolbar
+shut every panel section in the right column together
+
+# editor.window.copy-workspace-summary
+put a plain text description of my current panel layout and workspace state onto the clipboard
+I want to paste my exact dock setup and workspace settings into a support ticket
+grab a text readout of which panels are open and what layout mode I am using
+export a quick clipboard snapshot of the editor layout for a bug report
+copy a written summary of the workspace arrangement so I can send it to a teammate
+I am asking someone for troubleshooting help and need to paste my workspace details
+put a readable text overview of my panels, mode, and workspace setup on the clipboard
+let me paste a diagnostic summary of how my editor window is currently configured
+copy the text report describing my active workspace layout and open docks
+save a short text summary of my current window configuration to the clipboard
+grab workspace state as text so I can drop it into a chat message
+I need to share what workspace mode and panel arrangement I have open right now
+copy the layout details of this editor session so I can paste them into an email
+generate a clipboard text readout of my panel dock and workspace status
+put the current workspace configuration text in my copy buffer
+I want to document my exact panel layout in notes by pasting a quick summary
+copy a concise text description of the active workspace for debugging
+grab a plain-text overview of which docks are visible and how the workspace is set up
+send a written breakdown of my workspace state straight to the clipboard
+give me a pasteable summary of my current editor workspace layout
+copy layout report
+clipboard workspace info
+copy UI diagnostics
+grab dock summary
+copy window state
+workspace text snapshot
+copy shell summary
+clipboard layout readout
+copy panel setup text
+export workspace notes
+copy workspace summary
+copy layout text
+copy dock info
+grab workspace report
+copy ui summary
+clipboard workspace
+workspace readout
+copy shell state
+hey someone on the forum asked what panels and workspace mode I have open so can you put a text summary of my workspace onto the clipboard
+wait I do not want to copy the photo or the layers list I just need a plain text readout of my current workspace layout copied so I can paste it
+um I am filing a bug report about a panel behaving strangely and they want my workspace configuration text copied to the clipboard
+could you grab a quick written description of my active workspace setup so I can paste it straight into this support message
+I want to show my coworker how my panels and workspace are arranged without taking a screenshot just copy the workspace summary text
+sorry where is the button that puts the editor workspace details into my clipboard so I can paste them into a ticket
+before I reset my layout I want to paste a quick text record of my current workspace setup into my notes so copy that summary for me
+can you copy the workspace layout report to my clipboard so I can share it with the help desk
+cpy workspce sumary
+copy workpace summary
+coppy workspace sumry
+copy workspce report
+copy wrkspace summary
+cpy layout sumary
+copy a text summary of the current workspace layout to the clipboard
+put the workspace configuration readout in my clipboard right now
+copy the written summary of open panels and workspace mode to paste elsewhere
+grab the text overview of my right dock and workspace state onto the clipboard
+copy the current workspace summary text into my copy buffer
+
+# editor.window.creative-studio
+take this open photo into the dedicated studio stage for focused creative work
+I want to switch the window into the full-stage creative workspace built for this picture
+open the immersive studio environment on top of my current photograph
+move my active photo into the special creative stage without closing the editor
+launch the standalone studio view for experimenting creatively with this shot
+put this picture into the full-screen creative studio surface
+I want to work on this photo inside the dedicated studio mode
+enter the creative studio stage so I can focus on styling this photograph
+bring up the full-window creative stage for my open image
+take the current document into the creative studio experience
+open the creative studio view over the regular editor interface
+step into the creative studio workspace with the photo I have open right now
+switch into the dedicated creative stage for exploring looks on this picture
+start the creative studio surface for my active photograph
+open the special creative studio environment for this shot
+launch the creative stage where this photo gets its own focused workspace
+send my current image into the creative studio view
+pull up the creative studio stage on this open document
+transition from the regular editor into the creative studio surface
+open the full creative studio workspace for this photo
+studio stage
+open studio view
+launch studio mode
+creative stage
+studio workspace
+enter studio
+photo studio mode
+creative suite view
+dedicated studio
+immersive studio
+open studio
+creative studio mode
+launch studio
+go studio
+studio view
+start studio
+open creative stage
+use studio
+show studio
+hey I have my product shot open and I want to take it into that dedicated creative studio stage where the rest of the menus step out of the way
+wait I do not mean the project hub with all my folders I want to open the creative studio workspace for this one photo I have open right now
+um where did the creative studio view go in the window menu could you launch it on my active picture
+I heard there is a full-screen creative studio surface built into the editor so can we open that for this portrait
+actually before I export this shot let us jump into the creative studio stage and try working on it there
+I am done with the regular panels for a minute so please launch the creative studio view over my current photograph
+could you open the creative studio experience for the image currently on screen
+let us move this open photograph into the creative studio stage right now
+cretive studio
+opn creative studo
+creative studo pls
+launch cretive studio
+open creativ studio
+creativ studio mode
+crtive studio
+open the creative studio stage for this open photo
+launch the creative studio view on the active image right now
+take the current photograph into creative studio mode
+enter the full-screen creative studio workspace for this picture
+open creative studio over the main editor window for this photo
+
+# editor.window.expand-all-panels
+all my right-side panels are folded shut and I want every single one opened back up
+unfold every collapsed drawer along the right edge so I can see all my controls again
+open up the bodies of all the stacked panels in the right dock at once
+I rolled everything up earlier and now I need all the right-hand panels expanded together
+spread out every panel in the right column so none of them are minimized to headers
+unroll every folded dock section in one move
+show the full contents of all panels in the right sidebar again
+pop open every collapsed panel in the dock without clicking each header one by one
+restore every folded drawer in the right column to its open state
+I want all my stacked panels unfolded so I can scan layers, color, and history together
+open every minimized panel body along the right side of the workspace
+unfold the entire stack of right-hand panels at once
+bring every collapsed panel drawer back out so its sliders and lists are visible
+expand every closed section in the right dock together
+undo the folding of all my right-side panels in a single click
+open up all the tucked-away panel drawers along the right edge
+let every panel in the sidebar show its full controls again
+uncollapse all the right-hand dock panels at once
+make every folded panel in the right column open up together
+reveal the contents of every minimized panel in the dock right now
+unfold all docks
+open all drawers
+unroll all palettes
+maximize all panels
+spread all inspectors
+show all dock bodies
+unfold palette stack
+open every drawer
+expand every inspector
+unroll sidebars
+expand panels
+unfold all
+open drawers
+unroll docks
+open all
+show drawers
+uncollapse all
+expand docks
+earlier I folded every single panel on the right down to its header and now I do not want to click them open one by one so expand all of them at once
+wait I am not trying to switch workspaces or reset my layout I just want all the collapsed panels in the right column unfolded again
+um every drawer in my right sidebar is minimized to a tiny bar right now could you open all of them back up together
+I need to see my sliders and lists across the whole right dock so please unroll every collapsed panel in one go
+sorry I collapsed everything to get a clean look and now I am back to editing so unfold all the right-side panels for me
+instead of clicking five little arrows down the right edge just expand every panel drawer at once
+can you pop open all the folded panels in the dock so their controls are visible again
+let us unfold the whole right panel stack right now so everything is open
+expnd all panls
+unfold all panles
+expand all doks
+open al panels
+expnad all panels
+unfol all panels
+exapnd panels pls
+unfold every collapsed panel in the right dock at once
+expand all folded drawers along the right edge of the window
+open every minimized panel body in the right column together
+unroll all right-side panels so their sliders and lists are visible
+expand the entire stack of collapsed panels on the right side
+
+# editor.window.focus-automation-panel
+put my typing cursor straight into the Ask prompt box so I can start writing right away
+move keyboard focus into the Ask area without making me click with the mouse
+I want to type my next edit instruction into Ask immediately give it keyboard focus
+jump my cursor into the Ask input field so my next keystrokes go there
+direct keyboard input to the Ask assistant pane right now
+put focus on the Ask box so I can dictate or type what should change
+my keys are still hitting the canvas instead of the Ask box put focus in Ask
+send the text caret straight to the Ask prompt area
+activate keyboard control inside the Ask pane so I can type a request
+make the Ask input box the active focused control on screen
+shift keyboard focus away from the canvas and into Ask
+I am working keyboard-only and need focus placed inside the Ask prompt
+drop my cursor into the Ask assistant box so I can write a follow-up
+move input focus directly to Ask so pressing Enter sends my prompt
+focus the Ask field so I do not have to reach for the trackpad
+put the active typing focus on the Ask panel right now
+route my keyboard strokes straight into the Ask box
+hand focus over to the Ask input area
+switch active focus onto the Ask prompt so I can start typing immediately
+place the blinking cursor inside the Ask box
+focus prompt box
+cursor to assistant
+activate assistant input
+focus AI box
+focus chat input
+select prompt field
+keyboard to assistant
+focus command prompt
+target assistant input
+caret to ask box
+cursor in ask
+target ask
+activate ask box
+keyboard to ask
+focus prompt
+ask input focus
+put cursor ask
+select ask box
+hey I am trying to type a request into Ask but my keystrokes keep triggering canvas tools instead can you put keyboard focus into Ask
+wait Ask is already sitting there beside my photo I just need my typing cursor placed right inside the Ask box so I can start writing
+um my hands are on the keyboard and I do not want to grab the mouse just move input focus straight into the Ask field
+every time I press a letter it picks a brush tool instead of typing my edit wish so please focus the Ask box for me
+sorry I do not want to open the pro automation dock I specifically want keyboard focus inside the Ask prompt right now
+could you put the active cursor into Ask so I can type make it warmer and hit Enter without clicking
+I am using keyboard navigation only today so shift focus directly into the Ask pane
+let us move keyboard focus over to the Ask input box immediately
+focs ask
+focus askk
+put cursr in ask
+focsu ask panel
+focs automation panel
+keybord focus ask
+focus ask box pls
+put keyboard focus into the Ask input box right now
+move the typing cursor straight into the Ask pane
+shift active keyboard control from the canvas to the Ask box
+focus the Ask prompt area so my next keystrokes type into it
+place the text caret directly inside the Ask panel
+
+# editor.window.go-to-channels-panel
+move keyboard focus into the color channels dock so I can step through red, green, and blue with arrow keys
+put active keyboard control on the Channels panel in the Pro layout
+I want my arrow keys to navigate the red, green, blue, and alpha list give the Channels panel focus
+shift keyboard focus from the canvas straight into the Channels dock in Pro workspace
+place input focus on the Channels panel so I can toggle color plates using the keyboard
+my keyboard is still targeting the image put focus inside the Pro Channels panel
+route keyboard navigation directly into the Channels inspector
+activate keyboard focus on the Channels dock so I do not have to click it with a mouse
+hand active focus over to the Channels panel in Pro mode
+I am navigating strictly by keyboard and need focus inside the RGB channels list
+direct focus to the Pro workspace Channels panel right now
+put the focus ring on the Channels panel so I can work with alpha masks via keys
+move cursor and keyboard control into the Channels panel in Pro
+make the Channels dock the actively focused panel on screen
+switch keyboard focus over to the RGB and alpha Channels panel
+I want to step between the red and blue channel rows using my keyboard focus that panel
+target keyboard input at the Channels panel in Pro workspace
+bring active keyboard focus straight to the Channels dock
+place the keyboard focus highlight on the Channels inspector
+set keyboard focus inside the Pro Channels panel
+focus RGB dock
+focus color channels
+keyboard to channels
+activate channels inspector
+focus alpha list
+target channel palette
+focus component dock
+focus channel stack
+select channels pane
+keyboard focus RGB
+focus rgb panel
+target channels
+keyboard channels
+focus alpha dock
+focus pro channels
+channels keyboard
+focus channel list
+activate channels
+hey I am working without a mouse right now and I want to step down from the red channel to the blue channel using my arrow keys so put keyboard focus on the Channels panel
+wait I know I am in the simpler layout right now and that panel only lives in Pro so switch if needed and put keyboard focus straight into the Channels panel
+um my keys are still controlling the canvas instead of the alpha list could you shift active focus into the Channels panel in Pro workspace
+I am trying to toggle the green channel visibility with the keyboard and nothing happens because focus is elsewhere so focus the Channels panel
+actually do not hide or close the Channels dock I just need keyboard focus placed right inside it
+could you move the focus ring over to the Channels panel in Pro so I can navigate the RGB rows with keys
+I want keyboard control inside the color channels list right now so focus that panel for me
+please direct active input focus into the Channels panel in Pro workspace
+focs chanels panel
+focus chnnels in pro
+focsu channels dock
+keybord focus channels
+focus channles panel
+focs rgb channels
+focus chanels pls
+put keyboard focus on the red, green, and blue Channels panel in Pro
+move active keyboard control into the Pro Channels panel right now
+shift the focus ring from the canvas to the Channels dock in Pro
+focus the Channels panel in Pro workspace so I can use arrow keys on RGB and alpha
+place keyboard focus inside the Pro workspace Channels panel
+take me straight to the red, green, blue, and alpha plates inside the Pro layout
+jump over to the color-component list so I can inspect the individual plates
+bring me directly to the alpha and RGB breakdown in the advanced workspace
+navigate straight to the Pro color-plates drawer even if it is currently folded
+switch my view over to the individual channel stack in Pro mode
+lead me to the red, green, and blue separation list on the right
+I want to head straight over to the Pro component inspector to check an alpha mask
+hop over to the color-separation section in the full workstation layout
+bring me right into the Pro RGB plates card so I can look at the blue channel
+move me over to the alpha-mask and component tray in the advanced dock
+take me directly to the Pro channel breakdown without hiding it if it is already open
+jump straight to the RGB separation view in the right column
+switch over to the individual color plates in Pro workspace
+bring me over to the component list where alpha transparency lives
+head straight to the Pro color-channel stack right now
+navigate over to the red, green, and blue plates drawer
+hop directly into the Pro channel inspector so I can isolate a color plate
+take me to the alpha and RGB list in the full layout
+go straight to the Pro Channels drawer on the right
+bring me to the Channels view in Pro workspace
+switch to plates
+hop to alpha
+visit color components
+navigate to channels
+head to RGB list
+jump to separation
+go to plates
+visit channel stack
+move to alpha list
+jump to channels
+channels view
+to rgb plates
+visit channels
+channels tab
+head to channels
+hop to rgb
+to pro channels
+go channels
+hey I need to inspect the blue plate for noise and I do not care if it is folded or tucked away just take me straight to it in Pro
+wait I do not want to toggle it off if it is already sitting open on the right just jump me straight over to the RGB plates drawer
+um I am in the simple layout right now and I want to hop over to the alpha and color components section in the full workspace
+could you bring me directly to the red, green, and blue list so I can check where the transparency mask sits
+sorry I lost track of where the color-separation drawer is in my stack just take me right to it
+let us head straight over to the Pro component breakdown so I can look at the red plate
+I want to visit the individual color plates in Pro without accidentally closing the drawer if it is visible
+please navigate me straight to the Channels dock in Pro workspace
+go to chanels panel
+jump to chnnels pro
+goto channels in pro
+take me to channles
+go to rgb chanels
+hop to chanels pro
+goto chanels pls
+take me straight to the red, green, and blue plates in Pro workspace
+jump over to the Pro alpha and RGB list on the right side
+navigate directly to the Channels drawer in Pro mode
+switch over to the Pro color-component section so I can inspect the green plate
+bring me straight to the Channels view in the Pro right column
+
+# editor.window.go-to-color-panel
+put keyboard focus into the Color panel so I can adjust the swatches and sliders with keys
+move active keyboard control onto the Color dock without using the mouse
+my arrow keys are still nudging the canvas shift focus into the Color panel
+place the focus ring on the Color inspector so I can type a hex code right away
+direct keyboard input straight to the Color picker dock
+activate keyboard focus inside the Color panel right now
+I am navigating by keyboard and need active focus on the Color panel
+hand keyboard control over to the Color swatches and wheel dock
+make the Color panel the actively focused control in the sidebar
+route my keystrokes into the Color panel so I can enter RGB values
+shift focus away from the photo and onto the Color panel
+target keyboard focus at the Color dock in the right sidebar
+put the active focus highlight inside the Color panel
+I want to tab through the hue, saturation, and lightness fields focus the Color panel
+give keyboard focus to the Color panel so I can pick a foreground tint by keys
+move input focus straight into the Color inspector
+set active keyboard focus on the Color dock right now
+bring keyboard control into the Color panel so I do not have to click it
+place keyboard focus inside the Color sliders and swatches panel
+focus the Color panel so my typing goes into the color fields
+focus swatches
+focus color picker
+keyboard to color
+activate color wheel
+focus palette dock
+target color sliders
+focus foreground dock
+focus tint panel
+select color inspector
+keyboard color focus
+target color
+focus hex field
+keyboard color
+color dock focus
+focus picker
+activate color
+focus color panel
+color keyboard
+hey I want to type a specific six-digit hex value into the color box without touching my trackpad can you put keyboard focus into the Color panel
+wait the Color panel is already visible on the right I just need my keyboard focus moved inside it so I can tab through the sliders
+um every time I hit a number key it changes layer opacity instead of typing a color value so please focus the Color panel for me
+I am working strictly from the keyboard right now and I want to step through my saved swatches so put active focus on the Color dock
+sorry do not hide the Color panel just move the focus ring straight into it so I can adjust the values with arrow keys
+could you direct keyboard control into the Color panel so I can type the exact foreground shade
+my cursor is stuck on the canvas and I need to adjust the color sliders by keyboard so focus the Color panel
+please shift active input focus over to the Color panel right now
+focs color panel
+focus colr dock
+focsu color panel
+keybord focus color
+focus clour panel
+focs colour dock
+focus colr pls
+put keyboard focus into the Color panel so I can type a hex code
+move active keyboard control straight to the Color dock on the right
+shift the focus ring from the photo to the Color panel
+focus the Color panel so my keys control the foreground and background values
+place keyboard focus inside the Color panel right now
+take me straight to the swatches and wheel so I can pick a new paint shade
+jump over to the hue and tint picker on the right side
+bring me directly to the foreground and background shade selector
+navigate straight to the pigment drawer even if it is currently folded
+switch my active tab over to the tint and swatch box
+lead me to the color-mixing area so I can grab a warm cream for painting
+I want to head straight over to the hue wheel and saved swatches
+hop over to the shade-picking section in the sidebar
+bring me right into the palette and hex-code card
+move me over to the foreground-tint tray on the right edge
+take me directly to the swatch picker without hiding it if it is already open
+jump straight to the color-selection view in the right column
+switch over to the hue sliders and swatches tab
+bring me over to the paint-shade chooser right now
+head straight to the color wheel and hex input area
+navigate over to the swatch drawer so I can sample a clean neutral
+hop directly into the tint selector in the sidebar
+take me to the foreground and background picker tab
+go straight to the Color drawer on the right
+bring me to the Color tab
+switch to wheel
+hop to picker
+visit tint box
+navigate to palette
+head to hues
+jump to pigments
+go to swatches
+visit shade chooser
+move to wheel
+jump to color
+color tab
+to swatches
+visit color
+switch to color
+head to color
+hop to hue wheel
+to color wheel
+go color
+hey I want to pick a deep navy for my brush and I do not want to close the sidebar if it is already showing just take me straight to the swatches
+wait I am on the Layers tab right now and I want to switch over to the hue wheel and tint picker
+um my shade selector is folded up somewhere in the right column could you jump me directly to it
+could you bring me straight to the foreground and background picker so I can grab a soft warm white
+sorry I lost where the color wheel went in my dock just navigate me right over to it
+let us head straight over to the swatches and hex sliders so I can dial in a brand shade
+I want to visit the tint picker without accidentally toggling it off if it is already visible
+please navigate me straight to the Color section in the sidebar
+go to colr panel
+jump to colur tab
+goto color dock
+take me to clour
+go to colr wheel
+hop to color panl
+goto colr pls
+take me straight to the swatches and hex box to pick a deep blue
+jump over to the Color tab on the right side of the window
+navigate directly to the foreground and background picker drawer
+switch over to the hue wheel so I can enter a six-digit hex code
+bring me straight to the Color view in the right column
+
+# editor.window.go-to-history-panel
+put keyboard focus into the History panel so I can walk back through my steps with arrow keys
+move active keyboard control onto the History list without reaching for the mouse
+I want to use up and down arrows to inspect earlier edit states give the History panel focus
+shift keyboard focus away from the canvas and straight into the History dock
+place the focus ring on the History panel so I can step through undo states by keyboard
+my keys are still hitting the tool bar instead of the undo list focus the History panel
+direct keyboard navigation right into the History inspector
+activate keyboard focus inside the History panel right now
+hand keyboard control over to the History steps dock
+I am working keyboard-only and need focus inside the History panel
+make the History list the actively focused panel in the sidebar
+route my arrow keys into the History panel so I can compare past states
+target keyboard focus at the History dock on the right
+put the active focus highlight inside the History panel
+give keyboard focus to the History panel so I can trigger a snapshot or record button by key
+move input focus straight into the History timeline dock
+set active keyboard focus on the History panel right now
+bring keyboard control into the History list so I do not have to click each state
+place keyboard focus inside the undo History panel
+focus the History panel so my arrow keys move up and down the edit log
+focus undo list
+focus edit log
+keyboard to history
+activate history stack
+focus timeline dock
+target undo panel
+focus action log
+focus step list
+select history pane
+keyboard history focus
+target history
+keyboard history
+focus undo
+history dock focus
+focus steps
+activate history
+focus history panel
+history keyboard
+hey I want to use my up and down arrow keys to walk back five steps and compare how the lighting looked so put keyboard focus into the History panel
+wait I do not want to undo one step right now I just want keyboard focus inside the History list so I can browse all my past states
+um my arrow keys are nudging the active layer instead of moving through the edit log could you focus the History panel for me
+I am navigating without a mouse today and I want to reach the record button inside the History dock so give that panel keyboard focus
+sorry do not close or toggle the History panel just put the focus ring straight into it
+could you move active input focus over to the History panel so I can step through my saved states with keys
+my focus is stuck on the canvas and I need keyboard control over the History stack right now
+please shift keyboard focus into the History panel in the sidebar
+focs histry panel
+focus histoy dock
+focsu history panel
+keybord focus history
+focus hisotry list
+focs undo history
+focus histry pls
+put keyboard focus into the History panel so I can step back with arrow keys
+move active keyboard control straight to the History dock on the right
+shift the focus ring from the canvas to the History panel
+focus the History panel so my arrow keys walk through the edit steps
+place keyboard focus inside the History panel right now
+take me straight to the list of past edits so I can jump back to an earlier version
+jump over to the undo timeline on the right side
+bring me directly to the recorded steps and revision log
+navigate straight to the edit-log drawer even if it is currently folded
+switch my active tab over to the step-by-step undo list
+lead me to the revision trail so I can compare how the photo looked ten moves ago
+I want to head straight over to the edit timeline and record button
+hop over to the past-states section in the sidebar
+bring me right into the snapshot and undo-log card
+move me over to the action-trail tray on the right edge
+take me directly to the revision list without hiding it if it is already open
+jump straight to the edit-steps view in the right column
+switch over to the undo-states tab right now
+bring me over to the step log where I can set a before point
+head straight to the edit-trail area so I can save my steps
+navigate over to the revision drawer to see everything I did to this shot
+hop directly into the timeline of changes in the sidebar
+take me to the undo log tab
+go straight to the History drawer on the right
+bring me to the History tab
+jump to timeline
+switch to undo log
+hop to revisions
+visit edit trail
+navigate to steps
+head to past states
+jump to action log
+go to checkpoints
+visit undo stack
+move to log
+jump to history
+history tab
+to undo list
+visit history
+switch to history
+head to history
+hop to steps
+to edit log
+go history
+hey I want to see how this portrait looked before I added the vignette and I do not want to close the dock if it is open just take me straight to the edit log
+wait I am on the Adjust tab right now and I want to switch over to the list of past steps
+um my undo timeline is folded up somewhere in the right column could you jump me directly to it
+could you bring me straight to the revision list so I can right-click an earlier state and mark it as Before
+sorry I lost where the step log went in my dock just navigate me right over to it
+let us head straight over to the edit trail so I can hit record before I do the next sequence
+I want to visit the undo stack without accidentally toggling it off if it is already visible
+please navigate me straight to the History section in the sidebar
+go to histry panel
+jump to histoy tab
+goto history dock
+take me to hisotry
+go to undo histry
+hop to history panl
+goto histry pls
+take me straight to the edit log so I can jump back 5 steps
+jump over to the History tab on the right side of the window
+navigate directly to the undo timeline drawer
+switch over to the revision list so I can check my earlier states
+bring me straight to the History view in the right column
+
+# editor.window.go-to-layers-panel
+put keyboard focus into the Layers panel so I can step up and down the stack with arrow keys
+move active keyboard control onto the Layers dock without touching the mouse
+I want to use my keyboard to pick, rename, and toggle layers give the Layers panel focus
+shift keyboard focus away from the canvas and straight into the Layers list
+place the focus ring on the Layers panel so I can navigate masks and groups by key
+my arrow keys are moving pixels instead of walking the layer stack focus the Layers panel
+direct keyboard navigation right into the Layers inspector
+activate keyboard focus inside the Layers panel right now
+hand keyboard control over to the Layers dock on the right
+I am working keyboard-only and need active focus inside the Layers panel
+make the Layers stack the actively focused panel in the sidebar
+route my keystrokes into the Layers panel so I can select layers without clicking
+target keyboard focus at the Layers dock
+put the active focus highlight inside the Layers panel
+give keyboard focus to the Layers panel so I can jump between adjustment layers with keys
+move input focus straight into the Layers stack dock
+set active keyboard focus on the Layers panel right now
+bring keyboard control into the Layers list so I do not have to grab the trackpad
+place keyboard focus inside the Layers panel
+focus the Layers panel so my arrow keys walk through every layer row
+focus layer stack
+focus stack dock
+keyboard to layers
+activate layer list
+focus composite list
+target layer tree
+focus layer palette
+focus sheet stack
+select layers pane
+keyboard layers focus
+target layers
+keyboard layers
+layers dock focus
+focus tree
+activate layers
+focus layers panel
+layers keyboard
+hey I am trying to use my arrow keys to move down from the top adjustment to the background layer but it keeps nudging the photo instead so put keyboard focus into the Layers panel
+wait the Layers panel is already open on the right I just need keyboard focus placed inside it so I can rename and pick layers without the mouse
+um I am navigating with keys only right now could you shift active focus over to the Layers dock
+every time I hit delete or an arrow key it hits the canvas instead of the layer list so please focus the Layers panel for me
+sorry do not hide the Layers panel I only want the focus ring placed right inside the Layers stack
+could you direct keyboard control into the Layers panel so I can step through my groups and masks using keys
+my cursor is stuck on the canvas and I need to work inside the layer tree by keyboard so focus the Layers panel
+please move active input focus into the Layers panel right now
+focs layrs panel
+focus layes dock
+focsu layers panel
+keybord focus layers
+focus layres stack
+focs layer list
+focus layrs pls
+put keyboard focus into the Layers panel so I can walk the stack with arrow keys
+move active keyboard control straight to the Layers dock on the right
+shift the focus ring from the canvas to the Layers panel
+focus the Layers panel so my keys navigate layers, groups, and masks
+place keyboard focus inside the Layers panel right now
+take me straight to the layer stack so I can rearrange my overlays and masks
+jump over to the stacked sheets list on the right side
+bring me directly to the composite tree where blend modes and opacity live
+navigate straight to the stack drawer even if it is currently folded
+switch my active tab over to the sheets and masks list
+lead me to the layer hierarchy so I can see which adjustment sits on top
+I want to head straight over to the layer order and mask icons
+hop over to the composite-stack section in the sidebar
+bring me right into the blend-mode and visibility card
+move me over to the sheet-order tray on the right edge
+take me directly to the layer list without hiding it if it is already open
+jump straight to the composite view in the right column
+switch over to the layers and masks tab right now
+bring me over to the stack where I can toggle an eyeball or group
+head straight to the layer tree so I can drag the text above the vignette
+navigate over to the sheets drawer to check my clipping masks
+hop directly into the composite list in the sidebar
+take me to the layer-stack tab
+go straight to the Layers drawer on the right
+bring me to the Layers tab
+jump to stack
+switch to sheets
+hop to layer tree
+visit composite list
+navigate to overlays
+head to mask stack
+jump to blend list
+go to sheet order
+visit layer list
+move to stack
+layers tab
+to layer stack
+visit layers
+switch to layers
+head to layers
+hop to stack
+to layer list
+go layers
+hey I need to drag my logo above the color grade and I do not want to hide the sidebar if it is already showing just take me straight to the stack
+wait I am on the Color tab right now and I want to switch over to the list of layers and masks
+um my composite stack is folded up somewhere in the right column could you jump me directly to it
+could you bring me straight to the sheet order so I can turn off the top adjustment eyeball
+sorry I lost where the layer tree went in my dock just navigate me right over to it
+let us head straight over to the composite list so I can check which mask is active
+I want to visit the layer stack without accidentally toggling it off if it is already visible
+please navigate me straight to the Layers section in the sidebar
+go to layrs panel
+jump to layes tab
+goto layers dock
+take me to layres
+go to layer stck
+hop to layers panl
+goto layrs pls
+take me straight to the Layers tab on the right side of the window
+jump over to the composite stack so I can reorder the top 3 layers
+navigate directly to the Layers drawer in the right column
+switch over to the layer list so I can check the background sheet
+bring me straight to the Layers view right now
+
+# editor.window.go-to-navigator-panel
+put my keyboard control onto the tiny bird's-eye map in the Pro sidebar so I can pan by keys
+shift the active highlight to the thumbnail overview in the advanced layout
+I want my arrow keys to steer the viewport frame inside the mini-map dock
+route keystrokes straight into the zoomed-out overview tray in Pro mode
+place the active ring on the panning thumbnail box so I do not need a mouse
+my keys are still hitting the canvas instead of the little zoom slider in the overview section
+hand keyboard navigation over to the Pro bird's-eye preview drawer
+make the mini-map inspector the active tab target on screen
+direct input control to the small framing guide in the right column
+I am navigating strictly by keys and need the viewport map widget active
+move the caret over to the zoom-percentage box inside the Pro overview pane
+set keyboard attention onto the miniature canvas map so I can nudge the viewing rectangle
+transfer active selection from the main photo to the panning map card
+let my keyboard drive the overview slider inside the advanced dock
+target the thumbnail radar box for immediate keyboard interaction
+give the panning preview strip active key control in Pro mode
+switch keyboard priority to the miniature view box on the right edge
+activate key control inside the bird's-eye zoom module
+put the blinking input highlight inside the Pro panning map
+send keyboard focus straight to the Navigator inspector in Pro
+focus mini-map
+keyboard to radar
+activate bird's-eye
+target overview box
+key control map
+select panning widget
+focus zoom map
+activate thumbnail frame
+keyboard viewport map
+target radar
+active overview
+keyboard navigator
+focus viewport box
+panning focus
+focus overview
+map key control
+focus pro map
+hey I am zoomed in at four hundred percent and working without a trackpad so could you put keyboard control into the little bird's-eye map in Pro
+wait do not close or hide the thumbnail map just put the active ring inside it so my keys can steer the viewing box
+um I know I am in the simpler layout right now and that zoom map only lives in the full setup so switch over and put keyboard attention on it
+every time I press plus or an arrow it changes the wrong thing instead of the overview zoom slider so route my keys into that mini-map
+sorry I do not want to open the main zoom menu I just want my typing cursor inside the Pro overview box
+could you shift active input over to the miniature map on the right so I can adjust the framing rectangle by keyboard
+my hands are staying on the keys today so transfer active control to the bird's-eye preview pane
+please place keyboard focus inside the Pro Navigator dock right now
+focs navgator panel
+keybord to minimap
+focus navigaotr in pro
+actvate navigtor dock
+focs pro navgator
+keybrd focus birdseye
+focus navgator pls
+put keyboard control on the Pro mini-map for the top-left corner of the shot
+move active key input into the Pro overview slider to set 200 percent
+shift the focus ring from the canvas to the right-side thumbnail map in Pro
+direct keyboard control to the Navigator box in Pro mode right now
+place the active highlight inside the Pro bird's-eye panning dock
+take me straight to the tiny bird's-eye overview map inside the Pro layout
+jump over to the miniature canvas radar so I can drag my viewing box around
+bring me directly to the zoomed-out thumbnail map in the advanced workspace
+navigate straight to the Pro panning-preview drawer even if it is currently folded
+switch my view over to the little viewport map and zoom slider in Pro mode
+lead me to the bird's-eye framing box on the right so I can see where I am zoomed in
+I want to head straight over to the Pro thumbnail radar without hiding it if it is already open
+hop over to the miniature map section in the full workstation layout
+bring me right into the Pro panning guide card so I can slide around a giant panorama
+move me over to the viewport-overview tray in the advanced dock
+take me directly to the Pro mini-map view in the right column
+jump straight to the bird's-eye zoom drawer in Pro workspace
+switch over to the thumbnail-overview widget in the Pro sidebar
+bring me over to the small canvas map where I can drag the red framing rectangle
+head straight to the Pro panning inspector right now
+navigate over to the miniature view box in the full layout
+hop directly into the Pro overview map so I can locate the top edge of the photo
+take me to the bird's-eye radar drawer in Pro mode
+go straight to the Pro Navigator drawer on the right
+bring me to the Navigator view in Pro workspace
+switch to radar
+hop to bird's-eye
+visit overview map
+navigate to navigator
+head to panning box
+jump to zoom map
+go to thumbnail map
+visit viewport radar
+move to mini-map
+jump to navigator
+navigator view
+to mini-map
+visit navigator
+navigator dock
+head to navigator
+hop to radar
+to pro navigator
+go navigator
+hey I am zoomed way in on a big street panorama and lost my bearings so take me straight to that little bird's-eye map in Pro
+wait I do not want to close the mini-map if it is already open on the right just jump me directly over to it
+um I am in the basic layout right now and I want to hop over to the thumbnail panning map in the full workspace
+could you bring me directly to the miniature viewport radar so I can drag the viewing rectangle to the bottom corner
+sorry I lost track of where the bird's-eye overview is folded up in my stack just take me right to it
+let us head straight over to the Pro zoom-map drawer so I can see what part of the portrait I am looking at
+I want to visit the panning overview in Pro without accidentally hiding it if it is visible
+please navigate me straight to the Navigator dock in Pro workspace
+go to navgator panel
+jump to minimap pro
+goto navigator in pro
+take me to navigaotr
+go to pro minimap
+hop to navgator pro
+goto navgator pls
+take me straight to the Pro bird's-eye map so I can drag to the top-right corner
+jump over to the Pro thumbnail overview on the right side
+navigate directly to the Navigator drawer in Pro mode
+switch over to the Pro zoom-map box showing my 300 percent viewport
+bring me straight to the Navigator view in the Pro right column
+
+# editor.window.go-to-project-panel
+put my keyboard control into the Pro sidebar card that lists the other shots in this shoot
+shift the active highlight to the in-editor batch strip so I can step between sibling photos with keys
+I want my arrow keys to walk through the catalog thumbnails docked on the right in Pro
+route keystrokes straight into the docked shoot-files list without leaving the photo editor
+place the active ring on the Pro batch drawer so I do not have to grab the mouse
+my keys are still hitting the canvas instead of the docked collection tray
+hand keyboard navigation over to the right-side shoot browser in Pro mode
+make the docked album list the active tab target on screen
+direct input control to the in-editor set browser in the right column
+I am navigating strictly by keys and need the Pro collection widget active
+move active key attention into the docked gallery strip beside my open photo
+set keyboard priority onto the Pro sidebar list of sibling pictures
+transfer active selection from the main canvas to the docked shoot inspector
+let my keyboard step through the other items in this set from the Pro dock
+target the docked catalog box for immediate keyboard interaction
+give the in-editor shoot tray active key control in Pro workspace
+switch keyboard input to the docked collection card on the right edge
+activate key control inside the Pro photo-set module
+put the input highlight inside the docked Project pane in Pro
+send keyboard focus straight to the Project inspector in Pro
+focus shoot dock
+keyboard to set list
+activate batch tray
+target docked album
+key control catalog
+select shoot widget
+focus pro collection
+activate gallery dock
+keyboard set browser
+focus project dock
+project dock focus
+key shoot list
+target batch tray
+active collection
+keyboard project
+focus pro shoot
+docked set focus
+focus batch dock
+catalog key control
+focus pro project
+hey I do not want to leave the editor for the full hub screen I just want keyboard control inside the small docked list of shoot photos on the right in Pro
+wait my arrow keys are nudging the layer instead of stepping to the next thumbnail in the Pro collection drawer so shift active key control there
+um I know the sidebar list of sibling shots only appears in the full workspace so switch if needed and put the active ring inside it
+I am sorting through a product batch without touching the trackpad and need my keys driving the docked gallery strip in Pro
+sorry do not hide the right-side shoot list just give it active keyboard attention so I can browse thumbnails
+could you route my keystrokes into the Pro collection tray beside the canvas
+my hands are staying on the keyboard right now so transfer input focus to the docked set browser
+please place keyboard focus inside the Pro Project dock right now
+focs projct panel
+keybord to pro project
+focus prject in pro
+actvate project dock
+focs pro projct
+keybrd focus shoot dock
+focus projct pls
+put keyboard control into the Pro docked list of all 12 shoot photos
+move active key input to the right-side batch drawer in Pro mode
+shift the focus ring from the canvas to the Pro collection strip on the right
+direct keyboard control to the docked Project box in Pro workspace
+place the active highlight inside the Pro sidebar shoot list
+take me straight to the docked sidebar list of sibling photos from this shoot in Pro
+jump over to the in-editor batch strip on the right without leaving my open photo
+bring me directly to the Pro collection drawer so I can glance at the other shots in this set
+navigate straight to the docked catalog list in the advanced workspace even if it is folded
+switch my view over to the right-side shoot browser in Pro mode
+lead me to the docked album thumbnails beside my canvas
+I want to head straight over to the Pro photo-set inspector without going back to the full hub screen
+hop over to the in-editor batch section in the full workstation layout
+bring me right into the docked gallery card on the right edge in Pro
+move me over to the sibling-shots tray inside the Pro editor dock
+take me directly to the docked shoot drawer without hiding it if it is already open
+jump straight to the Pro set-browser view in the right column
+switch over to the docked collection strip in Pro workspace
+bring me over to the sidebar list of pictures belonging to this shoot
+head straight to the Pro batch inspector right now
+navigate over to the docked gallery drawer beside the open photograph
+hop directly into the in-editor shoot tray in Pro mode
+take me to the docked catalog list in the full layout
+go straight to the Pro Project drawer on the right
+bring me to the docked Project view in Pro workspace
+jump to shoot dock
+switch to batch tray
+hop to set strip
+visit docked album
+navigate to shoot list
+head to catalog dock
+jump to batch strip
+go to gallery dock
+visit pro shoot
+move to set dock
+go to project dock
+jump to project dock
+project dock view
+to shoot strip
+visit project dock
+pro project drawer
+head to project dock
+hop to batch dock
+to pro project
+go project dock
+hey I do not want to leave the editor for the full hub screen I just want to jump straight over to that small docked list of shoot photos on the right in Pro
+wait do not close the batch strip if it is already visible on the right just take me straight to it
+um I am in the basic layout right now and I want to hop over to the in-editor shoot browser in the full workspace
+could you bring me directly to the docked collection drawer beside my canvas so I can pick another shot from this set
+sorry I lost where the sidebar photo-set tray is folded up in my Pro stack just take me right to it
+let us head straight over to the docked catalog list in Pro while keeping my current photo open
+I want to visit the right-side shoot strip in Pro without accidentally hiding it if it is already showing
+please navigate me straight to the docked Project section in Pro workspace
+go to projct panel
+jump to pro projct
+goto project dock pro
+take me to prject panel
+go to pro shoot dock
+hop to projct in pro
+goto projct dock pls
+take me straight to the Pro docked list of all 8 photos in this shoot
+jump over to the in-editor batch strip on the right side in Pro
+navigate directly to the docked Project drawer in Pro mode
+switch over to the Pro sidebar collection tray beside the canvas
+bring me straight to the docked Project view in the Pro right column
+
+# editor.window.go-to-properties-panel
+put my keyboard control into the sliders area where exposure, looks, and tone live
+shift the active highlight to the tuning drawer so I can nudge brightness and contrast with keys
+I want my tab key to step through the look strength and color sliders on the right
+route keystrokes straight into the editing controls inspector without touching the mouse
+place the active ring on the tone and settings tray so I can type exact numbers
+my keys are still hitting the canvas instead of the exposure and clarity fields
+hand keyboard navigation over to the adjustments box on the right edge
+make the tuning inspector the active tab target on screen
+direct input control to the look and slider card in the right column
+I am navigating strictly by keys and need the settings widget active
+move the caret over to the contrast field inside the tuning section
+set keyboard attention onto the photo controls pane so I can dial in values by key
+transfer active selection from the main canvas to the slider drawer
+let my keyboard drive the highlights and shadows controls in the sidebar
+target the grading controls box for immediate keyboard interaction
+give the tone-tweaking strip active key control right now
+switch keyboard priority to the parameter sliders on the right
+activate key control inside the editing settings module
+put the blinking input highlight inside the Adjust inspector
+send keyboard focus straight to the Adjust dock
+focus sliders
+keyboard to tuning
+activate tone dock
+target settings box
+key control looks
+select grading widget
+focus parameters
+activate controls tray
+keyboard sliders
+key sliders
+target tuning
+active controls
+keyboard adjust
+focus tone box
+slider focus
+focus settings
+looks key control
+focus properties
+hey I want to type exact numbers into the exposure and warmth fields without reaching for the trackpad so put keyboard control into the sliders area
+wait the Adjust tab is already open on the right I just need the active ring placed inside it so my tab and arrow keys move through the sliders
+um every time I type a number it changes layer opacity instead of the contrast value so route my keystrokes into the tuning drawer
+I am tweaking a whole batch of portraits by keyboard only and need active input inside the tone and looks card
+sorry do not hide the sidebar just give the parameter controls active keyboard attention
+could you move my typing cursor over to the slider inspector on the right edge
+my hands are staying on the keyboard right now so transfer active control to the grading settings pane
+please place keyboard focus inside the Adjust dock right now
+focs adjust panel
+keybord to adjst
+focus proprties panel
+actvate adjust dock
+focs adjst sliders
+keybrd focus tone
+focus adjst pls
+put keyboard control into the Adjust sliders so I can type plus 15 contrast
+move active key input into the right-side tuning drawer right now
+shift the focus ring from the photo to the tone and looks inspector
+direct keyboard control to the Adjust box on the right edge
+place the active highlight inside the editing parameters dock
+take me straight to the sliders and looks where I tweak brightness, contrast, and tone
+jump over to the tuning tab on the right side so I can dial in warmth and clarity
+bring me directly to the tone controls and preset looks drawer
+navigate straight to the editing parameters even if the drawer is currently folded
+switch my active tab over to the grading sliders and layer settings
+lead me to the exposure and saturation controls on the right edge
+I want to head straight over to the looks and tone inspector
+hop over to the photo-tweaking section in the sidebar
+bring me right into the slider and look-strength card
+move me over to the color-grading controls tray on the right
+take me directly to the parameter sliders without hiding them if they are already open
+jump straight to the tuning view in the right column
+switch over to the looks and adjustments tab right now
+bring me over to the controls where I can tweak highlights, shadows, and vibrance
+head straight to the editing-settings area so I can pull the strength slider
+navigate over to the tuning drawer to adjust this active layer's properties
+hop directly into the tone-and-looks card in the sidebar
+take me to the sliders tab
+go straight to the Adjust drawer on the right
+bring me to the Adjust tab
+switch to tuning
+hop to looks
+visit tone controls
+navigate to grading
+head to parameters
+jump to settings
+go to tweaks
+visit controls tab
+move to sliders
+jump to adjust
+adjust tab
+to sliders
+visit adjust
+switch to adjust
+head to adjust
+hop to grading tab
+to properties
+go adjust
+hey I want to pull down the highlights and try a warm preset look and I do not want to close the dock if it is open just take me straight to the sliders
+wait I am on the Layers tab right now and I want to switch over to the tone and looks controls
+um my tuning drawer is folded up somewhere in the right column could you jump me directly to it
+could you bring me straight to the exposure and contrast sliders so I can tweak this portrait
+sorry I lost where the editing parameters went in my dock just navigate me right over to them
+let us head straight over to the looks and tone tab so I can soften the shadows a bit
+I want to visit the sliders card without accidentally toggling it off if it is already visible
+please navigate me straight to the Adjust section in the sidebar
+go to adjst panel
+jump to adjst tab
+goto adjust dock
+take me to proprties
+go to adjst sliders
+hop to adjust panl
+goto adjst pls
+take me straight to the Adjust tab on the right side of the window
+jump over to the tone sliders so I can dial in warmth and exposure
+navigate directly to the Adjust drawer in the right column
+switch over to the looks and parameters tab right now
+bring me straight to the Adjust view on the right
+
+# editor.window.go-to-scopes-panel
+put my keyboard control onto the histogram and waveform readout in the Pro sidebar
+shift the active highlight to the exposure meter drawer in the advanced layout
+I want my keys to switch between RGB parade, waveform, and vectorscope inside the meter box
+route keystrokes straight into the technical graphs tray in Pro mode
+place the active ring on the luminance chart widget so I do not need a mouse
+my keys are still hitting the canvas instead of the color-balance graph controls
+hand keyboard navigation over to the Pro metering inspector
+make the histogram and vectorscope card the active tab target on screen
+direct input control to the exposure-graph section in the right column
+I am navigating strictly by keys and need the Pro measurement graphs active
+move active key attention into the waveform and parade pane
+set keyboard priority onto the brightness-distribution readout on the right
+transfer active selection from the main photo to the technical meter drawer
+let my keyboard cycle the graph modes inside the Pro analysis box
+target the color-telemetry widget for immediate keyboard interaction
+give the exposure-analysis strip active key control in Pro workspace
+switch keyboard input to the histogram card on the right edge
+activate key control inside the Pro signal-meter module
+put the input highlight inside the Pro Scopes inspector
+send keyboard focus straight to the Scopes dock in Pro
+focus histogram
+keyboard to waveform
+activate vectorscope
+target parade box
+key control meters
+select telemetry widget
+focus graphs
+activate analysis tray
+keyboard scopes
+key meters
+target histogram
+active waveform
+keyboard parade
+focus pro graphs
+meter focus
+focus charts
+scopes key control
+focus pro scopes
+hey I am grading skin tones without touching the mouse and I want to flip between waveform and vectorscope by keyboard so put key control onto the meter box in Pro
+wait do not hide the graphs on the right just place the active ring inside them so my keys work on the readout buttons
+um I know the histogram and parade live in the full layout so switch over if needed and put keyboard attention on that analysis drawer
+every time I press a key it triggers a canvas tool instead of switching the waveform mode so route my input into the Pro metering box
+sorry I do not want to close the technical charts I only want active keyboard control inside them
+could you shift input focus over to the Pro exposure graphs on the right edge
+my hands are staying on the keyboard today so transfer active selection to the vectorscope and histogram pane
+please place keyboard focus inside the Pro Scopes dock right now
+focs scops panel
+keybord to histgram
+focus scpoes in pro
+actvate scopes dock
+focs pro scops
+keybrd focus waveform
+focus scops pls
+put keyboard control on the Pro histogram and RGB parade box
+move active key input into the right-side exposure meters in Pro mode
+shift the focus ring from the photo to the Pro waveform and vectorscope tray
+direct keyboard control to the Scopes dock in Pro workspace
+place the active highlight inside the Pro luminance and color graphs
+take me straight to the histogram and waveform meters inside the Pro layout
+jump over to the exposure and color-balance graphs so I can check for clipped highlights
+bring me directly to the RGB parade and vectorscope in the advanced workspace
+navigate straight to the Pro metering drawer even if it is currently folded
+switch my view over to the luminance chart and color telemetry in Pro mode
+lead me to the technical exposure graphs on the right so I can check skin-tone alignment
+I want to head straight over to the Pro analysis graphs without hiding them if they are already open
+hop over to the brightness-distribution section in the full workstation layout
+bring me right into the Pro waveform and histogram card
+move me over to the signal-meter tray in the advanced dock
+take me directly to the Pro telemetry view in the right column
+jump straight to the histogram and parade drawer in Pro workspace
+switch over to the exposure-analysis widget in the Pro sidebar
+bring me over to the graphs where I can spot crushed blacks or blown whites
+head straight to the Pro color-meter inspector right now
+navigate over to the vectorscope and luminance chart in the full layout
+hop directly into the Pro measurement graphs so I can verify pure white backdrop levels
+take me to the technical readout drawer in Pro mode
+go straight to the Pro Scopes drawer on the right
+bring me to the Scopes view in Pro workspace
+jump to histogram
+switch to waveform
+hop to vectorscope
+visit RGB parade
+navigate to meters
+head to graphs
+jump to telemetry
+go to exposure chart
+visit analysis dock
+move to meters
+jump to scopes
+scopes view
+to histogram
+visit scopes
+scopes dock
+head to scopes
+hop to waveform
+to pro scopes
+go scopes
+hey I think the sky highlights might be clipping and I do not want to close the dock if it is open just take me straight to the histogram and waveform in Pro
+wait I am in the basic layout right now and I want to hop over to the RGB parade and exposure meters in the full workspace
+um my technical graphs are folded up somewhere in the right column could you jump me directly to them
+could you bring me straight to the vectorscope so I can check if the skin tones sit along the line
+sorry I lost track of where the luminance chart is in my Pro stack just take me right to it
+let us head straight over to the Pro metering drawer so I can check if my product background hits pure white
+I want to visit the exposure graphs in Pro without accidentally hiding them if they are already visible
+please navigate me straight to the Scopes dock in Pro workspace
+go to scops panel
+jump to histgram pro
+goto scopes in pro
+take me to scpoes
+go to pro wavform
+hop to scops pro
+goto scops pls
+take me straight to the Pro histogram and RGB parade on the right side
+jump over to the Pro exposure meters to check if highlights hit 100 percent
+navigate directly to the Scopes drawer in Pro mode
+switch over to the Pro waveform and vectorscope view right now
+bring me straight to the Scopes section in the Pro right column
+
+# editor.window.open-documents
+show me a list of every photo I currently have open in tabs so I can jump between them
+I have way too many tabs across the top and cannot read their titles pull up the active-files picker
+bring up the window that lists all my currently loaded pictures in one place
+let me see every open canvas right now so I can pick the one I want to switch to
+I lost track of which portrait is in which tab show me the full roster of open pictures
+open the dialog showing every document currently loaded in this editor session
+give me an overview of all active photo tabs so I can hop to the right one quickly
+I have twenty shots open at once and need a clean list to find the red jacket file
+pull up the switcher for all photographs currently open in the workspace
+show all active documents in a picker instead of making me squint at tiny tab headers
+I want to browse the list of photos already open in this window without opening new files from disk
+display every currently open image tab in one tidy list
+bring up the loaded-photos directory so I can jump to another open tab
+my top tab bar is overflowing show me the complete list of open pictures
+let me choose from the documents already loaded in the editor right now
+open the active-tabs window so I can see which photos have unsaved marks
+show a clean menu of all open canvases in this session
+I need to hop between a dozen open files pull up the open-files list
+give me the quick switcher for every picture currently open in tabs
+bring up the list of all active editor tabs at once
+active tabs list
+open files switcher
+loaded photos list
+tab overview dialog
+document switcher
+active canvases
+open tabs picker
+running files list
+switch open photo
+all active tabs
+open documents
+open tabs
+active files
+loaded photos
+list tabs
+show open files
+tab switcher
+active docs
+open photos
+docs list
+hey I have like fifteen product photos open across the top bar and the names are all cut off can you show me the list of every document currently open
+wait I do not want to browse my computer folders to load a new file I want to see the list of photos that are already open in tabs right now
+um I am trying to find the wide landscape shot I opened ten minutes ago among all these tabs could you pull up the open-documents list
+my top strip is completely packed with tabs and I cannot tell which one is which so open the active-documents picker for me
+sorry not the full project library just show me the dialog with the photos currently loaded in this editor window
+could you bring up the switcher of all open canvases so I can jump straight to the bride portrait
+I want to see every currently open photo in one clean list instead of clicking through tabs one by one
+please open the window listing all my active open documents right now
+opn documnts
+show opn tabs
+open documetns list
+list opne photos
+opn docs pls
+actve documents list
+opne documents
+show me all 12 currently open photo tabs in one list
+pull up the Open Documents dialog to switch between my active tabs
+list every currently open photograph across the top tab bar
+bring up the picker for all active documents loaded in this session
+show the full list of currently open photos so I can jump to another tab
+
+# editor.window.project-hub
+leave this single photo and take me back to the main screen where all my projects and folders live
+I want to return to the library view showing all my shoots, cards, and recent work
+go back to the home hub so I can pick a different project or start a new batch
+take me out of the single-image editor to the main projects dashboard
+show me the full-screen library of all my photo collections and start options
+I am done with this shot bring me back to the main screen with all my project cards
+switch out of the editor canvas to the central hub where I manage shoots and recents
+open the main library screen so I can import a new folder of product photos
+take me back to the overview of every project stored on this computer
+I want to see all my client shoots as cards instead of editing one picture
+leave the photo workspace and head to the home library screen
+bring up the full-window dashboard for browsing projects, recents, and new shoots
+return to the central projects screen where I can cull or batch-edit a whole set
+go to the top-level library screen to open another shoot
+exit the single-photo view and show my full collection of projects
+take me to the home screen where I create new projects or pick an existing one
+switch from the editor back to the projects browser
+show me the main dashboard of all shoots and recent pictures
+open the full library view to manage my projects and batches
+go back to the Project Hub screen
+projects dashboard
+home library
+main hub
+all projects screen
+collections home
+shoots browser
+library view
+start dashboard
+project gallery
+home screen
+all projects
+go home
+my projects
+library hub
+open hub
+back to hub
+projects view
+show hub
+hey I just finished retouching this mug and now I want to leave the editor and go back to the main screen with all my project cards
+wait I do not want the tiny docked list in the Pro sidebar I want to exit the single-photo view and open the full library screen with all my shoots
+um where is the button that takes me back to the home dashboard where I can import a fresh folder or pick another client shoot
+I want to check my other projects and my recent files list so take me back to the central projects hub
+sorry not the list of open tabs I mean the main full-screen library where every project card lives
+could you leave this canvas for a moment and bring up the main projects dashboard
+I need to start a brand-new product catalog shoot so take me out of this photo and back to the hub
+please take me to the Project Hub screen right now
+go to projct hub
+opne project hub
+projects hub pls
+prject hub screen
+back to projct hub
+proejct hub
+leave the editor and take me back to the main Project Hub screen
+go from this open photo to the full library of all my projects
+open the central Project Hub dashboard to browse my shoots and recents
+switch out of the single-photo editor into the full Project Hub view
+return to the main Project Hub screen where all project cards live
+
+# editor.window.reset-workspace
+my panels, rulers, and guides are a total mess put the whole editor layout back to factory defaults
+I dragged docks everywhere and hid half my tools restore the original starting arrangement
+wipe out my custom panel positions and bring the workspace back to how it looked on day one
+everything on screen feels jumbled return the panels and guides to a clean fresh layout
+start the window layout over from scratch without touching my photograph or layers
+put every panel, ruler, and guide back in its default starting spot
+I broke my sidebar layout by moving too many drawers restore the default workspace
+clean up this chaotic screen arrangement and revert the UI layout to its initial state
+undo all my workspace customizations and give me the fresh out-of-the-box setup
+bring the docks, rulers, and guides back to standard defaults while leaving my edits intact
+my right sidebar is completely scrambled restore the original layout
+discard my messy panel tweaks and start afresh with the default window setup
+put the editor chrome back to its clean starting state without altering the picture
+I accidentally dragged things into weird spots restore the standard workspace arrangement
+clear out all my layout changes and revert panels and guides to default
+give me a clean slate for the panels and workspace without losing any work on my photo
+return the whole dock and view setup to its original factory layout
+fix my jumbled sidebar and toolbars by restoring the initial workspace defaults
+throw away my custom dock layout and reset the screen back to default
+restore the starting Workspace arrangement
+default layout
+factory UI
+restore docks
+fresh layout
+revert workspace
+clean slate UI
+standard setup
+wipe layout tweaks
+initial workspace
+restore defaults
+reset workspace
+fresh workspace
+restore layout
+reset docks
+clean layout
+factory layout
+reset ui
+default workspace
+oh man I dragged three panels out of order and turned on a bunch of weird guides can you just put the whole workspace back to how it started
+wait I do not want to undo the edits on my photograph or delete my layers I only want the panels, rulers, and guides put back to factory defaults
+um my right dock is completely scrambled and half my controls are missing could you restore the original starting workspace arrangement
+I tried customizing my panel order this morning and I hate how it turned out so wipe my layout tweaks and start afresh
+sorry I do not just want to switch between essentials and pro I want a full reset of the workspace layout back to defaults
+could you return all my panels, rulers, and guides to their standard out-of-the-box spots
+everything in the editor window looks messy right now so please give me a clean default layout without touching the image
+please run a full workspace reset back to the initial arrangement
+rest workspce
+reset workpace
+resett workspace pls
+restor default workspace
+rset workspace
+reset wrkspace
+reest layout defaults
+put all panels, rulers, and guides back to their factory default layout
+reset the entire workspace arrangement without touching my open photo
+restore the editor docks and view setup to their original starting state
+discard all custom panel positions and revert the workspace to defaults
+reset the workspace layout back to how it looked on day one
+
+# editor.window.toggle-automation-panel
+show or hide the Pro dock where my saved batch routines and repeatable actions live
+open the Automation drawer in the advanced workspace so I can manage my recorded workflows
+bring up the Pro sidebar section for repeatable photo scripts and batch recipes
+I want to add or remove the Automation dock in the Pro right column
+close the Automation drawer in my Pro sidebar to free up space
+turn on the Pro panel where my saved automations are stored
+hide the repeatable-workflows dock on the right edge in Pro mode
+switch to the full layout and open the Automation drawer for my batch routines
+I cannot find my saved batch-action drawer in the sidebar bring it back
+toggle visibility of the Pro Automation inspector on the right
+show the batch-automation section inside the Pro panel stack
+remove the Automation card from my Pro right dock for now
+open the Pro workflows drawer where repeatable edits are listed
+turn off the Automation dock in Pro mode while I focus on painting
+bring back the hidden Automation drawer in the advanced workspace
+show or close the Pro panel dedicated to repeatable batch routines
+I need the Automation drawer visible in Pro so I can check my saved routines
+tuck away the Pro Automation section from the right column
+open the Automation panel in the Pro workspace dock
+toggle the Automation panel on or off in Pro
+toggle batch dock
+show routines panel
+hide workflows dock
+pro automation drawer
+batch actions panel
+toggle scripts dock
+show automation pro
+hide automation dock
+open workflows panel
+automation dock toggle
+toggle automation
+open automation
+hide automation
+pro automation
+show automation
+automation dock
+batch panel
+workflows dock
+hey I am in the basic layout right now and I want to open the Automation drawer in Pro so I can see my saved batch routines
+wait I do not mean the Ask assistant box where I type a sentence I want to show or hide the Automation dock in the Pro sidebar
+um I hid the Automation drawer from my Pro right column earlier and now I want to bring it back into view
+the Automation card is taking up room in my Pro sidebar while I retouch a single portrait so hide it for now
+sorry do not run an automation right away just open the Automation panel in the Pro workspace so I can look at it
+could you toggle the Pro Automation drawer on the right edge so I can check my recorded workflows
+I need to see the batch-routines section in the Pro dock right now so open it up for me
+please toggle the Automation panel in Pro workspace
+toggel automtion panel
+opn automation in pro
+hide automtion dock
+automtion panel pro
+togle automation panl
+open automaton panel
+pro automtion pls
+open the Automation drawer in the Pro workspace right column
+hide the Automation panel from my Pro sidebar right now
+toggle visibility of the Pro Automation dock on the right edge
+bring back the hidden Automation panel inside Pro workspace
+show or hide the Pro Automation drawer where saved routines live
+
+# editor.window.toggle-channels-panel
+show or hide the Pro dock that displays red, green, blue, and alpha plates
+open the color-components drawer in the advanced workspace so I can inspect an alpha mask
+bring back the hidden RGB-plates section in my Pro right column
+I am done checking the blue plate hide the Channels drawer in Pro to save room
+turn on the Pro panel where individual color separations live
+close the alpha and RGB inspector on the right edge in Pro mode
+switch to the full workstation and open the color-channels drawer
+my RGB-plates card vanished from the Pro sidebar bring it back into view
+toggle visibility of the Pro color-separation dock on the right
+show the individual color-plates section inside the Pro panel stack
+remove the RGB-components card from my Pro right dock for now
+open the Pro alpha-mask and channel-breakdown drawer
+turn off the color-plates dock in Pro mode while I focus on cropping
+add the hidden Channels drawer back to the advanced workspace
+show or close the Pro panel dedicated to red, green, blue, and alpha
+I need the RGB-separation drawer visible in Pro so I can check clipping per plate
+tuck away the Pro color-plates section from the right column
+open the Channels panel in the Pro workspace dock
+toggle the Channels panel on or off in Pro
+reveal or hide the Pro color-channels inspector
+toggle RGB dock
+show plates panel
+hide alpha dock
+pro channels drawer
+color plates panel
+toggle separation dock
+show channels pro
+hide channels dock
+open RGB panel
+channels dock toggle
+toggle channels
+open channels
+hide channels
+pro channels
+show channels
+channels dock
+rgb panel
+plates dock
+hey I am in the basic layout right now and I want to open the Channels drawer in Pro so I can inspect the red, green, and blue plates
+wait I hid the RGB-plates section from my Pro right column earlier and now I want to bring it back into view
+um the alpha and color-components card is taking up space in my Pro sidebar while I just crop so close it for now
+I do not only want to jump to it I want to toggle the Channels drawer off in my Pro dock
+sorry I cannot see the red, green, blue, and alpha panel anywhere in my sidebar could you turn it back on in Pro
+could you toggle visibility of the Pro color-plates drawer on the right edge
+I need to see the individual color separations in the Pro dock right now so open that drawer for me
+please open or toggle the Channels panel in Pro workspace
+toggel chanels panel
+opn channels in pro
+hide chnnels dock
+chanels panel pro
+togle channels panl
+open channles panel
+pro chanels pls
+open the red, green, blue, and alpha Channels drawer in Pro workspace
+hide the Channels panel from my Pro sidebar right now
+toggle visibility of the Pro Channels dock on the right edge
+bring back the hidden Channels panel inside Pro workspace
+show or hide the Pro RGB and alpha drawer on the right
+
+# editor.window.toggle-color-panel
+show or hide the sidebar dock where the hue wheel and paint swatches live
+open the swatch and tint-picker drawer so I can choose a foreground shade
+bring back the hidden color-mixing section in my right column
+I am done painting hide the swatches drawer in my dock to free up space
+turn on the panel where the hex picker and foreground-background chips live
+close the hue-wheel inspector on the right edge while I retouch
+my paint-swatches card vanished from the sidebar bring it back into view
+toggle visibility of the tint-selector dock on the right
+show the color-wheel section inside the right panel stack
+remove the swatches card from my right dock for now
+open the foreground and background shade-chooser drawer
+turn off the pigment-picker dock while I focus on cropping
+add the hidden Color drawer back to my right sidebar
+show or close the panel dedicated to hues, tints, and saved swatches
+I need the hex-code and swatch drawer visible so I can pick a warm cream
+tuck away the color-wheel section from the right column
+open the Color panel in the right dock
+toggle the Color panel on or off
+reveal or hide the swatches and hue inspector
+pop open the shade-picker panel in the sidebar
+toggle swatches dock
+show wheel panel
+hide picker dock
+color wheel drawer
+paint swatches panel
+toggle tint dock
+hide color dock
+open picker panel
+color dock toggle
+toggle color
+open color
+hide color
+show color
+close color
+color dock
+swatches panel
+wheel dock
+picker panel
+hey I accidentally hid my swatches and hue wheel from the right column earlier can you bring that drawer back into view
+wait I do not need the color picker while I am just straightening horizons so close that card in my sidebar to make more room
+um where did the foreground and background shade drawer go could you turn it back on for me
+I want to toggle the tint-and-swatch section off in my dock for a minute while I work on layers
+sorry I am not trying to change the photo's color balance I just want to open or hide the Color panel on the right
+could you toggle visibility of the hue-wheel drawer on the right edge
+I need the swatches and hex-code box open in my sidebar right now so turn it on
+please open or toggle the Color panel in the workspace
+toggel colr panel
+opn color dock
+hide colur panel
+colr panel pls
+togle color panl
+open clour panel
+show colr dock
+open the Color panel on the right side so I can pick a deep red swatch
+hide the swatches and wheel panel from my right dock right now
+toggle visibility of the Color dock on the right edge
+bring back the hidden Color panel in the sidebar
+show or hide the foreground and background Color drawer on the right
+
+# editor.window.toggle-history-panel
+show or hide the sidebar dock where my list of past edit steps lives
+open the undo-timeline drawer so I can see every change I made to this shot
+bring back the hidden revision-log section in my right column
+I am done checking earlier states hide the edit-log drawer in my dock to save room
+turn on the panel where undo steps, snapshots, and the record button live
+close the action-trail inspector on the right edge while I paint
+my undo-steps card vanished from the sidebar bring it back into view
+toggle visibility of the revision-trail dock on the right
+show the edit-timeline section inside the right panel stack
+remove the past-states card from my right dock for now
+open the step-by-step undo drawer so I can set a before point
+turn off the revision-log dock while I focus on masking
+add the hidden History drawer back to my right sidebar
+show or close the panel dedicated to past edit states and recording
+I need the edit-log drawer visible so I can browse my earlier versions
+tuck away the undo-timeline section from the right column
+open the History panel in the right dock
+toggle the History panel on or off
+reveal or hide the edit-steps inspector
+pop open the undo-log panel in the sidebar
+toggle timeline dock
+show undo panel
+hide log dock
+edit trail drawer
+revision list panel
+toggle steps dock
+show timeline
+hide history dock
+open undo panel
+history dock toggle
+toggle history
+open history
+hide history
+history dock
+undo panel
+steps dock
+timeline panel
+hey I accidentally closed my list of past edits from the right column earlier can you bring that drawer back into view
+wait I do not need the undo timeline sitting open while I am just cropping so hide that card in my sidebar to free up space
+um where did the revision log with the record button go could you turn it back on for me
+I want to toggle the edit-steps section off in my dock for a minute while I work on color
+sorry I am not trying to undo my last brushstroke I just want to open or hide the History panel on the right
+could you toggle visibility of the undo-log drawer on the right edge
+I need the list of past states open in my sidebar right now so turn it on
+please open or toggle the History panel in the workspace
+toggel histry panel
+opn history dock
+hide histoy panel
+histry panel pls
+togle history panl
+open hisotry panel
+show histry dock
+open the History panel on the right side so I can see my last 10 steps
+hide the edit-log panel from my right dock right now
+toggle visibility of the History dock on the right edge
+bring back the hidden History panel in the sidebar
+show or hide the undo History drawer on the right
+
+# editor.window.toggle-layers-panel
+show or hide the sidebar dock where my stacked sheets, masks, and blend modes live
+open the composite-stack drawer so I can see all my overlays and groups
+bring back the hidden layer-tree section in my right column
+I am only working on a single flat snapshot hide the stack drawer in my dock to save room
+turn on the panel where layer order, opacity, and visibility eyeballs live
+close the composite-list inspector on the right edge while I inspect the frame
+my layer-stack card vanished from the sidebar bring it back into view
+toggle visibility of the sheets-and-masks dock on the right
+show the layer-hierarchy section inside the right panel stack
+remove the composite-tree card from my right dock for now
+open the stacked-sheets drawer so I can organize my adjustments and text
+turn off the layer-list dock while I focus on cropping a single photo
+add the hidden Layers drawer back to my right sidebar
+show or close the panel dedicated to layers, groups, and clipping masks
+I need the layer-stack drawer visible so I can check which mask is active
+tuck away the composite-stack section from the right column
+open the Layers panel in the right dock
+toggle the Layers panel on or off
+reveal or hide the layer-tree inspector
+pop open the sheets-and-masks panel in the sidebar
+toggle stack dock
+show sheets panel
+hide tree dock
+composite list drawer
+layer order panel
+toggle masks dock
+show stack
+hide layers dock
+open sheets panel
+layers dock toggle
+toggle layers
+open layers
+hide layers
+layers dock
+stack panel
+sheets dock
+tree panel
+hey I accidentally hid my layer stack from the right column earlier can you bring that drawer back into view
+wait I am just editing one flat vacation photo with no overlays so close the layer-list card in my sidebar to make more room
+um where did the sheets and masks drawer go could you turn it back on for me
+I want to toggle the composite-stack section off in my dock for a minute while I look at color
+sorry I am not trying to hide a single layer in the photo I want to show or hide the Layers panel itself on the right
+could you toggle visibility of the layer-tree drawer on the right edge
+I need the list of layers and blend modes open in my sidebar right now so turn it on
+please open or toggle the Layers panel in the workspace
+toggel layrs panel
+opn layers dock
+hide layes panel
+layrs panel pls
+togle layers panl
+open layres panel
+show layrs dock
+open the Layers panel on the right side so I can manage my 4 overlays
+hide the layer-stack panel from my right dock right now
+toggle visibility of the Layers dock on the right edge
+bring back the hidden Layers panel in the sidebar
+show or hide the Layers drawer on the right
+
+# editor.window.toggle-navigator-panel
+show or hide the Pro dock with the tiny bird's-eye overview map and zoom slider
+open the miniature canvas-radar drawer in the advanced workspace so I can pan around easily
+bring back the hidden thumbnail-map section in my Pro right column
+I am done panning around this huge scan hide the mini-map drawer in Pro to save room
+turn on the Pro panel where the zoomed-out framing rectangle lives
+close the bird's-eye preview inspector on the right edge in Pro mode
+switch to the full workstation and open the panning-overview drawer
+my thumbnail-radar card vanished from the Pro sidebar bring it back into view
+toggle visibility of the Pro viewport-map dock on the right
+show the zoomed-out overview section inside the Pro panel stack
+remove the mini-map card from my Pro right dock for now
+open the Pro bird's-eye framing and zoom-slider drawer
+turn off the panning-map dock in Pro mode while I focus on color grading
+add the hidden Navigator drawer back to the advanced workspace
+show or close the Pro panel dedicated to thumbnail panning and zoom preview
+I need the miniature-map drawer visible in Pro so I can steer around a 400 percent view
+tuck away the Pro overview-map section from the right column
+open the Navigator panel in the Pro workspace dock
+toggle the Navigator panel on or off in Pro
+reveal or hide the Pro bird's-eye map inspector
+toggle mini-map dock
+show radar panel
+hide overview dock
+pro navigator drawer
+panning map panel
+toggle bird's-eye dock
+show navigator pro
+hide navigator dock
+open mini-map panel
+navigator dock toggle
+toggle navigator
+open navigator
+hide navigator
+pro navigator
+show navigator
+toggle minimap
+minimap panel
+radar dock
+hey I am in the basic layout right now and I want to open the little bird's-eye map drawer in Pro so I can pan around this big panorama
+wait I hid the miniature canvas radar from my Pro right column earlier and now I want to bring it back into view
+um the thumbnail overview card is taking up room in my Pro sidebar while I am zoomed out anyway so close it for now
+I do not only want to jump to it I want to toggle the Navigator drawer off in my Pro dock
+sorry I cannot see the bird's-eye panning box anywhere in my sidebar could you turn it back on in Pro
+could you toggle visibility of the Pro thumbnail-map drawer on the right edge
+I need to see the miniature framing map in the Pro dock right now so open that drawer for me
+please open or toggle the Navigator panel in Pro workspace
+toggel navgator panel
+opn navigator in pro
+hide navigaotr dock
+navgator panel pro
+togle navigator panl
+open minimap panel
+pro navgator pls
+open the bird's-eye Navigator drawer in Pro workspace right now
+hide the Navigator panel from my Pro sidebar to free up space
+toggle visibility of the Pro Navigator dock on the right edge
+bring back the hidden Navigator panel inside Pro workspace
+show or hide the Pro thumbnail-map drawer on the right
+
+# editor.window.toggle-project-panel
+show or hide the Pro sidebar dock that lists the sibling photos from this shoot
+open the in-editor batch-strip drawer in the advanced workspace without leaving my photo
+bring back the hidden shoot-files section in my Pro right column
+I am only working on this one picture hide the docked collection drawer in Pro to save room
+turn on the Pro panel where the other thumbnails in this set appear beside the canvas
+close the docked album-list inspector on the right edge in Pro mode
+switch to the full workstation and open the in-editor shoot-browser drawer
+my docked catalog-strip card vanished from the Pro sidebar bring it back into view
+toggle visibility of the Pro sibling-photos dock on the right
+show the in-editor gallery section inside the Pro panel stack
+remove the docked shoot-list card from my Pro right dock for now
+open the Pro batch-browser drawer beside the open photograph
+turn off the docked collection tray in Pro mode while I focus on retouching
+add the hidden Project drawer back to the advanced workspace
+show or close the Pro panel dedicated to browsing sibling shots inside the editor
+I need the docked shoot-strip drawer visible in Pro so I can hop between catalog items
+tuck away the Pro batch-list section from the right column
+open the docked Project panel in the Pro workspace
+toggle the Project panel on or off in Pro
+reveal or hide the Pro in-editor shoot inspector
+toggle shoot dock
+show batch panel
+hide set dock
+show shoot drawer
+docked album panel
+toggle gallery dock
+show project pro
+hide project dock
+open shoot panel
+project dock toggle
+toggle project dock
+open project dock
+toggle pro shoot
+pro project panel
+show project dock
+close project dock
+shoot dock
+shoot strip panel
+set dock
+hey I do not want to leave the editor for the full hub screen I just want to open that little docked list of shoot photos in the Pro sidebar
+wait I hid the in-editor batch strip from my Pro right column earlier and now I want to bring it back into view
+um the docked collection card is taking up room in my Pro sidebar while I focus on one portrait so close it for now
+I do not want to go to the Project Hub I want to toggle the small Project drawer off in my Pro dock
+sorry I cannot see the sidebar list of sibling photos anywhere in Pro could you turn it back on
+could you toggle visibility of the Pro docked shoot-browser drawer on the right edge
+I need to see the other photos from this set in the Pro dock right now so open that drawer for me
+please open or toggle the Project panel in Pro workspace
+toggel projct panel
+opn project in pro
+hide prject dock
+projct panel pro
+togle project panl
+open shoot dock pro
+pro projct pls
+open the docked Project panel in Pro workspace to see all 15 shoot photos
+hide the docked Project panel from my Pro sidebar right now
+toggle visibility of the Pro Project dock on the right edge
+bring back the hidden docked Project panel inside Pro workspace
+show or hide the Pro in-editor batch drawer on the right
+
+# editor.window.toggle-properties-panel
+show or hide the sidebar dock where looks, tone sliders, and layer settings live
+open the tuning and sliders drawer so I can tweak exposure, contrast, and warmth
+bring back the hidden adjustments section in my right column
+I am done grading hide the sliders drawer in my dock to free up space
+turn on the panel where preset looks, clarity, and highlight controls live
+close the tone-and-settings inspector on the right edge while I paint masks
+my editing-sliders card vanished from the sidebar bring it back into view
+toggle visibility of the grading-controls dock on the right
+show the looks-and-tone section inside the right panel stack
+remove the parameter-sliders card from my right dock for now
+open the photo-tweaking drawer so I can pull the look strength slider
+turn off the tuning-controls dock while I focus on arranging layers
+add the hidden Adjust drawer back to my right sidebar
+show or close the panel dedicated to tone sliders, looks, and active settings
+I need the sliders and looks drawer visible so I can brighten the shadows
+tuck away the editing-parameters section from the right column
+open the Adjust panel in the right dock
+toggle the Adjust panel on or off
+reveal or hide the tuning and properties inspector
+pop open the sliders panel in the sidebar
+toggle sliders dock
+show tuning panel
+hide controls dock
+grading sliders drawer
+looks and tone panel
+toggle settings dock
+show sliders
+hide adjust dock
+open tuning panel
+adjust dock toggle
+toggle adjust
+open adjust
+hide adjust
+show adjust
+adjust dock
+sliders panel
+tuning dock
+properties panel
+hey I accidentally hid my looks and tone sliders from the right column earlier can you bring that drawer back into view
+wait I do not need the exposure and contrast sliders sitting open while I am just organizing layers so close that card in my sidebar
+um where did the editing parameters and preset looks drawer go could you turn it back on for me
+I want to toggle the tuning-controls section off in my dock for a minute to make more room for layers
+sorry I am not trying to apply an auto fix right now I just want to open or hide the Adjust panel on the right
+could you toggle visibility of the sliders-and-looks drawer on the right edge
+I need the tone controls and settings open in my sidebar right now so turn them on
+please open or toggle the Adjust panel in the workspace
+toggel adjst panel
+opn adjust dock
+hide proprties panel
+adjst panel pls
+togle adjust panl
+open propertis panel
+show adjst dock
+open the Adjust panel on the right side so I can tweak exposure and contrast
+hide the Adjust sliders panel from my right dock right now
+toggle visibility of the Adjust dock on the right edge
+bring back the hidden Adjust panel in the sidebar
+show or hide the tone and looks Adjust drawer on the right
+
+# editor.window.toggle-scopes-panel
+show or hide the Pro dock with the histogram, waveform, RGB parade, and vectorscope
+open the technical exposure-meters drawer in the advanced workspace so I can check clipping
+bring back the hidden luminance-graphs section in my Pro right column
+I am done checking highlight levels hide the graphs drawer in Pro to save room
+turn on the Pro panel where the live histogram and color-balance meters live
+close the waveform and vectorscope inspector on the right edge in Pro mode
+switch to the full workstation and open the exposure-analysis drawer
+my histogram-and-parade card vanished from the Pro sidebar bring it back into view
+toggle visibility of the Pro telemetry-graphs dock on the right
+show the brightness-distribution section inside the Pro panel stack
+remove the exposure-meters card from my Pro right dock for now
+open the Pro waveform, parade, and histogram drawer
+turn off the signal-graphs dock in Pro mode while I focus on cropping
+add the hidden Scopes drawer back to the advanced workspace
+show or close the Pro panel dedicated to luminance charts and color telemetry
+I need the histogram and waveform drawer visible in Pro so I can judge skin-tone levels
+tuck away the Pro metering-graphs section from the right column
+open the Scopes panel in the Pro workspace dock
+toggle the Scopes panel on or off in Pro
+reveal or hide the Pro exposure-scopes inspector
+toggle histogram dock
+show waveform panel
+hide meters dock
+pro scopes drawer
+parade graphs panel
+toggle telemetry dock
+show scopes pro
+hide scopes dock
+open histogram panel
+scopes dock toggle
+toggle scopes
+open scopes
+hide scopes
+pro scopes
+show scopes
+toggle scopes dock
+histogram panel
+waveform dock
+hey I am in the basic layout right now and I want to open the histogram and waveform drawer in Pro so I can check if the sky is clipping
+wait I hid the exposure graphs from my Pro right column earlier and now I want to bring them back into view
+um the RGB parade and vectorscope card is taking up room in my Pro sidebar while I am just retouching dust so close it for now
+I do not only want to jump to it I want to toggle the Scopes drawer off in my Pro dock
+sorry I cannot see the live histogram and color meters anywhere in my sidebar could you turn them back on in Pro
+could you toggle visibility of the Pro exposure-graphs drawer on the right edge
+I need to see the waveform and vectorscope in the Pro dock right now so open that drawer for me
+please open or toggle the Scopes panel in Pro workspace
+toggel scops panel
+opn scopes in pro
+hide histgram dock
+scops panel pro
+togle scopes panl
+open scpoes panel
+pro scops pls
+open the histogram and waveform Scopes drawer in Pro workspace right now
+hide the Scopes panel from my Pro sidebar to free up space
+toggle visibility of the Pro Scopes dock on the right edge
+bring back the hidden Scopes panel inside Pro workspace
+show or hide the Pro exposure-meters drawer on the right

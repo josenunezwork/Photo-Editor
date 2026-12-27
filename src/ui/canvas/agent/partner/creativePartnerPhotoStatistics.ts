@@ -1,9 +1,16 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
+
+/** So that the same words said twice do not add the missing light twice. */
+export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1): PhotoStatistics | null {
+  const drafted = draft.operations.find(operation => operation.kind === 'exposure' && operation.scope.kind === 'whole-photo');
+  return stats && drafted?.kind === 'exposure' ? { ...stats, draftExposureMilliEv: drafted.exposureMilliEv } : stats;
+}
 
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
 type Sample = ReturnType<Compositor['captureCompositeSample']>;

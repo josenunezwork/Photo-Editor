@@ -24,10 +24,15 @@ import { type AutomationRecipe, type AutomationRecipeVariables, type AutomationV
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
+import { untouchedAdjustmentReason } from '@/lib/automation/recipe/commandValues/adjustments';
 import { isRecord } from '@/lib/guards';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { pictureChange, type PictureChange } from './pictureChange';
+
+export { readPictureSmall } from './pictureChange';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -55,12 +60,18 @@ export interface AutomationMutationExecutorDeps {
   runTaskPack: (id: string, session: AutomationRuntimeSession, source: AutomationReportSource) => Promise<AutomationRunResult | AutomationVariantRunResult>;
 }
 
+/** The adjustment that is chosen in the Adjust panel; one just added is. */
+function chosenAdjustment(): AdjustmentNode | undefined {
+  const { document, selectedEffectId } = useEditorStore.getState();
+  return activeLayerOf(document)?.effects.find(({ id }) => id === selectedEffectId);
+}
+
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
   outcome: EditorCommandOutcomeV1;
   /** How much the finished command changed the picture; missing when it changed only the selection, or the photo's size. */
   picture?: PictureChange;
-  /** Why nothing changed, in the words the person reads on the screen. */
+  /** Why nothing changed, in the words the person reads on the screen; with `completed`, why the photo looks as before although a step was added. */
   reason?: string;
   receipt: unknown;
   status: AutomationEditorStatus;
@@ -205,7 +216,9 @@ export class AutomationMutationExecutor {
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';
     const picture = outcome === 'completed' && documentChanged ? await this.changeSince(before, readPicture) : null;
-    return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
+    const reason = outcome === 'unverified' ? declined
+      : outcome === 'completed' && prepared.parameters === null ? untouchedAdjustmentReason(prepared.descriptor.id, chosenAdjustment()) : null;
+    return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(reason ? { reason } : {}), receipt: execution.result, status, statusBefore };
   }
 
   /** The photo as it is, for a command that may change how it looks. A command that cannot run is refused here already. */

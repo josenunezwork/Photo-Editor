@@ -3,7 +3,8 @@ import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { canonicalExportFileName, offeredExportFormat } from '@/lib/export/exportFormats';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { exportOutputDimensions } from '@/lib/export/exportOptions';
-import { loadLastExportMetadata, loadLastExportPreset, ofSizes, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, ofSizes, quickExportPpi, quickExportScale, type QuickExportPreset } from '@/lib/export/quickPresets';
+import type { ExportMetadata } from '@/lib/export/metadata';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -26,10 +27,23 @@ export async function runQuickExport(actions: Ports, openSettings: () => void, f
   try { await repeatLastExport(actions, openSettings, format); } finally { active = false; }
 }
 
+export interface RepeatExportOverride {
+  readonly preset: QuickExportPreset;
+  readonly metadata?: ExportMetadata;
+  /** Fit lossy quality per file to `preset.maxBytes` starting from `wantedQuality ?? file.quality`. */
+  readonly fitQualityToLimit?: boolean;
+}
+
 /** `alone`: only this photo, also where it last went out with its other sizes. */
-export async function repeatLastExport(actions: Ports, openSettings: () => void, format?: 'png' | 'jpeg', alone = false): Promise<void> {
+export async function repeatLastExport(
+  actions: Ports,
+  openSettings: () => void,
+  format?: 'png' | 'jpeg',
+  alone = false,
+  override?: RepeatExportOverride,
+): Promise<void> {
   const { document, documentReplacementEpoch } = useEditorStore.getState();
-  const last = loadLastExportPreset(document?.id);
+  const last = override?.preset ?? loadLastExportPreset(document?.id);
   if (!last) { openSettings(); return; }
   const preset = format ? { ...last, format, files: undefined } : last;
   if (!document) return;
@@ -86,11 +100,15 @@ export async function repeatLastExport(actions: Ports, openSettings: () => void,
     try {
       for (const file of files) {
         if (progressShown && tried > 0) showProgress();
+        const fitToLimit = Boolean(override?.fitQualityToLimit && preset.maxBytes !== undefined);
+        const quality = fitToLimit && file.format === preset.format ? (preset.wantedQuality ?? file.quality) : file.quality;
         const result = await actions.exportCompositeWithMetadata({
           fileName: file.fileName,
-          maxBytes: preset.maxBytes, format: file.format, quality: file.quality, background: file.background,
+          maxBytes: preset.maxBytes,
+          ...(fitToLimit ? { fitQualityToLimit: true as const } : {}),
+          format: file.format, quality, background: file.background,
           metadataPolicy: preset.metadataPolicy,
-          metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
+          metadata: override ? override.metadata : loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
           scope: preset.scope, bitDepth: preset.bitDepth,
           scale: file.scale,
           // A layer's or a selection's own size is not known here: it is written at the plain print resolution.

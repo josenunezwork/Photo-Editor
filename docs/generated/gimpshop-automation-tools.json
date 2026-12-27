@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T07:04:20.644Z",
+  "generatedAt": "2026-12-27T08:55:17.541Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14558,6 +14558,55 @@
             ]
           }
         ],
+        "editor.select.subject": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "x",
+            "about": "left edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 0,
+            "name": "y",
+            "about": "upper edge of a box around the one thing you want, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "width",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 8,
+            "name": "height",
+            "about": "of that box, in pixels of the photo",
+            "optional": true
+          },
+          {
+            "default": "replace",
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ]
+          }
+        ],
         "editor.image.add-light": [
           {
             "kind": "number",
@@ -14932,6 +14981,15 @@
               "Condensed",
               "Handwriting"
             ],
+            "optional": true
+          },
+          {
+            "integer": true,
+            "kind": "number",
+            "max": 100000,
+            "min": 0,
+            "name": "edge",
+            "about": "pixels between the words and the edge of the photo; 5 percent of its shorter side when left out",
             "optional": true
           }
         ],
@@ -15479,7 +15537,8 @@
             "kind": "number",
             "max": 16384,
             "min": 1,
-            "name": "width"
+            "name": "width",
+            "about": "in the photo's own pixels; nothing is scaled. For an exact final size, crop to that shape first, then run editor.image.image-size"
           },
           {
             "integer": true,
@@ -15840,6 +15899,24 @@
               "without-place",
               "none"
             ]
+          }
+        ],
+        "editor.edit.paste-adjustments-to-other-photos": [
+          {
+            "about": "the number of the open photo whose adjustments the others get, from the status",
+            "integer": true,
+            "kind": "number",
+            "max": 1000,
+            "min": 1,
+            "name": "from"
+          },
+          {
+            "about": "the numbers of the open photos that get them, with commas, or all",
+            "kind": "text",
+            "maxLength": 400,
+            "minLength": 1,
+            "multiline": false,
+            "name": "to"
           }
         ],
         "editor.window.open-documents": [

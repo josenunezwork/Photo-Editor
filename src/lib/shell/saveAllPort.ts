@@ -11,6 +11,8 @@ export function endCloseAll(): void { closeAll = null; }
 /** More than one photo left to ask about: the question then offers one answer for all of them. */
 export const closeAllMaySaveAll = (): boolean => closeAll !== null && !closeAll.saveAll && closeAll.unsaved > 1;
 export function answerCloseAllWithSaveAll(): void { if (closeAll) closeAll.saveAll = true; }
+/** True while Close All is running, so Save All runs straight through without asking how to group new photos. */
+export const isCloseAllRunning = (): boolean => closeAll !== null;
 
 let runSaveAll: (() => Promise<SaveAllOutcome>) | null = null;
 

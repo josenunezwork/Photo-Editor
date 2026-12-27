@@ -32,7 +32,12 @@ export const CANVAS_COMMAND_VALUES: Readonly<Record<string, readonly EditorComma
   'editor.image.canvas-size': [...SIDES, choice('anchor', CANVAS_ANCHORS), choice('fill', CANVAS_COMMAND_FILLS), COLOR],
   'editor.image.content-aware-scale': SIDES,
   'editor.image.crop-to-shape': [choice('shape', CROP_COMMAND_SHAPES), optional(choice('place', CANVAS_ANCHORS))],
-  'editor.image.crop-to-box': [whole('x', 0, MAX_PROJECT_DIMENSION), whole('y', 0, MAX_PROJECT_DIMENSION), ...SIDES],
+  'editor.image.crop-to-box': [
+    whole('x', 0, MAX_PROJECT_DIMENSION), whole('y', 0, MAX_PROJECT_DIMENSION),
+    // A program that wants a final size would otherwise cut that many pixels out of the middle of a large photo.
+    Object.freeze({ ...SIDES[0]!, about: "in the photo's own pixels; nothing is scaled. For an exact final size, crop to that shape first, then run editor.image.image-size" }),
+    SIDES[1]!,
+  ],
   // Positive `degrees` turns clockwise, negative turns counter-clockwise.
   'editor.image.rotate-by-angle': [real('degrees', -180, 180), choice('corners', ROTATE_COMMAND_CORNERS)],
   'editor.image.trim': [
