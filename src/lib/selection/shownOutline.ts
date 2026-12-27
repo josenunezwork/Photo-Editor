@@ -199,3 +199,31 @@ export async function partUnderTouch(photo: ShownPhoto, x: number, y: number, fi
   }
   return best;
 }
+
+/** The outline to begin with: the main thing of the whole photo, by the finder. */
+export async function outlineOfPhoto(photo: ShownPhoto, find: FindObject): Promise<Uint8Array | null> {
+  const mask = wholePieces(await foundIn(photo, { x0: 0, y0: 0, x1: photo.width, y1: photo.height }, find), photo);
+  return mask.some(v => v > 0) ? mask : null;
+}
+
+/** The most of an outline that one touch takes away; a touch on the product itself takes nothing. */
+const MOST_AWAY = 0.6;
+
+/**
+ * The outline after a touch: a part beside it is added, a part of it goes. In a box a person drew, no part reaches out
+ * of the box. Null where the touch found no part.
+ */
+export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: number, y: number, find: Finder, box: ShownBox | null, signal?: AbortSignal): Promise<Uint8Array | null> {
+  const { width, height } = photo, px = Math.min(width - 1, Math.floor(x * width)), py = Math.min(height - 1, Math.floor(y * height));
+  const size = mask.reduce((sum, v) => sum + Number(v >= 128), 0), away = mask[py * width + px]! >= 128;
+  if (away) {
+    // A piece that stands apart goes whole, unless it is the product itself.
+    const piece = pieceAt(mask, photo, px, py)!, many = piece.reduce((sum, v) => sum + Number(v > 0), 0);
+    if (many < size * 0.5) return mask.map((v, i) => piece[i] ? 0 : v);
+  }
+  let part = await partUnderTouch(photo, x, y, find, away ? MOST_AWAY * size / (width * height) : MOST_OF_PHOTO, signal);
+  if (!part) return null;
+  if (!away && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) part = clippedTo(part, photo, frameOf(photo, box, HAND));
+  const next = mask.map((v, i) => part[i]! >= 128 ? away ? 0 : 255 : v);
+  return next.some((v, i) => v !== mask[i]) ? next : null;
+}
