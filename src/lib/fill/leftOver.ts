@@ -9,8 +9,8 @@ import { FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
 
 /** Pixels of the view to a cell: finer differences are texture. */
 const CELL = 4, N = VIEW_SIZE / CELL;
-/** What is left over ends within this share of the hole's length. The ground is what lies beyond, and near enough: within so many times that way. */
-const REACH = 0.3, NEAR = 1.7;
+/** It is followed for this share of the hole's length, and what is left over ends within so much of that. The ground is what lies beyond, and near enough: within so many times that way. */
+const REACH = 0.3, ENDS = 0.9, NEAR = 1.7;
 /** Colors so far apart are one, and a color is the ground's when so much of the ground has it. */
 const SAME = 20, COMMON = 0.02;
 /** Places of the ground that are looked at. */
@@ -21,6 +21,8 @@ const REDRAWN = 0.5, GONE = 0.65;
 const LEAST = 0.005, LEAST_GONE = 0.01;
 /** What was drawn again belongs to the thing: it differs from the ground at least so much, and hangs together with this share of the hole. */
 const CLEAR = 55, BODY = 0.07;
+/** A color this near to the thing's is the thing's. */
+const OWN = 14;
 /** Cells of the thing whose colors stand for it. */
 const COLORS = 160;
 /** A step between two neighbors from which on they belong to two things. */
@@ -89,13 +91,17 @@ export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8A
     // Inward over what was drawn again, and outward over what is not the ground's.
     const cells = reached([start], (cell, from) => (inHole[cell] ? isRedrawn(cell) : far[cell]! <= reach && apart(photo, cell, photo, from) < STEP && isOther(cell)));
     const inside = cells.filter((q) => { seen[q] = 1; return inHole[q]; }), outside = cells.filter((q) => !inHole[q]);
-    if (inside.length < LEAST * hole || outside.length === 0 || outside.some((q) => far[q]! >= reach - px) || inside.reduce((sum, q) => sum + off(q), 0) < CLEAR * inside.length) continue;
+    if (inside.length < LEAST * hole || outside.length === 0 || inside.reduce((sum, q) => sum + off(q), 0) < CLEAR * inside.length) continue;
     const body = reached(inside, (cell, from) => inHole[cell] === 1 && apart(photo, cell, photo, from) < STEP && isOther(cell));
     if (body.length < BODY * hole) continue;
-    again.push(...inside);
     // All of it that shows outside, also where it is as light as the ground: there it is nearer to the thing's colors.
     const colors = Array.from({ length: COLORS }, (_, n) => body[Math.floor((n * body.length) / COLORS)]!);
-    for (const q of reached(cells, (cell) => !inHole[cell] && far[cell]! <= reach && Math.min(...colors.map((own) => apart(photo, own, photo, cell))) + 4 < off(cell))) if (!inHole[q]) aside.add(q);
+    const isThing = (cell: number): boolean => { const from = Math.min(...colors.map((own) => apart(photo, own, photo, cell))); return from < Math.max(OWN, off(cell) - 4); };
+    const all = reached(cells, (cell) => clear[cell]! < CELL ** 2 && far[cell]! <= reach && isThing(cell));
+    // What goes on that far belongs to the photo.
+    if (all.some((q) => far[q]! > ENDS * reach)) continue;
+    again.push(...inside);
+    for (const q of all) if (clear[q]! < CELL ** 2) aside.add(q);
   }
   if (aside.size === 0) return null;
   for (let soft = 0; soft < SOFT; soft += 1) for (const q of [...aside]) around(q, (cell) => aside.add(cell));
