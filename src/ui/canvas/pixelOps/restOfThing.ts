@@ -10,8 +10,8 @@ export interface RestOfThing { readonly view: HoleView; readonly cells: Uint8Arr
 
 /** The finder reads the photo in this size. */
 const SIDE = 512;
-/** Longer than this nobody waits for it, in milliseconds: it needs a fifth of that once it runs. */
-const WAIT = 2500;
+/** A finder that hangs is left after this, in milliseconds. It needs half a second, and some seconds the first time. */
+const WAIT = 20_000;
 let named = 0;
 
 /**

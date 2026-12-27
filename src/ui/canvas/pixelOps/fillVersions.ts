@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { undoableNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { Command } from '@/state/history';
@@ -40,7 +41,8 @@ export function tellOfFill(fill: FillVersions): void {
   if (command) rememberRemoval({ command, documentId, layerId, rest });
   const { document, documentReplacementEpoch, history } = useEditorStore.getState();
   if (rest && again && command && document && history.undoStack.at(-1) === command) {
-    const takeOut = (): void => { if (selectRest(command, { documentId, layerId, rest })) again(); };
+    // The canvas ends a fill when the document changes, so it has to have seen the new selection before the next one starts.
+    const takeOut = (): void => { if (flushSync(() => selectRest(command, { documentId, layerId, rest }))) again(); };
     notify(PIECE_LEFT, 'success', { ...undoNotificationAction(document, documentReplacementEpoch, command), second: { label: 'Remove It Too', run: takeOut } }, undefined, undoableNotificationPolicy(document.id, command));
   } else if (!other) showDocumentEditSuccess(notify, message, witness);
   else offerOtherVersion(notify, command, { message, lay: [() => layFill(fill, output), () => layFill(fill, other)] });
