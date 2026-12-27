@@ -55,7 +55,7 @@ Window, mirror or corner washed out by light: darken, area, "corners": true, "ke
 Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures missing light and color cast across the rim. In a close-up put a point on the rim at every bend, 16 to 28 of them; "soft" as wide as the rim is (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
-Missing shadow: darken, area, on the ground away from the light: one side runs exactly along the thing's foot, not over the thing; at least a quarter as high as the thing is wide; "amount" 0.8, "soft" a third of its height.
+Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where the thing rests on the ground, 6 or more points from its left end to its right end, on its lower edge; no "area", no "size". The app does the rest. If too faint or strong, "amount" (1.9 when not said).
 
 Good habits
 One stroke per spot or thing; never ring many specks together. Never push a face or body. "select" goes in its own plan. Do only what was asked.`;

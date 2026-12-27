@@ -1,4 +1,5 @@
 import { applyLight } from './applyLight';
+import { castShadow } from './castShadow';
 import { feelFor, LEAST_SURE } from './feel';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
@@ -61,6 +62,7 @@ function lifted(v: number, k: number): number {
 
 export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten';
+  if (stroke.lightFrom) return castShadow(task);
   if (stroke.even) {
     let line: readonly (HandPoint & { readonly press: number })[], small: HandCover | null, step = 1, note: string, numbers: Record<string, number>;
     if (task.thing) {

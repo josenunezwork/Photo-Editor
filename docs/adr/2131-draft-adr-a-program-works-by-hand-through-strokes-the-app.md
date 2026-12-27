@@ -33,6 +33,9 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 - **Light that washed a window out can be taken back** (`keep: "white"` with `darken`): white stays white, and what lies
   under the pale light gets darker. Darkening alone made such a window a gray slab. Ask may say it too: it is `darken`
   that takes away less, and reaches nothing new.
+- **A thing gets the shadow it lacks** (`lightFrom` with `darken`): the path is the line on which the thing rests. The app
+  finds the thing's edge and the ground beside it, and darkens only the ground. Models drew a pale oval beside the foot
+  instead. Ask may say it too: it adds to the same draft, and one Undo takes it back.
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes stay inside the active selection**, as the brushes do. One that lies wholly outside it changes nothing and says

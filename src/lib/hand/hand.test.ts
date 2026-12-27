@@ -375,6 +375,17 @@ describe('what a program may ask', () => {
     expect(under).toBeLessThan(215);
     expect('wrong' in readHandPlan({ strokes: [{ ...dark, tool: 'lighten', keep: 'white' }] }, photo)).toBe(true);
   });
+  it('gives a thing the shadow it lacks: darkest at its foot, away from the light, and no pixel of the thing itself', async () => {
+    const thing = (x: number, y: number) => x > 110 && x < 190 && y < 120 && y > 40, photo = picture((x, y, under) => (thing(x, y) ? [150, 60, 40] : [under + 70, under + 66, under + 60]));
+    const { photo: after, works } = await playHand(photo, plan([{ tool: 'darken', lightFrom: 'left', path: [[112, 122], [150, 117], [188, 122]] }]), ports), change = (x: number, y: number) => photo.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4]!;
+    expect(works[0]!.report.done).toBe(true);
+    let hurt = 0, lighter = 0;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { if (thing(x + 0.5, y + 0.5) && change(x, y)) hurt += 1; if (change(x, y) < 0) lighter += 1; }
+    expect([hurt, lighter]).toEqual([0, 0]);
+    expect(change(150, 121)).toBeGreaterThan(3 * Math.max(2, change(150, 133)));
+    expect(change(206, 114)).toBeGreaterThan(change(94, 114) + 10);
+    expect('wrong' in readHandPlan({ strokes: [{ tool: 'darken', lightFrom: 'left', area: true, path: [[1, 1], [9, 1], [9, 9]] }] }, photo)).toBe(true);
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);

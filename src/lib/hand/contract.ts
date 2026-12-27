@@ -17,6 +17,10 @@ export type HandTool = (typeof HAND_TOOLS)[number];
 export const HAND_PENS = ['fine', 'brush', 'marker', 'chalk'] as const;
 export type HandPen = (typeof HAND_PENS)[number];
 
+/** Where the light comes from, for a thing that gets its shadow back. */
+export const HAND_LIGHTS = ['left', 'right', 'above', 'behind'] as const;
+export type HandLightFrom = (typeof HAND_LIGHTS)[number];
+
 /** Real materials for `tint` when coloring a photo naturally: light stays untouched, shadows cool, lights warm. */
 export const HAND_NATURALS = ['skin', 'hair', 'wood', 'leaves', 'grass', 'sky', 'brick', 'denim', 'wool', 'paper', 'metal', 'wall', 'water', 'stone'] as const;
 export type HandNatural = (typeof HAND_NATURALS)[number];
@@ -63,6 +67,8 @@ export interface HandStroke {
   readonly even: boolean;
   /** Darken: white stays white and darker places get the whole amount, as where light has washed a window out. */
   readonly keep: 'white' | null;
+  /** Darken: the path is the foot of a thing, and the ground gets the shadow it lacks, away from this light. */
+  readonly lightFrom: HandLightFrom | null;
   /** Clone: what the first point of the path copies. */
   readonly from: HandPoint | null;
   /** Push: where the path belongs, a point for each of its points, or two for a straight line. */
@@ -89,7 +95,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'lightFrom', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
 /** What a stroke with one of the app's own tools may say: no more than a person sets there. */
 const EXACT_FIELDS: ReadonlySet<string> = new Set(['tool', 'seen', 'use', 'box', 'amount']);
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge', 'select']);
@@ -140,7 +146,7 @@ function readExactStroke(s: Readonly<Record<string, unknown>>, seen: HandSeen, p
   const box = from ? { x: from.x, y: from.y, w: b![2] as number * seen.box[2] / seen.size[0], h: b![3] as number * seen.box[3] / seen.size[1] } : { x: 0, y: 0, w: photo.width, h: photo.height };
   return {
     tool: 'exact', exact: { use, box }, amount: s.amount === undefined ? 0.5 : s.amount as number, path: cornersOf(box).map((p) => ({ ...p, press: 1 })),
-    pen: 'fine', drawn: null, area: true, thing: [], not: [], hold: 'none', size: 0, soft: 0, hair: 0, color: [0, 0, 0], natural: null, even: false, keep: null, from: null, to: [], grow: null, taper: [0, 0], corners: true,
+    pen: 'fine', drawn: null, area: true, thing: [], not: [], hold: 'none', size: 0, soft: 0, hair: 0, color: [0, 0, 0], natural: null, even: false, keep: null, lightFrom: null, from: null, to: [], grow: null, taper: [0, 0], corners: true,
   };
 }
 
@@ -204,11 +210,13 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       if (s.grow !== undefined && !(area && grow?.length === 2 && grow.every((v) => isNumber(v, 0.3, 3)))) return wrong('"grow" is [wide, high], each 0.3 to 3, 1 being as it is; it needs the whole outline and "area": true.');
       if (!grow && (to.includes(null) || (to.length !== path.length && to.length !== 2))) return wrong(`needs "to", where the edge belongs: ${path.length} points, one for each point of the path, or 2 points for the straight line between them. Or "grow" with "area": true.`);
     } else if (s.to !== undefined || s.grow !== undefined) return wrong('"to" and "grow" are for push.');
+    const lightFrom = HAND_LIGHTS.find((name) => name === s.lightFrom);
+    if (s.lightFrom !== undefined && (!lightFrom || tool !== 'darken' || path.length < 2 || area || drawn || thing.length + not.length || s.even === true || s.keep !== undefined)) return wrong(`"lightFrom" is one of ${HAND_LIGHTS.join(', ')}, for darken: it lays a shadow under a thing. "path" is then only the line where the thing rests on the ground, from its left end to its right end.`);
     if (s.size !== undefined && !(isNumber(s.size, 0.5, 4000) && s.size * maxScale <= 4000)) return wrong('"size" is the width of the brush in pixels of the picture (at most 4000 on the photo).');
-    if (s.size === undefined && !area && !drawn && (NEEDS_SIZE.has(tool) || (light && path.length > 0))) return wrong('needs "size", the width of the brush in pixels of the picture.');
+    if (s.size === undefined && !area && !drawn && (NEEDS_SIZE.has(tool) || (light && path.length > 0 && !lightFrom))) return wrong('needs "size", the width of the brush in pixels of the picture.');
     if (s.soft !== undefined && !(isNumber(s.soft, 0, 2000) && s.soft * maxScale <= 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim (at most 2000 on the photo).');
     if (s.amount !== undefined && !(light ? isNumber(s.amount, 0.02, 3) : isNumber(s.amount, 0.02, 1))) return wrong(light ? '"amount" is in stops, 0.02 to 3.' : '"amount" is 0.02 to 1.');
-    if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
+    if (light && s.amount === undefined && s.even !== true && !lightFrom) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
     if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
     const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
@@ -224,14 +232,14 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, seenScale) : asked;
     strokes.push({
       tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
-      hold: own || whole ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
+      hold: own || whole ? 'none' : s.hold ?? (tool === 'push' || lightFrom ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
       // What is drawn has a clean rim; light and blur fade out.
       soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || whole ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
       hair: s.hair === undefined ? 0 : s.hair as number * scale,
-      amount: s.amount === undefined ? 1 : s.amount as number,
+      amount: s.amount === undefined ? lightFrom ? 1.9 : 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
-      even: s.even === true && !own, keep: s.keep === 'white' ? 'white' : null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
+      even: s.even === true && !own, keep: s.keep === 'white' ? 'white' : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }
