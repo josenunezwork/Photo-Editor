@@ -30,18 +30,18 @@ const UNDO_OWNER = 'ask-picture';
 /** The steps in History that the hand made: their Keep, Undo and Redo are no news to the person, so Ask goes on by itself. */
 const handSteps = new WeakSet<Command>();
 
-/** The service that would do the wish: the one chosen in Ask when its key is here, else the one whose key is. */
-function useHandProvider(session: CreativePartnerCanvasSessionV1 | null, writing: boolean): CreativePartnerProviderV1 | null {
-  const [stored, setStored] = useState<readonly CreativePartnerProviderV1[]>([]);
+/** The service that would do the wish: the one chosen in Ask when its key is here, else the one whose key is; undefined until that is known. */
+function useHandProvider(session: CreativePartnerCanvasSessionV1 | null, writing: boolean): CreativePartnerProviderV1 | null | undefined {
+  const [stored, setStored] = useState<readonly CreativePartnerProviderV1[] | null>(() => (agentBrowserProviderTurnAvailable() ? null : []));
   useEffect(() => {
     if (!agentBrowserProviderTurnAvailable()) return undefined;
     let here = true;
     void import('@/lib/automation/provider/creativePartnerBrowserTurn').then((door) => door.creativePartnerKeyedProvidersV1())
-      .then((providers) => { if (here) setStored(providers); }).catch(() => undefined);
+      .then((providers) => { if (here) setStored(providers); }).catch(() => { if (here) setStored((last) => last ?? []); });
     return () => { here = false; };
   }, [session, writing]);
   const chosen = session?.provider.getView().provider;
-  return stored.find((one) => one === chosen) ?? stored[0] ?? null;
+  return stored ? stored.find((one) => one === chosen) ?? stored[0] ?? null : undefined;
 }
 
 export interface AskHandBinding {
@@ -63,7 +63,7 @@ export interface AskHandBinding {
 
 /** Ask works by hand (`draft-hand-ask`): the few things the host needs to seat it in the thread and over the photo. */
 export function useAskHand({ session, photo, onePhoto, messages, setMessages, record, writing, changed, takeUpPhoto, host }: AskHandBinding) {
-  const stored = useHandProvider(session, writing), provider = onePhoto ? stored : null, latest = [...messages].reverse().find((message) => message.role === 'user');
+  const stored = useHandProvider(session, writing), provider = onePhoto ? stored ?? null : null, latest = [...messages].reverse().find((message) => message.role === 'user');
   const hostRef = useRef<AskHandHost>(null!);
   hostRef.current = {
     ...host, settle: setMessages,
@@ -85,7 +85,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     },
    }))), found = useSyncExternalStore(numbers.subscribe, numbers.getView);
   useEffect(() => numbers.leave, [numbers, photo, onePhoto]);
-  const numbered = (words: string): boolean => onePhoto && provider === null && !view.rows && generalImageConnection.get().phase !== 'connected' && numbers.takes(words);
+  const numbered = (words: string): boolean => onePhoto && stored === null && !view.rows && generalImageConnection.get().phase !== 'connected' && numbers.takes(words);
   useEffect(() => {
     if (photo.hand) void hand.enter(photo.hand);
     return () => { photo.hand = hand.leave(); };

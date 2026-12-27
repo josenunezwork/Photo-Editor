@@ -25,7 +25,7 @@ export function AskNumbersTurn({ numbers, view }: AskNumbersProps) {
   if (show === 'ended' && rows.some((row) => row.command)) return <AskReply line={count ? fault.done(count) : COPY.untouched} />;
   if (show === 'ended') return note ? <AskReply line={note} action={again ? act(COPY.again, numbers.retry) : null} /> : null;
   const line = note ?? (rows.length === 0 ? fault.none : count === 0 ? rows.length === 1 ? fault.one : COPY.which : count === rows.length ? fault.done(count) : `${fault.done(count)} ${COPY.more}`);
-  return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, numbers.close)}{act(fault.byHand, numbers.byHand)}</div>} />;
+  return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, () => { document.getElementById('canvas-workspace')?.focus({ preventScroll: true }); numbers.close(); })}{act(fault.byHand, numbers.byHand)}</div>} />;
 }
 
 const boxOf = (line: readonly HandPoint[]) => {
