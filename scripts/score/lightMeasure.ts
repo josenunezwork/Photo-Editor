@@ -87,6 +87,13 @@ export function distance(one: Case, was: Picture, now: Picture): Distance {
  */
 const MENDED = { light: 8, tones: 11, gray: 4, tint: 5.5, skinColor: 7, skinLight: 9, dull: 0.78, gaudy: 1.25 };
 const LEFT_ALONE = { light: 4.5, tones: 7, gray: 2, tint: 2.5, skinColor: 4, skinLight: 5, dull: 0.9, gaudy: 1.15 };
+/** How near the result is to the first complaint, for a search that needs a slope: below 1 nobody complains, and no single number decides alone. */
+export function strain(one: Case, d: Distance): number {
+  const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;
+  const shares = [d.gray / bar.gray, d.tint / bar.tint, (d.skinColor ?? 0) / bar.skinColor, (d.skinLight ?? 0) / bar.skinLight, d.light / bar.light,
+    ...[d.darks, d.middle, d.lights].map(tone => tone / bar.tones), d.colorful < 1 ? (1 - d.colorful) / (1 - bar.dull) : (d.colorful - 1) / (bar.gaudy - 1)];
+  return shares.reduce((sum, share) => sum + Math.abs(share) ** 6, 0) ** (1 / 6);
+}
 /** The first thing a person would say of it, or null when it is right. */
 export function complaint(one: Case, d: Distance): string | null {
   const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;
