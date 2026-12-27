@@ -139,7 +139,6 @@ function report(reader: CommandReader): void {
   console.log(`held back: ${commands.length} for commands, first ${count(commands, ({ said, guess }) => guess[0]?.id === said.id)}, among three ${count(commands, ({ said, guess }) => guess.slice(0, 3).some(({ id }) => id === said.id))}; ${quiet.length} for none, quiet ${count(quiet, ({ guess }) => guess[0]?.id.startsWith('none.') === true)}, same kind ${count(quiet, ({ said, guess }) => guess[0]?.id === said.id)}`);
   const everyday = commands.filter(({ said }) => !RARELY_ASKED.test(said.id));
   console.log(`  everyday commands: ${everyday.length}, first ${count(everyday, ({ said, guess }) => guess[0]?.id === said.id)}`);
-  if (process.env.ERRORS) for (const { said, guess } of guesses) if (guess[0]!.id !== said.id) console.log(`E ${guess[0]!.share.toFixed(2)} ${said.id.replace('editor.', '')} -> ${guess.slice(0, 3).map(({ id, share }) => `${id.replace('editor.', '')} ${share.toFixed(2)}`).join(', ')} | ${said.text}`);
   for (const least of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) {
     const offered = guesses.filter(({ guess }) => !guess[0]!.id.startsWith('none.') && guess[0]!.share >= least);
     console.log(`  from ${least}: ${count(commands, ({ guess, said }) => guess[0]!.share >= least && guess[0]!.id === said.id)} of commands right, ${count(offered, ({ said, guess }) => said.id !== guess[0]!.id)} of ${offered.length} offers wrong, ${count(quiet, ({ guess }) => guess[0]!.share >= least && !guess[0]!.id.startsWith('none.'))} of none disturbed`);
@@ -151,9 +150,7 @@ const started = performance.now();
 const examples = [...taught, ...Array.from({ length: QUIET - 1 }, () => taught.filter(({ id }) => id.startsWith('none.'))).flat(), ...names];
 const learned: CommandReader = { ids, parts: Array.from({ length: PARTS }, (_, salt) => train(examples, salt)) };
 console.log(`${Math.round((performance.now() - started) / 1000)} s`);
-if (process.env.PLAIN) report(learned);
 const packed = packCommandReader(learned);
 report(openCommandReader(packed.buffer as ArrayBuffer));
 console.log(`${packed.length} bytes`);
-const out = process.env.OUT;
-if (!process.argv.includes('--check')) writeFileSync(out ?? FILE, packed);
+if (!process.argv.includes('--check')) writeFileSync(FILE, packed);
