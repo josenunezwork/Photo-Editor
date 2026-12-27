@@ -18,6 +18,7 @@ import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
@@ -190,6 +191,10 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
   if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
+  const takeBack = !drafted ? readTakeBackFollowUp(message) : null;
+  if (takeBack?.kind === 'take-back' && takeBack.keepOpen) {
+    return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, 'undo that']), true, false, [takeBack.keepOpen]), followsUp: true };
+  }
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);
   const followed = ofMessage && last ? withoutLearnedReader(() => {
     const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
@@ -246,7 +251,7 @@ export function isGenerationOnlyRequest(text: string): boolean {
  */
 export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePromptDecision {
   const requestText = input.requestText.trim();
-  if (isNonPhotoRequest(requestText)) return { kind: 'none' };
+  if (isNonPhotoRequest(requestText) || isOnDeviceFollowUpSentence(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
   if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly && !readMarkRemovalRequest(requestText)) return { kind: 'none' };

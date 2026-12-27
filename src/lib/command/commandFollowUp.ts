@@ -21,6 +21,7 @@ interface Pressed extends PressedCommand {
 
 const KEPT = 30;
 let pressed: Pressed[] = [];
+let takenBack = new WeakSet<Command>();
 let stopWatching: (() => void) | null = null;
 /** What each message goes on from, fixed when it is first read, so its own button cannot change under the finger. */
 const heard = new Map<string, PressedCommand | null>();
@@ -64,6 +65,17 @@ const newestFor = (documentId: string | null): Pressed | null => pressed.filter(
 /** The last command offered or pressed for the open photo: "twice that" goes on from it, unless Ask has drafted something since. */
 export const lastCommand = (): PressedCommand | null => newestFor(useEditorStore.getState().document?.id ?? null);
 
+/** True when `lastCommand()` corresponds to the newest History step (or History is still empty), so a stale button never hijacks a newer manual edit. */
+export function lastCommandIsNewestHistory(): boolean {
+  const { document, history } = useEditorStore.getState();
+  const entry = newestFor(document?.id ?? null);
+  if (!entry) return false;
+  const top = history.undoStack.at(-1);
+  if (!top) return true;
+  if (entry.offeredUnder !== undefined) return entry.before === top;
+  return entry.made === top;
+}
+
 /** The command a message goes on from: the last one offered or pressed for this photo that has not been undone. */
 export function pressedCommandFor(messageKey: string | null): PressedCommand | null {
   if (messageKey === null) return null;
@@ -74,14 +86,20 @@ export function pressedCommandFor(messageKey: string | null): PressedCommand | n
   return heard.get(messageKey)!;
 }
 
+/** Marks a History command that Ask itself just undid or lowered, so Ask reconciles its view automatically. */
+export function recordAskHistoryFollowUpCommand(command: Command | undefined): void {
+  if (command) takenBack.add(command);
+}
+
 /** Whether the newest thing that happened to the photo is a command pressed in Ask, its Undo or its Redo. */
 export function pressedCommandMovedLast(): boolean {
   const { undoStack, redoStack } = useEditorStore.getState().history;
-  return [undoStack.at(-1), redoStack.at(-1)].some(step => step !== undefined && pressed.some(entry => entry.made === step));
+  return [undoStack.at(-1), redoStack.at(-1)].some(step => step !== undefined && (takenBack.has(step) || pressed.some(entry => entry.made === step)));
 }
 
 export function forgetPressedCommands(): void {
   pressed = [];
+  takenBack = new WeakSet<Command>();
   heard.clear();
   stopWatching?.();
   stopWatching = null;

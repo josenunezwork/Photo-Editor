@@ -54,6 +54,10 @@ export interface AskMessage {
   readonly replaced?: boolean;
   /** Read back from storage, which keeps words only: nothing in this page's History belongs to it. Never stored. */
   readonly restored?: true;
+  /** More than one History step may have been meant when taking back, so Undo History stands beside the reply. */
+  readonly showUndoHistory?: boolean;
+  /** Set when Ask handled this turn as a take-back or tone-down follow-up, so no stray button stands under it. */
+  readonly takeBack?: 'changed' | 'no-change';
 }
 
 /**

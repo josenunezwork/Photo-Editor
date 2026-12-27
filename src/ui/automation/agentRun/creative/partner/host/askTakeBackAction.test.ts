@@ -1,0 +1,293 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { createBlankDocument } from '@/model/Document';
+import { forgetPressedCommands, rememberPressedCommand } from '@/lib/command/commandFollowUp';
+import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
+import { useEditorStore } from '@/state/editorStore';
+import { pushCommand } from '@/state/history';
+import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
+import { runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
+
+const store = () => useEditorStore.getState();
+
+afterEach(() => {
+  forgetPressedCommands();
+  store().setDocument(null);
+});
+
+describe('askTakeBackAction', () => {
+  it('takes back a button step via History Undo, says what was taken back, and offers Undo History when multiple steps exist', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+    expect(store().history.undoStack).toHaveLength(1);
+
+    const single = runAskTakeBackAction({
+      text: 'no wait, the blue was right',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(single).toEqual({
+      kind: 'history-undo',
+      reply: 'Took back Black & White.',
+      showUndoHistory: false,
+    });
+    expect(store().history.undoStack).toHaveLength(0);
+    expect(store().history.redoStack).toHaveLength(1);
+
+    // Redo restores it, add a second step, then take back: Undo History stands beside the reply.
+    store().redo();
+    store().addEffectToActiveLayer('sepia');
+    expect(store().history.undoStack).toHaveLength(2);
+    const multi = runAskTakeBackAction({
+      text: 'the first one was nicer',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(multi).toEqual({
+      kind: 'history-undo',
+      reply: 'Took back Sepia.',
+      showUndoHistory: true,
+    });
+    expect(store().history.undoStack).toHaveLength(1);
+  });
+
+  it('drops an open draft without touching History, handles two-wish take-back, and reports failure if dismiss is refused', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+    expect(store().history.undoStack).toHaveLength(1);
+
+    const dropped = runAskTakeBackAction({
+      text: 'I liked it before',
+      hasOpenDraft: true,
+      openDraftPendingSteps: ['make it warmer'],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(dropped).toEqual({ kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft });
+    expect(store().history.undoStack).toHaveLength(1);
+
+    // If dismiss-preview is refused, Ask never claims "Dropped the draft."
+    const attachReply = vi.fn();
+    expect(tryAskTakeBackTurn(
+      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      { isMounted: () => true, dropDraft: () => false, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn: () => undefined, attachReply },
+    )).toBe(true);
+    expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.dropDraftFailed, false, false);
+
+    const twoWishDraft = runAskTakeBackAction({
+      text: 'Undo that, but keep the cake brighter',
+      hasOpenDraft: true,
+      openDraftPendingSteps: ['make it warmer'],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(twoWishDraft).toEqual({
+      kind: 'drop-draft',
+      reply: 'Dropped the draft. Still open: keep the cake brighter.',
+    });
+
+    const twoWishButton = runAskTakeBackAction({
+      text: 'Undo that, but keep the cake brighter',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(twoWishButton).toEqual({
+      kind: 'history-undo',
+      reply: 'Took back Black & White. Still open: keep the cake brighter.',
+      showUndoHistory: false,
+    });
+    expect(store().history.undoStack).toHaveLength(0);
+  });
+
+  it('delegates live Ask/Engine Keep take-back through keptUndo.undoOutcome and never falsely claims Undo on a spilled refusal', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+
+    const keepOutcome = runAskTakeBackAction({
+      text: 'no wait, the blue was right',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: true,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(keepOutcome).toEqual({ kind: 'undo-keep', name: 'Black & White', showUndoHistory: false, keepOpen: null });
+    // Direct store.undo() was NOT called; the host's keptUndo.undoOutcome() owns it.
+    expect(store().history.undoStack).toHaveLength(1);
+
+    const onKeepUndone = vi.fn();
+    const attachReply = vi.fn();
+    expect(tryAskTakeBackTurn(
+      { text: 'no wait, the blue was right', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: true, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      {
+        isMounted: () => true,
+        dropDraft: () => false,
+        startKeepUndo: () => ({ code: 'undone', preimage: store().document, payload: undefined }),
+        onKeepUndone,
+        setFailure: () => undefined,
+        recordTurn: () => undefined,
+        attachReply,
+      },
+    )).toBe(true);
+    expect(onKeepUndone).toHaveBeenCalledTimes(1);
+    expect(attachReply).toHaveBeenCalledWith('Took back Black & White.', false, true);
+
+    // A spilled command that refuses hydration must never report "Took back ...".
+    store().clearHistory();
+    useEditorStore.setState(({ history }) => ({
+      history: pushCommand(history, {
+        label: 'Add Black & White',
+        do: () => undefined,
+        undo: () => undefined,
+        spill: {
+          canSpill: () => false,
+          residentMemoryBytes: () => 0,
+          needsHydration: () => true,
+          beginSpill: async () => false,
+          hydrate: async () => false,
+        },
+      }),
+    }));
+    const spilled = runAskTakeBackAction({
+      text: 'no wait, the blue was right',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(spilled).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed });
+    expect(store().history.undoStack).toHaveLength(1);
+  });
+
+  it('halves the newest effect (even when another is selected), chains cleanly, supports Look presets, and ignores stale Ask buttons', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+
+    const empty = runAskTakeBackAction({
+      text: 'change it back',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(empty).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.nothingToTakeBack });
+
+    // Remember a numeric Ask button, then add Black & White + Vignette and select Black & White.
+    rememberPressedCommand({ id: 'editor.filter.gaussian-blur', title: 'Gaussian Blur', group: 'Filter', enabled: true, run: () => undefined }, 'gaussian blur 40 px');
+    store().addEffectToActiveLayer('black-white');
+    const bwId = store().document!.layers[0]!.effects.at(-1)!.id;
+    store().addEffectToActiveLayer('vignette');
+    const vigId = store().document!.layers[0]!.effects.at(-1)!.id;
+    useEditorStore.setState({ selectedEffectId: bwId });
+
+    // "too much" must halve Vignette (the newest History step), NOT Black & White, and ignore stale Gaussian Blur.
+    const firstHalf = runAskTakeBackAction({
+      text: 'too much, she looks like a ghost now',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(firstHalf).toEqual({ kind: 'halve-effect', reply: 'Lowered Vignette to 50%.' });
+    expect(store().document?.layers[0]?.effects.find(e => e.id === bwId)?.opacity ?? 1).toBeCloseTo(1, 2);
+    expect(store().document?.layers[0]?.effects.find(e => e.id === vigId)?.opacity).toBeCloseTo(0.5, 2);
+
+    // Second "too much" keeps clean effect name ("Vignette", not "Change Vignette opacity").
+    const secondHalf = runAskTakeBackAction({
+      text: 'too much',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(secondHalf).toEqual({ kind: 'halve-effect', reply: 'Lowered Vignette to 25%.' });
+    expect(store().document?.layers[0]?.effects.find(e => e.id === vigId)?.opacity).toBeCloseTo(0.25, 2);
+    store().undo();
+    expect(store().document?.layers[0]?.effects.find(e => e.id === vigId)?.opacity).toBeCloseTo(0.5, 2);
+    store().redo();
+    expect(store().document?.layers[0]?.effects.find(e => e.id === vigId)?.opacity).toBeCloseTo(0.25, 2);
+
+    // Look preset support ("Apply ...").
+    const preset = OP_PRESETS.find(entry => entry.nodes.length >= 2) ?? OP_PRESETS[0]!;
+    store().applyPresetDefinition(preset);
+    const beforeOpacities = store().document!.layers[0]!.effects.slice(-preset.nodes.length).map(node => node.opacity ?? 1);
+    const lookHalf = runAskTakeBackAction({
+      text: 'too much',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(lookHalf).toEqual({ kind: 'halve-effect', reply: `Lowered ${preset.label} to 50%.` });
+    const afterOpacities = store().document!.layers[0]!.effects.slice(-preset.nodes.length).map(node => node.opacity ?? 1);
+    afterOpacities.forEach((value, idx) => expect(value).toBeCloseTo(beforeOpacities[idx]! * 0.5, 2));
+
+    // A step with no strength (Flip Horizontal) is never taken back by "too much".
+    useEditorStore.setState(({ history }) => ({
+      history: pushCommand(history, { label: 'Flip Horizontal', do: () => undefined, undo: () => undefined }),
+    }));
+    const depth = store().history.undoStack.length;
+    const noStrength = runAskTakeBackAction({
+      text: 'too much',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+      hasBuriedAskKeep: false,
+    });
+    expect(noStrength).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.noStrengthToLower });
+    expect(store().history.undoStack).toHaveLength(depth);
+  });
+
+  it('keeps place/steering follow-ups out of decideAskEnginePrompt and gives completed take-backs an accurate step summary', () => {
+    for (const phrase of [
+      'now the sky too', 'just the legs', 'only a hint of it', 'not so blurry', 'softer', 'take the vignette off again', 'undo only the crop',
+    ]) {
+      expect(decideAskEnginePrompt({
+        canConnect: true,
+        requestText: phrase,
+        hasDraft: false,
+        hasTools: false,
+        onDeviceCannot: true,
+        alreadyPrompted: false,
+      })).toEqual({ kind: 'none' });
+    }
+
+    const emptyKeeps = { standing: new Set<string>(), undone: new Set<string>() };
+    const changedStep = askTurnSummary(
+      { id: 'm1', role: 'user', text: 'no wait, the blue was right', reply: 'Took back Black & White.', replyDrafted: false, takeBack: 'changed' },
+      emptyKeeps,
+    );
+    expect(changedStep.tone).toBe('earlier');
+    expect(changedStep.muted).toBe(false);
+    expect(changedStep.meta).toBe('');
+    expect(changedStep.primary).toBe('Took back Black & White');
+
+    const noChangeStep = askTurnSummary(
+      { id: 'm2', role: 'user', text: 'change it back', reply: ASK_TAKE_BACK_COPY.nothingToTakeBack, replyDrafted: false, takeBack: 'no-change' },
+      emptyKeeps,
+    );
+    expect(noChangeStep.tone).toBe('no-change');
+    expect(noChangeStep.muted).toBe(true);
+  });
+});
