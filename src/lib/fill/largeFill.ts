@@ -4,9 +4,9 @@
  * photo's own grain back (photoGrain.ts). A long thin one is walked along, in views that are not enlarged as much.
  */
 import { holesOf } from './contentAwareFill';
-import { smallCopy } from './edgeRays';
+import { smallCopy, type Box } from './edgeRays';
 import { VIEW_SIZE, pictureOf, viewOf, type HoleView } from './holeView';
-import { setLeftOverAside } from './leftOver';
+import { drawWithoutLeftOver } from './leftOver';
 import { addPhotoGrain } from './photoGrain';
 import { FILL_HOLE, FILL_KNOWN, holeDepth, largest, type TextureFillImage } from './textureFill';
 
@@ -64,14 +64,16 @@ function nextView({ width, height }: TextureFillImage, state: Uint8Array, box: {
 export async function fillLarge(image: TextureFillImage, roles: Uint8Array, draw: (view: Uint8ClampedArray<ArrayBuffer>) => Promise<Uint8ClampedArray | null>, onProgress?: (fraction: number) => void): Promise<Uint8ClampedArray | null> {
   const { width, height } = image, whole = holesOf(roles, null, width).get(0);
   if (!whole) return null;
-  const work = { width, height, data: new Uint8ClampedArray(image.data) }, state = setLeftOverAside(image, roles, whole).slice(), small = smallCopy(image, roles, whole);
+  const work = { width, height, data: new Uint8ClampedArray(image.data) }, state = roles.slice(), small = smallCopy(image, roles, whole);
   const walk = Math.max(VIEW_SIZE, WALK * 2 * small.f * largest(holeDepth(small.role, small.w, small.h)));
+  const isSeenWhole = (box: Box): boolean => Math.max(VIEW_SIZE, 2 * Math.max(box.x1 - box.x0, box.y1 - box.y0)) <= HARDLY * walk;
   let scale = 1, views = 0;
   for (let box = whole; ; views += 1) {
     if (views === MOST_VIEWS) return null;
-    const isWhole = Math.max(VIEW_SIZE, 2 * Math.max(box.x1 - box.x0, box.y1 - box.y0)) <= HARDLY * walk, view = isWhole ? viewOf(width, height, box) : nextView(image, state, box, walk);
-    const shown = pictureOf(work, state, view), known = shown.slice(), drawn = await draw(shown);
-    if (!drawn) return null;
+    const isWhole = isSeenWhole(box), view = isWhole ? viewOf(width, height, box) : nextView(image, state, box, walk);
+    const shown = pictureOf(work, state, view), first = await draw(shown.slice());
+    if (!first) return null;
+    const { shown: known, drawn } = (isWhole && views === 0 ? await drawWithoutLeftOver(work, state, view, shown, first, Math.max(box.x1 - box.x0, box.y1 - box.y0), draw) : null) ?? { shown, drawn: first };
     // The ground beside the hole keeps its own colors, so that enlarging bends the picture to the rim.
     for (let k = 0; k < known.length; k += 4) if (known[k + 3] === 255) for (let c = 0; c < 3; c += 1) drawn[k + c] = known[k + c]!;
     const isLeft = (x: number, y: number): boolean => state[y * width + x] === FILL_HOLE;

@@ -62,13 +62,13 @@ export interface SmallCopy {
 }
 
 /** The hole and a band around it. A cell with any of the hole in it is hole; only the colours of known cells mean anything. */
-export function smallCopy(image: TextureFillImage, state: Uint8Array, box: Box, cells = HOLE_CELLS, band = BAND): SmallCopy {
+export function smallCopy(image: TextureFillImage, state: Uint8Array, box: Box): SmallCopy {
   const { width, height, data } = image;
   let half = 0;
-  while (Math.max(box.x1 - box.x0, box.y1 - box.y0) / (1 << half) > cells) half += 1;
+  while (Math.max(box.x1 - box.x0, box.y1 - box.y0) / (1 << half) > HOLE_CELLS) half += 1;
   const f = 1 << half;
-  const x0 = Math.max(0, box.x0 - band * f), y0 = Math.max(0, box.y0 - band * f);
-  const w = Math.ceil((Math.min(width, box.x1 + band * f) - x0) / f), h = Math.ceil((Math.min(height, box.y1 + band * f) - y0) / f);
+  const x0 = Math.max(0, box.x0 - BAND * f), y0 = Math.max(0, box.y0 - BAND * f);
+  const w = Math.ceil((Math.min(width, box.x1 + BAND * f) - x0) / f), h = Math.ceil((Math.min(height, box.y1 + BAND * f) - y0) / f);
   const wide = Math.min(width - x0, w * f), high = Math.min(height - y0, h * f);
   const rgb = new Float32Array(w * h * 3);
   const role = new Uint8Array(w * h);

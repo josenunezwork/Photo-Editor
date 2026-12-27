@@ -1,75 +1,111 @@
 /**
- * What a careless mark leaves standing at its rim: a strip of the thing's shadow, the handle of a cup, a loop of a cable.
- * The large model (largeFill.ts) takes it for something that goes on behind the hole, and draws it on into it.
+ * What a careless mark leaves standing at its rim: the handle of a cup, a loop of a cable, a strip of shadow. The large
+ * model (largeFill.ts) takes it for something that goes on behind the hole, and draws it on into it: there its picture
+ * looks like what was to be taken out, in a color that the ground around does not have. Then what is left over is hidden,
+ * and the model is asked again. Its first picture stays where it drew none of the thing, or draws it again even so.
  */
-import { smallCopy, type Box } from './edgeRays';
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
+import { VIEW_SIZE, pictureOf, type HoleView } from './holeView';
+import { FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
 
-/** Cells along the hole at most, and how far around it is looked. */
-const CELLS = 160, AROUND = 96;
-/** What ends within this share of the hole's length, in cells between these two, is left over; the ground is what lies beyond, so many cells wide. */
-const ENDS_WITHIN = 0.36, LEAST_REACH = 12, MOST_REACH = 58, GROUND = 36;
-/** Colors so far apart are one, and a color is the ground's when so much of the ground beyond has it. */
-const SAME = 18, COMMON = 0.04;
+/** Pixels of the view to a cell: finer differences are texture. */
+const CELL = 4, N = VIEW_SIZE / CELL;
+/** What is left over ends within this share of the hole's length. The ground is what lies beyond, and near enough: within so many times that way. */
+const REACH = 0.3, NEAR = 1.7;
+/** Colors so far apart are one, and a color is the ground's when so much of the ground has it. */
+const SAME = 20, COMMON = 0.02;
 /** Places of the ground that are looked at. */
-const PLACES = 900;
-/** With more of the rim than this it is what the thing stands on, unless it is thin: then the mark was too small all round. */
-const MOST_RIM = 0.4, THIN = 0.06;
-/** Fewer cells than this are grain. */
-const LEAST_CELLS = 6;
-/** The soft edge around it, in cells. */
+const PLACES = 300;
+/** The model drew the thing where its color is so many times nearer to the thing's than the ground's is, and did not where it is so far from it. */
+const REDRAWN = 0.5, GONE = 0.65;
+/** Cells drawn again that make it worth asking twice, as a share of the hole, and those that must be gone the second time. */
+const LEAST = 0.005, LEAST_GONE = 0.01;
+/** What was drawn again belongs to the thing: it differs from the ground at least so much, and hangs together with this share of the hole. */
+const CLEAR = 55, BODY = 0.07;
+/** Cells of the thing whose colors stand for it. */
+const COLORS = 160;
+/** A step between two neighbors from which on they belong to two things. */
+const STEP = 30;
+/** The soft edge that goes with what is left over, in cells. */
 const SOFT = 3;
 
-/** `roles` with what is left over at the rim set aside (`FILL_IGNORED`), or `roles` itself where there is nothing of that kind. */
-export function setLeftOverAside(image: TextureFillImage, roles: Uint8Array, hole: Box): Uint8Array {
-  const { f, x0, y0, w, h, rgb, role } = smallCopy(image, roles, hole, CELLS, AROUND);
-  const reach = Math.round(Math.min(MOST_REACH, Math.max(LEAST_REACH, (ENDS_WITHIN * Math.max(hole.x1 - hole.x0, hole.y1 - hole.y0)) / f)));
-  // How far each cell lies from the hole, in steps to all eight sides.
-  const far = new Uint16Array(w * h), list: number[] = [];
-  const around = (q: number, visit: (cell: number) => void): void => {
-    const x = q % w, y = (q - x) / w;
-    for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j += 1) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i += 1) if (j !== y || i !== x) visit(j * w + i);
-  };
-  for (let q = 0; q < role.length; q += 1) if (role[q] === FILL_HOLE) { far[q] = 1; list.push(q); }
-  for (let n = 0; n < list.length; n += 1) around(list[n]!, (cell) => { if (!far[cell]) { far[cell] = far[list[n]!]! + 1; list.push(cell); } });
-  const beyond: number[] = [];
-  for (let q = 0; q < role.length; q += 1) if (role[q] === FILL_KNOWN && far[q]! > reach + 1 && far[q]! <= reach + 1 + GROUND) beyond.push(q);
-  const step = Math.max(1, Math.floor(beyond.length / PLACES)), places = beyond.filter((_, n) => n % step === 0), near = (1.5 * reach) ** 2;
-  /** Whether the ground beyond, on this side of the hole, looks like this cell. Where the photo ends there is none to ask. */
-  const isGround = (q: number): boolean => {
-    const x = q % w, y = (q - x) / w, r = rgb[q * 3]!, g = rgb[q * 3 + 1]!, b = rgb[q * 3 + 2]!;
-    let seen = 0, alike = 0;
-    for (const place of places) {
-      const i = place % w, j = (place - i) / w;
-      if ((i - x) ** 2 + (j - y) ** 2 > near) continue;
-      seen += 1;
-      if ((rgb[place * 3]! - r) ** 2 + (rgb[place * 3 + 1]! - g) ** 2 + (rgb[place * 3 + 2]! - b) ** 2 < SAME * SAME) alike += 1;
-    }
-    return seen < 10 || alike >= COMMON * seen;
-  };
-  const isRim = (q: number): boolean => role[q] === FILL_KNOWN && far[q]! > 1 && far[q]! <= 3;
-  const seen = new Uint8Array(w * h), aside: number[] = [];
-  let rim = 0;
-  for (let q = 0; q < role.length; q += 1) if (isRim(q)) rim += 1;
-  for (let start = 0; start < role.length; start += 1) {
-    if (!isRim(start) || seen[start] || isGround(start)) continue;
-    const cells = [start];
-    let goes = 0, met = 0;
-    seen[start] = 1;
-    for (let n = 0; n < cells.length; n += 1) {
-      goes = Math.max(goes, far[cells[n]!]!);
-      if (isRim(cells[n]!)) met += 1;
-      around(cells[n]!, (cell) => { if (!seen[cell] && role[cell] === FILL_KNOWN && far[cell]! <= reach + 1 && !isGround(cell)) { seen[cell] = 1; cells.push(cell); } });
-    }
-    if (cells.length >= LEAST_CELLS && goes <= reach && (met <= MOST_RIM * rim || goes <= THIN * CELLS)) for (const q of cells) aside.push(q);
+/** The mean color of every cell of a view. */
+function cellsOf(picture: Uint8ClampedArray): Float32Array {
+  const out = new Float32Array(N * N * 3);
+  for (let y = 0, at = 0; y < VIEW_SIZE; y += 1) for (let x = 0; x < VIEW_SIZE; x += 1, at += 4) {
+    const to = (Math.floor(y / CELL) * N + Math.floor(x / CELL)) * 3;
+    out[to]! += picture[at]! / CELL ** 2; out[to + 1]! += picture[at + 1]! / CELL ** 2; out[to + 2]! += picture[at + 2]! / CELL ** 2;
   }
-  if (aside.length === 0) return roles;
-  const hidden = new Uint8Array(w * h), next = roles.slice();
-  for (const q of aside) hidden[q] = 1;
-  for (let n = 0, soft = 0, end = aside.length; soft < SOFT; soft += 1, end = aside.length) for (; n < end; n += 1) around(aside[n]!, (cell) => { if (!hidden[cell] && role[cell] === FILL_KNOWN) { hidden[cell] = 1; aside.push(cell); } });
+  return out;
+}
+const apart = (a: Float32Array, p: number, b: Float32Array, q: number): number => Math.hypot(a[p * 3]! - b[q * 3]!, a[p * 3 + 1]! - b[q * 3 + 1]!, a[p * 3 + 2]! - b[q * 3 + 2]!);
+
+/**
+ * The view of a hole without what is left over beside it, and the model's picture of that; null where its first picture,
+ * `drawn` from `shown`, is the one to take. `shown` has in the hole what stands there now, and `long` is the hole's length.
+ */
+export async function drawWithoutLeftOver(image: TextureFillImage, state: Uint8Array, view: HoleView, shown: Uint8ClampedArray, drawn: Uint8ClampedArray, long: number, draw: (view: Uint8ClampedArray<ArrayBuffer>) => Promise<Uint8ClampedArray | null>): Promise<{ readonly shown: Uint8ClampedArray; readonly drawn: Uint8ClampedArray } | null> {
+  const { width, height } = image, photo = cellsOf(shown), model = cellsOf(drawn), clear = new Uint8Array(N * N), inHole = new Uint8Array(N * N), far = new Float32Array(N * N).fill(Infinity), px = view.w / N, py = view.h / N;
+  let hole = 0;
+  for (let p = 0; p < VIEW_SIZE ** 2; p += 1) if (shown[p * 4 + 3] !== 255) clear[Math.floor(p / VIEW_SIZE / CELL) * N + Math.floor((p % VIEW_SIZE) / CELL)]! += 1;
+  for (let q = 0; q < N * N; q += 1) if (2 * clear[q]! >= CELL ** 2) { inHole[q] = 1; far[q] = 0; hole += 1; }
+  const pass = (q: number, dx: number, dy: number, cost: number): void => { const x = (q % N) + dx, y = Math.floor(q / N) + dy; if (x >= 0 && y >= 0 && x < N && y < N) far[q] = Math.min(far[q]!, far[y * N + x]! + cost); };
+  for (let q = 0; q < far.length; q += 1) { pass(q, -1, 0, px); pass(q, 0, -1, py); }
+  for (let q = far.length - 1; q >= 0; q -= 1) { pass(q, 1, 0, px); pass(q, 0, 1, py); }
+  const reach = REACH * long, beyond: number[] = [];
+  for (let q = 0; q < far.length; q += 1) if (far[q]! > reach) beyond.push(q);
+  const every = Math.max(1, beyond.length / PLACES), places = Array.from({ length: Math.min(PLACES, beyond.length) }, (_, n) => beyond[Math.floor(n * every)]!);
+  const ways = new Float32Array(places.length), steps = new Float32Array(places.length);
+  /** How far this cell's color lies from the ground's around it: 0 where the photo ends and there is none to ask. */
+  const offGround = (q: number): number => {
+    const x = q % N, y = Math.floor(q / N), r = photo[q * 3]!, g = photo[q * 3 + 1]!, b = photo[q * 3 + 2]!;
+    let nearest = Infinity, asked = 0;
+    for (let n = 0; n < places.length; n += 1) {
+      const place = places[n]!, dx = ((place % N) - x) * px, dy = (Math.floor(place / N) - y) * py;
+      ways[n] = Math.sqrt(dx * dx + dy * dy);
+      if (ways[n]! < nearest) nearest = ways[n]!;
+    }
+    for (let n = 0; n < places.length; n += 1) if (ways[n]! < nearest + (NEAR - 1) * reach) {
+      const at = places[n]! * 3, dr = photo[at]! - r, dg = photo[at + 1]! - g, db = photo[at + 2]! - b;
+      steps[asked] = Math.sqrt(dr * dr + dg * dg + db * db);
+      asked += 1;
+    }
+    return asked < 10 ? 0 : steps.subarray(0, asked).sort()[Math.floor(COMMON * asked)]!;
+  };
+  const offs = new Map<number, number>(), off = (q: number): number => { let known = offs.get(q); if (known === undefined) { known = offGround(q); offs.set(q, known); } return known; };
+  const isOther = (q: number): boolean => off(q) >= SAME;
+  const around = (q: number, visit: (cell: number) => void): void => { const x = q % N, y = Math.floor(q / N); for (let j = Math.max(0, y - 1); j <= Math.min(N - 1, y + 1); j += 1) for (let i = Math.max(0, x - 1); i <= Math.min(N - 1, x + 1); i += 1) visit(j * N + i); };
+  const isRedrawn = (q: number): boolean => inHole[q] === 1 && isOther(q) && apart(model, q, photo, q) < REDRAWN * off(q);
+
+  /** `cells`, and all that can be reached from them step by step. */
+  const reached = (cells: readonly number[], goesTo: (cell: number, from: number) => boolean): number[] => {
+    const list = cells.slice(), own = new Set(cells);
+    for (let n = 0; n < list.length; n += 1) around(list[n]!, (cell) => { if (!own.has(cell) && goesTo(cell, list[n]!)) { own.add(cell); list.push(cell); } });
+    return list;
+  };
+
+  const seen = new Uint8Array(N * N), aside = new Set<number>(), again: number[] = [];
+  for (let start = 0; start < seen.length; start += 1) {
+    if (seen[start] || !isRedrawn(start)) continue;
+    // Inward over what was drawn again, and outward over what is not the ground's.
+    const cells = reached([start], (cell, from) => (inHole[cell] ? isRedrawn(cell) : far[cell]! <= reach && apart(photo, cell, photo, from) < STEP && isOther(cell)));
+    const inside = cells.filter((q) => { seen[q] = 1; return inHole[q]; }), outside = cells.filter((q) => !inHole[q]);
+    if (inside.length < LEAST * hole || outside.length === 0 || outside.some((q) => far[q]! >= reach - px) || inside.reduce((sum, q) => sum + off(q), 0) < CLEAR * inside.length) continue;
+    const body = reached(inside, (cell, from) => inHole[cell] === 1 && apart(photo, cell, photo, from) < STEP && isOther(cell));
+    if (body.length < BODY * hole) continue;
+    again.push(...inside);
+    // All of it that shows outside, also where it is as light as the ground: there it is nearer to the thing's colors.
+    const colors = Array.from({ length: COLORS }, (_, n) => body[Math.floor((n * body.length) / COLORS)]!);
+    for (const q of reached(cells, (cell) => !inHole[cell] && far[cell]! <= reach && Math.min(...colors.map((own) => apart(photo, own, photo, cell))) + 4 < off(cell))) if (!inHole[q]) aside.add(q);
+  }
+  if (aside.size === 0) return null;
+  for (let soft = 0; soft < SOFT; soft += 1) for (const q of [...aside]) around(q, (cell) => aside.add(cell));
+  const next = state.slice();
   for (const q of aside) {
-    const x = x0 + (q % w) * f, y = y0 + Math.floor(q / w) * f;
-    for (let j = y; j < Math.min(image.height, y + f); j += 1) for (let p = j * image.width + x, end = j * image.width + Math.min(image.width, x + f); p < end; p += 1) if (next[p] === FILL_KNOWN) next[p] = FILL_IGNORED;
+    const x0 = Math.floor(view.x + (q % N) * px), y0 = Math.floor(view.y + Math.floor(q / N) * py);
+    for (let y = y0; y < Math.min(height, y0 + Math.ceil(py) + 1); y += 1) for (let p = y * width + x0, end = y * width + Math.min(width, x0 + Math.ceil(px) + 1); p < end; p += 1) if (next[p] === FILL_KNOWN) next[p] = FILL_IGNORED;
   }
-  return next;
+  const hidden = pictureOf(image, next, view), second = await draw(hidden.slice());
+  if (!second) return null;
+  const cells = cellsOf(second), gone = again.filter((q) => apart(cells, q, photo, q) > GONE * off(q)).length;
+  return gone < LEAST_GONE * hole ? null : { shown: hidden, drawn: second };
 }
