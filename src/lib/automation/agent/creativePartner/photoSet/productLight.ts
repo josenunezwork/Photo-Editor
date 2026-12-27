@@ -91,7 +91,7 @@ const size = (values: readonly number[]) => Math.sqrt(values.reduce((sum, value)
 
 /** Damped least squares over the knobs named in `free`; a knob costs a little, so none turns for nothing. */
 function fit(measure: (knobs: Knobs) => number[], free: readonly number[], start: Knobs): Knobs {
-  const COST = [3, 6, 2, 8, 8, 6], all = (knobs: Knobs) => [...measure(knobs), ...free.map(k => knobs[k]! * COST[k]!)];
+  const COST = [2, 3, 1, 4, 3, 3], all = (knobs: Knobs) => [...measure(knobs), ...free.map(k => knobs[k]! * COST[k]!)];
   let knobs = start, now = all(knobs), error = now.reduce((sum, v) => sum + v * v, 0), damp = 0.01;
   for (let round = 0; round < 40 && damp < 1e6; round += 1) {
     const slopes = free.map(k => all(knobs.map((v, i) => i === k ? v + 0.002 : v) as unknown as Knobs).map((v, i) => (v - now[i]!) / 0.002));
@@ -109,7 +109,7 @@ const atLimit = (knobs: Knobs) => knobs.some((value, k) => Math.abs(value) >= LI
 /** Below this a person sees no difference between two photos of one product. */
 const ALIKE = 1;
 /** What a further kind of change must win, so that a plainer reading is kept where both fit. Another light and another paper at once is the rarest. */
-const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 1.5;
+const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 0.9;
 /** A paper this bright was cut off by the camera: it shows less of the light's color than the product does. */
 const CUT_OFF = 252, CUT_OFF_COST = 1.2;
 /** A fit no better than this is no fit: the photo is not simply the other one in another light. */
@@ -151,6 +151,15 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   }
   const best = readings.reduce((a, b) => b.cost < a.cost ? b : a);
   return best.off <= NO_FIT ? best : null;
+}
+
+/**
+ * Whether a strongly tinted paper stood in tinted light, as far as a product seen in no other photo can say: then the
+ * product shows at least the same tint. On a paper that only has another color a product keeps its own.
+ */
+export function isTintedAlike(tones: readonly Rgb[], paper: Rgb, wanted: Rgb): boolean {
+  const labs = tones.map(labOf), own = labOf(paper), goal = labOf(wanted), a = own[1] - goal[1], b = own[2] - goal[2], far = Math.hypot(a, b);
+  return labs.length > 0 && far > 0 && labs.reduce((sum, lab) => sum + (lab[1] * a + lab[2] * b) / far, 0) / labs.length >= far;
 }
 
 /** The tones after `operations`, as the editor would show them. */

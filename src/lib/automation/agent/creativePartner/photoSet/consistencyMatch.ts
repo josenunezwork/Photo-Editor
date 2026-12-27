@@ -14,7 +14,7 @@ import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
-import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
+import { agreedTones, beforeOperations, isSameColor, isTintedAlike, productLight, relitTones, tonesInCommon, type Rgb } from './productLight';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -145,7 +145,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
       const differs = tintDistance(tintOf(own), tintOf(backdrop)) > SEEN_TINT || Math.abs(luma(...own) - luma(...backdrop)) > SEEN_LIGHT;
       const near = folder || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
-      const other = found === 'background' && !near;
+      const other = found === 'background' && !near && !(byPaper(photo).length && photo.product && isTintedAlike(spotsLike(photo.product, { mirrored: false }).flatMap(rgb => rgb ? [rgb] : []), own, backdrop));
       // A photo whose light is out of reach is left whole: its paper alone would make it look right and be wrong.
       if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
       if (read) {
