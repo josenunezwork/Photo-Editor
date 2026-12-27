@@ -424,17 +424,28 @@ function partOfPerson(photo: HandPhoto, person: HandCover, maps: PersonClassMaps
     for (let i = 0; i < n; i += 1) bare[i] = clamp((vagueNear[i]! / (near[i]! + 1e-6) - 0.6) / 0.2) * clamp((0.24 - Math.abs(calm[i]! - skin.mean)) / 0.06) * clamp(1 - hairNear[i]! * 20);
   }
   // Curls that fall over a shirt are cloth to them: close to the hair, as dark as it, and not as light as the cloth.
-  const hair = known[1], cloth = known[2], curls = new Float32Array(n);
+  // Symmetrically, cloth showing under coarse 256px hair blobs near a shoulder belongs to cloth (otherwise `strandsOnly`
+  // strips it from hair too, leaving uncolored shoulder bays).
+  const hair = known[1], cloth = known[2], curls = new Float32Array(n), clothPeek = new Float32Array(n);
   if (hair && cloth && Math.abs(hair.mean - cloth.mean) > 0.2) {
+    const delta = Math.abs(hair.mean - cloth.mean);
     const hairNear = fadeOver(shares[1]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 4);
-    for (let i = 0; i < n; i += 1) curls[i] = clamp((Math.abs(calm[i]! - cloth.mean) / Math.abs(hair.mean - cloth.mean) - 0.45) / 0.25) * clamp((hairNear[i]! - 0.03) / 0.05) * shares[2]![i]!;
+    const clothNear = fadeOver(shares[2]!.map((v, i) => (v > 0.5 ? person.data[i]! : 0)), w, h, edge / 8);
+    const clothBand = Math.max(0.14, cloth.spread * 2.2);
+    for (let i = 0; i < n; i += 1) {
+      curls[i] = clamp((Math.abs(calm[i]! - cloth.mean) / delta - 0.45) / 0.25) * clamp((hairNear[i]! - 0.03) / 0.05) * shares[2]![i]!;
+      clothPeek[i] = clamp((Math.abs(light[i]! - hair.mean) / delta - 0.55) / 0.25)
+        * clamp((clothBand - Math.abs(light[i]! - cloth.mean)) / 0.06)
+        * clamp((clothNear[i]! - 0.03) / 0.05)
+        * shares[1]![i]!;
+    }
   }
   const data = new Float32Array(n), mine = PERSON_PARTS.indexOf(part);
   for (let i = 0; i < n; i += 1) {
     if (person.data[i]! < 0.004) continue;
     let own = 0, other = 0;
     for (let k = 0; k < shares.length; k += 1) {
-      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, taken = k === 0 ? bare[i]! : k === 1 ? curls[i]! : 0, v = (shares[k]![i]! * (1 - Math.max(bare[i]!, curls[i]!)) + taken) ** 1.5 * Math.sqrt(fits);
+      const of = known[k], fits = of ? Math.exp(-0.5 * Math.min(9, ((calm[i]! - of.mean) / of.spread) ** 2)) / of.spread : 4, taken = k === 0 ? bare[i]! : k === 1 ? curls[i]! : k === 2 ? clothPeek[i]! : 0, v = (shares[k]![i]! * (1 - Math.max(bare[i]!, curls[i]!, clothPeek[i]!)) + taken) ** 1.5 * Math.sqrt(fits);
       if (k === mine) own = v; else other = Math.max(other, v);
     }
     const t = clamp((own / (own + other + 1e-6) - 0.36) / 0.28);

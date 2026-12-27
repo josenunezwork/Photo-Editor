@@ -514,8 +514,15 @@ async function seedSamModels(page: Page, origin: string): Promise<void> {
           const buf = Buffer.alloc(Math.min(sliceBytes, entry.bytes - offset));
           await handle.read(buf, 0, buf.length, offset);
           await page.evaluate((b64) => {
-            const raw = atob(b64), arr = new Uint8Array(raw.length);
-            for (let i = 0; i < raw.length; i += 1) arr[i] = raw.charCodeAt(i);
+            const fromB64 = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+            let arr: Uint8Array;
+            if (typeof fromB64 === 'function') {
+              arr = fromB64(b64);
+            } else {
+              const raw = atob(b64);
+              arr = new Uint8Array(raw.length);
+              for (let i = 0; i < raw.length; i += 1) arr[i] = raw.charCodeAt(i);
+            }
             (window as unknown as { __seedParts: Uint8Array[] }).__seedParts.push(arr);
           }, buf.toString('base64'));
         }

@@ -48,14 +48,18 @@ export function renderThingPreviews(
   const aspect = tileW / tileH;
   if (boxW / boxH > aspect) boxH = Math.min(photo.height, Math.round(boxW / aspect));
   else boxW = Math.min(photo.width, Math.round(boxH * aspect));
+  // If a tall or panoramic photo clamped one side of the framing box, trim the other side so the tile never stretches.
+  if (boxW / boxH > aspect) boxW = Math.max(1, Math.min(boxW, Math.round(boxH * aspect)));
+  else if (boxW / boxH < aspect) boxH = Math.max(1, Math.min(boxH, Math.round(boxW / aspect)));
 
   const cx = coreX + coreW / 2, cy = coreY + coreH / 2;
   const x0 = Math.max(0, Math.min(photo.width - boxW, Math.round(cx - boxW / 2)));
   const y0 = Math.max(0, Math.min(photo.height - boxH, Math.round(cy - boxH / 2)));
 
-  // Downsample the crop and cover once to tile dimensions (exact aspect preserved).
-  const outW = Math.max(24, Math.min(tileW, Math.round(boxW)));
-  const outH = Math.max(24, Math.min(tileH, Math.round(outW * boxH / Math.max(1, boxW))));
+  // Downsample the crop and cover once to tile dimensions using one uniform scale (exact aspect preserved).
+  const scale = Math.min(1, tileW / Math.max(1, boxW), tileH / Math.max(1, boxH));
+  const outW = Math.max(24, Math.round(boxW * scale));
+  const outH = Math.max(24, Math.round(boxH * scale));
   const cropData = new Uint8ClampedArray(outW * outH * 4);
   const cropCoverData = new Float32Array(outW * outH);
 
