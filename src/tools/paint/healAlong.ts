@@ -213,10 +213,6 @@ interface Asked {
   readonly cover?: (photo: HealPixels, way: readonly ScratchPoint[]) => ScratchCover | null;
   /** The line is known to hide the photo under it: no stain and no fold is looked for. */
   readonly solid?: boolean;
-  /** Target piece length for splitting long lines on high-resolution photos (defaults to `PIECE`). */
-  readonly pieceLength?: number;
-  /** Texture surround margin in pixels around each piece (defaults to `SURROUND`). */
-  readonly surround?: number;
   /** Optional async fold detector so `healLineAlong` callers can offload `findFold` to a worker that already bundles it. */
   readonly fold?: (photo: HealPixels, way: readonly ScratchPoint[], radius: number) => Promise<FoundFold | null>;
   /** Fills the pixels of `rect` marked as a hole from the others; several run side by side. */
@@ -436,8 +432,8 @@ function finishLine(under: Under, fold: FoundFold | null, asked: Asked, smoothFi
   const line = asked.cover?.({ ...photo, data: ground }, under.way) ?? fold?.line;
   if (!line) return null;
   return fillUnder(under, {
-    cover: line, pieceOf: piecesAlong(line, under.way.map((point) => ({ x: point.x - line.rect.x, y: point.y - line.rect.y })), asked.pieceLength ?? PIECE),
-    ground, evened: evened ? blend(before.slice(), ground, evened.rect) : before, kind: 'texture', surround: asked.surround ?? SURROUND,
+    cover: line, pieceOf: piecesAlong(line, under.way.map((point) => ({ x: point.x - line.rect.x, y: point.y - line.rect.y })), PIECE),
+    ground, evened: evened ? blend(before.slice(), ground, evened.rect) : before, kind: 'texture', surround: SURROUND,
   }, asked, asked.draft, smoothFill);
 }
 

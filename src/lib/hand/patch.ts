@@ -28,10 +28,10 @@ export function layPatch(photo: HandPhoto, { rect, data }: HandPatch, amount = 1
       const da = dst[to + 3]! / 255, inv = da * (1 - a), outA = a + inv;
       if (!(outA > 0)) continue;
       const invOut = 1 / outA;
-      dst[to] = (data[from]! * a + dst[to]! * inv) * invOut + 0.5;
-      dst[to + 1] = (data[from + 1]! * a + dst[to + 1]! * inv) * invOut + 0.5;
-      dst[to + 2] = (data[from + 2]! * a + dst[to + 2]! * inv) * invOut + 0.5;
-      dst[to + 3] = outA * 255 + 0.5;
+      dst[to] = Math.round((data[from]! * a + dst[to]! * inv) * invOut);
+      dst[to + 1] = Math.round((data[from + 1]! * a + dst[to + 1]! * inv) * invOut);
+      dst[to + 2] = Math.round((data[from + 2]! * a + dst[to + 2]! * inv) * invOut);
+      dst[to + 3] = Math.round(outA * 255);
     }
   }
 }

@@ -83,7 +83,7 @@ function releaseAllWorkers(): void {
 }
 
 /** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. */
-function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, mode: 'texture' | 'strokes' = 'texture'): Promise<Uint8ClampedArray | null> {
+function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<Uint8ClampedArray | null> {
   if (signal.aborted) return Promise.resolve(null);
   if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
   let worker = idleFillWorkers.pop();
@@ -122,7 +122,7 @@ function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: numb
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: mode, width, height, pixels: pBuf, state: sBuf, takesIdea: false };
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: false };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
@@ -196,7 +196,7 @@ function ensureHandWorker(): Worker | null {
       return;
     }
     if (data.kind === 'fill') {
-      void runPooledFill(data.pixels, data.state, data.width, data.height, job.over.signal, data.mode).then((pixels) => {
+      void runPooledFill(data.pixels, data.state, data.width, data.height, job.over.signal).then((pixels) => {
         if (!handWorker) return;
         const buf = pixels ? ownBuffer(pixels) : null;
         handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
