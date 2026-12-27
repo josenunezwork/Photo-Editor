@@ -11,6 +11,8 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { geometryEditHistoryLabel } from '@/ui/canvas/geometryEditResultCopy';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { openCropFrameForPerson } from '@/ui/layout/menuBar/cropGeometryCommand';
 
 import { cropToShapeRect, planCropGeometryCommand, runCropGeometryCommand, type CropGeometryCommand } from './cropGeometryCommands';
 
@@ -151,5 +153,14 @@ describe('tool-options.crop.* preview commands', () => {
     for (const command of refusedCommands) {
       expect(command.run()).toBe(false);
     }
+  });
+
+  it('unlocks Free ratio when a person opens Crop to Box after a locked aspect preset', () => {
+    store().updateToolOptions({ cropAspectRatio: '4:5' });
+    const startCropPreview = vi.fn(() => true);
+    openCropFrameForPerson({ startCropPreview } as unknown as CanvasActions, true);
+    expect(store().activeTool).toBe('crop');
+    expect(store().toolOptions.cropAspectRatio).toBe('free');
+    expect(startCropPreview).toHaveBeenCalledWith('canvas', undefined, true);
   });
 });

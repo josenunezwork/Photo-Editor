@@ -1,4 +1,5 @@
 import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CropGeometryCommand } from '@/ui/dialogs/cropGeometryCommands';
@@ -17,9 +18,13 @@ export function cropGeometryCommand(
 }
 
 /** Opens the Crop tool and its preview frame when a person invokes Crop to Shape or Crop to Box from Search Commands. */
-export function openCropFrameForPerson(actions: CanvasActions | null): void {
+export function openCropFrameForPerson(actions: CanvasActions | null, free = false): void {
   const state = useEditorStore.getState();
   if (!state.document) return;
+  if (free) {
+    if (!selectCropPreset('free', actions?.startCropPreview)) state.setActiveTool('crop');
+    return;
+  }
   state.setActiveTool('crop');
   actions?.startCropPreview?.('canvas', undefined, true);
 }

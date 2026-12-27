@@ -101,7 +101,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
     paletteOnly: [
       ...imageLookPaletteOnly,
       { label: 'Crop to Shape', commandId: 'editor.image.crop-to-shape', opensDialog: true, managesFocusOnClose: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: cropGeometryCommand('crop-to-shape', () => openCropFrameForPerson(actions)) },
-      { label: 'Crop to Box', commandId: 'editor.image.crop-to-box', opensDialog: true, managesFocusOnClose: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: cropGeometryCommand('crop-to-box', () => openCropFrameForPerson(actions)) },
+      { label: 'Crop to Box', commandId: 'editor.image.crop-to-box', opensDialog: true, managesFocusOnClose: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: menuCommandsCopy.openOrCreateDocument, onSelect: cropGeometryCommand('crop-to-box', () => openCropFrameForPerson(actions, true)) },
     ],
   };
 }

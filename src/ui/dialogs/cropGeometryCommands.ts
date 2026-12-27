@@ -32,6 +32,7 @@ class Refusal extends Error {
 
 const px = (value: number) => `${value.toLocaleString('en-US')} px`;
 const mostPx = () => Math.min(MAX_PROJECT_DIMENSION, useEditorStore.getState().resourceBridge?.maxTextureSize ?? MAX_PROJECT_DIMENSION);
+const ZERO_ANGLE_REASON = 'An angle of 0° does not turn the photo. Give a non-zero angle from -180 to 180.';
 
 /** Largest integer rectangle of `shape` inside `size`, positioned at `place` (center by default). */
 export function cropToShapeRect(
@@ -88,7 +89,7 @@ export function planCropGeometryCommand(
   const corners = values.corners as RotateCornersValue;
   const turn = ((degrees % 360) + 360) % 360;
   if (turn === 0 || Math.abs(degrees) < 1e-9) {
-    throw new Refusal('An angle of 0° does not turn the photo. Give a non-zero angle from -180 to 180.', 'run-result-unverified');
+    throw new Refusal(ZERO_ANGLE_REASON, 'run-result-unverified');
   }
   if (turn === 90 || turn === 180 || turn === 270 || corners === 'keep') {
     if (corners === 'keep' && turn !== 90 && turn !== 180 && turn !== 270) {
@@ -100,7 +101,7 @@ export function planCropGeometryCommand(
       }
     }
     const operation = turnCanvasOperation(document, degrees);
-    if (!operation) throw new Refusal('An angle of 0° does not turn the photo. Give a non-zero angle from -180 to 180.', 'run-result-unverified');
+    if (!operation) throw new Refusal(ZERO_ANGLE_REASON, 'run-result-unverified');
     return operation;
   }
 
@@ -165,7 +166,6 @@ export async function runCropGeometryCommand(
       y: operation.y,
       width: operation.width,
       height: operation.height,
-      ...(operation.angle === undefined ? {} : { angle: operation.angle }),
       of: { width: before.width, height: before.height },
     }, before, after);
   }

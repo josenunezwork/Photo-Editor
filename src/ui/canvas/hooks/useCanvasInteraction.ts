@@ -7304,7 +7304,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
         // An untouched frame has nothing to give back: Esc leaves Crop, as Cancel does. `useCropPutAway` clears the frame.
-        if (cropFrameAtRest(interaction)) useEditorStore.getState().setActiveTool('move');
+        if (cropFrameAtRest(interaction) && !interaction.drawHorizon) useEditorStore.getState().setActiveTool('move');
         else cancelCropStep(interaction);
         event.preventDefault();
         return;
