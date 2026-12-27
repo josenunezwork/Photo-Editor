@@ -3037,23 +3037,26 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, [fileInputRef, filePickerModeRef]);
 
-  const readProjectSaveDestination = useCallback((): Readonly<ProjectSaveDestination> => {
+  const readProjectSaveDestination = useCallback((requestedTabId?: string): Readonly<ProjectSaveDestination> => {
     const state = useEditorStore.getState();
-    const currentDocument = state.document;
-    const tabId = activeDocumentTabIdRef.current;
+    const tabId = requestedTabId ?? activeDocumentTabIdRef.current;
+    const isActive = tabId === activeDocumentTabIdRef.current;
+    const session = isActive ? null : documentTabsRef.current.find((tab) => tab.id === tabId)?.session;
+    const currentDocument = isActive ? state.document : (session?.document ?? null);
     const handle = documentFileHandlesRef.current.get(tabId);
     const boundDocument = documentFileHandleDocumentsRef.current.get(tabId);
     const corresponds = currentDocument !== null && boundDocument !== undefined
       && (boundDocument === currentDocument || documentsSharePublishedLineage(boundDocument, currentDocument));
+    const savedName = isActive ? state.savedProjectName : (session?.savedProjectName ?? null);
     return Object.freeze({
       tabId,
       documentId: currentDocument?.id ?? null,
-      documentEpoch: state.documentReplacementEpoch,
+      documentEpoch: isActive ? state.documentReplacementEpoch : 0,
       kind: !currentDocument ? 'no-document' : !handle ? 'download' : corresponds ? 'opened-file' : 'correspondence-review',
-      fileName: currentDocument ? projectSavePresentationText(state.savedProjectName ?? handle?.name ?? projectDownloadName(currentDocument)) : null,
+      fileName: currentDocument ? projectSavePresentationText(savedName ?? handle?.name ?? projectDownloadName(currentDocument)) : null,
       openedFileName: handle ? projectSavePresentationText(handle.name) : null,
     });
-  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef]);
 
   /** One finished file waiting for the click the browser asked for. */
   const readySaveRef = useRef<{

@@ -48,19 +48,37 @@ export const SIZE_NEWS_COPY = {
   failed: 'Could not be updated. Nothing was changed there; try again.',
 } as const;
 
-export const EXPORT_SIZES_COPY = {
-  all: (count: number) => `Export All ${countText(count)} Sizes`,
-  updateFirst: (count: number) => `Update and Export All ${countText(count)}`,
-  sending: (at: number, of: number) => `Exporting size ${at.toString()} of ${of.toString()}…`,
-  sent: (files: readonly string[]) => `${countNoun(files.length, 'file')} exported: ${files.map((name) => shortenName(name, 28)).join(', ')}`,
-  left: (sent: number, titles: readonly string[]) => `${sent > 0 ? `${countNoun(sent, 'file')} exported. ` : ''}Not exported: ${titles.map((title) => shortenName(title, 28)).join(', ')}`,
-  stopped: (sent: number) => (sent > 0 ? `Stopped after ${countNoun(sent, 'file')}` : 'Export canceled'),
-  behind: (titles: readonly string[]) => `${named(titles)} ${titles.length > 1 ? 'do' : 'does'} not have your last change yet`,
-  updateAndExport: 'Update and Export',
-  asTheyAre: 'Export as They Are',
+const EXPORT_BATCH_SHARED_COPY = {
   cancel: 'Cancel',
   busy: 'Finish the edit in progress first.',
   hidden: 'Every layer in it is hidden',
   notShown: 'It could not be brought to the front, which exporting it needs.',
   failed: 'It could not be exported. Export it by itself to see why.',
+} as const;
+
+const shortTitles = (titles: readonly string[]): string => titles.map((title) => shortenName(title, 28)).join(', ');
+
+export const EXPORT_SIZES_COPY = {
+  ...EXPORT_BATCH_SHARED_COPY,
+  all: (count: number) => `Export All ${countText(count)} Sizes`,
+  updateFirst: (count: number) => `Update and Export All ${countText(count)}`,
+  sending: (at: number, of: number) => `Exporting size ${at.toString()} of ${of.toString()}…`,
+  sent: (files: readonly string[]) => `${countNoun(files.length, 'file')} exported: ${shortTitles(files)}`,
+  left: (sent: number, titles: readonly string[]) => `${sent > 0 ? `${countNoun(sent, 'file')} exported. ` : ''}Not exported: ${shortTitles(titles)}`,
+  stopped: (sent: number) => (sent > 0 ? `Stopped after ${countNoun(sent, 'file')}` : 'Export canceled'),
+  behind: (titles: readonly string[]) => `${named(titles)} ${titles.length > 1 ? 'do' : 'does'} not have your last change yet`,
+  updateAndExport: 'Update and Export',
+  asTheyAre: 'Export as They Are',
+} as const;
+
+export const EXPORT_OPEN_PHOTOS_COPY = {
+  ...EXPORT_BATCH_SHARED_COPY,
+  sending: (at: number, of: number) => `Exporting photo ${at.toString()} of ${of.toString()}…`,
+  sent: (photos: number) => `${countNoun(photos, 'photo')} exported`,
+  left: (sent: number, titles: readonly string[], partial: readonly string[] = []) => [
+    ...(sent > 0 ? [`${countNoun(sent, 'photo')} exported`] : []),
+    ...(partial.length > 0 ? [`Only some files exported: ${shortTitles(partial)}`] : []),
+    ...(titles.length > 0 ? [`Not exported: ${shortTitles(titles)}`] : []),
+  ].join('. '),
+  stopped: (sent: number, files = 0) => (sent > 0 ? `Stopped after ${countNoun(sent, 'photo')}` : files > 0 ? `Stopped after ${countNoun(files, 'file')}` : 'Export canceled'),
 } as const;

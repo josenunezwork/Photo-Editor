@@ -169,6 +169,7 @@ export interface ToolOptionsState {
   eraserSteady?: boolean;
   dodgeBurnSteady?: boolean;
   spongeSteady?: boolean;
+  blurSharpenSteady?: boolean;
   magneticContrast: number;
   magneticSampleMerged: boolean;
   featherRadius: number;
