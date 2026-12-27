@@ -33,7 +33,7 @@ function hasDroppedFiles(transfer: DataTransfer): boolean {
  * them in `inOpeningTurn` in drop order instead of silently losing them.
  */
 export function dropWaitsItsTurn(event: Event): boolean {
-  if (event.type !== 'drop') return false;
+  if (event.type !== 'drop' || hasOpenModalLayer()) return false;
   const drag = event as DragEvent;
   const transfer = drag.dataTransfer;
   if (!transfer || !Array.from(transfer.types ?? []).includes('Files')) return false;

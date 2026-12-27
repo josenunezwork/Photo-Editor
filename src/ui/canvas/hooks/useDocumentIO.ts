@@ -4783,9 +4783,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         await inOpeningTurn(() => withHubPhotoOpen(files, () => openFileByMode(first, 'open', { intoFrame: 'next', openingTurnOwned: true })));
         return;
       }
-      const showFrame = mode === 'place' ? framePlaced() : null;
+      const showFrame = framePlaced();
       await openFileByMode(first, mode, { intoFrame: 'next' });
-      showFrame?.();
+      showFrame();
       return;
     }
     // With no document to place into, several files open as tabs, as File > Open would.

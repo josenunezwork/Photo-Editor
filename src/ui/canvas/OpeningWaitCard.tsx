@@ -13,8 +13,9 @@ import { OPENING_WAIT_COPY as COPY } from './openingWaitCopy';
 
 /** What the document fence lets through while a photo opens: a press on the card, the Escape that answers it, Cmd+O, and the next drop. */
 export function reachesOpeningWaitCard(event: Event): boolean {
-  if (dropWaitsItsTurn(event) || isOpenShortcut(event)) return true;
-  if (getOpeningWait() === null) return false;
+  const wait = getOpeningWait();
+  if (wait?.problem == null && (dropWaitsItsTurn(event) || isOpenShortcut(event))) return true;
+  if (wait === null) return false;
   if (event instanceof KeyboardEvent && event.key === 'Escape') return true;
   return event.target instanceof Element && event.target.closest('[data-opening-wait]') !== null;
 }
@@ -95,6 +96,7 @@ export function OpeningWaitCard() {
     >
       <div
         aria-label={shown ? COPY.region : undefined}
+        aria-modal={asksPerson ? true : undefined}
         className={shown ? 'pointer-events-auto flex max-w-[480px] flex-col gap-3 rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] leading-5 text-primary shadow-floating' : 'sr-only'}
         // A dialog under the card judges a press after its click, when the pressed button has gone, and would close.
         onPointerDown={(event) => { event.stopPropagation(); }}

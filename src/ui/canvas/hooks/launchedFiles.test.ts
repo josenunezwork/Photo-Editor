@@ -76,6 +76,14 @@ describe('photos dropped on the start screen while another opens', () => {
     expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', metaKey: true }))).toBe(true);
     expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true }))).toBe(true);
     expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', metaKey: true, shiftKey: true }))).toBe(false);
+    // Neither a drop nor Cmd+O bypasses an open modal dialog.
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'alertdialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.append(modal);
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.jpg')] } }))).toBe(false);
+    expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', metaKey: true }))).toBe(false);
+    modal.remove();
   });
 });
 
