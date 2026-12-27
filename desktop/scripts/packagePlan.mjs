@@ -65,7 +65,8 @@ export function packagePlan(options) {
     // which ignores `sourcemapExcludeSources` and `onlyExplicitManualChunks`: every hidden map then embeds application
     // source and the privacy step refuses the dist (scripts/gate/build.mjs builds the same way for the same reason).
     { id: 'web-typecheck', kind: 'run', command: 'npx', args: ['tsc', '-b'], cwd: root, env: {} },
-    { id: 'web-build', kind: 'run', command: 'node', args: [`${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
+    // The flag is BUILD_HEAP_FLAG of scripts/gate/build.mjs: the build keeps 3.5 GB, and Node's own limit is about 4 GB.
+    { id: 'web-build', kind: 'run', command: 'node', args: ['--max-old-space-size=8192', `${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
     { id: 'web-privacy', kind: 'run', command: 'npm', args: ['run', 'agentic:inspect:dist'], cwd: root, env: WEB_ENV },
     // Every static import cycle between chunks of the desktop build fails here, not only those reaching editor-core:
     // a cycle can evaluate a chunk before its import and crash on first use with a TDZ error (History, 2026-12-12).

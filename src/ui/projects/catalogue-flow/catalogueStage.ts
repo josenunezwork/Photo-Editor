@@ -381,6 +381,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   const noLookLine = edited ? COPY.editedSome(edited.count, photoCount) : COPY.noLook(photoCount);
   // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
   const suggesting = photoCount > 0 && settledTotal === 0 && !delivery && inputs.canChooseLook
+    && !(edited?.isAll && inputs.proposal !== 'showing')
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'

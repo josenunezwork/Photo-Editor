@@ -95,12 +95,12 @@ function parseReferenceOrdinal(phrase: string): number | null {
   const nth = /^(\d{1,4})(?:st|nd|rd|th)?$/u.exec(clean);
   if (nth) {
     const n = Number(nth[1]);
-    return n >= 1 && n <= 9999 ? n : null;
+    return n >= 0 && n <= 9999 ? n : null;
   }
   const hash = /^#?(\d{1,4})$/u.exec(clean);
   if (hash) {
     const n = Number(hash[1]);
-    return n >= 1 && n <= 9999 ? n : null;
+    return n >= 0 && n <= 9999 ? n : null;
   }
   return null;
 }
@@ -233,7 +233,7 @@ function parseReferenceLookClause(text: string): {
     } else {
       const ordPhrase = sameLookAs[3] ?? sameLookAs[4] ?? sameLookAs[5] ?? '';
       const ord = parseReferenceOrdinal(ordPhrase);
-      target = ord === 1 ? 'first' : ord ? { ordinal: ord } : 'first';
+      target = ord === 1 ? 'first' : ord !== null ? { ordinal: ord } : 'first';
     }
     const remainder = (text.slice(0, sameLookAs.index) + ' ' + text.slice(sameLookAs.index + sameLookAs[0].length)).trim();
     return { reference: { target, extraWords }, remainder };
@@ -251,7 +251,7 @@ function parseReferenceLookClause(text: string): {
     } else {
       const ordPhrase = matchTo[2] ?? matchTo[3] ?? matchTo[4] ?? '';
       const ord = parseReferenceOrdinal(ordPhrase);
-      target = ord === 1 ? 'first' : ord ? { ordinal: ord } : 'first';
+      target = ord === 1 ? 'first' : ord !== null ? { ordinal: ord } : 'first';
     }
     const remainder = (text.slice(0, matchTo.index) + ' ' + text.slice(matchTo.index + matchTo[0].length)).trim();
     return { reference: { target, extraWords: null }, remainder };

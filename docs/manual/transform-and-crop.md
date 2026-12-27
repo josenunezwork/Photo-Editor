@@ -79,7 +79,7 @@ outline of a rectangle, an ellipse or a star keeps its width.
 What you cut off is still there: press **Reveal All** in the Crop bar, enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
 photo ends that.
 
-**Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
+**Level a photo.** **Auto** in the bar on the photo finds a horizon or upright lines by itself, and sets leaning walls or buildings upright as one step (adjust **Vertical** under **⋯**, or press **Reset vertical** to clear it). When it cannot tell, press
 **Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
@@ -117,7 +117,7 @@ The sizes stay linked. Change the date, a logo or a color in one of them, and **
 press brings the change to all the others, and each keeps its own layout. If you changed the same thing in two of them, the
 app shows both and you choose which one all of them get. **File ▸ More Saving ▸ Save All** keeps them together in one project.
 
-**Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
+**Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit and keeps faces in frame.
 
 ## Change the number of pixels
 

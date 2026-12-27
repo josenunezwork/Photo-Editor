@@ -10,11 +10,11 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation'
  * - All 7 wrong drafts have decisiveness in 0.763..0.987 and either IoU <= 0.510 or quickOnlyShare >= 0.099.
  * - All 12 non-portrait right drafts have IoU >= 0.826 and quickOnlyShare <= 0.049 -> keep quick's finer edge.
  */
-export const ASK_OBJECT_REFUSAL_DECISIVENESS = 0.50;
-export const ASK_OBJECT_OVERRIDE_DECISIVENESS = 0.72;
-export const ASK_OBJECT_DISAGREE_MAX_IOU = 0.80;
-export const ASK_OBJECT_QUICK_EXCESS_SHARE = 0.07;
-export const ASK_OBJECT_MULTIPLE_PRODUCT_RATIO = 0.20;
+export const OBJECT_CUTOUT_REFUSAL_DECISIVENESS = 0.50;
+export const OBJECT_CUTOUT_OVERRIDE_DECISIVENESS = 0.72;
+export const OBJECT_CUTOUT_DISAGREE_MAX_IOU = 0.80;
+export const OBJECT_CUTOUT_QUICK_EXCESS_SHARE = 0.07;
+export const OBJECT_CUTOUT_MULTIPLE_PRODUCT_RATIO = 0.20;
 
 const MIN_FINDER_COVERAGE = 0.001;
 const MAX_FINDER_COVERAGE = 0.92;
@@ -37,7 +37,7 @@ const RING_ISLAND_MAX_SHARE = 0.02;
 const TINY_SPECK_MAX_RATIO = 0.004;
 const TINY_SPECK_GAP_SHARE = 0.03;
 
-export interface AskQuickCutoutCandidate {
+export interface SubjectQuickCutoutCandidate {
   readonly alpha: Uint8Array;
   readonly method: SubjectCutoutMethod;
   readonly hasFace: boolean;
@@ -45,60 +45,74 @@ export interface AskQuickCutoutCandidate {
   readonly ambiguousPortrait: boolean;
 }
 
-export interface AskFinderCutoutCandidate {
+export interface SubjectFinderCutoutCandidate {
   readonly alpha: Uint8Array;
   readonly decisiveness: number;
 }
 
-export type AskCutoutChoice = 'quick' | 'finder' | 'none';
+export type SubjectObjectCutoutChoice = 'quick' | 'finder' | 'none';
 
-export interface AskObjectCutoutResolveInput {
+export interface SubjectObjectCutoutResolveInput {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly finderAlpha: Uint8Array;
   readonly finderWidth: number;
   readonly finderHeight: number;
-  readonly quick: AskQuickCutoutCandidate | null;
+  readonly quick: SubjectQuickCutoutCandidate | null;
 }
 
-export interface AskObjectCutoutResolveResult {
-  readonly choice: AskCutoutChoice;
+export interface SubjectObjectCutoutResolveResult {
+  readonly choice: SubjectObjectCutoutChoice;
   readonly alpha: Uint8Array | null;
+  readonly decisiveness: number;
   readonly multipleProducts: boolean;
 }
 
 /**
- * Full off-thread object-finder resolution for Ask: strips distant specks/gray once on the raw probability plane,
- * scores decisiveness, upsamples to working size, chooses between quick and finder, and when chosen opens trapped
- * ring backdrops and checks for multiple similar products.
+ * Share of the matte's own area where the object model was decisive (probability outside 0.15..0.85).
+ * Matches `objectModelDecisiveness` without importing the saved-method chunk into `subjectCutout.worker`.
  */
-export function resolveAskObjectCutout(
-  input: AskObjectCutoutResolveInput,
-  computeDecisiveness: (stripped: Uint8Array) => number,
-): AskObjectCutoutResolveResult {
-  const stripped = stripDistantFinderLeftovers(input.finderAlpha, input.finderWidth, input.finderHeight);
-  const decisiveness = computeDecisiveness(stripped);
-  const finderAlpha = upsampleAlpha8Bilinear(stripped, input.finderWidth, input.finderHeight, input.width, input.height);
-  const choice = chooseAskCutout(input.quick, { alpha: finderAlpha, decisiveness });
-  if (choice !== 'finder') return { choice, alpha: null, multipleProducts: false };
-  const cleaned = cleanObjectFinderMask(finderAlpha, input.width, input.height, input.rgba, { alreadyStripped: true });
-  const multipleProducts = hasSimilarSeparateProducts(cleaned, input.width, input.height);
-  return { choice: 'finder', alpha: cleaned, multipleProducts };
+export function objectCutoutDecisiveness(probability: Uint8Array): number {
+  let on = 0, unsure = 0;
+  for (const v of probability) {
+    if (v >= 128) on += 1;
+    if (v > 38 && v < 217) unsure += 1;
+  }
+  return on ? Math.max(0, 1 - unsure / on) : 0;
 }
 
 /**
- * Pure choice between Ask's quick cutout and the on-device object finder:
+ * Full off-thread object-finder resolution shared by Ask and the editor menus: strips distant specks/gray once on
+ * the raw probability plane, scores decisiveness, upsamples to working size, chooses between quick and finder, and
+ * when chosen opens trapped ring backdrops and checks for multiple similar products.
+ */
+export function resolveSubjectObjectCutout(
+  input: SubjectObjectCutoutResolveInput,
+  computeDecisiveness: (stripped: Uint8Array) => number = objectCutoutDecisiveness,
+): SubjectObjectCutoutResolveResult {
+  const stripped = stripDistantFinderLeftovers(input.finderAlpha, input.finderWidth, input.finderHeight);
+  const decisiveness = computeDecisiveness(stripped);
+  const finderAlpha = upsampleAlpha8Bilinear(stripped, input.finderWidth, input.finderHeight, input.width, input.height);
+  const choice = chooseSubjectObjectCutout(input.quick, { alpha: finderAlpha, decisiveness });
+  if (choice !== 'finder') return { choice, alpha: null, decisiveness, multipleProducts: false };
+  const cleaned = cleanObjectFinderMask(finderAlpha, input.width, input.height, input.rgba, { alreadyStripped: true });
+  const multipleProducts = hasSimilarSeparateProducts(cleaned, input.width, input.height);
+  return { choice: 'finder', alpha: cleaned, decisiveness, multipleProducts };
+}
+
+/**
+ * Pure choice between the quick cutout and the on-device object finder:
  * - A real person keeps the portrait hair outline unless the quick way refused or asked on a minor figure.
  * - Where the quick way refused (or returned contrast-only without a face, which background replacement refuses),
  *   take the finder whenever it is sane and sure enough.
  * - Where both answered, take the finder only when it is sure and they clearly disagree (low IoU or quick keeps a
  *   large extra piece of shadow/wall); otherwise keep quick for its finer edge.
  */
-export function chooseAskCutout(
-  quick: AskQuickCutoutCandidate | null,
-  finder: AskFinderCutoutCandidate | null,
-): AskCutoutChoice {
+export function chooseSubjectObjectCutout(
+  quick: SubjectQuickCutoutCandidate | null,
+  finder: SubjectFinderCutoutCandidate | null,
+): SubjectObjectCutoutChoice {
   if (quick && quick.method === 'portrait' && quick.hasFace && !quick.ambiguousPortrait) return 'quick';
 
   const finderUsable = isFinderUsable(finder);
@@ -120,16 +134,16 @@ export function chooseAskCutout(
   const quickOnlyShare = quickOnly / union;
 
   if (
-    finder!.decisiveness >= ASK_OBJECT_OVERRIDE_DECISIVENESS
-    && (iou < ASK_OBJECT_DISAGREE_MAX_IOU || quickOnlyShare > ASK_OBJECT_QUICK_EXCESS_SHARE)
+    finder!.decisiveness >= OBJECT_CUTOUT_OVERRIDE_DECISIVENESS
+    && (iou < OBJECT_CUTOUT_DISAGREE_MAX_IOU || quickOnlyShare > OBJECT_CUTOUT_QUICK_EXCESS_SHARE)
   ) {
     return 'finder';
   }
   return 'quick';
 }
 
-function isFinderUsable(finder: AskFinderCutoutCandidate | null): boolean {
-  if (!finder || finder.alpha.length === 0 || finder.decisiveness < ASK_OBJECT_REFUSAL_DECISIVENESS) return false;
+function isFinderUsable(finder: SubjectFinderCutoutCandidate | null): boolean {
+  if (!finder || finder.alpha.length === 0 || finder.decisiveness < OBJECT_CUTOUT_REFUSAL_DECISIVENESS) return false;
   let on = 0;
   for (let i = 0; i < finder.alpha.length; i += 1) if (finder.alpha[i]! >= 128) on += 1;
   const coverage = on / finder.alpha.length;
@@ -160,7 +174,7 @@ export function hasSimilarSeparateProducts(alpha: Uint8Array, width: number, hei
   if (components.length < 2) return false;
   const areas = components.map(c => c.pixels).sort((a, b) => b - a);
   const largest = areas[0]!, second = areas[1]!;
-  return second >= largest * ASK_OBJECT_MULTIPLE_PRODUCT_RATIO && second >= gw * gh * 0.01;
+  return second >= largest * OBJECT_CUTOUT_MULTIPLE_PRODUCT_RATIO && second >= gw * gh * 0.01;
 }
 
 /**
@@ -198,6 +212,7 @@ export function cleanObjectFinderMask(
     dropDistantTinySpecks(out, width, height);
     clearDistantFaintGray(out, width, height);
   }
+  solidifyDeepInterior(out, width, height);
   return out;
 }
 
@@ -371,7 +386,6 @@ function applyRingOpeningToAlpha(
       if (labels[(box.y + y) * gridW + (box.x + x)] === id) hole[(y + 1) * pw + (x + 1)] = 1;
     }
   }
-  // Flood exterior of the component inside its padded box; small islands enclosed inside the cloth fold join the opening.
   const exterior = new Uint8Array(pw * ph);
   const queue = new Int32Array(pw * ph);
   let head = 0, tail = 1;
@@ -397,7 +411,6 @@ function applyRingOpeningToAlpha(
       }
     }
   }
-  // Expand the opening by 1 grid pixel onto the rim, then fit the exact edge against the working photo.
   const sx = width / gridW, sy = height / gridH;
   const band = Math.max(2, Math.round(2 * Math.max(sx, sy)));
   const margin = band * 5;
@@ -489,5 +502,32 @@ function clearDistantFaintGray(alpha: Uint8Array, width: number, height: number)
     const d2 = dist2[i]!;
     if (d2 >= radius2) alpha[i] = 0;
     else if (d2 > half2) alpha[i] = Math.round(a * Math.max(0, 1 - (Math.sqrt(d2) - half) / span));
+  }
+}
+
+/**
+ * Brings soft interior dips (>= 128, far from any background or opening pixel < 128) cleanly to 255 while keeping
+ * the soft-edge collar untouched, so full-size GPU edge refinement never erodes interior highlights into holes.
+ */
+function solidifyDeepInterior(alpha: Uint8Array, width: number, height: number): void {
+  const n = width * height;
+  const bgSites = new Uint8Array(n);
+  let hasBg = false;
+  for (let i = 0; i < n; i += 1) {
+    if (alpha[i]! < 128) { bgSites[i] = 1; hasBg = true; }
+  }
+  if (!hasBg) return;
+  const radius = Math.max(4, Math.round(Math.min(width, height) * 0.01));
+  const dist2 = squaredDistanceTransformInto(bgSites, width, height, new Int32Array(n));
+  const half = Math.max(1, radius >> 1);
+  const half2 = half * half;
+  const radius2 = radius * radius;
+  const span = Math.max(1, radius - half);
+  for (let i = 0; i < n; i += 1) {
+    const a = alpha[i]!;
+    if (a < 128 || a === 255) continue;
+    const d2 = dist2[i]!;
+    if (d2 >= radius2) alpha[i] = 255;
+    else if (d2 > half2) alpha[i] = Math.min(255, Math.round(a + (255 - a) * Math.min(1, (Math.sqrt(d2) - half) / span)));
   }
 }

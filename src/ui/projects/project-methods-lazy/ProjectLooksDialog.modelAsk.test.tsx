@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCover
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: ports.readSource }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: ports.submit }) }));
 
-const SENTENCE = 'To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.';
+const SENTENCE = OBJECT_MODEL_ASK_COPY.ask(176);
 const YES = 'gimpshop.objectModelAllowed.v1';
 let held = false;
 beforeEach(() => {

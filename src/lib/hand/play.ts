@@ -5,6 +5,7 @@ import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
 import type { ExactAsk } from './exactRun';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
+import { playLevel } from './level';
 import { playLight } from './playLight';
 import { playPen } from './playPen';
 import { playSelect } from './playSelect';
@@ -40,6 +41,8 @@ export interface HandWork { readonly patch: HandPatch | null; readonly report: H
 export interface HandPorts {
   /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. `isThing` says that a whole thing stood there: a model may help with what lay behind it. */
   readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, isThing?: boolean) => Promise<Uint8ClampedArray | null>;
+  /** The large model (`largeFill`) helps with whole things: it looks at a wider surround. */
+  readonly isLarge?: boolean;
   /** Refines hair strands along a cover mask; optional for headless callers without hair strokes. */
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
   /** How much a healed place shows of its repair (`findTraces`); optional, without it no line is healed twice. */
@@ -72,7 +75,7 @@ const playPush = async ({ photo, stroke, scale, ports, signal }: HandTask): Prom
 const LENGTHS: ReadonlySet<string> = new Set(['moved', 'width', 'thingWide', 'thingHigh']);
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
+  heal: playHeal, lighten: playLight, darken: playLight, level: playLevel, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
 };
 
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';
@@ -109,7 +112,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
     if (place && pending.some((one) => rectsOverlap(one.patch.rect, place) && (!tint || one.tint !== tint))) flush();
     const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
-      : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
+      : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole || stroke.tool === 'level' ? found : null });
     const patch = all && found && !whole ? await confined(now, all, found, stroke, ports, signal) : all;
     const ignored = ignoredStrokeFields(stroke, { spotFound, lineFound });
     const baseSay = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;

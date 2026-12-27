@@ -756,6 +756,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           sourceDocument,
           renderer,
           denoisePermille: c.split.denoise.denoisePermille,
+          deblur: c.split.denoise.deblur,
           signal,
           runDenoise: denoiseRunner.run,
         });

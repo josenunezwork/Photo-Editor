@@ -25,7 +25,7 @@ export interface PaintByNumbersQuality { readonly good: boolean; readonly messag
 
 export interface PaintByNumbersResult {
   readonly scope: PaintByNumbersScope; readonly width: number; readonly height: number;
-  readonly hasSubject: boolean; readonly outerLines: VectorContent; readonly innerLines: VectorContent; readonly numberLines: VectorContent;
+  readonly hasSubject: boolean; readonly outerLines: VectorContent; readonly innerLines: VectorContent; readonly filledLines?: VectorContent; readonly numberLines: VectorContent;
   readonly palette: readonly PaintPaletteEntry[]; readonly numbers: readonly FieldNumberPlacement[];
   readonly referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null;
   readonly quality: PaintByNumbersQuality; readonly outerStrokeWidth: number; readonly innerStrokeWidth: number;

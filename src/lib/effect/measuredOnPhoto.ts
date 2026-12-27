@@ -16,8 +16,8 @@ interface Measurement {
   readonly command?: AutoEnhanceCommandLabel;
 }
 
-/** The two measurements made inside an adjustment's own controls; the Auto commands go by their command's name. */
-export const MEASURED_LABEL = { autoLevels: 'Auto Levels', pickedWhiteBalance: 'Picked white balance' } as const;
+/** The measurements made inside an adjustment's own controls; the Auto commands go by their command's name. */
+export const MEASURED_LABEL = { autoLensCorrection: 'Auto Lens Correction', autoLevels: 'Auto Levels', pickedWhiteBalance: 'Picked white balance' } as const;
 
 const measurements = new Map<string, Measurement>();
 

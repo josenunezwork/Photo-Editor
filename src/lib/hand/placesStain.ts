@@ -33,6 +33,13 @@ export function rimOf(inside: (x: number, y: number) => boolean, x0: number, y0:
   return Array.from({ length: points }, (_, i) => { const at = Math.floor(i * n / points); let sx = 0, sy = 0; for (let k = -reach; k <= reach; k += 1) { const q = line[(at + k + n) % n]!; sx += q.x; sy += q.y; } return { x: sx / (2 * reach + 1), y: sy / (2 * reach + 1) }; });
 }
 
+/** Whether a closed line runs around a point. */
+function holds(line: readonly HandPoint[], { x, y }: HandPoint): boolean {
+  let inside = false;
+  line.forEach((a, i) => { const b = line[(i + 1) % line.length]!; if (a.y > y !== b.y > y && x < a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) inside = !inside; });
+  return inside;
+}
+
 /** 1 deep inside the patch, 2 in a ring close around it, 0 elsewhere. */
 function fadeRing(region: Uint8Array, w: number, h: number, near: number, far: number): Uint8Array {
   const sums = sumsOf(Float32Array.from(region), w, h), out = new Uint8Array(w * h), side = (r: number) => (2 * r + 1) ** 2;
@@ -48,18 +55,19 @@ const FOLLOWED = 9, WIDER = 1.45;
 
 /**
  * Stains: the same weave in another hue. A fold, a sleeve and a shadow change the light and leave the hue; a stain changes
- * both, by about the same step all the way around, and ends in a closed rim.
+ * both, by about the same step all the way around, and ends in a closed rim. With `at`, only the one that a person points
+ * at is looked for; `photo` is then a piece of the picture whose longer side is `long`.
  */
-export function findStains(photo: HandPhoto): OfferedPlace[] {
-  const { width: w, height: h, data } = photo, long = Math.max(w, h), n = w * h;
+export function findStains(photo: HandPhoto, at?: HandPoint, long = Math.max(photo.width, photo.height)): OfferedPlace[] {
+  const { width: w, height: h, data } = photo, n = w * h;
   const log = (c: number) => { const out = new Float32Array(n); for (let i = 0; i < n; i += 1) out[i] = LOG[data[i * 4 + c]!]!; return out; }, calm = (c: number) => boxBlurPlane(log(c), w, h, 3, 2, true);
   const [r, g, b] = [calm(0), calm(1), calm(2)], hues = [r.map((v, i) => v - g[i]!), b.map((v, i) => v - g[i]!)], light = g;
   const sums = hues.map((p) => sumsOf(p, w, h)), squares = hues.map((p) => sumsOf(p.map((v) => v * v), w, h)), bright = sumsOf(light, w, h), seeds: { x: number; y: number; r: number; score: number; own: number[]; around: number[]; rough: number }[] = [];
   for (const share of [0.018, 0.027, 0.04, 0.058]) {
     const r0 = Math.round(share * long), step = Math.max(2, Math.round(r0 / 4)), inner = Math.round(r0 * 0.5), from = Math.round(r0 * 1.35), to = Math.round(r0 * 1.8);
-    for (let y = Math.round(r0 * 0.6); y < h - r0 * 0.4; y += step) for (let x = Math.round(r0 * 0.6); x < w - r0 * 0.6; x += step) {
+    for (let y = at ? Math.floor(at.y) : Math.round(r0 * 0.6); y < h - (at ? 0 : r0 * 0.4); y += at ? h : step) for (let x = at ? Math.floor(at.x) : Math.round(r0 * 0.6); x < w - (at ? 0 : r0 * 0.6); x += at ? w : step) {
       const [li, ln] = squareSum(bright, w, h, x, y, inner), [lo, lm] = squareSum(bright, w, h, x, y, to), [lx, lk] = squareSum(bright, w, h, x, y, from);
-      if ((lo - lx) / (lm - lk) - li / ln < 0.2) continue;
+      if ((lo - lx) / (lm - lk) - li / ln < 0.2 && !at) continue;
       const own: number[] = [], around: number[] = [];
       let rough = 0;
       for (let c = 0; c < 2; c += 1) {
@@ -67,12 +75,12 @@ export function findStains(photo: HandPhoto): OfferedPlace[] {
         own.push(a / na); around.push(mean); rough += Math.max(0, (q2 - d2) / (nq - nd) - mean * mean) + Math.max(0, a2 / na - (a / na) ** 2);
       }
       const size = Math.hypot(own[0]! - around[0]!, own[1]! - around[1]!);
-      if (size > FAINT) seeds.push({ x, y, r: r0, own, around, rough: Math.sqrt(rough), score: size / (0.06 + Math.sqrt(rough)) });
+      if (size > FAINT || at) seeds.push({ x, y, r: r0, own, around, rough: Math.sqrt(rough), score: size / (0.06 + Math.sqrt(rough)) });
     }
   }
   seeds.sort((p, q) => q.score - p.score);
   const starts: typeof seeds = [], taken = new Uint8Array(n), found: OfferedPlace[] = [];
-  for (const s of seeds) { if (starts.length >= SEEDS) break; if (starts.every((o) => Math.hypot(o.x - s.x, o.y - s.y) > 0.5 * Math.max(o.r, s.r))) starts.push(s); }
+  for (const s of seeds) { if (starts.length >= SEEDS) break; if (at || starts.every((o) => Math.hypot(o.x - s.x, o.y - s.y) > 0.5 * Math.max(o.r, s.r))) starts.push(s); }
   const planes = { width: w, height: h, planes: [hues[0]!.map((v) => 3 * v), hues[1]!.map((v) => 3 * v), light.map((v) => 0.25 * v)] as [Float32Array, Float32Array, Float32Array] }, gap = Math.max(4, long * 0.006);
   const fine = log(1).map((v, i) => Math.abs(v - light[i]!)), weave = sumsOf(fine, w, h);
   /** Rates a rim by itself, however it was found: one step of hue all the way around, darker inside, and the same weave on both sides. */
@@ -97,7 +105,7 @@ export function findStains(photo: HandPhoto): OfferedPlace[] {
   };
   let looks = 0;
   for (const s of starts) {
-    if (taken[s.y * w + s.x]) continue;
+    if (taken[s.y * w + s.x] && !at) continue;
     const box = Math.round(s.r * 3), x0 = Math.max(0, s.x - box), x1 = Math.min(w - 1, s.x + box), y0 = Math.max(0, s.y - box), y1 = Math.min(h - 1, s.y + box), bw = x1 - x0 + 1, bh = y1 - y0 + 1;
     let region = new Uint8Array(bw * bh), leak = false, count = 0, { own, around } = s, vx = 0, vy = 0, strong = 0, share = (_i: number): number => 0;
     // First by the hue around the seed, then once more by what this found: its own middle and the ring close around it.
@@ -131,6 +139,7 @@ export function findStains(photo: HandPhoto): OfferedPlace[] {
     add(rim);
   }
   found.sort((p, q) => q.score - p.score);
+  if (at) found.splice(0, found.length, ...found.filter(({ outline }) => holds(outline, at)).slice(0, 1));
   const kept: { place: OfferedPlace; x: number; y: number; r: number }[] = [];
   for (const place of found) {
     const m = place.outline.length, x = place.outline.reduce((q, p) => q + p.x, 0) / m, y = place.outline.reduce((q, p) => q + p.y, 0) / m, r = place.outline.reduce((q, p) => q + Math.hypot(p.x - x, p.y - y), 0) / m;
