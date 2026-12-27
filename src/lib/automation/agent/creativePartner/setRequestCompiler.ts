@@ -53,6 +53,8 @@ export interface AskSetCompiledIntent {
   readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
   /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. Never engine work. */
   readonly photoOperations?: Readonly<Record<string, MeasuredPhotoCorrection>>;
+  /** A background or framing of its own for each photo that needs one, by the same id; `backgroundFill` is then null. Read through `intentForPhoto`. */
+  readonly photoFills?: Readonly<Record<string, AskSetBackgroundFillIntent>>;
 }
 
 export interface ReadAskSetRequestOptions {

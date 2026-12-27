@@ -22,7 +22,7 @@ const MAX_TEMPERATURE = MAX_MEASURED_TEMPERATURE_PERMILLE / 1000;
 const MAX_FRAME_EDGE = 4096;
 const MAX_FRAME_PIXELS = 4_194_304;
 
-function exposureFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals, backdrop = photo.backdrop): CreativeAssignmentOperationValueV1 | null {
+export function exposureFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals, backdrop = photo.backdrop): CreativeAssignmentOperationValueV1 | null {
   const from = backdrop && normals.backdrop ? luma(...backdrop) : photoLight(photo);
   const to = photo.backdrop && normals.backdrop ? luma(...normals.backdrop) : normals.light;
   if (to === null || from <= 0.01) return null;
@@ -53,7 +53,7 @@ function tintedGray({ warm, green }: { warm: number; green: number }): Rgb {
 }
 
 /** Color first, then the light that taking a tint out costs, so a yellow photo does not come back gray. */
-function castFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals): readonly CreativeAssignmentOperationValueV1[] {
+export function castFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals): readonly CreativeAssignmentOperationValueV1[] {
   if (photo.backdrop && normals.backdrop) {
     const cast = castCorrection(photo.backdrop, normals.backdrop);
     if (cast?.kind !== 'temperature') return [];
@@ -65,9 +65,9 @@ function castFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals): re
   return cast ? [cast] : [];
 }
 
-const hex = (rgb: Rgb) => `#${rgb.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
+export const hex = (rgb: Rgb) => `#${rgb.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
 
-function framing(normals: ConsistencyNormals, extra: Partial<AskSetBackgroundFillIntent> = {}): AskSetBackgroundFillIntent | null {
+export function framing(normals: ConsistencyNormals, extra: Partial<AskSetBackgroundFillIntent> = {}): AskSetBackgroundFillIntent | null {
   if (normals.fill === null) return null;
   return {
     rgb: [255, 255, 255], hex: '#ffffff', label: SET_FRAMING_COPY.existingBackground, transparent: false, shadow: 'keep',
@@ -76,7 +76,7 @@ function framing(normals: ConsistencyNormals, extra: Partial<AskSetBackgroundFil
   };
 }
 
-function shapeFrame(normals: ConsistencyNormals): Partial<AskSetBackgroundFillIntent> | null {
+export function shapeFrame(normals: ConsistencyNormals): Partial<AskSetBackgroundFillIntent> | null {
   if (normals.aspect === null || !normals.size) return null;
   if (Math.abs(Math.log(normals.aspect)) < 0.01) return { frameShape: 'square' };
   const { width, height } = normals.size;

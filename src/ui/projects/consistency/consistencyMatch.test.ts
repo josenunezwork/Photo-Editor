@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { readSetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
+import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
+import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
+import { cancelAskSetFix, requestAskSetFix, useAskSetFixStore } from '@/lib/shell/askSetFixRequest';
+import type { ConsistencyPhoto } from './consistencyFindings';
+import { matchSet, type SetMatch } from './consistencyMatch';
+
+const good: ConsistencyMeasurement = {
+  width: 1500, height: 1500, kind: 'plain', backdrop: [240, 240, 239], uneven: 0.01, mean: 0.8, highlight: 0.94, shadow: 0.1,
+  neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6,
+};
+const set = (...changes: Partial<ConsistencyMeasurement>[]): ConsistencyPhoto[] => changes.map((change, i) => ({ refId: `p${i}`, sourceKey: `key${i}`, measurement: { ...good, ...change } }));
+const all = new Set(['light', 'background', 'size'] as const);
+const match = (photos: ConsistencyPhoto[], target: Parameters<typeof matchSet>[1] = { kind: 'set' }) => {
+  const answer = matchSet(photos, target, all, 'make them match', 'Match the set');
+  if ('none' in answer) throw new Error(answer.none);
+  return answer;
+};
+const start = ({ refIds, intent }: SetMatch) => requestAskSetFix({ projectId: 'project', refIds, intent });
+
+describe('matching a whole set in one draft', () => {
+  it('reads light and tint from the backdrop alone, so products of other colors get the same change', () => {
+    const dark = { backdrop: [190, 185, 170] as const, highlight: 0.75 };
+    const { intent } = match(set({}, {}, {}, {}, { ...dark, mean: 0.7, shadow: 0.3 }, { ...dark, mean: 0.4, shadow: 0.02 }));
+    expect(Object.keys(intent.photoOperations!)).toEqual(['p4', 'p5']);
+    expect(intent.photoOperations!.p4!.operations).toEqual(intent.photoOperations!.p5!.operations);
+  });
+
+  it('names a photo of another kind and never changes it', () => {
+    const found = match(set({}, {}, {}, { kind: 'scene', backdrop: null, uneven: null, framing: null }, { framing: { fill: 0.45, x: 0.6, y: 0.5 } }));
+    expect(found.leftOut).toEqual([{ refId: 'p3', kind: 'scene' }]);
+    expect(found.refIds).toEqual(['p4']);
+  });
+
+  it('gives each photo its own background and framing, and a draft may carry nothing else', () => {
+    const found = match(set({}, {}, {}, { uneven: 0.2 }, { framing: { fill: 0.4, x: 0.5, y: 0.5 } }, { backdrop: [200, 200, 199], highlight: 0.78 }));
+    expect(intentForPhoto(found.intent, 'p3').backgroundFill).toMatchObject({ rgb: [240, 240, 239] });
+    expect(intentForPhoto(found.intent, 'p4').backgroundFill).toMatchObject({ preserveBackground: true, frameSubject: true });
+    expect(intentForPhoto(found.intent, 'p5').backgroundFill).toBeNull();
+    expect(start(found)).toBe(true);
+    expect(useAskSetFixStore.getState().pending?.intent.photoFills).toEqual(found.intent.photoFills);
+    cancelAskSetFix();
+    expect(start({ ...found, refIds: [...found.refIds, 'p0'] })).toBe(false);
+    expect(start({ ...found, intent: { ...found.intent, engineStepWords: 'anything' } })).toBe(false);
+  });
+
+  it('follows the one photo named as the pattern and leaves it alone', () => {
+    const found = match(set({ backdrop: [200, 200, 200], highlight: 0.79 }, {}, {}), { kind: 'photo', refId: 'p0' });
+    expect(found.refIds).toEqual(['p1', 'p2']);
+  });
+
+  it('takes only words that ask for likeness and nothing more', () => {
+    expect(readSetMatchRequest('Please make them all look the same.')?.wants.size).toBe(3);
+    expect(readSetMatchRequest('match them to the third photo')?.pattern).toBe(3);
+    expect([...readSetMatchRequest('same light and same background')!.wants]).toEqual(['light', 'background']);
+    for (const words of ['same background as the beach', 'make them the same as last time', 'make them look the same but brighter']) expect(readSetMatchRequest(words)).toBeNull();
+  });
+});

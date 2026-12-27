@@ -190,12 +190,12 @@ async function main(): Promise<void> {
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser'), origin = new URL(url).origin, results: Result[] = [];
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
+  // One library for all windows; every set is a project of its own in it. The first window fills the cache for the others.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+  await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+  await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
+  let firstReady: Promise<unknown> | null = null;
   const work = async () => {
-    // Every window has a library of its own, so one set never meets another.
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
-    try {
-      await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-      await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
       const openPage = async () => {
         const page = await context.newPage();
         await page.goto(url, { waitUntil: 'commit' });
@@ -205,7 +205,8 @@ async function main(): Promise<void> {
         await page.waitForFunction(() => window.__score !== undefined);
         return page;
       };
-      let page = await openPage();
+      const first = firstReady; let page: Page;
+      if (first) { await first; page = await openPage(); } else { const opening = openPage(); firstReady = opening; page = await opening; }
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         try { results.push(await runCase(page, next.one, next.index)); }
         catch (error) {
@@ -214,10 +215,9 @@ async function main(): Promise<void> {
           await page.close(); page = await openPage();
         }
       }
-    } finally { await context.close(); }
   };
   try { await Promise.all(Array.from({ length: Math.min(waiting.length, Number(option('--pages') ?? 4)) }, work)); }
-  finally { if (!running) await browser.close(); }
+  finally { await context.close(); if (!running) await browser.close(); }
   results.sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'sets.json'), JSON.stringify(results));
   report(results);
