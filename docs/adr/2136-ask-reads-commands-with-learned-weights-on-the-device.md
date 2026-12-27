@@ -1,4 +1,4 @@
-# Ask reads commands with learned weights, on the device
+# ADR 2136 — Ask reads commands with learned weights, on the device
 
 Date: 2026-12-26. Decided by the lane `cmdlearn`, on the owner's order that a person gets by saying it whatever the app can do by a command.
 

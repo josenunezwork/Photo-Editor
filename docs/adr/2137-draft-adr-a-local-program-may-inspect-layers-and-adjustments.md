@@ -1,4 +1,4 @@
-# Draft ADR: a local program may inspect layers and adjustments and choose layers
+# ADR 2137 — Draft ADR: a local program may inspect layers and adjustments and choose layers
 
 Date: 2026-12-26. Status: accepted; decided in the lane `neon131` under the owner's standing delegation for local automation ergonomics while keeping what leaves the device unchanged.
 

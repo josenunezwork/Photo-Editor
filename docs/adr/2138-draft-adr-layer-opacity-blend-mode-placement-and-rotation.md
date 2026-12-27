@@ -1,4 +1,4 @@
-# Draft ADR: layer opacity, blend mode, placement and rotation commands
+# ADR 2138 — Draft ADR: layer opacity, blend mode, placement and rotation commands
 
 Date: 2026-12-26. Status: accepted; decided in lane `neon132`.
 

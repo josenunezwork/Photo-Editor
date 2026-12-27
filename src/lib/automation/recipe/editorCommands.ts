@@ -63,7 +63,7 @@ export type EditorCommandParamSpec = (
   | { readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
   | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string }
   /**
-   * What a layer says, is called, or holds as a code (docs/adr/draft-vallayer.md). It is never read as a path, a command
+   * What a layer says, is called, or holds as a code (docs/adr/2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md). It is never read as a path, a command
    * or an address to open. `minLength` counts without the blanks around it.
    */
   | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string }

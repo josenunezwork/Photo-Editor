@@ -1,4 +1,4 @@
-# Draft ADR: a program may change an adjustment or text layer that is already there
+# ADR 2139 — Draft ADR: a program may change an adjustment or text layer that is already there
 
 Date: 2026-12-26. Status: accepted; decided in lane `neon134` on the owner's order that programs edit steps already on the photo.
 

@@ -1,4 +1,4 @@
-# Draft ADR: a program may give words to the Layer menu
+# ADR 2140 — Draft ADR: a program may give words to the Layer menu
 
 Date: 2026-12-26. Status: accepted; decided in the lane `vallayer` on the owner's order that programs run the menus to the end.
 
