@@ -130,7 +130,7 @@ describe('crop and angle-rotation commands with values', () => {
 
   it('rejects out-of-range, wrong-type, or missing parameters before running', () => {
     expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.crop-to-shape']!, { shape: 'free', place: 'center' })).toEqual({ ok: false, code: 'params-invalid' });
-    expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.crop-to-shape']!, { shape: '4:5' })).toEqual({ ok: false, code: 'params-missing' });
+    expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.crop-to-shape']!, { place: 'top' })).toEqual({ ok: false, code: 'params-missing' });
     expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.crop-to-box']!, { x: -1, y: 0, width: 10, height: 10 })).toEqual({ ok: false, code: 'params-out-of-bounds' });
     expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.crop-to-box']!, { x: 0, y: 0, width: 0, height: 10 })).toEqual({ ok: false, code: 'params-out-of-bounds' });
     expect(parseEditorCommandParameters(EDITOR_COMMAND_PARAMETERS_V1['editor.image.rotate-by-angle']!, { degrees: 181, corners: 'crop' })).toEqual({ ok: false, code: 'params-out-of-bounds' });
