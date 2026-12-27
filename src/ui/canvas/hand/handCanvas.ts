@@ -37,7 +37,7 @@ export interface HandCanvasPort {
   readonly awaitDisplayed: (ownerToken: string, leaseToken: string) => Promise<boolean>;
 }
 
-export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean };
+export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean; readonly fillModelMissing?: boolean };
 
 /** A draft put aside, so that an earlier and better one can come back without playing it again. */
 export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
@@ -304,6 +304,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       if ('wrong' in asked) return asked;
       const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
       const played: HandWork[] = asked.plan.strokes.map(({ tool, path }, i) => ({ patch: null, report: { tool, done: false, say: outsideStroke(i), path, numbers: {} } }));
+      let fillModelMissing = false;
       const groups = planPlaces(asked.plan, document, things);
       const readAll: { readonly place: HandRect; readonly indices: readonly number[]; readonly photo: HandPhoto }[] = [];
       for (const { rect: place, indices } of groups) {
@@ -314,7 +315,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       const results = await Promise.all(readAll.map(({ place, indices, photo }) => {
         const here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
         const own = indices.map((i) => { const thing = things[i]; return thing ? { on: thing.on.map(here), off: thing.off.map(here) } : null; });
-        return ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!));
+        return ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!), () => { fillModelMissing = true; });
       }));
       if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
       for (let g = 0; g < readAll.length; g += 1) {
@@ -336,7 +337,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
         return { patch: kept, report: patch && !kept ? { ...report, done: false, say: 'It lies outside the selection, so nothing changed.' } : report };
       });
       strengths = works.map(() => 1);
-      return { reports: works.map((work) => work.report), shown: await show(true, signal) };
+      return { reports: works.map((work) => work.report), shown: await show(true, signal), ...(fillModelMissing ? { fillModelMissing: true } : {}) };
     },
     /** Where each stroke of the draft changed the photo; null for one that did nothing. */
     places: (): readonly (HandRect | null)[] => works.map(({ patch }) => patch?.rect ?? null),

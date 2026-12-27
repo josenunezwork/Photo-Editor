@@ -27,7 +27,7 @@ If the app could not find them, leave both out and draw the outline yourself.
 "sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
 
 The tools
-heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; a shadow it threw needs a stroke of its own.
+heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; the shadow close to it goes with it, a long soft one needs a stroke of its own.
 lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.

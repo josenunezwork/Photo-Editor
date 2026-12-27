@@ -432,4 +432,12 @@ describe('what a program may ask', () => {
     const { works } = await playHand({ width: S, height: S, data }, plan([{ tool: 'clone', size: 10, from: [-15, -15], path: [[20, 20]] }], { width: S, height: S }), ports);
     expect(works[0]!.patch).toBeNull();
   });
+
+  it('says of a thing, and of nothing smaller, that a whole thing stood there', async () => {
+    const seen: (number | undefined)[] = [], spy: HandPorts = { fill: (pixels, state, width, height, signal, thing) => { seen.push(thing); return ports.fill(pixels, state, width, height, signal, thing); } };
+    const speck = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 5 ? [20, 20, 20] : null)), thing = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 45 ? [190, 40, 40] : null));
+    await playHand(speck, plan([{ tool: 'heal', path: [[160, 100]] }], speck), spy);
+    await playHand(thing, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], thing), spy);
+    expect(seen).toEqual([undefined, 1]);
+  });
 });

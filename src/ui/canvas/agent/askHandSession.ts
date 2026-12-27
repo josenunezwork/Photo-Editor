@@ -21,12 +21,14 @@ export interface AskHandStrokes {
   readonly mark: object;
   /** The strokes before the last change can come back. */
   readonly earlier: boolean;
-  /** How these strokes reached the photo: a new try, Undo stepping back, or Redo / Bring Back. */
-  readonly origin: 'new' | 'back' | 'redo';
+  /** How these strokes reached the photo: a new try, the same ones filled anew with the fill model, Undo stepping back, or Redo / Bring Back. */
+  readonly origin: 'new' | 'filled' | 'back' | 'redo';
   /** What the person asked for so far: it goes along with every further press. */
   readonly wish: string;
   /** Light was evened out, which can leave a trace. */
   readonly evened: boolean;
+  /** A large heal ran without the on-device fill model, which is not on this device yet. */
+  readonly fillModelMissing: boolean;
 }
 export type AskHandEnd = Extract<HandWishEnd, { code: 'ended' }>['why'];
 
@@ -74,7 +76,7 @@ async function handPictures(looks: readonly HandLook[]): Promise<readonly string
 }
 
 /** Strokes with their lines, and with their pixels, so that they can be shown again. */
-interface Held { readonly id: object; readonly draft: HandDraft; readonly rows: readonly HandRow[]; readonly canvas: HandCanvasDraft }
+interface Held { readonly id: object; readonly draft: HandDraft; readonly rows: readonly HandRow[]; readonly canvas: HandCanvasDraft; readonly fillModelMissing: boolean }
 /** Strokes taken back by Undo, waiting for Redo until something new is done. */
 interface TakenStep { readonly token: object; readonly held: Held; readonly wasOn: Held | null }
 /** The strokes of a photo that is not in front, in memory only: those on it, and those that Undo or Bring Back would show again. */
@@ -90,16 +92,18 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
   const photo = opened;
   /** What is on the photo; what stood there before the last change or before Discard; and what Undo took back for Redo. */
   let on: Held | null = parked?.on ?? null, earlier: Held | null = parked?.earlier ?? null, taken: TakenStep[] = [], open = true, showing = 0;
-  let task: AbortController | null = null, running: Promise<void> = Promise.resolve(), pending: Promise<unknown> = Promise.resolve(), drawing: Promise<unknown> = Promise.resolve(), wanted: readonly number[] | null = null;
+  let task: AbortController | null = null, fillTask: AbortController | null = null, running: Promise<void> = Promise.resolve(), pending: Promise<unknown> = Promise.resolve(), drawing: Promise<unknown> = Promise.resolve(), wanted: readonly number[] | null = null;
 
   /** The strokes wait, off the canvas. */
   const away = (tell: (parked: AskHandParked) => void): void => { if (open) { const waiting = { photo, on, earlier }; close(); tell(waiting); } };
   const park = (): void => away(events.onParked);
+  const stopFill = (): void => { fillTask?.abort(); fillTask = null; };
   const lose = (reason?: TransientDocumentPreviewClearReason): void => {
     if (reason === 'replaced' && open && useEditorStore.getState().document === photo) {
       if (!on) return;
       showing += 1;
       task?.abort();
+      stopFill();
       taken = [];
       earlier = on;
       on = null;
@@ -117,7 +121,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
   const canvas = drawn;
   const samePhoto = () => open && useEditorStore.getState().document === photo;
   const unsubscribe = useEditorStore.subscribe((state) => { if (state.document !== photo) lose(); });
-  function close(): void { open = false; showing += 1; unsubscribe(); task?.abort(); task = null; on = null; earlier = null; taken = []; drawn?.release(); }
+  function close(): void { open = false; showing += 1; unsubscribe(); task?.abort(); task = null; stopFill(); on = null; earlier = null; taken = []; drawn?.release(); }
 
   /** One showing after the other; strengths that come while one is being drawn are taken together. */
   const draw = <T>(act: () => Promise<T>): Promise<T> => { const next = drawing.then(act, act); drawing = next.catch(() => undefined); return next; };
@@ -155,12 +159,13 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
     events.onStrokes({
       rows: next.rows, shares, places: next.canvas.works.map(({ patch }) => patch?.rect ?? null), mark: next.id,
       earlier: earlier !== null, origin, wish, evened: strokes.plan.strokes.some((stroke, n) => stroke.even && reports[n]?.done === true),
+      fillModelMissing: next.fillModelMissing,
     });
   };
 
   async function work(controller: AbortController, words: string | null, provider: CreativePartnerProviderV1, runEpoch: number): Promise<void> {
     const start = on, wish = words ?? start?.draft.wish ?? '', asked = start && words !== null ? `${start.draft.wish}; ${words}` : wish;
-    const agreement = openHandAgreement({ provider, samePhoto });
+    const agreement = openHandAgreement({ provider, samePhoto }), missingByTry = new WeakMap<HandTry, boolean>();
     let end: HandWishEnd = { code: 'ended', why: 'useless' };
     try {
       end = await runHandWish({
@@ -171,7 +176,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
           if (!pixels) return;
           const shares = carried(strokes);
           earlier = start;
-          arrived({ id: {}, draft: { strokes, reports, strengths: shares, wish: asked }, rows: handRows(strokes, reports), canvas: pixels }, 'new');
+          arrived({ id: {}, draft: { strokes, reports, strengths: shares, wish: asked }, rows: handRows(strokes, reports), canvas: pixels, fillModelMissing: missingByTry.get(strokes) ?? false }, 'new');
           if (shares.some((share) => share !== 1)) void strengths(shares);
         },
         ports: {
@@ -186,6 +191,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
               return { wrong: 'stopped' };
             }
             if (signal.aborted && !on) { canvas.release(); return { wrong: 'stopped' }; }
+            if (!('wrong' in played) && played.shown) missingByTry.set(strokes, played.fillModelMissing === true);
             return played;
           }),
           aside: () => {
@@ -209,6 +215,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
       const at = ++showing;
       taken = [];
       task?.abort();
+      stopFill();
       const controller = new AbortController();
       task = controller;
       await running;
@@ -229,6 +236,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
     discard(remember = false): object | null {
       showing += 1;
       task?.abort();
+      stopFill();
       const removed = on;
       earlier = removed;
       on = null;
@@ -245,6 +253,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
       if (!back || !samePhoto()) return null;
       const at = ++showing;
       task?.abort();
+      stopFill();
       const token = {};
       if (removed) taken.push({ token, held: removed, wasOn: back });
       earlier = null;
@@ -258,6 +267,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
       if (on || !back || !samePhoto()) return false;
       const at = ++showing;
       task?.abort();
+      stopFill();
       taken = [];
       earlier = null;
       arrived(back, 'redo');
@@ -277,6 +287,7 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
       const entry = taken.pop()!;
       const at = ++showing;
       task?.abort();
+      stopFill();
       earlier = entry.wasOn;
       arrived(entry.held, 'redo');
       void present(entry.held, at);
@@ -296,10 +307,50 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
     },
     /** The photo and the strokes on it, as they would travel. */
     async picture(signal: AbortSignal): Promise<string | null> { const look = await canvas.look(undefined, signal, true); return look && (await handPictures([look]))?.[0] || null; },
+    /** Downloads the on-device fill model (only after the person clicked Download) and replays the current strokes locally. */
+    async downloadFillModel(onProgress: (progress: { readonly loaded: number; readonly total: number }) => void): Promise<'done' | 'offline' | 'failed' | 'cancelled'> {
+      const start = on, at = showing;
+      if (!start || !open || !samePhoto()) return 'cancelled';
+      stopFill();
+      const controller = new AbortController();
+      fillTask = controller;
+      // A slider may move meanwhile: the strokes are still the same ones.
+      const goesOn = (): boolean => fillTask === controller && !controller.signal.aborted && samePhoto() && on?.id === start.id && showing === at;
+      const client = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient').then((m) => m.promptSegmentationClient()).catch(() => null);
+      if (!client || !goesOn()) return 'cancelled';
+      const prepared = await client.prepareFill({ signal: controller.signal, onProgress });
+      if (!goesOn()) return 'cancelled';
+      if (!prepared.ok) {
+        fillTask = null;
+        if (prepared.reason === 'cancelled') return 'cancelled';
+        return prepared.reason === 'offline' ? 'offline' : 'failed';
+      }
+      const played = await draw(async () => {
+        if (!goesOn()) return null;
+        named = start.draft.strokes;
+        const result = await canvas.play(start.draft.strokes.input, controller.signal);
+        if (goesOn() && !('wrong' in result) && result.shown) return result;
+        // Cancelled at the last moment, or it came to nothing: the strokes as they were.
+        if (open && samePhoto() && on?.id === start.id && showing === at) await canvas.restore({ ...start.canvas, strengths: on.draft.strengths });
+        return null;
+      });
+      const live = on;
+      if (!played || !live || !goesOn()) { if (fillTask === controller) fillTask = null; return 'cancelled'; }
+      fillTask = null;
+      const pixels = canvas.capture();
+      if (!pixels) return 'cancelled';
+      const shares = live.draft.strengths;
+      earlier = live;
+      arrived({ id: {}, draft: { ...start.draft, reports: played.reports, strengths: shares }, rows: handRows(start.draft.strokes, played.reports), canvas: pixels, fillModelMissing: false }, 'filled');
+      if (shares.some((share) => share !== 1)) void strengths(shares);
+      return 'done';
+    },
+    cancelFillModel: stopFill,
     /** Writes the strokes as one step in History. */
     async keep(): Promise<Command | null> {
       const at = showing;
       task?.abort();
+      stopFill();
       await running;
       await pending;
       await drawing;

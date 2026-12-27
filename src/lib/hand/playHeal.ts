@@ -4,9 +4,9 @@ import { coverOfCable } from './cableCover';
 import { feelFor, LEAST_SURE, type FeltLine } from './feel';
 import { fillCovers, leaveOut, type Filled } from './healCovers';
 import { spotNear, withWhatIsLeft } from './leftBeside';
-import { cutOut, shrunk, type HandPatch } from './patch';
+import { changedPatch, cutOut, shrunk, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
-import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
+import { coverAlong, coverInside, curveThrough, rectAround, type HandCover, type HandRect } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 import { widened } from './thing';
@@ -17,12 +17,15 @@ const SURROUND = 60;
 const RING = 11;
 /** The rim of a glare is taken to be at least so wide, in the same pixels. */
 const LEAST_RIM = 8;
-/** The most pixels a fill reads, and the most it fills: about eight seconds. */
-const LARGEST_READ = 12_000_000, LARGEST_FILL = 8_000_000;
+/** The most pixels a fill reads, and the most it fills: keeps a 1500×1500 fill on 24 MP under three seconds. */
+const LARGEST_READ = 8_500_000, LARGEST_FILL = 8_000_000;
 const HOLE = 1, IGNORED = 2;
 
-/** Fills what `cover` marks from its surroundings, without a look at what `others` mark. */
-async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover, others: readonly HandCover[] = [], wanted?: number): Promise<Filled> {
+/** Shorter than this, at the size the program saw, a place is a speck and has no shadow of its own. */
+const LEAST_THING = 32;
+
+/** Fills what `cover` marks from its surroundings, without a look at what `others` mark. A `thing` takes its shadow along: the fill finds it and fades out around it. */
+async function fillUnder({ photo, ports, signal, scale }: HandTask, cover: HandCover, others: readonly HandCover[] = [], wanted?: number, isThing = false): Promise<Filled> {
   const { rect } = cover;
   if (rect.w * rect.h > LARGEST_FILL) return 'too-large';
   const fit = Math.floor((Math.hypot(rect.w - rect.h, 2 * Math.sqrt(LARGEST_READ)) - rect.w - rect.h) / 4);
@@ -38,8 +41,10 @@ async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover, o
     if (pixels[p * 4 + 3]! > 0) { state[p] = HOLE; hasHole = true; }
   }
   if (!hasHole || !state.includes(0)) return null;
-  const filled = await ports.fill(pixels, state, around.w, around.h, signal);
+  const thing = isThing && Math.min(rect.w, rect.h) >= LEAST_THING * Math.max(1, scale);
+  const filled = await ports.fill(pixels, state, around.w, around.h, signal, thing ? Math.max(1, scale) : undefined);
   if (!filled) return null;
+  if (thing) return tight(photo, around, filled);
   // `pixels` is gone by now: a fill in a worker takes it along.
   const data = new Uint8ClampedArray(rect.w * rect.h * 4);
   let any = false;
@@ -51,6 +56,18 @@ async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover, o
     data[i] = filled[p]!; data[i + 1] = filled[p + 1]!; data[i + 2] = filled[p + 2]!; data[i + 3] = a; any = true;
   }
   return any ? { rect, data } : null;
+}
+
+/** `pixels` of `rect` as a patch no larger than what they change. */
+function tight(photo: HandPhoto, rect: HandRect, pixels: Uint8ClampedArray): HandPatch | null {
+  let x0 = rect.w, x1 = -1, y0 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < rect.h; y += 1) for (let x = 0, p = ((y + rect.y) * photo.width + rect.x) * 4; x < rect.w; x += 1, i += 4, p += 4) {
+    if (pixels[i] === photo.data[p] && pixels[i + 1] === photo.data[p + 1] && pixels[i + 2] === photo.data[p + 2]) continue;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); if (y0 < 0) y0 = y; y1 = y;
+  }
+  if (x1 < 0) return null;
+  const inner = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  return changedPatch(photo, { ...inner, x: rect.x + x0, y: rect.y + y0 }, cutOut({ width: rect.w, height: rect.h, data: pixels }, inner), true);
 }
 
 /** A place where the light has burnt out, filled together with the soft rim around it. */
@@ -139,6 +156,16 @@ function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { rea
   return cover;
 }
 
+/** What an outline or a named thing covers. Marks strewn over clean ground are healed one by one; one large thing goes as a whole. */
+function healArea(task: HandTask, cover: HandCover): Promise<Filled> {
+  const { photo, scale, signal } = task, fine = Math.max(1, scale), mode = (globalThis as { HEAL?: string }).HEAL ?? 'mix';
+  const isLarge = Math.min(cover.rect.w, cover.rect.h) >= Number((globalThis as { LEAST?: number }).LEAST ?? LEAST_THING) * fine;
+  if (mode === 'large' && isLarge) return fillUnder(task, cover, [], undefined, true);
+  const places = withWhatIsLeft(photo, cover, fine, task.thing ? 'thing' : 'outline');
+  if (mode === 'mix' && isLarge && places.length === 1) return fillUnder(task, cover, places[0]!.aside && [places[0]!.aside], undefined, true);
+  return fillCovers(photo, places, signal, (...one) => fillUnder(task, ...one));
+}
+
 const NOTHING = 'Nothing near it could be used to heal it.';
 const TOO_LARGE = 'That area is too large to heal at once. Heal it in smaller pieces.';
 
@@ -147,7 +174,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   if (stroke.area) {
     const { line, cover: found, note, numbers } = await strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
-    const patch = await fillCovers(photo, withWhatIsLeft(photo, cover, Math.max(1, scale), task.thing ? 'thing' : 'outline'), task.signal, (...one) => fillUnder(task, ...one));
+    const patch = await healArea(task, cover);
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: line, numbers };
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };
   }

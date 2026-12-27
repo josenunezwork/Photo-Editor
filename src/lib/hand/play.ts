@@ -36,8 +36,8 @@ export interface HandWork { readonly patch: HandPatch | null; readonly report: H
 
 /** What the hand borrows from the healing brush, fill and hair refiner; all may work elsewhere, in a worker. */
 export interface HandPorts {
-  /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. */
-  readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
+  /** Fills the pixels marked 1 in `state` from the others; those marked 2 are neither filled nor copied from. `thing`, the scale of the photo, says that a whole thing stood there: its shadow and its rim go along. */
+  readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal, thing?: number) => Promise<Uint8ClampedArray | null>;
   /** Refines hair strands along a cover mask; optional for headless callers without hair strokes. */
   readonly hair?: (mask: Float32Array, width: number, height: number, photo: HandPhoto, strokes: readonly HairStroke[], signal: AbortSignal) => Promise<Float32Array | null>;
   /** Detects a paper fold or scratch along `way`; optional so `hand.worker` delegates to `restoreOldPhoto.worker`. */

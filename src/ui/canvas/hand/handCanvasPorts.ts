@@ -8,7 +8,7 @@ import type { HairStroke } from '@/lib/selection/hairBand';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
-import type { SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
+import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
@@ -18,7 +18,7 @@ export interface HandCanvasPorts {
   readonly look: (photo: HandPhoto, signal: AbortSignal) => Promise<HandLook | null>;
   /** What the strokes touch, for those that name a thing (`findHandThings`). */
   readonly find: (plan: HandPlan, photo: Document, renderer: Pick<Compositor, 'captureCompositeSampleAsync'>, signal: AbortSignal) => Promise<readonly (HandThing | null)[]>;
-  readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void) => Promise<readonly HandWork[] | null>;
+  readonly play: (photo: HandPhoto, plan: HandPlan, things: readonly (HandThing | null)[], signal: AbortSignal, onStroke?: (index: number) => void, onModelMissing?: () => void) => Promise<readonly HandWork[] | null>;
   readonly release?: () => void;
 }
 
@@ -37,6 +37,7 @@ interface PendingJob {
   readonly over: AbortController;
   readonly onMessage: (msg: HandWorkerAnswer) => void;
   readonly settle: (failed: boolean) => void;
+  readonly onModelMissing?: () => void;
 }
 
 let handWorker: Worker | null = null;
@@ -82,8 +83,8 @@ function releaseAllWorkers(): void {
   while (idleFillWorkers.length) idleFillWorkers.pop()!.terminate();
 }
 
-/** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. */
-function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<Uint8ClampedArray | null> {
+/** Runs one fill in a pooled `selectionFill.worker`, transferring `pixels` and `state` without copying. Where a whole `thing` stood, the model for that helps if it is on this device. */
+function runPooledFill({ pixels, state, width, height, thing }: Extract<HandWorkerAnswer, { kind: 'fill' }>, signal: AbortSignal, onModelMissing?: () => void): Promise<Uint8ClampedArray | null> {
   if (signal.aborted) return Promise.resolve(null);
   if (fillIdle !== null) { clearTimeout(fillIdle); fillIdle = null; }
   let worker = idleFillWorkers.pop();
@@ -116,13 +117,18 @@ function runPooledFill(pixels: Uint8ClampedArray, state: Uint8Array, width: numb
     activeWorker.onmessageerror = () => finish(null, false);
     activeWorker.onmessage = ({ data }: MessageEvent<SelectionFillWorkerResponse>) => {
       if (data.kind === 'progress') return;
-      if (data.kind === 'view') { activeWorker.postMessage({ kind: 'idea', picture: null }); return; }
+      if (data.kind === 'view') {
+        void import('@/ui/canvas/pixelOps/fillIdea').then(({ fillIdea }) => fillIdea(data.view, 'if-here', signal, onModelMissing)).catch(() => null).then((picture) => {
+          if (!done) activeWorker.postMessage({ kind: 'idea', picture } satisfies SelectionFillIdea, picture ? [picture.buffer] : []);
+        });
+        return;
+      }
       if (data.kind === 'done' && data.pixels.byteLength === width * height * 4) finish(new Uint8ClampedArray(data.pixels), true);
       else finish(null, data.kind === 'no-surround');
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: false };
+    const req: SelectionFillWorkerRequest = { kind: thing ? 'thing' : 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: thing !== undefined, fine: thing };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
@@ -196,7 +202,7 @@ function ensureHandWorker(): Worker | null {
       return;
     }
     if (data.kind === 'fill') {
-      void runPooledFill(data.pixels, data.state, data.width, data.height, job.over.signal).then((pixels) => {
+      void runPooledFill(data, job.over.signal, job.onModelMissing).then((pixels) => {
         if (!handWorker) return;
         const buf = pixels ? ownBuffer(pixels) : null;
         handWorker.postMessage({ kind: 'filled', id: data.id, pixels } satisfies HandWorkerAsk, buf ? [buf] : []);
@@ -236,6 +242,7 @@ function run<T>(
   build: (req: number) => Extract<HandWorkerAsk, { photo: HandPhoto }>,
   signal: AbortSignal,
   answer: (from: HandWorkerAnswer) => T | undefined,
+  onModelMissing?: () => void,
 ): Promise<T | null> {
   if (signal.aborted) return Promise.resolve(null);
   const worker = ensureHandWorker();
@@ -261,6 +268,7 @@ function run<T>(
       signal,
       over,
       settle: () => settle(null, false),
+      onModelMissing,
       onMessage(data) {
         if (data.kind === 'failed') settle(null);
         else { const value = answer(data); if (value !== undefined) settle(value); }
@@ -284,9 +292,9 @@ export const handCanvasPorts: HandCanvasPorts = {
   look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo)
     : run((req) => ({ kind: 'look', req, photo }), signal, (from) => (from.kind === 'looked' ? from.look : undefined))),
   find: async (...asked) => (await import('./handThings')).findHandThings(...asked).catch(() => []),
-  play: (photo, plan, things, signal, onStroke) => run((req) => ({ kind: 'play', req, photo, plan, things }), signal, (from) => {
+  play: (photo, plan, things, signal, onStroke, onModelMissing) => run((req) => ({ kind: 'play', req, photo, plan, things }), signal, (from) => {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
-  }),
+  }, onModelMissing),
   release: releaseAllWorkers,
 };
