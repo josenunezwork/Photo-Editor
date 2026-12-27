@@ -3,6 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
+import { erode } from '@/lib/marketplace/morphology';
 import { isCleanOnPaper, readPaper } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
@@ -654,7 +655,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     if (object) attempts.push(object.attempt);
     if (object?.status !== 'admitted') return null;
-    const { alpha, confidence } = object, mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
+    // Inside an outline that is clean on paper all is product: where the model was unsure of a part of it, nothing shows through.
+    const { confidence } = object, inside = erode(onWorkingGrid(object.alpha).map(value => Number(value >= 128)), working.width, working.height, 3);
+    const solid = upsampleAlpha8Bilinear(inside.map(value => value * 255), working.width, working.height, source.width, source.height);
+    const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
+    const mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => isCleanOnPaper(paper, onWorkingGrid(one)));
     if (!mask) return null;
     return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held: null } });
   };
