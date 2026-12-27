@@ -7,7 +7,6 @@ import type {
   HidePrivateRegion,
   HidePrivateStyle,
 } from './hidePrivateTypes';
-import type { DetectedTextOrPlate } from './findPrivateDetails';
 
 export interface SerializedRegion {
   readonly id: string;
@@ -68,9 +67,17 @@ export type HidePrivateWorkerRequest =
     readonly style: HidePrivateStyle;
   };
 
+export interface SerializedDetectedTextOrPlate {
+  readonly kind: 'plate' | 'text';
+  readonly rect: HidePrivateRect;
+  readonly score: number;
+  readonly mask?: { readonly width: number; readonly height: number; readonly alpha: ArrayBuffer };
+  readonly contours?: HidePrivateContours;
+}
+
 export type HidePrivateWorkerResponse =
   | { readonly id: number; readonly kind: 'progress'; readonly fraction: number }
-  | { readonly id: number; readonly kind: 'found-text-and-plates'; readonly items: readonly DetectedTextOrPlate[] }
+  | { readonly id: number; readonly kind: 'found-text-and-plates'; readonly items: readonly SerializedDetectedTextOrPlate[] }
   | {
     readonly id: number;
     readonly kind: 'compacted-click-mask';
