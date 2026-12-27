@@ -294,13 +294,18 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
           break;
         }
       }
-      if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * 0.3 && soft > rim * SHADOW_SOFT) found.push(list);
+      if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.15 : 0.3) && soft > rim * SHADOW_SOFT) found.push(list);
     }
     for (const list of found) for (const at of list) out[at] = 1;
     // Its steep sides, and the slivers close beside it.
     const close = widened(out, 3, width, height), about = widened(out, 12, width, height);
     for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && (sharp[i] || way[i] && level[i]! < SHADOW_LEVEL)) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < near * (way[i] ? 3 : 1.5)) out[i] = 1;
   }
+  // A shadow lies beside the product: what only looks like it between the product's left and right edge, as in the ribs of a vase, is the product's.
+  const body = regions(at => silhouette[at] === 1 && !out[at], every, width, silhouette.length).reduce<number[]>((a, b) => b.length > a.length ? b : a, []);
+  const from = new Int32Array(height).fill(width), to = new Int32Array(height).fill(-1);
+  for (const at of body) { const x = at % width, y = (at - x) / width; from[y] = Math.min(from[y]!, x); to[y] = Math.max(to[y]!, x); }
+  for (let i = 0; i < out.length; i += 1) { const x = i % width, y = (i - x) / width; if (out[i] && x > from[y]! && x < to[y]!) out[i] = 0; }
   return out;
 }
 
