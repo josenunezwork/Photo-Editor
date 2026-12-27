@@ -473,7 +473,7 @@ async function runLook(
     const places = find && await offerPlaces(subject, find, faces), plain = lookAt(subject, box), looked = places ? drawPlaces(plain, places, isClosed(find!)) : plain;
     seen = looked.seen;
     await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
-    if (places) { log(JSON.stringify({ look: target, find, places: places.length, seen, next: places.length ? `Read this picture. Is one of the numbers right? Then play '{"strokes": [{"what": "${find}", "pick": NUMBER${find === 'lost color' ? ', "color": "#rrggbb"' : ''}}]}' and outline nothing yourself${find === 'lost color' ? '; "color" only for a whole thing' : ''}. None of them? Place the stroke yourself, with "seen" as it stands here.` : `The app found no ${find}. Read this picture and place the stroke yourself, with "seen" as it stands here.` })); return; }
+    if (places) { log(JSON.stringify({ look: target, find, places: places.length, seen, next: places.length ? `Read this picture. Is one of the numbers right? Then play '{"strokes": [{"what": "${find}", "pick": NUMBER${find === 'lost color' ? ', "color": "#rrggbb"' : ''}}]}' and outline nothing yourself${find === 'lost color' ? '; "color" only for a whole thing' : ''}.${find === 'thin line' ? ' A line that is drawn in pieces takes one stroke for each of its numbers.' : ''} None of them? Place the stroke yourself, with "seen" as it stands here.` : `The app found no ${find}. Read this picture and place the stroke yourself, with "seen" as it stands here.` })); return; }
   } else {
     seen = lookSeen(subject, box);
   }

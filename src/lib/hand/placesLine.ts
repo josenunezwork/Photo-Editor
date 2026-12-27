@@ -1,4 +1,5 @@
 import type { HandPhoto, HandPoint } from './snapPath';
+import { findScratches } from './placesScratch';
 import type { OfferedPlace } from './placesStain';
 
 /**
@@ -85,6 +86,8 @@ function joined(pieces: readonly Piece[], reach: (own: number) => number, count:
   return lines;
 }
 
+/** Two lines closer than this, in pixels of a picture 1000 long, are one. */
+const BESIDE = 9;
 /** A line that stops just before the border of the photo runs out of it: nothing can be measured so close to it. */
 const BORDER = 0.03;
 function outOf({ width: w, height: h }: HandPhoto, line: readonly HandPoint[]): readonly HandPoint[] {
@@ -94,8 +97,11 @@ function outOf({ width: w, height: h }: HandPhoto, line: readonly HandPoint[]): 
 
 /** Long thin lines that do not belong: scratches, cables, hairs, ropes. The longest and clearest first. */
 export function findThinLines(photo: HandPhoto): OfferedPlace[] {
-  const long = Math.max(photo.width, photo.height);
-  return joined(thinPieces(photo), (own) => Math.min(0.14 * long, 12 + 0.6 * own), 30).filter((line) => line.own > 0.08 * long).map((line) => ({ outline: outOf(photo, [...outOf(photo, line.path)].reverse()), soft: 0, score: line.own / long * Math.min(1, line.strong / 0.12) }));
+  const long = Math.max(photo.width, photo.height), pieced = joined(thinPieces(photo), (own) => Math.min(0.14 * long, 12 + 0.6 * own), 30).filter((line) => line.own > 0.08 * long).map((line) => ({ outline: line.path, soft: 0, score: line.own / long * Math.min(1, line.strong / 0.12) }));
+  // Bends come from the pieces, faint ones from the scratches. A cable is seen along both its sides, too: of lines that lie beside each other the best one stays.
+  const kept: OfferedPlace[] = [];
+  for (const one of [...pieced, ...findScratches(photo)].sort((a, b) => b.score - a.score)) if (kept.every((other) => one.outline.filter((p) => other.outline.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < BESIDE)).length < 0.5 * one.outline.length)) kept.push(one);
+  return kept.map((line) => ({ ...line, outline: outOf(photo, [...outOf(photo, line.outline)].reverse()) }));
 }
 
 /** How far off, and how unlike in its bends, a line may be and still be the one that was meant, as shares of the photo's longer side. */
