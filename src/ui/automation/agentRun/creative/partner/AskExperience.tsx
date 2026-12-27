@@ -1345,7 +1345,7 @@ export function AskExperience(props: AskExperienceProps) {
   // nothing can be sent now); More moves focus into the job list (already open on a fresh photo), which a mark narrows to area jobs.
   const areaMenu = useRef<AskAreaMenuHandlers>({});
   areaMenu.current = {
-    onJob: job => { if (isOpenEndedStarter(job.words)) { writeStarter(job.words); return; } if (wordsSendable ? holdWords(job.words) : pickSendable && holdPick(job.words)) return; if (!(wordsSendable ? sendWordsNow(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
+    onJob: job => { if (isOpenEndedStarter(job.words)) { writeStarter(job.words); if (job.id === 'recolor') void import('./area/askAreaPersonPiece').then(area => area.showAskAreaPersonPiece()); return; } if (wordsSendable ? holdWords(job.words) : pickSendable && holdPick(job.words)) return; if (!(wordsSendable ? sendWordsNow(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
     onMore: () => openJobList(true),
   };
   const removePaid = props.imageRouteAvailable === true;

@@ -49,6 +49,9 @@ You can put several into one sentence. A mood changes light and color; it does n
    marked, use the **−** on the small bar at the outline, and **+** if something is missing.
 2. **Say what should happen there**: "make it blue", "brighter", "more contrast".
 
+On a person, **Recolor** takes the garment you clicked and leaves skin and hair alone. **Shift**-click adds another one.
+"make her hair darker" changes only the hair.
+
 **Brush** beside the box is for things Ask does not find: paint over the part. The first time, Ask wants to download the
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
