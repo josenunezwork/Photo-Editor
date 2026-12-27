@@ -5,7 +5,7 @@ import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askEngineOpenLabel } from './askEngineOpenRoute';
 import { useAskPromptAnswered } from './askPromptAnswered';
-import { askNamesUnreadObjectV1, askNeedsObjectClickV1 } from './askOnDevice';
+import { askFreeToolFirst, askNamesUnreadObjectV1, askNeedsObjectClickV1 } from './askOnDevice';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -100,7 +100,6 @@ import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEngineP
 import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
-import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -584,8 +583,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A menu command would change the part that was to be left out as well.
   const hasTools = !protectionQuestion && !engineRouted && !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
     && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
-  // What a free tool on this device answers stands before the engine's button, whether an engine is connected or not.
-  const freeToolFirst = hasTools && (toolsAnswerAll || isOldPhotoRequest(stripConversationalEdgesV1(latestWords)));
+  const freeToolFirst = hasTools && (toolsAnswerAll || askFreeToolFirst(latestWords));
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
     && toolCommands.some(command => command.id === 'tool:clone' || command.id === 'tool.clone');
   // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
