@@ -1,6 +1,6 @@
 import type { Point } from '@/model/types';
 
-import { followFold } from './followFold';
+import { followFold, followScratch } from './followFold';
 import type { RestoreImage } from './restoreTypes';
 
 /**
@@ -12,6 +12,8 @@ export interface FoundLine {
   readonly halfWidth: number;
   /** 0 to 1: how much it looks like damage on the print and how little like a thing in the photo. */
   readonly certainty: number;
+  /** Whether light and shade lie along it, as beside the crack of a fold. */
+  readonly isFold?: boolean;
 }
 
 /** Slopes tried on each side of straight down and of straight across. */
@@ -402,6 +404,7 @@ function toTheEdge(points: readonly Point[], width: number, height: number): Poi
 export function thinLines(image: RestoreImage): FoundLine[] {
   const { width, height } = image, down = whitenessOf(image, false), across = whitenessOf(image, true), w = width >> 1, h = height >> 1, longEdge = Math.max(width, height);
   const pointsOf = (places: readonly Place[]): Point[] => places.filter((_, i) => i % 4 === 0 || i === places.length - 1).map(({ x, y }) => ({ x, y }));
+  const isThrough = (points: readonly Point[]): boolean => [points[0]!, points.at(-1)!].every(({ x, y }) => Math.min(x, y, width - 1 - x, height - 1 - y) < 0.5);
   const paths = trace(w, h, alongRuns(halved(thinness(down, width, height), width, height), w, h), alongRuns(halved(thinness(across, height, width), height, width), h, w));
   const found = paths.flatMap((half) => {
     const read = readAlong(down, width, height, half.map((p) => ({ x: 2 * p.x + 0.5, y: 2 * p.y + 0.5 }))), { clear, whole } = withoutTails(read.places);
@@ -412,14 +415,18 @@ export function thinLines(image: RestoreImage): FoundLine[] {
     };
     const line = seen(clear, read.halfWidth, toTheEdge(pointsOf(whole), width, height)), { bendLeft, white } = line.look;
     if (line.look.fold < 0.1 || white < 0.6) return [line];
-    const middle = pointsOf(clear), after = followFold(down, width, height, middle, bendLeft), before = followFold(down, width, height, middle.slice().reverse(), -bendLeft);
+    const middle = pointsOf(clear), after = followFold(down, width, height, middle, bendLeft, white * 255), before = followFold(down, width, height, middle.slice().reverse(), -bendLeft, white * 255);
     if (lengthOf(after) + lengthOf(before) < SHORTEST * longEdge) return [line];
     const longer = readAlong(down, width, height, [...before.reverse(), ...middle, ...after]), points = toTheEdge(pointsOf(longer.places), width, height);
     // A fold runs through the whole print. What ends on the way is the edge of a thing.
-    return [[points[0]!, points.at(-1)!].every(({ x, y }) => Math.min(x, y, width - 1 - x, height - 1 - y) < 0.5) ? seen(longer.places, read.halfWidth, points) : line];
+    return [isThrough(points) ? seen(longer.places, read.halfWidth, points) : line];
   });
   const beside = linesBeside(found.map(({ look, clear }) => ({ points: clear, contrast: look.contrast })), longEdge / 40);
-  return found.map(({ points, look }, i) => ({ points, halfWidth: look.halfWidth, certainty: certaintyOf(look, beside[i]!) }));
+  const withEnds = (points: readonly Point[], contrast: number): readonly Point[] =>
+    [...followScratch(down, width, height, points.slice().reverse(), contrast).reverse(), ...points, ...followScratch(down, width, height, points, contrast)];
+  return found.map(({ points: seen, look }, i) => ({ look, points: seen, certainty: certaintyOf(look, beside[i]!) }))
+    .map(({ look, points, certainty }) => ({ points: certainty < 0.5 || isThrough(points) ? points : withEnds(points, look.contrast), certainty, look }))
+    .map(({ points, look, certainty }) => ({ points, halfWidth: look.halfWidth, certainty, isFold: look.fold > 0.3 && isThrough(points) }));
 }
 
 /** For each line how many others run beside it, on average over its length. Much fainter ones are not of its kind. */

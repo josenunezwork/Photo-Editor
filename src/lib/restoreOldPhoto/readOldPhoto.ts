@@ -23,14 +23,17 @@ const DRAWN = 0.8;
 /** What tells dust from the odd speck: this many plain ones. A dusty desk has fifteen of its own. */
 const PLAIN_SPECK = 0.6;
 const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
-/** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned. */
-const PLAIN_HAIR = 0.75;
+/** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of them from a print that is both dusty and scratched. */
+const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
 
 /**
- * Certainty of a line. One line alone tells that a print is scratched only when it is plain and long, as part of the long edge;
- * three together tell it as well. Of 28 clean photos, as they are and with grain, none has either.
+ * Certainty of a line. A print is scratched when one line is plain and long, as part of the long edge, or a fold from edge to edge, or when what several
+ * lines have over `besideDamage` adds up to `together`. Of 28 clean photos, as they are and with grain, none has either.
  */
-export const LINE = { alone: 0.832, long: 0.2, together: 0.69, besideDamage: 0.5 } as const;
+export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6 } as const;
+
+/** A line that is as often a seam or an edge of the photo as damage. A thin one is mended all the same: little is lost if it was none. */
+const isDoubtful = ({ certainty, halfWidth }: FoundLine): boolean => certainty < LINE.wide && halfWidth > 2;
 
 export interface OldPhotoOptions {
   readonly native: TextureFillNative | null;
@@ -89,7 +92,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const specks = findSpecks(page).finds, plain = specks.filter((find) => find.score >= PLAIN_SPECK).length;
   onProgress(0.2);
   const seen = findLines(look, LINE.besideDamage);
-  const speaks = seen.some(({ certainty, points }) => certainty >= LINE.alone && lengthOf(points) >= LINE.long * Math.max(look.width, look.height)) || seen.filter(({ certainty }) => certainty >= LINE.together).length >= 3;
+  const speaks = seen.some(({ certainty, points, isFold }) => certainty >= (isFold ? LINE.fold : LINE.alone) && lengthOf(points) >= LINE.long * Math.max(look.width, look.height)) || seen.reduce((sum, { certainty }) => sum + certainty - LINE.besideDamage, 0) >= LINE.together;
   onProgress(0.35);
   const stains = findStains(page), faded = findFading(look), hasFaded = Boolean(faded.contrast ?? faded.faded ?? faded.yellowing);
   const soft = findSoftness(page);
@@ -99,10 +102,10 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
   const isScratched = speaks || (seen.length > 0 && (others || isDusty));
   const isDamaged = others || isDusty || isScratched;
-  const found = seen.filter(({ certainty }) => isDamaged || certainty >= LINE.together)
-    .map((line): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) }));
+  // Where nothing speaks for damage they are shown and offered, not mended.
+  const found = seen.filter((line) => !isDamaged || !isDoubtful(line)).map((line): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) }));
   const cleaned = isDusty || plain >= DUSTY.perhaps
-    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? PLAIN_HAIR : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
+    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && speaks ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
   // Where nothing but the damage speaks for it, colors just off the usual are offered, not changed.
   const colors = hasFaded || !isDamaged ? faded : findFading(look, true);
 
