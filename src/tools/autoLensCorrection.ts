@@ -269,7 +269,7 @@ function voteForBend(curves: readonly PhotoCurve[], width: number, height: numbe
   const votes = (main: number) => said.reduce((sum, one) => sum + one.weight * Math.max(0, 1 - offBy(one, main) ** 2), 0);
   let best = 0, most = votes(0);
   for (let main = -MAX_MAIN; main <= MAX_MAIN; main += 1) { const found = votes(main); if (found > most) { most = found; best = main; } }
-  if (Math.abs(best) < MIN_MAIN || most < 0.4 * all || most - votes(0) < 0.25 * all) return null;
+  if (Math.abs(best) < MIN_MAIN || most < 0.35 * all || most - votes(0) < 0.22 * all) return null;
   const agree = said.filter(one => offBy(one, best) < 1), voters = agree.map(({ curve }) => curve);
   // One of them long and far out: near the middle the ribs of a vase would do.
   if (!agree.some(({ pull }) => pull >= 30 * scale)) return null;
