@@ -6,6 +6,7 @@ import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { deepestPoint } from '@/lib/segmentation/sam2EdgeRefine';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { shadowOfThing } from '@/state/slices/addFromAnotherPhoto';
 
 import { edgeFromPhoto, type LinearColor } from './inFrontEdge';
 import { SAMPLE_EDGE, thingInPicture, type FinderDownload, type FinderUse, type PressedPicture, type PressPoint } from './thingInPicture';
@@ -45,12 +46,12 @@ export interface ThingUnderPress {
   readonly finder: FinderUse;
 }
 
-/** The picture without the layer, which may lie over what is looked for. */
+/** The picture without the layer, which may lie over what is looked for, and without the shadow it brought along: a lamp in half shade is not found. */
 function pictureWithout(document: Document, layerId: string, renderer: Compositor): PressedPicture {
-  const { height, id, width } = document;
+  const { height, id, width } = document, layer = document.layers.find((each) => each.id === layerId), shadow = layer && shadowOfThing(document, layer);
   const picture: Document = {
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
-    layers: document.layers.map((layer) => (layer.id === layerId ? { ...layer, visible: false } : layer)),
+    layers: document.layers.map((each) => (each === layer || each === shadow ? { ...each, visible: false } : each)),
   };
   return {
     id, height, width, sampleKey: `${id}:${String(document.revision)}:without:${layerId}`,
