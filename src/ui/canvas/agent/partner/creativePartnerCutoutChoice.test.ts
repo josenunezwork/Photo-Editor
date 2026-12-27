@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chooseAskCutout,
+  chooseSubjectObjectCutout,
   cleanObjectFinderMask,
   hasSimilarSeparateProducts,
-  resolveAskObjectCutout,
-} from './creativePartnerCutoutChoice';
+  objectCutoutDecisiveness,
+  resolveSubjectObjectCutout,
+} from '@/ui/canvas/cutout-finder/subjectObjectCutoutChoice';
 import { objectModelDecisiveness } from '@/lib/segmentation/localObjectSubject';
 import { asksForSingleProductCutout } from '@/ui/automation/agentRun/creative/partner/askCutoutFinderQuestion';
 
@@ -14,15 +15,15 @@ function rectMask(w: number, h: number, x0: number, y0: number, x1: number, y1: 
   return out;
 }
 
-describe('chooseAskCutout', () => {
+describe('chooseSubjectObjectCutout', () => {
   it('keeps portrait hair outlines unless the quick portrait was ambiguous', () => {
     const quickAlpha = rectMask(100, 100, 20, 20, 80, 80);
     const finderAlpha = rectMask(100, 100, 10, 10, 90, 90);
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: quickAlpha, method: 'portrait', hasFace: true, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.98 },
     )).toBe('quick');
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: quickAlpha, method: 'portrait', hasFace: true, ambiguousPortrait: true },
       { alpha: finderAlpha, decisiveness: 0.76 },
     )).toBe('finder');
@@ -30,9 +31,9 @@ describe('chooseAskCutout', () => {
 
   it('rescues refusals and contrast-only quick results when the finder is decisive', () => {
     const finderAlpha = rectMask(100, 100, 30, 30, 70, 70);
-    expect(chooseAskCutout(null, { alpha: finderAlpha, decisiveness: 0.54 })).toBe('finder');
-    expect(chooseAskCutout(null, { alpha: finderAlpha, decisiveness: 0.30 })).toBe('none');
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(null, { alpha: finderAlpha, decisiveness: 0.54 })).toBe('finder');
+    expect(chooseSubjectObjectCutout(null, { alpha: finderAlpha, decisiveness: 0.30 })).toBe('none');
+    expect(chooseSubjectObjectCutout(
       { alpha: rectMask(100, 100, 30, 30, 70, 70), method: 'contrast', hasFace: false, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.92 },
     )).toBe('finder');
@@ -41,23 +42,23 @@ describe('chooseAskCutout', () => {
   it('keeps quick when both agree and picks finder when they clearly disagree or quick holds extra backdrop', () => {
     const finderAlpha = rectMask(100, 100, 25, 25, 75, 75); // 50x50 = 2500 px
     const agreeingQuick = rectMask(100, 100, 25, 25, 76, 75); // 2% extra -> agrees
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: agreeingQuick, method: 'plain-background', hasFace: false, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.98 },
     )).toBe('quick');
 
     const extraShadowQuick = rectMask(100, 100, 25, 25, 81, 75); // ~10.7% extra shadow -> finder
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: extraShadowQuick, method: 'plain-background', hasFace: false, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.98 },
     )).toBe('finder');
 
     const wrongQuick = rectMask(100, 100, 5, 5, 55, 55); // low IoU -> finder when sure, quick when unsure
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: wrongQuick, method: 'plain-background', hasFace: false, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.85 },
     )).toBe('finder');
-    expect(chooseAskCutout(
+    expect(chooseSubjectObjectCutout(
       { alpha: wrongQuick, method: 'plain-background', hasFace: false, ambiguousPortrait: false },
       { alpha: finderAlpha, decisiveness: 0.60 },
     )).toBe('quick');
@@ -122,7 +123,8 @@ describe('cleanObjectFinderMask and product-cutout helpers', () => {
     expect(asksForSingleProductCutout('cut out the backdrop cleanly')).toBe(false);
     expect(asksForSingleProductCutout('make the background white')).toBe(false);
 
-    const resolved = resolveAskObjectCutout({
+    expect(objectCutoutDecisiveness(two)).toBe(objectModelDecisiveness(two));
+    const resolved = resolveSubjectObjectCutout({
       width: 100,
       height: 100,
       rgba: new Uint8Array(100 * 100 * 4).fill(220),
@@ -130,9 +132,10 @@ describe('cleanObjectFinderMask and product-cutout helpers', () => {
       finderWidth: 100,
       finderHeight: 100,
       quick: null,
-    }, objectModelDecisiveness);
+    });
     expect(resolved.choice).toBe('finder');
     expect(resolved.multipleProducts).toBe(true);
+    expect(resolved.decisiveness).toBeGreaterThanOrEqual(0.99);
     expect(resolved.alpha).toHaveLength(100 * 100);
   });
 });

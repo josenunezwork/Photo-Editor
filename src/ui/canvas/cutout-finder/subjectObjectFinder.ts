@@ -8,32 +8,76 @@ import { isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartne
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { OBJECT_MODEL_NOT_ALLOWED, objectModelAllowed } from '@/lib/segmentation/objectModelChoice';
 import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
-import { objectModelOnDevice, objectModelReady } from '@/ui/projects/away/objectModelAsk';
-import { askPreparationWorkerClient } from './askPreparationWorkerClient';
-import type { AskQuickCutoutCandidate } from './creativePartnerCutoutChoice';
+import { OBJECT_CUTOUT_OVERRIDE_DECISIVENESS, type SubjectQuickCutoutCandidate } from './subjectObjectCutoutChoice';
 
-export { objectModelReady as isAskObjectFinderReady };
-
-export interface AskObjectFinderPorts {
+export interface SubjectObjectFinderPorts {
   readonly computeQuick?: (source: SubjectBackgroundSource, rgba: Uint8Array, documentId: string, signal: AbortSignal) => Promise<SubjectBackgroundCutoutResult | null>;
+  /** Custom base quick runner (e.g. `computeSubjectCutout` from callers that already own that edge), still wrapped with `surelyWhole` and refusal reporting. */
+  readonly computeQuickBase?: (
+    source: SubjectBackgroundSource & { readonly rgba: Uint8Array; readonly documentId: string },
+    signal: AbortSignal,
+    onRefusalReason: (reason: SubjectCutoutRefusalReason | null) => void,
+  ) => Promise<SubjectBackgroundCutoutResult | null>;
   readonly isModelAllowed?: () => boolean;
   readonly isModelOnDevice?: () => Promise<boolean>;
   readonly segmentObject?: (source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal) => Promise<SalientObjectProbability>;
 }
 
-async function defaultComputeQuick(
+/** True only when this browser's model cache holds the pinned 176 MB object model. Never fetches. */
+export async function isSubjectObjectModelOnDevice(): Promise<boolean> {
+  try {
+    if (typeof caches === 'undefined') return false;
+    // Both sit in the segmentation root, the only place that names the model's URL.
+    const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
+      import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
+      import('@/lib/segmentation/salientObjectModel'),
+    ]);
+    return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
+  } catch {
+    return false;
+  }
+}
+
+/** What an explicit person-started cut-out asks before consulting the object model: cached on device, or yes on record. */
+export async function isSubjectObjectFinderReady(): Promise<boolean> {
+  return objectModelAllowed() || await isSubjectObjectModelOnDevice();
+}
+
+/** Warms the object-model worker ahead of the first cut-out only when the model is already cached. Never downloads. */
+export async function warmCachedSubjectObjectFinder(): Promise<void> {
+  if (!await isSubjectObjectModelOnDevice()) return;
+  const { warmPageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
+  warmPageObjectSegmentation();
+}
+
+async function runQuickCutout(
   source: SubjectBackgroundSource,
   rgba: Uint8Array,
   documentId: string,
   signal: AbortSignal,
+  computeQuickBase?: SubjectObjectFinderPorts['computeQuickBase'],
 ): Promise<SubjectBackgroundCutoutResult | null> {
-  const mod = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+  const workerClient = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   let refusalReason: SubjectCutoutRefusalReason | null = null;
-  const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, {
-    retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; },
-  });
-  if (outcome?.method === 'contrast') {
-    return (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).surelyWhole(outcome, source, rgba, signal);
+  const onRefusalReason = (reason: SubjectCutoutRefusalReason | null) => { refusalReason = reason; };
+  const outcome = computeQuickBase
+    ? await computeQuickBase({ ...source, rgba, documentId }, signal, onRefusalReason)
+    : await workerClient.runSubjectCutoutWorker(
+        { width: source.width, height: source.height, rgba, documentId },
+        signal,
+        undefined,
+        onRefusalReason,
+        undefined,
+        undefined,
+        true,
+      );
+  if (outcome?.method === 'contrast' && outcome.alpha) {
+    return workerClient.surelyWhole(
+      outcome as Parameters<typeof workerClient.surelyWhole>[0],
+      source,
+      rgba,
+      signal,
+    );
   }
   if (outcome) return outcome;
   return refusalReason ? { alpha: null, refusalReason } : null;
@@ -48,31 +92,32 @@ async function defaultSegmentObject(
 }
 
 /**
- * Ask's cut-out computation:
+ * Shared cut-out computation for Ask, Select Subject, Replace Background, Cut Out and layer cut-outs:
  * - For background warming / starter thumbnails (`options.quickOnly`), runs ONLY the quick cutout and never checks
  *   consent, starts a download, or runs the 176 MB object model (ADR 0319).
- * - For explicit user cut-out wishes, when the on-device object model is already stored or explicitly allowed by the
- *   person, asks it in parallel and offloads mask stripping, upsampling, choosing and ring cleanup to
- *   `askPreparation.worker`. Without the model and without a recorded yes, nothing touches the network or object worker.
+ * - For explicit person-started cut-outs, when the on-device object model is already stored or explicitly allowed by
+ *   the person, asks it in parallel and offloads mask stripping, upsampling, choosing and ring cleanup to
+ *   `subjectCutout.worker`. Without the model and without a recorded yes, nothing touches the network or object worker.
  */
-export async function computeAskSubjectCutout(
+export async function computeSubjectCutoutWithFinder(
   source: SubjectBackgroundSource,
   rgba: Uint8Array,
   documentId: string,
   signal: AbortSignal,
-  ports: AskObjectFinderPorts = {},
+  ports: SubjectObjectFinderPorts = {},
   options?: SubjectBackgroundCutoutOptions,
 ): Promise<SubjectBackgroundCutoutResult | null> {
   signal.throwIfAborted();
-  const runQuick = ports.computeQuick ?? defaultComputeQuick;
+  const runQuick = ports.computeQuick
+    ?? ((src, pixels, docId, stop) => runQuickCutout(src, pixels, docId, stop, ports.computeQuickBase));
   if (options?.quickOnly) {
     const quick = await runQuick(source, rgba, documentId, signal);
     return quick ? { ...quick, quickOnly: true } : { alpha: null, quickOnly: true };
   }
 
   const ready = ports.isModelAllowed || ports.isModelOnDevice
-    ? (ports.isModelAllowed ?? objectModelAllowed)() || await (ports.isModelOnDevice ?? objectModelOnDevice)()
-    : await objectModelReady();
+    ? (ports.isModelAllowed ?? objectModelAllowed)() || await (ports.isModelOnDevice ?? isSubjectObjectModelOnDevice)()
+    : await isSubjectObjectFinderReady();
   signal.throwIfAborted();
 
   if (!ready) {
@@ -107,11 +152,12 @@ export async function computeAskSubjectCutout(
     && isMinorPortraitSubject(quick.alpha)
     && !isBackgroundFeaturelessV1(source.width, source.height, rgba, quick.alpha),
   );
-  const quickCandidate: AskQuickCutoutCandidate | null = quick?.alpha && quick.method
+  const quickCandidate: SubjectQuickCutoutCandidate | null = quick?.alpha && quick.method
     ? { alpha: quick.alpha, method: quick.method, hasFace: Boolean(quick.faceGrid), ambiguousPortrait }
     : null;
 
-  const resolved = await askPreparationWorkerClient.resolveAskObjectCutout({
+  const { runResolveObjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+  const resolved = await runResolveObjectCutoutWorker({
     width: source.width,
     height: source.height,
     rgba,
@@ -129,6 +175,7 @@ export async function computeAskSubjectCutout(
       method: 'plain-background',
       fromObjectFinder: true,
       multipleProducts: resolved.multipleProducts,
+      ...(resolved.decisiveness >= OBJECT_CUTOUT_OVERRIDE_DECISIVENESS ? { byEdges: true } : {}),
       ...(quick?.faceGrid ? { faceGrid: quick.faceGrid } : {}),
     };
   }

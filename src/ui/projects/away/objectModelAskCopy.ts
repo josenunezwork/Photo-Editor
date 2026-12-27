@@ -28,4 +28,9 @@ export const OBJECT_MODEL_ASK_COPY = {
   finished: 'The download is finished.',
   /** The same, under a finished run whose photos were held without the model: nothing applies the look by itself. */
   finishedApplyAgain: 'Download finished. Apply the look again to do the photos that were waiting.',
+  /** The one-time download question shared by Ask and editor menu cut-outs. */
+  cutoutFinderQuestion: (megabytes: number) => `A stronger finder can cut this out on your device. It is a one-time ${megabytes} MB download.`,
+  /** Progress line while the shared cut-out finder downloads. */
+  cutoutFinderDownloading: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
+    `Downloading the finder (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,
 } as const;

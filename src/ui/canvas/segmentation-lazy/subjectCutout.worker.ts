@@ -304,6 +304,20 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     self.postMessage(response, { transfer });
     return;
   }
+  if (data.kind === 'resolve-object-cutout') {
+    try {
+      const { resolveSubjectObjectCutout } = await import('@/ui/canvas/cutout-finder/subjectObjectCutoutChoice');
+      if (controller.signal.aborted) return;
+      const result = resolveSubjectObjectCutout(data.payload);
+      const transfer = result.alpha?.buffer instanceof ArrayBuffer ? [result.alpha.buffer] : [];
+      self.postMessage({ id: data.id, ok: true, kind: 'resolve-object-cutout', result } satisfies SubjectCutoutWorkerResponse, { transfer });
+    } catch (error) {
+      self.postMessage({ id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' } satisfies SubjectCutoutWorkerResponse);
+    } finally {
+      jobs.delete(data.id);
+    }
+    return;
+  }
   if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge') {
     const { response, transfer } = data.kind === 'point-object' ? await runPointObject(data, controller.signal)
       : data.kind === 'edge' ? await runEdge(data) : await runLastLook(data, controller.signal);

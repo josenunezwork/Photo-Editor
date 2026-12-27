@@ -84,14 +84,39 @@ function partSizes(data: Float32Array, width: number, { x, y, w, h }: NonNullabl
   return sizes.filter((_, run) => joinedTo[run] === run);
 }
 
+/** Above 4 MP, doubt checks run on a strided grid (~1500 px long side) so 24 MP masks never stall the main thread. */
+const DOUBT_EXACT_MAX_PIXELS = 4_000_000;
+
 /** Reads a found cut-out for what the app can tell is doubtful, most serious first. `unsure` is the finder's own word on it. */
 export function cutoutDoubt({ bounds, data, height, width }: Selection, unsure: boolean): CutoutDoubt | null {
   if (!bounds) return { kind: 'nothing' };
+  if (width * height > DOUBT_EXACT_MAX_PIXELS) {
+    const stride = Math.max(2, Math.ceil(Math.max(width, height) / 1500));
+    const sw = Math.max(1, Math.ceil(width / stride)), sh = Math.max(1, Math.ceil(height / stride));
+    const small = new Float32Array(sw * sh);
+    let minX = sw, minY = sh, maxX = -1, maxY = -1;
+    for (let sy = 0; sy < sh; sy += 1) {
+      const srcRow = Math.min(height - 1, sy * stride) * width;
+      const dstRow = sy * sw;
+      for (let sx = 0; sx < sw; sx += 1) {
+        const v = data[srcRow + Math.min(width - 1, sx * stride)]!;
+        small[dstRow + sx] = v;
+        if (v > 0) {
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          maxY = sy;
+        }
+      }
+    }
+    const smallBounds = maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    return cutoutDoubt({ id: '', width: sw, height: sh, data: small, feather: 0, bounds: smallBounds }, unsure);
+  }
   const { x, y, w, h } = bounds;
   let kept = 0;
   for (let row = 0; row < h; row += 1) {
-    const from = (y + row) * width + x;
-    for (let column = 0; column < w; column += 1) if (data[from + column]! > 0) kept += data[from + column]!;
+    const from = (y + row) * width + x, end = from + w;
+    for (let i = from; i < end; i += 1) kept += data[i]!;
   }
   const share = kept / (width * height);
   if (share > ALMOST_ALL) return { kind: 'all' };

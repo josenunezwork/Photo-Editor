@@ -25,6 +25,8 @@ export interface FoundSubject {
   readonly person?: boolean;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
+  /** Produced by the on-device object finder: keep its outline from classical hue/outline overwrites and false doubt. */
+  readonly fromObjectFinder?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -121,13 +123,14 @@ export async function finishFoundSubject(
     return small.width === width && small.height === height ? outlined : refine(outlined, { width: small.width, height: small.height });
   };
   // White on white, told by color and so perhaps torn: closed by the cheapest line. False only where the finder itself says how it found it, which a click on a thing and Ask's second look do not.
-  const pale = !found || !found.person && found.byContrast === false ? outlinePaleOnPaper(small, found?.alpha ?? null, width, height) : null;
+  const pale = !found || (!found.person && !found.fromObjectFinder && found.byContrast === false) ? outlinePaleOnPaper(small, found?.alpha ?? null, width, height) : null;
   if (pale) {
     const alpha = await atFullSize(pale.seed, pale.width, pale.height, FAINT_EDGE);
     if (alpha?.length === width * height) result = { alpha, unsure: found?.unsure ?? true };
   }
   // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
-  const hue = result === found ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
+  // Object-finder masks already saw the whole object and opened trapped rings, so skip classical hue replacement.
+  const hue = result === found && !found?.fromObjectFinder ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
   if (hue && told) {
     const inTheDark = outlineLiesInTheDark(told, hue.width, hue.height, small);
     const alpha = inTheDark ? enlarged(fitDarkOutline(told, hue.width, hue.height, small), small.width, small.height, width, height) : await atFullSize(told, hue.width, hue.height, FAINT_EDGE);
@@ -171,7 +174,7 @@ export async function finishFoundSubject(
   }
   // White on white: neither colour nor contrast tells the product there, its faint sharp outline does. Always said to be worth a look.
   let outline: SubjectByOutline | null = result === found ? null : pale;
-  if (result === found) {
+  if (result === found && !found?.fromObjectFinder) {
     outline = findSubjectByOutline(small);
     const than = outline && (found ? compare(found.alpha, width, height, outline.seed, outline.width, outline.height, !found.unsure) : 'better');
     if (found && than === 'doubt') result = { ...found, unsure: true };

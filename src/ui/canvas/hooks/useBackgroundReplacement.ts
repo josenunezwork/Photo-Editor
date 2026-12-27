@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import type { Compositor } from '@/engine/Compositor';
@@ -14,7 +14,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { hasPendingRasterCommit, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CutoutDoubt, CutoutMend } from '@/tools/paint/cutoutMend';
-import type { ReviewedSubjectReceiver, SubjectReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+import type { ReviewedSubjectReceiver, SubjectFinderOffer, SubjectReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 
 import { publishCutoutMending } from '@/ui/canvas/cutoutMendState';
 import { layersAtDocumentPoint } from './gestureGeometry';
@@ -24,6 +24,7 @@ type SubjectSelectionCommand = ReturnType<typeof useSubjectSelectionCommand>;
 
 const WHITE = '#ffffff';
 const WORKSPACE_ID = 'canvas-workspace';
+const topUndoCommand = () => useEditorStore.getState().history.undoStack.at(-1) ?? null;
 
 interface BackdropReview {
   readonly source: EditorDocument;
@@ -76,12 +77,19 @@ export function useBackgroundReplacement({
 }: Ports) {
   const document = useEditorStore((state) => state.document);
   const [backdropReview, setBackdropReview] = useState<BackdropReview | null>(null);
+  const cancelPendingFinderRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cancelPendingFinderRef.current?.(); cancelPendingFinderRef.current = null; }, []);
 
-  const closeBackdropReview = useCallback(() => {
+  const clearBackdropReview = useCallback(() => {
     backdropPreviewRef.current = null;
     setBackdropReview(null);
     dirtyRef.current = true;
   }, [backdropPreviewRef, dirtyRef]);
+  const closeBackdropReview = useCallback(() => {
+    cancelPendingFinderRef.current?.();
+    cancelPendingFinderRef.current = null;
+    clearBackdropReview();
+  }, [clearBackdropReview]);
   useEffect(() => {
     if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
   }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
@@ -107,11 +115,19 @@ export function useBackgroundReplacement({
 
   const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
     { canClear = true, color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'canClear' | 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
-    const { document: live, resourceBridge: bridge } = useEditorStore.getState();
-    if (live !== source || !bridge) return;
-    const review = { source, bridge, target, selection, doubt, mend: mended, color, ground, canClear };
-    show(review, color);
-    setBackdropReview(review);
+    const present = () => {
+      const { document: live, resourceBridge: bridge } = useEditorStore.getState();
+      if (live !== source || !bridge) return;
+      const review = { source, bridge, target, selection, doubt, mend: mended, color, ground, canClear };
+      show(review, color);
+      setBackdropReview(review);
+    };
+    // On > 4 MP photos, let one frame paint between `findPhotoMaskTarget` readback and the 24 MP backdrop texture upload.
+    if (selection && selection.width * selection.height > 4_000_000 && typeof requestAnimationFrame === 'function' && (typeof globalThis.document === 'undefined' || !globalThis.document.hidden)) {
+      requestAnimationFrame(() => setTimeout(present, 0));
+      return;
+    }
+    present();
   }, [show]);
 
   const previewBackdropColor = useCallback((color: string | null) => {
@@ -155,20 +171,50 @@ export function useBackgroundReplacement({
       }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);
-      else await selectSubject('subject', 'replace', true, { accept, action: BACKGROUND_REPLACEMENT_COPY.continue, backdrop: WHITE });
+      else {
+        cancelPendingFinderRef.current?.();
+        cancelPendingFinderRef.current = null;
+        let acceptCalled = false, accepted = false;
+        let offerFinder: SubjectFinderOffer | null = null;
+        const outcome = await selectSubject('subject', 'replace', true, {
+          accept: (...args) => { acceptCalled = true; accepted = accept(...args); return accepted; },
+          action: BACKGROUND_REPLACEMENT_COPY.continue,
+          backdrop: WHITE,
+          onFinderNeeded: (offer) => { offerFinder = offer; },
+        });
+        if (offerFinder && (!acceptCalled || accepted) && outcome.status === 'review') {
+          cancelPendingFinderRef.current = (offerFinder as SubjectFinderOffer)(source, () => { clearBackdropReview(); void openBackgroundReplacement(); });
+        }
+      }
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
-  }, [compositorRef, editIsActive, photoToCut, receive, reviewBackdrop, selectSubject, showToast]);
+  }, [clearBackdropReview, compositorRef, editIsActive, photoToCut, receive, reviewBackdrop, selectSubject, showToast]);
 
   /** Layers ▸ Cut out subject: the same cut-out, kept at once and with nothing put behind it. */
   const cutOutSubject = useCallback(async (): Promise<boolean> => {
     const source = photoToCut(), { resourceBridge: bridge } = useEditorStore.getState();
     if (!source || !bridge) return false;
+    cancelPendingFinderRef.current?.();
+    cancelPendingFinderRef.current = null;
+    const beforeTop = topUndoCommand();
     const found: Selection[] = [];
+    let offerFinder: SubjectFinderOffer | null = null;
     try {
-      const outcome = await selectSubject('subject', 'replace', false, { action: BACKGROUND_REPLACEMENT_COPY.cutOut, backdrop: null, accept: (_source, subject) => found.push(subject) > 0 });
+      const outcome = await selectSubject('subject', 'replace', false, {
+        action: BACKGROUND_REPLACEMENT_COPY.cutOut,
+        backdrop: null,
+        accept: (_source, subject) => found.push(subject) > 0,
+        onFinderNeeded: (offer) => { offerFinder = offer; },
+      });
       const [subject] = found;
       if (!subject?.bounds) {
         if (outcome.status !== 'no-op') showToast(SUBJECT_SELECTION_COPY.noSubject, 'info');
+        if (offerFinder && useEditorStore.getState().document === source) {
+          cancelPendingFinderRef.current = (offerFinder as SubjectFinderOffer)(source, () => {
+            if (topUndoCommand() === beforeTop && !editIsActive() && !hasPendingRasterCommit()) {
+              void cutOutSubject();
+            }
+          });
+        }
         return false;
       }
       const { findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
@@ -177,6 +223,17 @@ export function useBackgroundReplacement({
       await target.readyEdges?.();
       const kept = !editIsActive() && useEditorStore.getState().replaceLayerBackground(source, bridge, subject, null, target, BACKGROUND_REPLACEMENT_COPY.cutOut);
       showToast(kept ? 'Background hidden with a layer mask.' : SUBJECT_SELECTION_COPY.stale, 'info');
+      if (kept && offerFinder) {
+        const afterDoc = useEditorStore.getState().document, applied = topUndoCommand();
+        if (afterDoc && applied && applied !== beforeTop) {
+          cancelPendingFinderRef.current = (offerFinder as SubjectFinderOffer)(afterDoc, () => {
+            const live = useEditorStore.getState();
+            if (topUndoCommand() !== applied || editIsActive() || hasPendingRasterCommit()) return;
+            live.undo();
+            if (topUndoCommand() === beforeTop) void cutOutSubject();
+          });
+        }
+      }
       return kept;
     } catch {
       showToast(SUBJECT_SELECTION_COPY.unavailable, 'error');
@@ -211,7 +268,7 @@ export function useBackgroundReplacement({
     const mark = mended?.mark ?? 0;
     try {
       const accept = await receive(color);
-      closeBackdropReview();
+      clearBackdropReview();
       await mend({
         ...(mended ? { mend: mended } : {}), found: selection, doubt, history: BACKGROUND_REPLACEMENT_COPY.history, action: BACKGROUND_REPLACEMENT_COPY.continue,
         backdrop: color, accept,
@@ -221,7 +278,7 @@ export function useBackgroundReplacement({
         },
       });
     } catch { showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'); }
-  }, [backdropPreviewRef, backdropReview, closeBackdropReview, mend, receive, reviewBackdrop, showToast]);
+  }, [backdropPreviewRef, backdropReview, clearBackdropReview, mend, receive, reviewBackdrop, showToast]);
 
   const keepBackdrop = useCallback(async (): Promise<boolean | 'same'> => {
     if (!backdropReview || editIsActive()) return false;

@@ -2422,9 +2422,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const plain = creativePartnerDocumentWithoutSelectionV1(bound!.document);
           // A crop leaves one photo layer larger than the canvas. The product is found on the canvas, so that is still a single photo.
           const sourceTier = source.sourceTier === 'S4' && plain.layers.length === 1 ? 'S2' as const : source.sourceTier;
-          const versionKey = `${typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
+          const versionKey = typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
             ? askStarterPhotoContentKey(plain, bound!.renderer)
-            : `${plain.revision}#${askStarterModelKey(plain)}`}:ask-finder`;
+            : `${plain.revision}#${askStarterModelKey(plain)}`;
           return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier, versionKey, cacheScope: bound!.renderer };
         }
         if (disposed || recovering || publishing) return null;
@@ -2447,9 +2447,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           && topology.requiredMaskLayerIds.length === 0
           && live.document.layers.length === 1;
         const sourceTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0' as const;
-        const versionKey = `${typeof live.renderer.getSourceRevision === 'function' && typeof live.renderer.resources?.getMaskGeneration === 'function'
+        const versionKey = typeof live.renderer.getSourceRevision === 'function' && typeof live.renderer.resources?.getMaskGeneration === 'function'
           ? askStarterPhotoContentKey(plain, live.renderer)
-          : `${plain.revision}#${askStarterModelKey(plain)}`}:ask-finder`;
+          : `${plain.revision}#${askStarterModelKey(plain)}`;
         return {
           identity: live.document,
           width: live.document.width,
@@ -2504,8 +2504,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return refined;
       },
-      cutout: async (source, rgba, signal, options) => (await import('./creativePartnerObjectFinder')).computeAskSubjectCutout(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, undefined, options),
-      canUpgradeQuickCutout: async () => (await import('./creativePartnerObjectFinder')).isAskObjectFinderReady(),
+      cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
+      canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
       lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
