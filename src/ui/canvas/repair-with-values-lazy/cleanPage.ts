@@ -26,7 +26,7 @@ export async function cleanPage(look: CleanPageMode, findCorners: boolean, signa
     if (reason) return refused(reason);
     const at = useEditorStore.getState().document, isCut = at?.width === image.width && at.height === image.height;
     return {
-      kind: 'done', found: page.found ? 1 : 0,
+      kind: 'done', found: findCorners ? 1 : 0,
       details: {
         // Where the page lay before; from now on the photo is the page.
         cornersBefore: corners.map(({ x, y }) => ({ x: Math.round(x * width), y: Math.round(y * height) })),

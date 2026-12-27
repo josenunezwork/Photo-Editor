@@ -42,7 +42,9 @@ export async function restorePhoto(values: Readonly<Record<RestoreFaultId, numbe
   const isStraight = old.corners !== null && isRepaired(settings, 'angle');
   const said = ({ id, count, isSure }: OldPhoto['faults'][number]) => ({ fault: id, name: RESTORE_NAMES[id], isSure, ...(count === undefined ? {} : { count }), ...boxesOf(placesOf(old, id, isStraight)) });
   const taken = faults.filter(({ id }) => isRepaired(settings, id)), left = faults.filter((fault) => !taken.includes(fault));
-  const details = { repaired: taken.map(said), left: left.map(said) };
+  // Asked for, and not on this photo: said, so that nobody takes it for repaired.
+  const notFound = RESTORE_FAULTS.filter((id) => values[id] > 0 && !faults.some((fault) => fault.id === id));
+  const details = { repaired: taken.map(said), left: left.map(said), notFound };
   if (!taken.length) {
     const names = left.map(({ id }) => RESTORE_NAMES[id]).join(', ');
     const reason = !left.length ? COPY.noneNeeded
