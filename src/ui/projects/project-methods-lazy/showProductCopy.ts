@@ -36,7 +36,7 @@ export const SHOW_PRODUCT_COPY = {
   running: (count: number) => `Applying the look to ${countNoun(count, 'photo')}…`,
   done: (count: number) => `${countNoun(count, 'photo')} ready to look at in Review.`,
   still: (title: string, why: string) => `${title} still needs a check. ${why}`,
-  moreStill: (count: number) => `${count} photos still need a check.`,
+  moreStill: (count: number) => `${countNoun(count, 'photo')} still need a check.`,
   back: 'Go Back to It',
   photoChanged: 'The photo changed since the look was applied.',
   notSaved: 'The result could not be saved on this device.',

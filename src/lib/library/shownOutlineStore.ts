@@ -2,7 +2,6 @@
  * The outlines people showed for photos of a project (Review's "Show the Product…"), one per photo. Each is bound to
  * the photo's exact pixels: a changed original finds none, and the old one goes. On this device only, never sent.
  */
-import type { OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 
 const FAILED = 'The outlines shown for this project are unavailable.';
@@ -20,7 +19,7 @@ export interface ShownOutline {
   readonly height: number;
   readonly alpha: Uint8Array;
   /** Where the window asked the person to look, and they kept the outline. */
-  readonly places?: readonly OutlinePlace[];
+  readonly places?: readonly { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }[];
 }
 
 interface StoredOutline extends ShownOutlineKey {
@@ -30,7 +29,7 @@ interface StoredOutline extends ShownOutlineKey {
   readonly height: number;
   /** One bit for each pixel, row after row. */
   readonly bits: Uint8Array;
-  readonly places?: readonly OutlinePlace[];
+  readonly places?: readonly { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }[];
 }
 
 const database = createIndexedDbEnvelope({

@@ -5,7 +5,7 @@ import { projectMethodSourceInput, type ProjectMethodReadPermission } from '@/li
 import { methodShownOutlineDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
-import { deleteShownOutlines, readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
+import { readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { openShowProduct, type ShowProductSession } from './showProductSession';
@@ -42,20 +42,25 @@ export async function openHeldPhoto(input: ShownPhotoInput): Promise<OpenHeldPho
     : upsampleAlpha8Bilinear(shown.alpha, shown.width, shown.height, width, height).map(v => v >= 128 ? 255 : 0) };
 }
 
+/** Stores the outline with the photo at once, so that it is there tomorrow even if the look never gets to run today. */
+export async function keepShownOutline(input: ShownPhotoInput, outline: ShownOutline): Promise<void> {
+  const held = await heldReviewRow(input, methodShownOutlineDigest);
+  if (held) await saveShownOutline(keyOf(input), held.expected.pixelDigest, outline);
+}
+
 /**
- * Stores the outline with the photo and makes the photo again with the run's own look and all its checks, in the worker
- * that makes every photo of a run. `null`: it went on to Ready to keep. A stopped or broken try leaves what was there before.
+ * Makes a photo with a kept outline again with the run's own look and all its checks, in the worker that makes every photo
+ * of a run. `null`: it went on to Ready to keep. Else the photo stays held, and its outline waits to be gone on from.
  */
-export async function runWithShownOutline(input: ShownPhotoInput & { readonly outline: ShownOutline; readonly ensureReadPermission: ProjectMethodReadPermission }): Promise<ReviewStillHeld | null> {
-  const { jobId, ordinal, documentRefId, project, database, readSource, signal, outline, ensureReadPermission } = input;
+export async function runWithShownOutline(input: ShownPhotoInput & { readonly ensureReadPermission: ProjectMethodReadPermission }): Promise<ReviewStillHeld | null> {
+  const { jobId, ordinal, documentRefId, project, database, readSource, signal, ensureReadPermission } = input;
   const held = await heldReviewRow(input, methodShownOutlineDigest);
   if (!held) return 'moved-on';
-  const { job, version, scope, expected, failure } = held, key = keyOf(input), before = await readShownOutline(key, expected);
+  const { job, version, scope, failure } = held;
   const pool = new ProjectMethodBatchPool(1), stop = () => pool.dispose(signal.reason);
   signal.addEventListener('abort', stop, { once: true });
-  let capabilities: Awaited<ReturnType<typeof openReviewCapabilities>> = null, done = false;
+  let capabilities: Awaited<ReturnType<typeof openReviewCapabilities>> = null;
   try {
-    await saveShownOutline(key, expected.pixelDigest, outline);
     const markSet = await reviewMarkSet(job, project, database, readSource, signal);
     capabilities = await openReviewCapabilities(version.definition, project, readSource, undefined, signal);
     const sessions = capabilities?.sessions ?? new Map<string, never>();
@@ -64,17 +69,12 @@ export async function runWithShownOutline(input: ShownPhotoInput & { readonly ou
     const made = await pool.prepare(ordinal, await projectMethodSourceInput(project, documentRefId, ensureReadPermission), undefined, sessions);
     signal.throwIfAborted();
     if (made.kind === 'mark-error') return [];
-    if (made.kind === 'skip') {
-      done = true;
-      return made.failureJson ? (JSON.parse(made.failureJson) as { failures: readonly string[] }).failures : 'photo-changed';
-    }
+    if (made.kind === 'skip') return made.failureJson ? (JSON.parse(made.failureJson) as { failures: readonly string[] }).failures : 'photo-changed';
     if (made.stored) rememberEncodedCandidate(made.record, made.stored);
-    done = (await database.stageReviewedMethodCandidate(jobId, failure, made.record)).status === 'updated';
-    return done ? null : 'not-saved';
+    return (await database.stageReviewedMethodCandidate(jobId, failure, made.record)).status === 'updated' ? null : 'not-saved';
   } finally {
     signal.removeEventListener('abort', stop);
     pool.dispose();
     await capabilities?.close();
-    if (!done) await (before ? saveShownOutline(key, expected.pixelDigest, before) : deleteShownOutlines(key, [documentRefId])).catch(() => undefined);
   }
 }

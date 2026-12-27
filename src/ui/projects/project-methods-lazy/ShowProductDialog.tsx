@@ -19,7 +19,7 @@ import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';
 import { RgbaView } from './RgbaView';
 import { SHOW_PRODUCT_COPY as COPY } from './showProductCopy';
-import { openHeldPhoto, runWithShownOutline, type OpenHeldPhoto, type ShownPhotoInput } from './showProductReview';
+import { keepShownOutline, openHeldPhoto, runWithShownOutline, type OpenHeldPhoto, type ShownPhotoInput } from './showProductReview';
 import type { ShowProductGesture, ShowProductSession } from './showProductSession';
 
 export interface HeldPhotoToShow { readonly ordinal: number; readonly documentRefId: string; readonly title: string }
@@ -203,8 +203,9 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
     if (!open || !step.mask) return;
     const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places };
     setWork(before => ({ ...before, running: before.running + 1 }));
+    const input = inputOf(index, new AbortController().signal), kept = keepShownOutline(input, outline).then(() => true, () => false);
     queue.current = queue.current.then(async () => {
-      const why = await runWithShownOutline({ ...inputOf(index, new AbortController().signal), outline, ensureReadPermission }).catch((): ReviewStillHeld => []);
+      const why = !await kept ? 'not-saved' : await runWithShownOutline({ ...input, ensureReadPermission }).catch((): ReviewStillHeld => []);
       setWork(before => ({ running: before.running - 1, done: before.done + Number(why === null),
         still: why === null ? before.still : [...before.still, { index, text: COPY.still(photos[index]!.title, whyText(why)), mendable: typeof why !== 'string' && (why.length === 0 || isMethodOutlineFailure(why)) }] }));
       latestChanged.current();

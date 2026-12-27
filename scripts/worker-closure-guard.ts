@@ -178,8 +178,9 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
   'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
   'worker-lazy/projectMethodSampleSubject.worker': 105 * KB,
-  // 2026-12-26: dedicated worker for the outline a person shows of a held photo's product (18.64 kB esbuild gzip-9).
-  'worker-lazy/showProduct.worker': 21 * KB,
+  // 2026-12-27: dedicated worker for the outline a person shows of a held photo's product, and for the last edge check it
+  // makes there at full size (30.80 kB esbuild gzip-9).
+  'worker-lazy/showProduct.worker': 34 * KB,
   // 2026-12-25: raised from 340 kB; Shadows-Highlights finds the light of the area round a pixel here (341.04 kB measured).
   'worker-lazy/projectMethodSampleTrial.worker': 354 * KB,
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
