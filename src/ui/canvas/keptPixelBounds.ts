@@ -13,6 +13,13 @@ export function pixelBoundsAreKept(compositor: Compositor, layerId: string): boo
   return !!kept?.box && kept.revision === compositor.getSourceRevision(layerId);
 }
 
+/** Whether the box of a layer's visible pixels can be had without waiting for the graphics card. */
+export function pixelBoxIsKnown(compositor: Compositor, layer: Layer): boolean {
+  if (compositor.layerPixelBoundsAreKnown(layer)) return true;
+  const kept = keptBy.get(compositor)?.get(layer.id), texture = compositor.resources.getTexture(layer.id);
+  return !!kept?.box && kept.texture === texture && kept.revision === compositor.getSourceRevision(layer.id) && kept.generation === texture?.storageMutationGeneration;
+}
+
 /** Whether each of the four sides holds a pixel with any opacity: the box of the visible pixels is then the whole frame. */
 function reachesEverySide({ data, height, width }: PixelBuffer): boolean {
   const seen = (from: number, step: number, count: number) => {
