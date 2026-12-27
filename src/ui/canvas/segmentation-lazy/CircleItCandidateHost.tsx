@@ -43,6 +43,7 @@ import {
   CIRCLE_IT_SKY_LABEL,
   CIRCLE_IT_STALE_MESSAGE,
   CIRCLE_IT_SUBJECT_LABEL,
+  CIRCLE_IT_THING_LABEL,
   circleItCandidateReadyAnnouncement,
   circleItCoverageText,
   circleItOverlapSummary,
@@ -60,6 +61,7 @@ import {
 } from './circleItCandidateModel';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
 import type { CaptureLocalSegmentationSource, LocalSegmentationSourceNow } from './LocalSegmentationSelectionHost';
+import { thingInRing } from './thingInRing';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
@@ -80,6 +82,7 @@ const SPIN_WORKING = energyView('working');
 
 export const CIRCLE_IT_CANDIDATE_LABELS: Readonly<Record<CircleItCandidateKindV1, string>> =
   Object.freeze({
+    thing: CIRCLE_IT_THING_LABEL,
     subject: CIRCLE_IT_SUBJECT_LABEL,
     background: CIRCLE_IT_BACKGROUND_LABEL,
     skin: CIRCLE_IT_SKIN_LABEL,
@@ -129,6 +132,8 @@ export interface CircleItCandidateHostProps {
   readonly announce?: (sentence: string) => void;
   /** Test seam only; production uses the closed, same-origin LiteRT runtime. */
   readonly createRuntime?: () => LocalSegmentationRuntime;
+  /** Test seam only; production looks at the part of the photo round the ring, on this device. */
+  readonly findThing?: typeof thingInRing;
   /** Test seam only; production computes the fixed local-selection source digest. */
   readonly digestSource?: (rgba: Uint8Array) => Promise<string>;
   /** Test seam only; production consumes the opaque local acceptance token. */
@@ -144,8 +149,9 @@ interface CandidateMaskThumb {
 }
 
 interface DerivedCandidate {
-  readonly kind: LocalSegmentationSelectionCandidateKind;
-  readonly candidate: LocalSegmentationSelectionCandidate;
+  readonly kind: LocalSegmentationSelectionCandidateKind | 'thing';
+  /** The people model's answer, or the plane of the thing that was found in the ring. */
+  readonly candidate: LocalSegmentationSelectionCandidate | Uint8Array;
   readonly score: CircleItCandidateScoreV1;
   readonly maskThumb: CandidateMaskThumb | null;
 }
@@ -280,6 +286,7 @@ export function CircleItCandidateHost({
   onDrawAgain,
   announce,
   createRuntime,
+  findThing = thingInRing,
   digestSource = (rgba) => sha256Bytes(rgba, { domain: 'gimpshop-web:local-selection-source:v1' }),
   consumeAcceptanceToken = consumeLocalSegmentationSelectionAcceptanceToken,
 }: CircleItCandidateHostProps) {
@@ -363,11 +370,16 @@ export function CircleItCandidateHost({
       if (source.width !== width || source.height !== height) throw new Error('The ring does not match this document.');
       const ring = selectionPlaneAtSize(ringAlpha8, width, height, bound.width, bound.height);
       const kinds = skyRequested ? [...BASE_KINDS, 'sky-estimate' as const] : BASE_KINDS;
-      const results = await runtime.segmentSelectionSet({ binding: bound, rgba: source.rgba, kinds, signal: controller.signal });
+      const [results, thing] = await Promise.all([
+        runtime.segmentSelectionSet({ binding: bound, rgba: source.rgba, kinds, signal: controller.signal }),
+        findThing({ rgba: source.rgba, width: bound.width, height: bound.height, documentId: bound.documentId }, ring, controller.signal).catch(() => null),
+      ]);
       // CR7 § 3.4 — a completion that outlived its request draws nothing and is
       // discarded without announcement. The controller identity IS the request.
       if (controller.signal.aborted || controllerRef.current !== controller) return;
-      const scored: DerivedCandidate[] = [];
+      const scored: DerivedCandidate[] = thing ? [{
+        kind: 'thing', candidate: thing, score: scoreCircleItCandidateV1('thing', ring, thing), maskThumb: buildCandidateMaskThumb(thing, ring, bound.width, bound.height),
+      }] : [];
       for (const result of results) {
         await nextTask();
         if (controller.signal.aborted || controllerRef.current !== controller) return;
@@ -403,7 +415,7 @@ export function CircleItCandidateHost({
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) return;
       setStatus('failed');
     });
-  }, [createRuntime, height, ringAlpha8, skyRequested, width]);
+  }, [createRuntime, findThing, height, ringAlpha8, skyRequested, width]);
 
   const chosenCandidate = useMemo(
     () => derived.find((entry) => entry.kind === chosen) ?? null,
@@ -447,11 +459,19 @@ export function CircleItCandidateHost({
       return;
     }
     if (!binding || !bindingStillCurrent(binding)) { setStatus('stale'); return; }
-    const token = mintLocalSegmentationSelectionAcceptanceToken(chosenCandidate.candidate, binding);
+    const { candidate: found, kind } = chosenCandidate;
+    if (found instanceof Uint8Array) {
+      const candidate = selectionPlaneAtSize(found, binding.width, binding.height, width, height);
+      const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate, width, height, featherPx });
+      if (!preview) { setStatus('stale'); return; }
+      acceptRef.current(preview, CIRCLE_IT_CANDIDATE_LABELS[kind]);
+      return;
+    }
+    const token = mintLocalSegmentationSelectionAcceptanceToken(found, binding);
     if (!token) { setStatus('stale'); return; }
     const publish = acceptRef.current;
     const superseded = () => acceptanceEpochRef.current !== acceptanceEpoch || !bindingStillCurrent(binding);
-    void consumeAcceptanceToken(token, chosenCandidate.candidate, binding)
+    void consumeAcceptanceToken(token, found, binding)
       .then(async (accepted) => {
         if (superseded()) return;
         if (!accepted) { setStatus('stale'); return; }
@@ -462,7 +482,7 @@ export function CircleItCandidateHost({
         if (!preview) { setStatus('stale'); return; }
         await nextTask();
         if (superseded()) return;
-        publish(preview, CIRCLE_IT_CANDIDATE_LABELS[chosenCandidate.kind]);
+        publish(preview, CIRCLE_IT_CANDIDATE_LABELS[kind]);
       })
       .catch(() => {
         if (acceptanceEpochRef.current === acceptanceEpoch && bindingStillCurrent(binding)) setStatus('stale');

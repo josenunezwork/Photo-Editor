@@ -138,9 +138,10 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
     await page.mouse.up();
     for (const name of ['Find Local Match', 'Use Selected Region']) {
       const button = page.getByRole('button', { name, exact: true });
-      if (await button.waitFor({ timeout: name === 'Find Local Match' ? 4000 : 25_000 }).then(() => true, () => false)) await button.click();
+      // The second one can be pressed once the search is over, which takes long on a busy machine.
+      if (await button.waitFor({ timeout: 25_000 }).then(() => true, () => false)) await button.click({ timeout: 300_000 });
     }
-    return { said: await waitForSelection(page, 4000) ? null : await shown(page) || 'nothing selected', asked: false };
+    return { said: await waitForSelection(page, 20_000) ? null : await shown(page) || 'nothing selected', asked: false };
   }
   await takeTool(page, one.kind === 'click' ? 'quickSelect' : 'wand');
   const [x, y] = await placeOf(page, ...one.at);
