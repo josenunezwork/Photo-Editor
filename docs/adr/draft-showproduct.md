@@ -39,8 +39,8 @@ them are clean at full size (9 before). The three right outlines that were refus
 9 are marked at or beside it; 5 are not (a missing foot of a stand, a finger, a dark shadow along an edge, a crumb, and a
 part in another color that was left out). The window foretold 16 of 17 refusals and no false one.
 
-Ninety photos in the app, 45 of them in one sitting, on a busy Mac: the next one stood there with its outline after 0.1 to
-0.2 s, at worst 0.9 s, except one 6000 × 4000 photo at 1.1 s. Memory did not grow from the fifth photo to the forty-fifth.
+Forty-five held photos in one sitting in the app, on a busy Mac: the next one stood there with its outline after 0.12 s in
+the middle and 0.92 s at worst, and memory did not grow from the fifth photo to the forty-fifth.
 
 ## Consequences
 
