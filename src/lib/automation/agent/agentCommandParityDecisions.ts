@@ -632,6 +632,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.take-people-away': { tier: 'manual-only', rationale: 'Aligns and merges 3–8 selected shots to remove moving objects into a new layer; multi-layer photographic merge is manual-only.' },
   'editor.layer.group-layer': { tier: 'agent-run', rationale: 'manage_layer_stack group on one observed layer.' },
   'editor.layer.put-behind': { tier: 'manual-only', rationale: 'Waits for a press on the photo that names what stands in front.' },
+  'editor.layer.put-on-surface': { tier: 'manual-only', rationale: 'Waits for a press on the photo and interactive placement on the surface.' },
   'editor.layer.group-selected-layers': { tier: 'reviewed-local', rationale: 'Multi-select grouping; the typed tool addresses one observed layer per call.' },
   'editor.layer.intersect-layer-bounds-with-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active layer bounds and combines them with intersect.' },
   'editor.layer.intersect-text-with-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active text outline and combines it with intersect.' },

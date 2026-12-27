@@ -21,7 +21,7 @@ import {
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
 import { lookAhead, reachesSides, thingInPicture, type PressedPicture, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
-import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt, PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
+import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt, PHOTO_SHEET_OVERLAY_CLASS, PHOTO_TOOL_SURFACE_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog } from '@/ui/primitives';
@@ -358,7 +358,7 @@ function QuietClickOverlay({ disabled, findingPoint, onClickPhoto }: Readonly<{
 
   if (!box || !findingPoint) return null;
   return createPortal(
-    <div aria-hidden="true" className="pointer-events-none fixed z-dialog overflow-hidden" style={{ height: box.height, left: box.left, top: box.top, width: box.width }}>
+    <div aria-hidden="true" className={`${PHOTO_TOOL_SURFACE_CLASS} pointer-events-none`} style={{ height: box.height, left: box.left, top: box.top, width: box.width }}>
       <span
         className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgb(18_18_24/0.75)]"
         style={{ left: findingPoint.x * zoom + panX, top: findingPoint.y * zoom + panY }}

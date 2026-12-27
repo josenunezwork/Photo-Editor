@@ -261,7 +261,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
   [['Window > Project Hub', 'File > Prepare Image Sizes'], ['export all']],
-  [['File > Place as Layer', 'Edit > Free Transform'], ['mockup']],
+  [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],
   [['Tools > Gradient', 'Image > Gradient Map'], ['rainbow']],
   [['File > Document Info'], ['metadata', 'exif', 'color profile']],
 ];
