@@ -40,7 +40,7 @@ describe('A whole-layer edit by exchange', () => {
       await settled();
       const later = [holds('before', 'was'), r.restoreLayerForUndo('after', 'p'), shows(result), holds('before', 'was')];
       return { before, kept, undone, later };`)).toEqual({ before: [true, true], kept: [true, true, true, true], undone: [true, true, true, true, true, true], later: [true, true, true, true] });
-  });
+  }, 60_000); // The first one also loads the engine.
 
   it('refuses a photo edited meanwhile, a copy that is not the same to the bit, and a stopped or lost edit, and leaves nothing behind', async () => {
     expect(await inPage(`

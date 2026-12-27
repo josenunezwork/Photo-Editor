@@ -1363,11 +1363,8 @@ async function readRawTextureRectAsync(
 
     const errorsBefore = glErrorsSeen(gl);
     await whenGpuCaughtUp(gl, signal);
-    if (signal?.aborted || gl.isContextLost() || glErrorsSeen(gl) !== errorsBefore) {
-      throw new Error('Raw texture capture invalidated after strip readback.');
-    }
+    if (signal?.aborted || gl.isContextLost() || glErrorsSeen(gl) !== errorsBefore) throw new Error('Raw texture capture invalidated after strip readback.');
     throwOnGlBatchError(gl, 'Raw texture async readback');
-
     return data;
   } finally {
     if (sync) {
