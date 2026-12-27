@@ -3,6 +3,7 @@ import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorComma
 import {
   SCREENSHOT_FRAMES, SCREENSHOT_MAX_CORNERS, SCREENSHOT_MAX_SPACE, SCREENSHOT_SHADOWS, SCREENSHOT_SIZES, SCREENSHOT_SOFTENED_COUNT,
 } from '@/lib/shell/screenshotChoices';
+import { LONGEST_EXPRESSION } from '@/lib/photoMap/longestExpression';
 import { SKY_MOOD_OPTIONS } from '@/lib/sky/skyMoods';
 import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRESETS } from '@/lib/vector/traceChoices';
 import { ADDED_LIGHT_BOUNDS, MAX_ADDED_LAMPS } from '@/model/AddedLight';
@@ -30,6 +31,16 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   // `groundHeight`, in percent of the photo's height above its lower edge.
   'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), { ...percent('groundHeight'), optional: true }],
   'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
+  // Gives every part of the photo a number, and says of each where it is, how large, of what color, how light and sharp.
+  'editor.select.photo-map': [
+    { about: 'true for the photo with the numbers drawn on it too, as a JPEG', default: false, kind: 'boolean', name: 'picture' },
+    { about: 'true to number the photo anew; otherwise the numbers stay with their places after an edit', default: false, kind: 'boolean', name: 'renew' },
+  ],
+  // Selects by a sum over those numbers. `partExpression.ts` holds every word it may have.
+  'editor.select.parts': [
+    { about: 'a sum over the numbers of editor.select.photo-map: "12 + 13 - 4, grow 3, soft 2", "the darker half of 7", "the left third of (9 + 10)", "the lighter 20% of 5", "the rim of 5, 8 wide", "all - 6"; changes after a comma are grow, shrink, soft, smooth (pixels) and fill (closes holes)', kind: 'text', maxLength: LONGEST_EXPRESSION, minLength: 1, multiline: false, name: 'parts' },
+    { default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) },
+  ],
   // Finds the sky and selects it; nothing is changed when the photo has none.
   'editor.select.sky': [{ default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) }],
   // With a box it finds the one thing in it; without one, the subject of the photo.

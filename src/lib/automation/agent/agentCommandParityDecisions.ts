@@ -805,6 +805,8 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.luminosity': { tier: 'reviewed-local', rationale: 'User-initiated source luma readback creates a continuous local selection ramp; provider tools cannot inspect or author the pixels.' },
   'editor.select.manage-saved-selections': { tier: 'manual-only', rationale: 'Opens human review of stored selection names and deletion; each mutation requires explicit native metadata review.' },
   'editor.select.none': { tier: 'agent-run', rationale: 'manage_selection operation clear.' },
+  'editor.select.parts': { tier: 'reviewed-local', rationale: 'Selects by a closed sum over the numbers of the local photo map, one step that Undo takes back; what it selects a person can select by hand. manage_selection has no such operation.' },
+  'editor.select.photo-map': { tier: 'reviewed-local', rationale: 'Reads the open photo on this device and numbers its parts for a local program; it changes nothing and sends nothing.' },
   'editor.select.rectangle': { tier: 'reviewed-local', rationale: 'Reversible pixel-rectangle selection through the reviewed command bridge; manage_selection has no raw coordinate rectangle operation.' },
   'editor.select.refine-edge': { tier: 'reviewed-local', rationale: 'The person chooses the edge area and reviews a locally refined mask before applying it.' },
   'editor.select.reselect': { tier: 'reviewed-local', rationale: 'Brings back the selection a person just let go of; manage_selection has no reselect operation.' },

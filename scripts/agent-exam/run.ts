@@ -4,6 +4,7 @@
  *   npx vite preview --port 8112 --strictPort --host 127.0.0.1 --outDir .tmp/agent-exam-dist
  *   npx vite-node scripts/agent-exam/run.ts --photos <folder> --out <folder> [--model haiku] [--only id,id] [--at-once 3]
  *   … --hard        the forty hard jobs of hardTasks.ts instead of the sixty
+ *   … --places      the twenty-four jobs about one place in a photo (placeTasks.ts); with --no-map, without the numbered map
  *   … --prove       with --hard: runs the right and the wrong solution of hardSolutions.ts and says what each check answers
  *   … --replay    with --out: does again, without a program, what the first record of each task did, and checks and pictures it
  *   … --rehearse    no program: opens every task, and says which checks are already true before anything was done
@@ -17,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Bench, type Desk, type ToolAnswer, type ToolCall } from './bench';
 import { SOLUTIONS, type Call } from './hardSolutions';
 import { HARD_TASKS } from './hardTasks';
+import { PLACE_TASKS } from './placeTasks';
 import { TASKS, type Kind, type Rest, type Task } from './tasks';
 
 type Mark = 'right' | 'wrong' | 'gave up' | 'needs a person';
@@ -28,13 +30,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 const url = option('--url', 'http://127.0.0.1:8112/'), model = option('--model', 'haiku'), only = option('--only', '');
 const photos = option('--photos', '').replace(/^~/u, homedir()), out = option('--out', '');
 const isHard = process.argv.includes('--hard');
-const chosen = (isHard ? HARD_TASKS : TASKS).filter((task) => only === '' || only.split(',').includes(task.id));
+/** The two commands of the map are not found, read or run: what programs could do before them. */
+const hidden = process.argv.includes('--no-map') ? /^editor\.select\.(?:parts|photo-map)$/u : null;
+const chosen = (process.argv.includes('--places') ? PLACE_TASKS : isHard ? HARD_TASKS : TASKS).filter((task) => only === '' || only.split(',').includes(task.id));
 const LONGEST = 900_000;
 
 const SYSTEM = 'You operate a photo editor for a person, with the tools of the server "editor". One photo is open. Do what the person asks, all of it and nothing else, then call `done`. '
   + 'Find a command, read what it wants, run it, and check the result before you go on. Nobody can answer questions or click anything. If something cannot be done, leave the photo as it was and say so in `done`.';
 
-const open = (bench: Bench, task: Task) => bench.open(typeof task.photo === 'string' ? join(photos, task.photo) : task.photo, task.start ?? [], { folder: photos, ...task.desk });
+const open = (bench: Bench, task: Task) => bench.open(typeof task.photo === 'string' ? join(photos, task.photo) : task.photo, task.start ?? [], { folder: photos, ...(hidden ? { hidden } : {}), ...task.desk });
 
 /** What a check may read besides the open photo: what the program said, the files it saved, and every other open photo. */
 async function rest(desk: Desk, task: Task, said: string): Promise<Rest> {
@@ -86,7 +90,7 @@ async function sit(bench: Bench, task: Task): Promise<Result> {
       const call = JSON.parse(readFileSync(`${name}.call.json`, 'utf8')) as ToolCall;
       if (call.tool === 'done') summary = String(call.input.summary ?? '');
       const answer: ToolAnswer = call.tool === 'done' ? { text: 'Thank you.' } : await desk.use(call).catch((error: unknown) => ({ refused: String(error) }));
-      steps.push({ tool: call.tool, input: call.input, answer: answer.jpeg ? '(a picture)' : answer.refused ?? answer.text ?? '', refused: answer.refused !== undefined });
+      steps.push({ tool: call.tool, input: call.input, answer: answer.jpeg ? `(a picture)${answer.text ?? ''}` : answer.refused ?? answer.text ?? '', refused: answer.refused !== undefined });
       writeFileSync(`${name}.part`, JSON.stringify(answer)); renameSync(`${name}.part`, `${name}.answer.json`);
       number += 1;
     }

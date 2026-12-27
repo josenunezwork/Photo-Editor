@@ -49,7 +49,7 @@ interface Job {
   readonly values: EditorCommandParameters;
 }
 /** What was made. `found` counts what the app looked for itself; `note` is what a person would be told about it. */
-interface Made { readonly found?: number; readonly note?: string }
+interface Made { readonly found?: number; readonly note?: string; /** For a command that only reads: what it read. The photo stays as it is. */ readonly read?: object }
 
 /** Why the photo stays as it was, for a program to read. */
 class Refusal extends Error {}
@@ -156,6 +156,24 @@ async function selectSubject({ actions, port, renderer, signal, source, values }
   applySelection(found, mode, 'Select Subject');
   port.markDirty();
   return { found: 1 };
+}
+
+async function photoMap({ renderer, signal, source, values }: Job): Promise<Made> {
+  const { readPhotoMap } = await import('./photoMapCommands');
+  const read = await readPhotoMap(source, renderer, { picture: values.picture as boolean, renew: values.renew as boolean }, signal);
+  if ('wrong' in read) throw new Refusal(read.wrong);
+  return { read };
+}
+
+async function selectParts({ port, renderer, signal, source, values }: Job): Promise<Made> {
+  const { selectPartsBySum } = await import('./photoMapCommands');
+  const found = await selectPartsBySum(source, renderer, values.parts as string, signal);
+  if ('wrong' in found) throw new Refusal(found.wrong);
+  const { applySelection, document } = useEditorStore.getState();
+  if (document !== source) throw new Refusal(COPY.changed);
+  applySelection(found.selection, values.mode as SelectionCombineMode, 'Select parts');
+  port.markDirty();
+  return { note: found.note };
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
@@ -317,9 +335,11 @@ const RUN = {
   'background-blur': blurBackground,
   'change-words': changeWords,
   'match-color': matchColor,
+  'photo-map': photoMap,
   'quiet-a-thing': quietThing,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
+  'select-parts': selectParts,
   'select-sky': selectSky,
   'select-subject': selectSubject,
   sky: changeSky,
@@ -339,6 +359,7 @@ export async function runLookCommand(command: LookCommand, values: EditorCommand
     await graphicsCaughtUp(renderer);
     if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
     const made = await RUN[command]({ actions, port, renderer, signal: stop.signal, source, values });
+    if (made.read) return { ...made.read, status: 'applied', sideEffect: 'view' };
     const { document: after } = useEditorStore.getState();
     if (!after || after === source) throw new Refusal(COPY.failed);
     return { ...made, status: 'applied', sideEffect: 'document', documentRevisionBefore: source.revision, documentRevisionAfter: after.revision };
