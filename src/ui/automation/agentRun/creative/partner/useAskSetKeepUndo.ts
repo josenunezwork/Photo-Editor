@@ -110,6 +110,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         readonly internal: InternalTileData;
         readonly tileRevision: number;
       },
+      onRefused?: (note: string) => void,
     ): Promise<boolean> => {
       const actions = actionsRef.current;
       const targetReviewRevision = expected?.reviewRevision ?? reviewRevisionRef.current;
@@ -145,7 +146,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         && !hasRegionalTone(internal.toneAdjustment)) return false;
 
       commitTiles(current =>
-        current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
+        current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping', keepNote: undefined } : item)),
       );
       const keptRevision = ++internal.revision;
 
@@ -265,6 +266,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                         busyAction: null,
                         canUndo: false,
                         note: COPY.noteWithSubject(COPY.noteKeptTabUnconfirmed, subjectNote),
+                        keepNote: undefined,
                       }
                     : item,
                 ),
@@ -289,6 +291,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                       busyAction: null,
                       canUndo: true,
                       note: COPY.noteWithSubject(COPY.noteKeptTab, subjectNote),
+                      keepNote: undefined,
                     }
                   : item,
               ),
@@ -525,6 +528,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                     busyAction: null,
                     canUndo: Boolean(projectRestore || tabUndoReceipt),
                     note: COPY.noteWithSubject(COPY.noteKeptProject, subjectNote),
+                    keepNote: undefined,
                   }
                 : item,
             ),
@@ -548,6 +552,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           const spent = internal.engineKept !== undefined && !internal.engineKept.republish.available();
           const smallerVersionAvailable = sizeLimited && internal.projectId !== null;
           const note = spent && !quota ? COPY.noteKeepUnconfirmed : message;
+          onRefused?.(note);
           if (spent) internal.errorNote = note;
           commitTiles(current =>
             current.map(item =>
@@ -556,6 +561,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                     ...item,
                     busyAction: null,
                     note,
+                    keepNote: note,
                     ...(spent ? { status: 'error' as const, checked: false } : {}),
                     smallerVersionAvailable,
                     ...(smallerVersionAvailable ? { checked: false } : {}),
@@ -752,6 +758,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                   // Its task ended above, so a correction can only be made from the start; left open, Send Correction would do nothing.
                   ...(item.engineResult ? { engineResult: { ...item.engineResult, correctUntil: null } } : {}),
                   note: item.engineDraft && !keepable ? COPY.noteUndoneEngine : COPY.noteUndone,
+                  keepNote: undefined,
                 }
               : item,
           ),
@@ -768,7 +775,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
         commitTiles(current =>
-          current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
+          current.map(item => (item.id === tileId ? { ...item, busyAction: null, note, keepNote: undefined } : item)),
         );
       }
       return false;
@@ -792,6 +799,9 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     tilesRef.current.flatMap(tile => ids.includes(tile.id) && tile.status === 'kept' && tile.projectId && tile.projectRefId
       ? [{ projectId: tile.projectId, photoId: tile.projectRefId }] : []), [tilesRef]);
 
+  const tileReplyName = useCallback((tile: { readonly name: string; readonly ordinal: number }): string =>
+    tilesRef.current.filter(item => item.name === tile.name).length > 1 ? `${tile.name} (#${tile.ordinal})` : tile.name, [tilesRef]);
+
   const keepTile = useCallback(
     async (tileId: string) => {
       const internal = internalMapRef.current.get(tileId);
@@ -807,24 +817,30 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const actionReply = captureReply();
       pendingTileOpsRef.current += 1;
       try {
-        if (
-          await withEngineSourceGate(() => keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
-            reviewRevision: capturedReviewRevision,
-            internal,
-            tileRevision,
-          }))
-          && reviewRevisionRef.current === capturedReviewRevision
-        ) {
+        let refusalNote = '';
+        const kept = await withEngineSourceGate(() => keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
+          reviewRevision: capturedReviewRevision,
+          internal,
+          tileRevision,
+        }, note => { refusalNote = note; }));
+        if (kept && reviewRevisionRef.current === capturedReviewRevision) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
           internal.keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
           if (tile.engineDraft) clearPendingEngineReply();
           actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
+        } else if (!kept && refusalNote && reviewRevisionRef.current === capturedReviewRevision) {
+          const live = tilesRef.current.find(item => item.id === tileId) ?? tile;
+          actionReply?.(
+            COPY.replyKeptSet(0, 1, [{ name: tileReplyName(live), ordinal: live.ordinal, note: refusalNote }]),
+            false,
+            createId('ask-set'),
+          );
         }
       } finally {
         pendingTileOpsRef.current = Math.max(0, pendingTileOpsRef.current - 1);
       }
     },
-    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, pendingTileOpsRef, refuseWhileBusy, savedPhotosForTiles, withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, reviewRevisionRef, tilesRef],
+    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, pendingTileOpsRef, refuseWhileBusy, savedPhotosForTiles, tileReplyName, withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, reviewRevisionRef, tilesRef],
   );
 
   /** Keep All itself; `keepAll` (a click) and "keep it" (a typed message, already the change in progress) call it. */
@@ -878,6 +894,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       }
       setStorageNotice(null);
       const keptOrdinals: number[] = [];
+      const refusedNotes = new Map<string, string>();
       reply(COPY.keepingAll(0, batchSnapshots.length), false);
       for (let i = 0; i < batchSnapshots.length; i += 1) {
         if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
@@ -886,7 +903,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           reviewRevision: batchReviewRevision,
           internal: snap.internal,
           tileRevision: snap.tileRevision,
-        }));
+        }, note => { refusedNotes.set(snap.tile.id, note); }));
         if (kept) {
           keptOrdinals.push(snap.tile.ordinal);
           if (snap.tile.engineDraft && reviewRevisionRef.current === batchReviewRevision) clearPendingEngineReply();
@@ -908,8 +925,15 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         if (keptOrdinals.length > 0) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
         }
+        const leftOut = keptOrdinals.length < batchSnapshots.length
+          ? batchSnapshots.flatMap(({ tile }) => {
+              if (keptOrdinals.includes(tile.ordinal)) return [];
+              const live = tilesRef.current.find(item => item.id === tile.id) ?? tile;
+              return [{ name: tileReplyName(live), ordinal: live.ordinal, note: refusedNotes.get(tile.id) ?? '' }];
+            })
+          : undefined;
         actionReply?.(
-          COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
+          COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length, leftOut),
           false,
           actionId,
           savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)),
@@ -923,7 +947,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         setKeepProgress(null);
       }
     }
-  }, [boundProjectId, boundSetStays, captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles,
+  }, [boundProjectId, boundSetStays, captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, tileReplyName,
     withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
   const keepAll = useCallback(async () => {
     if (!intent || refuseWhileBusy()) return;
