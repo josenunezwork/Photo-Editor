@@ -1,6 +1,6 @@
 import type { HandStroke } from './contract';
 import { feelFor, LEAST_SURE } from './feel';
-import { LINEAR, toByte, type HandPatch } from './patch';
+import { LINEAR, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { grown, nearestOn, rectAround, type HandRect } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
@@ -82,21 +82,32 @@ interface Pull { readonly far: number; readonly dx: number; readonly dy: number;
 function pullOf(steps: readonly Step[], area: boolean, reach: number): (x: number, y: number) => Pull | null {
   const n = steps.length, mean = (of: (s: Step) => number) => steps.reduce((sum, s) => sum + of(s), 0) / n, mx = mean((s) => s.x), my = mean((s) => s.y), ux = mean((s) => s.dx), uy = mean((s) => s.dy);
   // A thing moves, turns and grows as one; what its outline does beyond that is spread from there.
-  let turn = [0, 0, 0, 0];
+  let t0 = 0, t1 = 0, t2 = 0, t3 = 0;
   if (area) {
     const over = (f: (s: Step) => number, g: (s: Step) => number) => mean((s) => f(s) * g(s)), x = (s: Step) => s.x - mx, y = (s: Step) => s.y - my, xx = over(x, x), xy = over(x, y), yy = over(y, y), det = xx * yy - xy * xy || 1;
-    turn = [(s: Step) => s.dx - ux, (s: Step) => s.dy - uy].flatMap((d) => { const dx = over(d, x), dy = over(d, y); return [(dx * yy - dy * xy) / det, (dy * xx - dx * xy) / det]; });
+    const dx0 = over((s) => s.dx - ux, x), dy0 = over((s) => s.dx - ux, y), dx1 = over((s) => s.dy - uy, x), dy1 = over((s) => s.dy - uy, y);
+    t0 = (dx0 * yy - dy0 * xy) / det; t1 = (dy0 * xx - dx0 * xy) / det; t2 = (dx1 * yy - dy1 * xy) / det; t3 = (dy1 * xx - dx1 * xy) / det;
   }
-  const asOne = (x: number, y: number) => ({ x: ux + turn[0]! * (x - mx) + turn[1]! * (y - my), y: uy + turn[2]! * (x - mx) + turn[3]! * (y - my) });
-  const rest = steps.map((s) => { const all = asOne(s.x, s.y); return { ...s, dx: s.dx - all.x, dy: s.dy - all.y }; }), spacing = Math.hypot(steps[1]!.x - steps[0]!.x, steps[1]!.y - steps[0]!.y) || 1;
+  const rx = new Float64Array(n), ry = new Float64Array(n), rdx = new Float64Array(n), rdy = new Float64Array(n), rnx = new Float64Array(n), rny = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const s = steps[i]!;
+    rx[i] = s.x; ry[i] = s.y;
+    rdx[i] = s.dx - (ux + t0 * (s.x - mx) + t1 * (s.y - my));
+    rdy[i] = s.dy - (uy + t2 * (s.x - mx) + t3 * (s.y - my));
+    rnx[i] = s.nx; rny[i] = s.ny;
+  }
+  const spacing = Math.hypot(steps[1]!.x - steps[0]!.x, steps[1]!.y - steps[0]!.y) || 1, invSp = 1.178 / spacing, invReach = 1 / reach;
   return (x, y) => {
     let all = 0, dx = 0, dy = 0, nx = 0, ny = 0;
-    for (const s of rest) { const far = (s.x - x) ** 2 + (s.y - y) ** 2 + 0.01, near = 1 / (far * far * far); all += near; dx += s.dx * near; dy += s.dy * near; nx += s.nx * near; ny += s.ny * near; }
+    for (let i = 0; i < n; i += 1) {
+      const ex = rx[i]! - x, ey = ry[i]! - y, far = ex * ex + ey * ey + 0.01, near = 1 / (far * far * far);
+      all += near; dx += rdx[i]! * near; dy += rdy[i]! * near; nx += rnx[i]! * near; ny += rny[i]! * near;
+    }
     // A long straight edge with the same sum of nearness is so far away. Unlike the nearest distance it has no ridge between two sides.
-    const far = area && insideOf(rest, x, y) ? 0 : (1.178 / (spacing * all)) ** 0.2, share = 1 - eased(far / reach);
+    const far = area && insideOf(steps, x, y) ? 0 : (invSp / all) ** 0.2, share = 1 - eased(far * invReach);
     if (!(share > 0)) return null;
-    const one = asOne(x, y), l = Math.hypot(nx, ny) || 1;
-    return { far, dx: (one.x + dx / all) * share, dy: (one.y + dy / all) * share, nx: nx / l, ny: ny / l };
+    const ox = ux + t0 * (x - mx) + t1 * (y - my), oy = uy + t2 * (x - mx) + t3 * (y - my), invAll = 1 / all, l = Math.hypot(nx, ny) || 1;
+    return { far, dx: (ox + dx * invAll) * share, dy: (oy + dy * invAll) * share, nx: nx / l, ny: ny / l };
   };
 }
 
@@ -163,32 +174,40 @@ const WEIGHTS = (() => {
   for (let p = 0; p <= PHASES; p += 1) { const row = Array.from({ length: TAPS }, (_, k) => wave(k - 2 - p / PHASES)), sum = row.reduce((s, v) => s + v, 0); out.set(row.map((v) => v / sum), p * TAPS); }
   return out;
 })();
-const BYTES = Uint8Array.from({ length: 8193 }, (_, i) => toByte(i / 8192));
 
 /** The photo, copied once from where the field says, with a sharp filter that is not allowed to leave halos. Null where the photo is see-through. */
 function warped({ width, height, data: pixels }: HandPhoto, { rect, w, h, data }: Field): HandPatch | null {
-  const out = new Uint8ClampedArray(rect.w * rect.h * 4), linear = LINEAR, columns = new Int32Array(TAPS), way = new Float32Array(w * 2);
-  for (let y = 0; y < rect.h; y += 1) {
-    const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * h / rect.h - 0.5)), j = Math.min(h - 2, Math.floor(fy)), ty = fy - j;
+  const rw = rect.w, rh = rect.h, rx = rect.x, ry = rect.y, out = new Uint8ClampedArray(rw * rh * 4), linear = LINEAR, way = new Float32Array(w * 2), cols = new Int32Array(TAPS);
+  const wMax = width - 1, hMax = height - 1, rowStride = width * 4;
+  const fi = Int32Array.from({ length: rw }, (_, x) => Math.min(w - 2, Math.min(w - 1, Math.max(0, (x + 0.5) * w / rw - 0.5)) | 0) * 2);
+  const ftx = Float32Array.from({ length: rw }, (_, x) => { const f = Math.min(w - 1, Math.max(0, (x + 0.5) * w / rw - 0.5)); return f - Math.min(w - 2, f | 0); });
+  for (let y = 0; y < rh; y += 1) {
+    const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * h / rh - 0.5)), j = Math.min(h - 2, fy | 0), ty = fy - j;
     for (let i = 0; i < w * 2; i += 1) way[i] = data[j * w * 2 + i]! * (1 - ty) + data[(j + 1) * w * 2 + i]! * ty;
-    for (let x = 0; x < rect.w; x += 1) {
-      const fx = Math.min(w - 1, Math.max(0, (x + 0.5) * w / rect.w - 0.5)), i = Math.min(w - 2, Math.floor(fx)), tx = fx - i, dx = way[i * 2]! * (1 - tx) + way[i * 2 + 2]! * tx, dy = way[i * 2 + 1]! * (1 - tx) + way[i * 2 + 3]! * tx;
+    for (let x = 0; x < rw; x += 1) {
+      const i2 = fi[x]!, tx = ftx[x]!, dx = way[i2]! * (1 - tx) + way[i2 + 2]! * tx, dy = way[i2 + 1]! * (1 - tx) + way[i2 + 3]! * tx;
       if (Math.abs(dx) + Math.abs(dy) < 0.02) continue;
-      const sx = Math.min(width - 1, Math.max(0, rect.x + x + dx)), sy = Math.min(height - 1, Math.max(0, rect.y + y + dy)), x0 = Math.floor(sx), y0 = Math.floor(sy), wx = Math.round((sx - x0) * PHASES) * TAPS, wy = Math.round((sy - y0) * PHASES) * TAPS, to = (y * rect.w + x) * 4;
+      const sx = Math.min(wMax, Math.max(0, rx + x + dx)), sy = Math.min(hMax, Math.max(0, ry + y + dy)), x0 = sx | 0, y0 = sy | 0;
       if (pixels[(y0 * width + x0) * 4 + 3]! < 255) return null;
-      for (let k = 0; k < TAPS; k += 1) columns[k] = Math.min(width - 1, Math.max(0, x0 + k - 2)) * 4;
+      const wx = Math.round((sx - x0) * PHASES) * TAPS, wy = Math.round((sy - y0) * PHASES) * TAPS;
+      for (let k = 0; k < TAPS; k += 1) cols[k] = Math.min(wMax, Math.max(0, x0 + k - 2)) * 4;
       let r = 0, g = 0, b = 0, lowR = 1, lowG = 1, lowB = 1, topR = 0, topG = 0, topB = 0;
       for (let l = 0; l < TAPS; l += 1) {
-        const row = Math.min(height - 1, Math.max(0, y0 + l - 2)) * width * 4, down = WEIGHTS[wy + l]!, middle = l === 2 || l === 3;
+        const row = Math.min(hMax, Math.max(0, y0 + l - 2)) * rowStride, down = WEIGHTS[wy + l]!, mid = l === 2 || l === 3;
         let rr = 0, gg = 0, bb = 0;
         for (let k = 0; k < TAPS; k += 1) {
-          const p = row + columns[k]!, across = WEIGHTS[wx + k]!, pr = linear[pixels[p]!]!, pg = linear[pixels[p + 1]!]!, pb = linear[pixels[p + 2]!]!;
+          const p = row + cols[k]!, across = WEIGHTS[wx + k]!, pr = linear[pixels[p]!]!, pg = linear[pixels[p + 1]!]!, pb = linear[pixels[p + 2]!]!;
           rr += pr * across; gg += pg * across; bb += pb * across;
-          if (middle && (k === 2 || k === 3)) { if (pr < lowR) lowR = pr; if (pr > topR) topR = pr; if (pg < lowG) lowG = pg; if (pg > topG) topG = pg; if (pb < lowB) lowB = pb; if (pb > topB) topB = pb; }
+          if (mid && (k === 2 || k === 3)) {
+            if (pr < lowR) lowR = pr; if (pr > topR) topR = pr;
+            if (pg < lowG) lowG = pg; if (pg > topG) topG = pg;
+            if (pb < lowB) lowB = pb; if (pb > topB) topB = pb;
+          }
         }
         r += rr * down; g += gg * down; b += bb * down;
       }
-      out[to] = BYTES[Math.round(Math.min(topR, Math.max(lowR, r)) * 8192)]!; out[to + 1] = BYTES[Math.round(Math.min(topG, Math.max(lowG, g)) * 8192)]!; out[to + 2] = BYTES[Math.round(Math.min(topB, Math.max(lowB, b)) * 8192)]!; out[to + 3] = 255;
+      const to = (y * rw + x) * 4;
+      out[to] = toByteFast(Math.min(topR, Math.max(lowR, r))); out[to + 1] = toByteFast(Math.min(topG, Math.max(lowG, g))); out[to + 2] = toByteFast(Math.min(topB, Math.max(lowB, b))); out[to + 3] = 255;
     }
   }
   return { rect, data: out };

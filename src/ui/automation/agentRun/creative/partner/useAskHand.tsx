@@ -132,6 +132,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     // While something is under way, Escape stops: Ask's Stop when working, or `hand.stop()` while checking strokes.
     else if (working || (action !== 'discard' && action !== 'leave-field')) return;
     else if (card) hand.dismiss();
+    else if (view.fillModel?.stage === 'downloading') { if (!event.repeat) hand.dismissFillModel(); }
     else if (view.stage !== null) { if (!event.repeat) hand.stop(); }
     else if (action === 'leave-field') document.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')?.focus({ preventScroll: true });
     else if (!event.repeat) hand.discard();

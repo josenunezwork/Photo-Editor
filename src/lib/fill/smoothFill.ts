@@ -4,8 +4,7 @@
  * Colour flows in from the hole's outline (a harmonic surface), then takes the surround's grain. Without the grain a
  * perfectly smooth patch shows on any photo, however well its colours match.
  */
-import { solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
-import { FILL_HOLE, FILL_KNOWN, type FillProgress, type TextureFillImage } from './textureFill';
+import { FILL_HOLE, FILL_KNOWN, spanSurface, type FillProgress, type TextureFillImage } from './textureFill';
 import type { TextureFillNative } from './textureFillWasm';
 
 /** The generator of `patchMatch.ts`, repeated here so that the healing brush does not load that file with this one. */
@@ -110,7 +109,7 @@ export function fillSmooth(
     for (let c = 0; c < 3; c += 1) surface[k * 3 + c] = count[k]! > 0 ? surface[k * 3 + c]! / count[k]! : mean[c]! / outline;
   }
   options.onProgress?.(0.2);
-  if (!options.native?.solveMembrane(surface, free, w, h)) solveByteHealMembrane(surface, free, w, h);
+  spanSurface(surface, free, w, h, options.native);
   options.onProgress?.(0.7);
 
   const out = new Uint8ClampedArray(data);

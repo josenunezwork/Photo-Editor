@@ -40,13 +40,14 @@ function wantsDownload(stage: ModelQuestion['stage'], signal: AbortSignal): Prom
 /**
  * What a small model makes of a hole whose surround alone cannot say what stood there, or null: the fill then does what it
  * can by itself, which is today's result. Null wherever the model cannot run or may not be used, after a no, and where
- * somebody stands at the hole.
+ * somebody stands at the hole. `onMissing`: it would have helped, but is not on this device, and nobody was asked.
  */
-export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, signal: AbortSignal): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, signal: AbortSignal, onMissing?: () => void): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
   const mayAsk = use === 'ask';
   if (isTooMuch || !('gpu' in navigator)) return null;
   for (let hasPressed = false; ; hasPressed = true) {
-    if (!fillModelYes.allowed() && (!mayAsk || isPutOff())) return null;
+    // Without a yes only a caller that wants to know looks further: whether somebody stands at the hole costs a model run.
+    if (!fillModelYes.allowed() && (mayAsk ? isPutOff() : !onMissing)) return null;
     const run = new AbortController(), stop = (): void => { run.abort(); };
     signal.addEventListener('abort', stop, { once: true });
     let downloads = false;
@@ -65,6 +66,7 @@ export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, 
     if (found.ok) return found.value;
     const { reason } = found;
     isTooMuch ||= reason === 'cpu-only';
+    if (!mayAsk && reason === 'not-allowed') onMissing?.();
     // A download that ends without the model is only worth a word to somebody who just pressed for it.
     const stage = reason === 'not-allowed' ? 'ask' : hasPressed && (reason === 'offline' || reason === 'download-failed') ? reason : null;
     if (!stage || !mayAsk || signal.aborted || !await wantsDownload(stage, signal)) return null;

@@ -27,7 +27,9 @@ export function placeWithin(place: HandRect, photo: Size): HandRect {
 /** Up to three places that hold all these strokes, where they were played if they were, each small enough to be seen at full size where that can be done. */
 export function placesOf(plans: readonly { readonly plan: HandPlan; readonly reports?: readonly HandReport[] }[], photo: Size): readonly HandRect[] {
   const strokes = plans.flatMap(({ plan, reports }) => plan.strokes.map((stroke, n) => ({ ...stroke, path: [reports?.[n]?.path, stroke.path, stroke.thing].find((points) => points?.length) ?? [] })));
-  const places = strokes.flatMap((stroke) => rectAround(stroke.path, Math.max(48, stroke.size + stroke.soft), photo) ?? []);
+  // Pad review crops with a share of the photo so nearby edges and subjects stay visible on 24 MP photos.
+  const margin = Math.max(48, Math.round(Math.min(photo.width, photo.height) * 0.06));
+  const places = strokes.flatMap((stroke) => rectAround(stroke.path, Math.max(margin, stroke.size + stroke.soft), photo) ?? []);
   while (places.length > 1) {
     let near: { readonly a: number; readonly b: number; readonly joined: HandRect; readonly same: boolean } | null = null;
     for (let a = 0; a < places.length; a += 1) for (let b = a + 1; b < places.length; b += 1) {
@@ -40,8 +42,9 @@ export function placesOf(plans: readonly { readonly plan: HandPlan; readonly rep
     places.splice(near.b, 1);
     places[near.a] = near.joined;
   }
-  // One long thing, a cable across the whole photo, is looked at piece by piece. An outline is not: halves of it say little.
-  const [only] = places, pieces = places.length === 1 && !strokes.some((stroke) => stroke.area) ? Math.min(HAND_PLACES, Math.ceil(long(only!) / FULL_SIZE)) : 1;
+  // Split only long thin linear strokes (cables, horizons); keep 2D outlines, frames, words and signs whole in one frame.
+  const [only] = places, slim = only ? Math.max(only.w, only.h) / Math.max(1, Math.min(only.w, only.h)) >= 2.2 : false;
+  const pieces = places.length === 1 && slim && !strokes.some((stroke) => stroke.area || stroke.drawn) ? Math.min(HAND_PLACES, Math.ceil(long(only!) / FULL_SIZE)) : 1;
   if (only && pieces > 1) {
     const step = long(only) / pieces, across = only.w >= only.h;
     return Array.from({ length: pieces }, (_, i) => placeWithin(across ? { ...only, x: only.x + step * i, w: step } : { ...only, y: only.y + step * i, h: step }, photo));
