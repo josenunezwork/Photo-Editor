@@ -164,6 +164,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/command/commandSentence.ts',
     'src/lib/command/learned/commandReader.ts',
     'src/lib/command/learned/learnedCommands.ts',
+    'src/lib/command/learned/loadCommandReader.ts',
     'src/lib/command/recentToolWords.ts',
     'src/lib/command/searchWishes.ts',
     'src/lib/command/searchWords.ts',
