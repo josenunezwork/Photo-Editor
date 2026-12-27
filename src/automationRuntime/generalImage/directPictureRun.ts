@@ -6,8 +6,8 @@ import { DIRECT_PICTURE_VERSION, directPicturePlace, type DirectPictureRequest }
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { bindNativePreviewOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
-import { applyRetainedMaskedPatch, type GeneralImageMaskedPatchStep, type GeneralImageRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
+import { bindNativePreviewOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import type { GeneralImageMaskedPatchStep, GeneralImageRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidateFromBytes } from '@/lib/automation/generalImage/pixels';
 import type {
@@ -72,7 +72,7 @@ export function directPictureStep(photo: RgbaImage, part: RgbaImage, { left, top
     sourceSize: Object.freeze({ width: photo.width, height: photo.height }), roi: Object.freeze({ x: left, y: top, width, height }),
     patch: { width, height, data }, workingSource: { width, height, data: before }, mask, featherPx: 0, detail: 'none',
     // The laid-in edge is already where photo and picture meet; softening it would bring back what was taken out.
-    preserveCoverage: true, aiMade: true, ...(behind ? {} : { preserveAlpha: true }),
+    preserveCoverage: true, aiMade: true, ownDetail: true, ...(behind ? {} : { preserveAlpha: true }),
   });
 }
 
@@ -106,14 +106,15 @@ export function createDirectPictureRun<RequestToken>(ports: DirectPictureRunPort
     const step = part && directPictureStep(photo, { width: service.pixels.width, height: service.pixels.height, data: part }, place, measurements?.laidInBehind === 1);
     const cost = costOf(service);
     if (!step) return { unchanged: `${measurements?.laidInCut === 1 ? COPY.elsewhere : COPY.unchanged}${cost}` };
-    const raster = applyRetainedMaskedPatch(photo, step);
+    const programSteps = Object.freeze([Object.freeze({ kind: 'masked-patch' as const, patch: step })]);
+    // Drawn the way Keep draws it, so the draft is what Keep gives.
+    const raster = renderLayerProgramPublication(photo, programSteps).after;
     const pixels = encodeGeneralImagePixels(source.width, source.height, raster.data);
     const transform = parseGeneralImageFrameTransform({
       source: { width: source.width, height: source.height }, output: { width: source.width, height: source.height },
       centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
     });
     if (!pixels || !transform) return { unchanged: `${COPY.noPicture}${cost}` };
-    const programSteps = Object.freeze([Object.freeze({ kind: 'masked-patch' as const, patch: step })]);
     const operationRaster: GeneralImageRetainedOperationRaster = Object.freeze({ steps: programSteps, programSteps, tone: Object.freeze([]) });
     bindNativePreviewOperationRaster(pixels, operationRaster);
     noteAiMadePixels(pixels);
