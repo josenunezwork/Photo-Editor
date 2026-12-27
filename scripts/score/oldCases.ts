@@ -33,8 +33,8 @@ interface Round { readonly half: OldHalf; readonly damaged: Readonly<Partial<Rec
 
 /**
  * Kind, then the photos: `+` is a scan of 24 megapixels, `*` a black and white print. Of the good ones, with hair, fur, weave,
- * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. The second round was counted until its pictures were
- * looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
+ * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. The second and the third round were counted
+ * until their pictures were looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
  */
 const ROUNDS: readonly Round[] = [{
   half: 'work', good: 'portrait-curls+ city-rain candle-fur cat-basket* green-sofa/caption', damaged: {
@@ -61,7 +61,7 @@ const ROUNDS: readonly Round[] = [{
     mixed: 'seaside-1960s+ skin/woman-dark-skin*+ beach-dog skin/freckles-fair-skin*',
   },
 }, {
-  half: 'count', good: 'skin/woman-dark-skin+ alpine-lake green-mug* brunch bath-bottle/wire', damaged: {
+  half: 'work', good: 'skin/woman-dark-skin+ alpine-lake green-mug* brunch bath-bottle/wire', damaged: {
     'fine scratches': 'skin/freckles-fair-skin+ candle-amber* cat-sneaker ribbed-vase city-rain+',
     'deep scratches': 'skin/woman-dark-skin brunch+ cat-sneaker*+ ribbed-vase mug-spoon',
     fold: 'beach-dog* alpine-lake desk-lamp3+ cat-sneaker candle-amber',
@@ -72,11 +72,17 @@ const ROUNDS: readonly Round[] = [{
     grain: 'beach-dog+ cream-headphones*',
     mixed: 'portrait-day+ brunch*+ green-sofa cat-vase*',
   },
+}, {
+  half: 'count', good: '', damaged: {
+    'fine scratches': 'cat-basket+ cat-candle cat-lamp* coral-shoe dark-headphones floor-backpack+ linen-lamp watch-desk*',
+    'deep scratches': 'portrait-day+ candle-fur cat-bowl* cat-vase green-mug+ watch-desk knit-sneaker* navy-backpack',
+    mixed: 'city-rain+ cat-sneaker cat-bowl* sneaker steel-bottle+ candle-amber* desk-lamp3 mug-spoon',
+  },
 }];
 
 export function oldCases(): OldCase[] {
   const cases: OldCase[] = [];
-  for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ')) {
+  for (const { half, damaged, good } of ROUNDS) for (const [kind, photos] of [...Object.entries(damaged), ['nothing wrong', good]] as [OldKind, string][]) for (const word of photos.split(' ').filter(Boolean)) {
     const own = /\/(caption|wire)/u.exec(word)?.[1] as 'caption' | 'wire' | undefined, photo = word.replace(/\/(?:caption|wire)|[+*]/gu, ''), index = cases.length;
     cases.push({
       key: `${String(index).padStart(2, '0')}-${kind.replace(' ', '-')}-${photo.split('/').at(-1)!}`, half, photo, kind,
