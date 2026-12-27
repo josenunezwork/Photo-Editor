@@ -85,6 +85,33 @@ const NOT_A_NEW_PICTURE = [
   /^(?:replace|swap|exchange|substitute|switch)\b.* (?:with|for|by|to) (?:this|that|these|those)(?: (?:photo|image|picture|one)s?)?$|\blike (?:this|that|the one in the) (?:photo|image|picture)$|\b(?:like|as|from|with|for|to|match(?:ing|es)?) (?:in )?the (?:other|attached|reference|previous) (?:photo|image|picture|one)s?$/u,
 ];
 
+/**
+ * Whole wishes that one of the app's own commands answers on this device and for nothing. Each ends where the wish ends, so a
+ * second job ("… and remove the man") or a thing of the same name ("the fog machine") still asks for a picture. As with
+ * `namesTheAppsOwn`, add only words that a command answers.
+ */
+const THE_PHOTO = '(?:it|(?:the|this|my) (?:photo|image|picture))';
+const A_COMMAND_DOES_IT = [
+  // Dehaze. Fog on a window or on glasses is a thing in the photo.
+  new RegExp(`^(?:remove|get rid of) (?:the |this )?fog(?: (?:in|from) ${THE_PHOTO})?$`, 'u'),
+  // Restore Old Photo. What is torn or missing has to be made up.
+  /^(?:(?:restore|repair) (?:this|the|my|an?) (?:old (?:scratched|damaged)|(?:scratched|damaged) old)|(?:restore|repair|fix) (?:this|the|my|an?) (?:old faded|faded old)) (?:photo|picture)$/u,
+  // Clean Up a Page.
+  /^clean up (?:this|the|my|a) (?:scanned|photographed) page$/u,
+  // Healing Brush.
+  /^(?:remove|get rid of) (?:the|this|that|my) (?:pimple|acne)$/u,
+  // Add Light: only the light itself. A lamp is a thing.
+  new RegExp(`^(?:add a lamp light from the side|(?:add|put) some light (?:on|to) ${THE_PHOTO})$`, 'u'),
+  // Canvas Size.
+  new RegExp(`^add (?:some |more )?(?:(?:empty|blank|extra|white) )?space around ${THE_PHOTO}$`, 'u'),
+  /^make (?:my|the|this) screenshot look (?:nice|good) in a window frame$/u,
+  /^give it a dither(?:ed)? (?:pattern|look)$/u,
+  new RegExp(`^make ${THE_PHOTO} look (?:cross[- ]processed|like portra(?: film)?)$`, 'u'),
+  /^put an outline around the (?:letters|text|words)$/u,
+  // What only the view changes.
+  new RegExp(`^show (?:me )?${THE_PHOTO} (?:at (?:100 percent|actual size)|(?:the way|like) it was before)$`, 'u'),
+];
+
 /** The other ways also read `isRemovalRequest`, which knows neither "take the lamp away" nor "make him disappear". */
 const TAKES_OUT = [
   /^take\s+(?:\S.*\saway\b|away\s+\S)/u,
@@ -275,7 +302,7 @@ export function asksForNewPicture(words: string): boolean {
   const asked = plain(words);
   // The planner turns every new scene down, whatever else the words hold, so those come first.
   if (readSceneStagingRequest(bareRequest(words)) && !tunesColorOrLight(words)) return true;
-  if (asked === '' || NOT_A_NEW_PICTURE.some(pattern => pattern.test(asked))) return false;
+  if (asked === '' || [...NOT_A_NEW_PICTURE, ...A_COMMAND_DOES_IT].some(pattern => pattern.test(asked))) return false;
   return takesOut(asked) || [...NEW_PICTURE, ...A_BACKGROUND, ...GOES_SOMEWHERE].some(pattern => pattern.test(asked))
     || (SHOULD_BE.test(asked) || THE_BACKGROUND.test(asked)) && !MORE_OR_LESS.test(asked);
 }
