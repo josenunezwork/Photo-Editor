@@ -34,8 +34,8 @@ async function make([photos, ...names]: readonly string[]): Promise<void> {
 /** The newest photo that `play` or `adjust` wrote: also what a person would have if the model ran out of turns. */
 function resultIn(folder: string): string | null {
   if (!existsSync(folder)) return null;
-  const made = readdirSync(folder).filter((name) => name.endsWith('.hand.json')).map((name) => join(folder, name.slice(0, -'.hand.json'.length))).filter(existsSync), named = made.find((path) => /\/result\.\w+$/.test(path));
-  return named ?? made.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? null;
+  const made = readdirSync(folder).filter((name) => name.endsWith('.hand.json')).map((name) => join(folder, name.slice(0, -'.hand.json'.length))).filter(existsSync);
+  return made.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? null;
 }
 
 const run = (command: string, args: readonly string[], env: NodeJS.ProcessEnv, minutes: number) => new Promise<string>((done) => {

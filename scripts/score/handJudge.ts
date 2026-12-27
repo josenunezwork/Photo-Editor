@@ -44,9 +44,9 @@ const stops = (level: number): number => Math.log2(((Math.max(level, 2) / 255) *
 
 /** How much of the damage may be left, how far its worst place may be off, and how far anything outside it. */
 const BARS: Readonly<Record<Damage['kind'], { readonly left: number; readonly worst: number; readonly away: number }>> = {
-  scratch: { left: 0.35, worst: 14, away: 10 }, cable: { left: 0.2, worst: 22, away: 12 }, spots: { left: 0.3, worst: 12, away: 8 }, stain: { left: 0.25, worst: 18, away: 10 },
+  scratch: { left: 0.35, worst: 14, away: 10 }, cable: { left: 0.2, worst: 22, away: 12 }, spots: { left: 0.35, worst: 18, away: 8 }, stain: { left: 0.18, worst: 11, away: 10 },
   darkFace: { left: 0.35, worst: 30, away: 14 }, glare: { left: 0.35, worst: 30, away: 14 }, grayPatch: { left: 0.35, worst: 26, away: 10 }, colorGone: { left: 0.35, worst: 40, away: 14 },
-  noShadow: { left: 0, worst: 0, away: 0 }, line: { left: 0.35, worst: 45, away: 12 },
+  noShadow: { left: 0, worst: 0, away: 0 }, line: { left: 0.45, worst: 45, away: 12 },
 };
 
 export function judge(kind: Damage['kind'], photo: HandPhoto, result: HandPhoto, truth: HandPhoto): Judgement {

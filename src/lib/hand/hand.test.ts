@@ -485,7 +485,8 @@ describe('what a program may ask', () => {
     const big = { width: 6000, height: 4000 };
     const groups = planPlaces(plan([{ tool: 'heal', path: [[50, 50]] }, { tool: 'heal', path: [[5950, 3950]] }], big), big);
     expect(groups).toHaveLength(2);
-    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(500_000);
+    // A fortieth of the photo: points in its own pixels are read from a picture four or five times smaller, so a little more around them is read.
+    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(600_000);
     const large: HandPhoto = { width: 3000, height: 3000, data: new Uint8ClampedArray(3000 * 3000 * 4).fill(255) };
     const { works } = await playHand(large, plan([{ tool: 'heal', area: true, corners: true, path: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]] }], large), ports);
     expect(works[0]!.report.done).toBe(false);

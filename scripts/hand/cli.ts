@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import { applyHandStrokeAdjustment, type StoredHandStrokeEntry } from '@/lib/hand/adjustEntry';
 import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
 import { compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
@@ -12,12 +12,13 @@ import {
   assertAllowedPath, compositeTransparentPatches, defaultLookPath, defaultSheetPath, defaultSidecarPath,
   loadHandImage, saveHandImage, type HandImageMeta,
 } from './io';
+import { strokeLike } from './likePlace';
 import { ports } from './ports';
 
 const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
   '  guide                                                              instructions and one example per tool',
-  '  look PHOTO [--out FILE] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
+  '  look PHOTO [--out FILE | --out-dir FOLDER] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
   '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
   '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
 ].join('\n');
@@ -48,8 +49,9 @@ interface ParsedArgs {
   readonly atValues: string[];
 }
 
-const VAL_FLAGS = new Set(['--out', '--box', '--paint', '--stroke', '--strength', '--redo', '--seen']);
+const VAL_FLAGS = new Set(['--out', '--out-dir', '--box', '--paint', '--stroke', '--strength', '--redo', '--seen']);
 const OPT_FLAGS = new Set(['--sheet', '--draft']);
+const IMAGE_NAME = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 const BOOL_FLAGS = new Set(['--compare', '--off', '--on']);
 
 function isAtToken(value: string): boolean {
@@ -87,6 +89,9 @@ function parseArgs(args: readonly string[]): ParsedArgs {
       if (inlineVal !== undefined) {
         if (!inlineVal.length) stop(`Missing value after ${name}=.`);
         flags.set(name, inlineVal);
+      } else if (next !== undefined && IMAGE_NAME.test(next) && name === '--sheet' && positional.length > 0) {
+        // Most programs write `--sheet FILE`, with a space: a picture's name behind it can only be meant for it.
+        flags.set(name, next); i += 1;
       } else {
         flags.set(name, true);
       }
@@ -402,7 +407,8 @@ async function runLook(
     draftFile = photoPath;
   }
 
-  const target = outPath ?? defaultLookPath(photoPath, draftFile && compare ? 'compare' : 'look', box);
+  const named = defaultLookPath(photoPath, draftFile && compare ? 'compare' : 'look', box), folder = flags.get('--out-dir');
+  const target = outPath ?? (typeof folder === 'string' ? join(folder, basename(named)) : named);
   if (target !== '-') {
     assertAllowedPath(target);
     const resolvedTarget = resolve(target);
@@ -456,6 +462,20 @@ async function runLook(
   log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: draft ? 'draft' : 'photo', seen, ...(meter ? { meter } : {}) }));
 }
 
+/** Puts what lies at "like" into every stroke that has it, so that the plan and its sidecar hold plain numbers. */
+function withLikes(plan: unknown, photoNow: () => HandPhoto, log: (line: string) => void): unknown {
+  const { strokes, seen } = (plan ?? {}) as { readonly strokes?: unknown; readonly seen?: unknown };
+  if (!Array.isArray(strokes) || !strokes.some((one: unknown) => one && typeof one === 'object' && 'like' in one)) return plan;
+  const photo = photoNow();
+  return { ...plan as object, strokes: strokes.map((one: Record<string, unknown> | null, i) => {
+    if (!one || typeof one !== 'object' || !('like' in one)) return one;
+    const answer = strokeLike(photo, one, parseHandSeen(seen) ?? undefined);
+    if ('wrong' in answer) return stop(`Stroke ${i + 1}: ${answer.wrong}`);
+    log(JSON.stringify({ stroke: i + 1, like: answer.told }));
+    return answer.stroke;
+  }) };
+}
+
 async function runPlay(positional: readonly string[], flags: Map<string, string | true>, log: (line: string) => void): Promise<void> {
   const outFlag = flags.get('--out');
   const outPath = typeof outFlag === 'string' ? outFlag : positional.length === 3 ? positional[2]! : undefined;
@@ -471,7 +491,7 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   if (optionalPaths.paintPath) assertWritableAuxiliary(optionalPaths.paintPath, '--paint', outPath, sourcePath, ownedOutSidecar);
 
   const { photo, meta } = loadHandImage(sourcePath);
-  const planRaw = readJsonOrFile(planArg);
+  const planRaw = withLikes(readJsonOrFile(planArg), chained ? () => loadHandImage(inputPath).photo : () => photo, log);
   const read = readHandPlan(planRaw, photo);
   if ('wrong' in read) stop(read.wrong);
   assertSelectOutputFormat(read.plan.strokes[0]?.tool === 'select', outPath);
@@ -561,9 +581,16 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   });
   if ('wrong' in adjusted) stop(adjusted.wrong);
 
-  const updated = state.entries.map((entry, i) => (i === index ? adjusted.entry : entry));
-  assertSelectOutputFormat(updated.some((entry) => entry.stroke.tool === 'select'), outPath);
   const { photo, meta } = loadHandImage(state.source);
+  let entry = adjusted.entry;
+  if ('like' in entry.stroke) {
+    // What "like" measures takes the place of the numbers the stroke had before.
+    const measured = ['amount', 'even', 'color', ...(entry.stroke.tool === 'paint' ? ['size'] : [])].filter((name) => !(name in (parsedReplace ?? {})));
+    const [stroke] = (withLikes({ ...(entry.seen ? { seen: entry.seen } : {}), strokes: [Object.fromEntries(Object.entries(entry.stroke).filter(([name]) => !measured.includes(name)))] }, () => photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes;
+    entry = { ...entry, stroke: stroke! };
+  }
+  const updated = state.entries.map((one, i) => (i === index ? entry : one));
+  assertSelectOutputFormat(updated.some((one) => one.stroke.tool === 'select'), outPath);
   const { now, strokes, works, strengths } = await replayEntries(photo, updated, log, 0, index);
   const after = await saveResult(outPath, photo, now, strokes, works, strengths, meta);
   const baseOutputs = state.outputs ?? {};

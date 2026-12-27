@@ -88,11 +88,11 @@ function eachPixel(photo: HandPhoto, change: (at: number, x: number, y: number) 
 function relight({ data }: HandPhoto, at: number, light: (linear: number, channel: number) => number): void {
   for (let c = 0; c < 3; c += 1) data[at + c] = toByte(light(TO_LINEAR[data[at + c]!]!, c));
 }
-const lightOf = (d: Uint8ClampedArray, at: number): number => 0.2126 * TO_LINEAR[d[at]!]! + 0.7152 * TO_LINEAR[d[at + 1]!]! + 0.0722 * TO_LINEAR[d[at + 2]!]!;
+const lightOf = (d: ArrayLike<number>, at: number): number => 0.2126 * TO_LINEAR[d[at]!]! + 0.7152 * TO_LINEAR[d[at + 1]!]! + 0.0722 * TO_LINEAR[d[at + 2]!]!;
 const gray = (photo: HandPhoto, at: number, share: number): void => { const y = lightOf(photo.data, at); relight(photo, at, (v) => v + (y - v) * share); };
 
 /** Two numbers that say which color a pixel has, whatever light falls on it. */
-function hueOf(d: Uint8ClampedArray, at: number): readonly [number, number] {
+function hueOf(d: ArrayLike<number>, at: number): readonly [number, number] {
   const r = TO_LINEAR[d[at]!]! + 0.004, g = TO_LINEAR[d[at + 1]!]! + 0.004, b = TO_LINEAR[d[at + 2]!]! + 0.004;
   return [Math.log(r / g), Math.log(b / g)];
 }
@@ -101,7 +101,7 @@ function hueOf(d: Uint8ClampedArray, at: number): readonly [number, number] {
 function withoutShadow(photo: HandPhoto, outline: readonly Place[], thing: readonly Place[]): HandPhoto {
   const out = copyOf(photo), step = Math.max(2, Math.round(Math.max(photo.width, photo.height) / 500)), inShade = insideOf(outline, photo), inThing = insideOf(thing, photo), w = Math.floor(photo.width / step), h = Math.floor(photo.height / step);
   const terms = (x: number, y: number) => { const u = x / photo.width - 0.5, v = y / photo.height - 0.5; return [1, u, v, u * u, u * v, v * v, u ** 3, u * u * v, u * v * v, v ** 3]; };
-  const lifts = [0, 1, 2].map((c) => {
+  const surfaces = [0, 1, 2].map((c) => {
     const small = new Float32Array(w * h);
     for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) { let sum = 0; for (let k = 0; k < step * step; k += 1) sum += TO_LINEAR[photo.data[((j * step + Math.floor(k / step)) * photo.width + i * step + k % step) * 4 + c]!]!; small[j * w + i] = Math.log(sum / step / step + 1e-4); }
     // The rim of the photo begins the surface; what fits it joins, what is darker (shadow) or another thing stays out.
@@ -117,18 +117,20 @@ function withoutShadow(photo: HandPhoto, outline: readonly Place[], thing: reado
       for (let a = 0; a < 10; a += 1) for (let b = 0; b < 10; b += 1) if (a !== b) { const f = A[b]![a]! / A[a]![a]!; for (let k = a; k <= 10; k += 1) A[b]![k]! -= f * A[a]![k]!; }
       fit = A.map((row, a) => row[10]! / row[a]!);
     }
-    return small.map((v, at) => { const x = at % w * step, y = Math.floor(at / w) * step; return inThing(x, y) > -0.001 ? -1 : Math.max(0, terms(x, y).reduce((s, q, k) => s + q * fit[k]!, 0) - v); });
+    const level = (x: number, y: number) => terms(x, y).reduce((s, q, k) => s + q * fit[k]!, 0);
+    return { level, lift: small.map((v, at) => { const x = at % w * step, y = Math.floor(at / w) * step; return inThing(x, y) > -0.001 ? -1 : Math.max(0, level(x, y) - v); }) };
   });
   eachPixel(out, (at, x, y) => {
     const share = smooth(inShade(x, y) / 0.03) * smooth(-inThing(x, y) / 0.002);
     if (!share) return;
     const u = Math.min(w - 2, x / step), v = Math.min(h - 2, y / step), i = Math.floor(u), j = Math.floor(v);
-    const gains = lifts.map((lift) => {
+    const gains = surfaces.map(({ lift }) => {
       let sum = 0, all = 0;
       for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) { const value = lift[(j + dj) * w + i + di]!, weight = value < 0 ? 0 : (di ? u - i : 1 - u + i) * (dj ? v - j : 1 - v + j); sum += value * weight; all += weight; }
       return all > 0.01 ? Math.exp(share * sum / all) : 1;
     });
-    relight(out, at, (value, c) => value * gains[c]!);
+    // Nothing gets lighter than the ground itself: a rim of the thing that the outline missed would shine.
+    relight(out, at, (value, c) => Math.max(value, Math.min(value * gains[c]!, 1.12 * Math.exp(surfaces[c]!.level(x, y)))));
   });
   return out;
 }
@@ -179,8 +181,8 @@ export function damaged(photo: HandPhoto, damage: Damage): Damaged {
       eachPixel(out, (at, x, y) => {
         const deep = inside(x, y);
         if (deep <= 0) return;
-        const hue = hueOf(d, at), same = (hue[0] * like[0] + hue[1] * like[1]) / strong / strong, off = Math.abs(hue[0] * like[1] - hue[1] * like[0]) / strong / strong;
-        gray(out, at, smooth(deep / 0.006) * smooth((same - (damage.from ?? 0.3)) / 0.12) * smooth((0.75 - off) / 0.25));
+        const hue = hueOf(d, at), turned = Math.abs(hue[0] * like[1] - hue[1] * like[0]) / strong / Math.max(1e-3, Math.hypot(...hue)), same = (hue[0] * like[0] + hue[1] * like[1]) / strong / strong, off = Math.abs(hue[0] * like[1] - hue[1] * like[0]) / strong / strong;
+        gray(out, at, smooth(deep / 0.006) * smooth((same - (damage.from ?? 0.3)) / 0.12) * smooth((0.75 - off) / 0.25) * smooth(((damage.turn ?? 9) - turned) / 0.15));
       });
       return { truth: photo, photo: out, hex: `#${[...middle.subarray(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('')}` };
     }
