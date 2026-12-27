@@ -4,6 +4,7 @@
  */
 import { linearLuma709, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { oklabOf } from '@/lib/color/oklab';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
 import { boxBlur, enlarge } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 
@@ -151,6 +152,47 @@ const PATCH = 0.016, AROUND = 0.16;
 /** Of the light that shines, this much goes at full slider; and the place stays slightly lighter than the skin round it so the face keeps depth. */
 const SHINE_GOES = 0.90, STAYS_LIGHTER = 1.06;
 
+/** A patch of shine this many face widths away from anything but skin lies openly on it. */
+const OPEN_SKIN = 0.07;
+/** This much of a sheen that belongs to the shape of the face still goes. */
+const SHEEN_GOES = 0.3;
+/** How far the faint outskirts of a glare are looked for, as a share of a face's width. */
+const GLARE_SPREADS = 0.03;
+
+/**
+ * Oily glare lies openly on a forehead or a cheek, with skin on every side. The sheen that a cheekbone, the bridge of a nose
+ * or the side toward a window has by nature runs along an eye, a nostril, the hair or the edge of the face: it is what gives
+ * the face its shape, and most of it stays. Where glare is certain, its faint outskirts (`faint`) count as well: they are
+ * part of the same patch, and left behind they would be a pale ring.
+ */
+function keepSheen({ face, height, skin, width }: SkinLook, shine: Float32Array, faint: Float32Array, light: (i: number) => number): void {
+  const size = shine.length, reach = Math.max(1, Math.round(face * OPEN_SKIN));
+  const { components, labels } = labelComponents(Uint8Array.from(shine, (value, i) => value > 0 && value > 0.05 * light(i) ? 1 : 0), width, height, 8);
+  const on = new Float64Array(components.length + 1), all = new Float64Array(components.length + 1), seen = new Int32Array(size);
+  const ways = Array.from({ length: 16 }, (_, k) => [Math.round(Math.cos(k * Math.PI / 8) * reach), Math.round(Math.sin(k * Math.PI / 8) * reach)] as const);
+  for (let i = 0; i < size; i += 1) {
+    const patch = labels[i]!;
+    if (!patch) continue;
+    const x = i % width, y = Math.floor(i / width);
+    for (const [dx, dy] of ways) {
+      const u = x + dx, v = y + dy, at = v * width + u;
+      if (u < 0 || v < 0 || u >= width || v >= height) { all[patch]! += 1; continue; }
+      if (labels[at] === patch || seen[at] === patch) continue;
+      seen[at] = patch;
+      all[patch]! += 1;
+      if (skin[at]! > 0.7) on[patch]! += 1;
+    }
+  }
+  const open = Float32Array.from(on, (skinRound, patch) => ramp(0.94, 0.99, skinRound / Math.max(1, all[patch]!)));
+  // As far as the open patches reach, and a little further, falling off evenly.
+  const near = Float32Array.from(shine, (_, i) => labels[i] ? open[labels[i]!]! : 0);
+  for (let twice = 0; twice < 2; twice += 1) boxBlur(near, width, height, Math.max(1, face * GLARE_SPREADS));
+  for (let i = 0; i < size; i += 1) {
+    const own = shine[i]! * (labels[i] ? mix(SHEEN_GOES, 1, open[labels[i]!]!) : SHEEN_GOES);
+    shine[i] = Math.max(own, faint[i]! * ramp(0.08, 0.45, near[i]!));
+  }
+}
+
 /**
  * Shine is light that the skin throws back as it came, on top of the light that takes on the skin's color. So a shining
  * place is paler and less saturated relative to its surrounding skin as well as lighter — a strictly lightness-invariant
@@ -163,13 +205,13 @@ export function shineOf(look: SkinLook): { readonly picture: TonePicture; readon
   for (let twice = 0; twice < 2; twice += 1) boxBlur(broadSkin, width, height, Math.max(2, face * 0.045));
   const patch = broadTone(look, skin, Math.max(1, face * PATCH));
   let weight = skin, around = patch;
-  const shine = new Float32Array(size);
+  const shine = new Float32Array(size), faint = new Float32Array(size);
   // The second time without what shone in the first, so that a wide shine is not taken for the skin itself.
   for (let round = 0; round < 2; round += 1) {
     around = broadTone(look, weight, face * AROUND);
     const [r, g, b] = patch, [ar, ag, ab] = around;
     for (let i = 0; i < size; i += 1) {
-      shine[i] = 0;
+      shine[i] = faint[i] = 0;
       if (skin[i]! < 0.01 || broadSkin[i]! < 0.72 || !(ar[i]! > 0) || !(r[i]! > 0)) continue;
       const light = linearLuma709(r[i]!, g[i]!, b[i]!), lightAround = linearLuma709(ar[i]!, ag[i]!, ab[i]!);
       const blue = ab[i]! / ar[i]!, green = ag[i]! / ar[i]!;
@@ -180,10 +222,13 @@ export function shineOf(look: SkinLook): { readonly picture: TonePicture; readon
       const satRatio = (Math.hypot(oa, ob) / Math.max(0.03, ol)) / Math.max(0.015, Math.hypot(aa, abb) / Math.max(0.03, al));
       const interior = ramp(0.72, 0.90, broadSkin[i]!);
       const gate = interior * ramp(0.10, 0.24, pale / light) * ramp(1.10, 1.28, light / lightAround) * ramp(0.88, 0.68, satRatio);
-      shine[i] = gate * Math.max(0, Math.min(pale * SHINE_GOES, light - lightAround * STAYS_LIGHTER));
+      const goes = Math.max(0, Math.min(pale * SHINE_GOES, light - lightAround * STAYS_LIGHTER));
+      shine[i] = gate * goes;
+      faint[i] = interior * ramp(0.02, 0.10, pale / light) * ramp(1.06, 1.14, light / lightAround) * ramp(1.0, 0.86, satRatio) * goes;
     }
     if (round === 0) weight = skin.map((value, i) => shine[i] ? value * (1 - 0.96 * ramp(0.01, 0.10, shine[i]! / linearLuma709(patch[0][i]!, patch[1][i]!, patch[2][i]!))) : value);
   }
+  keepSheen(look, shine, faint, (i) => linearLuma709(patch[0][i]!, patch[1][i]!, patch[2][i]!));
   const share: Tone = [new Float32Array(size).fill(1), new Float32Array(size).fill(1), new Float32Array(size).fill(1)];
   let most = 0;
   for (let i = 0; i < size; i += 1) {

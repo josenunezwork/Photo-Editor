@@ -45,6 +45,10 @@ const DARKEST = 0.14;
 const REDDER_PER_LIGHT = 0.019, TIMES_UNEVEN = 2.2;
 /** Longer for its width than this, on skin less even or darker than these, it is a fold, a shadow or a nostril. */
 const LONGEST = 2.5, UNEVEN = 0.08, DARK = 0.21;
+/** From here on a mark is so red that light falling off evenly over a round forehead need not make one doubt it. */
+const PLAINLY_RED = 0.034;
+/** Skin darker than this share of what the skin has on average lies in shadow, under a chin or in a neck, and color is no guide there. */
+const IN_SHADOW = 0.6;
 
 export function readMarks(look: SkinLook): SkinMarks {
   const { face, skin, tone } = look, size = skin.length;
@@ -85,7 +89,7 @@ function shapeOf(plane: Float32Array, { face, height, width }: LookPlace, { x, y
 /** The ring of skin round a mark: its skin coverage overall and per quadrant, its lightness and redness, and each quadrant's redness. */
 function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x, y }: Point, radius: number) {
   const inner = Math.max(radius + 2, radius * 1.4), outer = Math.max(inner + 3, radius * 2.2), reach = Math.ceil(outer);
-  let count = 0, onSkin = 0, collar = 0, collarSkin = 0, l = 0, ll = 0, r = 0, rr = 0;
+  let count = 0, onSkin = 0, collar = 0, collarSkin = 0, l = 0, ll = 0, r = 0, rr = 0, across = 0, down = 0, xx = 0, yy = 0;
   const qRed = [0, 0, 0, 0], qCount = [0, 0, 0, 0], qSkin = [0, 0, 0, 0], qAll = [0, 0, 0, 0];
   for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
     const far = dx * dx + dy * dy, u = x + dx, v = y + dy, i = v * width + u;
@@ -100,9 +104,10 @@ function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x
     count += 1;
     if (sk < 0.55) continue;
     onSkin += 1; l += light[i]!; ll += light[i]! ** 2; r += red[i]!; rr += red[i]! ** 2;
+    across += dx * light[i]!; down += dy * light[i]!; xx += dx * dx; yy += dy * dy;
     qRed[q]! += red[i]!; qCount[q]! += 1;
   }
-  const n = Math.max(1, onSkin);
+  const n = Math.max(1, onSkin), slope = (across * across / Math.max(1, xx) + down * down / Math.max(1, yy)) / n;
   let maxQuadRed = r / n, minQuadSkin = 1;
   for (let q = 0; q < 4; q += 1) {
     if (qCount[q]! > 0) maxQuadRed = Math.max(maxQuadRed, qRed[q]! / qCount[q]!);
@@ -111,7 +116,7 @@ function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x
   return {
     skin: onSkin / Math.max(1, count), minQuadSkin, collarSkin: collarSkin / Math.max(1, collar),
     light: l / n, red: r / n, maxQuadRed,
-    uneven: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2)), unevenRed: Math.sqrt(Math.max(0, rr / n - (r / n) ** 2)),
+    uneven: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2)), unevenOnSlope: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2 - slope)), unevenRed: Math.sqrt(Math.max(0, rr / n - (r / n) ** 2)),
   };
 }
 
@@ -121,6 +126,9 @@ const onPhoto = ({ step, x, y }: LookPlace, at: Point): Point => ({ x: x + (at.x
 export function findSpots(marks: SkinMarks): Spot[] {
   const { light, look, red, redder } = marks, { face, height, skin, step, width } = look, apart = Math.max(4, Math.round(face * APART));
   const spots: (Spot & { readonly by: number })[] = [];
+  let lightAll = 0, skinAll = 0;
+  for (let i = 0; i < skin.length; i += 1) if (skin[i]! >= 0.72) { lightAll += light[i]!; skinAll += 1; }
+  const least = IN_SHADOW * lightAll / Math.max(1, skinAll);
   for (let y = apart; y < height - apart; y += 1) for (let x = apart; x < width - apart; x += 1) {
     const i = y * width + x, own = redder[i]!;
     // Beside an eye, a lip or the hair everything differs from the skin round it.
@@ -132,7 +140,7 @@ export function findSpots(marks: SkinMarks): Spot[] {
     const ring = ringRound(marks, { x, y }, shape.radius), scale = ring.light + DARKEST;
     const by = (red[i]! - ring.red) / scale, allSides = (red[i]! - ring.maxQuadRed) / scale > REDDER_PER_LIGHT * 0.4;
     // Reject contiguous non-skin edges (nostrils, lips, hairlines) via per-quadrant coverage without letting a single stray pore/hair pixel reject a real spot.
-    const isEven = ring.skin > 0.92 && ring.minQuadSkin >= 0.84 && ring.collarSkin >= 0.90 && ring.uneven / scale < UNEVEN && (ring.light - light[i]!) / scale < DARK;
+    const isEven = ring.skin > 0.92 && ring.minQuadSkin >= 0.84 && ring.collarSkin >= 0.90 && ring.light > least && (by > PLAINLY_RED ? ring.unevenOnSlope : ring.uneven) / scale < UNEVEN && (ring.light - light[i]!) / scale < DARK;
     if (isEven && allSides && by > Math.max(REDDER_PER_LIGHT, (ring.unevenRed / scale) * TIMES_UNEVEN)) {
       spots.push({ ...onPhoto(look, { x, y }), by, id: `${x}-${y}`, radius: Math.min(face * LARGEST * 1.35, Math.max(face * SMALLEST, shape.radius) * 1.30) * step });
     }
