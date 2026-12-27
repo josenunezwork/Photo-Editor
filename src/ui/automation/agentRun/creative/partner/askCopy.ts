@@ -8,7 +8,6 @@ import { DIRECT_PICTURE_TYPICAL_MICROS } from '@/lib/automation/generalImage/dir
 import { priceInCents } from '@/lib/automation/generalImage/money';
 import { asksForNewPicture } from '@/lib/automation/generalImage/newPictureRequest';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { firstWishOfStoryV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
@@ -419,7 +418,7 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
   if (view.refusal === 'needs-clarification' || view.decision?.kind === 'clarification') {
     const followUpHint = askUnavailableFollowUpHint(view);
     if (followUpHint !== null && view.decision?.kind !== 'clarification') return followUpHint;
-    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? firstWishOfStoryV1(view.brief?.originalText ?? '') ?? view.brief?.originalText ?? '',
+    return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '',
       view.currentDraft !== null);
   }
   if (view.refusal) return askRefusalLine(view, view.refusal);

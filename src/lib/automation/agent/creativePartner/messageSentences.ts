@@ -64,6 +64,7 @@ const HOLDS_BY_ITSELF = /^(?:(?:keep|leave) (?:it\b|(?:this|that)$)|(?:do not|do
 const NAMES_A_THING = /^(?:the|my|our|his|her|their|its|a|an|some|that|those|these)\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,7}$|^[\p{L}'’-]+(?:\s+(?:alone|the same|as (?:it is|they are)|[\p{L}'’-]+|(?:in|on|at) the [\p{L} ]+))?$/iu;
 const SAYS_HOW_IT_IS = /\b(?:is|are|was|were|looks?|has|have|it|i|we|he|she)\b|['’](?:s|re|m|d|ll) (?!the\b)|^its (?:the|a|an|so|too|for|not|just)\b/iu;
 const MAKES = /^((?:make|turn|get) .+?)(?: look)?(?: (?:a |much |even )?(?:bit |little |lot )?)?[\p{L}-]+er$/iu;
+const INSTEAD = / (?:instead of|rather than) .+$/iu;
 const HOW = /^(?:a (?:bit|little|lot) |much |more |less |even )?[\p{L}-]+$/iu;
 /** What is wrong with the photo, and the wish that mends it. Said beside that wish it is its reason, not a second dose. */
 const FAULT = /^(?:it|this|the (?:photo|picture|pic|image|shot|whole thing|lighting|light|room))(?:['’]?s| is| looks?| seems?| came out)\b/iu;
@@ -110,6 +111,9 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
       const add = (words: string, to = wishes) => { to.push(words); before = words; list = to; };
       if (HOLDS_BY_ITSELF.test(said)) { before = null; isLimit = true; continue; }
       if (LEAVES_AS_IT_IS.test(said) || /^not the\b/iu.test(said)) { add(said, wishes.length > 0 ? wishes : limitsSaidFirst); if (ONLY_THE_REST.test(piece.trim())) before = null; isLimit = true; continue; }
+      // "Brighten the background, like a warmer cream tone instead of this blue-gray" says which color it should have.
+      const color = before && /\b(?:background|backdrop|bg)\b/iu.test(before) && INSTEAD.test(said) ? saidPlainly(`make the background ${said.replace(INSTEAD, '').replace(/^more like |\/[\p{L}-]+/giu, '')}`)?.[0] : null;
+      if (color && /^make the background [\p{L} -]+$/iu.test(color) && serves(color, true)) { list[list.length - 1] = before = color; continue; }
       const makes = before && HOW.test(said) ? MAKES.exec(before)?.[1] : null;
       const whole = makes ? `${makes} ${said}` : said, goesOn = isLimit && (!hasOwnVerb(said) || !said.includes(' '));
       // "I took this at dusk, with a shadow": what goes on with the story is no wish, unless it says how the photo should be or what is wrong with it.
