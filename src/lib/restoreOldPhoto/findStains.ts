@@ -14,6 +14,8 @@ import type { RestoreImage, Stain } from './restoreTypes';
  */
 
 const STAIN_DETECT_EDGE = 320;
+/** At most this share of the brown may be left after the lift. */
+const GONE = 0.45;
 const LOG_LUT = Float32Array.from({ length: 256 }, (_, i) => Math.log(Math.max(10, i)));
 
 function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
@@ -194,6 +196,9 @@ export function findStains(photo: RestoreImage): Stain[] {
   const stains: Stain[] = [], centers: { cx: number; cy: number; rx: number; ry: number }[] = [];
   const minPixels = Math.max(90, Math.round(total * 0.003));
   const maxPixels = Math.round(total * 0.24);
+
+  const toSmallX = w / photo.width, toSmallY = h / photo.height;
+  const onSmall = (stain: Stain): Stain => ({ ...stain, x: stain.x * toSmallX, y: stain.y * toSmallY, width: stain.width * toSmallX, height: stain.height * toSmallY });
 
   const evaluateMap = (cand: Uint8Array, ringPass: boolean) => {
     const { components, labels } = labelComponents(cand, w, h, 8);
@@ -486,30 +491,30 @@ export function findStains(photo: RestoreImage): Stain[] {
       };
       // What is left of a stain already lifted is not another one.
       if (centers.some((other) => Math.hypot((other.cx - place.cx) / Math.max(other.rx, place.rx), (other.cy - place.cy) / Math.max(other.ry, place.ry)) < 0.6)) continue;
-      centers.push(place);
-      const lifts = measured.layers.map((layer) => liftOf(layer, measured.absorption));
-      const [first, ...rest] = lifts;
+      const [first, ...rest] = measured.layers.map((layer) => liftOf(layer, measured.absorption));
       if (!first) continue;
-      stains.push({
-        x: measured.x,
-        y: measured.y,
-        width: measured.width,
-        height: measured.height,
-        columns: measured.columns,
-        rows: measured.rows,
-        ...first,
-        ...(rest.length ? { extra: rest } : {}),
-      });
+      const { x, y, width, height, columns, rows } = measured;
+      const stain: Stain = { x, y, width, height, columns, rows, ...first, ...(rest.length ? { extra: rest } : {}) };
+      // The brown that was seen here has to be gone afterwards; otherwise the outline followed something of the picture.
+      const small = onSmall(stain), lifted = { width: w, height: h, data: new Uint8Array(data) };
+      liftStainsInPlace(lifted, [small]);
+      let was = 0, left = 0, seen = 0;
+      for (let i = 0; i < pw * ph; i += 1) if (region[i]) {
+        const gx = x0 + (i % pw), gy = y0 + Math.floor(i / pw), gi = gy * w + gx;
+        if (gx < small.x || gy < small.y || gx > small.x + small.width || gy > small.y + small.height) continue;
+        seen += 1;
+        was += gb[gi]! - meanGB;
+        left += LOG_LUT[lifted.data[gi * 4 + 1]!]! - LOG_LUT[lifted.data[gi * 4 + 2]!]! - meanGB;
+      }
+      if (seen < comp.pixels * 0.35 || left > was * GONE) continue;
+      centers.push(place);
+      stains.push(stain);
     }
   };
 
   const peelFound = (fromIndex: number) => {
     if (stains.length <= fromIndex) return;
-    const sx = w / photo.width, sy = h / photo.height;
-    liftStainsInPlace(
-      img,
-      stains.slice(fromIndex).map((s) => ({ ...s, x: s.x * sx, y: s.y * sy, width: s.width * sx, height: s.height * sy })),
-    );
+    liftStainsInPlace(img, stains.slice(fromIndex).map(onSmall));
     fillLogs();
   };
 
