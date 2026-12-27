@@ -1,5 +1,5 @@
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
-import { photoNeutral } from '@/lib/color/photoNeutral';
+import { photoLightNeutral, photoNeutral } from '@/lib/color/photoNeutral';
 import type { Selection } from '@/model/Selection';
 
 /**
@@ -41,9 +41,10 @@ export function selectionSampleWeights(
 /**
  * Counts opaque pixels into channel bins. With `weights` (one
  * per pixel, 0 or 1) only weighted pixels count, so the histogram describes only
- * the selected pixels at the same scale as an unselected one.
+ * the selected pixels at the same scale as an unselected one. The color of the light is
+ * read better when the photo's `width` in pixels is known.
  */
-export function histogramFromPixels(pixels: Uint8Array, bins: number, weights: Uint8Array | null = null): HistogramData {
+export function histogramFromPixels(pixels: Uint8Array, bins: number, weights: Uint8Array | null = null, width?: number): HistogramData {
   const histogram = emptyHistogramData(bins);
   const maxBin = bins - 1;
 
@@ -81,6 +82,6 @@ export function histogramFromPixels(pixels: Uint8Array, bins: number, weights: U
     );
   }
 
-  histogram.neutral = photoNeutral(pixels, weights);
+  histogram.neutral = width ? photoLightNeutral(pixels, width, weights) : photoNeutral(pixels, weights);
   return histogram;
 }

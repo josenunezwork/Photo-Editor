@@ -6,10 +6,13 @@ import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/a
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
 
-/** So that the same words said twice do not add the missing light twice. */
+/** So that the same words said twice do not add the missing light, or take haze and too much light away, twice. */
 export function withDraftExposure(stats: PhotoStatistics | null, draft: CreativeAssignmentGraphV1): PhotoStatistics | null {
-  const drafted = draft.operations.find(operation => operation.kind === 'exposure' && operation.scope.kind === 'whole-photo');
-  return stats && drafted?.kind === 'exposure' ? { ...stats, draftExposureMilliEv: drafted.exposureMilliEv } : stats;
+  if (!stats) return stats;
+  const whole = draft.operations.filter(operation => operation.scope.kind === 'whole-photo');
+  const drafted = whole.find(operation => operation.kind === 'exposure');
+  return { ...stats, ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
+    ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
@@ -23,7 +26,8 @@ type CachedVersionEntry = Readonly<{
 }>;
 
 export const PHOTO_STATISTICS_MAX_EDGE = 256;
-export const PHOTO_STATISTICS_WAIT_MS = 250;
+/** On a busy computer the numbers take a second or two; answering without them would give a fixed step, or a question, instead. */
+export const PHOTO_STATISTICS_WAIT_MS = 2500;
 const MAX_CACHED_VERSIONS_PER_RENDERER = 16;
 
 const versionCacheByRenderer = new WeakMap<object, Map<string, CachedVersionEntry>>();

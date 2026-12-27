@@ -25,6 +25,8 @@ export interface FoundSubject {
   readonly person?: boolean;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
+  /** Asked: only a pale product on pale paper is looked for, for Ask. Answered: that is how it was told. */
+  readonly onPaper?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -105,7 +107,7 @@ function compare(mask: Uint8Array, width: number, height: number, seed: Uint8Arr
 /**
  * The last look at a found subject before a person sees it, for Select Subject and Replace Background: the engine and the
  * batch take the finder's answer as it is, and theirs must not move; Ask takes this one only for a thing found by contrast
- * alone (`surelyWhole`). Where the finder went by contrast alone or gave up (`found` null), a product in front of a wall and
+ * alone, and the outline of a pale product on pale paper (`surelyWhole`). Where the finder went by contrast alone or gave up (`found` null), a product in front of a wall and
  * a table is looked for whole; then openings still filled with the old backdrop are cleared. Null when there is still no
  * subject.
  */
@@ -126,6 +128,7 @@ export async function finishFoundSubject(
     const alpha = await atFullSize(pale.seed, pale.width, pale.height, FAINT_EDGE);
     if (alpha?.length === width * height) result = { alpha, unsure: found?.unsure ?? true };
   }
+  if (found?.onPaper) return result === found ? null : { ...result!, onPaper: true };
   // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
   const hue = result === found ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
   if (hue && told) {
@@ -197,7 +200,12 @@ export async function finishFoundSubject(
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
-export interface ThingCutOut { readonly thing: Uint8Array; readonly larger: Uint8Array | null }
+export interface ThingCutOut {
+  readonly thing: Uint8Array;
+  readonly larger: Uint8Array | null;
+  /** Background openings cleared from `thing`, at the click finder's grid size, so mending does not fill them back in. */
+  readonly holes?: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null;
+}
 
 /** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
 export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
@@ -209,7 +217,11 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
   };
   const thing = await cut(found.seed);
-  return thing && { thing, larger: withLarger && found.larger ? await cut(found.larger) : null };
+  return thing && {
+    thing,
+    larger: withLarger && found.larger ? await cut(found.larger) : null,
+    holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
+  };
 }
 
 /** The place in `mask` that lies deepest inside it, from 0 to 1. */

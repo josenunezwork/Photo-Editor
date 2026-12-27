@@ -5,7 +5,7 @@ export const SUBJECT_SELECTION_COPY = {
   subjectShort: 'Subject',
   backgroundShort: 'Background',
   noSubject: 'No subject was found. Try the manual selection tools.',
-  moreThanOneProduct: 'Needs a check: more than one product was found. Try the manual selection tools.',
+  moreThanOneProduct: 'Needs a check: more than one product was found. Select the one you want with Rectangle or Color Range.',
   unavailable: 'Could not select a subject on this device. Try the manual selection tools.',
   stale: 'The photo changed. Select the subject again.',
   progress: 'Selecting subject',

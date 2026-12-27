@@ -209,6 +209,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/toneSampling.ts',
   'src/lib/marketplace/types.ts',
   'src/lib/color/color.ts',
+  'src/lib/color/toneCurveEnds.ts',
   'src/lib/mathUtils.ts',
   'src/lib/bytes.ts',
   'src/lib/retainedBufferBytes.ts',
@@ -296,10 +297,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = 'f1114c9bf230e59391e88bbab567e709680f4eeaa44ee0eb24317ddc6339711d';
-const LOCAL_METHOD_TONE_DIGEST: string = '151ea1b8b2240917a53722b4358068bbdbed1210d2978decc417f7af8ab25d21';
+const LOCAL_METHOD_LOOK_DIGEST: string = 'c93ea985d7fad95f1fc627ef06f57871e1e67de064fedc6bca2226de38889ccd';
+const LOCAL_METHOD_TONE_DIGEST: string = 'f9819a53c6b27023d2e0381288f45c8f20723e5449d7af3a77b3361824626d31';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '151ea1b8b2240917a53722b4358068bbdbed1210d2978decc417f7af8ab25d21';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'f9819a53c6b27023d2e0381288f45c8f20723e5449d7af3a77b3361824626d31';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
