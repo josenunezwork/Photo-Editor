@@ -377,7 +377,9 @@ function shareOut(photo: PhotoPixels, cut: CutThing, zoom: number, part: PixelBo
       own[c] = LINEAR[photo.data[from + c]!]!;
       // The ground is the photo itself with its shade taken off, grain and all; at the thing it goes over into the surface, with grain from elsewhere.
       const seen = near >= 1 ? 0 : Math.max(even * grain.least, Math.min(even * grain.most, own[c]! / light[c]!));
-      const byte = encode(anew <= 0 ? seen : seen * (1 - anew) + even * grain.at(c, u, v) * anew);
+      const drawn = anew <= 0 ? seen : seen * (1 - anew) + even * grain.at(c, u, v) * anew;
+      // Beside the thing what is lighter than that, and no lighter than grain, stays with the ground: taken along it would be a pale speck.
+      const byte = encode(near < 1 && !isLeftOut ? Math.max(drawn, seen) : drawn);
       bare[below + c] = byte; base[c] = LINEAR[byte]!;
       // No more ground may show through than leaves the thing a color there is.
       if (own[c]! < base[c]! * through) through = own[c]! / base[c]!;
