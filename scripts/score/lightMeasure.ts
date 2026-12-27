@@ -37,6 +37,10 @@ function patches(picture: Picture): { across: number; down: number; labs: CieLab
 const mean = (values: readonly number[]): number => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 const inBox = ([left, top, right, bottom]: Box, [x, y]: Point): boolean => x >= left && x <= right && y >= top && y <= bottom;
+/** Whether a place lies inside an outline: the even-odd rule. */
+function insideOutline(outline: readonly Point[], [x, y]: Point): boolean {
+  return outline.reduce((inside, [ax, ay], i) => { const [bx, by] = outline[(i + 1) % outline.length]!; return (ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !inside : inside; }, false);
+}
 /** How near a place lies to the outline of the thing: there the damage itself is a soft step, and says nothing about the mending. */
 function nearOutline(outline: readonly Point[], [x, y]: Point): boolean {
   return outline.some(([ax, ay], i) => {
@@ -60,7 +64,8 @@ export function distance(one: Case, was: Picture, now: Picture): Distance {
     tones[t.l < 35 ? 0 : t.l < 70 ? 1 : 2].push(dl);
     if (Math.hypot(t.a, t.b) < 6 && t.l > 15 && t.l < 97) { grayA.push(da); grayB.push(db); }
     color += Math.hypot(n.a, n.b); colorWas += Math.hypot(t.a, t.b);
-    if (one.face && inBox(one.face, place)) { skinA.push(da); skinB.push(db); skinLight.push(dl); }
+    // What a person looks at: the skin, or the whole thing they said is too dark.
+    if (one.damage.backlit ? insideOutline(one.damage.backlit.outline, place) : one.face && inBox(one.face, place)) { skinA.push(da); skinB.push(db); skinLight.push(dl); }
   });
   // A part of the tones that is hardly there says nothing.
   const [darks, middle, lights] = tones.map(part => part.length >= apart.length * 0.04 ? mean(part) : 0) as [number, number, number];
@@ -73,4 +78,27 @@ export function distance(one: Case, was: Picture, now: Picture): Distance {
     tint: Math.hypot(mean(tintA), mean(tintB)),
     skinColor: skinA.length ? Math.hypot(mean(skinA), mean(skinB)) : null, skinLight: skinLight.length ? mean(skinLight) : null,
   };
+}
+
+/**
+ * Where a person would stop leaving the photo as it is, set by eye on rows of results from bad to good. Color is judged
+ * harder than light: a photo a little lighter than it was is still a good photo, a gray wall with a tint is not. A photo
+ * nobody complained about has to stay nearly as it is.
+ */
+const MENDED = { light: 8, tones: 11, gray: 4, tint: 5.5, skinColor: 7, skinLight: 9, dull: 0.78, gaudy: 1.25 };
+const LEFT_ALONE = { light: 4.5, tones: 7, gray: 2, tint: 2.5, skinColor: 4, skinLight: 5, dull: 0.9, gaudy: 1.15 };
+/** The first thing a person would say of it, or null when it is right. */
+export function complaint(one: Case, d: Distance): string | null {
+  const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;
+  const { light, darks, middle, lights } = d;
+  if (d.gray > bar.gray || d.tint > bar.tint) return 'a tint';
+  if ((d.skinColor ?? 0) > bar.skinColor) return one.face ? 'the skin has a wrong color' : 'a tint';
+  if (light < -bar.light || (d.skinLight ?? 0) < -bar.skinLight) return 'too dark';
+  if (light > bar.light || (d.skinLight ?? 0) > bar.skinLight) return 'too light';
+  if (darks > bar.tones) return 'the darks are gray';
+  if (lights < -bar.tones) return 'the lights are gray';
+  if (Math.max(Math.abs(darks), Math.abs(middle), Math.abs(lights)) > bar.tones) return 'hard contrast';
+  if (d.colorful < bar.dull) return 'dull colors';
+  if (d.colorful > bar.gaudy) return 'gaudy colors';
+  return null;
 }
