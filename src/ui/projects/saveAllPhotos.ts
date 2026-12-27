@@ -10,7 +10,7 @@ import { tabsSettled } from '@/ui/layout/stepPhoto';
 import { collectProjectOwedTabIds, collectSavedProjectTabIds, documentIsBeingWritten } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
-import { beginSaveTogether, endSaveTogether, setSaveTogetherDocument, type SaveTogetherRun } from './saveTogether';
+import { saveTogether, type SaveTogetherRun } from './saveTogether';
 
 export interface UnsavedPhoto { readonly tabId: string; readonly documentId: string; readonly title: string }
 export interface SaveAllResult {
@@ -80,6 +80,28 @@ function projectlessPhotoIds(photos: readonly UnsavedPhoto[], readActions: () =>
     ids.add(documentId);
   }
   return ids;
+}
+
+function defaultSaveTogetherName(now: Date = new Date()): string {
+  const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(now);
+  return `Photos, ${date}`;
+}
+
+function beginSaveTogether(name: string = defaultSaveTogetherName()): SaveTogetherRun {
+  const run: SaveTogetherRun = { name, currentDocumentId: null, projectId: null, projectName: null, savedCount: 0 };
+  saveTogether.run = run;
+  return run;
+}
+
+function setSaveTogetherDocument(run: SaveTogetherRun | null, documentId: string | null): void {
+  if (run && saveTogether.run === run) run.currentDocumentId = documentId;
+}
+
+function endSaveTogether(run: SaveTogetherRun): void {
+  if (saveTogether.run === run) {
+    run.currentDocumentId = null;
+    saveTogether.run = null;
+  }
 }
 
 /** Settles with the last run asked for, whatever became of it. */

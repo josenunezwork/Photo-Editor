@@ -1,7 +1,7 @@
 /**
  * Holds the shared project for one Save All "One Project" run so only the new photos owned by
- * that run join the first photo's project instead of creating one project each. Always cleared in
- * the run's `finally`.
+ * that run join the first photo's project instead of creating one project each. `saveAllPhotos.ts`
+ * starts it and always clears it in the run's `finally`; only what the editor's own Save reads is here.
  */
 export interface SaveTogetherRun {
   readonly name: string;
@@ -11,31 +11,10 @@ export interface SaveTogetherRun {
   savedCount: number;
 }
 
-let activeRun: SaveTogetherRun | null = null;
-
-function defaultSaveTogetherName(now: Date = new Date()): string {
-  const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(now);
-  return `Photos, ${date}`;
-}
-
-export function beginSaveTogether(name: string = defaultSaveTogetherName()): SaveTogetherRun {
-  const run: SaveTogetherRun = {
-    name,
-    currentDocumentId: null,
-    projectId: null,
-    projectName: null,
-    savedCount: 0,
-  };
-  activeRun = run;
-  return run;
-}
-
-export function setSaveTogetherDocument(run: SaveTogetherRun | null, documentId: string | null): void {
-  if (run && activeRun === run) run.currentDocumentId = documentId;
-}
+export const saveTogether: { run: SaveTogetherRun | null } = { run: null };
 
 export function readSaveTogether(documentId: string): SaveTogetherRun | null {
-  return activeRun && activeRun.currentDocumentId === documentId ? activeRun : null;
+  return saveTogether.run?.currentDocumentId === documentId ? saveTogether.run : null;
 }
 
 export function recordSaveTogether(run: SaveTogetherRun, projectId: string, projectName: string): void {
@@ -46,11 +25,4 @@ export function recordSaveTogether(run: SaveTogetherRun, projectId: string, proj
     run.savedCount += 1;
   }
   run.projectName = projectName;
-}
-
-export function endSaveTogether(run: SaveTogetherRun): void {
-  if (activeRun === run) {
-    run.currentDocumentId = null;
-    activeRun = null;
-  }
 }
