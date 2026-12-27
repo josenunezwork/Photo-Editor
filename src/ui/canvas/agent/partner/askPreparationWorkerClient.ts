@@ -1,3 +1,4 @@
+import type { AskSetFrame, cutAskSetFrame } from './askSetFrame';
 import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
@@ -553,6 +554,14 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       const fallback = await executeAskPreparationRequest({ id: 0, kind: 'set-tile-render', payload });
       if (!fallback.response.ok || fallback.response.kind !== 'set-tile-render') return null;
       return fallback.response.result;
+    },
+
+    /** The photo in its frame, or null without a worker. The pixels are handed over: `rgba` is empty after a call that reached one. */
+    async cutSetFrame(rgba: Uint8Array, size: { readonly width: number; readonly height: number }, frame: AskSetFrame): Promise<ReturnType<typeof cutAskSetFrame> | null> {
+      const whole = rgba.buffer instanceof ArrayBuffer && rgba.byteLength === rgba.buffer.byteLength ? rgba.buffer : null;
+      const response = await callWorker(id => ({ request: { id, kind: 'set-frame', rgba, size, frame }, transfer: whole ? [whole] : undefined }));
+      if (response && !response.ok) throw new Error(response.error);
+      return response?.ok && response.kind === 'set-frame' ? response.cut : null;
     },
 
     async resolveAskObjectCutout(

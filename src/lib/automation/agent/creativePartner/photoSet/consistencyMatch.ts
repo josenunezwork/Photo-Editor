@@ -167,7 +167,14 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
         if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
         paper = null;
       }
-      if (paper && !photo.smooth) { paper = null; replace = true; operations = []; }
+      if (paper && !photo.smooth) { paper = null; replace = true; }
+      // A table's edge or a window's light behind the product leaves no sure outline to cut along: such a photo only gets
+      // the set's light, or stays as it is and is named. Asked for the background alone, a person looks at the cut itself.
+      if (replace && wants.has('light')) {
+        replace = false;
+        if (!read && !other) operations = byPaper(photo);
+        if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
+      } else if (replace) operations = [];
       if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found) unable = found; }
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
