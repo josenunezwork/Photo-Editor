@@ -273,7 +273,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
               <button className={BUTTON_SECONDARY} {...busyRefusal(locked, choose)} type="button">{COPY.add}</button>
             </div>
             <ul aria-label={COPY.list} className="min-h-0 flex-1 overflow-y-auto" ref={list}>
-              {photos.map((photo) => <ConvertPhotoRow bytes={bytesOf(photo)} flat={plan.format === 'jpeg'} key={photo.id} locked={locked} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />)}
+              {photos.map((photo) => <ConvertPhotoRow bytes={bytesOf(photo)} flat={plan.format === 'jpeg'} key={photo.id} locked={locked} longEdge={plan.longEdge} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />)}
             </ul>
           </> : reading ? <WaitRows name={COPY.title} rowClassName="h-12" rows={6} status={COPY.reading} />
             : <div className={`grid flex-1 place-items-center rounded-floating border border-dashed ${dragging ? 'border-transparent' : 'border-control'}`}>

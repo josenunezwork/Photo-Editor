@@ -12,7 +12,7 @@ export const PROJECT_VERSION_SAVE_COPY = {
   notAttached: 'This version could not be added to the project. Check the photo and try again.',
   unconfirmed: 'Saving was interrupted. Check Versions before saving again.',
   blocked: 'This version could not be added to the project.',
-  failed: 'This version could not be prepared.',
+  failed: 'This version could not be prepared, and your open photo is unchanged. Try Save Version again.',
   retry: 'Try Again',
   evictionTitle: 'Version Limit Reached',
   evictionBody: (description: string, bytesLabel: string, maxUnpinned: number) =>

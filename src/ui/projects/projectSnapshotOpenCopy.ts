@@ -20,7 +20,7 @@ export const PROJECT_SNAPSHOT_OPEN_COPY = {
   list: 'Photos',
   progress: 'Opening progress',
   unconfirmed: 'Some photos may have opened. Check your tabs before opening them again.',
-  refused: 'This photo could not be opened.',
+  refused: 'This photo could not be opened; the saved photo is unchanged. Close this and try opening it on its own.',
   busy: 'Another document action is in progress. Close this and try again when it finishes.',
   opened: 'Opened',
   opening: 'Opening…',

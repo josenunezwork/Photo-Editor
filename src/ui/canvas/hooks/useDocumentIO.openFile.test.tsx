@@ -162,7 +162,8 @@ it.each([true, false])('blames no file when the photo display does not start, an
   await result.current.openFileByMode(read(disk, 'a.gimpshop'), 'open');
   await result.current.openFileList([read(disk, 'a.gimpshop'), read(disk, 'b.gimpshop'), read(disk, 'c.gimpshop')]);
   expect(start).toHaveBeenCalledTimes(2);
-  expect(showToast.mock.calls).toEqual(told ? [] : [['why', 'error'], ['why', 'error']]);
+  const reload = { label: 'Reload', run: expect.any(Function) };
+  expect(showToast.mock.calls).toEqual(told ? [] : [['why', 'error', reload], ['why', 'error', reload]]);
   expect(tabs().map((tab) => tab.kind)).toEqual(['empty']);
 });
 

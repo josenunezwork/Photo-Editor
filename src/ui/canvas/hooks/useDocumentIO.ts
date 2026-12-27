@@ -269,6 +269,18 @@ export interface DocumentLifecyclePorts {
   readonly tabTransitionRef: { current: boolean };
 }
 
+function displayReloadAction(error: unknown) {
+  return error instanceof PhotoDisplayRefusal && !error.told
+    ? { label: 'Reload', run: () => window.location.reload() }
+    : undefined;
+}
+
+function showOpenFailureToast(showToast: ShowNotification, message: string, error: unknown): void {
+  const action = displayReloadAction(error);
+  if (action) showToast(message, 'error', action);
+  else showToast(message, 'error');
+}
+
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
 
 /**
@@ -1679,7 +1691,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } else if (!storageFailure && options.onFailure) {
         options.onFailure(error);
       } else if (!storageFailure && !noDisplay?.told && !options.takesFailure?.(error)) {
-        const failureAction = options.failureAction?.(error);
+        const failureAction = options.failureAction?.(error) ?? displayReloadAction(error);
         const message = fileOpenFailure(
           error,
           options.origin?.name ? IO_COPY.openNamed(options.origin.name) : IO_COPY.openTab,
@@ -2171,7 +2183,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport: restoreSavedViewport, showToast: showInstalledDocumentToast,
       });
     } catch (error) {
-      showToast(fileOpenFailure(error, IO_COPY.openTab, file.name), 'error');
+      showOpenFailureToast(showToast, fileOpenFailure(error, IO_COPY.openTab, file.name), error);
       return false;
     }
   }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, restoreSavedViewport, showInstalledDocumentToast, showToast]);
@@ -4088,7 +4100,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (opening?.signal.aborted) return createOpenFileResult(false);
         if (options.onOpenFailure) options.onOpenFailure(error);
         else if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
-        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
+        else showOpenFailureToast(showToast, fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), error);
         return createOpenFileResult(false);
       } finally {
         opening?.end();
@@ -4153,7 +4165,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         onOpenFailure: (error) => {
           if (error instanceof PhotoDisplayRefusal) {
             noDisplay = true;
-            if (!error.told) showToast(error.message, 'error');
+            if (!error.told) showOpenFailureToast(showToast, error.message, error);
           } else failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
         },
         onCancelled: () => { cancelled = true; },
@@ -4732,7 +4744,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     try {
       assertOwner();
       await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast,
-        again: () => { replace(file).catch((error: unknown) => { showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(file.name)), file.name), 'error'); }); } });
+        again: () => { replace(file).catch((error: unknown) => { showOpenFailureToast(showToast, fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(file.name)), file.name), error); }); } });
     } finally {
       nextSource.kept?.release();
     }
@@ -4762,7 +4774,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
         if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
         if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
-        else showToast(fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(first.name)), first.name), 'error');
+        else showOpenFailureToast(showToast, fileOpenFailure(error, pixelFailureReason(REPLACE_CONTENTS_COPY.failed(first.name)), first.name), error);
       }
       return;
     }

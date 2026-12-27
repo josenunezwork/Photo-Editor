@@ -107,4 +107,4 @@ export function rendererFirstUseFailure(told: boolean): string {
   return `The photo display could not start. Your photos are fine and unchanged.${told ? '' : ' Try opening the photo again.'}`;
 }
 /** The display's own code did not arrive: no connection, or a newer version of the app has replaced it. */
-export const rendererLoadFailure = 'The photo display could not load. Your photos are fine and unchanged. Check your internet connection and try again, or reload the page.';
+export const rendererLoadFailure = 'The photo display could not load. Your photos are safe and unchanged; reload the page, or check your internet connection and try again.';

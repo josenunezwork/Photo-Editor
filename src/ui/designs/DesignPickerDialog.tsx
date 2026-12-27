@@ -1,9 +1,10 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import { ImagePlus, RotateCcw } from 'lucide-react';
 import { DESIGN_CATALOG, DESIGN_GROUPS, designById, designSizePreset, layOutDesign, type DesignGroupId, type DesignSizeId, type DesignSpec } from '@/lib/design/designCatalog';
 import { CURATED_DESIGN_COLOR_SETS, curatedDesignColorSet, derivePhotoColorSet, type DesignColorSet, type DesignColorSetId } from '@/lib/design/designColorSets';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { isPhotoFile, PHOTO_ACCEPT, readOpenPhotoTabs } from '@/ui/dialogs/multiPhotoDocument';
@@ -38,11 +39,11 @@ export function readOpenDesignPhotos(): Readonly<Record<number, CustomFramePhoto
   ]));
 }
 
-const DesignThumbnailTile = memo(function DesignThumbnailTile({ chosen, design, onPick }: { readonly chosen: boolean; readonly design: DesignSpec; readonly onPick: (d: DesignSpec) => void }) {
+const DesignThumbnailTile = memo(function DesignThumbnailTile({ chosen, design, onPick, tabStop }: { readonly chosen: boolean; readonly design: DesignSpec; readonly onPick: (d: DesignSpec) => void; readonly tabStop: boolean }) {
   const size = designSizePreset(design.sizes[0]), cs = curatedDesignColorSet(design.defaultColorSet);
   const laid = useMemo(() => layOutDesign(design, size, cs.palette), [cs.palette, design, size]), s = Math.min(132 / size.w, 132 / size.h);
   return (
-    <button aria-pressed={chosen} className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating p-2 text-left ' + choiceCard(chosen)} data-design-tile={design.id} data-dialog-choice="" onClick={() => onPick(design)} type="button">
+    <button aria-pressed={chosen} className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating p-2 text-left ' + choiceCard(chosen)} data-design-tile={design.id} data-dialog-choice="" onClick={() => onPick(design)} tabIndex={tabStop ? 0 : -1} type="button">
       <span className="grid h-[138px] w-full place-items-center rounded bg-canvas p-1.5"><span className="block overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.18)]" style={{ width: Math.max(48, Math.round(size.w * s)), height: Math.max(48, Math.round(size.h * s)) }}><DesignDrawing design={laid} fallbackInk={cs.palette.muted} frameGround={cs.palette.frame} /></span></span>
       <span className="w-full truncate text-center text-[11px] font-medium leading-4 text-primary">{design.name}</span>
     </button>
@@ -98,6 +99,25 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
   const activeColorSet = useMemo(() => allColorSets.find((e) => e.id === colorSetId) ?? CURATED_DESIGN_COLOR_SETS[0]!, [allColorSets, colorSetId]);
   const laid = useMemo(() => layOutDesign(design, activeSize, activeColorSet.palette), [activeColorSet.palette, activeSize, design]);
   const pickDesign = (next: DesignSpec) => { setDesignId(next.id); setSizeId(next.sizes[0]); setColorSetId((c) => (c === 'from-photo' && next.photos.length > 0 ? 'from-photo' : next.defaultColorSet)); setTargetFrame(0); };
+  const activeTileId = visibleDesigns.some((e) => e.id === design.id) ? design.id : visibleDesigns[0]?.id;
+  const moveGalleryFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const from = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-design-tile]') : null;
+    if (!from) return;
+    const tiles = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-design-tile]')];
+    const currentIndex = tiles.indexOf(from);
+    if (currentIndex < 0) return;
+    const columns = inferGridColumnsFromContainer(event.currentTarget, '[data-design-tile]', 3);
+    const nextIndex = nextGridIndex(event.key, currentIndex, tiles.length, columns);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = tiles[nextIndex];
+    if (!next || next === from) return;
+    next.focus();
+    next.scrollIntoView?.({ block: 'nearest' });
+    const nextSpec = visibleDesigns.find((entry) => entry.id === next.dataset.designTile);
+    if (nextSpec) pickDesign(nextSpec);
+  };
 
   const assignFiles = (files: readonly File[], startIndex: number) => {
     const images = files.filter(isPhotoFile);
@@ -195,8 +215,8 @@ function DesignPickerContent({ onOpenChange, open }: { readonly onOpenChange: (o
               <button aria-selected={group === entry.id} className={'focus-ring h-7 rounded px-2.5 text-[12px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro ' + (group === entry.id ? 'bg-control-fill-hover text-primary shadow-[inset_0_0_0_1px_var(--control-edge)]' : 'text-secondary hover:bg-control-fill hover:text-primary')} data-design-group={entry.id} key={entry.id} onClick={() => setGroup(entry.id)} ref={entry.id === 'all' ? firstRef : undefined} role="tab" type="button">{entry.label}</button>
             ))}
           </div>
-          <div className="grid h-[476px] grid-cols-3 content-start gap-2.5 overflow-y-auto pr-1 [scrollbar-gutter:stable]" data-design-gallery="">
-            {visibleDesigns.map((entry) => <DesignThumbnailTile chosen={entry.id === design.id} design={entry} key={entry.id} onPick={pickDesign} />)}
+          <div className="grid h-[476px] grid-cols-3 content-start gap-2.5 overflow-y-auto pr-1 [scrollbar-gutter:stable]" data-design-gallery="" onKeyDown={moveGalleryFocus}>
+            {visibleDesigns.map((entry) => <DesignThumbnailTile chosen={entry.id === design.id} design={entry} key={entry.id} onPick={pickDesign} tabStop={entry.id === activeTileId} />)}
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-3">
