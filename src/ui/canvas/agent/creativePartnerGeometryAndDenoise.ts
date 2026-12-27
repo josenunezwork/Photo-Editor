@@ -560,6 +560,8 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
         targetSize: { width: targetWidth, height: targetHeight },
         targetFill,
         shadow: floorShadow ? 'rebuild' : (sourceAlphaCutout ? 'none' : 'keep'),
+        // The shade of a wall that fades is found only in rags; none looks better than that.
+        leaveOutTornShadow: true,
         shadowStrength,
         allowNearBottomShadow: floorShadow !== null,
         sweep,
