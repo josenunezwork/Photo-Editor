@@ -57,10 +57,10 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   ],
   'editor.layer.add-text-layer': [
     { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'words' },
-    // What is left out is as the Text tool has it; the words stand in the middle.
+    // Color and place have to be chosen for the photo: the Text tool's black, in the middle, runs across a face. The rest is as the tool has it.
+    color('color'), oneOf('place', PLACES),
     ...[
-      whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE),
-      color('color'), oneOf('align', ALIGNS), oneOf('place', PLACES), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+      whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE), oneOf('align', ALIGNS), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
     ].map((spec): EditorCommandParamSpec => ({ ...spec, optional: true })),
   ],
   'editor.layer.words-on-photo': [

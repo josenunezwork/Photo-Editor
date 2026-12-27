@@ -66,18 +66,18 @@ function ungroupLayer(document: Document, { layer: row }: { readonly layer: numb
 interface AddTextValues {
   readonly words: string;
   readonly size?: number;
-  readonly color?: string;
+  readonly color: string;
   readonly align?: TextAlign;
-  readonly place?: CanvasAnchor;
+  readonly place: CanvasAnchor;
   readonly font?: string;
 }
 
-function addText({ height, width }: Document, { align, color, font, place = 'center', size: given, words }: AddTextValues): Refusal {
-  const { addTextLayer, foregroundColor, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
+function addText({ height, width }: Document, { align, color, font, place, size: given, words }: AddTextValues): Refusal {
+  const { addTextLayer, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
   const size = given ?? (textFontSizeAutomatic ? startingTextFontSize(width, height) : toolOptions.textFontSize);
   // What has no value here starts as it does in the window.
   const style = {
-    align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color: color ?? foregroundColor, content: words,
+    align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color, content: words,
     fontFamily: TEXT_FONT_OPTIONS.find(({ label }) => label === font)?.value ?? toolOptions.textFontFamily, fontSize: size,
     italic: toolOptions.textItalic, letterSpacing: toolOptions.textLetterSpacing, lineHeight: toolOptions.textLineHeight,
   };
