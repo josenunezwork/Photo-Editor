@@ -52,6 +52,8 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   glow: 'Glow',
   inverted: 'Inverted',
   cropped: 'Cropped',
+  resized: 'Resized',
+  croppedAndResized: 'Cropped and resized',
   straightened: 'Straightened',
   extendedSquare: 'Extended to 1:1',
   centred: 'Centered',

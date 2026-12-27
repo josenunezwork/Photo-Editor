@@ -3,6 +3,7 @@ import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequ
 import { measuredEnhancement } from './measuredEnhancement';
 import { MARK_REMOVAL_INITIAL_PERMILLE, readMarkRemovalRequest } from './markRemovalRequest';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
+import { readNewSizeV1, sizeAfterFrameV1 } from './newSizeRequest';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -170,6 +171,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   markRemovalReady?: boolean;
   markRemovalInMarkedArea?: boolean;
   stepOffset?: number;
+  /** The words are for many photos, each of a size of its own: none of them is made smaller here. */
+  keepsPhotoSizes?: true;
 }>;
 
 type ProgramConversation = CreativeAssignmentConversationV1<CreativeAssignmentLayerProgramV1>;
@@ -1958,6 +1961,12 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (leftPixels + topPixels + rightPixels + bottomPixels === 0 && !wholePhotoCrop(request.program)) return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
     return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
   }
+  const newSize = readNewSizeV1(wording, request.attempt.source, wholePhotoCrop(request.program));
+  if (newSize) {
+    const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
+    if (request.attempt.origin !== 'local' || request.keepsPhotoSizes) return one({ operation: null, scope: wholeScope, support: 'guided' });
+    return one({ operation: newSize, scope: wholeScope, support: supportAt(request, newSize, wholeScope) });
+  }
   const cropIntent = readCropIntentV1(wording);
   if (cropIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -2359,12 +2368,12 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
       }
     }
   }
-  const parsed = words.flatMap(wording => {
+  const parsed = sizeAfterFrameV1(words.flatMap(wording => {
     const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain);
     // Keep a recipe's own native order inside its step, even when several steps are requested.
     return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
       .map(item => ({ wording, ...item }));
-  });
+  }), request.attempt.source);
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {

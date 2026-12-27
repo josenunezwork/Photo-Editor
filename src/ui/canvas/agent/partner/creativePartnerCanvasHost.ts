@@ -54,6 +54,7 @@ import { CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_SUBMISSION_C
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import {
   cropOperationFromRectV1,
+  cropOutputForV1,
   cropRectFromOperationV1,
   creativeAssignmentFrameFollowUpV1,
   findWholePhotoCropV1,
@@ -2869,7 +2870,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         true,
       );
       const nextCrop = { ...cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight),
-        ...(curCrop.outputSquarePixels === undefined ? {} : { outputSquarePixels: curCrop.outputSquarePixels }) };
+        ...cropOutputForV1(clamped, curCrop) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
     previewLocalWords: text => disposed || recovering || publishing ? null : controller.host.previewLocalWords?.(text) ?? null,

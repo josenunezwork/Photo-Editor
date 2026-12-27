@@ -353,6 +353,7 @@ function localCompilerServesWords(words: string, geometry = false): boolean {
       currentDraft: null,
       scope: { kind: 'whole-photo' },
       text: query,
+      keepsPhotoSizes: true,
       photoStatistics: null,
       ...(geometry ? { straightenProposal: { confident: true, angleMillidegrees: 1000 } as const } : {}),
     });

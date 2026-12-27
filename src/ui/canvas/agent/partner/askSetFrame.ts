@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
+import { cropOutputForV1, cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
 import { setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CropOperation } from '@/lib/document/documentGeometry';
@@ -28,7 +28,7 @@ export function askSetFrame(target: Size, operations: readonly CreativeAssignmen
   }
   const square = crop?.outputSquarePixels ?? 0;
   if (!angle && !square && out.x === 0 && out.y === 0 && out.w === target.width && out.h === target.height) return null;
-  return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...(square > 0 ? { outputSquarePixels: square } : {}) };
+  return { kind: 'crop', x: out.x, y: out.y, width: out.w, height: out.h, ...(angle ? { angle } : {}), ...cropOutputForV1(out, crop) };
 }
 
 /** The frame cut from a photo's pixels, for a preview. An unturned frame copies pixels; a turned one samples them in linear light. */

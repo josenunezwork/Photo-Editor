@@ -107,7 +107,13 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   const changed = result.graph.operations.filter(operation => old.get(operation.instanceId) !== JSON.stringify(operation));
   const gone = before?.graph.operations.filter(operation => !result.graph.operations.some(kept => kept.instanceId === operation.instanceId)) ?? [];
   const takesBack = before !== null && (['undo', 'first', 'reset'].includes(creativeAssignmentFollowUpV1(text)?.kind ?? '') || namesCreativeAssignmentChangeToUndoV1(text) || gone.length > 0);
-  let steps = changed.map(operation => stepOf(operation));
+  // A frame and its new size are one operation, and two things a person asked for.
+  let steps = changed.flatMap(operation => {
+    if (operation.kind !== 'crop' || !operation.outputHeightPixels) return [stepOf(operation)];
+    const width = operation.outputSquarePixels!, { leftPixels, topPixels, rightPixels, bottomPixels } = operation;
+    const size = step(['image.image-size'], { width, height: operation.outputHeightPixels, percent: width / EXAM_PHOTO.width * 100, unit: 'px' });
+    return leftPixels + topPixels + rightPixels + bottomPixels > 0 ? [stepOf(operation), size] : [size];
+  });
   if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])])];
   else if (named && steps.length > 0) {
     const look = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];

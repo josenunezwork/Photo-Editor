@@ -29,8 +29,9 @@ import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentAlreadySatisfiedKindV1,
   creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, readCreativeAssignmentTargetPartV1,
-  type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
+  splitLocalCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
+import { saysSharpenBeforeSizeV1 } from './newSizeRequest';
 
 /**
  * MAGIC1 L5: Ask's reply line. The one product sentence a domain module writes, because it is a
@@ -135,6 +136,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
   croppedToArea: 'Cropped to the marked area',
   croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
+  resizedTo: (width: number, height: number) => `Resized to ${dimensionText(width, height)}`,
+  resizedBeforeSharpening: 'I resized it before sharpening, so it stays crisp.',
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
   croppedWider: (little: boolean) => little ? 'Cropped a little wider' : 'Cropped wider',
@@ -635,8 +638,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const afterCrop = findWholePhotoCropV1(after);
     const uncropped = !afterCrop || (afterCrop.leftPixels === 0 && afterCrop.topPixels === 0 && afterCrop.rightPixels === 0 && afterCrop.bottomPixels === 0);
     const cropIntent = readCropIntentV1(repairedInput.text);
-    const outputEdge = afterCrop?.outputSquarePixels ?? 0;
-    const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
+    const newHeight = afterCrop?.outputHeightPixels ?? 0, outputEdge = newHeight > 0 ? 0 : afterCrop?.outputSquarePixels ?? 0;
+    const beforeCrop = findWholePhotoCropV1(before);
+    const isFrameNew = (['leftPixels', 'topPixels', 'rightPixels', 'bottomPixels'] as const).some(side => (beforeCrop?.[side] ?? 0) !== (afterCrop?.[side] ?? 0));
+    const frameWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
       : !cropIntent && readCropToAreaIntentV1(repairedInput.text, true) ? copy.croppedToArea
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
@@ -645,6 +650,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
             ? copy.croppedWider(cropIntent?.kind === 'wider' ? cropIntent.scale === 'small' : Boolean(follow?.small))
             : afterCrop.aspectWidth > 0 && afterCrop.aspectHeight > 0 ? copy.croppedAspect(afterCrop.aspectWidth, afterCrop.aspectHeight)
               : copy.cropped;
+    const sizeWords = newHeight > 0 ? copy.resizedTo(afterCrop!.outputSquarePixels!, newHeight) : null;
+    const cropWords = sizeWords === null ? frameWords : isFrameNew ? `${frameWords} and ${lower(sizeWords)}` : sizeWords;
     if (cropChanges.length === changes.length) {
       const cropPart: CreativeAssignmentReplyPartV1 = Object.freeze({
         quality: copy.cropQuality,
@@ -653,7 +660,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       return reply(cropWords, true, Object.freeze([cropPart]));
     }
     if (singleIntentListed.length > 0) {
-      return reply(capitalise(joinWords([...singleIntentListed.map(item => item.words), lower(cropWords)], 'and')));
+      const said = capitalise(joinWords([...singleIntentListed.map(item => item.words), ...(sizeWords !== null && isFrameNew ? [lower(frameWords), lower(sizeWords)] : [lower(cropWords)])], 'and'));
+      return reply(sizeWords !== null && saysSharpenBeforeSizeV1(splitLocalCreativeAssignmentSubmissionV1(repairedInput.text)) ? `${said}. ${copy.resizedBeforeSharpening}` : said);
     }
   }
   const colours = changes.filter(change => change.kind === 'color-range');
@@ -952,7 +960,8 @@ export function describeCreativeAssignmentInspectionV1(
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
     const outputEdge = curCrop?.outputSquarePixels ?? 0;
-    if (outputEdge > 0) items.push(lower(copy.croppedSquarePixels(outputEdge)));
+    if (curCrop?.outputHeightPixels) items.push(lower(copy.resizedTo(outputEdge, curCrop.outputHeightPixels)));
+    else if (outputEdge > 0) items.push(lower(copy.croppedSquarePixels(outputEdge)));
     else if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
       items.push(curCrop.aspectWidth > 0 && curCrop.aspectHeight > 0 ? lower(copy.croppedAspect(curCrop.aspectWidth, curCrop.aspectHeight)) : lower(copy.cropped));
     }
@@ -1114,7 +1123,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'crop':
         if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0 || (op.outputSquarePixels ?? 0) > 0) {
-          record('cropped', 840);
+          record(!op.outputHeightPixels ? 'cropped' : op.aspectWidth > 0 ? 'cropped and resized' : 'resized', 840);
         }
         break;
       case 'straighten':

@@ -222,7 +222,7 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
         break;
       case 'crop':
         if (num(op.leftPixels) > 0 || num(op.topPixels) > 0 || num(op.rightPixels) > 0 || num(op.bottomPixels) > 0 || num(op.aspectWidth) > 0 || num(op.outputSquarePixels) > 0) {
-          push(op, COPY.cropped);
+          push(op, !op.outputHeightPixels ? COPY.cropped : num(op.aspectWidth) > 0 ? COPY.croppedAndResized : COPY.resized);
         }
         break;
       case 'straighten':

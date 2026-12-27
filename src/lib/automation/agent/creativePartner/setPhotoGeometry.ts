@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { cropOperationFromRectV1, cropRectFromOperationV1 } from './cropOperationRect';
+import { cropOperationFromRectV1, cropOutputForV1, cropRectFromOperationV1 } from './cropOperationRect';
 import type { CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
 
 /**
@@ -66,7 +66,7 @@ export function recenterSetCrop(operations: readonly Operation[], size: Size, su
     const placed = cropOperationFromRectV1(size, {
       x: subject.x + (subject.width - rect.w) / 2, y: subject.y + (subject.height - rect.h) / 2, w: rect.w, h: rect.h,
     }, op.aspectWidth, op.aspectHeight);
-    return op.outputSquarePixels ? { ...placed, outputSquarePixels: op.outputSquarePixels } : placed;
+    return { ...placed, ...cropOutputForV1(rect, op) };
   });
 }
 
