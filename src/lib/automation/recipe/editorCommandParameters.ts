@@ -38,7 +38,7 @@ function ownDataRecord(source: unknown): Record<string, unknown> | null {
 /**
  * Validate a caller-supplied record against a command's declared specs.
  *
- * Every declared parameter that is not optional is required and every value is checked exactly:
+ * Every declared parameter is required unless it is optional or has a `default`, which stands in for it. Every value is checked exactly:
  * an out-of-range number is `params-out-of-bounds`, never a clamp. Clamping is
  * the dialog's job — at an automation boundary it is a silent lie about what
  * ran.
@@ -65,7 +65,8 @@ export function parseEditorCommandParameters(
 
   for (const spec of specs) {
     if (!OWN_PROPERTY.call(candidate, spec.name)) {
-      if (spec.optional) continue;
+      if (spec.default !== undefined) parsed[spec.name] = spec.default;
+      if (spec.default !== undefined || spec.optional) continue;
       return { code: 'params-missing', ok: false };
     }
 

@@ -6,7 +6,7 @@ import type {
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
 import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
-import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText, numberText, roundForDisplay } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
   readonly width: number;
@@ -171,6 +171,27 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   squareEdgeLabel: 'Square side (px)',
   longEdgeHelp: 'Smaller photos keep their original dimensions without upscaling.',
   squareHelp: 'Centers each photo in a square and pads smaller photos at their original size.',
+  squareEnlargeHelp: 'Centers each photo in a square and enlarges smaller photos to fill it.',
+  enlargeSquare: {
+    off: (smaller: number, total: number, target: number) => {
+      if (total === 1) return `1 photo is smaller than ${target} px, so its product comes out smaller.`;
+      if (smaller === total) return `All ${countNoun(total, 'photo')} are smaller than ${target} px, so their products come out smaller.`;
+      if (smaller === 1) return `1 of ${countNoun(total, 'photo')} is smaller than ${target} px, so its product comes out smaller.`;
+      return `${countText(smaller)} of ${countNoun(total, 'photo')} are smaller than ${target} px, so their products come out smaller.`;
+    },
+    on: (smaller: number, largestFactor: number) => {
+      const rounded = roundForDisplay(largestFactor, 1);
+      const factor = rounded >= 1.1 ? `${numberText(rounded, 1)}×` : null;
+      const soft = rounded >= 2;
+      if (smaller === 1) {
+        return `1 photo is enlarged to fill the square${factor ? `, ${factor}` : ''}.${soft ? ' It may look soft.' : ''}`;
+      }
+      return `${countNoun(smaller, 'photo')} are enlarged to fill the square${factor ? `, up to ${factor}` : ''}.${soft ? ' They may look soft.' : ''}`;
+    },
+    onUnknown: 'Smaller photos are enlarged to fill the square.',
+    enlarge: (smaller: number) => (smaller === 1 ? 'Enlarge It' : 'Enlarge Them'),
+    keepSize: (smaller: number) => (smaller === 1 ? 'Keep Its Size' : 'Keep Their Size'),
+  },
   mixedDimensions: (buckets: readonly DimensionBucket[]) => {
     const sizes = buckets.slice(0, 3).map(({ width, height, count }) =>
       `${count} at ${dimensionText(width, height)}`);

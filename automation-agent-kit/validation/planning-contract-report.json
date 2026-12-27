@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9469,
-        8528
+        9543,
+        8602
       ]
     },
     "project-invalid-valid": {
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        10118,
-        9177,
-        9177
+        10192,
+        9251,
+        9251
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
