@@ -90,7 +90,7 @@ function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[]
   // A point here and there is enough to tell the pieces apart.
   const every = Math.max(1, Math.floor(way.length / count / 16));
   const samples = Math.ceil(way.length / every);
-  const sx = new Float32Array(samples), sy = new Float32Array(samples), sp = new Int16Array(samples);
+  const sx = new Float64Array(samples), sy = new Float64Array(samples), sp = new Int16Array(samples);
   let m = 0;
   for (let k = 0; k < way.length; k += every) {
     sx[m] = way[k]!.x; sy[m] = way[k]!.y;
@@ -111,24 +111,24 @@ function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[]
     for (let x = 0; x < w; x += 1) {
       const i = row + x;
       if (!(cover[i]! > 0)) continue;
-      let nearest = Infinity, best = 0;
+      let nearest = Infinity, best = -1;
       const cx = x >> shift, x0 = Math.max(0, cx - 1), x1 = Math.min(gw - 1, cx + 1);
       for (let gy = y0; gy <= y1; gy += 1) {
         const gRow = gy * gw;
         for (let gx = x0; gx <= x1; gx += 1) {
           for (let k = head[gRow + gx]!; k >= 0; k = next[k]!) {
             const dx = sx[k]! - x, dy = sy[k]! - y, away = dx * dx + dy * dy;
-            if (away < nearest) { nearest = away; best = sp[k]!; }
+            if (away < nearest || (away === nearest && k < best)) { nearest = away; best = k; }
           }
         }
       }
       if (nearest >= cellSq) {
         for (let k = 0; k < m; k += 1) {
           const dx = sx[k]! - x, dy = sy[k]! - y, away = dx * dx + dy * dy;
-          if (away < nearest) { nearest = away; best = sp[k]!; }
+          if (away < nearest) { nearest = away; best = k; }
         }
       }
-      pieces[i] = best;
+      pieces[i] = sp[best]!;
     }
   }
   return pieces;

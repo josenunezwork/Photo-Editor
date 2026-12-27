@@ -65,6 +65,7 @@ export function curveThrough(points: readonly PressedPoint[], closed: boolean, s
   const line = points.map((p) => ({ x: p.x, y: p.y, press: p.press ?? 1 })).filter((p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1]!.x, p.y - all[i - 1]!.y) > 0.01);
   if (line.length < 3) return line;
   const n = line.length, at = (i: number) => (closed ? line[((i % n) + n) % n]! : line[i] ?? mirror(i)), out: (HandPoint & { readonly press: number })[] = [];
+  // Past an open end the curve goes on as it came.
   const mirror = (i: number) => { const end = i < 0 ? line[0]! : line[n - 1]!, before = i < 0 ? line[1]! : line[n - 2]!; return { x: 2 * end.x - before.x, y: 2 * end.y - before.y, press: end.press }; };
   for (let i = 0; i < (closed ? n : n - 1); i += 1) {
     const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
@@ -101,7 +102,7 @@ export function coverAlong(path: readonly PressedPoint[], size: number, soft: nu
   const rw = rect.w, rx = rect.x, ry = rect.y, rRight = rx + rw, rBottom = ry + rect.h;
   const data = new Float32Array(rw * rect.h), fadeHalf = fade * 0.5, invFade = 1 / fade, softFade = fade > 1.5;
   for (const line of linesOf(path)) {
-    const spaced = evenPoints(line, Math.max(1.5, size / 10), false);
+    const spaced = evenPoints(line, Math.max(1.5, size / 14), false);
     const segs = Math.max(1, spaced.length - 1);
     for (let i = 0; i < segs; i += 1) {
       const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size * 0.5 * a.press, more = size * 0.5 * b.press - half;
@@ -124,6 +125,7 @@ export function coverAlong(path: readonly PressedPoint[], size: number, soft: nu
           const raw = (own + fadeHalf - Math.sqrt(d2)) * invFade;
           if (!(raw > 0)) continue;
           const u = raw >= 1 ? 1 : raw;
+          // A hard rim is the share of the pixel that is covered, and a line thinner than a pixel never fills one.
           const scale = constOwn ? thinScale : own >= 0.5 ? 1 : 2 * own;
           const v = scale * (softFade ? u * u * (3 - 2 * u) : u);
           if (v > data[at]!) data[at] = v;

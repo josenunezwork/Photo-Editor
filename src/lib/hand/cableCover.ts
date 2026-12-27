@@ -34,10 +34,12 @@ export function coverOfCable(photo: HandPhoto, line: readonly HandPoint[], wide:
         if (view[(len * 0.25) | 0]! < Math.max(TRACE, EVEN * view[(len * 0.75) | 0]!) || view[(len * 0.5) | 0]! > THING) continue;
         let o = start + 1;
         while (o < most) { sortAt(sign, o); if (!(view[(len * 0.25) | 0]! > TRACE)) break; o += 1; }
+        // What never ends is the light of the ground itself.
         if (o < start + room * 0.7) return o + 0.5;
       }
       return rim;
     });
+    // It goes along with the line: one place where it does not show, or only one where it seems to, does not count.
     const reach = Float32Array.from({ length: blocks }, (_, j) => {
       const lo = Math.max(0, j - 4), len = Math.min(blocks, j + 5) - lo, view = nearBuf.subarray(0, len);
       view.set(found.subarray(lo, lo + len));
