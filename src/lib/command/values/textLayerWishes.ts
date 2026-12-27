@@ -1,6 +1,6 @@
 import { formatEachTextRun, textStyleSummary, wholeTextStyle } from '@/lib/text/textRunFormatting';
 import type { Document } from '@/model/Document';
-import { resolveRunStyle, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
+import { resolveRunStyle, type Layer, type TextContent } from '@/model/Layer';
 import type { CommandValues } from '@/lib/command/commandValues';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { amountsInFigures } from './spokenFigures';
@@ -18,7 +18,7 @@ export type FontSizeChange =
   | Readonly<{ kind: 'factor'; factor: number }>
   | Readonly<{ kind: 'delta'; delta: number }>;
 
-export type TextLayerPatch = Partial<Pick<TextContent, 'content' | 'color' | 'fontSize' | 'bold' | 'fontWeight' | 'align'>> & {
+export type TextLayerPatch = Partial<Pick<TextContent, 'content' | 'color' | 'fontSize' | 'bold' | 'fontWeight'>> & {
   readonly fontSizeChange?: FontSizeChange;
 };
 
@@ -29,9 +29,7 @@ export interface TextLayerEdit {
   readonly descriptor?: string;
   readonly already?: string;
   readonly blocked?: string;
-  readonly note?: string;
   readonly said: Readonly<Record<string, string | number>>;
-  readonly parameters?: Readonly<{ text: string; size?: number; color?: string; alignment?: TextAlign }>;
   readonly textPatch?: TextLayerPatch;
 }
 
@@ -57,6 +55,8 @@ const ADDS_NEW_TEXT = /^(?:add|write|wite|type|insert|create)\b/u;
 const OTHER_TEXT_COMMAND = /\b(?:fit|as (?:big|wide|tall|large) as|fill|select(?:ion|ed)?|outline|shadow|glow|neon|stroke|gradient|opacity|transparent|transparency|blur|rotate|flip|mirror|hide|show|lock|unlock|delete|duplicate|rename|group)\b/u;
 /** Unquoted photo-tone/look words that must never be mistaken for literal text replacements ("cooler, not warm"). */
 const PHOTO_TONE_WORD = /^(?:warm(?:er)?|cool(?:er)?|bright(?:er)?|dark(?:er)?|light(?:er)?|soft(?:er)?|sharp(?:er)?|crisp(?:er)?|vivid|vibrant|muted|saturated|desaturated|dramatic|natural|clean(?:er)?|clear(?:er)?|rich(?:er)?|deep(?:er)?|pale(?:r)?|bold(?:er)?|subtle|strong(?:er)?|gentle|smooth(?:er)?|blurry|blurrier|moody|cinematic|vintage|film|matte|glossy|flat|contrasty|punchy|colorful|colourful|monochrome|black\s+and\s+white|b&w|sepia|daylight|sunny|golden|neutral|balanced)$/iu;
+/** Unquoted photo-edit nouns that must never trigger pair replacement against text layers ("white background, not black"). */
+const PHOTO_EDIT_NOUN = /\b(?:background|photo|image|picture|sky|subject|border|margin|frame|canvas|shadow|exposure|contrast|saturation|highlights?|shadows?|skin|hair|face)\b/iu;
 
 const DATE_HINT = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:19|20)\d{2})\b/iu;
 const TIME_HINT = /\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b/iu;
@@ -200,22 +200,27 @@ export function applyFontSizeChange(current: number, change: FontSizeChange): nu
   return clampTextSize(current + change.delta);
 }
 
-/** Applies a text-layer style/wording patch in one step, scaling mixed runs proportionally instead of shrinking them. */
-export function applyTextLayerPatch(text: TextContent, patch: TextLayerPatch): TextContent {
+/** Builds the minimal `Partial<TextContent>` for a text-layer patch, scaling mixed runs proportionally instead of shrinking them. */
+export function applyTextLayerPatch(text: TextContent, patch: TextLayerPatch): Partial<TextContent> {
   const { fontSizeChange, ...rest } = patch;
   let next = text;
+  const out: Partial<TextContent> = {};
   if (fontSizeChange) {
     if ((next.runs?.length ?? 0) > 0) {
       const formatted = formatEachTextRun(next, null, style => ({ fontSize: applyFontSizeChange(style.fontSize, fontSizeChange) }));
-      if (formatted.ok) next = formatted.text;
+      if (formatted.ok) {
+        next = formatted.text;
+        out.fontSize = next.fontSize;
+        out.runs = next.runs;
+      }
     } else {
-      next = { ...next, fontSize: applyFontSizeChange(next.fontSize, fontSizeChange) };
+      const fontSize = applyFontSizeChange(next.fontSize, fontSizeChange);
+      next = { ...next, fontSize };
+      out.fontSize = fontSize;
     }
   }
-  if (Object.keys(rest).length > 0) {
-    next = { ...next, ...wholeTextStyle(next, rest) };
-  }
-  return next;
+  if (Object.keys(rest).length > 0) Object.assign(out, wholeTextStyle(next, rest));
+  return out;
 }
 
 function styleEdit(
@@ -223,22 +228,11 @@ function styleEdit(
   title: string,
   patch: TextLayerPatch,
   said: Readonly<Record<string, string | number>>,
-  options: Readonly<{ descriptor?: string; already?: string; blocked?: string; note?: string }> = {},
+  options: Readonly<{ descriptor?: string; already?: string; blocked?: string }> = {},
 ): TextLayerEdit {
-  const { descriptor, already, blocked, note } = options;
-  const hasRuns = (layer.text!.runs?.length ?? 0) > 0;
-  const usesPatchOnly = patch.bold !== undefined || patch.fontWeight !== undefined || patch.fontSizeChange !== undefined;
-  if (already || blocked) return { layer, title, descriptor, already, blocked, note, said };
-  if (usesPatchOnly || hasRuns) return { layer, title, descriptor, note, said, textPatch: patch };
-  return {
-    layer, title, descriptor, note, said,
-    parameters: {
-      text: patch.content ?? layer.text!.content,
-      ...(patch.fontSize !== undefined ? { size: patch.fontSize } : {}),
-      ...(patch.color !== undefined ? { color: patch.color } : {}),
-      ...(patch.align !== undefined ? { alignment: patch.align } : {}),
-    },
-  };
+  const { descriptor, already, blocked } = options;
+  if (already || blocked) return { layer, title, descriptor, already, blocked, said };
+  return { layer, title, descriptor, said, textPatch: patch };
 }
 
 function escapeRegExp(value: string): string {
@@ -320,8 +314,8 @@ function readPairCorrection(texts: readonly Layer[], raw: string): readonly Text
     const wanted = wantedInfo.text, old = oldInfo.text;
     if (!wanted || !old || wanted.toLowerCase() === old.toLowerCase()) continue;
     if (new RegExp(`^(?:${DET}\\s+)?(?:${TEXT_NOUN_SOURCE})(?:\\s+layer)?$`, 'iu').test(old)) continue;
-    // Unquoted photo-tone pairs ("cooler, not warm") belong to photo color grading, not text layers.
-    if (!wantedInfo.quoted && !oldInfo.quoted && (PHOTO_TONE_WORD.test(wanted) || PHOTO_TONE_WORD.test(old))) continue;
+    // Unquoted photo-tone pairs ("cooler, not warm") and photo-part pairs ("white background, not black") belong to photo edits.
+    if (!wantedInfo.quoted && !oldInfo.quoted && (PHOTO_TONE_WORD.test(wanted) || PHOTO_TONE_WORD.test(old) || PHOTO_EDIT_NOUN.test(`${wanted} ${old}`))) continue;
     const matched = texts.flatMap(layer => {
       const next = replaceFragment(layer.text!.content, old, wanted);
       return next === null ? [] : [{ layer, next }];
@@ -590,10 +584,7 @@ function readCompoundTextStyle(page: Page, spoken: string): readonly TextLayerEd
     const combinedSaid: Record<string, string | number> = {};
     const descriptors: string[] = [];
     for (const edit of layerEdits) {
-      const patch = edit.textPatch ?? (edit.parameters ? {
-        ...(edit.parameters.color !== undefined ? { color: edit.parameters.color } : {}),
-        ...(edit.parameters.size !== undefined ? { fontSize: edit.parameters.size } : {}),
-      } : {});
+      const patch = edit.textPatch ?? {};
       const hasColor = patch.color !== undefined || 'color' in edit.said;
       const hasWeight = patch.bold !== undefined || patch.fontWeight !== undefined || 'weight' in edit.said;
       const hasSize = patch.fontSize !== undefined || patch.fontSizeChange !== undefined || 'size' in edit.said || Boolean(edit.blocked);
@@ -646,12 +637,6 @@ export function readTextLayerEdits(page: Page, sentence: string): readonly TextL
 /** The `CommandValues` for one button built from `readTextLayerEdits`, matched by its target `layerId`. */
 export function readTextLayerValues(page: Page, layerId: string, sentence: string): CommandValues | null {
   const edit = readTextLayerEdits(page, sentence).find(({ layer }) => layer.id === layerId);
-  if (!edit || edit.already || edit.blocked) return null;
-  if (!edit.parameters && !edit.textPatch && !edit.note) return null;
-  return {
-    said: edit.said,
-    ...(edit.parameters ? { parameters: edit.parameters } : {}),
-    ...(edit.textPatch ? { textPatch: edit.textPatch } : {}),
-    ...(edit.note ? { note: edit.note } : {}),
-  };
+  if (!edit || edit.already || edit.blocked || !edit.textPatch) return null;
+  return { said: edit.said, textPatch: edit.textPatch };
 }

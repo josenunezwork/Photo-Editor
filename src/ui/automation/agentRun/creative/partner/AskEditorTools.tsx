@@ -124,15 +124,23 @@ export function AskEditorTools({
     if (!isBeside) rememberPressedCommand(named ? { ...command, id } : command, words ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
-      let invoked = false;
+      let invoked = false, asyncResult = false;
       const invoke = () => {
         invoked = true;
         const newestBefore = useEditorStore.getState().history.undoStack.at(-1);
         const result = runWithValues(command, values, useEditorStore.getState().document);
-        if (result instanceof Promise) void result.then(() => {
-          const newest = useEditorStore.getState().history.undoStack.at(-1);
-          if (values?.parameters && newest && newest !== newestBefore) { setApplied({ title, words, onLayer: null }); setAppliedLater(newest); }
-        }, () => setFailed(true));
+        if (result instanceof Promise) {
+          asyncResult = true;
+          void result.then(() => {
+            const newest = useEditorStore.getState().history.undoStack.at(-1);
+            const afterAsync = useEditorStore.getState().document;
+            if (values?.parameters && newest && newest !== newestBefore) {
+              setApplied({ title, words, onLayer: named && afterAsync ? new WeakRef(afterAsync) : null });
+              setAppliedLater(newest);
+            }
+            if (named) spotCompleteRef.current?.();
+          }, () => setFailed(true));
+        }
       };
       const before = useEditorStore.getState().document;
       const changed = undo.observeMutation(invoke, title);
@@ -143,7 +151,7 @@ export function AskEditorTools({
       const newest = useEditorStore.getState().history.undoStack.at(-1);
       if (isBeside && changed && newest) setSelected({ command: newest, title });
       // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
-      if (named) spotCompleteRef.current?.();
+      if (named && !asyncResult) spotCompleteRef.current?.();
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
@@ -212,13 +220,18 @@ export function AskEditorTools({
         : tools.length === 1 && (tools[0]!.values?.parameters || tools[0]!.values?.textPatch) ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
       {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
-        {tools.map(({ command, values }, index) => <div key={command.id} className="grid max-w-full gap-1">
-          <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
-            data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
-            aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && command.automation?.requiresInput && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
-          {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
-        </div>)}
+        {tools.map(({ command, values }, index) => {
+          // A button just applied shows its own receipt below; repeating "It is … already." right above it sounds broken.
+          const showDisabledReason = !command.enabled && Boolean(command.disabledReason)
+            && !(applied !== null && applied.title === command.title && command.alreadySatisfied === true);
+          return <div key={command.id} className="grid max-w-full gap-1">
+            <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
+              data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
+              aria-describedby={showDisabledReason ? `${command.id}-ask-reason` : undefined}
+              onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && command.automation?.requiresInput && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
+            {showDisabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
+          </div>;
+        })}
       </div>
       {twice ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.pressTwice(twice)}</p> : null}
       {missed.length > 0 ? <p className="break-words text-[12px] leading-5 text-secondary" data-ask-left-out="true">{ASK_COPY.partLeftOut(missed)}</p> : null}

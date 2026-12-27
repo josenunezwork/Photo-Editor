@@ -60,10 +60,10 @@ describe('everyday names for text layers on the page', () => {
   it('targets a single text layer for color, size, place, weight, complaints, and spelling', () => {
     const one: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'May 12, 2026')] };
     expect(offers('make the words black', one)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Make “May 12, 2026” black', enabled: true }]);
-    expect(readTextLayerValues(one, 't1', 'make the words black')?.parameters).toEqual({ text: 'May 12, 2026', color: '#000000' });
+    expect(readTextLayerValues(one, 't1', 'make the words black')?.textPatch).toEqual({ color: '#000000' });
 
     expect(offers('the text is too small', one)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Make “May 12, 2026” bigger', enabled: true }]);
-    expect(readTextLayerValues(one, 't1', 'the text is too small')?.parameters).toEqual({ text: 'May 12, 2026', size: 75 });
+    expect(readTextLayerValues(one, 't1', 'the text is too small')?.textPatch).toEqual({ fontSize: 75 });
 
     expect(offers('make the title bold', one)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Make “May 12, 2026” bold', enabled: true }]);
     expect(readTextLayerValues(one, 't1', 'make the title bold')?.textPatch).toEqual({ bold: true, fontWeight: 700 });
@@ -74,13 +74,13 @@ describe('everyday names for text layers on the page', () => {
 
     const numbered: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Est. 2410')] };
     expect(offers('2140, not 2410', numbered)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Change “2410” to “2140”', enabled: true }]);
-    expect(readTextLayerValues(numbered, 't1', '2140, not 2410')?.parameters).toEqual({ text: 'Est. 2140' });
+    expect(readTextLayerValues(numbered, 't1', '2140, not 2410')?.textPatch).toEqual({ content: 'Est. 2140' });
     const alreadyNumbered: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Est. 2140')] };
     expect(offers('2140, not 2410', alreadyNumbered)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Change “2410” to “2140”', enabled: false }]);
 
     const named: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Happy Birthday Catherine')] };
     expect(offers("it's spelled Katherine", named)).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1', title: 'Change “Catherine” to “Katherine”', enabled: true }]);
-    expect(readTextLayerValues(named, 't1', "it's spelled Katherine")?.parameters).toEqual({ text: 'Happy Birthday Katherine' });
+    expect(readTextLayerValues(named, 't1', "it's spelled Katherine")?.textPatch).toEqual({ content: 'Happy Birthday Katherine' });
     // Quoted digits in an earlier text command are words, never a figure to scale on "bigger".
     expect(sayFollowUpInFull('bigger', 'write "Route 2410" at the top')).toBeNull();
     // Mixed enabled/disabled layer buttons stay actionable.
@@ -119,14 +119,22 @@ describe('everyday names for text layers on the page', () => {
     const followed = readCommandFollowUp(commands, 'bigger', { id: 'editor.layer.add-text-layer', title: 'Add Text Layer', group: 'Layer', words: 'add text "Catherine"' }, words => askEditorCommands(commands, words, true, doc));
     expect(followed?.commands.map(({ id }) => readLayerCommandId(id))).toEqual([{ commandId: 'editor.layer.change-text', layerId: 't1' }]);
 
-    // Font weight patch applies in one History step and one Undo restores everything.
-    const weightValues = readTextLayerValues(useEditorStore.getState().document!, 't1', 'make the words bold');
-    expect(weightValues?.textPatch).toEqual({ bold: true, fontWeight: 700 });
-    runWithValues(commands.find(c => c.id === 'editor.layer.change-text')!, weightValues, useEditorStore.getState().document);
-    expect(useEditorStore.getState().document!.layers[1]!.text).toMatchObject({ content: 'Catherine', color: '#ffffff', fontSize: 60, bold: true, fontWeight: 700 });
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document!.layers[1]!.text).toMatchObject({ content: 'Catherine', color: '#ffffff', fontSize: 60, bold: false, fontWeight: 400 });
+    // Color, size, weight, and spelling all apply synchronously in one History step and one Undo restores everything.
+    const changeTextCmd = commands.find(c => c.id === 'editor.layer.change-text')!;
+    for (const [wish, expected] of [
+      ['make the words black', { color: '#000000' }],
+      ['bigger', { fontSize: 75 }],
+      ['make the words bold', { bold: true, fontWeight: 700 }],
+      ["it's spelled Katherine", { content: 'Katherine' }],
+    ] as const) {
+      const vals = readTextLayerValues(useEditorStore.getState().document!, 't1', wish);
+      expect(vals?.textPatch, wish).toBeTruthy();
+      runWithValues(changeTextCmd, vals, useEditorStore.getState().document);
+      expect(useEditorStore.getState().document!.layers[1]!.text, wish).toMatchObject(expected);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.layers[1]!.text).toMatchObject({ content: 'Catherine', color: '#ffffff', fontSize: 60, bold: false, fontWeight: 400 });
+    }
   });
 
   it('handles styled runs, multi-word/unmatched spelling, compound wishes, out-of-range limits, and safe noun/tone boundaries', () => {
@@ -149,12 +157,14 @@ describe('everyday names for text layers on the page', () => {
 
     // Multi-word spelling keeps surrounding words; unmatched spelling never wipes out an unrelated layer
     const multi: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Happy Birthday Marie Jane')] };
-    expect(readTextLayerValues(multi, 't1', "it's spelled Mary Jane")?.parameters).toEqual({ text: 'Happy Birthday Mary Jane' });
+    expect(readTextLayerValues(multi, 't1', "it's spelled Mary Jane")?.textPatch).toEqual({ content: 'Happy Birthday Mary Jane' });
     const unrelated: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Warm Summer Sale')] };
     expect(offers("it's spelled Katherine", unrelated)).toEqual([]);
-    // Unquoted photo-tone comparatives never edit text layers; quoted literal edits still work
+    // Unquoted photo-tone and background pairs never edit text layers; quoted literal edits still work
     expect(offers('cooler, not warm', unrelated)).toEqual([]);
-    expect(readTextLayerValues(unrelated, 't1', '"Cooler", not "Warm"')?.parameters).toEqual({ text: 'Cooler Summer Sale' });
+    const blackCoffee: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Black Coffee')] };
+    expect(offers('white background, not black', blackCoffee)).toEqual([]);
+    expect(readTextLayerValues(unrelated, 't1', '"Cooler", not "Warm"')?.textPatch).toEqual({ content: 'Cooler Summer Sale' });
 
     // Physical photo nouns ("sign", "label") do not hijack unrelated text layers
     const openDaily: LayerPage = { width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Open Daily')] };
@@ -171,7 +181,7 @@ describe('everyday names for text layers on the page', () => {
     const tooLarge = askEditorCommands(commands, 'make the words 5000 px', true, plainDoc);
     expect(tooLarge[0]).toMatchObject({ enabled: false, alreadySatisfied: false, disabledReason: 'Text size goes from 6 to 2,000 px.' });
     expect(readTextLayerValues(plainDoc, 't1', 'make the words 5000 px')).toBeNull();
-    expect(readTextLayerValues(plainDoc, 't1', 'make the text half the size')?.parameters).toEqual({ text: 'Route 2410', size: 30 });
+    expect(readTextLayerValues(plainDoc, 't1', 'make the text half the size')?.textPatch).toEqual({ fontSize: 30 });
 
     // Compound text wishes combine into one button and apply in one Undo step
     for (const wish of ['make the words black and bigger', 'make the words black and bold', 'make the words black and make the words bigger']) {
