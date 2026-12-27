@@ -20,8 +20,8 @@ const TOO_MUCH_LIGHT = 0.09;
 /**
  * “Fix this photo” without a word about what is wrong: looks for haze, missing light, too much light and a lamp's color, and
  * cures what it finds as if the person had named it. A photo with none of these is left alone, whatever its colors: that it
- * could be livelier is a wish, not a fault. Null for a part
- * of a photo, for batches and beside a specific request, which keep `autoCorrection`.
+ * could be livelier is a wish, not a fault. Null for a part of a photo, for batches and beside a specific request, which keep
+ * `autoCorrection`.
  */
 function cureUnnamedFaults(stats: PhotoStatistics, kind: AutoCorrectionKind): readonly CreativeAssignmentOperationValueV1[] | null {
   const seen = stats.faultEvidence;
