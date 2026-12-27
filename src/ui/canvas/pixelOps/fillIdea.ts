@@ -46,7 +46,8 @@ export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, 
   const mayAsk = use === 'ask';
   if (isTooMuch || !('gpu' in navigator)) return null;
   for (let hasPressed = false; ; hasPressed = true) {
-    if (mayAsk && !fillModelYes.allowed() && isPutOff()) return null;
+    // Without a yes only a caller that wants to know looks further: whether somebody stands at the hole costs a model run.
+    if (!fillModelYes.allowed() && (mayAsk ? isPutOff() : !onMissing)) return null;
     const run = new AbortController(), stop = (): void => { run.abort(); };
     signal.addEventListener('abort', stop, { once: true });
     let downloads = false;
