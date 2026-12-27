@@ -3,7 +3,7 @@ import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 
 /** Words of File ▸ New Collage from Photos and Layer ▸ Change Photo Layout. */
 export const PHOTO_LAYOUT_COPY = {
-  newTitle: MENU_ROW_NAMES.newFromPhotos,
+  newTitle: 'Photo Collage',
   changeTitle: MENU_ROW_NAMES.changeLayout,
   create: 'Create',
   creating: 'Creating…',
