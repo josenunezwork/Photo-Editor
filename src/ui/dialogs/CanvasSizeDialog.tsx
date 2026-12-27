@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from
 import { ArrowUp, Crop, Image, Link2, TriangleAlert, Unlink2 } from 'lucide-react';
 
 import { hexToRgba } from '@/lib/color/color';
+import { askedValuesFor, clearAskedValues, type AskedValues } from '@/lib/command/askedValues';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import {
   CANVAS_ANCHOR_FACTORS, edgeBand, edgeColor, extendToAspect, FRAME_SIDES, frameSideChanges, frameSideLines, layersReachInto, openSides, sizeWithMargins,
@@ -85,6 +86,17 @@ function startingDraft(photo: FrameSize): Draft {
   return {
     anchor: 'center', fill: 'transparent', linked: { margin: true, size: false }, margin: { across: 0, down: 0 }, mode: 'size',
     shape: 'free', typed: { height: photo.height, width: photo.width }, typedAs: {}, unit: 'px',
+  };
+}
+
+/** The draft with what a person asked for in Ask, as if they had typed it here. */
+function askedDraft(photo: FrameSize, asked: Extract<AskedValues, { window: 'canvas-size' }>): Draft {
+  const start = startingDraft(photo), as = asked.unit === '%' ? 'share' : 'figure';
+  const draft: Draft = { ...start, fill: asked.white ? 'white' : start.fill, unit: asked.unit };
+  if (!asked.size) return { ...draft, margin: { across: asked.margin ?? 0, down: asked.margin ?? 0 }, mode: 'margin', typedAs: { margin: as } };
+  return {
+    ...draft, typed: asked.size,
+    typedAs: { ...(asked.size.height === photo.height ? {} : { height: as }), ...(asked.size.width === photo.width ? {} : { width: as }) },
   };
 }
 
@@ -172,7 +184,9 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
-  const [committed, setDraft] = useState(() => startingDraft(document));
+  const [asked] = useState(() => (open ? askedValuesFor('canvas-size', document.id) : null));
+  useEffect(() => { if (asked) clearAskedValues(); }, [asked]);
+  const [committed, setDraft] = useState(() => (asked ? askedDraft(document, asked) : startingDraft(document)));
   /** What the figure being typed would change, so everything below shows it before it is committed. */
   const [typing, setTyping] = useState<Partial<Draft> | null>(null);
   const [draftProblem, setDraftProblem] = useState<string | null>(null);

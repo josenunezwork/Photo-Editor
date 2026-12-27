@@ -1,7 +1,8 @@
-import { useId, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import { Link2, Scaling, Unlink2 } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
+import { askedValuesFor, clearAskedValues } from '@/lib/command/askedValues';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { MIN_IMAGE_DPI } from '@/lib/export/resolution';
 import type { FrameSize } from '@/lib/document/canvasFrame';
@@ -79,9 +80,13 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
   const photoRatio = document.width / document.height;
   const own: PrintedSize = { dpi: document.dpi, size: { height: document.height, width: document.width } };
-  // Every visit opens in pixels, so "1200 Enter" always means 1200 px.
-  const [unit, setUnit] = useState<SizeUnit>('px');
-  const [printed, setPrinted] = useState(own);
+  /** The size a person asked for in Ask, as if they had typed it here. */
+  const [asked] = useState(() => (open && kind === 'image' ? askedValuesFor('image-size', document.id) : null));
+  useEffect(() => { if (asked) clearAskedValues(); }, [asked]);
+  // Every other visit opens in pixels, so "1200 Enter" always means 1200 px.
+  const [unit, setUnit] = useState<SizeUnit>(asked?.unit ?? 'px');
+  const [printed, setPrinted] = useState<PrintedSize>(asked
+    ? { dpi: own.dpi, size: { height: Math.min(maxPx, asked.height), width: Math.min(maxPx, asked.width) } } : own);
   /** Width over height while the sides are linked. A content-aware scale is for changing the shape, so it starts free. */
   const [ratio, setRatio] = useState<number | null>(kind === 'image' ? photoRatio : null);
   /** Off: the pixels are left alone, and width, height and resolution are three ways to say one print size. */
