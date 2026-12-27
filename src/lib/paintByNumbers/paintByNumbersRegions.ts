@@ -240,8 +240,6 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
   const strictRad = Math.max(6.8 * pxScale, (7.2 * 0.74 + Math.max(0.95, Math.min(3.4, outerPx * ptPerPx)) * 0.55 + 1.5) / Math.max(1e-4, ptPerPx));
   const minRad = Math.max(strictRad, (11.8 - t * 5.2) / Math.max(1e-4, ptPerPx));
   const minAreaPx = Math.max(Math.round(22 * pxScale * pxScale), Math.round(n * (0.0046 * 0.095 ** t)));
-  const faceMinRad = 2 * pxScale;
-  const faceMinArea = Math.round(24 * pxScale * pxScale);
   const strongT = 0.032 - t * 0.01;
   let regionMap = new Int32Array(n).fill(-1); let regions: Region[] = []; let distSq = new Float32Array(n);
   let polesDirty = true; let polesBlocked: Int32Array | null = null;
@@ -251,7 +249,7 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
     polesDirty = false; polesBlocked = blocked;
   };
 
-  const mergePass = (strictOnly: boolean, keepFaceSmall = false, blocked: Int32Array | null = null): boolean => {
+  const mergePass = (strictOnly: boolean, blocked: Int32Array | null = null): boolean => {
     checkAbort();
     ensurePoles(blocked); if (regions.length <= 1) return false;
     const adj = new Map<number, Map<number, { len: number; gradSum: number; strong: number }>>();
@@ -281,7 +279,7 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
       const haloMaxRad = Math.max(strictRad * 0.92, (8.5 - t * 1.4) * pxScale);
       for (const rid of order) {
         const reg = regions[rid]!; const nb = adj.get(rid);
-        if (find(rid) !== rid || !nb || nb.size < 2 || (keepFaceSmall && inFace(reg)) || reg.inscribedRadius > haloMaxRad || reg.pixels > n * 0.04) continue;
+        if (find(rid) !== rid || !nb || nb.size < 2 || reg.inscribedRadius > haloMaxRad || reg.pixels > n * 0.04) continue;
         let perim = 0; for (const [, e] of nb) perim += e.len;
         if (perim / Math.sqrt(Math.max(1, reg.pixels)) < 4.3) continue;
         const nbs: Array<{ root: number; len: number; L: number; a: number; b: number }> = []; const seen = new Set<number>();
@@ -312,9 +310,8 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
     for (const rid of order) {
       const reg = regions[rid]!; const nb = adj.get(rid); if (find(rid) !== rid || !nb?.size) continue;
       if (strictOnly ? reg.inscribedRadius >= strictRad : reg.pixels >= minAreaPx && reg.inscribedRadius >= minRad) continue;
-      if (keepFaceSmall && inFace(reg) && reg.inscribedRadius >= faceMinRad && reg.pixels >= faceMinArea) continue;
       const keepRare = colCnt && alive <= Math.max(PAINT_COLORS_MIN, Math.round(reqColors * 0.85)) && reg.colorIndex >= 0 && colCnt[reg.colorIndex] === 1 && reg.inscribedRadius >= strictRad && reg.pixels >= keepColorMinPx;
-      if (keepRare && !(protectMask && !keepFaceSmall && inFace(reg) && reg.inscribedRadius < minRad)) continue;
+      if (keepRare && !(protectMask && inFace(reg) && reg.inscribedRadius < minRad)) continue;
       let best = -1; let bestSc = Infinity; const rL = cL[rid]! / cPx[rid]!; const rA = cA[rid]! / cPx[rid]!; const rB = cB[rid]! / cPx[rid]!;
       for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid) continue; const sameT = regions[rn]!.thingId === reg.thingId; if (!strictOnly && !sameT && reg.inscribedRadius >= strictRad * 0.92) continue; const sc = (oklabDistSq(rL, rA, rB, cL[rn]! / cPx[rn]!, cA[rn]! / cPx[rn]!, cB[rn]! / cPx[rn]!) * 1.3 + (e.gradSum / e.len) * 0.55) / (1 + Math.min(0.8, e.len * lenScale)) + (sameT ? 0 : 0.6) + (crossSub(rid, rn) ? 0.35 : 0); if (sc < bestSc) { bestSc = sc; best = rn; } }
       if (best >= 0) { join(rid, best); if (colCnt && reg.colorIndex >= 0 && --colCnt[reg.colorIndex]! === 0) alive -= 1; merges += 1; }
@@ -327,23 +324,22 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
   };
 
   onProgress?.(0.62);
-  const hasFace = protectMask !== null;
-  for (let r = 0; r < 8; r += 1) { if (!mergePass(false, hasFace, null)) break; if (r === 0) { smooth3x3(1); polesDirty = true; } }
+  for (let r = 0; r < 8; r += 1) { if (!mergePass(false, null)) break; if (r === 0) { smooth3x3(1); polesDirty = true; } }
   let filledMap: Int32Array<ArrayBuffer> | null = null;
   if (protectMask) {
     checkAbort();
-    filledMap = buildFilledDarkMap(original, protectMask, faceRects, strictRad, faceMinRad, faceMinArea, t);
+    filledMap = buildFilledDarkMap(original, protectMask, faceRects, strictRad, pxScale, t);
     checkAbort();
-    for (let r = 0; r < 8; r += 1) if (!mergePass(false, false, filledMap)) break;
+    for (let r = 0; r < 4; r += 1) if (!mergePass(false, filledMap)) break;
     ensurePoles(filledMap);
     if (calmFaceSkin(regionMap, regions, labelMap, thingMap, protectMask, subjectMask, w, h)) polesDirty = true;
   }
-  for (let k = 0; k < 10 && mergePass(true, false, filledMap); k += 1) { /* sweep tiny PBN fields */ }
+  for (let k = 0; k < 10 && mergePass(true, filledMap); k += 1) { /* sweep tiny PBN fields */ }
   smooth3x3(1); polesDirty = true;
   if (protectMask) {
-    for (let k = 0; k < 4 && mergePass(false, false, filledMap); k += 1) { /* keep face fields >= minRad after 3x3 smooth */ }
+    for (let k = 0; k < 4 && mergePass(false, filledMap); k += 1) { /* keep face fields >= minRad after 3x3 smooth */ }
   }
-  for (let k = 0; k < 4 && mergePass(true, false, filledMap); k += 1) { /* final sweep */ }
+  for (let k = 0; k < 4 && mergePass(true, filledMap); k += 1) { /* final sweep */ }
   ensurePoles(filledMap);
   if (protectMask && calmFaceSkin(regionMap, regions, labelMap, thingMap, protectMask, subjectMask, w, h)) {
     polesDirty = true; ensurePoles(filledMap);

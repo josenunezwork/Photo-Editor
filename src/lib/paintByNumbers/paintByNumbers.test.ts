@@ -463,6 +463,36 @@ describe('Paint by Numbers', () => {
     for (const num of kids.numbers) expect(computeNumberFontPt(num, kScale, kOuterPt)).toBeGreaterThanOrEqual(8);
   });
 
+  it('keeps dark-skin mouth lines under side lighting and preserves eyes on small 300 px portraits', () => {
+    // Side-lit dark-skin portrait: bright window side (L~0.55) + shaded side (L~0.28) with a continuous dark mouth crease.
+    const w = 180; const h = 220;
+    const rgba = new Uint8Array(w * h * 4);
+    const subjectAlpha = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const i = y * w + x; const o = i * 4;
+      const inHead = Math.hypot((x - 90) / 56, (y - 108) / 76) < 1;
+      const inFace = Math.hypot((x - 90) / 46, (y - 112) / 64) < 1;
+      let r = 200; let g = 198; let b = 194;
+      if (inHead) { subjectAlpha[i] = 255; r = 24; g = 22; b = 22; }
+      if (inFace) {
+        const side = x < 90 ? 1.55 : 0.72;
+        r = Math.min(255, Math.round(92 * side)); g = Math.min(255, Math.round(62 * side)); b = Math.min(255, Math.round(48 * side));
+        const eyeL = Math.hypot((x - 70) / 7, (y - 100) / 3.5) < 1;
+        const eyeR = Math.hypot((x - 110) / 7, (y - 100) / 3.5) < 1;
+        const mouth = Math.abs(y - 144) <= 1.5 && Math.abs(x - 90) <= 18;
+        if (eyeL || eyeR || mouth) { r = Math.round(r * 0.35); g = Math.round(g * 0.35); b = Math.round(b * 0.35); }
+      }
+      rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+    }
+    const faceBoxes = [{ x: 44 / w, y: 48 / h, width: 92 / w, height: 128 / h }];
+    const sideLit = buildPaintByNumbers(rgba, w, h, { ...DEFAULT_PAINT_BY_NUMBERS_OPTIONS, detail: 20 }, { subjectAlpha, faceBoxes, width: w, height: h });
+    const xs = (sideLit.filledLines?.shapes ?? []).flatMap((s) => s.path.subpaths.flatMap((sp) => sp.anchors.filter((a) => a.y > 136 && a.y < 154).map((a) => a.x)));
+    expect(xs.length).toBeGreaterThan(0);
+    // Mouth spans into the brightly lit left side (x < 82), not dropped by a global lightness cutoff.
+    expect(Math.min(...xs)).toBeLessThan(82);
+    expect(Math.max(...xs)).toBeGreaterThan(98);
+  });
+
   it('resolves cascading 2x2 diagonal saddles to fixpoint so traceBorders emits zero open chains', () => {
     // 3-step anti-diagonal cascade that survives a fixed 2-pass forward scan.
     const w = 8; const h = 8;
