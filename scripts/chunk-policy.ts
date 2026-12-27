@@ -745,6 +745,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
+  'src/lib/automation/agent/creativePartner/localResizeRequest.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',

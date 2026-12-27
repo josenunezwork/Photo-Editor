@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-askverbs",
+  "files": [
+    "src/lib/automation/agent/creativePartner/colorTreatments.ts",
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "A saved Look comes out as before. colorTreatments.ts: the ranges, fields and neutral values its steps use are unchanged; the reader only answers sentences that keep one color, for which it returned null before (keptColor.test.ts). assignmentValidation.ts: a crop may also carry outputHeightPixels; a crop without it is checked against the same fields and limits as before (assignmentValidation.test.ts passes unchanged)."
+}

@@ -5,7 +5,7 @@ import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
-import { recentToolIdForAsk } from './recentToolWords';
+import { recentToolIdForAsk, sureToolIdForAsk } from './recentToolWords';
 import { readCommandSentence } from './commandSentence';
 import { namedLayerCommands, type LayerPage } from './layerNames';
 import { isQuickPhotoEditCommandId } from './quickPhotoEditCatalog';
@@ -73,6 +73,15 @@ const doneAlready = (command: PaletteCommand): PaletteCommand => {
 const turnsOnOrOff = (words: string): 'on' | 'off' | null => (/^(?:hide|disable|(?:turn|switch) (?:off\b|.+ off$))/u.test(words) ? 'off'
   : /^(?:show|unhide|enable|(?:turn|switch) (?:on\b|.+ on$))/u.test(words) ? 'on' : null);
 
+const byToolId = (commands: readonly PaletteCommand[], wanted: string | null): PaletteCommand[] => (wanted === null ? []
+  : commands.filter(({ id, automation }) => id === wanted || automation?.id === wanted || wanted.startsWith('tool:') && id === `tool.${wanted.slice(5)}`));
+
+/** The command a whole sentence means beyond doubt, or none. */
+export function sureCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+  const said = stripConversationalEdgesV1(words);
+  return byToolId(commands, sureToolIdForAsk(normalizeEverydayCommandWordsV1(said)) ?? sureToolIdForAsk(said.toLowerCase()));
+}
+
 function matchedCommands(commands: readonly PaletteCommand[], words: string, wholeSentence: boolean, page: LayerPage | null): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
@@ -87,11 +96,8 @@ function matchedCommands(commands: readonly PaletteCommand[], words: string, who
   if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
   // Simple on-device lighting/sky and recent-tool requests route here before engineFallback; compound requests stay with Ask.
   const recentToolId = SECOND_JOB_RE.test(spoken) ? null : recentToolIdForAsk(spoken);
-  if (recentToolId) {
-    const altId = recentToolId.startsWith('tool:') ? `tool.${recentToolId.slice(5)}` : null;
-    const hit = commands.filter(command => command.id === recentToolId || (altId !== null && command.id === altId));
-    if (hit.length > 0) return hit;
-  }
+  const recent = byToolId(commands, recentToolId);
+  if (recent.length > 0) return recent;
   if (engineFallback) return [];
   // Everyday words for a job one command does, whatever the shop or the corner is called.
   if (/^(?:export|save|download)(?: (?:it|this|(?:the|this|my) (?:photo|image|picture)))? for \p{L}/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.export-as');

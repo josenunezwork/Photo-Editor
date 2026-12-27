@@ -9,7 +9,8 @@ export interface SaidWords {
   readonly around: string;
 }
 
-const TAIL = String.raw`(?=\s*(?:[,.!]\s|[.!]?$|\b(?:in|on|at|to|into|across|with|using|over|near|down|under)\s+(?:the\s+|my\s+|this\s+|an?\s+|big\s+|large\s+|small\s+)?(?:very\s+)?(?:top|bottom|bot+om|upper|lower|left|right|middle|center|centre|corner|photo|picture|photograph|pic|image|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|big|bold|size)\b))`;
+/** "c. 300" is no end of a sentence, and "in a curly font" says how the words look. */
+const TAIL = String.raw`(?=\s*(?:,\s|(?<!\b(?:ca?|st|nr|mrs?|dr|vol))[.!]\s|[.!]?$|\bin\s+(?:the\s+|an?\s+)?(?:[\p{L}-]+\s+){1,2}(?:letters|lettering|font|type|writing|script|capitals)\b|\b(?:in|on|at|to|into|across|with|using|over|near|down|under)\s+(?:the\s+|my\s+|this\s+|an?\s+|big\s+|large\s+|small\s+)?(?:very\s+)?(?:top|bottom|bot+om|upper|lower|left|right|middle|center|centre|corner|photo|picture|photograph|pic|image|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold|big|bold|size)\b))`;
 const QUOTED = /["“”]([^"“”]+)["“”]|(?<=^|\s)['‘]([^'‘’]+)['’](?=\s|$|[,.!])/u;
 const SAYING = new RegExp(String.raw`\b(?:that\s+(?:says|reads)|saying|reading|which\s+says|says|with\s+the\s+(?:words?|text))\s+(.+?)${TAIL}`, 'iu');
 const WRITTEN = new RegExp(String.raw`\b(?:write|wite|type|add|put|place|insert)\s+(?:down\s+)?(?:the\s+|a\s+|some\s+)?(?:words?|text|title|headline|caption)\s+(?!layer\b|box\b|in\b|on\b|at\b|to\b|above\b|below\b|behind\b|over\b|around\b|under\b)(.+?)${TAIL}`, 'iu');
@@ -39,6 +40,13 @@ export function readSaidWords(sentence: string, title: string): SaidWords {
   if (/\bbadge\b/iu.test(title)) return found(SAYING.exec(plain)?.[1] ?? BADGE.exec(plain)?.[1]);
   if (!/\b(?:text|words)\b/iu.test(title)) return found(undefined);
   return found([SAYING, WRITTEN, CAPITALS, WRITE].map(pattern => pattern.exec(plain)?.[1]).find(Boolean));
+}
+
+/** A part of a message with the capitals it was typed with; the parts are read in small letters, but what stands on a button or a photo is the person's own. */
+export function asTyped(part: string, message: string): string {
+  const typed = message.replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '), plain = typed.toLowerCase();
+  const find = (words: string): string | null => { const at = plain.indexOf(words.toLowerCase()); return at < 0 || plain.length !== typed.length ? null : typed.slice(at, at + words.length); };
+  return find(part) ?? part.replace(/["“][^"“”]+["”]/gu, words => find(words) ?? words);
 }
 
 /** Whether a sentence holds words to be written on the photo. */

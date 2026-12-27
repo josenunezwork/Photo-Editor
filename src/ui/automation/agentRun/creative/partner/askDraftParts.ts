@@ -1,5 +1,5 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { COLOR_RANGES, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
+import { COLOR_RANGES, keptColorOfV1, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { signedPercentText } from '@/lib/shell/copyFormat';
 import { ASK_DRAFT_PARTS_COPY as COPY } from './askDraftPartsCopy';
@@ -81,6 +81,8 @@ function describeCurve(op: Extract<CreativeAssignmentOperationV1, { kind: 'curve
 }
 
 function describeColorRange(op: Extract<CreativeAssignmentOperationV1, { kind: 'color-range' }>): string | null {
+  const kept = keptColorOfV1(op);
+  if (kept) return COPY.onlyColor(kept.slice(0, -1));
   let bestRange: ColorRange | null = null;
   let bestMag = 0;
   for (const range of COLOR_RANGES) {
@@ -222,7 +224,7 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
         break;
       case 'crop':
         if (num(op.leftPixels) > 0 || num(op.topPixels) > 0 || num(op.rightPixels) > 0 || num(op.bottomPixels) > 0 || num(op.aspectWidth) > 0 || num(op.outputSquarePixels) > 0) {
-          push(op, COPY.cropped);
+          push(op, !op.outputHeightPixels ? COPY.cropped : num(op.aspectWidth) > 0 ? COPY.croppedAndResized : COPY.resized);
         }
         break;
       case 'straighten':

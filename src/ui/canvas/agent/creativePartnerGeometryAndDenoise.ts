@@ -17,6 +17,7 @@ import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
+  cropOutputForV1,
   cropRectFromOperationV1,
   type CropOperationValueV1,
   type DenoiseOperationValueV1,
@@ -379,7 +380,7 @@ export function buildGeometryKeepOperationV1(
     width: out.w,
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
-    ...((crop?.outputSquarePixels ?? 0) > 0 ? { outputSquarePixels: crop?.outputSquarePixels } : {}),
+    ...cropOutputForV1(out, crop),
   };
 }
 
@@ -416,11 +417,15 @@ export function installOrderedFrameEffectsV1(
   const trailingInstances = new Set(graph.operations.slice(border + 1).map(op => op.instanceId));
   const trailingIds = new Set(effectIds.filter(effect => trailingInstances.has(effect.instanceId)).map(effect => effect.effectId));
   const trailing: AdjustmentNode[] = [];
+  const mintedIds = new Set(effectIds.map(effect => effect.effectId));
+  const frame = graph.operations[border];
+  const shrink = frame?.kind === 'crop' && frame.outputHeightPixels ? (frame.outputSquarePixels ?? 0) / cropRectFromOperationV1(compiled, frame).w : 1;
   const beforeOnly = (effects: readonly AdjustmentNode[]) => effects.filter(effect => {
     if (!trailingIds.has(effect.id)) return true;
     trailing.push(effect);
     return false;
-  });
+    // A blur asked for before a new size keeps its look on the smaller photo. Sharpening is measured in the new pixels.
+  }).map(effect => (shrink === 1 || !mintedIds.has(effect.id) || effect.type === 'unsharp-mask' ? effect : scaleAdjustmentEffectsForPreview([effect], shrink)[0]!));
   const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) {

@@ -12,17 +12,18 @@ import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
-import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
+import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
+import { asTyped } from '@/lib/command/values/spokenWords';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
-import { meansOneCommand, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -103,8 +104,9 @@ export function engineWaitsForAPress(text: string): boolean {
   return namesAColorLast(wish) && !asksForNewPicture(text) && asksForNewPicture(wish);
 }
 
-/** Requests for other kinds of work should never open the image engine. */
+/** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
+  if (surelyMeansACommand(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
@@ -122,7 +124,11 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return (ordersTheAppItself(words) || surelyMeansACommand(words)) && (askEditorCommands(commands, words, true).length > 0 || readAskToolOffer(commands, [words], words, false, null).complete) ? 'tool' : 'nothing';
+  const surely = surelyMeansACommand(words);
+  if (!surely && !ordersTheAppItself(words)) return 'nothing';
+  // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
+  const offer = readAskToolOffer(commands, [words], words, false, null);
+  return offer.complete || surely && offer.commands.length > 0 || askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
 }
 
 /**
@@ -139,12 +145,17 @@ export function askToolsFor(commands: readonly PaletteCommand[], ...said: readon
   const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
+  const sure = sureCommands(commands, job);
+  if (sure.length > 0) return sure;
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
   const byName = (words: string, wholeSentence: boolean) => askEditorCommandsByName(commands, words, wholeSentence);
   // What the learned reader makes of it has the last word, but not over a layer called by its name.
   const settle = (words: string, found: PaletteCommand[]) => (found.some(isForNamedLayer) ? found : withoutOppositeSwitch(settleOffer(commands, words, found), words));
   const surely = surelyMeansACommand(job);
-  if (!surely && !meansOneCommand(job)) return settle(part, byName(part, !picture));
+  if (!surely && !meansOneCommand(job)) {
+    const found = settle(part, byName(part, !picture));
+    return found.length > 0 || !asksForNewPicture(message) ? found : nearestInsteadOfACard(commands, job);
+  }
   const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));
 }
@@ -204,7 +215,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
-    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
+    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, asTyped(said, message)])), complete, numbered, missed, answersMessage: drafted || ofMessage });
   const lastMeta = last ? readLayerCommandId(last.id) : null;
   if (full && last && full === stripConversationalEdgesV1(last.words) && lastMeta?.layerId === null && last.id !== 'editor.layer.change-text') return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
   if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
@@ -237,6 +248,8 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   // One of several jobs is no answer to all of them: the part that is not understood is named beside it.
   const onlyAPart = several !== null && several.missed.length > 0 && jobs.length > 0 && [...several.missed, ...jobs.map(([, words]) => words)].every(hasOwnVerb) && (whole.length === 0 || jobs.some(([command]) => command.id === whole[0]!.id)) && jobs.every(([command, words]) => knowsAll(command, words));
   if (whole[0] && !onlyAPart && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
+  // Not sure of the whole wish: a button for one piece of it would be a guess, and most of those were wrong.
+  if (ofMessage && whole.length === 0 && (jobs.length === 0 || jobs.length === 1 && several!.missed.length > 0 && !knowsAll(jobs[0]![0], jobs[0]![1]))) return offer([], false);
   if (several && jobs.length > 0) return offer(jobs, onlyAPart && jobs.length > 1 || drafted && several.missed.length === 0 || jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
   // These wordings are the message with some of its words left out, and a figure may be among those.
   return offer(open.flatMap(words => read(words).map(command => [command, ofMessage ? message : words] as const)).slice(0, 3), false);

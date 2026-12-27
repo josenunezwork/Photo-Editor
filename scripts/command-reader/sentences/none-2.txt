@@ -1,46 +1,31 @@
 # none.question
-where do my pictures go when i close this
-is it cropped already
-how many pixels wide is this photo
 does this upload my image to a server
 will using this tool cost me anything
 why does the sky look blotchy when i zoom in
 what is the difference between opacity and fill
-did i already sharpen this one
 how big can i print this without it looking blurry
 what file format keeps the layers intact
-does undo still work after i save
-why is this layer locked
 how do curves differ from levels
 is my original file safe if i mess up
 what does flatten mean in plain english
 can this app open raw camera files
 how much storage space is left for my drafts
-why are the shadows turning green in the corners
-what is a histogram supposed to tell me
 are my edits saved automatically on my laptop
 what happens if i close the browser tab right now
 does exporting shrink the picture quality
-how do i know if the horizon is actually straight
 what does blend mode multiply actually do
 is there a limit to how many times i can undo
 why is the brush cursor not showing up
 does this work offline on an airplane
 what resolution do i need for an eight by ten print
 is noise reduction the same thing as blur
-where does the exported file end up on my computer
 what does non destructive editing mean
-how many layers do i have right now
-why did the colors shift when i opened this scan
 what is the aspect ratio of this image right now
 do you keep a copy of my photos anywhere
 how much does the paid picture feature cost per try
 what is color depth and does it matter here
-is there a keyboard shortcut for zooming to fit
 why is the file size so huge
 what does clamping highlights mean
-did i flip this horizontally earlier or was it always like this
-how do i tell which layer is active
 what is the difference between vibrance and saturation
 does cropping delete the outside pixels forever
 why cant i paint on this adjustment layer
@@ -51,13 +36,11 @@ can anyone else see the pictures i open here
 what is dpi when im only putting it on the web
 why does my portrait look warmer on this screen than on my phone
 what does invert selection mean
-is there a way to see the before and after side by side
 how long do recovery backups stay on my device
 what is chromatic aberration
 why is there a checkerboard pattern behind the subject
 does sharpening add grain if i push it too far
 what color profile is this file using
-how do i know if my highlights are blown out
 is this image transparent around the edges
 what does unsharp mask mean if its supposed to sharpen
 why is it called dodging and burning
@@ -73,18 +56,14 @@ what is linear light rendering
 why does the text look jagged at three hundred percent zoom
 does this keep the location tag from my phone photo
 what is the point of a soft proof
-how do i turn off the grid overlay if i ever turn it on
 is this picture rotated ninety degrees in its metadata
 what does the eyedropper sample when there are multiple layers
-why are my blacks looking washed out grey
 what is the difference between exposure and brightness
-does merging layers save memory
 how can i tell if a photo is out of focus or just motion blur
 what does posterize do to a portrait
 is there a spending cap i can set before anything charges me
 why does the clone stamp look repetitive
 what is a clip mask
-how do i know what size this will be in centimeters
 does converting to jpeg strip out transparency
 what does clarity change compared to contrast
 why is my screen showing a red warning over the clouds
@@ -93,19 +72,14 @@ what does channel mixer even do
 how many steps back does history remember
 why did the crop box snap to the edge
 what is the difference between hue and temperature
-does rotating by two degrees make the image softer
-how do i see the exact hex code of that wall color
 what is median filter used for
 is my edit history sent anywhere for training
 why does the healing brush smear near high contrast edges
 what does threshold mean
-how do i know if this scan is straight enough
 does this app work without creating an account
 what is the difference between gaussian blur and lens blur
 why does the shadow slider make skin look muddy
 what does desaturate do compared to black and white mix
-how can i check the exact width and height right now
-is there an easy way to learn what all the sliders mean
 why is the preview faster than the final export
 what does color balance midtones affect
 does the magic wand care about all layers or just one
@@ -113,9 +87,7 @@ how much battery does this use on a laptop
 what is the difference between trim and crop
 why is there a faint halo around the trees
 does saving overwrite my original camera photo
-what does emboss actually look like
 how do i find out when this picture was taken
-is there a guide for fixing old faded family prints
 what does luminance noise mean versus color noise
 why does zooming out make the grain disappear
 what is alpha channel
@@ -126,16 +98,12 @@ what does high pass do
 does this work on a slow internet connection
 how do i know if i clipped the shadows
 what does anti aliasing mean when i draw a circle
-is my photo encrypted while it sits in recents
 why are there two different rotate options in the menu
 what is the difference between canvas size and image size
-did i already flatten the layers on this one
 how much does one picture generation usually cost
 what does gamma actually control
 why does png make the file ten times bigger than jpg
 is there a way to check the color histogram for just red
-what does feathering a selection edge do
-how do i tell if this photo has a transparent background
 why is the image looking darker when i export it
 what does auto levels actually look at
 does this app keep track of what photos i open
@@ -143,27 +111,20 @@ how many bits per channel is this document
 what is the difference between smudge and blur
 why did my selection disappear when i clicked outside
 is this picture upside down or is that a reflection
-what does dithering mean in export settings
-how do i know which blend mode to pick for a texture
 does the browser delete my saved work if i clear cache
 what does solarize mean
 why does my skin tone look orange under indoor bulbs
 how can i tell what font was used in a flat image
 is there a way to pause before any money is spent
 what does content aware fill actually look at
-why is there a lock icon next to the background layer
 what is the difference between tint and warmth
 does denoising hurt the texture of fabric
-how do i see the ruler in inches instead of pixels
 what does equalise histogram do
-why are the edges of my cutout jagged
 what does smart sharpen mean compared to normal sharpen
 how long does it take to export a huge panorama
 does this app read my other folders without asking
 what is a lookup table
 why does my black and white photo still have a huge file size
-is there a shortcut list somewhere i can look at
-what does the tolerance slider do on the bucket tool
 how do i know if a filter is destructive or non destructive
 why is the histogram piled up on the left side
 what does split toning mean
@@ -175,23 +136,17 @@ is this going to charge my card automatically
 what does perspective warp actually adjust
 how many colors are in a sixteen bit image
 why did the white balance eyedropper turn everything blue
-what does dehaze do to distant mountains
 does this keep my camera copyright tag when exporting
 how do i know what dpi a photo from my phone has
 what is the difference between bicubic and lanczos scaling
-why is the zoom stuck at one hundred percent
-is there an undo history panel i can read
 what does posterization look like
-how do i check if two layers are aligned properly
 does compressing a jpeg twice make it worse each time
 what does selective color mean
 why are there purple fringes along the roof line
 is my work stored in the cloud or only on my machine
 what does the hardness slider on a brush change
-how can i tell how much of the photo is pure white
 what is the difference between crop and straightener
 why does my screen color not match my printer
-does this editor have a built in batch mode
 what does film grain simulation actually add
 how do i know if a photo is srgb or display p3
 why is the marquee tool making rounded corners
@@ -202,25 +157,19 @@ why did the healing tool copy part of the doorframe
 how do i check if i left any hidden layers turned on
 does exporting to webp work on older browsers
 what does sepia tone actually shift
-why does this portrait look flat even with high contrast
 is there a way to see how much i have spent this month
 what does gradient map do
 how do i know if the focus is on her eyes or her nose
 does the sharpen tool work on adjustment layers
 what is the difference between hue shift and colorize
-why are there tiny square blocks in the dark areas
 is it safe to open confidential documents here
-what does radial blur look like
-how do i tell what zoom level gives true print size
 why did the brush stroke lag on a huge canvas
 what does vibrance protect that saturation doesnt
 does saving as tiff keep full quality
 how can i check the file name of the photo im editing
 what is the difference between overlay and soft light
 why does the sky turn grey when i pull highlights down
-is there a way to test an effect without committing it
 what does invert colors do to a negative scan
-how do i know if my monitor is too bright for photo editing
 does this use my wifi when im just cropping and adjusting
 what does barrel distortion mean
 why is the magic wand selecting almost the whole room
@@ -234,53 +183,39 @@ does closing the project delete my original file on disk
 what does microcontrast mean
 why does my exported photo look slightly softer than the preview
 what is the difference between black point and shadows
-how can i tell if the white balance is neutral
 does this work if i turn off my internet completely
-why is there a dotted marching line around the corner
 wait does this save over my real photo or make a copy
 whats the deal with sixteen bit vs eight bit
-how come the sky looks kinda purple after i opened it
 is this already resized or is it still full camera size
 what does denoise even do to skin texture
 hey if i close my laptop lid right now will i lose everything i just did
-wheres the help manual for this thing
 does sharpening before resizing matter or should i wait til after
 what does curves s shape mean i keep hearing about it
 is there any chance my family photos get sent to a third party
 how many megabytes will a jpeg at eighty percent be
 whats a histogram clipping warning
-did i already rotate this one i cant remember
-why does the eraser not work when im on the adjustment layer
-how do you even know if a photo is level when the road slopes
 what does burn mean in photo editing it sounds scary
 is this free forever or is there a trial timer
 why is there a little eye icon next to every layer
 what does nearest neighbor scaling look like
-how come my png has a white box behind it when i wanted clear
 does this tool strip exif gps data when i export
 whats the difference between warm and yellow
 why did the shadows slider brighten the whole picture instead of just the dark parts
 can i tell from here what lens took this picture
 what does gaussian mean anyway
 how much ram does a twenty megapixel file need in here
-is this layer hidden right now or just empty
 why does red eye happen in flash photos in the first place
 what does luminosity blend mode keep and what does it throw away
-do i need to flatten everything before exporting a jpg
-whats the best file type for sending a photo by email
 how come the preview looked crisp and the small thumbnail looks soft
 does this app track which buttons i click
-what does levels middle slider control
 why are my shadows crushed to pure black
 is there a way to tell how much i already cropped off
 what does mask invert mean does it flip the colors or the hiding
-how do i know if my picture is too dark for a glossy print
 whats the difference between dodge and exposure brush
 why is there a faint checkerboard showing through her hair
 does auto contrast change the colors too or only the light
 how much does it cost if i never touch the paid image button
 what does halftone pattern mean
-why cant i see my brush strokes on a hidden layer
 is this file corrupt or just super low resolution
 what does color space srgb actually mean for normal people
 how do i check whether my photo is portrait or landscape dimensions
@@ -297,19 +232,14 @@ why is the white balance slider measured in kelvin
 how do i know if a photo is sharp enough to crop in tight
 does hiding a layer make the exported file smaller
 what does motion blur angle mean
-why did the colors turn dull when i switched profiles
 is there a limit on how many photos i can edit in a day
 what does pixelate mosaic look like
-how do i tell if the background is pure white or light grey
 does using the cloud picture option send my whole folder or just this one photo
 whats the difference between hue and color balance
 why does zooming past two hundred percent show little squares
-is this photo noisy because of high iso
 what does ripple distort do
 how do i know which tool is currently selected
-does export png keep the color profile
 whats the difference between brightness and gamma
-why are the skin tones looking slightly magenta
 is my billing info stored inside the browser
 what does vignette midpoint control
 how come the crop ratios say four by five and sixteen by nine what are those for
@@ -321,7 +251,6 @@ what does despeckle remove
 how do i know if this photo has an embedded color profile
 does undo clear when i switch tools
 whats the difference between healing and spot healing
-why does the sky get noisy when i raise the saturation
 is this photo already sharpened from the camera
 what does wave distort do compared to swirl
 how much disk space does history use while im editing
@@ -333,28 +262,23 @@ what does bilateral blur keep sharp
 how do i know if the vignette is too strong
 does rotating a photo change its pixel dimensions
 whats the difference between hard light and vivid light
-why does my text layer look blurry after i scaled it up
 is this editor saving to my hard drive or browser storage
 what does channel red look like in black and white
 how come there is a tiny triangle warning on the color picker
 does this app keep working if my subscription lapses
 what does color temperature five thousand kelvin look like
 why did the magic wand pick up the ceiling too
-is this image square right now
 what does noise median radius do
 how do i tell what percentage zoom im looking at
 does flipping horizontally flip the text in the background too
 whats the difference between flatten and merge visible
-why does the sharpen preview look crunchy on grass
 is there a way to see my editing time on this photo
 what does lens distortion correction fix
 how do i know if a photo is overexposed beyond recovery
 does cropping change the dpi number
 whats the difference between fade and opacity
-why are there green dots in the dark corners of my night shot
 is my draft saved if the computer restarts overnight
 what does sepia intensity mean
-how do i check the total layer count
 does this support transparent gif files
 why does the clone source crosshair move with my mouse
 is this already flipped
@@ -366,13 +290,11 @@ are my files private
 what is a raw file
 how does auto tone work
 did i save this yet
-is the horizon level here
 what does unsharp mean
 why is the corner dark
 how big is a 4x6 in pixels
 does png compress losslessly
 what is bokeh
-why are her eyes glowing red
 is this a vector or raster image
 what does rasterize mean
 how do i read a waveform monitor
@@ -383,54 +305,41 @@ how do i know if a selection is active right now
 does deleting a layer remove it from undo too
 what does smart radius mean
 why does my screen look bluer at night
-is there a dark mode setting or only this theme
 what does bit depth eight mean for gradients
 how can i tell if this picture was taken with a flash
 does resizing up actually add real detail or just guess
 what is the difference between jpg and webp
-why is the eyedropper picking up white when im over her shirt
-is there a shortcut to see the original photo quickly
 what does color cast mean
 how do i know if my print will get cut off at the edges
 does this work with a drawing tablet pen
 what does pressure sensitivity control on a brush
-why does the healing tool leave a blurry patch
 is there any limit to how many layers i can stack
 what does matte finish look like in a digital photo
-how do i tell what aspect ratio four to three is
 does sharpening make jpeg artifacts worse
-what is the difference between shadows and black level
 why did the histogram jump when i moved exposure
 is this picture big enough for a desktop wallpaper
 what does keystoning mean in building photos
-how can i tell if the white shirt is pure white or light blue
 does merging down combine with the layer above or below
 what does color lookup do
 why is there a faint line around the subject after cutting them out
 is there a way to see only the mask by itself
 what does smart blur do differently from box blur
-how do i know if this photo has already been edited before
 does exporting to jpeg flatten all my layers automatically
 what is the difference between clipping and cropping
 why does the lasso tool close itself before i finish
 is there a free allowance for the picture engine
 what does dehaze do if there is no fog in the photo
-how do i tell if my image is tilted left or right
 does this app keep a log of the prompts i type
 what does colorize do when the photo is already in color
-why are the highlights clipping on the wedding dress
 is this photo high resolution enough for a magazine cover
 what does smudge strength control
-how do i know whether to use bicubic smoother or sharper
 does the eraser tool work on a vector shape layer
 what is the difference between opacity and transparency
-why does my black and white conversion look so flat
 is there any cloud sync turned on by default
 what does radial gradient mean
 how can i tell what color space my monitor uses
 does rotating by one degree add empty triangles at the corners
 what does the midpoint slider in levels do
-why is the clone stamp painting from the wrong spot
 is this app open source
 what does linear burn blend mode do
 how do i know if a noise filter is set too high
@@ -442,22 +351,17 @@ what does film emulation actually change in the colors
 how do i tell if the camera missed focus on the background
 does this work offline once the page is loaded
 what does channel swap do
-why is there a red tint over the whole scan from the seventies
 is there a limit on export resolution
 what does feather radius five pixels look like on a huge photo
-how do i know which format gives the smallest file size
 does auto white balance work well under neon signs
 what is the difference between contrast and dehaze
-why did the bucket fill leave a thin white outline
 is my credit card charged immediately or at the end of the month
 what does grain roughness mean
 how can i tell if a photo is upside down in exif
 does inverting a mask hide what was visible before
 what does sharpen radius control
-why is my photo looking washed out when i share it
 is there a way to check the average color of the sky
 what does vignette feather do
-how do i know if a curve adjustment is clipping whites
 does this app ever send analytics about my photos
 what is the difference between blur and soften
 why does the spot healing brush get confused near hair
@@ -466,10 +370,7 @@ what does tonal range mean
 how do i tell if a jpeg has already been heavily compressed
 does flattening change how the picture looks on screen
 what does color noise look like zoomed in
-why are the edges of my panorama bent
-is there a way to compare two different crops
 what does hard mix blend mode do
-how do i know how many inches wide this will print at three hundred dpi
 does undo work across different layers
 what is the difference between saturation and chroma
 why is the brush painting outside my selection
@@ -1423,7 +1324,6 @@ keep it
 not like that
 dial it back halfway
 almost there just a touch softer
-no go back to how it looked a second ago
 yes keep this version
 i liked the first try more
 not on her face though
@@ -1432,7 +1332,6 @@ leave the sky out of that change
 way too heavy
 just a tiny bit more
 perfect hold that
-no thats worse than before
 pull it back maybe thirty percent
 only on the right half
 that went too far
@@ -1455,12 +1354,10 @@ that is way overdone
 just slightly stronger
 spot on keep it
 no not that strong
-bring back the earlier draft
 only along the bottom edge
 too much on the left side
 ease off a little
 love it lock that in
-that looks unnatural pull it back
 only on the shadows not the whole thing
 more like the one before this
 a hair less please
@@ -1468,7 +1365,6 @@ yes exactly like that
 keep everything except what it did to her hair
 too harsh
 nudge it up just a touch
-no i liked it better before that step
 apply that only to the upper half
 not quite enough yet
 that is right on the money
@@ -1493,27 +1389,23 @@ leave the grass out of that
 that last tweak ruined the skin tones
 give it a little extra
 perfect right there
-no go back one version
 only near the center
 way too subtle do more
 back off twenty percent
 keep that change
 not quite what i meant try softer
 exclude the bottom third from that
-the previous crop looked much more balanced
 a touch more of that
 yes thats the one
 too strong around the edges
 pull it back just a hair
 only on the left third
-no i want the before version
 push that just a little harder
 good keep it
 that made the clouds look weird take it off them
 half as much as what you just did
 still too much
 yep leave it like that
-the first preview was cleaner
 only on the person not the wall
 go a tiny bit further
 too heavy handed
@@ -1556,7 +1448,6 @@ i liked option two much better
 way less than that
 push it about twice as far
 perfect keep this
-no that ruined the shadows go back
 only on the left edge
 that last rotation felt slightly off
 a bit stronger than this
@@ -1567,7 +1458,6 @@ too weak push it more
 lock it in
 nah forget that preview
 keep her face untouched by that change
-the version right before this was spot on
 just a tiny bit less
 yeah keep going in that direction
 stop right there thats great
@@ -1584,7 +1474,6 @@ too heavy on the right corner
 keep this draft
 no i preferred the unedited look over that
 leave the table out of that tweak
-the first attempt had better balance
 just barely more
 perfect hold that look
 take off about a quarter of that effect
@@ -1594,23 +1483,19 @@ more intensity please
 yes thats what i wanted
 no too muddy try again softer
 exclude her dress from that change
-halfway back toward before
 a little gentler
 yep keep it
 too sharp in that preview
 only on the left side of her face
-i liked the subtler draft from earlier
 bump it up slightly
 great keep that
 no scrap that one
 leave the mountains as they were before
-that previous brightness looked better
 just a fraction less
 yes like that
 too much on the foreground
 back off just a smidge
 only along the top edge
-no go back to the previous preview
 push it slightly past where it is now
 awesome keep this version
 not on the text in the corner
@@ -1618,7 +1503,6 @@ the second try was closer to what i meant
 a tiny bit softer
 way too much pull it way back
 spot on lock that in
-nah go back to the version before that
 only on the dark side of the room
 that last contrast bump was too harsh
 a hair stronger
@@ -1636,7 +1520,6 @@ just a touch less
 yep thats the winner
 discard that preview
 keep the shadows like they were a second ago
-the earlier crop was much cleaner
 push it a touch further
 too strong on the edges
 yes keep this
@@ -1666,11 +1549,9 @@ just a hair more
 yep keep that version
 not on her hands
 only on the sunlit side
-the draft before this one felt way more natural
 tone it down by half
 push it a bit further i can hardly tell
 yes thats perfect
-no go back to how it was before that preview
 exclude the window from that change
 that last saturation jump was too neon
 a little less heavy handed
@@ -1682,20 +1563,16 @@ dial it up slightly
 great hold that
 no thats not it at all
 leave his shirt untouched by that
-that previous vignette was way nicer
 just a tiny bit stronger
 yes lock that in
 not on the clouds though
 only on the people not the street
 way too dark in this preview pull it back
-a little closer to the before photo
 keep that exact draft
 nah cancel that preview
-the first version had much better skin
 push it maybe ten percent more
 too harsh on the grass
 yes im good with that
-no bring back the one right before
 only on the bottom right
 that last exposure tweak blew out her forehead
 ease off a touch
@@ -1713,18 +1590,15 @@ that last color shift went too green
 a fraction more
 perfect leave it alone now
 not on the frame border
-the earlier blur draft looked cleaner
 reduce that effect a bit
 push it a smidge further
 yes keep that look
-no i liked before much better
 only in the background behind her
 that last shadow lift looked flat pull it back
 just a touch stronger
 good keep this one
 nah drop that preview
 leave the flowers out of what you just did
-i prefer the warmer draft we saw first
 pull it back a tiny notch
 too light give it more weight
 yes thats great keep it
@@ -1734,7 +1608,6 @@ that last straighten cut off too much of the roof
 a bit softer than this
 more of it please
 perfect keep that
-no take that preview back
 exclude her eyes from that change
 the second draft was way better balanced
 dial it down maybe twenty percent
@@ -1745,7 +1618,6 @@ only on the top third
 that last grain preview was way too heavy
 slightly less please
 love this keep it
-no go back to the softer try
 leave the brick wall out of that change
 i liked the cooler preview better
 back off just a bit
@@ -1758,30 +1630,24 @@ a tiny bit more
 awesome keep it
 no forget that draft
 leave the boat untouched by that tweak
-the version two steps back was nicer
 tone it down slightly
 just a smidge more of that
 yep thats the spot
 not on the sky
 only on the left side of the photo
 that last levels preview crushed the blacks
-ease it back a little
 more strength please
 yes accept that
-no revert that preview
 exclude the dog from that edit
-i liked the first crop much better than this one
 too much dial back
 just a bit more
 yes keep this draft
 no that looks worse
 only on the left side pls
-pull it back a notch
 more of the same
 perfect keep it there
 nah ditch that preview
 leave the ceiling out of that change
-the previous version was much closer
 a hair stronger please
 too heavy pull back
 yes hold that exact version
@@ -1791,7 +1657,6 @@ that last white balance draft looked too blue
 tone it back down
 push it a bit stronger
 yep keep that one
-no go back one draft
 exclude the foreground from what you just did
 i liked the darker draft better
 a little gentler please
@@ -1815,7 +1680,6 @@ that last highlight tweak dulled the sun too much
 back it off slightly
 push it just a bit past that
 yep accept this one
-no i preferred the before look
 exclude the lake from that tweak
 i liked try number one better
 a smidge less intense
@@ -1829,7 +1693,6 @@ a touch stronger than this
 yes keep it right there
 no scrap that draft
 leave the mountains out of what you just did
-the draft before this looked cleaner
 reduce that slightly
 more of that look
 perfect accept it
@@ -1839,9 +1702,7 @@ that last tone shift went too magenta
 pull back halfway
 just barely stronger
 yep keep it like that
-no take back that preview
 exclude the hands from that change
-i prefer the softer preview from before
 tone down just a tad
 too weak make it stronger
 awesome keep that one
@@ -1866,7 +1727,6 @@ yep lock that in please
 no forget that preview
 exclude the jacket from that change
 i liked the subtler version way more
-pull it back just slightly
 too mild give it a boost
 yes thats the exact look keep it
 not on the background trees
@@ -1875,7 +1735,6 @@ that last warmth preview made the snow yellow
 a tad gentler
 push it a little more
 perfect keep this one
-no go back to the earlier preview
 leave her eyes alone in that tweak
 the first draft was spot on
 reduce it by half
@@ -1889,7 +1748,6 @@ more of that please
 great lets keep that version
 no drop that preview
 exclude the cat from what you just changed
-i preferred the previous crop over this one
 back off just a little more
 
 # none.cannot
