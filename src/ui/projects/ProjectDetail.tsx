@@ -788,6 +788,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
   const lookProposalPending = lookProposalFound?.projectId === project.id && lookProposalFound.available === null;
   const askForLookProposal = () => {
+    if (waitsForKeep()) return;
     lookProposalAsked.current = true;
     setLookProposalFound({ projectId: project.id, available: null });
     setLookProposalDismissed(project.id, false);
@@ -3260,8 +3261,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
+  const shopReadyInBand = shopReadyShowing && !(askSet && askResults) && !working && !ingestBusy;
   const stageModel = catalogueStage(stageInputs);
-  noStatusRow.current = !(askSet && askResults) && !projectStatusBandShown(stageModel);
+  noStatusRow.current = !(askSet && askResults) && !shopReadyInBand && !projectStatusBandShown(stageModel);
   const sampleHint = useSampleTourHint(project, stageModel.stage, stageModel.primary?.kind === 'stop');
   // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
   const roomShown = room.full || (room.showFits && room.fits !== null);
@@ -3336,7 +3338,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowAll: () => photoQuery.change({ lookState: 'any' }),
     onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
   };
-  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
+  const recipeRefusal = shopReadyRefusal ?? recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
@@ -3426,7 +3428,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const duplicatesRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_DETAIL_COPY.duplicatesNeedsPhotos : null;
   // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
   // header's Export Photos… steps into the options menu while the band offers an export.
-  const bandOffersExport = projectStatusBandOffersExport(stageModel);
+  const bandOffersExport = !shopReadyInBand && projectStatusBandOffersExport(stageModel);
   // The suggested look's Use button is the page's next step while it is on show, so it takes the primary too. While the
   // suggestion is still finding out whether it applies (a fraction of a second after a folder lands) the header stays
   // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
@@ -3434,7 +3436,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandFillsPrimary = projectStatusBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
   const looksRefusal = methodsRefusal ?? shopReadyRefusal ?? (keepingDrafts ? PROJECT_BUSY_REFUSAL : null);
-  const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
+  const headerLooksFilled = !bandFillsPrimary && !shopReadyShowing && catalogueHeaderLooksFills(stageModel);
   // The header Looks… and the band's Looks… (before any look) both run this, so they open the same dialog the same way.
   const openLooksDialog = () => {
     if (looksRefusal === null && !hubKeepRunning() && !isProjectShopReadyRunning(project.id) && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
@@ -4452,7 +4454,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
-        : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+        : shopReadyInBand ? null : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
           primaryDisabledReason={shopReadyRefusal ?? (working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null)} quickExport={quickExport}
         details={{
@@ -4535,7 +4537,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onShowProposal: askForLookProposal,
           onOpenLooks: openLooksDialog,
         }} />}
-      {!(askSet && askResults) && !projectStatusBandShown(stageModel) && selection.markNotice ? (
+      {!(askSet && askResults) && (shopReadyInBand || !projectStatusBandShown(stageModel)) && selection.markNotice ? (
         <CatalogueInlineNotice notice={selection.markNotice} noticeKey={selection.markNoticeId}
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}

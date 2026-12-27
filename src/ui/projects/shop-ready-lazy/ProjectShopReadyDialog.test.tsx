@@ -196,6 +196,37 @@ describe('ProjectShopReadyDialog', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.done })).toBeTruthy());
   });
 
+  it('shows live renamed photo titles and skips removed photos in Go Through', async () => {
+    const heldA = photoRef('held-a', 'handle', 1);
+    const heldB = photoRef('held-b', 'handle', 1);
+    const project = makeProject([heldA, heldB]);
+    const onGoThrough = vi.fn();
+
+    runMock.runProjectShopReady.mockImplementation(async (_proj, _refs, _signal, show) => {
+      show({
+        finished: 2,
+        made: [],
+        held: [
+          { id: 'held-a', title: 'held-a', before: null, reason: COPY.doubt({ kind: 'unsure' }) },
+          { id: 'held-b', title: 'held-b', before: null, reason: COPY.doubt({ kind: 'several' }) },
+        ],
+      });
+      return { change: null, stopped: null };
+    });
+
+    const renamedA = { ...heldA, title: 'Stoneware Vase' };
+    const { rerender } = render(<ProjectShopReadyDialog project={project} refIds={[]} onClose={vi.fn()} onGoThrough={onGoThrough} />);
+    await screen.findByRole('button', { name: COPY.goThrough(2) });
+
+    // Photo A renamed and Photo B removed from project while the result is open/reopened.
+    rerender(<ProjectShopReadyDialog project={makeProject([renamedA])} refIds={[]} onClose={vi.fn()} onGoThrough={onGoThrough} />);
+    expect(screen.getByText('Stoneware Vase')).toBeTruthy();
+    const goBtn = screen.getByRole('button', { name: COPY.goThrough(1) });
+    fireEvent.click(goBtn);
+    expect(onGoThrough).toHaveBeenCalledWith(renamedA, [renamedA]);
+    expect(screen.queryByRole('button', { name: /held-b/ })).toBeNull();
+  });
+
   it('does not flash a prior finished run before starting a new run', async () => {
     const project = makeProject([photoRef('p1', 'handle', 1)]);
     const finished = vi.fn(async (_proj, _refs, _signal, show) => {

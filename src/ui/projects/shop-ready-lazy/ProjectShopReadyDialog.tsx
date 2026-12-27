@@ -134,33 +134,29 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
 
   if (!startNew && !currentRun) return null;
 
-  const activeRun = currentRun && (currentRun.outcome === null || !startNew || start.refs.length > 0) ? currentRun : null;
-  const runRefs = activeRun?.refs ?? start.refs;
-  const skipped = activeRun?.skipped ?? start.skipped;
-  const progress = activeRun?.progress ?? NOTHING_YET;
-  const outcome = activeRun ? activeRun.outcome : (start.refs.length ? null : EMPTY_OUTCOME);
-  const stopping = activeRun?.stopping ?? false;
+  const runRefs = currentRun?.refs ?? start.refs;
+  const skipped = currentRun?.skipped ?? start.skipped;
+  const progress = currentRun?.progress ?? NOTHING_YET;
+  const outcome = currentRun ? currentRun.outcome : (start.refs.length ? null : EMPTY_OUTCOME);
+  const stopping = currentRun?.stopping ?? false;
 
   const total = runRefs.length;
   const { finished, held, made } = progress;
+  const liveById = new Map(project.documents.map((item) => [item.id, item]));
+  const titleOf = (photo: { readonly id: string; readonly title: string }) => liveById.get(photo.id)?.title ?? photo.title;
   const change = outcome?.change ?? null;
   const canUndo = Boolean(change) && !projectChangeUndone(change!);
-  const canGoThrough = outcome !== null && held.length > 0 && Boolean(onGoThrough);
+  const liveHeld = held.flatMap(({ id }) => { const item = liveById.get(id); return item ? [item] : []; });
+  const canGoThrough = outcome !== null && liveHeld.length > 0 && Boolean(onGoThrough);
   const closeDialog = () => {
     if (outcome !== null) dismissProjectShopReady(project.id);
     onClose();
   };
   const goThrough = (refId: string, source: 'all' | string) => {
     if (!outcome || !onGoThrough || openingRef.current) return;
-    const byId = new Map(project.documents.map((item) => [item.id, item]));
-    const startById = new Map(runRefs.map((item) => [item.id, item]));
-    const all = held.flatMap(({ id }) => {
-      const item = byId.get(id) ?? startById.get(id);
-      return item ? [item] : [];
-    });
-    const target = all.find(({ id }) => id === refId);
+    const target = liveHeld.find(({ id }) => id === refId);
     if (!target) return;
-    const pending = onGoThrough(target, all);
+    const pending = onGoThrough(target, liveHeld);
     if (pending && typeof (pending as PromiseLike<unknown>).then === 'function') {
       openingRef.current = true;
       setOpeningTarget(source);
@@ -203,7 +199,7 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
         </p>
         {total > 0 && skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={skipped}>{COPY.alreadyEdited(skipped)}</p> : null}
         {outcome.stopped ? <p className="text-[12px] text-secondary" role="alert">{outcome.stopped}</p> : null}
-        {photosByReason(made.flatMap(({ notes, title }) => notes.map((reason) => ({ title, reason })))).map((line) => <p key={line} className="text-[12px] text-secondary">{line}</p>)}
+        {photosByReason(made.flatMap((photo) => photo.notes.map((reason) => ({ title: titleOf(photo), reason })))).map((line) => <p key={line} className="text-[12px] text-secondary">{line}</p>)}
       </div> : <div className="grid gap-2">
         <ProgressStatus className="text-[13px] tabular-nums text-primary" phase={stopping ? null : 'making'} done={finished} total={total}
           text={stopping ? COPY.cancelling : COPY.progress(finished, total)} />
@@ -212,33 +208,37 @@ export function ProjectShopReadyDialog({ notify, onClose, onGoThrough, project, 
         {skipped > 0 ? <p className="text-[12px] text-secondary" data-project-shop-ready-skipped={skipped}>{COPY.alreadyEdited(skipped)}</p> : null}
       </div>}
       {made.length ? <ul className={`grid grid-cols-3 gap-3 ${columnsFor(outcome ? made.length : total)}`} data-project-shop-ready-made={made.length}>
-        {made.map((photo) => <li key={photo.id} className="min-w-0">
-          <LibraryThumbnailImage value={before ? photo.before : photo.after} alt={COPY.photo(photo.title, before)} fallback={null}
-            wrapperClassName={`block aspect-square overflow-hidden rounded ${before ? '' : 'bg-white ring-1 ring-hairline'}`} className="h-full w-full object-contain" />
-          <p className="mt-1 truncate text-[11px] text-secondary" title={photo.title}>{photo.title}</p>
-        </li>)}
+        {made.map((photo) => {
+          const title = titleOf(photo);
+          return <li key={photo.id} className="min-w-0">
+            <LibraryThumbnailImage value={before ? photo.before : photo.after} alt={COPY.photo(title, before)} fallback={null}
+              wrapperClassName={`block aspect-square overflow-hidden rounded ${before ? '' : 'bg-white ring-1 ring-hairline'}`} className="h-full w-full object-contain" />
+            <p className="mt-1 truncate text-[11px] text-secondary" title={title}>{title}</p>
+          </li>;
+        })}
       </ul> : null}
       {held.length ? <section className="grid gap-2" data-project-shop-ready-held={held.length}>
         <div className="grid justify-items-start gap-2">
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.held(held.length)}</h3>
           {canGoThrough ? (
             <button type="button" className={`${PRIMARY} ${QUIET}`} disabled={opening} aria-busy={openingTarget === 'all' || undefined} ref={focusOnce} data-project-shop-ready-go-through="true"
-              onClick={() => { goThrough(held[0]!.id, 'all'); }}>{openingTarget === 'all' ? <BusyMark size={14} onFill /> : null}{COPY.goThrough(held.length)}</button>
+              onClick={() => { goThrough(liveHeld[0]!.id, 'all'); }}>{openingTarget === 'all' ? <BusyMark size={14} onFill /> : null}{COPY.goThrough(liveHeld.length)}</button>
           ) : null}
         </div>
         <ul className="-mx-1.5 grid gap-x-2 gap-y-1 sm:grid-cols-2">
           {held.map((photo) => {
+            const title = titleOf(photo);
             const content = <>
               <LibraryThumbnailImage value={photo.before} alt="" fallback={null}
                 wrapperClassName="block h-12 w-12 shrink-0 overflow-hidden rounded bg-inset" className="h-full w-full object-contain" />
               <span className="min-w-0">
-                <span className="block truncate text-[12px] text-primary" title={photo.title}>{photo.title}</span>
+                <span className="block truncate text-[12px] text-primary" title={title}>{title}</span>
                 <span className="block text-[12px] text-secondary">{photo.reason}</span>
               </span>
               {openingTarget === photo.id ? <span className="ml-auto shrink-0"><BusyMark size={14} /></span> : null}
             </>;
             return <li key={photo.id} className="min-w-0">
-              {canGoThrough ? (
+              {canGoThrough && liveById.has(photo.id) ? (
                 <button type="button" className={HELD_ROW_BUTTON} disabled={opening} aria-busy={openingTarget === photo.id || undefined} data-project-shop-ready-held-item={photo.id}
                   onClick={() => { goThrough(photo.id, photo.id); }}>{content}</button>
               ) : (

@@ -158,6 +158,20 @@ export function beginProjectShopReady(
   runs.set(project.id, initial);
   publish();
 
+  const finishRun = (current: ProjectShopReadyRun, outcome: ProjectShopReadyOutcome) => {
+    const away = !isWatchingProject(project.id);
+    const finished: ProjectShopReadyRun = { ...current, outcome, endedAway: away, stopping: false };
+    runs.set(project.id, finished);
+    publish();
+    if (!away) return;
+    const { made, held } = finished.progress;
+    notifyWith(
+      options.notify,
+      shopReadyEndedSummary(made.length, held.length, outcome.stopped),
+      outcome.stopped ? 'error' : made.length > 0 ? 'success' : 'info',
+    );
+  };
+
   void (async () => {
     try {
       const execute = options.runner ?? (await import('./projectShopReadyRun')).runProjectShopReady;
@@ -175,18 +189,7 @@ export function beginProjectShopReady(
         if (ended.stopped) notifyWith(options.notify, ended.stopped, 'error');
         return;
       }
-      const away = !isWatchingProject(project.id);
-      const finished: ProjectShopReadyRun = { ...current, outcome: ended, endedAway: away, stopping: false };
-      runs.set(project.id, finished);
-      publish();
-      if (away) {
-        const { made, held } = finished.progress;
-        notifyWith(
-          options.notify,
-          shopReadyEndedSummary(made.length, held.length, ended.stopped),
-          ended.stopped ? 'error' : made.length > 0 ? 'success' : 'info',
-        );
-      }
+      finishRun(current, ended);
     } catch {
       const current = runs.get(project.id);
       if (!current || current.controller !== controller) return;
@@ -196,11 +199,7 @@ export function beginProjectShopReady(
         notifyWith(options.notify, SHOP_READY_UNDO_FAILED, 'error');
         return;
       }
-      const outcome: ProjectShopReadyOutcome = { change: null, stopped: SHOP_READY_FAILED };
-      const away = !isWatchingProject(project.id);
-      runs.set(project.id, { ...current, outcome, endedAway: away, stopping: false });
-      publish();
-      if (away) notifyWith(options.notify, SHOP_READY_FAILED, 'error');
+      finishRun(current, { change: null, stopped: SHOP_READY_FAILED });
     }
   })();
 
