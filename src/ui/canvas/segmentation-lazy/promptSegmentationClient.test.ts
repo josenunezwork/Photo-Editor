@@ -141,10 +141,17 @@ describe('the object selector client', () => {
     };
     rememberPromptObjectModelYes();
     expect(ask(true)).toBe(false);
+    const askPrepare = () => {
+      const stop = new AbortController();
+      void client.prepareFill({ signal: stop.signal });
+      stop.abort();
+      return sent.splice(0).some(message => 'download' in message);
+    };
+    expect(askPrepare()).toBe(false);
     fillModelYes.remember();
-    expect([ask(true), ask(false)]).toEqual([true, false]);
+    expect([ask(true), ask(false), askPrepare()]).toEqual([true, false, true]);
     fillModelYes.withdraw();
-    expect(ask(true)).toBe(false);
+    expect([ask(true), askPrepare()]).toEqual([false, false]);
   });
 
   it('reads the larger photo through the page only when a zoom window is encoded, once per photo', async () => {

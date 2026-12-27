@@ -117,14 +117,9 @@ export function useBackgroundReplacement({
   const previewBackdropColor = useCallback((color: string | null) => {
     if (!backdropReview) return;
     show(backdropReview, color);
-    const { selection, source, target } = backdropReview, asked = backdropPreviewRef.current;
-    if (color !== null || selection) return;
-    // Its mask is there already and only the ground goes: that shows once the mask has been read.
-    void import('@/ui/canvas/photoMask').then(({ withoutGround }) => withoutGround(source, target, compositorRef.current)).then((bare) => {
-      if (!bare || backdropPreviewRef.current !== asked) return;
-      backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target: bare.target, subjectSelection: bare.selection, color } };
-      dirtyRef.current = true;
-    }).catch(() => undefined);
+    const asked = backdropPreviewRef.current;
+    if (color !== null || backdropReview.selection) return;
+    void import('@/ui/canvas/photoMask').then(({ showWithoutGround }) => showWithoutGround(backdropReview, compositorRef.current, backdropPreviewRef, asked)).then(() => { dirtyRef.current = true; }, () => undefined);
   }, [backdropPreviewRef, backdropReview, compositorRef, dirtyRef, show]);
 
   const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {

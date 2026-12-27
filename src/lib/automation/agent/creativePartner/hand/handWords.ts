@@ -25,12 +25,20 @@ const COLORS = new RegExp(
   'u',
 );
 const SHADE_ONLY = new RegExp(`^${COLOR_SHADE}$`, 'u');
+/** "Dark green" is a color; the device would hear "dark" and change the light of the photo. */
+const LIT_COLOR = new RegExp(`\\b(?:dark|light|pale|bright|warm|cool|muted)[- ]${COLOR_NAME}\\b`, 'u');
 const NOT_COLOR_THING = /\b(?:colou?rs?|tones?|shadows?|highlights?|midtones?|whites?|blacks?|skin|complexion|balance|grade|grading|cast|tint|hue|light|lighting|scene|look|mood|filter|more|less|brighter|darker|vivid|muted|and)\b|\b(?:in|of|with) $/u;
 /** Extra adjectives for colored spots/specks and skin blemishes that stay with the device's Spot Healing. */
 const SPOT_ADJ = new RegExp(`\\b(?:little|few|bright|lens|water|skin|face|facial|${COLOR_NAME}) `, 'gu');
-const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten)\b)/u;
+const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out|number (?:the|these|those|my|our|each)|connect\b.+\bwith a line)\b|(?:(?:add|put|place)\b.*|an? (?:(?:hand-?drawn|dotted|dashed|thin|small|big|white|black|red) )*)\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten|check ?mark|heart|speech bubble|dotted line|(?:frame|outline) around|sun in)\b)/u;
+/** An edge that is pushed or evened in one place. A tilted horizon is not: that is a turn of the whole photo. */
+const PUSHES = /^(?:(?:push|nudge|tuck|pull)\b(?!.*\b(?:colou?rs?|tones?|shadows|highlights|midtones|whites|blacks|reds|greens|blues|yellows|brightness|light)\b).+\b(?:in|out|up|down|over|back|straight)\b|stretch\b.+\bto the\b|make the edge of\b.+\bstraight\b|fill the gap in\b|the \b.+\b(?:bulges|is bumpy|is wavy)\b)/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
+/** Drawn with a named pen: the device would only ask what is meant by it. */
+const INK = /\bin (?:[a-z]+ )?(?:marker|pencil|chalk|crayon|ink|pen)\b/u;
+/** A mark on words that are there already. */
+const MARKS = /^(?:circle|underline|cross out)\b/u;
 const BESIDES = /\b(?:enlarge|square|look|film|white balance|colou?r (?:grade|grading|balance)|shadows|highlights)\b/u;
 
 const KEEP = /^(?:only|just|not|no|nothing|leave|keep|dont?|do not|without|except)\b/u;
@@ -38,7 +46,7 @@ const REASON = /^(?:so|because|since|its?|they|thats?)\b/u;
 const ACT = /^(?:make|turn|change|replace|add|put|place|blur|sharpen|export|save|warm|cool|spot.?heal)/u;
 const CUT = /[.!?;]+ | ?[—–()] ?| - |,? (?:but |(?=(?:because|since|without|except|while|so)\b))/u;
 const JOIN = /(, ?(?:(?:and|then|also) )*| (?:and|then|also) )/u;
-const asks = (s: string): boolean => ACT.test(s) || TAKES_AWAY.test(s) || EVENS.test(s) || LIGHTS.test(s) || DRAWS.test(s) || WHOLE_GRADE.test(s) || isSpot(s);
+const asks = (s: string): boolean => ACT.test(s) || TAKES_AWAY.test(s) || EVENS.test(s) || LIGHTS.test(s) || DRAWS.test(s) || PUSHES.test(s) || WHOLE_GRADE.test(s) || isSpot(s);
 
 /**
  * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light or a
@@ -49,7 +57,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   const said = strip(words);
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
-  let first: boolean | null = null, pen = false, place = false;
+  let first: boolean | null = null, pen = false, place = false, pushed = false, other = false;
   for (const part of said.replace(/"[^"]*"/gu, 'x').split(CUT)) {
     const p = part.split(JOIN);
     for (let i = 1, cur = p[0]!; i <= p.length; i += 2) {
@@ -58,20 +66,28 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
       const raw = cur, h = strip(cur, { keepLeadingJust: true }), c = h.replace(/^(?:only|just|to|while) /u, ''), g = WHOLE_GRADE.test(c), w = WHOLE.test(c);
       cur = next ?? '';
       if (!c || (KEEP.test(h) && !(c !== h && asks(c)))) continue;
+      // "The sole's edge is bumpy, smooth it": the second half says the same wish once more.
+      if (pushed && /^(?:smooth|even|straighten|make) (?:it|them)(?: (?:out|even|smooth|straight))?$/u.test(c)) { first = true; continue; }
       if (BY_HAND.test(c)) { first = true; place = false; continue; }
       if (isSpot(c.replace(/^take (?:off|away) /u, 'take out ').replace(SPOT_ADJ, ''))) return null;
       const col = !g && !w ? COLORS.exec(/\b(?:like|want) /iu.test(words) && c.includes(' to be ') ? `make ${c}` : pen ? c.replace(/^make it (?:(?:thin|bold|small) and )?/u, 'make the x ') : c)?.[1] : undefined;
-      const one = DRAWS.test(c) ? (TEXT_ONLY.test(c) ? null : false)
-        : TAKES_AWAY.test(c) && (THIN.test(c) || SMALL.test(c)) ? false
+      const one = DRAWS.test(c) ? (TEXT_ONLY.test(c) && !MARKS.test(c) ? null : false)
+        : PUSHES.test(c) && !g && !w ? false
+          : TAKES_AWAY.test(c) && (THIN.test(c) || SMALL.test(c)) ? false
           : EVENS.test(c) && SHADOW.test(c) && !g ? (LIES.test(c) || place) && !w
             : LIGHTS.test(c) && (ONE_PLACE.test(c) || place) && !w && !TONES.test(c) && !g ? true
-              : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? false : null;
-      if (one !== null) { first = first || one; pen ||= DRAWS.test(c); place = false; }
+              : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? LIT_COLOR.test(c) : null;
+      if (one !== null) {
+        const draws = DRAWS.test(c);
+        first = first || one || draws && INK.test(c); pushed = PUSHES.test(c); place = false;
+        pen ||= draws; other ||= !draws && !pushed && !/^make it\b/u.test(c);
+      }
       else if (asks(c) || ((w || BESIDES.test(c)) && (!REASON.test(raw) || /\b(?:needs?|should|want)\b/u.test(c)))) return null;
       else place = ONE_PLACE.test(c) && !w;
     }
   }
-  return first === null ? null : { first };
+  // The device would do its own half of such a wish and forget the drawing.
+  return first === null ? null : { first: first || pen && other };
 }
 
 /** Said while strokes are on the photo, but about the photo as a whole. */

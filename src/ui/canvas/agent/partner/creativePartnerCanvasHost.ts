@@ -6,7 +6,7 @@ import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './cr
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
-import { readCreativeAssignmentCompoundStepsV1, readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
+import { readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
@@ -23,7 +23,8 @@ import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartn
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
-import { capturePersonSample, personHair, personScope } from './creativePartnerPersonRecolor';
+import { capturePersonSample, personHair, personScope, recolorTarget } from './creativePartnerPersonRecolor';
+import { readWishSteps, takesBackgroundAway } from './creativePartnerWishSteps';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -981,7 +982,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: previous.kind };
           recolorRevision = { request: recolor, region,
             ...(previous.kind === 'recolor' ? { amountPermille: previous.amountPermille } : {}) };
-          targets = [{ target: recolor.person?.wish === 'hair' ? 'hair' : 'subject', operations: [], recolor }];
+          targets = [{ target: recolorTarget(recolor), operations: [], recolor }];
         }
       }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
@@ -1291,7 +1292,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (subjectFrameOp && (subjectFrameOp.kind === 'frame-subject' || subjectFrameOp.kind === 'floor-shadow')) {
           if (productSteps.photoBlocksProductEdit(request, subjectFrameOp)) return refused('unsupported');
           if (!fitWholeProduct && subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
-            && request.attempt.source.width === request.attempt.source.height) {
+            && request.attempt.source.width === request.attempt.source.height
+            && !/\d\s*%/u.test(request.text)) {
             const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
             const consolidated = consolidateCreativeAssignmentClausesV1({
               clauses: [...request.brief.clauses, {
@@ -1373,7 +1375,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(subjectRequest.text) : null;
         // A chosen outline changes which pixels are background, even when the original backdrop is already white.
-        const canCleanWhiteBackdrop = replacementIntent?.isWhiteStudio && !correctedWording && !hasMarkedAskArea;
+        const canCleanWhiteBackdrop = replacementIntent?.isWhiteStudio && !correctedWording && !hasMarkedAskArea
+          && stepOffset === undefined;
         if ((targets.length > 1 || canCleanWhiteBackdrop) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
@@ -1467,7 +1470,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             continue;
           }
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-          const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
+          const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal, takesBackgroundAway(target.operations)) : null;
           // “The background behind it” points at the person's editor selection: when the photo cannot say where the subject
           // is (a layered photo after a Keep, an unsure match), the background is what lies outside it. Other wording never
           // makes an ordinary marquee a confirmed subject.
@@ -1816,14 +1819,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const markedRemoval = request.attempt.origin === 'local'
         && isAskMarkedArea(resolveActiveAskArea(bound?.document ?? read()?.document ?? null))
         && readMarkRemovalRequest(request.text, { markedArea: true })?.supported;
-      const compound = request.attempt.origin === 'local' && !correctsBackground && !markedRemoval
-        && !readCreativeAssignmentShopOperationV1(request.text, request)
-        && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
-        ? readCreativeAssignmentCompoundStepsV1(request.text, request.attempt.source) : null;
+      const { backgroundFrame, compound } = request.attempt.origin === 'local' && !correctsBackground && !markedRemoval
+        ? readWishSteps(request) : { backgroundFrame: null, compound: null };
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
-      if (compound?.unboundProtection) {
+      if (backgroundFrame) {
+        // The background named comes last, so that a sized frame's own white never covers it.
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrame.frameWording, backgroundFrame.backgroundWording]);
+      } else if (compound?.unboundProtection) {
         interpreted = askHowToProtect(request, compound.unboundProtection);
       } else if (compound?.exclusion) {
         interpreted = await interpretLookExclusion(request, signal, briefWhite, compound.steps, compound.exclusion);
@@ -1947,8 +1951,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || graph.operations.some(op => op.kind === 'mark-removal')
       ? 'local' : provider.composition.getOrigin(),
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
-    targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId)
-      ? (subjectRecolors.get(region.acceptanceId)?.person?.wish === 'hair' ? 'hair' : 'subject')
+    targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? recolorTarget(subjectRecolors.get(region.acceptanceId))
       : [...subjectBackgroundRegions].find(([, binding]) =>
         binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
@@ -2178,7 +2181,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let inFlightPreparation: Promise<unknown> | null = null;
   const subjectFrameContext = {
     getWorking: async (signal: AbortSignal) => (await loadSubjectBackground()).prepareProductMatte(signal),
-    getFullAlpha: async (signal: AbortSignal) => (await loadSubjectBackground()).forKeep('subject', signal),
+    getFullAlpha: async (signal: AbortSignal) => (await loadSubjectBackground()).forKeepProduct(signal),
   };
   const adapterDependencies = (expectedDocument: Document, onRecovery: () => void): CreativePartnerCandidateAdapterDependenciesV1 => ({
     ...ports, onBeforeNativeWork: releaseReviewedPreview,
@@ -2506,6 +2509,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (outcome) return outcome;
         return refusalReason ? { alpha: null, refusalReason } : null;
       },
+      lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
     if (disposed) subjectBackground.dispose();
