@@ -5,7 +5,7 @@ import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_CUT_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
 import * as encode from '@/lib/export/exportFormats';
-import * as askIdleScheduler from '@/lib/shell/askIdleScheduler';
+import * as taskTurns from './taskTurn';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -86,10 +86,9 @@ it('aborts a multi-strip cut before PNG encoding when the photo changes mid-copy
   });
   let current = true;
   let pauses = 0;
-  vi.spyOn(askIdleScheduler, 'yieldToAskInput').mockImplementation(async () => {
+  vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
     pauses += 1;
     if (pauses === 2) current = false;
-    return true;
   });
 
   const read = vi.fn(async () => ({ width, height, data: bigPixels }));
