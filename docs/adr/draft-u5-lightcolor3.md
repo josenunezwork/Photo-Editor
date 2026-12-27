@@ -8,7 +8,7 @@
 ## Context
 
 "Fix this photo", "enhance" and the Clean up button ran one light rule and one color rule on every photo. Of twenty photos
-damaged on purpose they mended four, and they changed nine of twenty good ones: a sunset got darker, a mint wall got gray.
+damaged on purpose they mended four, and they spoiled nine of twenty good ones: a sunset got darker, a mint wall got gray.
 
 ## Decision
 
@@ -41,4 +41,11 @@ never stored or sent. Batches, sets, saved Looks and marked parts keep the old r
 - Light that is cut off does not come back, and a lamp over skin is not told from warm skin unless the person says so.
 - Haze that has the lamp's color leaves its color in the darks: Ask's curve moves all three channels alike.
 - Words that name no fault do not look for a side in shade, nor for haze over a dark photo.
-- A photo of nothing but one color (green marble, a blue wall) says nothing about its light and stays as it is.
+- A photo of nothing but one color says nothing about its light. Blue marble that fills the frame is taken for blue light, and a
+  hand around a black jar, with green leaves behind it, for a yellow lamp.
+
+## Counted once, on photos not used for the work
+
+- Twenty photos with a fault and words that name none: 1 mended before, 12 now. Twenty good photos: 14 left good before, 19 now;
+  the one that is spoiled is the jar above.
+- Fifty named faults, a third of them two at once: 26 mended before, 35 now. Two that were mended before are not now.
