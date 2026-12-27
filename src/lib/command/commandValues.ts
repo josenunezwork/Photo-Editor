@@ -3,14 +3,21 @@ import type { ExportFormat } from '@/lib/export/exportFormats';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import type { AskedValues } from './askedValues';
 import type { PaletteCommand } from './commandPaletteCore';
+import { readLayerCommandId } from './layerNames';
+import { commandForAmounts } from './values/figureCommands';
+import { pixelsOf, readPlace, type Place } from './values/places';
+import { readSaidWords } from './values/spokenWords';
+import { amountsInFigures } from './values/spokenFigures';
+import { NEEDED } from './values/startValues';
+import { readColor, readTableValues, type Spec, type Start } from './values/tableValues';
 
 /**
  * The numbers, colors and formats of a sentence, for the command it names: "resize to 1200 wide" opens Image Size with
  * 1200 in it. A value a command cannot take is said in `note`, never dropped or bent to fit.
  */
 
-/** What a command declares it takes (`EDITOR_COMMAND_PARAMETERS_V1`); the caller brings it along. */
-type Parameter = Readonly<{ kind: string; name: string; integer?: boolean; min?: number; max?: number; options?: readonly string[] }>;
+/** What the caller knows about a command: the values it declares (`EDITOR_COMMAND_PARAMETERS_V1`), what they start with, and whether it changes only what is selected. */
+export type CommandTable = Readonly<{ specs: readonly Spec[]; start?: Start; staysInSelection?: boolean }>;
 export interface PhotoSize { readonly width: number; readonly height: number; readonly dpi: number }
 export type AskedExport = Readonly<{ format?: ExportFormat; quality?: number; longEdge?: number; maxBytes?: number }>;
 export interface CommandValues {
@@ -25,9 +32,11 @@ export interface CommandValues {
   readonly turn?: number;
   readonly cropRatio?: readonly [number, number];
   /** Only the parameters that were said; the caller adds the rest as the command's window would start with them. */
-  readonly parameters?: Readonly<Record<string, number | string>>;
-  /** The crop that gives a size its shape, offered beside it. */
+  readonly parameters?: Readonly<Record<string, number | string | boolean>>;
+  /** The crop that gives a size its shape, or the selection that keeps an effect to its place, offered beside it. */
   readonly beside?: PaletteCommand;
+  /** What `beside` does; it then has to come first. */
+  readonly besideValues?: CommandValues;
 }
 
 const NUMBER = '(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)';
@@ -45,10 +54,8 @@ const WITH_QUALITY: ReadonlySet<string> = new Set(['jpeg', 'webp', 'avif']);
 const COLOR = /\b(white|black|gr[ae]y|red|orange|yellow|green|blue|purple|pink|brown)\b/u;
 const PRESET_RATIOS: Readonly<Record<string, string>> = { '1:1': 'square', '4:3': '4-3', '4:5': '4-5', '3:2': '3-2', '18:13': '18-13', '16:9': '16-9', '9:16': '9-16' };
 const SELECTION_KINDS = { 'editor.select.feather': 'feather', 'editor.select.grow': 'grow', 'editor.select.shrink': 'shrink', 'editor.select.border': 'border' } as const;
-/** The parameter a bare or pixel figure means, the first one a command has. */
-const MAIN_PARAMETERS = ['radius', 'cellSize', 'regionSize', 'spacing', 'feather', 'density'];
 
-const plain = (sentence: string): string => stripConversationalEdgesV1(sentence).replace(/colour/gu, 'color');
+const plain = (sentence: string): string => amountsInFigures(stripConversationalEdgesV1(sentence)).replace(/(\d);(?=\d)/gu, '$1:');
 const figure = (text: string): number => Number(text.replaceAll(',', ''));
 const shown = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -118,7 +125,7 @@ function imageSize(text: string, photo: PhotoSize, commands: readonly PaletteCom
   const share = PERCENT.exec(text);
   if (!share) return null;
   const by = /\bby (?=\d)/u.test(text), smaller = /\b(?:smaller|shrink|reduce|less)\b/u.test(text), larger = /\b(?:bigger|larger|enlarge|more|increase|grow)\b/u.test(text);
-  const percent = (by || larger || /\bsmaller\b/u.test(text)) && (smaller || larger) ? 100 + (smaller ? -1 : 1) * Number(share[1]) : Number(share[1]);
+  const percent = !/\d%? as\b/u.test(text) && (by || larger || /\bsmaller\b/u.test(text)) && (smaller || larger) ? 100 + (smaller ? -1 : 1) * Number(share[1]) : Number(share[1]);
   const window = open(Math.round(photo.width * percent / 100), 'width', '%');
   return window ? { said: { percent }, window, label: `${shown(percent)}%` } : { said: {}, note: TOO_LARGE };
 }
@@ -165,8 +172,8 @@ function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
 
 function exportAs(text: string, photo: PhotoSize): CommandValues | null {
   const name = FORMAT.exec(text)?.[1], format = name ? FORMATS[name] : undefined;
-  const limit = /\b(?:under|below|max(?:imum)?|at most|up to|less than|smaller than|no more than) (?:of )?(\d+(?:\.\d+)?) ?([km])b\b/u.exec(text);
-  const share = PERCENT.exec(text), quality = share ? Number(share[1]) : undefined;
+  const limit = /\b(?:under|below|max(?:imum)?|at most|up to|less than|(?:no |not )?(?:smaller|bigger|larger|more|over) than|not over) (?:of )?(\d+(?:\.\d+)?) ?([km])b\b/u.exec(text);
+  const share = PERCENT.exec(text) ?? /\bquality (?:of |at )?(\d+)\b/u.exec(text) ?? new RegExp(`${FORMAT.source}(?: at)? (\\d{1,3})$`, 'u').exec(text)?.slice(1) ?? null, quality = share ? Number(share[1]) : undefined;
   const wide = read(ACROSS, text), high = wide ? null : read(DOWN, text), long = wide ?? high ?? read(LONG, text);
   const notes: string[] = [];
   let longEdge: number | undefined;
@@ -187,6 +194,18 @@ function exportAs(text: string, photo: PhotoSize): CommandValues | null {
     ...(label ? { label, export: { format, longEdge, maxBytes, ...(hasQuality ? { quality: quality / 100 } : {}) } } : {}),
     ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
   };
+}
+
+/** The half or the corner itself for a selection; for a cut, everything but it. */
+function partOfPhoto(id: string, text: string, photo: PhotoSize): CommandValues | null {
+  const place = readPlace(text);
+  if (!place?.isPart) return null;
+  const part = pixelsOf(place, photo), label = placeName(place);
+  if (id === 'editor.select.rectangle') return { said: { area: place.name }, label: `(${label})`, parameters: { ...part, mode: 'replace' } };
+  const isAcross = part.height === photo.height, left = isAcross ? photo.width - part.width : photo.height - part.height;
+  if (isAcross === (part.width === photo.width) || !/\b(?:off|away)\b/u.test(text) || place.anchor === 'center') return null;
+  const kept = isAcross ? { x: part.x === 0 ? part.width : 0, y: 0, width: left, height: photo.height } : { x: 0, y: part.y === 0 ? part.height : 0, width: photo.width, height: left };
+  return { said: { area: place.name }, label: `(cuts the ${label} off)`, parameters: kept };
 }
 
 const TURN = /(-?\d+(?:\.\d+)?) ?(?:°|degrees?|deg)/u;
@@ -217,38 +236,6 @@ function layerAngle(text: string): CommandValues | null {
   return { said: { degrees }, parameters: { degrees }, label: `to ${shown(Math.abs(degrees))}°${degrees < 0 ? ' left' : degrees > 0 ? ' right' : ''}` };
 }
 
-/** A command with one choice, and the choice stands in the sentence: "set this layer to soft light". */
-function namedChoice([spec, ...others]: readonly Parameter[], text: string): CommandValues | null {
-  if (!spec?.options || others.length > 0) return null;
-  const option = [...spec.options].sort((a, b) => b.length - a.length).find(name => new RegExp(`\\b${name.replaceAll('-', '[- ]')}\\b`, 'u').test(text));
-  return option ? { said: { [spec.name]: option }, parameters: { [spec.name]: option }, label: option.replaceAll('-', ' ') } : null;
-}
-
-function declared(specs: readonly Parameter[], title: string, text: string): CommandValues | null {
-  const numbers = specs.filter(spec => spec.kind === 'number');
-  // A color range needs a color before any number.
-  if (numbers.length === 0 || specs.some(spec => spec.kind === 'color')) return null;
-  const parameters: Record<string, number> = {}, figures: Record<string, number> = {}, labels: string[] = [];
-  const take = (name: string | undefined, value: number, as: string, words: string): boolean => {
-    const spec = numbers.find(entry => entry.name === name);
-    if (!spec || spec.name in parameters || value < (spec.min ?? value) || value > (spec.max ?? value) || spec.integer && !Number.isInteger(value)) return false;
-    parameters[spec.name] = value; figures[as] = value; labels.push(words);
-    return true;
-  };
-  let left = text;
-  const colors = /(\d+) colors?\b/u.exec(left);
-  if (colors && take('colors', Number(colors[1]), 'count', colors[1]!)) left = left.replace(colors[0], '');
-  const wide = numbers.some(spec => spec.name === 'targetSize') ? /(\d+) ?(?:px|pixels?)?(?: wide)?/u.exec(left) : null;
-  if (wide && take('targetSize', Number(wide[1]), 'width', `${wide[1]} px`)) left = left.replace(wide[0], '');
-  const main = MAIN_PARAMETERS.find(name => numbers.some(spec => spec.name === name));
-  const percent = main === 'density';
-  const one = new RegExp(`(\\d+(?:\\.\\d+)?)(?: ?(${percent ? '%|percent' : 'px|pixels?'})\\b|(?! ?(?:%|percent|°|degree|color)))`, 'u').exec(left);
-  if (one && take(main, Number(one[1]), percent ? 'percent' : 'radius', percent ? `${one[1]}%` : `${one[1]} px`)) left = left.replace(one[0], '');
-  const rest = leftover(left, title);
-  if (labels.length === 0) return rest ? { said: {}, note: rest } : null;
-  return { said: figures, parameters, label: labels.join(', '), ...(rest ? { note: rest } : {}) };
-}
-
 /** A figure nobody took. One that is part of the command's own name ("Rotate 90°", "4:5") was taken. */
 function leftover(text: string, title: string): string | null {
   const names: readonly string[] = title.match(/\d+/gu) ?? [];
@@ -260,8 +247,8 @@ function leftover(text: string, title: string): string | null {
 }
 
 /** What `command` can do with the figures in `sentence`; null when it names none. */
-export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], parameters: readonly Parameter[] = []): CommandValues | null {
-  const text = plain(sentence), { id } = command;
+export function readCommandValues(command: PaletteCommand, sentence: string, photo: PhotoSize, commands: readonly PaletteCommand[], table: CommandTable = { specs: [] }): CommandValues | null {
+  const text = plain(sentence), id = readLayerCommandId(command.id).commandId;
   if (id === 'editor.image.image-size') return imageSize(text, photo, commands);
   if (id === 'editor.image.canvas-size') return canvasSize(text, photo);
   if (id === 'editor.file.export-as') return exportAs(text, photo);
@@ -286,12 +273,35 @@ export function readCommandValues(command: PaletteCommand, sentence: string, pho
     if (radius < 1 || radius > 1024) return { said: {}, note: 'It goes from 1 to 1,024 px.' };
     return { said: { radius }, window: { window: 'selection', kind, radius }, label: `${shown(radius)} px` };
   }
+  if (id === 'editor.select.rectangle' || id === 'editor.image.crop-to-box') return partOfPhoto(id, text, photo);
   if (id === 'editor.layer.set-opacity') return layerOpacity(text);
   if (id === 'editor.layer.turn-layer') return layerAngle(text);
-  const values = namedChoice(parameters, text) ?? declared(parameters, command.title, text);
-  if (values) return values;
-  const note = leftover(text, command.title);
-  return note ? { said: {}, note } : null;
+  return fromTable(command, sentence, text, photo, commands, table);
+}
+
+const EDITS = /^editor\.(?:image|filter)\.(?!.*(?:rotate|flip|crop|size|trim|scale|screenshot))|^preset:look/u;
+/** What a sentence keeps the change to, though the command changes all of the photo: "only the sky". */
+const ONLY = /\b(?:only|just) (?:in |on )?((?:the|my|her|his|their) [a-z]+(?: [a-z]+)?)$/u;
+const quoted = (said: string): string => (/^(?:the|my|her|his|their|in|on|at|to) /u.test(said) ? said : `the ${said}`);
+
+function selectionOf(commands: readonly PaletteCommand[], place: Place, photo: PhotoSize): Pick<CommandValues, 'beside' | 'besideValues'> | null {
+  const found = commands.find(({ id }) => id === 'editor.select.rectangle');
+  return found ? { beside: { ...found, title: `Select the ${placeName(place)}` }, besideValues: { said: { area: place.name }, parameters: { ...pixelsOf(place, photo), mode: 'replace' } } } : null;
+}
+const placeName = ({ name }: Place): string => (/ (?:half|third|quarter)$/u.test(name) ? name : name.includes(' ') ? `${name} corner`.replace(/^(center .+|.+ center) corner$/u, '$1') : name === 'center' ? name : `${name} edge`);
+
+/** The values of the command's own table, the place beside it, and in a note whatever it leaves out. */
+function fromTable(command: PaletteCommand, sentence: string, text: string, photo: PhotoSize, commands: readonly PaletteCommand[], { specs, start = {}, staysInSelection }: CommandTable): CommandValues | null {
+  const { parameters, said: figures, labels, limits, rest, place } = readTableValues(specs, start, command.title, text, readSaidWords(sentence, command.title));
+  const needed = NEEDED[readLayerCommandId(command.id).commandId], isComplete = labels.length > 0 && (needed === undefined || needed in parameters);
+  const part = place?.isPart && EDITS.test(command.id) ? place : null;
+  const selects = part && staysInSelection ? selectionOf(commands, part, photo) : null;
+  const only = EDITS.test(command.id) && !part ? ONLY.exec(text)?.[1] : undefined;
+  const leftOut = part && !selects ? part.said : only && !/\b(?:photo|picture|image)$/u.test(only) ? `only ${only}` : null;
+  const set = leftover(isComplete ? rest : text, command.title);
+  const note = [...limits, ...(limits.length === 0 && set ? [set] : []), ...(selects ? [`Select the ${placeName(part!)} first, then this changes only that part.`] : []), ...(leftOut ? [`Left out: ${leftOut.startsWith('only') ? leftOut : quoted(leftOut)}.`] : [])].join(' ');
+  if (!isComplete && !selects && !note) return null;
+  return { said: { ...(isComplete ? figures : {}), ...(selects ? { area: part!.name } : {}) }, ...(isComplete ? { parameters, label: labels.join(', ') } : {}), ...selects, ...(note ? { note } : {}) };
 }
 
 const WHOLE = '(?:(?:it|this|(?:the |this |my )?(?:photo|image|picture)) )?';
@@ -324,5 +334,5 @@ export function commandForFigures(commands: readonly PaletteCommand[], sentence:
   if (Math.abs(turn) <= 45) return command('tool-options:crop:straighten');
   const selection = SELECTION_WORDS.find(([words]) => words.test(text));
   if (selection) return command(selection[1]);
-  return EXPORT_WORDS.test(text) ? command('editor.file.export-as') : null;
+  return EXPORT_WORDS.test(text) ? command('editor.file.export-as') : commandForAmounts(commands, text, sentence);
 }

@@ -1,6 +1,9 @@
 import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommandExecution';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { handOverAskedValues } from '@/lib/command/askedValues';
+import { ADJUSTMENT_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/adjustments';
+import { readSaidWords } from '@/lib/command/values/spokenWords';
+import { startValuesOf } from '@/lib/command/values/startValues';
 import { readCommandValues, type AskedExport, type CommandValues, type PhotoSize } from '@/lib/command/commandValues';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { loadLastExportPreset, QUICK_EXPORT_PRESETS, requestExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
@@ -15,9 +18,12 @@ export interface AskTool { readonly command: PaletteCommand; readonly values: Co
 /** Figures go straight into a command only when nothing else has to be known: a filter starts with its window's own values, one value is all there is. */
 export function readToolValues(command: PaletteCommand, words: string, photo: PhotoSize, all: readonly PaletteCommand[]): CommandValues | null {
   const { id, parameters = [] } = editorCommandDescriptor(command);
-  const isWhole = parameters.length === 1 || Object.values(WHOLE_LAYER_FILTER_COMMAND_IDS).includes(id);
-  return readCommandValues(command, words, photo, all, isWhole ? parameters : []);
+  const method = methodOf(id), start = method ? filterStartValues(method, 1) : startValuesOf(id, photo, readSaidWords(words, command.title).text);
+  const isWhole = parameters.length === 1 || start !== null || parameters.every(spec => spec.default !== undefined);
+  return readCommandValues(command, words, photo, all, { specs: isWhole ? parameters : [], start: start ?? {}, staysInSelection: Object.hasOwn(ADJUSTMENT_COMMAND_VALUES, id) });
 }
+
+const methodOf = (id: string): string | undefined => Object.keys(WHOLE_LAYER_FILTER_COMMAND_IDS).find(name => WHOLE_LAYER_FILTER_COMMAND_IDS[name] === id);
 
 /**
  * The commands with the figures of their own words on them (`words` by command id), a crop beside a size that needs one,
@@ -29,7 +35,8 @@ export function toolsWithValues(commands: readonly PaletteCommand[], all: readon
   const tools = read.flatMap(({ command, values }): AskTool[] => {
     const tool = { command, values }, beside = values?.beside;
     if (!beside || commands.some(({ id }) => id === beside.id)) return [tool];
-    return numbered ? [{ command: beside, values: null }, tool] : [tool, { command: beside, values: null }];
+    const other = { command: beside, values: values?.besideValues ?? null };
+    return numbered || other.values ? [other, tool] : [tool, other];
   });
   // What one command cannot take, another one for the same words may have taken.
   const notes = [...new Set(words.values())].flatMap(said => {
@@ -51,8 +58,8 @@ function exportPreset({ format, quality, longEdge, maxBytes }: AskedExport, docu
 
 /** What the command's own window would start with, and the said values over it: every parameter has to be there. */
 function wholeParameters(id: string, said: EditorCommandParameters, document: Document): EditorCommandParameters {
-  const method = Object.keys(WHOLE_LAYER_FILTER_COMMAND_IDS).find(name => WHOLE_LAYER_FILTER_COMMAND_IDS[name] === id);
-  if (!method) return said;
+  const method = methodOf(id);
+  if (!method) return { ...startValuesOf(id, document, [said.words, said.content].find(one => typeof one === 'string') as string | undefined), ...said };
   const growth = markGrowth(document);
   return { ...(rememberedFilterDialogValues(method, growth) ?? filterStartValues(method, growth)), ...said };
 }

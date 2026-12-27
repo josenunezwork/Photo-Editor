@@ -29,7 +29,7 @@ describe('the figures of a sentence', () => {
   });
 
   it('set a layer’s opacity, angle and blend mode', () => {
-    const layer = (id: string, words: string, parameters: Parameters<typeof readCommandValues>[4]) => readCommandValues(command(id, 'Layer'), words, photo, all, parameters);
+    const layer = (id: string, words: string, specs: NonNullable<Parameters<typeof readCommandValues>[4]>['specs']) => readCommandValues(command(id, 'Layer'), words, photo, all, { specs });
     const opacity = (words: string) => layer('editor.layer.set-opacity', words, [{ kind: 'number', name: 'percent' }])?.parameters?.percent;
     expect(['opacity 40', 'make this layer 60% transparent', 'let it be half see-through'].map(opacity)).toEqual([40, 40, 50]);
     expect(opacity('opacity 400')).toBeUndefined();
