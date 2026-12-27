@@ -19,7 +19,6 @@ export interface ShadowPixels {
   readonly height: number;
   /** Where these pixels lie in the photo. */
   readonly at: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
-  readonly opacity: number;
 }
 
 /** What the place a thing stands in does to it. Lengths are in the layer's own pixels. */
@@ -166,7 +165,7 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
       const shadow: DrawnLayer | null = fit.shadow && {
         data: fit.shadow.data,
         layer: {
-          ...createRasterLayer({ name: layerName(before, CONTACT_SHADOW_COPY.layer), width: fit.shadow.width, height: fit.shadow.height, opacity: fit.shadow.opacity, parentId: cutOut.parentId }),
+          ...createRasterLayer({ name: layerName(before, CONTACT_SHADOW_COPY.layer), width: fit.shadow.width, height: fit.shadow.height, parentId: cutOut.parentId }),
           ...lyingAt(fit.shadow.at),
         },
       };

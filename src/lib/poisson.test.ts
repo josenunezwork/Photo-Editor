@@ -529,3 +529,18 @@ describe('poisson.wasm', () => {
     });
   });
 });
+
+describe('solveByteHealMembrane', () => {
+  it('stays between the values at the edge where the hole ends on a multiple of a power of two', () => {
+    const size = 641, last = size - 1;
+    const mask = new Uint8Array(size * size);
+    const surface = new Float64Array(size * size * 3);
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+      const p = y * size + x;
+      if (x > 0 && y > 0 && x < last && y < last) mask[p] = 1;
+      else surface.fill(30 * Math.sin((x + 2 * y) / 90), p * 3, p * 3 + 3);
+    }
+    solveByteHealMembrane(surface, mask, size, size);
+    expect(surface.reduce((most, v) => Math.max(most, Math.abs(v)), 0)).toBeLessThanOrEqual(30);
+  });
+});

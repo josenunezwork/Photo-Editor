@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
+import { FILL_MODEL_BYTES } from '@/lib/segmentation/fillModelChoice';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { takeBackCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { DEFAULT_ROW_CLASS } from '@/ui/primitives/Checkbox';
 import { Slider } from '@/ui/primitives/Slider';
 import { Switch } from '@/ui/primitives/Switch';
+import { objectModelMegabytes, type ObjectModelAsk as ObjectModelAskModel } from '@/ui/projects/away/objectModelAsk';
 import { AskReply } from './AskConversation';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
@@ -19,6 +23,10 @@ import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskResultBar } from './AskResultBar';
 
 const WORKING = energyView('working');
+/** In Ask's narrow column the shared model-download line wraps cleanly: buttons sit on a row of their own, aligned right. */
+const ASK_LINE_ROOM = 'min-w-0 px-1 [&>[data-object-model-ask]]:gap-y-1.5 [&>[data-object-model-ask]>:last-child:not(:first-child)]:ml-auto';
+const dropSecondPress = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
+const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@/ui/projects/away/ObjectModelAskLine')).ObjectModelAsk }), 'Better fill', 'inline');
 
 interface AskHandPartProps { readonly hand: AskHandControl; readonly view: AskHandView }
 /** `waits`: a draft of Ask's own is on the photo, and the person decides about that one first. */
@@ -81,6 +89,31 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
             {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={thenBox(() => takeBackCanvasDraft(() => hand.undo(), 'ask-picture'))}>{ASK_COPY.undoKeep}</button> : null}
           </span></>}
     </div>
+    {view.stage === null && view.fillModel ? <AskHandFillModelLine hand={hand} fillModel={view.fillModel} /> : null}
+  </div>;
+}
+
+/** One short line under the strokes offering the on-device fill model when a large heal ran without it. */
+function AskHandFillModelLine({ hand, fillModel }: { readonly hand: AskHandControl; readonly fillModel: NonNullable<AskHandView['fillModel']> }) {
+  const { stage } = fillModel;
+  if (stage === 'downloading') {
+    const { loaded, total } = fillModel.progress ?? { loaded: 0, total: 0 }, share = total > 0 ? Math.min(1, loaded / total) : 0;
+    return <div data-ask-hand-fill-model={stage} className="flex min-h-7 min-w-0 items-center justify-between gap-2 px-1 text-[12px] leading-4 text-secondary">
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <BusyMark progress={share > 0 && share < 1 ? share : null} size={14} />
+        <span className="tabular-nums" role="status">{share < 1 ? COPY.fillModelDownloading(Math.floor(share * 100)) : COPY.fillModelStarting}</span>
+      </span>
+      <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={thenBox(hand.dismissFillModel)}>{COPY.fillModelCancel}</button>
+    </div>;
+  }
+  const ask: ObjectModelAskModel = {
+    state: stage === 'ask' ? 'ask' : 'failed', offline: stage === 'offline', megabytes: objectModelMegabytes(FILL_MODEL_BYTES),
+    progress: null, goesOn: false, ready: false, failures: 0, cancellable: false,
+    download() { void hand.downloadFillModel(); },
+    withdraw: thenBox(hand.dismissFillModel),
+  };
+  return <div data-ask-hand-fill-model={stage} className={ASK_LINE_ROOM} onClickCapture={dropSecondPress}>
+    <Suspense fallback={null}><ObjectModelAsk ask={ask} question={COPY.fillModelAsk} onNotNow={() => undefined} quiet /></Suspense>
   </div>;
 }
 
