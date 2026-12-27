@@ -78,18 +78,20 @@ describe('passport photo sizes', () => {
     });
     expect(framing.headMm).toBeCloseTo(30, 1);
 
-    // Solid warm/colored wall passes for job applications, and biometric shadow/lighting checks are skipped.
+    // Job-application photos skip official background, shadow, and lighting checks even on an uneven studio wall.
     const rgba = new Uint8Array(64 * 64 * 4);
-    for (let i = 0; i < rgba.length; i += 4) {
-      rgba[i] = 180; rgba[i + 1] = 120; rgba[i + 2] = 90; rgba[i + 3] = 255;
+    for (let y = 0; y < 64; y += 1) {
+      for (let x = 0; x < 64; x += 1) {
+        const i = (y * 64 + x) * 4;
+        rgba[i] = 100 + Math.round((x / 63) * 110); rgba[i + 1] = 110; rgba[i + 2] = 90; rgba[i + 3] = 255;
+      }
     }
     const checks = evaluatePassportChecks({
       rule, framing, headKnown: true, fullPhotoWidth: 2496, fullPhotoHeight: 1664, straightenDeg: 0,
       sample: { width: 64, height: 64, rgba, subjectAlpha: null },
     });
     expect(checks.find(({ id }) => id === 'head-size')?.status).toBe('pass');
-    expect(checks.find(({ id }) => id === 'background')?.status).toBe('pass');
-    expect(checks.some(({ id }) => id === 'shadow' || id === 'lighting')).toBe(false);
+    expect(checks.some(({ id }) => id === 'background' || id === 'shadow' || id === 'lighting')).toBe(false);
 
     expect(passportExportFileName('portrait', rule, 'single', 'a4', 'jpg')).toBe('portrait-application.jpg');
     expect(passportExportFileName('portrait', rule, 'sheet', 'a4', 'jpg')).toBe('portrait-application-a4.jpg');
