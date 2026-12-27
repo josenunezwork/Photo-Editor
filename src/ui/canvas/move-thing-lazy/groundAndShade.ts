@@ -38,6 +38,8 @@ const MOST_SHADE = 1.7;
 const BRIGHT = 0.05, BRIGHT_TIMES = 5, RIM_NEAR = 0.04, MOST_RIM = 0.25;
 /** Over what share of its own reach a shade fades that the photo's edge cuts off. */
 const BEYOND = 0.5;
+/** The ground in that strip is colored for certain where it is twice so much off the surface, and not at all where it is less. */
+const COLORED = 0.012;
 /** Less shade than this cannot be seen. */
 const LEAST_SHADE = 0.002;
 
@@ -339,6 +341,20 @@ function shareOut(photo: PhotoPixels, cut: CutThing, zoom: number, part: PixelBo
   l = Math.max(l, left); t = Math.max(t, top); r = Math.min(r, left + whole.w); f = Math.min(f, top + whole.h);
   const wide = r - l, high = f - t, W = wide + over.l + over.r, H = high + over.t + over.f, thing = new Uint8Array(W * H * 4), bare = new Uint8Array(wide * high * 4);
   const beside = nearCut(cut, rim), own = [0, 0, 0], base = [0, 0, 0], light = [0, 0, 0];
+  // Close to the thing its rim may have colored the ground: 0 where on the mean of a few pixels it is as light as the surface, and up to 1.
+  const hop = Math.max(1, Math.round(rim / 6));
+  const coloredAt = (u: number, v: number) => {
+    let most = 0;
+    for (let c = 0; c < 3; c += 1) {
+      let sum = 0, count = 0;
+      for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+        const px = u + dx * hop, py = v + dy * hop;
+        if (px >= 0 && py >= 0 && px < whole.w && py < whole.h && beside.at(px + left - cut.at.x + rim, py + top - cut.at.y + rim) < 1) { sum += LINEAR[photo.data[((py + top) * photo.width + px + left) * 4 + c]!]!; count += 1; }
+      }
+      if (count) most = Math.max(most, Math.abs(sum / count / (readG(c, u, v) * Math.exp(readS(c, u, v))) - 1));
+    }
+    return Math.min(1, Math.max(0, (most - COLORED) / COLORED));
+  };
   const encode = (v: number) => Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, v))));
   for (let Y = 0; Y < H; Y += 1) for (let X = 0; X < W; X += 1) {
     const x = Math.max(0, Math.min(wide - 1, X - over.l)), y = Math.max(0, Math.min(high - 1, Y - over.t)), u = x + l - left, v = y + t - top, to = (Y * W + X) * 4;
@@ -355,12 +371,13 @@ function shareOut(photo: PhotoPixels, cut: CutThing, zoom: number, part: PixelBo
     if (near <= 0 && through > 1 - LEAST_SHADE) continue;
     const from = ((y + t) * photo.width + x + l) * 4, below = (y * wide + x) * 4;
     through *= 1 - covers;
+    const anew = near <= 0 || near >= 1 || isLeftOut ? near : near * coloredAt(u, v);
     for (let c = 0; c < 3; c += 1) {
       const even = readG(c, u, v);
       own[c] = LINEAR[photo.data[from + c]!]!;
       // The ground is the photo itself with its shade taken off, grain and all; at the thing it goes over into the surface, with grain from elsewhere.
       const seen = near >= 1 ? 0 : Math.max(even * grain.least, Math.min(even * grain.most, own[c]! / light[c]!));
-      const byte = encode(near <= 0 ? seen : seen * (1 - near) + even * grain.at(c, u, v) * near);
+      const byte = encode(anew <= 0 ? seen : seen * (1 - anew) + even * grain.at(c, u, v) * anew);
       bare[below + c] = byte; base[c] = LINEAR[byte]!;
       // No more ground may show through than leaves the thing a color there is.
       if (own[c]! < base[c]! * through) through = own[c]! / base[c]!;
