@@ -144,6 +144,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
     'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/readOldWords.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
   // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.

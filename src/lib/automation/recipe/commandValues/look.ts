@@ -6,9 +6,13 @@ import { SKY_MOOD_OPTIONS } from '@/lib/sky/skyMoods';
 import { TRACE_MAX_COLORS, TRACE_MIN_COLORS, TRACE_PRESETS } from '@/lib/vector/traceChoices';
 import { ADDED_LIGHT_BOUNDS, MAX_ADDED_LAMPS } from '@/model/AddedLight';
 
+/** One line on a sign or a label; the window sets no limit of its own. */
+const LONGEST_LINE = 120;
+
 const whole = (name: string, min: number, max: number): EditorCommandParamSpec => ({ kind: 'number', integer: true, max, min, name });
 const percent = (name: string, min = 0): EditorCommandParamSpec => whole(name, min, 100);
 const share = (name: 'x' | 'y'): EditorCommandParamSpec => ({ kind: 'number', integer: false, ...ADDED_LIGHT_BOUNDS[name], name });
+const edge = (name: string): EditorCommandParamSpec => ({ kind: 'number', integer: false, max: 1, min: 0, name });
 const choice = (name: string, options: readonly string[]): EditorCommandParamSpec => ({ kind: 'enum', name, options });
 const lightValue = (name: 'size' | 'softness' | 'strength' | 'warmth') => whole(name, ADDED_LIGHT_BOUNDS[name].min, ADDED_LIGHT_BOUNDS[name].max);
 
@@ -16,6 +20,11 @@ const lightValue = (name: 'size' | 'softness' | 'strength' | 'warmth') => whole(
 export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
   // `color` counts only for the background `color`.
   'editor.select.replace-background': [choice('background', ['color', 'transparent']), { kind: 'color', name: 'color' }],
+  // The box around one line of old words, from 0 to 1 across and down the photo. Font, size, color and capitals come from the old words.
+  'editor.edit.change-words-in-photo': [
+    { kind: 'text', maxLength: LONGEST_LINE, minLength: 1, multiline: false, name: 'words' },
+    edge('left'), edge('top'), edge('right'), edge('bottom'),
+  ],
   // `ground`: `found` is where the thing stands by the app's own look, `none` is everything equally soft, `height` takes
   // `groundHeight`, in percent of the photo's height above its lower edge.
   'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), percent('groundHeight')],

@@ -26,6 +26,8 @@ const COPY = {
   face: 'The selection holds a face. Faces and skin are never changed. Select only the thing.',
   nothingStandsOut: 'Nothing in the selection stands out from what is around it.',
   nothingToKeep: 'With a strength of 0 there is nothing to keep. Send a higher strength.',
+  emptyBox: 'The box is too small to hold words. Send a right well past left, and a bottom well past top.',
+  noWords: 'No words found in that box. Send a box close around one line of words, as shares of the photo from its upper left corner.',
   sameColor: 'This color already lies behind the photo.',
   alreadyClear: 'Nothing lies behind the cut-out already.',
   photoLayer: 'Choose an unlocked photo layer first.',
@@ -201,6 +203,25 @@ async function quietThing({ renderer, signal, source, values }: Job): Promise<Ma
   return {};
 }
 
+async function changeWords({ signal, source, values }: Job): Promise<Made> {
+  const [{ readOldWords }, { planReplacementText }, { commitChangedWords }, { CHANGE_WORDS_COPY }] = await Promise.all([
+    import('@/ui/canvas/change-words-lazy/readOldWords'), import('@/lib/text/changeWords/layoutText'),
+    import('@/ui/canvas/change-words-lazy/commitChangedWords'), import('@/ui/canvas/change-words-lazy/changeWordsCopy'),
+  ]);
+  const { bottom, left, right, top } = values as Record<string, number>;
+  // As small as the window lets a person draw it.
+  if ((right! - left!) * source.width < 8 || (bottom! - top!) * source.height < 8) throw new Refusal(COPY.emptyBox);
+  const at = (x: number, y: number) => ({ x: x * source.width, y: y * source.height });
+  const read = await readOldWords(source, [at(left!, top!), at(right!, top!), at(right!, bottom!), at(left!, bottom!)], true, signal);
+  if (read === null) throw new Refusal(COPY.failed);
+  if (read === CHANGE_WORDS_COPY.noLetters) throw new NothingFound(COPY.noWords);
+  if (typeof read === 'string') throw new Refusal(read);
+  const { matches: { allCaps, fonts, style }, patch } = read;
+  const plan = planReplacementText({ words: values.words as string, font: fonts[0]!, color: style.inkHex, allCaps, quad: style.tightQuad, style });
+  if (!commitChangedWords(source, plan, patch)) throw new Refusal(useEditorStore.getState().document === source ? COPY.failed : COPY.changed);
+  return { found: 1 };
+}
+
 async function frameScreenshot({ port, renderer, signal, source, values }: Job): Promise<Made> {
   const [{ analyzeScreenshot, tightenTrim }, { buildScreenshotPlan, DEFAULT_LOOK, screenshotRefusal }, { commitScreenshotPlan }] = await Promise.all([
     import('@/ui/canvas/screenshot-lazy/screenshotDetect'), import('@/ui/canvas/screenshot-lazy/screenshotPlan'), import('@/ui/canvas/screenshot-lazy/screenshotResources'),
@@ -250,6 +271,7 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
+  'change-words': changeWords,
   'match-color': matchColor,
   'quiet-a-thing': quietThing,
   'replace-background': replaceBackground,
