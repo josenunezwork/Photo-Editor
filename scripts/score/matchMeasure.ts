@@ -62,6 +62,9 @@ function edgesOf(from: Picture, width: number, height: number): Edges {
   return { width, height, steps };
 }
 
+/** Below this a product has hardly a color of its own: a share of it would call one unseen step on a white shoe a third more color. */
+const COLORED = 14;
+
 interface Pose { readonly scale: number; readonly x: number; readonly y: number; readonly turn: number }
 
 export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
@@ -141,7 +144,7 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   const mean = (values: readonly number[]) => values.reduce((x, y) => x + y, 0) / Math.max(1, values.length);
   const frame = (one: { width: number; height: number }) => Math.max((x1 - x0) / one.width, (y1 - y0) / one.height);
   return {
-    light: middle(light), a: middle(a), b: middle(b), tones: spread(has) / Math.max(1, spread(had)), color: (mean(hasColor) + 4) / (mean(hadColor) + 4),
+    light: middle(light), a: middle(a), b: middle(b), tones: spread(has) / Math.max(1, spread(had)), color: 1 + (mean(hasColor) - mean(hadColor)) / Math.max(COLORED, mean(hadColor) + 4),
     backdrop: back.color, wasBackdrop: before.color, slope: back.slope, wasSlope: before.slope,
     size: frame(now) * best.scale / frame(was), right: best.x / now.width - midX / width, down: best.y / now.height - midY / height, turn: best.turn,
     shape: now.width / now.height, fill: long * best.scale / Math.min(now.width, now.height), x: best.x / now.width, y: best.y / now.height, found: top, shreds: shreds / Math.max(1, beside), patches,
