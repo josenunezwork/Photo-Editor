@@ -106,7 +106,7 @@ States
 --danger:  --danger-surface:  --danger-surface-strong:     icon or edge, and the wash behind it
 --danger-action:  --danger-action-hover:                   a filled Delete
 --success:  --success-surface:  --success-border:
---warn:  --warn-surface:  --warn-border:
+--warn:  --warn-surface:  --warn-border:                  a notice: gray, no hue, with the "!" sign; never coral or red
 
 On the photo and in graphs
 --canvas-ink:  --canvas-ink-casing:                        white marks on the photo (handles, frames, guides) and the dark edge under them
@@ -336,7 +336,7 @@ places and nowhere else: not in panels, not on tools, not behind text. A photo e
    has a dark edge. It is grey where nothing can be lost yet, on a photo that was only opened. An error, a recording and
    a color keep their dot.
 4. **One arch for each photo** (`PhotoArches`): in a run over several photos, beside the numbers. Done ones have the
-   color of the text, the one at work is coral, the rest are dim. A failed one is yellow and stands taller. With more
+   color of the text, the one at work is coral, the rest are dim. A failed one is mid-gray and stands taller. With more
    than forty photos an arch stands for several.
 
 At rest the arches are grey and only the door is bright. The motion is opacity alone, in CSS, so it goes on while the page

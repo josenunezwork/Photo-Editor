@@ -1946,7 +1946,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx',
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
-    'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx', 'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx', 'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx', 'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx', 'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaThingsFollow.ts',
     'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaLayerJobs.ts', 'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts',
     // The engine door's body, its view and the worker's abilities: drawn when a person opens the door or a status
     // shows the engine needs something; GeneralImageConnectionStatus, GeneralImageReconnect and GeneralImageSetup
@@ -2012,6 +2012,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // (`lookPhotoAdaptationLoader`); these leaves import types only, so Ask
   // reaching them never pulls editor code back the other way.
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/shell/lookPhotoAdaptation.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/effect/formerLooks.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },

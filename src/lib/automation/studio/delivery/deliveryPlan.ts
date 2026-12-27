@@ -73,8 +73,8 @@ export const DELIVERY_FLAG_IDS_V1: readonly DeliveryFlagIdV1[] = Object.freeze([
 ]);
 
 export const DELIVERY_FLAG_LEGEND_V1: Readonly<Record<DeliveryFlagIdV1, string>> = Object.freeze({
-  'no-reflow-record': 'no reflow behaviour was declared for this design at all; every element used the default',
-  'undeclared-reflow': 'one or more elements had no declared reflow behaviour and reflowed proportionally',
+  'no-reflow-record': 'no reflow behavior was declared for this design at all; every element used the default',
+  'undeclared-reflow': 'one or more elements had no declared reflow behavior and reflowed proportionally',
   'elements-dropped': 'one or more elements were omitted by a declared dropAt threshold',
   'aspect-changed': 'the deliverable aspect differs from the source design aspect',
   'substrate-pending': 'the compiler recorded a substrate gap (gradient, stroke or baseline fallback) at this size',

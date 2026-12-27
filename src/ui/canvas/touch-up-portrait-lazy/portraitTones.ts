@@ -28,6 +28,9 @@ export interface SkinLook {
   readonly face: number;
 }
 
+/** Where the look lies on the photo, without its pixels. */
+export type LookPlace = Omit<SkinLook, 'skin' | 'tone'>;
+
 /** A picture and where it lies on the photo. */
 export interface TonePicture { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly columns: number; readonly rows: number; readonly data: Uint8Array }
 

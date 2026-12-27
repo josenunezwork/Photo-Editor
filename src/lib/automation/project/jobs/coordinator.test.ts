@@ -959,9 +959,9 @@ describe('AutomationJobCoordinator', () => {
     });
     expect(cancellation.length).toBeLessThanOrEqual(800);
     expect(cancellation).toContain(
-      'Cancelled outcome: 12 processed; 34 skipped; 78 remaining; 1 uncertain; browser download requests initiated: 56.',
+      'Canceled outcome: 12 processed; 34 skipped; 78 remaining; 1 uncertain; browser download requests initiated: 56.',
     );
-    expect(cancellation).toContain('Cancelled: 1970-01-01T00:00:00.000Z');
+    expect(cancellation).toContain('Canceled: 1970-01-01T00:00:00.000Z');
     expect(cancellation).toContain(
       'Outputs are not retained; this record cannot confirm local filesystem persistence.',
     );
@@ -1383,7 +1383,7 @@ describe('AutomationJobCoordinator', () => {
       job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({
       summary: expect.stringContaining(
-        'Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
+        'Canceled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
       metrics: { processed: 1, skipped: 0, exported: 0 },
     });
@@ -1438,7 +1438,7 @@ describe('AutomationJobCoordinator', () => {
       kind: 'report',
       name: 'Project Batch Cancellation Report',
       summary: expect.stringContaining(
-        'Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
+        'Canceled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
     });
     expect(
@@ -1488,7 +1488,7 @@ describe('AutomationJobCoordinator', () => {
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({
       summary: expect.stringContaining(
-        'Cancelled outcome: 0 processed; 0 skipped; 0 remaining; 1 uncertain; browser download requests initiated: 0.',
+        'Canceled outcome: 0 processed; 0 skipped; 0 remaining; 1 uncertain; browser download requests initiated: 0.',
       ),
       metrics: { processed: 0, skipped: 0, exported: 0 },
     });
@@ -1574,7 +1574,7 @@ describe('AutomationJobCoordinator', () => {
       kind: 'report',
       name: 'Project Batch Cancellation Report',
       summary: expect.stringContaining(
-        'Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
+        'Canceled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
     });
   });

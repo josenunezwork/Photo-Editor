@@ -1540,7 +1540,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return Object.freeze({ code: 'accepted', region });
     },
     async adoptLocalSubjectBackground(input, signal) {
-      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
+      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'hair', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)) return refused('invalid-input');
       if (!input.within) {
         const adopted = await adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);

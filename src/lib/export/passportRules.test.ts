@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { evaluatePassportChecks } from './passportChecks';
 import {
   computePassportFraming,
   computePassportSheetLayout,
@@ -36,6 +37,18 @@ describe('passport photo sizes', () => {
       expect(crop.x + crop.width).toBeLessThanOrEqual(2496.01);
       expect(crop.y + crop.height).toBeLessThanOrEqual(1664.01);
     }
+  });
+
+  it('asks for another photo only when the zoom has no room left', () => {
+    const rule = PASSPORT_RULES.us;
+    const advice = (chinY: number, zoom: number) => {
+      const framing = computePassportFraming({ photoWidth: 2000, photoHeight: 2000, rule, landmarks: { topY: 0.1, chinY, centerX: 0.5 }, zoom });
+      return evaluatePassportChecks({ rule, framing, headKnown: true, fullPhotoWidth: 2000, fullPhotoHeight: 2000, straightenDeg: 0, sample: null })
+        .find(({ id }) => id === 'head-size')?.text;
+    };
+    expect(advice(0.9, 1)).toMatch(/further back/);
+    expect(advice(0.9, 1.5)).toMatch(/Zoom out/);
+    expect(advice(0.6, 1.8)).toMatch(/Zoom out/);
   });
 
   it('never shrinks a photo to fit more of them on the paper', () => {

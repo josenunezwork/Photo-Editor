@@ -19,7 +19,7 @@ function failureText({ name, size }: File, failure: Error): string {
 }
 
 function detail({ file, made, failure }: PhotoToConvert, flat: boolean, maxBytes: number | undefined): string {
-  if (failure) return failureText(file, failure);
+  if (failure) return `${failureText(file, failure)} · skipped`;
   if (!made) return '';
   return [
     dimensionText(made.width, made.height, ''),
@@ -53,7 +53,7 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-primary" title={name}>{name}</span>
-        <span className={`block h-4 truncate text-[11px] leading-4 ${failure || made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes)}</span>
+        <span className={`block h-4 truncate text-[11px] leading-4 ${failure ? 'text-danger' : made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes)}</span>
       </span>
       <span className={`numeric flex shrink-0 items-baseline gap-2 whitespace-nowrap text-[12px] tabular-nums text-secondary ${settled ? '' : 'opacity-50'}`}>
         {formatExportBytes(file.size)}
@@ -66,7 +66,7 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
     </button>
     {/* The mark gives its place to the button under the pointer. */}
     <span className="absolute inset-y-0 right-1.5 grid w-7 place-items-center">
-      {Mark ? <Mark aria-hidden="true" className={`col-start-1 row-start-1 h-3.5 w-3.5 animate-fade-in ${failure ? 'text-warn' : 'text-muted'} ${locked ? '' : 'group-focus-within:invisible group-hover:invisible'}`} /> : null}
+      {Mark ? <Mark aria-hidden="true" className={`col-start-1 row-start-1 h-3.5 w-3.5 animate-fade-in ${failure ? 'text-danger' : 'text-muted'} ${locked ? '' : 'group-focus-within:invisible group-hover:invisible'}`} /> : null}
       {locked ? null : <TooltipIconButton className="col-start-1 row-start-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100" label={COPY.remove(file.name)}
         onClick={() => onRemove(id)} side="left" size="sm" tooltip={COPY.remove(file.name)}><X aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>}
     </span>

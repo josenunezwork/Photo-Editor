@@ -9,6 +9,7 @@ import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/s
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
@@ -75,7 +76,15 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return ordersTheAppItself(words) && askEditorCommands(commands, words).length > 0 ? 'tool' : 'nothing';
+  return ordersTheAppItself(words) && askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
+}
+
+/**
+ * The editor's tools for one part of a message. A wish for a new picture ("open the door", "a new sofa") only gets the
+ * tool it names outright: any tool offered here keeps the image engine's Send card from opening.
+ */
+export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string): PaletteCommand[] {
+  return askEditorCommands(commands, part, ![part, message].some(said => asksForNewPicture(said) || continuesRequest(said)));
 }
 
 /**

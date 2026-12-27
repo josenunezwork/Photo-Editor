@@ -8,6 +8,7 @@ import { Compositor } from '@/engine/Compositor';
 import { getPreset, instantiateOpPresetNodes, isSupportedOpPresetNode, loadCustomPresets, opPresetInstanceKey, type OpPreset, type OpPresetNode } from '@/engine/ops/presets';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { FORMER_LOOKS } from '@/lib/effect/formerLooks';
 import { loadLookPhotoAdaptation } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
@@ -62,11 +63,12 @@ function normalizedLookNodes(nodes: readonly OpPresetNode[]): string | null {
 
 /**
  * The Look to apply for a recorded step: uses the stored Look only if it is still the same
- * (same name and settings), otherwise uses the copy carried with the step.
+ * (same name and settings), otherwise uses the copy carried with the step. A step without a copy is older than the
+ * Looks' present settings and keeps the former ones.
  */
 export function resolveRecordedLookPreset(presetId: string, look?: RecordedLookLeftV1): OpPreset | undefined {
   const stored = lookOf(presetId);
-  if (!look?.preset) return stored;
+  if (!look?.preset) return FORMER_LOOKS.find(({ id }) => id === presetId) ?? stored;
   const carried: OpPreset = {
     id: presetId,
     label: look.preset.name,
@@ -97,7 +99,7 @@ async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Docume
     const { lookPhotoAdaptation } = await loadLookPhotoAdaptation();
     // One key for every photo, so grain and other chance patterns are the same each time a photo is drawn.
     const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey('recorded', 0, 'photo', preset.id),
-      lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)), look?.strength);
+      lookPhotoAdaptation(gl.captureCompositeSample(photo, 256)), look?.strength, getPreset(preset.id) !== undefined);
     return look?.parts ? asLeft(nodes, look.parts) : nodes;
   }
   if (!hasOp(step.op)) return [];

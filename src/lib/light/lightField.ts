@@ -33,7 +33,7 @@ const BAYER4 = new Float32Array([
 
 export class LightFieldCancelledError extends Error {
   constructor() {
-    super('Add Light was cancelled.');
+    super('Add Light was canceled.');
     this.name = 'LightFieldCancelledError';
   }
 }

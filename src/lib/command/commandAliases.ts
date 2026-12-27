@@ -568,6 +568,14 @@ export function commandWordsWithoutArticles(query: string): string {
  * keyboard has a `×`, so a size typed with an x, spaced or not, reads as the phrase tables spell it: 13×18.
  */
 export function normalizeCommandPhrase(query: string): string {
+  if (lastPhrase?.query !== query) lastPhrase = { query, phrase: readCommandPhrase(query) };
+  return lastPhrase.phrase;
+}
+
+/** One search asks this of every command in turn, always with the same words. */
+let lastPhrase: { readonly query: string; readonly phrase: string } | null = null;
+
+function readCommandPhrase(query: string): string {
   return commandWordsWithoutArticles(stripConversationalEdgesV1(query)
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')

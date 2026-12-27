@@ -21,7 +21,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { fileInSize, lookAtPicture, pictureInSize, previewInSize, readSmall, type PictureInHand } from './anotherSize';
+import { fileInSize, lookAtPicture, pictureInSize, previewInSize, readSmall, readSourcePixelCache, type PictureInHand } from './anotherSize';
 import { ANOTHER_SIZE_COPY as COPY } from './copy';
 import { printsOf, readPrints } from './pixelPrints';
 
@@ -98,8 +98,16 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
   const keyOf = (size: NamedSize) => [size.name, size.width, size.height, ground].join();
   const wanted = sizes.map(keyOf).join('|');
   const left = useRef(false);
+  const makeAbort = useRef<AbortController | null>(null);
 
-  useEffect(() => { left.current = false; return () => { left.current = true; }; }, []);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      makeAbort.current?.abort();
+      makeAbort.current = null;
+    };
+  }, []);
   useEffect(() => { onState({ chosen: chosen.length, status }); }, [chosen.length, onState, status]);
 
   useEffect(() => {
@@ -146,35 +154,48 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
     const taken = new Set(tabs.map((tab) => tab.title));
     const files: File[] = [];
     let at = picked[0]!.name;
+    const stop = new AbortController();
+    makeAbort.current = stop;
     try {
       setStatus(COPY.looking);
       await awaitPendingFullResolutionUpgrade(source.id);
+      if (left.current || stop.signal.aborted) return;
       const live = useEditorStore.getState().document!;
-      const seen = picture?.document === live ? picture : await lookAtPicture(compositor, live, new AbortController().signal);
+      const seen = picture?.document === live ? picture : await lookAtPicture(compositor, live, stop.signal);
+      if (left.current || stop.signal.aborted) return;
       if (!seen) throw new Error('The picture could not be read.');
-      await readPrints(compositor, live.layers);
+      const cache = await readSourcePixelCache(compositor, live, activeTabId, stop.signal);
+      if (left.current || stop.signal.aborted) return;
+      await readPrints(compositor, live.layers, stop.signal);
+      if (left.current || stop.signal.aborted) return;
       const pixels = (layer: Layer) => printsOf(compositor, layer);
       const from: SizeInHand = { document: live, link: linkToGive(live, pixels, { family: createId('family'), size: createId('size') }), pixels };
       // All of them are read before the first tab opens, which takes the picture's pixels out of the renderer.
       for (const [index, size] of picked.entries()) {
         at = size.name;
         setStatus(COPY.making(size.name, index + 1, picked.length));
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        if (left.current || stop.signal.aborted) return;
         const label = size.name === COPY.own ? dimensionText(size.width, size.height, '').trim() : size.name;
         let name = `${title} ${label}`;
         for (let copy = 2; taken.has(name); copy += 1) name = `${title} ${label} ${copy.toString()}`;
         taken.add(name);
-        files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name, from));
-        if (left.current) return;
+        files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name, from, cache));
+        if (left.current || stop.signal.aborted) return;
       }
       const store = useEditorStore.getState();
       if (store.document === live) store.linkSizes(activeTabId, from.link, store.savedProjectName !== null || actions.canSaveCurrentDocumentInHub?.());
     } catch {
+      if (left.current || stop.signal.aborted) return;
       setStatus(null);
       setProblem(COPY.failed(at));
       return;
+    } finally {
+      if (makeAbort.current === stop) makeAbort.current = null;
     }
     close();
     for (const file of files) {
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
       if (!(await actions.openFileByMode(file, 'open', NEW_WORK_OPEN_OPTIONS)).opened) return;
       // Each is drawn before the next one opens: a picture opened over one that is still being drawn shows up in stripes.
       await useEditorStore.getState().resourceBridge?.whenPhotoDrawn?.();

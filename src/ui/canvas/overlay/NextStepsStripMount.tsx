@@ -21,6 +21,7 @@ import {
 import { badgeSteps, pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { openScreenshotStudio, useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
+import { usePutOnSurfaceRequest } from '@/lib/shell/putOnSurfaceRequest';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -111,6 +112,7 @@ export function NextStepsStripMount({
   const draftOnPhoto = useCanvasDraftPresent();
   const cutoutMending = useCutoutMending();
   const shopReadyOpen = useShopReadyOpen();
+  const putOnSurfaceOpen = usePutOnSurfaceRequest() !== null;
   const screenshotOpen = useScreenshotStudio((state) => state.open);
   const activeDocKey = useEditorStore((state) => (state.document ? `${state.document.id}:${state.document.revision}` : null));
   const isScreenshot = useUntouchedScreenshot(visible && !screenshotOpen && dismissedScreenshotKey !== activeDocKey);
@@ -217,7 +219,7 @@ export function NextStepsStripMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || screenshotOpen || typingOnCanvas) {
+  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || putOnSurfaceOpen || screenshotOpen || typingOnCanvas) {
     return null;
   }
 

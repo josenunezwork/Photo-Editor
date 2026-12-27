@@ -444,7 +444,7 @@ const QUERY_COPY = Object.freeze({
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
   colorRegionNone: 'Couldn\u2019t find that color there.',
   colorRegionFlood: 'That color fills most of the box, so it is the surface, not a mark on it.',
-  overlayStrokesWeak: 'The lettering is too close to the product\u2019s own colour to tell its strokes from the product, so I left the product unchanged.',
+  overlayStrokesWeak: 'The lettering is too close to the product\u2019s own color to tell its strokes from the product, so I left the product unchanged.',
   overlayStrokesNone: 'Couldn\u2019t find lettering or a graphic printed over that area.',
   overlayStrokesSolid: 'That color fills a solid area there, so it is part of the product, not lettering printed over it.',
   detectorSilent: (noun: string) =>

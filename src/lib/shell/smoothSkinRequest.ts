@@ -1,3 +1,4 @@
+import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
 /** What a repeat keeps. The spot size is not part of it: it is measured on each photo's own faces. */
@@ -11,7 +12,10 @@ export function isPhotoLayer<T extends Pick<Layer, 'text' | 'type' | 'vector'>>(
   return Boolean(layer && layer.type === 'raster' && !layer.text && !layer.vector);
 }
 
-export const SELECT_PHOTO_LAYER_REASON = 'Select a photo layer first';
+/** Smooth Skin finds the photo's own layer, so any will do, whichever is chosen. */
+export const hasPhotoLayer = (document: Pick<Document, 'layers'> | null | undefined): boolean => document?.layers.some(isPhotoLayer) ?? false;
+
+export const NO_PHOTO_LAYER_REASON = 'There is no photo layer here';
 
 /**
  * Where every way of adding Smooth Skin and the canvas meet: it looks for the skin on the photo first, so it is not

@@ -196,8 +196,8 @@ function renderCancellationReportSummary(
 ): string {
   return assembleReport([
     ...reportIdentity(input),
-    `Cancelled outcome: ${input.processed} processed; ${input.skipped} skipped; ${input.remaining} remaining; ${input.uncertain} uncertain; browser download requests initiated: ${input.exports}.`,
-    `Cancelled: ${reportTimestamp(input.cancelledAt)}`,
+    `Canceled outcome: ${input.processed} processed; ${input.skipped} skipped; ${input.remaining} remaining; ${input.uncertain} uncertain; browser download requests initiated: ${input.exports}.`,
+    `Canceled: ${reportTimestamp(input.cancelledAt)}`,
     plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
     projectReportOutputNotice(kind),
     boundedReasons('Skipped reasons', input.skippedReasons),
@@ -231,8 +231,8 @@ export function buildProjectBatchUnavailableCancellationReport(
         projectId: record.plan.target.projectId,
         recipeName: record.plan.recipeSnapshot.name,
       }),
-      `Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable ${cause}.`,
-      `Cancelled: ${reportTimestamp(cancelledAt)}`,
+      `Canceled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable ${cause}.`,
+      `Canceled: ${reportTimestamp(cancelledAt)}`,
       plannerReportLine(
         record.plan.plannerProvenance,
         record.plan.projectMissionScope !== undefined,

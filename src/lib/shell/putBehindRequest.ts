@@ -20,6 +20,8 @@ export function usePutBehindRequest(): PutBehindRequest | null {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => request);
 }
 
+export const NOTHING_BELOW = 'Nothing lies below this layer';
+
 /** Why a layer cannot be put behind something in the photo, or undefined when it can. */
 export function putBehindRefusal(document: Document | null, layer: Layer | null): string | undefined {
   if (!document || !layer) return 'Select a layer first';
@@ -29,5 +31,5 @@ export function putBehindRefusal(document: Document | null, layer: Layer | null)
   if (!layerHasVisibleAncestry(document, layer)) return 'Show the layer first';
   const at = document.layers.indexOf(layer);
   const below = document.layers.slice(0, at).some((other) => other.type !== 'group' && other.type !== 'adjustment' && layerHasVisibleAncestry(document, other));
-  return below ? undefined : 'Nothing lies below this layer';
+  return below ? undefined : NOTHING_BELOW;
 }

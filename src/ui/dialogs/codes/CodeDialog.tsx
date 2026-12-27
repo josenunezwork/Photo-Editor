@@ -57,7 +57,7 @@ function specOf({ holds, kind, look }: CodeDraft, fields: Readonly<Record<string
 /** As large as a phone, or a shop's scanner, reads it with ease. */
 function placeFor(kind: VectorCodeKind, document: Document): CodePlace {
   return kind === 'qr' ? startPlace(document, Math.max(160, Math.min(document.width, document.height) * 0.28), 1)
-    : startPlace(document, Math.max(340, document.width * 0.4), 0.45);
+    : startPlace(document, Math.max(340, Math.min(document.width * 0.3, Math.min(document.width, document.height) * 0.45)), 0.45);
 }
 
 function DotMark({ round }: { readonly round: boolean }) {

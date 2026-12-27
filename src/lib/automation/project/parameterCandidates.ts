@@ -219,7 +219,7 @@ export function parseParameterCandidateRequestV1(value: unknown): ParameterCandi
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new DOMException('Parameter candidate rendering was cancelled.', 'AbortError');
+  if (signal?.aborted) throw new DOMException('Parameter candidate rendering was canceled.', 'AbortError');
 }
 
 function validateRenderedImage(value: ParameterCandidateRenderedImage, remainingBytes: number): ParameterCandidateRenderedImage {

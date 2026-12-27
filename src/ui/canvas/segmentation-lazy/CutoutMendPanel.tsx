@@ -25,7 +25,9 @@ import { drawReadout } from '@/ui/canvas/overlay/markPainters';
 import { MendAdd, MendEdge, MendPick, MendTakeAway } from '@/ui/icons/glyphs/mend';
 import { Redo, Undo } from '@/ui/icons/glyphs/history';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
+import { usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_GRIP_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
+import { useDialogPlace } from '@/ui/primitives/dialogPlace';
 import { motionStill } from '@/ui/primitives/motion';
 import { Slider } from '@/ui/primitives/Slider';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -65,21 +67,12 @@ const GLYPH = 16;
 const FIRST_BRUSH_PX = 36;
 /** A press that moves further than this is not a click. */
 const CLICK_SLOP_PX = 5;
-/** The panel's own room at the canvas's top right corner. */
-const PANEL_ROOM = { width: 340, height: 240 } as const;
 const UNDO_OWNER = 'cutout-mend';
 /** What the editor may still do beside an open cut-out: zoom, save and search. Anything else would act on the photo under it. */
 const PASSING_COMMAND = /^[-+=_01ks]$/iu;
 
-/** The corner that leaves the cut-out free: the right one, unless the product stands there and the left one is clear. */
-function panelSeat(review: SubjectReview): string {
-  const { viewport, showRulers } = useEditorStore.getState();
-  const bounds = review.mend.found?.bounds, room = document.getElementById('canvas-workspace')?.getBoundingClientRect();
-  if (!bounds || !room) return 'right-3';
-  const left = viewport.panX + bounds.x * viewport.zoom, right = left + bounds.w * viewport.zoom, top = viewport.panY + bounds.y * viewport.zoom;
-  const underRight = top < PANEL_ROOM.height && right > room.width - PANEL_ROOM.width;
-  return underRight && left > PANEL_ROOM.width ? (showRulers ? 'left-10' : 'left-3') : 'right-3';
-}
+/** Where the window is too narrow for a seat beside the photo: the canvas's own corner. */
+const CORNER = { position: 'absolute', right: 12, top: 56, translate: '50% 50%' } as const;
 
 /** Whether the next panel opens with strokes that follow edges: as the last one was left. */
 let edgesFollowed = true;
@@ -118,7 +111,9 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
   const [way, setWay] = useState<Way>(() => (doubt?.kind === 'parts' || doubt?.kind === 'several' || doubt?.kind === 'nothing' ? 'click'
     : doubt?.kind === 'all' ? 'take-away' : 'add'));
   const [looked, setLooked] = useState(doubt === null || mend.canUndo);
-  const [seat] = useState(() => panelSeat(review));
+  // Over the panels, as the windows that lead here: the hair a person came to mend stays in sight.
+  const seat = usePhotoSheetOverPanels(true) ?? CORNER;
+  const place = useDialogPlace({ name: COPY.title, remember: true, seat: seat.translate?.toString() });
   const [notice, setNotice] = useState<string | null>(null);
   const [looking, setLooking] = useState<LocalPoint | null>(null);
   const viewport = useEditorStore((state) => state.viewport);
@@ -133,7 +128,9 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
   const readPhoto = useMendPhoto(edges);
   const keepsSomething = useMemo(() => version >= 0 && mend.keepsSomething, [mend, version]);
   const photo = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  const { bindSurface } = place;
+  const bindPanel = useCallback((node: HTMLElement | null) => { panel.current = node; bindSurface(node); }, [bindSurface]);
   const stroke = useRef<Stroke | null>(null);
   const press = useRef<{ readonly pointerId: number; readonly at: LocalPoint } | null>(null);
   const lineFrom = useRef<BrushSample | null>(null);
@@ -435,23 +432,24 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
       </div>
       <section
         aria-labelledby="cutout-mend-title"
-        className={seat + ' absolute top-14 z-page w-[328px] max-w-[calc(100%-24px)] animate-pop-in rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating motion-reduce:animate-none'}
+        className={'fixed z-page w-[328px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 animate-dialog-in [animation-duration:var(--mo-enter)] motion-safe:[--motion-scale:0.985] data-[dialog-dragging]:cursor-grabbing rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating motion-reduce:animate-none'}
         data-cutout-mend="panel"
         onDoubleClick={(event) => event.stopPropagation()}
         onDrop={(event) => { event.preventDefault(); event.stopPropagation(); }}
         onPointerDown={(event) => event.stopPropagation()}
         onPointerMove={(event) => event.stopPropagation()}
         onPointerUp={(event) => event.stopPropagation()}
-        ref={panel}
+        ref={bindPanel}
+        style={seat}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div {...place.header} className={`${DIALOG_HEADER_GRIP_CLASS} -m-3 flex items-center justify-between gap-2 p-3`}>
           <h2 className="text-[13px] font-semibold" id="cutout-mend-title">{COPY.title}</h2>
           <div className="flex items-center gap-0.5">
             <TooltipIconButton disabled={!mend.canUndo} label={COPY.undo} onClick={undo} shortcut={SHORTCUTS.undo} side="bottom" size="sm" tooltip={COPY.undo}><Undo size={GLYPH} /></TooltipIconButton>
             <TooltipIconButton disabled={!mend.canRedo} label={COPY.redo} onClick={redo} shortcut={SHORTCUTS.redo} side="bottom" size="sm" tooltip={COPY.redo}><Redo size={GLYPH} /></TooltipIconButton>
           </div>
         </div>
-        <p className={clsx('mt-1 min-h-4 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
+        <p className={clsx('relative mt-1 min-h-4 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
           {looking ? COPY.looking : line}
         </p>
         <div className="mt-3 [&>.control-segmented]:w-full [&>.control-segmented]:auto-cols-auto">

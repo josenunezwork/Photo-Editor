@@ -1,5 +1,5 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
+import { loadedFormerLooks, measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -17,5 +17,5 @@ export function findLookAgain(layerId: string, readSource: (() => SmallPhotoSour
   if (layers.some(({ effects }) => lookOnLayer(effects))) return true;
   const source = readSource?.();
   return Boolean(source && !source.isBusy() && layers.some(({ effects, id }) => effects.length > 1 && recogniseLook(document, id,
-    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256), { document: before, layerId: id }))));
+    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256), { document: before, layerId: id }), loadedFormerLooks())));
 }

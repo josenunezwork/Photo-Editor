@@ -7358,7 +7358,7 @@ export function CanvasView() {
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
-    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, dirtyRef, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
@@ -8779,7 +8779,7 @@ export function CanvasView() {
       <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog startColor={backdropReview.color} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog startColor={backdropReview.color} canClear={backdropReview.canClear} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (

@@ -76,7 +76,7 @@ const TOO_LITTLE_OVERLAP: FailedPanoramaGeometry = {
 };
 const NOT_ONE_PLACE: FailedPanoramaGeometry = {
   ok: false,
-  message: 'These photos do not look like they were taken from the same place.',
+  message: 'These photos do not look like they were taken from the same place. Choose overlapping photos taken from one spot.',
 };
 
 export type PanoramaGeometryOutcome = SolvedPanoramaGeometry | FailedPanoramaGeometry;

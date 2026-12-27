@@ -1,8 +1,9 @@
-import type { Compositor } from '@/engine/Compositor';
+import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { edgeBand, edgeColor, FRAME_SIDES, type FrameSize, type Rgb } from '@/lib/document/canvasFrame';
 import type { GroundLook } from '@/lib/document/groundRoom';
 import { documentInAnotherSize, planAnotherSize, type AnotherSizePlan, type GroundFit } from '@/lib/document/sameInAnotherSize';
-import { agreedInAll, printMask, type SizeInHand } from '@/lib/document/sizeNews';
+import { agreedInAll, hasOwnPicture, printMask, printPicture, type SizeInHand } from '@/lib/document/sizeNews';
+import { encodeExactPngInWorker } from '@/lib/export/encoderWorker';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { layerContentBounds, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
@@ -22,6 +23,58 @@ import { planUniformTextScale } from '@/state/textUniformScale';
 import { CANVAS_FILL_LAYER_NAME } from '@/ui/canvas/geometryCompanion';
 import { deepSaveOptions } from '@/ui/canvas/hooks/documentDepth';
 import { settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+
+import { rememberPrints } from './pixelPrints';
+
+/** Async GPU readbacks and worker-encoded PNGs shared across all sizes made from one source picture. */
+export interface SourcePixelCache {
+  readonly layers: ReadonlyMap<string, ReadbackPixels>;
+  readonly masks: ReadonlyMap<string, ReadbackPixels>;
+  readonly encodePixels: (pixels: ReadbackPixels) => Promise<Uint8Array>;
+}
+
+/** Reads every source layer and mask once asynchronously and caches its worker PNG encode across sizes. */
+export async function readSourcePixelCache(
+  compositor: Compositor,
+  document: Document,
+  tabId: string,
+  signal?: AbortSignal,
+): Promise<SourcePixelCache> {
+  const settled = await settleMissingMasks({
+    document,
+    tabId,
+    masks: compositor,
+    isCurrent: () => useEditorStore.getState().document === document,
+  });
+  if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
+  const layers = new Map<string, ReadbackPixels>();
+  const masks = new Map<string, ReadbackPixels>();
+  for (const layer of settled.document.layers) {
+    if (signal?.aborted) break;
+    const picture = layer.type === 'raster' ? await compositor.readLayerPixelsSrgbAsync(layer, signal) : null;
+    if (signal?.aborted) break;
+    if (picture) layers.set(layer.id, picture);
+    const mask = layer.hasMask ? await compositor.readMaskPixelsSrgbAsync(layer, signal) : null;
+    if (signal?.aborted) break;
+    if (mask) masks.set(layer.id, mask);
+    if ((picture || !hasOwnPicture(layer)) && (mask || !layer.hasMask)) {
+      rememberPrints(compositor, layer.id, {
+        picture: hasOwnPicture(layer) && picture ? printPicture(picture) : '',
+        mask: mask ? printMask(mask) : '',
+      });
+    }
+  }
+  const encoded = new WeakMap<ReadbackPixels, Promise<Uint8Array>>();
+  const encodePixels = (pixels: ReadbackPixels): Promise<Uint8Array> => {
+    let pending = encoded.get(pixels);
+    if (!pending) {
+      pending = encodeExactPngInWorker(pixels);
+      encoded.set(pixels, pending);
+    }
+    return pending;
+  };
+  return { layers, masks, encodePixels };
+}
 
 /** The open picture, looked at once: what each layer shows, and what the ground is like. */
 export interface PictureInHand {
@@ -235,7 +288,16 @@ export function movedMask({ data, height, width }: Pixels, layer: Layer, map: La
 }
 
 /** The picture in one size, as the project file its tab opens from, tied to the one it is made `from`. Everything is read now, while the picture is the open one. */
-export async function fileInSize(compositor: Compositor, tabId: string, picture: PictureInHand, target: FrameSize & { readonly dpi?: number }, fit: GroundFit, name: string, from: SizeInHand): Promise<File> {
+export async function fileInSize(
+  compositor: Compositor,
+  tabId: string,
+  picture: PictureInHand,
+  target: FrameSize & { readonly dpi?: number },
+  fit: GroundFit,
+  name: string,
+  from: SizeInHand,
+  cache?: SourcePixelCache,
+): Promise<File> {
   const isCurrent = () => useEditorStore.getState().document === picture.document;
   const settled = await settleMissingMasks({ document: picture.document, tabId, masks: compositor, isCurrent });
   if (settled.unreadable.length > 0) throw new Error('A layer mask could not be read.');
@@ -256,7 +318,9 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
   const own = (layer: Layer) => layer.id === ground?.id || drawn.has(layer.id);
   const moved = new Map(layers.flatMap((layer) => {
     const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
-    const mask = before && map && layer.hasMask && layer.type !== 'raster' ? compositor.readMaskPixelsSrgb(layer) : null;
+    const mask = before && map && layer.hasMask && layer.type !== 'raster'
+      ? (cache?.masks.get(layer.id) ?? compositor.readMaskPixelsSrgb(layer))
+      : null;
     return mask ? [[layer.id, movedMask(mask, before!, map!, source, target)] as const] : [];
   }));
   const link: SizeLink = { family: from.link.family, size: createId('size'), fit, keys: from.link.keys, layers: {} };
@@ -270,8 +334,9 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
     document: { ...made.document, name, layers, sizeLink: { ...link, layers: agreed }, ...(target.dpi ? { dpi: target.dpi } : {}) },
     viewport: { ...useEditorStore.getState().viewport, fit: true },
     readLayerPixels: (layer) => (layer.id === ground?.id ? { width: 1, height: 1, data: Uint8Array.of(...fill!, 255) }
-      : drawn.get(layer.id)?.pixels() ?? compositor.readLayerPixelsSrgb(layer)),
-    readMaskPixels: (layer) => moved.get(layer.id) ?? compositor.readMaskPixelsSrgb(layer),
+      : drawn.get(layer.id)?.pixels() ?? cache?.layers.get(layer.id) ?? compositor.readLayerPixelsSrgb(layer)),
+    readMaskPixels: (layer) => moved.get(layer.id) ?? cache?.masks.get(layer.id) ?? compositor.readMaskPixelsSrgb(layer),
+    ...(cache ? { encodePixels: cache.encodePixels } : {}),
     ...(readLayerDeepPixels ? { ...deep, readLayerDeepPixels: (layer: Layer) => (own(layer) ? null : readLayerDeepPixels(layer)) } : {}),
   });
   if (!isCurrent()) throw new Error('The picture changed while it was being copied.');

@@ -124,7 +124,7 @@ export async function cancelCollectionEditionPixelReservation(token: CollectionE
   const bound = reservations.get(token); if (!bound) return; check(stillAuthorized);
   await runImageCollectionTransaction(bound.fence.projectId, 'readwrite', view => {
     current(view, bound.fence); check(stillAuthorized); const row = records(view, bound.fence).find(r => r.data.reservationId === token.reservationId);
-    if (!row || row.data.artifact !== null) throw new Error('Edition reservation cannot be cancelled.');
+    if (!row || row.data.artifact !== null) throw new Error('Edition reservation cannot be canceled.');
     apply(view, null, null, bound.fence, token.reservationId);
   }); reservations.delete(token); activeReservations.delete(metaKey(bound.fence, token.reservationId));
 }

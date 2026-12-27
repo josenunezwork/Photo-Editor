@@ -113,6 +113,34 @@ export interface ForeignImageDetails {
 
 export type ForeignImageDecodeReply = { png: File; width: number; height: number } | (DecodedImagePayload & { foreign: ForeignImageDetails });
 
+/**
+ * Decodes and resizes a photo for a collage inside the decode worker, covering JPEG, PNG, WebP,
+ * AVIF, TIFF, HEIC and Camera RAW without PNG round-trips on the page thread.
+ */
+export interface CollageDecodeRequest {
+  readonly collage: 'thumb' | 'preview' | 'fit';
+  readonly file: File;
+  readonly frame?: { readonly w: number; readonly h: number };
+  readonly exactSize?: { readonly w: number; readonly h: number };
+  readonly maxEdge?: number;
+  readonly maxTextureSize?: number;
+}
+
+export interface CollageDecodeMeta {
+  readonly width: number;
+  readonly height: number;
+  readonly originalWidth: number;
+  readonly originalHeight: number;
+}
+
+export type CollageDecodeReply =
+  | (CollageDecodeMeta & { readonly thumb: Blob | null })
+  | (CollageDecodeMeta & DecodedImagePayload);
+
+export interface CollageDecodedResult extends CollageDecodeMeta {
+  readonly surface: DecodedImageSurface;
+}
+
 export type ImageWorkerDecoder = (request: ImageDecodeRequest) => Promise<DecodedImageSurface | null>;
 
 /**
@@ -139,7 +167,7 @@ export const DECODE_STALL_BASE_MS = 30_000;
 export const DECODE_STALL_PER_MEGAPIXEL_MS = 1_000;
 const DECODE_STALL_MAX_MS = 10 * 60_000;
 /** Without a readable header, a byte count stands in: 0.25 bytes per pixel over-reads every common photo format. */
-const ESTIMATED_BYTES_PER_PIXEL = 0.25;
+export const ESTIMATED_BYTES_PER_PIXEL = 0.25;
 
 export function decodeStallTimeoutMs(sourceMegapixels: number): number {
   return Math.min(DECODE_STALL_MAX_MS, DECODE_STALL_BASE_MS + Math.ceil(Math.max(0, sourceMegapixels)) * DECODE_STALL_PER_MEGAPIXEL_MS);
@@ -154,7 +182,7 @@ async function sourceMegapixels(request: { file: File; width: number; height: nu
 
 interface DecodeExchange {
   /** Null when this context has no worker to decode in. */
-  post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined): Promise<Reply | null>;
+  post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined): Promise<Reply | null>;
   dispose(): void;
 }
 
@@ -202,10 +230,10 @@ function startDecodeWorker() {
   };
 }
 
-function createDecodeExchange(): DecodeExchange {
+export function createDecodeExchange(): DecodeExchange {
   let decoder: ReturnType<typeof startDecodeWorker> | undefined;
   return {
-    async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
+    async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
       if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
       const stallMs = decodeStallTimeoutMs(megapixels);
       const { worker: active, hold, holdFor } = decoder ??= startDecodeWorker();
@@ -260,7 +288,7 @@ function createDecodeExchange(): DecodeExchange {
   };
 }
 
-function hasSurface(data: object): data is DecodedImagePayload {
+export function hasSurface(data: object): data is DecodedImagePayload {
   return 'pixels' in data || 'deepPixels' in data || 'bitmap' in data;
 }
 

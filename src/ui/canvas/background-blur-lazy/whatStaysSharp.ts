@@ -20,11 +20,14 @@ function isBackground({ data, height, width }: Selection): boolean {
   return data[0]! > 0.5 && data[width - 1]! > 0.5 && rim > width + height;
 }
 
+/** What will be soft shows faintly over this: pale on a photo of any color, and not white, which a white thing would be lost on. */
+const PALE = '#ffe0e0';
+
 /** A person shows on the photo what stays sharp. Null when they leave it. */
 export function showWhatStaysSharp(from: Omit<StaysSharp, 'selection'> & { readonly selection: Selection | null }): Promise<StaysSharp | null> {
   return new Promise((resolve) => {
     void shopReadyPort()?.mend({
-      found: from.selection, doubt: from.doubt, mend: from.mend, history: COPY.title, action: COPY.use,
+      found: from.selection, doubt: from.doubt, mend: from.mend, history: COPY.title, action: COPY.use, backdrop: PALE,
       accept: (selection, mend) => resolve({ selection, doubt: null, mend }), back: () => resolve(null),
     });
   });

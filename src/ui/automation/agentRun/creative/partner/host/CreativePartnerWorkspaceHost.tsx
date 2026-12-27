@@ -23,6 +23,7 @@ import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
+import { AskFrameLines } from '@/ui/layout/AskFrameLines';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
 import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
@@ -3274,12 +3275,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       onConfirm={() => { setReplaceGuard(null); startSetRequest(replaceGuard.text, replaceGuard.intent); }} /></Suspense> : null}
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
-    {!view || !displayView ? <div className={failure ? 'grid gap-3 p-4' : 'grid gap-3 p-6 text-center'}>
-      <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
+    {!view || !displayView ? <div className={failure ? 'grid gap-3 p-4' : 'contents'}>
+      <p role="status" className={failure ? 'text-[12px] leading-5 text-secondary' : 'sr-only'}>{failure ?? COPY.loading}</p>
       {failure ? <button ref={retryButtonRef} type="button" className={ASK_CONTROL_CLASS} onClick={event => {
         retryFocusPending.current = event.detail === 0 && document.activeElement === event.currentTarget;
         setRetry(value => value + 1);
-      }}>{COPY.retry}</button> : null}
+      }}>{COPY.retry}</button> : <AskFrameLines onClose={onClose} />}
     </div> : <>
       {/* An acknowledged first request says it is working under its own words, with Stop beside it. */}
       {hostStatusInConversation ? null : hostStatusNotice}

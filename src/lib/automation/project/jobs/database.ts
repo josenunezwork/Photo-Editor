@@ -400,7 +400,7 @@ function cancelRunningRecord(
     outcome: { kind: 'cancelled', completedAt: now, reason },
     control: { kind: 'none' },
     steps: safeBatchCancellation
-      ? closeRunningSteps(record, 'skipped', now, reason ?? 'Cancelled at a completed target boundary.')
+      ? closeRunningSteps(record, 'skipped', now, reason ?? 'Canceled at a completed target boundary.')
       : markRunningStepsUncertain(record, now, uncertainty),
     attempts: closeRunningAttempt(record, 'cancelled', now, reason),
   };
@@ -659,10 +659,10 @@ function interruptExpiredJob(record: Extract<AutomationJobRecord, { status: 'run
       status: 'cancelled',
       updatedAt: bumpedTime(record, now),
       lease: null,
-      outcome: { kind: 'cancelled', completedAt: now, reason: 'Cancelled while the worker lease expired; any running effects are not confirmed.' },
+      outcome: { kind: 'cancelled', completedAt: now, reason: 'Canceled while the worker lease expired; any running effects are not confirmed.' },
       control: { kind: 'none' },
       steps: hasSafeProjectBatchBoundary(record)
-        ? closeRunningSteps(record, 'skipped', now, 'Cancelled at a completed target boundary while the worker lease expired.')
+        ? closeRunningSteps(record, 'skipped', now, 'Canceled at a completed target boundary while the worker lease expired.')
         : markRunningStepsUncertain(record, now, message),
       attempts: closeRunningAttempt(record, 'cancelled', now, message),
     };
@@ -1310,7 +1310,7 @@ export class AutomationJobsDatabase {
     record: Extract<AutomationJobRecord, { status: 'running' }>,
     cancelledAt: number,
   ): AutomationJobRecord {
-    const reason = 'Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.';
+    const reason = 'Canceled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.';
     const uncertainRecord = record.batchSummary
       ? {
           ...record,
@@ -2352,7 +2352,7 @@ export class AutomationJobsDatabase {
           if (record.control.kind === 'cancel') return { status: 'updated', job: record };
           next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } } as AutomationJobRecord;
         } else if (!isTerminalAutomationJob(record.status)) {
-          next = { ...withoutMethodHold(record), status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
+          next = { ...withoutMethodHold(record), status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Canceled by ${requestedBy}.` } } as AutomationJobRecord;
           if (isCheckpointedProjectJobKind(next.plan.kind)) {
             try {
               next = await this.withProjectBatchCancellationReport(next, store(AUTOMATION_JOB_ITEMS_STORE), now);

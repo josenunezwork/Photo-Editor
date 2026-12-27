@@ -85,6 +85,7 @@ export const IMAGE_ENGINE_ASK_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/money.ts',
   'src/lib/automation/generalImage/newPictureRequest.ts',
   'src/lib/automation/generalImage/noChangeRequest.ts',
+  'src/lib/automation/generalImage/serviceRequest.ts',
   'src/lib/automation/generalImage/removalRequest.ts',
   'src/lib/automation/generalImage/sceneStagingRequest.ts',
 ] as const);

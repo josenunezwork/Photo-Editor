@@ -1,5 +1,5 @@
 /** What would keep a code from being scanned, said in plain words, with one change that puts it right. */
-import { byteRgbaToHex } from '@/lib/color/color';
+import { linearLuma709, srgbToLinear } from '@/lib/color/color';
 import { colorContrastRatio } from '@/lib/color/colorContrast';
 import type { VectorCodeSpec } from '@/model/VectorCode';
 
@@ -30,8 +30,8 @@ export interface CodeOnPhotoReading {
   readonly dpi: number;
   /** A part of the code lies outside the photo. */
   readonly cutOff: boolean;
-  /** The code alone, drawn as large as it is worth checking. */
-  readonly drawn: RgbaImage;
+  /** The code alone, drawn as large as it is worth checking or how to draw it: not needed when an earlier check already fails. */
+  readonly drawn: RgbaImage | (() => RgbaImage);
   /** The photo beneath it at the same size; null when the code has a background of its own. */
   readonly beneath: RgbaImage | null;
 }
@@ -41,15 +41,19 @@ export const CODE_CONTRAST = 4.5;
 const PLAIN = { background: '#ffffff', backgroundEnabled: true, dotStyle: 'square', eyeStyle: 'square', foreground: '#000000' } as const;
 
 const lightness = (hex: string) => colorContrastRatio(hex, '#000000');
+/** Each step of a channel in linear light: a photo is read pixel by pixel, too often to write each color down first. */
+const LINEAR = Float64Array.from({ length: 256 }, (_, step) => srgbToLinear(step / 255));
 
 /** The share of the photo that comes too near to the ink, and whether most of it is darker than the ink. */
 function photoAgainst(ink: string, { data }: RgbaImage): { readonly hides: number; readonly darker: number } {
+  const inkLight = lightness(ink);
   let hides = 0, darker = 0, seen = 0;
   // Every 23rd pixel is plenty, and an odd step does not walk down one column.
   for (let at = 0; at < data.length; at += 4 * 23, seen += 1) {
-    const under = byteRgbaToHex(data, at).slice(0, 7);
-    if (colorContrastRatio(ink, under) < 3) hides += 1;
-    if (lightness(under) < lightness(ink)) darker += 1;
+    // On the same scale as `lightness`: how many times black.
+    const under = (linearLuma709(LINEAR[data[at]!]!, LINEAR[data[at + 1]!]!, LINEAR[data[at + 2]!]!) + 0.05) / 0.05;
+    if (Math.max(inkLight, under) / Math.min(inkLight, under) < 3) hides += 1;
+    if (under < inkLight) darker += 1;
   }
   return { hides: hides / seen, darker: darker / seen };
 }
@@ -85,7 +89,7 @@ export function codeProblem({ spec, built, width, room, dpi, cutOff, drawn, bene
     };
   }
 
-  const seen = codeOver(drawn, beneath);
+  const seen = codeOver(typeof drawn === 'function' ? drawn() : drawn, beneath);
   const reads = readCode(kind, seen) === built.payload;
   if (reads && readCode(kind, seenByHand(kind, seen)) === built.payload) return null;
   const isPlain = Object.entries(PLAIN).every(([name, value]) => (spec[name as keyof typeof PLAIN] ?? value) === value);

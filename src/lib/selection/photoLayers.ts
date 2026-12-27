@@ -59,7 +59,7 @@ function lineage(document: Document, layer: Layer): Layer[] {
 interface SeenLayer { readonly layer: Layer; readonly share: number; readonly clear: boolean }
 
 /** Every pixel, text and shape layer from the top down, with the share of the points where it is really seen, until nothing under shows. */
-function seenLayers(document: Document, points: readonly Point[], seenFrom = SEEN): SeenLayer[] {
+export function seenLayers(document: Document, points: readonly Point[], seenFrom = SEEN): SeenLayer[] {
   const seen: SeenLayer[] = [];
   let open = [...points];
   for (let index = document.layers.length - 1; index >= 0 && open.length > points.length * 0.03; index -= 1) {
@@ -77,7 +77,7 @@ function seenLayers(document: Document, points: readonly Point[], seenFrom = SEE
   return seen;
 }
 
-const isPicture = ({ text, vector }: Layer) => !text && !vector;
+export const isPicture = ({ text, vector }: Layer) => !text && !vector;
 
 function fillsDocument(document: Document, layer: Layer): boolean {
   const { x, y, w, h } = layerDocumentBounds(layer);

@@ -252,16 +252,38 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/export/passportRules.ts',
     'src/lib/export/printLayout.ts',
   ],
-  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
+  // File ▸ Export Moving Picture… and File ▸ Export Before and After…: their windows, frame renderers, and shared worker host.
   'menu-rare-moving-picture': [
+    'src/lib/movingPicture/beforeAfterPlan.ts',
+    'src/lib/movingPicture/beforeAfterRenderer.ts',
     'src/lib/movingPicture/frameRenderer.ts',
     'src/lib/movingPicture/mainSubjectFocus.ts',
     'src/lib/movingPicture/movingPictureEncode.ts',
     'src/lib/movingPicture/movingPicturePlan.ts',
     'src/lib/movingPicture/mp4Support.ts',
+    'src/ui/dialogs/BeforeAfterDialog.tsx',
+    'src/ui/dialogs/MotionExportDialogFrame.tsx',
+    'src/ui/dialogs/MotionPlaybackBar.tsx',
+    'src/ui/dialogs/MotionShapeAndFormat.tsx',
     'src/ui/dialogs/MovingPictureDialog.tsx',
+    'src/ui/dialogs/beforeAfterCopy.ts',
+    'src/ui/dialogs/beforeAfterSources.ts',
+    'src/ui/dialogs/historyStates.ts',
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',
+    'src/ui/dialogs/useMotionExportJob.ts',
+  ],
+  // File ▸ Make a Film…: its window, timeline, project persistence, and streaming film encoder host.
+  'menu-rare-photo-film': [
+    'src/lib/library/projectFilmStore.ts',
+    'src/lib/movingPicture/mp4AudioSupport.ts',
+    'src/lib/movingPicture/photoFilmEncode.ts',
+    'src/lib/movingPicture/photoFilmPlan.ts',
+    'src/lib/movingPicture/photoFilmRenderer.ts',
+    'src/ui/dialogs/photoFilm/PhotoFilmDialog.tsx',
+    'src/ui/dialogs/photoFilm/PhotoFilmTimeline.tsx',
+    'src/ui/dialogs/photoFilm/photoFilmCopy.ts',
+    'src/ui/dialogs/photoFilm/photoFilmSources.ts',
   ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
@@ -316,6 +338,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
+  'menu-rare-put-on-surface': [
+    'src/ui/canvas/put-on-surface-lazy/PutOnSurface.tsx',
+    'src/ui/canvas/put-on-surface-lazy/SurfaceCanvasOverlay.tsx',
+    'src/ui/canvas/put-on-surface-lazy/surfaceMath.ts',
+    'src/ui/canvas/put-on-surface-lazy/surfaceSession.ts',
   ],
   // Reads the photo with its adjustments, shows new layers over it and keeps them, and the parts their windows have in
   // common: for Restore Old Photo, Touch Up Portrait and Background Blur.
@@ -375,6 +404,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/sky-lazy/findSky.ts',
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
+  ],
+  // Filter ▸ Color ▸ Quiet a Thing…: its window, off-thread mask finishing, and OKLab surround-matching math.
+  'menu-rare-quiet-thing': [
+    'src/ui/canvas/quiet-thing-lazy/quietThingMath.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingMask.worker.ts',
+    'src/ui/canvas/quiet-thing-lazy/QuietThingDialog.tsx',
   ],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],

@@ -6,6 +6,7 @@ import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { recentToolIdForAsk } from './recentToolWords';
+import { readCommandSentence } from './commandSentence';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -37,8 +38,9 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
 /**
  * Exact command names ignore articles; other requests retain Search Commands’ specific offers. Conversational edges
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
+ * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
-export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
@@ -62,7 +64,8 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
   const offered = matchAskEditorCommands(commands, spoken);
   if (offered.length > 0) return offered;
-  return withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
+  const named = withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
+  return named.length > 0 || !wholeSentence || SECOND_JOB_RE.test(spoken) ? named : readCommandSentence(commands, words);
 }
 
 /** The menu registers tools as `tool:<name>`; Ask's tool checks also accept `tool.<name>`, so keep both spellings. */
@@ -90,6 +93,17 @@ function isOneEditTypo(a: string, b: string): boolean {
   return true;
 }
 
+/** The commands with their aliases as search words, joined once per list: Ask reads on every render, and the menu hands out the same list until it changes. */
+const aliased = new WeakMap<readonly PaletteCommand[], readonly PaletteCommand[]>();
+function withAliases(commands: readonly PaletteCommand[]): readonly PaletteCommand[] {
+  let known = aliased.get(commands);
+  if (!known) {
+    known = commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) }));
+    aliased.set(commands, known);
+  }
+  return known;
+}
+
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) {
@@ -106,7 +120,7 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   // Printing has no registered editor command.
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
-  const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
+  const matches = rankPaletteCommands(withAliases(commands), query, commands.length);
   if (matches.length === 0) {
     const named = query.split(/[^a-z0-9°:]+/).filter(word => word && !FILLER.has(word));
     if (named.length === 1) {
