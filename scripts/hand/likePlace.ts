@@ -13,8 +13,8 @@ type Raw = Readonly<Record<string, unknown>>;
 type Rgb = readonly [number, number, number];
 export type LikeAnswer = { readonly stroke: Raw; readonly told: string } | { readonly wrong: string };
 
-/** What is measured at "like", for each tool that takes it; a number given beside it counts for nothing. */
-const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size'] };
+/** What is measured at "like", for each tool that takes it; what is given beside it counts for nothing. A line that goes on is even, whatever pen is named. */
+const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size', 'pen', 'taper', 'soft'] };
 /** Less than so many stops is no difference anybody sees. */
 const SAME_LIGHT = 0.08;
 /** Beyond this a place falls apart into noise, and the point was more likely on something else. */
