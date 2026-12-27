@@ -10,8 +10,8 @@ export interface LineHole {
   readonly side: readonly { readonly x: number; readonly y: number }[];
   readonly left: readonly number[];
   readonly right: readonly number[];
-  /** The middle of a scratch's white beside the way and half its width, where a rim may lie beside it. */
-  readonly white: { readonly middle: readonly number[]; readonly half: readonly number[]; /** The hole that takes the rim along, and how surely the white is told from its rim at each place. */ readonly seen: readonly number[]; readonly whole: Pick<LineHole, 'cover' | 'left' | 'right'> } | null;
+  /** Where a dark rim lies beside a scratch: the middle of its white beside the way and half its width, how surely it is told from its rim at each place, and the hole that takes the rim along. */
+  readonly white: { readonly middle: readonly number[]; readonly half: readonly number[]; readonly seen: readonly number[]; readonly whole: Pick<LineHole, 'cover' | 'left' | 'right'> } | null;
   /** Pixels of the picture for one of a print 2500 long. */
   readonly unit: number;
 }
@@ -52,7 +52,7 @@ export function bridgeLine(picture: RestoreImage, hole: LineHole, isDamage: (x: 
     sound[at] = 1;
     for (let c = 0; c < 3; c += 1) strip[at * 3 + c] = (data[from + c]! * (1 - u) + data[from + 4 + c]! * u) * (1 - v) + (data[below + c]! * (1 - u) + data[below + 4 + c]! * u) * v;
   }
-  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: Math.max(2, Math.round(LONG)) });
+  const weigh = directions({ strip, sound, across, out, count, left, right, deep, stride, long: LONG });
   const grain = grainOf(strip, sound, count, across, blur);
 
   const placed = nearestOf(hole, widest + 2), result = new Uint8Array(data), light = [0, 0, 0], other = [0, 0, 0];
