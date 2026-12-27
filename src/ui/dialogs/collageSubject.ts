@@ -17,15 +17,10 @@ export async function subjectOf(url: string): Promise<number | null> {
     const scale = Math.min(1, MAX_EDGE / Math.max(natW, natH));
     const width = Math.max(1, Math.round(natW * scale));
     const height = Math.max(1, Math.round(natH * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     ctx.drawImage(img, 0, 0, width, height);
     const { data } = ctx.getImageData(0, 0, width, height);
-    canvas.width = 0;
-    canvas.height = 0;
     return detectMainSubjectFocus({ width, height, data }).x;
   } catch {
     return null;
