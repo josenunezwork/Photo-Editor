@@ -14,7 +14,7 @@ import { AskBrandLogoHint, asksToAddLogo } from './AskBrandLogoHint';
 import { AskEditorTools, cableRequestKeyFor } from './AskEditorTools';
 import { ASK_REFUSAL_STEP_COMMAND, askRefusalStep } from './askRefusalSteps';
 import { createPortal } from 'react-dom';
-import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -26,9 +26,7 @@ import { ASK_SHORTCUT_HINTS } from '@/lib/shell/askShortcutHints';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
-import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { ASK_REFUSAL_STARTER_COUNT, askRankedStarters } from './AskStartingPoints';
 import { AskJobList, type AskJobListHandle } from './AskJobList';
@@ -65,6 +63,7 @@ import { AskNextWords } from './AskNextWords';
 import { peekAskVagueReadings } from './askNextWordsChoiceReadings';
 import { ASK_VAGUE_SEEN_COPY } from './askNextWordsCopy';
 import { askLimitQuestion } from './askLimitQuestion';
+import { assignRef, inputContextsMatch, normalizeStarterWords } from './askInputHelpers';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -143,7 +142,6 @@ export function preloadAskOpenSurfaces(): Promise<void> {
     ...[AskBeforePreview, AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl, AskSetStartingPoints].map(surface => surface.preload())]).then(() => undefined);
 }
 
-const normalizeStarterWords = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/u, '');
 /** An offer the person picked whose `then` step is still to come: it waits for that pick's own draft. */
 type AskPickedThen = { sessionId: string; words: string; then: string; label: string; revision: number };
 const picked = (label: string): AskInputMeta => ({ via: 'picked', label });
@@ -152,15 +150,6 @@ export type AskExperienceProps = AskExperienceHostProps & Readonly<{
   /** Incremented by the host (e.g. a task failure card's Fix in Image Engine…) to open Ask's engine door popover. */
   engineDoorOpenRequest?: number;
 }>;
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
-  if (typeof ref === 'function') ref(value);
-  else if (ref) (ref as { current: T | null }).current = value;
-}
-
-function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
-  return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
-}
 
 // ── 2. Ask State and Sending ─────────────────────────────────────────────────────────────────────
 
