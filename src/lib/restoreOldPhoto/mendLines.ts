@@ -5,9 +5,10 @@ import type { Point } from '@/model/types';
 import type { ScratchCover } from '@/tools/paint/healScratch';
 import { findFold } from '@/tools/paint/healShade';
 
-import { evenFold } from './evenFold';
+import { evenFold, isCutOff } from './evenFold';
 import { faintEnd } from './faintEnd';
-import { lengthOf, type FoundLine } from './findLines';
+import type { FoundLine } from './findLines';
+import { holeAlong } from './lineHole';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
 
@@ -43,26 +44,26 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const x = Math.max(0, Math.floor(Math.min(...xs)) - room), y = Math.max(0, Math.floor(Math.min(...ys)) - room);
     const rect = { x, y, width: Math.min(photo.width, Math.ceil(Math.max(...xs)) + room) - x, height: Math.min(photo.height, Math.ceil(Math.max(...ys)) + room) - y };
     const before = cutOut(photo, rect), points = line.points.map((p) => ({ x: p.x - x, y: p.y - y }));
-    const own = line.halfWidth + radius / 16, brushed = findFold(before, points, radius);
-    // Where the brush cannot tell the shade of a fold from the picture, what the whole way has in common still can.
-    const own2 = !brushed?.evened && line.isFold ? evenFold(before, points, radius, own) : null;
-    const found = own2 ? { line: { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: new Float32Array(rect.width * rect.height) }, evened: { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, data: own2 } } : brushed;
-    // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
-    const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
-    const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const beside = fold?.evened ? own : reachBeside(before, points, own, radius), reach = line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)) ? beside : own, along = coverAlong(points, reach, rect.width, rect.height);
-    const wide = fold?.evened ? coverAcross(ground, points, own, radius * CHIP) : reach > own ? along : null;
-    const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), wide) : wide ?? along, points, native);
+    const own = line.halfWidth + radius / 16, longEdge = Math.max(photo.width, photo.height);
+    let ground = before;
+    if (line.isFold) {
+      const brushed = isCutOff(before, points, radius) ? null : findFold(before, points, radius)?.evened;
+      // Where the brush cannot tell the shade of a fold from the picture, what the whole way has in common still can.
+      const evened = brushed?.data ?? evenFold(before, points, radius, own);
+      if (evened) ground = { ...before, data: flatAtEnds(before, evened, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) };
+    }
+    const beside = line.isFold ? radius * CHIP : reachBeside(before, points, own, radius);
+    // The dark rim of a scratch belongs to it, a thing in the photo that lies along it does not.
+    const isDeep = !line.isFold && beside > own && (line.halfWidth >= radius * WIDE || (beside <= radius * MOST_RIM && hasRim(before, points, own, beside, PLAIN_RIM, NEARLY_ALL)));
+    const mended = fillAlong(ground, holeAlong(ground, points, line.halfWidth, longEdge, { most: line.isFold || isDeep ? beside : own, hasRim: isDeep, isFold: Boolean(line.isFold), least: line.isFold ? own : 0 }), points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
-      .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
+      .reduce((picture, end) => fillAlong(picture, holeAlong(before, end, line.halfWidth, longEdge, { most: own, hasRim: false, isFold: false, least: 0 }), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
     layPatches(photo, patches);
     onProgress?.((index + 1) / lines.length);
     return patches;
   });
 }
-
-const areaOf = ({ cover }: ScratchCover): number => cover.reduce((sum, share) => sum + share, 0);
 
 /**
  * Whether the ground from `inner` to `outer` pixels beside the line is darker than that farther out, all along: the rim of a
@@ -120,13 +121,6 @@ function reachBeside({ width, height, data }: RestoreImage, points: readonly Poi
   return Math.max(own, reach > own ? reach + 1 : 0);
 }
 
-/** Both covers together. The line lies over the whole picture, as `coverAlong` gives it. */
-function withLine(one: ScratchCover, line: ScratchCover | null): ScratchCover {
-  if (!line) return one;
-  one.cover.forEach((share, i) => { const at = (one.rect.y + Math.floor(i / one.rect.w)) * line.rect.w + one.rect.x + (i % one.rect.w); line.cover[at] = Math.max(line.cover[at]!, share); });
-  return line;
-}
-
 /** The photo with a fold's shade evened out, less and less towards an end that lies in the photo: there the paper flattens out. */
 function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, points: readonly Point[], radius: number, isInside: (end: Point) => boolean): Uint8Array {
   const out = new Uint8Array(evened), wide = Math.ceil(radius * 4);
@@ -141,59 +135,6 @@ function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, p
     }
   }
   return out;
-}
-
-/** The cover and `edge` pixels more around it, where the soft edge of the line would stay as a row of dots. */
-function withEdge({ rect, cover }: ScratchCover, edge: number, { width, height }: { readonly width: number; readonly height: number }): ScratchCover {
-  const x = Math.max(0, rect.x - edge), y = Math.max(0, rect.y - edge), w = Math.min(width, rect.x + rect.w + edge) - x, h = Math.min(height, rect.y + rect.h + edge) - y;
-  const out = new Float32Array(w * h);
-  cover.forEach((share, i) => {
-    if (!share) return;
-    const u = (i % rect.w) + rect.x - x, v = Math.floor(i / rect.w) + rect.y - y;
-    for (let b = Math.max(0, v - edge); b <= Math.min(h - 1, v + edge); b += 1) for (let a = Math.max(0, u - edge); a <= Math.min(w - 1, u + edge); a += 1) out[b * w + a] = Math.max(out[b * w + a]!, share);
-  });
-  return { rect: { x, y, w, h }, cover: out };
-}
-
-/**
- * The line as wide as it is at each place: paper breaks out in chips. From its middle to each side as far as it is clearly
- * lighter than the ground, at least `own` and at most `most`.
- */
-function coverAcross({ width, height, data }: RestoreImage, points: readonly Point[], own: number, most: number): ScratchCover {
-  const cover = new Float32Array(width * height), far = Math.ceil(most);
-  const lightAt = (x: number, y: number): number => { const at = (Math.max(0, Math.min(height - 1, Math.floor(y))) * width + Math.max(0, Math.min(width - 1, Math.floor(x)))) * 4; return Math.min(data[at]!, data[at + 1]!, data[at + 2]!); };
-  points.slice(1).forEach((to, i) => {
-    const from = points[i]!, long = Math.hypot(to.x - from.x, to.y - from.y) || 1, dx = (to.x - from.x) / long, dy = (to.y - from.y) / long;
-    for (let d = 0; d <= long; d += 0.5) {
-      const x = from.x + dx * d, y = from.y + dy * d, peak = Math.max(lightAt(x, y), lightAt(x - dy, y + dx), lightAt(x + dy, y - dx));
-      for (const side of [-1, 1]) {
-        const at = (off: number): number => lightAt(x - dy * side * off, y + dx * side * off), ground = (at(far + 1) + at(far + 3) + at(far + 5)) / 3;
-        let reach = own;
-        while (peak > ground + 12 && reach < far && at(reach + 0.5) > ground + 0.3 * (peak - ground)) reach += 0.5;
-        for (let off = 0; off <= reach + 1; off += 0.5) {
-          const u = Math.floor(x - dy * side * off), v = Math.floor(y + dx * side * off);
-          if (u >= 0 && v >= 0 && u < width && v < height) cover[v * width + u] = Math.max(cover[v * width + u]!, Math.min(1, reach + 1 - off));
-        }
-      }
-    }
-  });
-  return { rect: { x: 0, y: 0, w: width, h: height }, cover };
-}
-
-/** For a line that the brush could not tell from the picture: its own way, as wide as it was found. */
-function coverAlong(points: readonly Point[], reach: number, width: number, height: number): ScratchCover {
-  const cover = new Float32Array(width * height);
-  points.forEach((p, i) => {
-    const q = points[i + 1] ?? p, steps = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y)));
-    for (let k = 0; k < steps; k += 1) {
-      const cx = p.x + ((q.x - p.x) * k) / steps, cy = p.y + ((q.y - p.y) * k) / steps;
-      for (let y = Math.max(0, Math.floor(cy - reach - 1)); y < Math.min(height, cy + reach + 1); y += 1) for (let x = Math.max(0, Math.floor(cx - reach - 1)); x < Math.min(width, cx + reach + 1); x += 1) {
-        const share = Math.min(1, reach + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
-        if (share > cover[y * width + x]!) cover[y * width + x] = share;
-      }
-    }
-  });
-  return { rect: { x: 0, y: 0, w: width, h: height }, cover };
 }
 
 /** The picture with the covered pixels filled: every other piece of the way first, then the ones between them. */

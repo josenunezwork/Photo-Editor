@@ -499,18 +499,23 @@ function linesBeside(lines: readonly { readonly points: readonly Point[]; readon
   });
 }
 
-/** Lines that may be damage on the print, most certain first. Of two that run along each other only the surer one stays. */
+/**
+ * Lines that may be damage on the print, most certain first. Of two that run along each other only the surer one stays, and
+ * the other keeps what of its way is its own: scratches run into each other.
+ */
 export function findLines(image: RestoreImage, least = 0.5): FoundLine[] {
-  const sure = ({ certainty, among }: FoundLine): number => Math.max(certainty, among);
-  const kept: FoundLine[] = [], flank = Math.max(image.width, image.height) / 130;
-  // A wide line and a fold have flanks of their own. Thin scratches lie side by side.
-  const reachOf = ({ isFold, halfWidth }: FoundLine): number => (isFold || halfWidth > 2 ? flank : flank / 2);
-  for (const line of thinLines(image).filter((line) => sure(line) > least).sort((a, b) => sure(b) - sure(a))) {
-    const isFlank = kept.some((other) => {
-      const near = line.points.filter((p) => other.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < reachOf(other)));
-      return near.length > line.points.length / 2;
-    });
-    if (!isFlank) kept.push(line);
+  const sure = ({ certainty, among }: FoundLine): number => Math.max(certainty, among), longEdge = Math.max(image.width, image.height), kept: FoundLine[] = [];
+  for (const line of thinLines(image).filter((one) => sure(one) > least).sort((a, b) => sure(b) - sure(a))) {
+    let own: readonly Point[] = line.points;
+    for (const other of kept) {
+      // A wide line and a fold have flanks. Thin scratches lie side by side.
+      const isWide = Boolean(other.isFold) || other.halfWidth > 2, reach = longEdge / (isWide ? 130 : 260);
+      const isNear = own.map((p) => other.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < reach)), near = isNear.filter(Boolean).length;
+      if (near <= own.length / 2) continue;
+      own = isWide ? [] : own.slice(Math.max(0, isNear.indexOf(false)), isNear.lastIndexOf(false) + 1);
+      if (own.length < 2 || lengthOf(own) < SHORTEST * longEdge) { own = []; break; }
+    }
+    if (own.length) kept.push(own === line.points ? line : { ...line, points: own });
   }
   return kept;
 }

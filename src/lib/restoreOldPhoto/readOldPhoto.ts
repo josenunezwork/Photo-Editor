@@ -31,7 +31,7 @@ const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
  * Certainty of a line. A print is scratched when one line is plain and long, as part of the long edge, or a fold from edge to edge, or when what several
  * lines have over `besideDamage` adds up to `together`. Of 28 clean photos, as they are and with grain, none has either.
  */
-export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35, among: 0.5 } as const;
+export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35, among: 0.5, atOdds: 0.15 } as const;
 /** So many lines that all look like scratches make a scratched print as well: each alone may be a wire. Of the same clean photos none has them. */
 const SEVERAL = { lines: 3, among: 0.82, long: 0.1 } as const;
 
@@ -114,8 +114,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const hasScratch = speaks && seen.some(({ isFold }) => !isFold);
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
-  // One that is known to have scratches has fainter ones as well.
-  const isTaken = (line: FoundLine): boolean => (line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line))) || (hasScratch && line.among >= LINE.among && line.halfWidth <= THIN);
+  // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
+  const isTaken = (line: FoundLine): boolean => (line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line)) && !(hasScratch && line.among < LINE.atOdds)) || (hasScratch && line.among >= LINE.among && line.halfWidth <= THIN);
   const taken = all.filter(isTaken), found = taken.map(onPage);
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
