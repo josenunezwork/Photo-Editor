@@ -178,7 +178,8 @@ export function denoiseFilterStrengthHV1(denoisePermille: number): number {
 /** Tells two readings of the photo's pixels apart (FNV-1a over whole pixels). */
 function sumOfPixels(pixels: Uint8Array): number {
   let sum = 0x811c9dc5;
-  for (const pixel of new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2)) sum = Math.imul(sum ^ pixel, 0x01000193);
+  const whole = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2);
+  for (let i = 0; i < whole.length; i += 1) sum = Math.imul(sum ^ whole[i]!, 0x01000193);
   return sum >>> 0;
 }
 
