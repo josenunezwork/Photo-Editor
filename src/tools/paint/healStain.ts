@@ -148,15 +148,14 @@ function factorsOf(lines: Float32Array, hold: readonly number[]): number[] {
     }
     factors = sums.map((sum, p) => sum[dims]! / sum[p]!);
     if (round === 9) break;
-    for (let i = 0, b = 0; i < count; i += 1, b += wide) {
-      let rest = lines[b + dims]!;
-      for (let p = 0; p < dims; p += 1) rest -= factors[p]! * lines[b + p]!;
-      off[i] = Math.abs(rest);
-    }
+    const f0 = factors[0] ?? 0, f1 = factors[1] ?? 0, f2 = factors[2] ?? 0;
+    if (dims === 2) for (let i = 0, b = 0; i < count; i += 1, b += 3) off[i] = Math.abs(lines[b + 2]! - f0 * lines[b]! - f1 * lines[b + 1]!);
+    else if (dims === 3) for (let i = 0, b = 0; i < count; i += 1, b += 4) off[i] = Math.abs(lines[b + 3]! - f0 * lines[b]! - f1 * lines[b + 1]! - f2 * lines[b + 2]!);
+    else for (let i = 0, b = 0; i < count; i += 1, b += 2) off[i] = Math.abs(lines[b + 1]! - f0 * lines[b]!);
     let m = 0;
     if (sparse) for (let i = 0; i < count; i += sparse) { sample[m] = off[i]!; m += 1; }
-    const far = medianOf(sample, m) * 4 + 1e-6;
-    for (let i = 0; i < count; i += 1) { const o = off[i]!; weights[i] = o < far ? (1 - (o / far) ** 2) ** 2 : 0; }
+    const far = medianOf(sample, m) * 4 + 1e-6, invFar = 1 / far;
+    for (let i = 0; i < count; i += 1) { const o = off[i]!; if (o < far) { const r = o * invFar, u = 1 - r * r; weights[i] = u * u; } else weights[i] = 0; }
   }
   return factors;
 }
@@ -203,7 +202,8 @@ function findSlopes(colored: Float32Array, rows: number, across: number, first: 
       const row = pr - 10, c0 = (row & 15) * padCols + colOff - dt5, c1 = ((row + 5) & 15) * padCols + colOff, c2 = ((row + 10) & 15) * padCols + colOff + dt5;
       for (let t = f2; t <= l2; t += 1) {
         const i0 = c0 + t, i1 = c1 + t, i2 = c2 + t, n = chunkN[i0]! + chunkN[i1]! + chunkN[i2]!;
-        change[t] = n > 3 ? (chunkQ[i0]! + chunkQ[i1]! + chunkQ[i2]!) / n - ((chunkS[i0]! + chunkS[i1]! + chunkS[i2]!) / n) ** 2 : 1e3;
+        if (n > 3) { const mean = (chunkS[i0]! + chunkS[i1]! + chunkS[i2]!) / n; change[t] = (chunkQ[i0]! + chunkQ[i1]! + chunkQ[i2]!) / n - mean * mean; }
+        else change[t] = 1e3;
       }
       for (let t = first, rowOff = row * across; t <= last; t += 1) rowSum[rowOff + t] = change[t - 2]! + change[t - 1]! + change[t]! + change[t + 1]! + change[t + 2]!;
     }
@@ -345,8 +345,8 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
       const lit = lv0 - m0 * share, reds = lv1 - m1 * share, blues = lv2 - m2 * share;
       const film = Math.max(0, reds * toRed + blues * toBlue), f2 = film * film;
       const dr = reds - (r0 * film + r1 * f2), db = blues - (b0f * film + b1f * f2);
-      const dl = (lit + (l0 * film + l1 * f2)) / 0.08, ds = (share - bt) / 0.5;
-      const misses = (dr * dr + db * db) / 0.02 ** 2 + dl * dl + ds * ds;
+      const dl = (lit + (l0 * film + l1 * f2)) * 12.5, ds = (share - bt) * 2;
+      const misses = (dr * dr + db * db) * 2500 + dl * dl + ds * ds;
       if (misses < least) { least = misses; shares[at] = share; }
     }
   }
