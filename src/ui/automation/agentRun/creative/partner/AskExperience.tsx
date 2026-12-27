@@ -95,7 +95,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
-import { offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
+import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -1158,7 +1158,7 @@ export function AskExperience(props: AskExperienceProps) {
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : removalHint ? sayFailure(ASK_REFUSAL_COPY.unsupported)
     : draftOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
-  const replyLine = toolsAnswerAll && view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' ? null : areaWords(askedReplyLine); // The Undo button stands there.
+  const replyLine = toolsAnswerAll && hasNothingOfAsksToUndo(view, latestMessage?.reply) ? null : areaWords(askedReplyLine); // The Undo button stands there.
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
     && latestMessage != null && !hasTools && !setReviewOpen && !taskWorkspaceActive && view.execution !== 'stopped';
