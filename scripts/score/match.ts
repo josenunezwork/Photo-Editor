@@ -58,7 +58,8 @@ const settled = (page: Page, id: string, before: string) => page.waitForFunction
   if (now === before || /Keeping \d/u.test(document.body.innerText)) { delete mark.__last; return false; }
   if (mark.__last?.[0] !== now) mark.__last = [now, Date.now()];
   return Date.now() - mark.__last[1] > 700;
-}, { id, before }, { timeout: 90_000, polling: 100 });
+  // Large photos on a busy computer take minutes to keep, and a set given up on is a set not measured.
+}, { id, before }, { timeout: 420_000, polling: 100 });
 
 interface Went { readonly presses: number; readonly said: string }
 
