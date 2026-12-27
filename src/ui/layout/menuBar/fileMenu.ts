@@ -13,6 +13,7 @@ import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { fileValueCommand } from '@/ui/layout/menuBar/fileValueCommand';
 import { openFilmWindow } from '@/ui/layout/menuBar/filmWindows';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
@@ -174,7 +175,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         opensDialog: true,
         shortcut: SHORTCUTS.export,
         disabled: !hasDocument,
-        onSelect: openExportDialog,
+        onSelect: fileValueCommand('export', actions, openExportDialog),
       },
       { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
       { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { if (actions?.finishInlineText?.() !== false) void actions?.quickExportPng(); } },

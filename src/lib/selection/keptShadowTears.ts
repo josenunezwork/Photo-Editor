@@ -109,3 +109,78 @@ export function evenedLuma(drop: Float32Array, alpha: Float32Array, width: numbe
   }
   return out;
 }
+
+/** How far from the outline, as a share of the product's longer side, a gap in its contact shade is closed. */
+const CONTACT_SHADE_SHARE = 0.02;
+
+/**
+ * Right at the contact a shadow is too dark, or too full of the product's own colour, to read as shade: left unshaded, that
+ * gap shows as a white seam between the product and its shadow. So the kept shade just outside goes on inward to the
+ * outline, by as much as the photo itself is dark there: never darker than the shade beside it, and a spot that is light in
+ * the photo stays light.
+ */
+export function carryShadeToContact(darkening: Float32Array, seenLuma: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array,
+  longest: number, width: number, height: number, { x0, x1, y0, y1 }: Box): void {
+  const reach = Math.max(3, Math.round(longest * CONTACT_SHADE_SHARE)), band: number[] = [];
+  for (let y = Math.max(1, y0); y <= Math.min(height - 2, y1); y += 1) for (let x = Math.max(1, x0); x <= Math.min(width - 2, x1); x += 1) {
+    const i = y * width + x;
+    if (alpha[i]! < 0.5 && seenLuma[i]! > 0 && distSq[i]! <= reach * reach) band.push(i);
+  }
+  band.sort((a, b) => distSq[b]! - distSq[a]! || a - b);
+  for (const i of band) {
+    let sum = 0, count = 0;
+    for (let dy = -width; dy <= width; dy += width) for (let j = i + dy - 1; j <= i + dy + 1; j += 1) {
+      if (distSq[j]! <= distSq[i]!) continue;
+      sum += darkening[j]! * Math.min(1, seenLuma[i]! / Math.max(1, seenLuma[j]!)); count += 1;
+    }
+    if (count) darkening[i] = Math.max(darkening[i]!, sum / count);
+  }
+}
+
+/** Darkening up to which kept shade is evened fully, and past which it stays as the photo has it. */
+const FAINT = 0.07, FIRM = 0.16;
+/** A step in darkening this large is a shadow's own edge and never evened; the squares of a saved photo step by far less. */
+const OWN_EDGE = 0.08;
+/** How alike the shade around must be, 0 to 1: on a real slope it is not, and evening that would only make it steeper. */
+const SLOPE = 0.35, LEVEL = 0.65;
+/**
+ * Noise of the backdrop, in levels, up to which shade is evened fully, and past which not at all. Grain hides the squares, and
+ * a speck of dust in it would stand alone if only the shade round it were evened. Photos with squares measured 1.4 or less.
+ */
+const CALM = 1.5, GRAINY = 2;
+/** A saved photo holds faint shade in squares of this many of its own pixels, and evening out reaches no further than this share of the product. */
+const PHOTO_BLOCK = 8, MOST_EVENED = 0.02;
+
+/**
+ * The faint outer end of a kept shadow without the squares a photo was saved in: evened over about one of them, among shade
+ * of nearly its own darkness only, and let run out to nothing within `maxReach`.
+ */
+export function evenFaintShade(darkening: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array, maxReach: number, scale: number, longest: number, noise: number,
+  width: number, height: number, { x0, x1, y0, y1 }: Box): void {
+  const radius = Math.min(PHOTO_BLOCK * scale, longest * MOST_EVENED), calm = 1 - ramp(CALM, GRAINY, noise);
+  if (radius < 1 || calm === 0) return;
+  // Only where shade is near: most of a frame has none. Cells are as wide as the evening reaches, so asking the nine around does.
+  const cell = Math.max(8, Math.ceil(radius * 2)), across = Math.ceil(width / cell), shaded = new Uint8Array(across * Math.ceil(height / cell));
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if (darkening[y * width + x]! > 0) shaded[Math.floor(y / cell) * across + Math.floor(x / cell)] = 1;
+  const near = shaded.map((_, k) => [-1, 0, 1].some(dy => [-1, 0, 1].some(dx => k % across + dx >= 0 && k % across + dx < across && shaded[k + dy * across + dx])) ? 1 : 0);
+  // Few samples a round, so that a large picture costs no more per pixel; each closer round evens out what lies between the last ones.
+  for (const reach of [radius, radius / 2, radius / 4]) {
+    const from = darkening.slice(), steps = [-1, -0.5, 0, 0.5, 1].map(t => Math.round(t * reach));
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+      if (!near[Math.floor(y / cell) * across + Math.floor(x / cell)]) { x += cell - 1 - x % cell; continue; }
+      const i = y * width + x, own = from[i]!, d = distSq[i]!;
+      if (alpha[i]! > 0 || own >= FIRM || d > maxReach * maxReach) continue;
+      let sum = 0, weight = 0, count = 0;
+      for (let a = 0; a < 5; a += 1) for (let b = 0; b < 5; b += 1) {
+        const nx = x + steps[b]!, ny = y + steps[a]!, j = ny * width + nx;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || alpha[j]! > 0) continue;
+        const alike = 1 - Math.abs(from[j]! - own) / OWN_EDGE;
+        count += 1;
+        if (alike > 0) { sum += from[j]! * alike; weight += alike; }
+      }
+      // Evened shade reaches a little further than before, and the reach still ends at nothing.
+      const mean = sum / weight * (1 - ramp(maxReach * 0.7, maxReach, Math.sqrt(d)));
+      darkening[i] = own + (mean - own) * calm * (1 - ramp(FAINT, FIRM, own)) * ramp(SLOPE, LEVEL, weight / count);
+    }
+  }
+}

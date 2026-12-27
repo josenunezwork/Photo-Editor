@@ -15,6 +15,8 @@ const RING = 0.0105;
 const LEAST_RING = 14;
 /** A rim is darker than the ground by more levels than this. */
 const RIM = 1.5;
+/** From this share of the ring up a scratch is so wide that it has pushed up a rim. A hair-thin one has none, and what lies beside it belongs to the photo. */
+const WIDE = 0.12;
 /** The length of one filled piece, and how much of the photo around it the fill may copy from, in pixels. */
 const PIECE = 200;
 const SURROUND = 60;
@@ -26,16 +28,17 @@ const SURROUND = 60;
 export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], native: TextureFillNative | null, onProgress?: (share: number) => void): Patch[] {
   const radius = Math.max(LEAST_RING, Math.max(photo.width, photo.height) * RING);
   return lines.flatMap((line, index) => {
-    const reach = Math.ceil(radius * 2 + SURROUND);
+    const room = Math.ceil(radius * 2 + SURROUND);
     const xs = line.points.map((p) => p.x), ys = line.points.map((p) => p.y);
-    const x = Math.max(0, Math.floor(Math.min(...xs)) - reach), y = Math.max(0, Math.floor(Math.min(...ys)) - reach);
-    const rect = { x, y, width: Math.min(photo.width, Math.ceil(Math.max(...xs)) + reach) - x, height: Math.min(photo.height, Math.ceil(Math.max(...ys)) + reach) - y };
+    const x = Math.max(0, Math.floor(Math.min(...xs)) - room), y = Math.max(0, Math.floor(Math.min(...ys)) - room);
+    const rect = { x, y, width: Math.min(photo.width, Math.ceil(Math.max(...xs)) + room) - x, height: Math.min(photo.height, Math.ceil(Math.max(...ys)) + room) - y };
     const before = cutOut(photo, rect), points = line.points.map((p) => ({ x: p.x - x, y: p.y - y }));
     const own = line.halfWidth + radius / 16, found = findFold(before, points, radius);
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const mended = fillAlong(ground, fold ? withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect) : coverAlong(points, own, rect.width, rect.height), points, native);
+    const reach = fold?.evened || line.halfWidth < radius * WIDE ? own : reachBeside(before, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
+    const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), reach > own ? along : null) : along, points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
@@ -73,6 +76,42 @@ function hasRim({ width, height, data }: RestoreImage, points: readonly Point[],
     return steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0;
   }) as [number, number];
   return left + right < -RIM;
+}
+
+/**
+ * How far to each side of its middle a line differs from the ground, light or dark, on a quarter of its way: a deep scratch has pushed
+ * up a dark rim that its white middle does not tell of, and what is left of it would stay as a scar. At least `own`, at most `most`.
+ */
+function reachBeside({ width, height, data }: RestoreImage, points: readonly Point[], own: number, most: number): number {
+  const far = Math.ceil(most), out = far + 6, offs = Array.from({ length: far + 1 }, (): number[] => []);
+  const lightAt = (x: number, y: number): number => {
+    const at = (Math.max(0, Math.min(height - 1, Math.floor(y))) * width + Math.max(0, Math.min(width - 1, Math.floor(x)))) * 4;
+    return 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
+  };
+  points.slice(1).forEach((to, i) => {
+    const from = points[i]!, long = Math.hypot(to.x - from.x, to.y - from.y) || 1, dx = (to.x - from.x) / long, dy = (to.y - from.y) / long;
+    for (let d = 0; d < long; d += 3) {
+      const x = from.x + dx * d, y = from.y + dy * d, both = (off: number): number => (lightAt(x - dy * off, y + dx * off) + lightAt(x + dy * off, y - dx * off)) / 2;
+      let ground = 0;
+      for (let off = far + 1; off <= out; off += 1) ground += both(off) / (out - far);
+      for (let off = 0; off <= far; off += 1) offs[off]!.push(both(off) - ground);
+    }
+  });
+  for (const values of offs) values.sort((a, b) => a - b);
+  // Its width and light change along the way, so that in the middle of its lights a dark rim and a white place cancel out. The quarters tell both.
+  const [dark, light] = [0.25, 0.75].map((part) => offs.map((values) => values[Math.floor(values.length * part)] ?? 0)) as [number[], number[]];
+  const calm = Math.ceil(far * 0.75), rest = (values: readonly number[]): number => values.slice(calm).reduce((sum, value) => sum + value, 0) / (far + 1 - calm);
+  const darkRest = rest(dark), lightRest = rest(light), least = Math.max(RIM, 0.05 * Math.max(...light));
+  let reach = Math.floor(own);
+  while (reach < calm && (dark[reach + 1]! < darkRest - least || light[reach + 1]! > lightRest + least)) reach += 1;
+  return Math.max(own, reach > own ? reach + 1 : 0);
+}
+
+/** Both covers together. The line lies over the whole picture, as `coverAlong` gives it. */
+function withLine(one: ScratchCover, line: ScratchCover | null): ScratchCover {
+  if (!line) return one;
+  one.cover.forEach((share, i) => { const at = (one.rect.y + Math.floor(i / one.rect.w)) * line.rect.w + one.rect.x + (i % one.rect.w); line.cover[at] = Math.max(line.cover[at]!, share); });
+  return line;
 }
 
 /** The photo with a fold's shade evened out, less and less towards an end that lies in the photo: there the paper flattens out. */

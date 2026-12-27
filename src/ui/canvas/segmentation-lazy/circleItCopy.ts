@@ -29,6 +29,8 @@ export const CIRCLE_IT_CANCEL_LABEL = 'Cancel';
 /** The radio group's accessible name. */
 export const CIRCLE_IT_CANDIDATE_GROUP_LABEL = 'Local region candidates';
 
+/** What stands in the ring, told from the ground the ring runs over. */
+export const CIRCLE_IT_THING_LABEL = 'Object';
 export const CIRCLE_IT_SUBJECT_LABEL = 'Subject';
 export const CIRCLE_IT_BACKGROUND_LABEL = 'Background';
 /** Honest: the model has skin bits, not a face class (§ 1.7, § 9). */

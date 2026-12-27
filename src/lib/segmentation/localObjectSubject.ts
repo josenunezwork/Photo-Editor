@@ -26,7 +26,8 @@ export interface LocalObjectAttempt {
 
 export type LocalObjectOutcome =
   | { readonly status: 'admitted'; readonly alpha: Uint8Array; readonly confidence: number; readonly attempt: LocalObjectAttempt }
-  | { readonly status: 'refused'; readonly reason: string; readonly attempt: LocalObjectAttempt };
+  /** `mask`: what the model drew all the same, on the working grid; absent when it never answered. */
+  | { readonly status: 'refused'; readonly reason: string; readonly attempt: LocalObjectAttempt; readonly mask?: Uint8Array };
 
 /**
  * Share of the matte's own area where the model was decisive (probability outside 0.15..0.85). Clean single products
@@ -51,7 +52,8 @@ export function objectModelDecisiveness(probability: Uint8Array): number {
 export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal,
   options: { readonly studioLeak?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null } = {}): Promise<LocalObjectOutcome | null> {
   if (!options.studioLeak && !options.closer && !localObjectModelMayAnswer(classical)) return null;
-  const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
+  const refuse = (reason: string, measures?: SubjectMatteMeasures, mask?: Uint8Array): LocalObjectOutcome =>
+    ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) }, ...(mask ? { mask } : {}) });
   const { working } = classical;
   let probability: SalientObjectProbability, people: Uint8Array | null;
   // In turn, not together: both share one LiteRT runtime, and the person check is cheap beside the object model.
@@ -74,7 +76,7 @@ export async function resolveLocalObjectSubject(source: Source, classical: Class
     pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
   });
   const reason = refused ?? options.closer?.(consolidated.mask, people) ?? null;
-  if (reason) return refuse(reason, measures);
+  if (reason) return refuse(reason, measures, consolidated.mask);
   // The assessed piece at full size, with the model's own soft edge inside it: specks the consolidation removed stay out.
   const keep = upsampleAlpha8Bilinear(consolidated.mask, working.width, working.height, source.width, source.height);
   const soft = upsampleAlpha8Bilinear(probability.alpha, probability.width, probability.height, source.width, source.height);

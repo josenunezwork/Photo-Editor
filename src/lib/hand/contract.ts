@@ -71,8 +71,10 @@ export interface HandStroke {
   readonly taper: readonly [number, number];
   /** Straight lines from point to point instead of one smooth curve. */
   readonly corners: boolean;
-  /** Photo pixels for each pixel of the picture this stroke's points were given in. */
+  /** Photo pixels for each pixel of the picture this stroke's points were read from: how roughly they are placed. */
   readonly scale: number;
+  /** Photo pixels for each pixel its points and lengths are given in; less than `scale` where a program counts in more pixels than it can see. */
+  readonly unit: number;
   /** The longer side of the whole photo: how far Blur and Sharpen reach goes by it, also where only a part of it is read. */
   readonly longSide: number;
   /** One of the app's own tools, which finds its thing by itself: which one, and where on the photo. */
@@ -95,6 +97,8 @@ const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darke
 const WHOLE: ReadonlySet<HandTool> = new Set(['heal', 'tint', 'paint', 'lighten', 'darken', 'blur', 'sharpen', 'select']);
 const MOST_TOUCHES = 8;
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
+/** Nobody sees a picture finer than this: a program that gives points in the pixels of a 24-megapixel photo read them from a picture about so long, and is as far off. */
+const SEEN_AT_MOST = 1024;
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
 
 /** How much broader than a fine one each pen writes. */
@@ -124,7 +128,7 @@ function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: nu
 }
 
 /** A stroke with one of the app's own tools, or what is wrong with it. */
-function readExactStroke(s: Readonly<Record<string, unknown>>, seen: HandSeen, photo: Size): Omit<HandStroke, 'scale' | 'longSide'> | string {
+function readExactStroke(s: Readonly<Record<string, unknown>>, seen: HandSeen, photo: Size): Omit<HandStroke, 'scale' | 'unit' | 'longSide'> | string {
   const use = EXACT_NAMES.find((name) => name === s.use), extra = Object.keys(s).find((name) => s[name] !== undefined && !EXACT_FIELDS.has(name));
   if (!use) return `"use" is one of ${EXACT_NAMES.join(', ')}.`;
   if (extra) return `"${extra}" is not for exact: it takes "use", "box" and "amount".`;
@@ -154,13 +158,13 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (!s) return wrong(`needs "tool"; it may have ${FIELDS.join(', ')} and nothing else.`);
     const seen = s.seen === undefined ? given : parseHandSeen(s.seen);
     if (!seen) return wrong(SEEN);
-    const { box, size: shown } = seen, scale = box[2] / shown[0], maxScale = Math.max(scale, box[3] / shown[1]), place = (raw: unknown) => placed(raw, seen);
+    const { box, size: shown } = seen, scale = box[2] / shown[0], maxScale = Math.max(scale, box[3] / shown[1]), seenScale = Math.max(scale, Math.max(box[2], box[3]) / SEEN_AT_MOST), place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
     if (tool === 'exact') {
       const read = readExactStroke(s, seen, photo);
       if (typeof read === 'string') return wrong(read);
-      strokes.push({ ...read, scale, longSide: Math.max(photo.width, photo.height), given: FIELDS.filter((field) => s[field] !== undefined) });
+      strokes.push({ ...read, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height), given: FIELDS.filter((field) => s[field] !== undefined) });
       continue;
     }
     if (s.use !== undefined || s.box !== undefined) return wrong('"use" and "box" are for exact.');
@@ -214,7 +218,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
     const asked = s.size === undefined ? 0 : (s.size as number) * scale, rough = path as HandPathPoint[];
     const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
-    const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, scale) : asked;
+    const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, seenScale) : asked;
     strokes.push({
       tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
       hold: own || whole ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
@@ -224,7 +228,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
-      even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale, longSide: Math.max(photo.width, photo.height),
+      even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });
   }

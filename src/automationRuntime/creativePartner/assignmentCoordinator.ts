@@ -37,7 +37,7 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1, isAssignmentStageActiveV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
+import { resolveAskBackReference } from './askBackReference';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
@@ -673,7 +673,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
     let backReferenced = false;
     if (mode.kind === 'text' && !directGraph && attempt.origin === 'local') {
-      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse(), { unkeptCount: steps.length - keptDepth });
+      const asked = resolveAskBackReference(input.text, steps.map(step => step.text).reverse(), { unkeptCount: steps.length - keptDepth });
       if (asked !== input.text) { input = { ...input, text: asked }; backReferenced = true; }
     }
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);

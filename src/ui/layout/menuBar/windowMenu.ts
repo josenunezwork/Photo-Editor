@@ -14,6 +14,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { canShowTwoUp } from '@/state/twoUpStore';
 import { useEditorStore, type EditorState, type PanelId } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { fileValueCommand } from '@/ui/layout/menuBar/fileValueCommand';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { OPEN_DOCUMENTS_COPY } from '@/ui/layout/openDocumentsCopy';
 import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from '@/ui/layout/panelNavigationCopy';
@@ -279,7 +280,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
         label: OPEN_DOCUMENTS_COPY.menuLabel,
         opensDialog: true,
         sideEffect: 'view',
-        onSelect: showOpenDocuments,
+        onSelect: fileValueCommand('choosePhoto', actions, showOpenDocuments),
       },
       stepPhotoItem(1),
       stepPhotoItem(-1),
