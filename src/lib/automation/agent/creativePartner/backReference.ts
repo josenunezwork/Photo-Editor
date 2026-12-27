@@ -166,6 +166,8 @@ export function resolveAskBackReferenceV1(
       return sayFollowUpInFull(text, earlier[0]) ?? 'half as much';
     }
     const direct = sayFollowUpInFull(text, earlier[0] ?? '');
+    // "Start over" and "back to the first one" go further back than one step, and Ask reads them itself.
+    if (direct === 'undo that' && ['undo', 'first', 'reset'].includes(creativeAssignmentFollowUpV1(repaired)?.kind ?? '')) return text;
     if (direct) return direct;
     const job = earlier.find(item => !isOnDeviceFollowUpSentence(item));
     return job && job !== earlier[0] ? sayFollowUpInFull(text, job) ?? text : text;

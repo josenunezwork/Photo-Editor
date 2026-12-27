@@ -182,6 +182,8 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
       const resolved = resolveAskBackReferenceV1(input.text, [...input.openDraftPendingSteps].reverse(), { unkeptCount: input.openDraftPendingSteps.length });
       if (resolved !== input.text && /^undo that and /iu.test(resolved)) return null;
     }
+    // "Back to the first one" keeps the first of several drafted steps.
+    if (input.openDraftPendingSteps.length > 1 && creativeAssignmentFollowUpV1(input.text)?.kind === 'first') return null;
     const lastWasStrength = input.openDraftPendingSteps.length > 0 && readTakeBackFollowUp(input.openDraftPendingSteps.at(-1)!)?.kind === 'too-much';
     if (input.openDraftPendingSteps.length > 1 && !lastWasStrength && follow.keepOpen === null && /^(?:undo(?: (?:that|it|this))?|step back)$/iu.test(input.text.trim())) {
       return null;
