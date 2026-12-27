@@ -69,6 +69,12 @@ export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | 
 export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
 
 /**
+ * Hidden versioned setting of Sharpen: `1` quiets flat areas whose 3x3 lightness spread stays below the radius's calm
+ * floor (`edgeSafeDetail.ts`); absent keeps the older edge-safe or per-channel rule for stored nodes.
+ */
+export const CALM_FLATS_PARAM = 'calmFlats';
+
+/**
  * Hidden versioned setting of Lens Flare: `1` reads Position Y from the top, as the position pad and every other
  * positional effect do; absent is the older bottom-based reading, kept so stored flares do not move.
  */
@@ -395,8 +401,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
-    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): Oklab lightness only, limited by the neighbours.
-    versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1 },
+    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): Oklab lightness only, limited by the neighbours; calmFlats quiets flat grain.
+    versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1, [CALM_FLATS_PARAM]: 1 },
   },
   'noise-rgb': {
     label: 'RGB Noise',
@@ -1004,9 +1010,14 @@ export function opSelectsVersionedRule(type: string, params: Readonly<Record<str
   return Object.hasOwn(params, name) && opVersionedParam(type, name, params[name]);
 }
 
+/** True when a Sharpen node quiets flat areas (`CALM_FLATS_PARAM`). */
+export function usesCalmFlats(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('sharpen', params, CALM_FLATS_PARAM);
+}
+
 /** True when a Sharpen or Clarity node selects the edge-safe rule (`edgeSafeDetail.ts`). */
 export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string, unknown>>): boolean {
-  return opSelectsVersionedRule(type, params, EDGE_SAFE_DETAIL_PARAM);
+  return opSelectsVersionedRule(type, params, EDGE_SAFE_DETAIL_PARAM) || (type === 'sharpen' && usesCalmFlats(params));
 }
 
 /** True when a Selective Color node uses the channel-bound rule (`SELECTIVE_COLOR_CHANNEL_BOUND_PARAM`). */

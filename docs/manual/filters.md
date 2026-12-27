@@ -65,7 +65,7 @@ touch-up is a layer you can fade or delete later.
 | One quick sharpening | **Filter ▸ Sharp and Soft ▸ Sharpen** |
 | Only the edges | **Filter ▸ Sharp and Soft ▸ High Pass**, with the layer set to **Overlay** |
 
-Sharpen last, at 100% zoom, after you have made the photo its final size. Halos along edges mean it was too much.
+Sharpen brings out edges while leaving flat walls, skies, and smooth skin quiet. Sharpen last, at 100% zoom, after you have made the photo its final size. Halos along edges mean it was too much.
 
 ### Blur
 
