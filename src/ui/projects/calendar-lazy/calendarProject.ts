@@ -18,7 +18,7 @@ import {
 import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
-import { bumpCalendarUiRevision, findCalendarPageIdentity } from '@/lib/shell/calendarState';
+import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import type { Point } from '@/model/types';
@@ -30,6 +30,8 @@ import { tabsSettled } from '@/ui/layout/stepPhoto';
 import { documentShowsUnsaved, projectCollectionSavepointMatches } from '@/ui/projects/projectCollectionSaveState';
 import { forgetProjectDocumentLink, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+
+import { bumpCalendarUiRevision } from './calendarUiActions';
 
 export const CALENDAR_PROJECTS_STORAGE_KEY = 'gimpshop:calendars:v1';
 export interface CalendarBuildProgress { readonly completed: number; readonly total: number; readonly label: string }

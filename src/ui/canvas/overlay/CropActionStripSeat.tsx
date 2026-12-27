@@ -137,7 +137,7 @@ export function CropActionStripSeat({
         }}
         onCancel={() => {
           if (interactionRef.current?.type !== 'crop') return false;
-          const resting = cropFrameAtRest(interactionRef.current);
+          const resting = cropFrameAtRest(interactionRef.current) && !interactionRef.current.drawHorizon;
           interactionRef.current = null;
           setInteraction(null);
           if (resting) useEditorStore.getState().setActiveTool('move');

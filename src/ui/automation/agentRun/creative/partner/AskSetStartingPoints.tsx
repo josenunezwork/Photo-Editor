@@ -53,6 +53,7 @@ export interface AskProjectRestActions {
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
   readonly onExportChanged?: () => void;
+  readonly onShowTodo?: () => void;
   readonly onOpenWaiting?: (waiting: ProjectWaiting) => void;
   readonly onStopImport?: () => void;
   readonly onStopExport?: () => void;
@@ -148,6 +149,7 @@ function runRestStep(step: AskProjectRestStep, actions?: AskProjectRestActions):
     case 'show-held': actions?.onShowHeld?.(step.jobId); return;
     case 'export': actions?.onExport?.(); return;
     case 'export-changed': actions?.onExportChanged?.(); return;
+    case 'show-todo': actions?.onShowTodo?.(); return;
     case 'use-look-on-new': actions?.onOpenWaiting?.(step.waiting); return;
     case 'open-waiting': actions?.onOpenWaiting?.(step.waiting); return;
     case 'change-look': actions?.onChangeLook?.(); return;

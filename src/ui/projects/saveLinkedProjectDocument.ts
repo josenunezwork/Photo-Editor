@@ -7,7 +7,7 @@ import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { provideSaveAll } from '@/lib/shell/saveAllPort';
 import type { Document } from '@/model/Document';
-import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { LIBRARY_PROJECT_MISSING_ERROR, loadProjectStrict } from '@/lib/library/libraryDb';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -21,10 +21,11 @@ import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhot
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 import { queuePhotoSave } from './savePhotoQueue';
 import { photoWhileOpen } from './savePhotoWhileOpen';
+import { readSaveTogether, recordSaveTogether } from './saveTogether';
 
 export { pendingPhotoSave } from './savePhotoQueue';
 
-provideSaveAll(async () => (await import('./saveAllPhotos')).saveAllPhotos());
+provideSaveAll(async () => (await import('./saveAllPhotos')).saveAllPhotos(undefined, undefined, 'ask'));
 
 type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposite' | 'showToast'> & {
   /** Takes the photo as it is at this moment; nothing done afterwards changes what it stores. */
@@ -174,8 +175,9 @@ async function projectWith(documentId: string): Promise<string | null> {
 async function savePhotoToNewProject({ document, photo: atSave, actions }: TakenPhoto, hasLease: boolean): Promise<boolean> {
   const operation = saveOperation(document.id, 'projects');
   const title = document.name.trim() || 'Untitled';
-  const sizes = document.sizeLink && await useSizeNews.getState().projectFor?.(document, projectWith), beside = sizes?.projectId;
-  const reservation = reserveProjectName(sizes?.name.trim() || title, useLibraryStore.getState().projects.map(project => project.name));
+  const sizes = document.sizeLink && await useSizeNews.getState().projectFor?.(document, projectWith);
+  const together = document.sizeLink ? null : readSaveTogether(document.id), beside = sizes?.projectId ?? together?.projectId ?? undefined;
+  const reservation = reserveProjectName(sizes?.name.trim() || together?.name || title, useLibraryStore.getState().projects.map(project => project.name));
   try {
     if (!hasLease) throw new Error(COPY.saveBusy);
     const [{ discardFreshProjectDocumentSnapshotV1 }, linkage, { captureFittingLibraryThumbnail }] = await Promise.all([
@@ -198,8 +200,12 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
         addedAt: Date.now(), revisionAtAdd: document.revision, storageBytes: saved.estimatedBytes,
       };
       const library = useLibraryStore.getState();
-      if (beside) await library.addDocumentToProject(beside, ref);
-      const project = beside ? useLibraryStore.getState().projects.find(({ id }) => id === beside)! : await library.createProject(reservation.name, [ref], reservation);
+      const added = beside ? await library.addDocumentToProject(beside, ref).then(() => true, (error: unknown) => {
+        if (together && error instanceof Error && error.name === LIBRARY_PROJECT_MISSING_ERROR) return false;
+        throw error;
+      }) : false;
+      const project = added ? useLibraryStore.getState().projects.find(({ id }) => id === beside)! : await library.createProject(reservation.name, [ref], reservation);
+      if (together) recordSaveTogether(together, project.id, project.name);
       committed = true;
       const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);
@@ -208,7 +214,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
         label: COPY.viewProject,
         run: () => openProjectHub({ section: 'projects', projectId: project.id }),
       };
-      const recovered = saveRecoveredPolicy(document.id, operation), said = beside ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
+      const recovered = saveRecoveredPolicy(document.id, operation), said = added ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
       if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
       else actions.showToast(said, 'success', action);
       tellOfUnseenLoss(document, actions.showToast, saved.storedDepth === 16);

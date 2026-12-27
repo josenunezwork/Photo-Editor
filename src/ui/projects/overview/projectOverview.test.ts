@@ -11,8 +11,9 @@ import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { EMPTY_PROJECT_PHOTO_QUERY, searchProjectPhotos } from '@/ui/projects/projectPhotoQueryModel';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import {
-  PROJECT_STAGES, projectNextStep, projectOverview, projectProgress, projectStageParts, sortingIsNext, type ProjectOverviewInput,
+  PROJECT_STAGES, partitionChangedDelivery, projectNextStep, projectOverview, projectProgress, projectStageParts, sortingIsNext, type ProjectOverviewInput,
 } from './projectOverview';
+import { projectNextStepWords } from './projectOverviewCopy';
 
 const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id: `p${index.toString()}`, title: `Photo ${index.toString()}`, width: 100, height: 100, layerCount: 1, thumbnail: null,
@@ -175,7 +176,9 @@ describe('projectNextStep', () => {
     const fresh = overviewOf({ documents });
     expect(sortingIsNext(fresh)).toBe(true);
     const edited = overviewOf({ documents, states: { p1: 'kept' } });
-    expect(projectNextStep({ overview: edited, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'export', count: 5 });
+    expect(projectNextStep({ overview: edited, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'todo', edited: 1, todo: 4 });
+    const allChosenKept = overviewOf({ documents, states: Object.fromEntries(documents.slice(1).map(ref => [ref.id, 'kept' as const])) });
+    expect(projectNextStep({ overview: allChosenKept, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'export', count: 5 });
     const delivered = overviewOf({ documents, heads: heads(documents.slice(1)), receipt: receipt({ total: 5, requested: 5 }) });
     expect(projectNextStep({ overview: delivered, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'done' });
   });
@@ -192,8 +195,9 @@ describe('projectNextStep', () => {
     const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
     const overview = overviewOf({ documents, states: { p1: 'ready' }, resolved: { p1: 'held' } });
     expect(overview.ids.edited.size).toBe(0);
+    expect(overview.ids.todo.size).toBe(4);
     expect(sortingIsNext(overview)).toBe(false);
-    expect(projectNextStep({ overview, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'export', count: 4 });
+    expect(projectNextStep({ overview, waiting: null, cull: cullOf(documents) })).toBeNull();
   });
 
   it('is unknown, not a guess, while the look records are unread', () => {
@@ -207,9 +211,63 @@ describe('projectNextStep', () => {
     expect(projectNextStep({ overview: overviewOf({ documents, resolved, fixes }), waiting: null, cull: null })).toBeNull();
   });
 
-  it('suggests a look only with enough photos to suggest one from', () => {
+  it('suggests a look only with enough photos to suggest one from, and never calls untouched photos ready to export', () => {
     expect(projectNextStep({ overview: overviewOf({ documents: photos(3) }), waiting: null, cull: null })).toEqual({ kind: 'look', count: 3 });
-    expect(projectNextStep({ overview: overviewOf({ documents: photos(2) }), waiting: null, cull: null })).toEqual({ kind: 'export', count: 2 });
+    expect(projectNextStep({ overview: overviewOf({ documents: photos(2) }), waiting: null, cull: null })).toBeNull();
+  });
+});
+
+describe('todo stage and project card across catalogue states', () => {
+  const thirty = photos(30);
+  const editedRange = (list: readonly LibraryDocumentRef[], count: number) =>
+    Object.fromEntries(list.slice(0, count).map(ref => [ref.id, 'kept' as const]));
+  const forty = photos(40);
+  const reEdited = thirty.map((ref, index) => index === 0 ? { ...ref, revisionAtAdd: 9 } : ref);
+  const twoRejected = thirty.map((ref, index) => index >= 28 ? { ...ref, flag: 'reject' as const } : ref);
+
+  it.each([
+    ['nothing edited', { documents: thirty }, 30, '30 photos have no look yet'],
+    ['3 of 30 edited', { documents: thirty, states: editedRange(thirty, 3) }, 27, '3 edited · 27 to do'],
+    ['11 of 30 edited', { documents: thirty, states: editedRange(thirty, 11) }, 19, '11 edited · 19 to do'],
+    ['11 exported', { documents: thirty, states: editedRange(thirty, 11), heads: heads(thirty.slice(0, 11)), receipt: receipt({ total: 11, requested: 11 }) }, 19, '11 edited · 19 to do'],
+    ['ten added after 11 exported', { documents: forty, states: editedRange(forty, 11), heads: heads(forty.slice(0, 11)), receipt: receipt({ total: 11, requested: 11 }) }, 29, '11 edited · 29 to do'],
+    ['ten added with 3 edited after 11 exported', { documents: forty, states: { ...editedRange(forty, 11), p30: 'kept', p31: 'kept', p32: 'kept' }, heads: heads(forty.slice(0, 11)), receipt: receipt({ total: 11, requested: 11 }) }, 26, '3 photos changed since export'],
+    ['one of the exported edited again', { documents: reEdited, states: editedRange(reEdited, 11), heads: heads(thirty.slice(0, 11)), receipt: receipt({ total: 11, requested: 11 }) }, 19, '1 photo changed since export'],
+    ['all edited', { documents: thirty, states: editedRange(thirty, 30) }, 0, '30 photos ready to export'],
+    ['all exported untouched', { documents: thirty, heads: heads(thirty), receipt: receipt({ total: 30, requested: 30 }) }, 0, null],
+    ['two rejected (11 edited)', { documents: twoRejected, states: editedRange(twoRejected, 11) }, 17, '11 edited · 17 to do'],
+    ['a photo set to go out as its original (11 edited)', { documents: thirty, states: { ...editedRange(thirty, 11), p11: 'needs-check' }, resolved: { p11: 'fixed' }, fixes: { p11: 'original' } }, 18, '11 edited · 18 to do'],
+    ['two chosen originals before export (0 edited, 28 untouched)', { documents: thirty, states: { p0: 'needs-check', p1: 'needs-check' }, resolved: { p0: 'fixed', p1: 'fixed' }, fixes: { p0: 'original', p1: 'original' } }, 28, '28 photos still to do'],
+    ['a photo set to go out as its original after 11 exported', { documents: thirty, states: { ...editedRange(thirty, 11), p11: 'needs-check' }, resolved: { p11: 'fixed' }, fixes: { p11: 'original' }, heads: heads(thirty.slice(0, 11)), receipt: receipt({ total: 11, requested: 11 }) }, 18, '1 photo changed since export'],
+  ] satisfies [string, Seed & { documents: readonly LibraryDocumentRef[] }, number, string | null][])('%s', (_name, seed, todoCount, expectedCard) => {
+    const overview = overviewOf(seed);
+    expect(overview.ids.todo.size).toBe(todoCount);
+    const step = projectNextStep({ overview, waiting: null, cull: cullOf(seed.documents) });
+    expect(step ? projectNextStepWords(step) : null).toBe(expectedCard);
+    const shownTodo = searchProjectPhotos(seed.documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'stage-todo' }, undefined, undefined, undefined, overview.ids);
+    expect(shownTodo.map(ref => ref.id)).toEqual([...overview.ids.todo]);
+  });
+
+  it('keeps drafts, needs-check photos, blocked photos and chosen originals out of todo, and splits delivery only when recorded deliveries were edited or checked', () => {
+    const docs = photos(6, index => index === 0 ? { source: { kind: 'placeholder', reason: 'remote-handle' } as LibraryDocumentRef['source'] } : {});
+    const overview = overviewOf({
+      documents: docs,
+      states: { p1: 'ready', p2: 'needs-check', p3: 'kept', p4: 'needs-check' },
+      resolved: { p1: 'ready', p2: 'fixed', p3: 'kept', p4: 'needs-check' },
+      fixes: { p2: 'original' },
+    });
+    expect([...overview.ids.todo]).toEqual(['p5']);
+    const afterEditedExport = overviewOf({ documents: docs, states: { p3: 'kept' }, heads: heads([docs[3]!]), receipt: receipt({ total: 1, requested: 1 }) });
+    expect(partitionChangedDelivery([docs[2]!, docs[5]!], afterEditedExport)).toMatchObject({ ready: [], untouched: 2 });
+    // Re-editing every previously exported finished photo empties `ids.delivered`, yet keeps untouched photos out of Export Changed.
+    const allDeliveredReEdited = docs.map(ref => ref.id === 'p3' ? { ...ref, revisionAtAdd: 9 } : ref);
+    const reEditedOverview = overviewOf({ documents: allDeliveredReEdited, states: { p3: 'kept' }, heads: heads([docs[3]!]), receipt: receipt({ total: 1, requested: 1 }) });
+    expect(reEditedOverview.ids.delivered.size).toBe(0);
+    expect(reEditedOverview.deliveredEditedOnly).toBe(true);
+    expect(partitionChangedDelivery([allDeliveredReEdited[3]!, allDeliveredReEdited[5]!], reEditedOverview)).toMatchObject({ ready: [allDeliveredReEdited[3]!], untouched: 1 });
+    expect(projectNextStep({ overview: reEditedOverview, waiting: null, cull: null })).toEqual({ kind: 'export-changed', count: 1 });
+    const afterUntouchedExport = overviewOf({ documents: docs, heads: heads([docs[5]!]), receipt: receipt({ total: 1, requested: 1 }) });
+    expect(partitionChangedDelivery([docs[2]!], afterUntouchedExport)).toMatchObject({ ready: [docs[2]!], untouched: 0 });
   });
 });
 
@@ -233,7 +291,8 @@ describe('the tile’s next step and the band’s button', () => {
     ['sorting', { documents }, {}, 'sort', 'waiting'],
     ['no look yet', { documents: some }, {}, 'look', 'open-looks'],
     ['a running look', { documents: some }, { waiting: running }, 'work', 'stop'],
-    ['kept photos', { documents, states: { p1: 'kept' } }, {}, 'export', 'export'],
+    ['some kept, others to do', { documents, states: { p1: 'kept' } }, {}, 'todo', 'export'],
+    ['all chosen kept', { documents, states: Object.fromEntries(documents.slice(1).map(ref => [ref.id, 'kept' as const])) }, {}, 'export', 'export'],
     ['changed since the export', { documents: some, receipt: receipt(), heads: heads(some.slice(0, 4)) }, {}, 'export-changed', 'export-changed'],
     ['a failed export', { documents: some, receipt: receipt({ requested: 4, failed: 2 }), heads: heads(some.slice(0, 4)) }, {}, 'finish-export', 'export-changed'],
     ['all delivered, with rejects left', { documents, receipt: receipt(), heads: heads(documents.slice(1)) }, {}, 'done', 'export'],

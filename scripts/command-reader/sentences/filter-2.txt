@@ -1,0 +1,2389 @@
+# editor.filter.background-blur
+the clutter behind her head pulls attention away from her face so soften everything behind her
+make this phone snapshot look like it was shot with a wide aperture portrait lens
+keep the dog crisp in front while melting the messy living room behind him into soft out of focus light
+i want the person standing in the foreground razor sharp and the busy street behind them dreamy and blurred
+separate my subject from the distracting trees behind them with shallow depth of field
+give this headshot that creamy out of focus backdrop look while keeping her eyes tack sharp
+the office shelves behind him are way too busy so throw everything behind the subject out of focus
+simulate a fast fifty millimeter lens where only the foreground person stays in focus
+keep what i selected sharp and turn everything behind it into gentle portrait bokeh
+melt away the cluttered fence behind the kids without touching their faces
+make the subject pop off the scene by softly defocusing the whole backdrop behind them
+i need a shallow focus portrait look so the cafe tables in back fade into a smooth blur
+blur out the distracting wall and signs behind my product while leaving the bottle crisp
+create natural depth blur behind the main person with a ground line so their feet stay grounded
+throw the distant crowd softly out of focus so the bride stands out cleanly
+give this casual selfie a professional shallow depth of field backdrop
+keep the foreground figure sharp and wash the rear scenery into soft lens blur
+defocus the messy yard behind the chair so only the chair reads sharply
+make the background recede into a smooth creamy blur while preserving sharp foreground edges
+soften the scene behind the main subject so the viewer looks straight at them
+portrait mode blur
+shallow depth of field filter
+bokeh background effect
+lens blur behind subject
+defocus backdrop keep subject sharp
+portrait lens background bokeh
+subject aware background blur
+dslr depth of field blur
+soften backdrop behind person
+focus foreground blur background
+blur background
+portrait blur
+bokeh backdrop
+soften behind subject
+defocus background
+shallow focus
+portrait bokeh
+blur behind person
+keep subject sharp
+uh the room behind him is super cluttered with cables and boxes so can you keep him sharp and blur out the background
+wait i shot this portrait on a basic phone lens so everything is in focus can we add a realistic background blur with a ground line
+i want my dog to stay completely sharp while the park bench and people behind him melt into a soft portrait blur
+hold on dont blur the whole photo evenly i only want the background behind the main subject softened so she stands out
+actually this product shot has a busy kitchen counter behind it so throw the background out of focus while keeping the mug crisp
+you know that portrait blur filter that finds the subject and lets you drag the ground line where their feet touch well open that
+i love her expression here but the parking lot behind her is distracting so soften everything behind her into creamy bokeh
+wait a second apply background blur so the person stays crisp and only the backdrop goes softly out of focus
+bakground blur
+blur the bakground pls
+backgrnd blur filter
+portrat background blur
+blur bakground keep person sharp
+backround blur
+blur behnd subject
+keep the person in front sharp and blur the cluttered street behind them
+add background blur behind the ceramic vase with the ground line set to 0
+soften the busy green trees behind her face into a shallow portrait blur
+defocus the red brick wall behind the model while keeping her jacket crisp
+apply background blur behind the dog so the park lawn fades out smoothly
+
+# editor.filter.box-blur
+smear the whole layer evenly with a simple flat averaging blur
+apply a fast uniform square blur across the entire image without a Gaussian bell curve
+give this texture a slightly blocky flat softening across every pixel equally
+wash out fine detail evenly using a basic equal weight pixel average blur
+soften the whole photo uniformly with a straightforward square kernel blur
+turn sharp highlights into subtly squared off soft shapes with a flat uniform blur
+blur the entire layer evenly with a classic fast box averaging pass
+give this backdrop a clean uniform flat softness rather than a tapered Gaussian falloff
+smooth out the entire surface with a simple equal weight neighborhood blur
+apply a plain uniform flat blur across all pixels of this layer
+haze over this whole image evenly using a basic square averaging filter
+give this graphic a quick uniform flat blur with slightly squarish bokeh edges
+soften every pixel equally across the layer with a simple box average
+blur the full layer uniformly using a fast flat kernel
+create a slightly geometric uniform haze across the image with a flat averaging blur
+even out all detail across this layer with a plain uniform box smoothing
+apply a classic square kernel uniform blur to the whole active layer
+give this photo a fast even flat blur from edge to edge
+smooth the entire image uniformly with an unweighted square blur
+soften the whole layer evenly using a basic box average filter
+uniform box blur filter
+square kernel blur
+fast averaging blur
+flat uniform blur
+equal weight box blur
+simple square blur
+classic box blur pass
+mean filter blur
+uniform flat softening
+box kernel blur
+flat blur
+square blur
+fast box blur
+box blur filter
+even flat blur
+averaging blur
+simple box blur
+uh i dont want a feathered portrait blur or a Gaussian curve i just want a simple uniform box blur across this whole texture layer
+wait for this background graphic i actually like the slightly squarish flat look of a plain box blur so apply that right now
+i am softening a tiled pattern and want a fast uniform averaging blur across the entire layer so open box blur
+hold on not background blur and not motion blur i specifically want the basic box blur filter on this layer
+actually let me run a classic square kernel box blur over this whole layer to knock back the sharp edges evenly
+you know the simple flat averaging blur called box blur under sharp and soft well run that for me
+i want an even unweighted blur across every pixel of this card backdrop so apply box blur
+wait a second put a uniform box blur on this layer so the whole surface softens evenly
+bx blur
+box blr filter
+apply box blr pls
+uniform bx blur
+bix blur
+box blur on layer
+apply a uniform box blur across the entire blue background layer
+run box blur with a small radius to evenly soften this square texture
+put a flat box blur over the whole poster backdrop from left to right
+soften this white highlight pattern evenly using a simple box blur
+apply a fast box blur across the whole active layer
+
+# editor.filter.chromatic-aberration
+make this photo look like it was shot through a cheap plastic lens with colored fringes around every edge
+split the red and cyan edges slightly so this concert shot feels raw and analog
+add subtle color fringing along bright outlines for a retro film camera vibe
+offset the color channels near the edges so it has that gritty vintage tape look
+give this neon street shot a psychedelic red and blue edge separation
+push the red green and blue channels slightly out of alignment for a lo fi aesthetic
+add optical prism color fringes around high contrast lines in this picture
+make the edges bleed into red and teal halos like an old disposable camera
+give this portrait a moody cyber glitch vibe with separated color rims
+introduce deliberate lens color fringing around bright windows and silhouettes
+shift the red and blue channels apart slightly for a retro VHS edge look
+add subtle rainbow color separation along sharp outlines for a vintage optic feel
+make this graphic look like an imperfect vintage lens with red and blue edge bleed
+pull the color channels slightly apart toward the corners for an edgy music poster look
+give this nighttime photo dramatic red and cyan prism fringes around the streetlights
+create that trippy misaligned color channel outline effect around bright shapes
+add deliberate optical color splitting along high contrast edges
+make this digital shot feel raw and imperfect with subtle red blue lens fringing
+offset the rgb channels cleanly for a stylized retro prism distortion
+give the whole image that slightly misaligned red cyan optical edge separation
+rgb channel split filter
+color fringe lens effect
+red cyan channel offset
+optical prism aberration
+rgb shift effect
+retro vhs color bleed
+lens color fringing filter
+chromatic shift effect
+misaligned rgb edges
+prism color split
+chromatic aberration
+color fringing
+rgb split
+channel offset
+prism fringe
+red cyan edges
+color shift
+rgb offset
+lens fringe
+aberration filter
+uh this digital photo looks way too clinical and clean so can you make it look like it came out of a cheap vintage camera with red and cyan fringes on the edges
+wait i am making a retro concert poster and i want that cool misaligned red and blue color channel look around the outlines so add chromatic aberration
+i want the bright neon signs in this alley to have subtle prism color bleeding around their edges so open chromatic aberration
+hold on i dont want to fix lens defects i actually want to add stylized red blue color fringing to give this shot a gritty analog feel
+actually let me add a touch of rgb channel split around the high contrast edges so this graphic pops with a retro vibe
+you know that distort filter that pulls red and blue edges apart like a cheap lens or old tape well open that for me
+i want a subtle optical prism fringe around her silhouette for this album cover so apply chromatic aberration
+wait a second run chromatic aberration on this layer so the bright edges split into red and cyan halos
+cromatic aberration
+chromatic aberation pls
+chromtic aberation
+add color fringng rgb split
+cromatic aberation filter
+rgb split chromtic
+add subtle red and cyan chromatic aberration around the bright neon signs
+apply chromatic aberration to split the red and blue edges near the outer corners
+give this nighttime street shot a 3 pixel chromatic aberration fringe
+add retro chromatic aberration along the white window frames in this portrait
+offset the red and blue channels with chromatic aberration on this dark poster
+
+# editor.filter.clouds
+generate a soft billowy smoky texture across this layer from scratch
+fill this layer with procedural wispy fog and overcast patterns
+create a dreamy patchy mist texture i can blend over my background
+render soft organic cloudy noise to use as an atmospheric backdrop
+build a swirling smoky gray and white haze pattern across the canvas
+make a natural mottled fog texture without needing a stock photo
+fill this layer with random soft billowing mist so i can overlay it for mood
+generate a wispy procedural cloud texture for my fantasy poster
+create soft cloudy patches of light and dark across the active layer
+paint a procedural overcast smoke pattern over the whole canvas automatically
+produce an organic patchy fog texture i can use as a displacement or grunge map
+fill this empty layer with soft smoky marbling and atmospheric wisps
+generate a cloudy procedural noise layer to blend into my sky
+create a misty swirling vapor texture across the layer
+render a seamless patchy cloud pattern to add mood to this portrait
+build a soft cloudy haze texture automatically for a moody backdrop
+generate wispy smoky clouds across the layer to overlay with soft light
+fill the canvas with organic procedural mist and mottled fog
+produce a billowy procedural smoke pattern across this layer
+create a soft mottled cloud texture from noise for blending into the scene
+render clouds filter
+procedural cloud noise
+marbled cloud texture
+generate smoke and fog texture
+render cloudy pattern
+procedural mist generator
+cloudy noise fill
+difference clouds texture
+generate atmospheric fog pattern
+render wispy clouds
+clouds filter
+generate clouds
+cloud texture
+make clouds
+smoky texture
+fog pattern
+procedural clouds
+mist texture
+clouds
+uh i need a soft smoky fog texture on a new layer so i can set it to screen mode and add atmosphere to this portrait so generate clouds for me
+wait instead of hunting online for a stock mist image can you just render a procedural clouds texture right onto this layer
+i want a mottled organic noise pattern to use as a grunge overlay on this poster so run the clouds filter on this layer
+hold on i dont want to replace the sky in my photo with a real sky preset i just want to generate a procedural cloudy texture pattern on this layer
+actually let me fill this blank layer with soft wispy clouds so i can blend a little moody haze over the bottom of the scene
+you know that texture filter that creates a soft patchy fog and smoke pattern automatically well run clouds right now
+i need an overcast billowy texture layer to add subtle depth behind my lettering so apply clouds
+wait a second generate a procedural clouds pattern across this layer so i can blend it as atmospheric mist
+clods filter
+render cluds pls
+genrate clouds texture
+clods pattern
+cloudds filter
+make procedural cluds
+cloudz texture
+generate a soft procedural clouds texture on this blank top layer
+render wispy gray and white clouds across the background layer
+fill this empty layer with a subtle clouds pattern for misty blue fog
+create a procedural clouds texture to blend at 20 percent opacity over the scene
+render patchy smoky clouds across the entire square canvas
+
+# editor.filter.comic
+transform this bike photo into a cel shaded cartoon frame
+cel shading filter
+cartoonize this photo
+graphic novel effect
+toon shader look
+pop art panel effect
+manga style filter
+illustrated storyboard effect
+vector cartoon look
+bold outline filter
+cartoon look
+toon it
+flat toon
+i am making a birthday card for my nephew and i really want his dog to look like an animated cartoon character with dark outlines
+hey could you give this group shot that cel shaded animated movie vibe where everyone has bold black contours
+trun this into a cartoony inked panel
+catoonize my photo with heavy ink
+give it a celshaded toon look no blur
+
+# editor.filter.dither
+break the smooth grays into an old monochrome computer dot matrix pattern
+simulate the midtones using tiny alternating black and white pixels
+give this photo that early personal computer 1-bit stippled screen look
+replace the gradients with a crisp checkerboard pixel pattern
+make it look like a picture printed on a thermal receipt roll
+convert the shading into sparse and dense pixel dots like a handheld game screen
+i want that retro bitmap texture where tones are faked with tiny specks
+turn the smooth sky into a stippled low-color pixel pattern
+make this portrait look like it belongs on an early desktop monitor from the eighties
+break down the tones into ordered micro-dots without making the image blocky
+give the artwork a vintage e-ink newspaper stipple texture
+recreate the look of a limited palette display using scattered pixel patterns
+make the shadows out of tiny alternating dots like an old fax transmission
+i want an indie zine bitmap look with crisp single-pixel grain patterns
+turn this gradient into a classic ordered dot matrix for screen printing
+make it feel like a retro portable console cutscene in four shades
+replace soft blends with crisp stippled pixel clusters
+give my landscape that stark black and white bitmap computer art vibe
+simulate extra shades with a structured grid of tiny contrasting pixels
+make the photo look compressed for a 1980s monochrome display
+ordered checkerboard pattern
+error diffusion look
+1-bit bitmap effect
+retro monochrome stipple
+low-bit screen pattern
+error diffusion style
+thermal printer dot pattern
+vintage computer bitmap
+classic bitmap stipple effect
+ordered pixel matrix
+1-bit stipple
+retro bitmap
+dot matrix
+receipt look
+ordered dots
+monochrome dots
+old monitor
+stippled pixels
+bitmap tones
+fax stipple
+so i am designing a poster for a synth show and i want the singer photo to look like an old 1980s monochrome computer screen where all the shading is made of tiny dot patterns
+wait not big chunky squares like censoring a face i mean those super crisp little pixel patterns that fake gray tones on a black and white display
+i printed a test on a receipt printer yesterday and loved how the shading turned into tiny scattered black dots can we do that here
+um can you reduce the shading into an ordered retro pixel stipple like an early handheld game screen instead of smooth gradients
+i need this portrait to look like an old fax or vintage desktop icon with single pixel alternating patterns for the midtones
+honestly the smooth shading looks too modern for my zine cover so break the grays into a crisp bitmap dot pattern please
+i am trying to match an old computer manual illustration where everything is just black and white dots arranged in a tight grid
+hey could you apply that classic retro bitmap shading where colors are mixed with tiny checkerboard pixels
+add a retro dithr pattern to this
+make it look like 1bit bitamp stipple
+apply orderd pixel dot shading
+turn grays into a checkerd matrx pattern
+give it that old monchrome screen dither
+thrmal receipt dot pattern look
+convert smooth tones into ditherd pixels
+turn this photo into a 2 color black and white stippled bitmap pattern
+break the green tones into a 4 shade retro handheld dot matrix
+apply an ordered 4x4 pixel pattern across the gray background
+make the red and black poster use a crisp bitmap dot shading
+convert the portrait into a 1-bit monochrome pixel pattern for a receipt print
+
+# editor.filter.edge-detect
+trace only the boundaries where light meets dark on a black canvas
+show me just the structural outlines of every object in the photo
+strip away all the flat fills and leave glowing contour lines where shapes meet
+extract the raw border lines of the buildings against a dark background
+highlight every sharp transition in brightness as a thin luminous line
+turn the photograph into a wireframe-like map of object boundaries
+i want to see only where surfaces change direction and drop all the solid color
+pull out the silhouette and interior contour lines so everything else goes dark
+convert the scene into neon-like outlines tracing the shapes
+show the bare skeleton of the architecture by isolating its borders
+make the whole picture black except for the bright seams between objects
+find every sharp contrast boundary and draw it as a bright contour
+strip out the textures and show just the glowing shape perimeters
+reveal the hidden geometry by lighting up only the transitions between tones
+turn this car photo into a glowing line blueprint on a dark field
+isolate the contour boundaries of the trees and roofline
+i need a stark outline map of where each surface ends
+drop the interior shading and highlight the border lines of the scene
+make it look like a computer vision boundary scan of the room
+show only the high contrast perimeter lines of everything in frame
+gradient edge operator
+second-derivative outline filter
+find edges effect
+glowing edges filter
+contour extraction
+directional boundary scan
+trace contours
+outline detection
+highlight borders
+wireframe contour map
+find borders
+trace outlines
+glowing edges
+edge operator
+contour map
+raw outlines
+shape borders
+boundary scan
+just edges
+line trace
+i am doing an architecture study and i want to strip away all the brick colors and just see bright contour lines where the walls and windows meet
+wait not a hand drawn pencil sketch on white paper i want the dark background version that lights up every boundary in the scene
+can you run that computer vision style boundary finder that turns everything black except the glowing outlines of the shapes
+um i need to inspect where the sharpest transitions are in this product shot so highlight all the perimeter lines and hide the flat fills
+my kid wants this race car to look like a glowing wireframe blueprint with just the bright outlines on a dark screen
+actually forget embossing it i just want pure contour lines traced along every contrast boundary in the photo
+hey is there a filter that pulls out all the edges of the buildings as thin bright lines against black
+i want to turn this flower into a stark outline map showing only where the petals meet the background
+run an edeg detect on this photo
+find all the shap edges on black
+apply soble outline filter pls
+show only the cntour lines of objects
+extrct the glowing borders from this
+edg detection map of the building
+trce the boundaries and make the rest dark
+highlight the white outlines of the two chairs against a black background
+extract the bright green and blue contour borders of the car
+show just the dark-background boundary lines of the left building
+trace all the sharp contour edges of the round clock face
+pull out the glowing perimeter lines of the three bottles on the table
+
+# editor.filter.emboss
+make the whole image look stamped into a sheet of brushed silver
+carve the photo into a raised stone relief with light coming from one side
+turn this logo into a pressed metal coin with raised ridges and shadows
+give the portrait the look of a bas-relief sculpture chiseled in gray slate
+make the shapes pop out of the surface like blind letterpress printing on thick card
+transform the picture into a molded clay plaque lit from an angle
+give it that stamped foil texture where edges catch light on one side and shadow on the other
+make the flat photo look engraved into a pewter plate
+turn the leaves into a raised plaster wall molding
+i want the image to look like a pressed tin ceiling tile in neutral gray
+give the scene a shallow 3D carved relief appearance
+make the outlines cast tiny directional shadows as if punched from behind
+turn this crest into a raised wax seal impression
+render the photograph like a hammered aluminum relief panel
+make every contour look raised off a matte gray surface
+give this texture a chiseled marble relief look
+turn the face into a coin profile with directional lighting
+make the pattern look debossed into thick gray cardstock
+raise the edges in subtle monochrome relief like a metal die
+give the whole frame a sculpted low-relief stone finish
+bas-relief effect
+stamped metal filter
+bump relief effect
+letterpress deboss look
+chiseled stone filter
+raised contour effect
+tin plate relief
+coin stamp effect
+sculpted gray relief
+engraved plaque look
+stamped metal
+bas relief
+carved stone
+coin look
+pressed foil
+3D stamp
+sculpted gray
+die stamped
+engraved look
+so i have this family crest and i want it to look like it was stamped into a metal coin with raised edges catching the light from the top left
+wait not just flat black outlines i want that sculpted gray stone relief look where shapes actually stick out of the surface
+i am making a textured background for a wedding invite and i want the floral photo to look blind pressed into thick gray paper
+um can you turn this portrait into a chiseled bas relief plaque like a carved marble tablet lit from the side
+honestly the colors are distracting so make the whole thing a neutral gray stamped metal texture with raised ridges
+i saw an old pressed tin ceiling yesterday and thought this pattern would look awesome if it were raised up like stamped metal
+hey could you give this leaf photo that carved relief effect where one side of every vein is bright and the other has a shadow
+my client wants the logo to look debossed into a silver plate with a crisp directional light angle
+embsos this photo into gray metal
+make it look like a stmped coin relief
+apply bas releif stone effect
+trun this into a carved plaque pls
+give it a raised embosssed texture
+pressd metal relief look on the logo
+chisel this photo like a gray releif
+carve the portrait into a raised gray relief lit from the top left at 45 degrees
+stamp the circular seal into a matte gray metal relief with deep shadows
+make the brick wall look like a 3D bas-relief lit from the right side
+turn the silver leaf into a subtle low-relief engraving with light from above
+press the square emblem into a raised stone plaque with a 135 degree light angle
+
+# editor.filter.film-grain
+this digital photo looks way too sterile and plastic add some analog texture
+make it feel like it was shot on high speed 35mm stock in low light
+give the shadows that organic silver halide grit from a darkroom print
+rough up the overly smooth digital sky so it feels like real celluloid
+i want the cozy tactile speckle of a pushed black and white roll
+take away that clinical modern sensor look with subtle photographic grit
+make this portrait look like a still from a 1970s indie movie print
+add a fine organic emulsion texture across the whole frame
+give the street shot that gritty 1600 ISO analog camera character
+soften the digital perfection with realistic darkroom print texture
+make my phone snapshot look like it came off a disposable camera roll
+add natural luminance speckle like an enlarged negative
+give the highlights and midtones a classic cinema stock texture
+this skin looks too airbrushed put a bit of organic camera stock grit over it
+make the landscape feel like a scanned medium format print
+i want that moody documentary look from pushing a roll two stops
+add fine organic analog speckle so the gradients stop banding
+give this wedding shot a warm vintage celluloid texture
+rough up the clean digital edges with authentic darkroom speckle
+make it feel like an old magazine photograph shot on fast stock
+35mm texture
+analog grit
+ISO grain effect
+emulsion texture
+celluloid look
+pushed film look
+silver halide speckle
+cinema stock texture
+darkroom grain
+medium format grit
+organic grit
+film texture
+more grain
+classic stock
+cinema grit
+add speckle
+vintage grit
+rough stock
+celluloid feel
+pushed roll
+so i shot this portrait on a super sharp digital camera and honestly it looks way too clinical and smooth can we add some organic 35mm analog texture to it
+wait i dont want weird rainbow digital static i mean real photographic silver halide texture like a movie shot on fast stock
+i love the way old disposable camera photos have that soft tactile grit in the shadows could you give this picture that feeling
+um the sky has a little bit of smooth banding and looks too clean so maybe put a light layer of analog emulsion texture over the whole thing
+i am going for a moody 1970s street photography vibe so rough it up like a roll pushed to 1600 in low light
+honestly after smoothing the portrait it looks a bit plastic can you bring back some natural darkroom print texture
+hey can you make this digital shot feel less sterile by adding fine celluloid speckle across the frame
+i tried adding color noise earlier and hated the green and purple dots what i really want is authentic analog camera stock grit
+add some 35mm flim grain to this
+make it look like high iso analog grn
+put a bit of darkrom filmgrain on it
+give this photo organic cellulod texture
+add subtle flm grain so it isnt plastic
+rough it up with vintge film grian
+need some pushed 1600 flim texture pls
+add subtle fine 400 ISO style analog texture to the black and white portrait
+put heavy 3200 speed gritty emulsion texture over the dark street scene
+add a touch of fine 35mm celluloid speckle to the blue sky
+give the warm indoor shot medium-coarse analog darkroom grit
+layer light silver halide texture across the shadows of the beach photo
+
+# editor.filter.find-cables-and-wires
+these ugly overhead power lines are ruining my sunset skyline
+get rid of the telephone wires cutting right across the mountain view
+clean up the tangle of utility cords hanging over the street
+those black electric cables crossing the sky are so distracting take them out
+detect and erase the hanging tram lines above the historic square
+remove the sagging power cords running between the poles in the background
+my vacation photo has a bunch of dark wires slicing through the clouds
+find all the thin overhead lines in this neighborhood shot and clear them
+take away the messy utility wires crisscrossing in front of the church tower
+clear out the dark electrical lines stretching across the blue sky
+there are three long cables ruining the top of this cityscape photo
+scan the sky for hanging telephone lines and clean them off
+erase the streetcar wires cutting through the architecture
+i took a great shot of the bridge except for the power lines right in front
+strip out those thin black cords dangling over the alley
+clean the overhead utility cables out of this sunset frame
+remove the criss-crossing electric wires behind the palm trees
+locate the long hanging cables across the rooftop and wipe them away
+this street view would be perfect without all the overhead wiring
+detect the power lines running across the clouds so i can remove them
+power line removal
+erase overhead wires
+de-wire the sky
+clean utility lines
+cable detector tool
+remove telephone wires
+strip power cords
+sky wire cleanup
+utility cable remover
+clear tram lines
+clear cables
+erase powerlines
+kill wires
+clean sky
+no cables
+drop lines
+fix wires
+strip cords
+zap cables
+so i got this amazing sunset photo of the old town rooftops except there are like five ugly black power lines cutting right through the orange sky can you find and remove them
+wait i dont want to manually paint out every single telephone wire across the street is there a tool that spots the overhead cables for me
+every time i shoot in this neighborhood the hanging utility wires ruin the top of the frame please detect and clean them out
+um there are two thin electric cords stretching behind the palm tree and they are super distracting can we find those wires and wipe them away
+i tried using the spot healer on the tram cables and it got messy could you run the automatic cable finder on this street photo
+honestly the whole skyline would look ten times cleaner if we just located all those sagging overhead lines and removed them
+hey can you scan this beach road picture for telephone wires and get rid of the ones cutting across the clouds
+i have a bunch of crisscrossing power lines right in front of the cathedral spire and i need them detected and cleared out
+remvoe the power lines across the sky
+find cabls and wires in this street shot
+clena up the overhead telphone wires
+erase those ugley black cables pls
+detect hanging utility wries and remove
+get rid of the pwerlines in the clouds
+find and delete the streetcar cabless
+detect and remove the three power lines crossing the orange sunset sky
+find the hanging black utility wires on the left side above the brick building
+clear the two telephone cables stretching across the blue sky behind the tree
+locate the overhead tram wires running across the top half of the street photo
+remove the sagging dark electrical cords between the two wooden poles
+
+# editor.filter.gaussian-blur
+soften the entire photo evenly until all the harsh details melt away
+give the whole picture a smooth dreamy out-of-focus wash
+smooth out the whole frame uniformly so nothing looks sharp anymore
+turn this noisy background into a gentle creamy blur for text to sit on
+defocus the entire layer evenly with a natural bell-curve softness
+make the whole image hazy and indistinct like looking without glasses
+soften every edge smoothly across the whole canvas without any directional streak
+melt the sharp details into a uniform silky wash of color
+i want this wallpaper photo completely out of focus so icons stand out
+give the selected area an even creamy softness with no hard transitions
+blur the entire shot smoothly like a badly focused camera lens
+turn the sharp street photo into a soft pastel backdrop for a slide deck
+smooth away all the fine textures evenly across the whole picture
+make the whole frame softly foggy without adding motion or spin
+give the image a uniform gentle defocus from corner to corner
+soften everything smoothly so it works as a subtle website background
+take all the crispness out of the photo with an even velvety blur
+make the entire layer gently blurry like frosted glass viewed from afar
+defocus the whole composition uniformly with smooth falloff
+turn this busy photo into a calm smoothly softened color wash
+smooth defocus
+bell curve blur
+soften evenly
+defocus layer
+creamy softness
+soft wash filter
+general blur
+gentle defocus
+overall blur
+soften all
+blur it
+make blurry
+defocus all
+smooth blur
+soft haze
+blurry wash
+out of focus
+gentle blur
+even blur
+so i want to put white title text over this busy city photo and right now you cant read a thing can we soften the whole picture evenly into a smooth blurry backdrop
+wait not motion blur and not just the background i actually want the entire layer smoothly out of focus from edge to edge
+i am making a slide presentation and this flower picture is way too sharp behind my bullet points so just give it an even creamy blur
+um can you defocus the whole image uniformly so it looks like i forgot to put my glasses on nothing fancy just smooth softness
+honestly the texture in this gradient is too harsh so melt all the details together with a nice smooth bell curve blur
+i tried the miniature blur earlier and that left a sharp strip in the middle what i want is the whole frame blurred evenly
+hey could you soften this selected region uniformly so there are no sharp edges left anywhere in it
+this photo needs to be way softer overall just wash out all the crisp detail evenly across the whole canvas
+apply a gausian blur to the whole pic
+make the entire photo evenly blury
+soften everything with gaussion blur pls
+defocsu the whole layer smoothly
+give this a smooth unifrom blur
+blru the whole image no streaks
+add heavy gausian softness to the backdrop
+soften the entire blue ocean photo with a gentle 5 pixel radius blur
+give the whole photo a heavy 20px smooth uniform defocus for a banner backdrop
+evenly blur the selected rectangle on the right side by 10 pixels
+apply a light 2 pixel overall smooth softness to the portrait
+melt the bright green garden photo into a 30px creamy out-of-focus wash
+
+# editor.filter.glitch
+make this portrait look like a corrupted video file breaking apart
+slice the image into offset horizontal strips with shifted RGB ghosts
+give the photo that broken digital broadcast signal look
+mess up the frame like a scratched DVD freezing mid-playback
+tear the picture sideways with jagged color channel splits and static bars
+make it look like the graphics card crashed right in the middle of rendering
+distort the photo into a cyberpunk data corruption aesthetic
+add erratic horizontal tearing and broken signal blocks across the subject
+make this album cover look like a hacked security camera feed
+shatter the alignment with random digital interference and neon color shifts
+give the shot a mangled VHS tracking error and signal dropout vibe
+corrupt the frame so pieces slide sideways with cyan and magenta ghosts
+make the portrait feel like a malfunctioning hologram flickering out
+tear the picture up with sudden digital compression errors and static strips
+give my cityscape that dystopian broken-transmission look
+scramble horizontal bands of the photo like a bad satellite uplink
+make it look like a corrupted JPEG that loaded halfway with shifted rows
+add chaotic electronic interference and displaced signal bars
+break the image apart like a glitchy arcade cabinet with a loose cable
+give the photo a raw datamosh and digital distortion feel
+datamosh effect
+signal corruption
+VHS tear effect
+cyberpunk distortion
+digital artifact filter
+broken broadcast look
+video interference
+RGB slice shift
+corrupted frame effect
+hacked feed look
+corrupt it
+signal tear
+video glitch
+broken feed
+datamosh look
+cyber glitch
+hacked look
+bad signal
+static tear
+frame error
+so i am making cover art for an electronic music track and i want this skyline to look like a corrupted video feed tearing apart sideways with neon color shifts
+wait not just neat horizontal TV lines i want actual jagged digital errors where chunks of the photo jump out of place like a broken file
+my friend wants his gaming banner to look like a malfunctioning hologram or a hacked security camera with crazy signal interference
+um can you mess up this portrait so it looks like a scratched disc freezing with horizontal tears and displaced color strips
+honestly the photo looks too clean for a cyberpunk poster so break it apart with some chaotic digital corruption and bad tracking bars
+i tried adding regular noise but it just looked grainy what i really want is that broken broadcast look where slices of the picture slide off sideways
+hey could you give this photo a raw datamosh vibe like the video card crashed while loading it
+this selfie would look awesome if we tore it up with erratic digital interference and cyan magenta ghosting
+add a glicht effect to this portrait
+make it look like a corupted video file
+apply digital gltch tearing pls
+give it that broken siganl datamosh look
+mess up the frame with cyber glithc bars
+add erratic horzontal glitch slices
+make my photo look gltichy and hacked
+tear the portrait sideways with heavy cyan and magenta digital corruption strips
+add subtle broken-signal horizontal shifts across the center of the neon street photo
+corrupt the blue robot image with jagged RGB slice interference
+apply strong broken-broadcast tearing to the dark cityscape
+give the red album cover three jagged horizontal data-corruption bands
+
+# editor.filter.glow
+make the bright street lamps and neon signs radiate a soft dreamy halo
+give the sunlit highlights a romantic ethereal bloom like an eighties fantasy film
+soften the harsh white areas so they spill gentle radiance onto nearby shadows
+i want the wedding dress and window light to have a heavenly luminous aura
+make the candle flames bleed softly into the darkness around them
+give this night cityscape that misty optical diffusion bloom around every bulb
+make the bright highlights shimmer with a velvety fairytale softness
+add a dreamy halation around the sunlit hair and pale sky
+i want this concert shot to feel magical with the stage lights blooming softly
+turn the stark highlights into a gentle misty radiance
+give the portrait that soft vintage cinema diffusion look around bright skin
+make the white clouds and sunbeams softly spill light over the horizon
+add a subtle angelic halo to the brightest parts of this portrait
+make the fairy lights look lush and hazy like shooting through a mist filter
+give the headlights on the wet road a dreamy luminous aura
+soften the bright reflections on the water so they radiate gently
+i want an enchanting storybook shimmer around all the light areas
+make the neon diner sign bleed a soft atmospheric haze into the night
+give the highlights a silky pearlescent bloom without washing out the darks
+make this morning coffee photo feel warm and dreamy around the window light
+halation filter
+mist filter look
+ethereal aura
+dreamy bloom
+soft diffusion filter
+dreamy misty bloom
+luminous highlights
+highlight bloom
+fairy light halo
+dreamy halo
+add radiance
+misty lights
+ethereal sheen
+bloom highlights
+soft aura
+luminous haze
+cinema bloom
+warm halo
+so i shot these portraits by a bright window and they look a bit too clinical i want the bright areas to spill a soft dreamy radiance like a vintage cinema mist filter
+wait i dont want a big fake sunbeam or orange film streak i just want the highlights and fairy lights already in the photo to bloom softly
+my sister asked for a fairytale wedding look where the white lace and sunlit hair have a gentle ethereal halo around them
+um can you make the neon signs in this rainy night shot radiate a hazy luminous aura into the dark sky around them
+honestly the headlights look too sharp and harsh so give all the bright spots a velvety soft bloom
+i tried blurring the whole photo and lost all the sharp details what i really want is just a dreamy luminous halo around the bright parts
+hey could you add that soft romantic highlight diffusion to the candlelit dinner photo so the flames look warm and hazy
+this fantasy cosplay photo needs an angelic shimmer spilling out of the bright highlights
+add a dreamy glwo around the highlights
+make the bright lights bloooom softly
+give the neon signs a soft glw halo
+apply ethreal highlight bloom pls
+make the white areas radite gently
+soft difusion glwo on the wedding shot
+give the stage lights a dreamy glwoing aura
+make the pink and blue neon signs bloom with a soft dreamy halo
+add a subtle pearlescent radiance around the bright white window on the left
+give the golden fairy lights a heavy dreamy diffusion bloom
+soften the bright highlights on the yellow lantern so they radiate gently
+add a delicate ethereal shimmer around the sunlit clouds at the top
+
+# editor.filter.halftone
+turn this portrait into a classic black and white newspaper dot pattern
+break the tones into a regular grid of ink dots that grow bigger in the shadows
+give the poster that vintage zine printing press screen look
+convert the smooth shading into coarse screen-print dots like an old flyer
+make it look like a magnified comic book newsprint dot grid
+replace the grays with evenly spaced round ink dots of varying sizes
+i want that retro punk gig poster texture made of bold circular print dots
+turn the photograph into a monochrome dot-screen engraving from a 1950s paper
+give this graphic a classic offset press dot matrix aesthetic
+make the shadows dense with fat round dots and the highlights tiny pinpricks
+recreate the look of a cheap photocopied magazine print under a magnifying glass
+convert the image into a crisp geometric screen of round ink spots
+i need a retro printmaking dot pattern for a t-shirt screen design
+make this cityscape look printed on newsprint with visible circular ink dots
+turn the smooth skin tones into a bold pop-art dot screen
+give the artwork that classic silkscreen dot-grid shading
+break the photo down into tidy rows of differently sized print dots
+make it feel like a vintage tabloid photograph zoomed way in
+render the midtones as an angled grid of crisp ink circles
+turn this photo into a stark retro newsprint dot illustration
+dot screen filter
+screenprint dot pattern
+comic print dots look
+offset press screen
+monochrome dot grid
+printmaker screen
+zine dot pattern
+pop art dots
+angled ink screen
+paper dots
+print dots
+zine grid
+ink circles
+screen dots
+retro press
+dot pattern
+press grid
+tabloid dots
+so i am making a flyer for a local band and i want the singer portrait to look like an old newspaper print made out of round ink dots
+wait not tiny computer pixel dithering and not four color separation i just want a clean monochrome grid of circular print dots that get bigger in the dark areas
+i love that vintage pop art look where you can actually see the neat angled rows of dots like a magnified magazine page
+um can you convert the shading on this skateboard photo into bold screenprint ink circles so it looks ready for a t-shirt press
+honestly the smooth photo looks too plain for my zine cover so turn it into a coarse newsprint dot screen
+i tried pixelating it into squares earlier and hated the blocky look what i want is round retro printing press dots
+hey could you give this black and white portrait that classic 1950s tabloid dot pattern where shadows are thick circles and highlights are tiny specks
+my print shop asked for a graphic dot-screen look so break this whole image into a tidy angled grid of circular dots
+turn this into a halftnoe dot pattern
+apply newspaper hlftone screen pls
+make it look like retro prnit dots
+convert shading to a hlf tone dot grid
+give this flyer bold halftne ink circles
+monochrome halftone dot scren look
+make the portrait out of big halftne dots
+convert the grayscale portrait into a bold 45 degree newspaper dot screen
+turn the black and white poster into a coarse dot-grid print pattern with large shadow circles
+make the dark blue graphic into a fine angled screenprint dot pattern
+render the red sneaker photo as a retro monochrome ink-dot grid
+apply a medium newsprint dot screen across the whole square album cover
+
+# editor.filter.high-pass
+strip out the flat colors and leave only the fine edge details on a neutral gray field
+isolate the high-frequency textures on a 50 percent gray layer for overlay sharpening
+pull out just the crisp micro-contrast lines and turn all smooth areas flat mid-gray
+prepare this duplicate layer for frequency separation sharpening by keeping only fine edges
+extract the tiny pores and hair strands onto a flat gray background
+turn everything smooth into neutral gray so only the sharp transitions remain visible
+i need the classic mid-gray edge relief layer to blend back in soft light mode
+separate out the sharp surface texture from the broad color gradients
+flatten all the broad lighting and leave only crisp detail outlines in gray
+give me that technical gray frequency filter used by retouchers before blending
+isolate the fine architectural lines on a neutral gray canvas for crisp sharpening
+remove the low-frequency tones and preserve only the sharp micro-edges
+make the layer flat medium gray except where fine texture and borders appear
+extract the fine surface grit onto a gray base so i can set the blend mode to overlay
+show only the rapid brightness transitions against a uniform neutral gray
+pull the micro-detail layer out of this portrait for non-destructive edge sharpening
+turn the photo into a neutral gray detail map highlighting only sharp edges
+keep just the crispest fine details on mid-gray so i can blend them back over the original
+strip away the smooth shading and leave the high-frequency edge data in gray
+isolate fine texture details on a 50 percent gray base for retouching
+frequency separation high layer
+overlay sharpen prep
+mid-gray detail filter
+high frequency filter
+50 percent gray edges
+retoucher edge pass
+detail isolation filter
+micro-contrast gray layer
+frequency edge extract
+texture separation layer
+high frequency
+gray edges
+detail pass
+overlay prep
+micro edges
+gray detail
+texture pass
+sharpness pass
+edge layer
+frequency pass
+so i duplicated my portrait layer because i want to do that classic retoucher trick where you turn the layer flat mid-gray with only the fine edges showing and then switch it to overlay
+wait not regular sharpening and not black-background edge detection i need the neutral 50 percent gray filter that isolates fine texture details
+i am doing frequency separation on this fashion shot and i need to extract just the high frequency pores and eyelashes onto a gray field
+um can you strip away all the smooth color gradients from this copy and leave only the crisp edge transitions on medium gray
+honestly regular sharpen always gives me ugly halos so let me pull out the fine edge details on a neutral gray layer first
+i learned a workflow where you run a mid-gray detail extractor at a small radius and blend it with soft light can we run that filter now
+hey could you isolate the sharp micro-contrast details of these buildings onto a flat gray canvas
+i want to separate the crisp surface texture from the broad lighting so turn all the flat areas neutral gray and keep just the fine lines
+run a high psas filter on this layer
+extract fine edges with hgh pass pls
+apply a mid gray highpass detail filter
+do the high pas overlay sharpen trick
+isolate micro textures using hihg pass
+highpass frequency filter for retouching
+give me a neutral gray highpsas layer
+extract the fine edge details on neutral gray with a tight 2 pixel radius
+isolate the texture on 50 percent gray using a 4px radius for soft light blending
+run the mid-gray high-frequency detail extractor at 1.5 pixels on the portrait
+pull out the sharp brick textures onto a flat gray field with a 3 pixel radius
+prepare a neutral gray detail pass at 5 pixels for the black and white landscape
+
+# editor.filter.hsv-noise
+scatter random shifts in hue saturation and brightness across every pixel
+sprinkle chaotic color-wheel jitter and chroma speckles over the image
+make the pixels jump randomly in hue vibrancy and lightness
+add synthetic speckles that vary independently in tint intensity and value
+rough up the smooth gradients with random hue and saturation grain
+inject colorful cylindrical color-space noise into the flat areas
+jitter the color tone richness and brightness of individual pixels randomly
+give this graphic a gritty chroma-and-luma speckle texture
+break up the banding by randomly nudging each pixel's hue and saturation
+add digital grain that shifts color tint and intensity instead of just red green blue
+sprinkle noisy hue-shifted and desaturated specks across the whole layer
+make the background shimmer with random value and saturation static
+add noisy pixel variation across the hue wheel and brightness channel
+create a psychedelic micro-speckle by jittering pixel hue and saturation
+roughen the flat vector fill with controlled chroma and luminance scatter
+introduce random fluctuations in tint vibrancy and lightness per pixel
+give the texture fine random color-shift and dullness speckles
+dirty up the clean digital surface with hue-saturation-value static
+add fine random pixel shifts in color angle richness and brightness
+sprinkle synthetic noise tuned by hue saturation and brightness channels
+hue saturation value noise
+HSB speckle filter
+chroma luma noise
+color wheel jitter
+tint and value static
+hue shift grain
+saturation scatter
+cylindrical color noise
+HSB static filter
+value chroma grain
+hue noise
+chroma static
+HSB grain
+tint jitter
+value noise
+color jitter
+chroma grain
+hue static
+HSB noise
+so i want to add some synthetic digital static to this poster but instead of plain red green blue dots i want to control the jitter in hue saturation and brightness separately
+wait not organic 35mm analog grit and not raw RGB sensor static i specifically need the noise filter that shifts hue saturation and value
+i am making an abstract texture and i want every pixel to randomly jump a little bit around the color wheel while keeping brightness mostly steady
+um can you sprinkle some chroma and luminance speckle over this flat gradient so the hue and vibrancy vary slightly from pixel to pixel
+honestly regular color noise looks too harsh here so let me dial in just a touch of hue and value jitter instead
+i need a noise filter where i can crank up the saturation randomness without messing up the hue too much
+hey could you rough up this solid blue background with random shifts in tint intensity and lightness
+i want to add fine digital grain driven by hue saturation and brightness sliders rather than red green and blue channels
+add some hsv nosie to this background
+apply hue saturtion value noise pls
+give it a bit of hvs color jitter
+sprinkle hs v noise across the gradient
+add random hue and satuation noise
+put light hsv niose on this flat fill
+dirty up the sky with hsv static nosie
+add subtle hue and value pixel jitter across the flat green backdrop
+sprinkle heavy saturation and hue wheel noise over the gray square
+jitter the pixel brightness and tint by a small amount on the left banner
+add strong hue-shifted chroma static to the dark purple graphic
+introduce light value and saturation speckles across the smooth blue gradient
+
+# editor.filter.kaleidoscope
+fold this flower photo into a symmetrical mandala of mirrored pie slices
+turn the city lights into a spinning stained-glass rosette of repeated wedges
+reflect the image radially like looking down a toy tube full of mirrors
+split the picture into repeating symmetrical segments radiating from the center
+transform this messy garden shot into a hypnotic geometric star pattern
+mirror the scene over and over around a middle point like a crystal prism
+create a radial mosaic of identical mirrored wedges from this sunset
+make the neon signs repeat in a circular symmetrical fractal flower
+turn this ordinary street photo into an ornate radial mirror pattern
+repeat one triangular slice around the center to build a psychedelic medallion
+give the photo that childhood mirror-tube toy look with folded reflections
+spin out a symmetrical eight-sided prism pattern from the middle of the frame
+convert the colorful market stall into a radial decorative tile design
+reflect the textures in repeating pie-shaped mirrors around the hub
+make this abstract painting into a symmetrical geometric rosette
+fold the leaves into a hypnotic mirrored pinwheel of repeating petals
+turn the stained glass window into an even more intricate radial mirror star
+create a symmetrical circular pattern by reflecting slices around the center
+transform the fireworks into a faceted jewel of mirrored radial segments
+make a repeating triangular mirror pattern radiating out from the middle
+mirror tube effect
+radial symmetry filter
+prism mandala effect
+mirrored wedge pattern
+stained glass symmetry
+radial mirror mosaic
+fractal rosette filter
+triangular reflection effect
+symmetrical prism look
+geometric mandala filter
+mirror slices
+radial prisms
+mandala pattern
+mirror tube
+rosette symmetry
+prism wedges
+folded mirrors
+radial mosaic
+crystal pattern
+mirror star
+so i took a super colorful close-up of a flower bed and i want to turn it into a symmetrical mandala pattern like looking through one of those childhood mirror tubes
+wait not a tiny planet wrap and not a spiral twist i want repeating mirrored pie slices radiating out from the center
+i am designing a psychedelic poster background and i think folding these neon city lights into an eight-sided mirrored rosette would look incredible
+um can you reflect this abstract paint photo radially so it forms a hypnotic symmetrical star of identical wedges
+honestly the photo on its own is just random leaves so turn it into an ornate geometric prism pattern radiating from the middle
+i tried twirling it earlier and it just looked smeared what i really want is crisp mirrored triangular reflections repeating in a circle
+hey could you make this firework shot look like a faceted crystal medallion with symmetrical segments all around the center
+my daughter loves those mirror toy tubes so can we fold her rainbow drawing into a repeating radial reflection pattern
+apply a kaliedoscope effect to this
+turn the flowers into a kaleidscope mandala
+make it look like a kalidoscope mirror tube
+fold this photo into kaledoscope slices
+give the neon lights a kaleidoscpe pattern
+radial kaleidscope symmetry pls
+make a colorful kaliedescope star from this
+fold the pink and yellow tulips into a 6-sided symmetrical mirror rosette
+turn the blue fireworks into an 8-wedge radial mirrored prism pattern
+create a 12-segment symmetrical mirror star centered on the bright gold light
+reflect the green forest canopy into a 5-slice repeating geometric mandala
+make the red stained glass repeat in 10 mirrored wedges around the middle
+
+# editor.filter.lens-correction
+the straight walls of this house are bowing outward and the corners are way too dark fix the camera optics
+straighten the curved doorframe and brighten the dim vignetted edges from my wide-angle shot
+fix the barrel bowing dark corners and purple color fringes caused by my cheap zoom glass
+the brick columns bend like a fishbowl and the edges have chromatic outlines clean up the optical flaws
+correct the wide-angle curvature and corner falloff on this real estate interior
+flatten the bulging horizon line and clear the dark corner shading from this camera shot
+my wide lens made the skyscrapers lean and darkened the four corners fix the optical profile
+remove the pincushion sag dark edges and colored edge halos from this architectural photo
+straighten the bowed bookshelves and lift the shadowy corners caused by my camera glass
+clean up the barrel curve corner darkening and color fringing in this hallway shot
+this room photo has warped vertical walls and dim corners calibrate the optical errors
+fix the bowed window mullions and subtle red-cyan rims from my travel zoom
+correct the curved straight lines and edge darkening so this building looks true
+my action camera bent the doorframe and left dark corners straighten and brighten it
+repair the optical barrel sag vignetting and fringe artifacts in this interior photo
+make the bowed kitchen cabinets straight again and even out the dark corner falloff
+undo the wide-angle optical bending and corner shadow on this street facade
+fix the curved roofline and colored fringes produced by my old wide lens
+straighten out the warped architectural edges and lift the dim corners together
+clean up the camera glass defects so straight lines stay straight and corners match
+optical profile fix
+fix barrel and vignette
+wide-angle cleanup
+camera optics repair
+straighten bowed walls
+optical flaw remover
+fix lens profile
+de-barrel and brighten corners
+architectural optics fix
+camera glass calibration
+fix optics
+straighten walls
+repair lens
+optical fix
+clean optics
+fix bowing
+lens profile
+de-warp room
+fix camera
+optics cleanup
+so i shot this living room with a really wide angle camera and now the doorframes bow outward and the four corners are noticeably darker can we fix the camera optics
+wait i dont want to just add a funhouse bend i need the full cleanup tool that straightens curved walls brightens the dark corners and clears those tiny color rims
+i am editing real estate photos and every shot from this wide zoom has barrel bowing along the walls plus heavy corner shading please correct the lens profile
+um the straight edges of the bookshelf curve inward slightly and there is a weird purple fringe along the window frame can we repair the optical flaws
+honestly the building looks like it is bulging in the middle and the top corners went dark from my cheap wide glass so let me straighten it along a straight line
+i tried fixing the dark corners separately but the walls are still bowed can we open the optical correction tool that handles curvature and corner brightness together
+hey could you straighten the curved brick facade and remove the subtle color fringing from my travel camera
+this architectural shot has obvious wide-angle barrel curve and edge falloff so let us fix the lens optics before cropping
+fix the lense correction on this room
+straighten the bowed walls with lens corection
+run optical lens corectoin on this building
+repair wide angle lnes correction pls
+fix barrel curve and dark corners lns correction
+open lens corection to straighten doorframe
+clean up wide glass with lens crrection
+straighten the bowed white doorway on the left and brighten the dark top corners
+correct the wide-angle curvature and purple fringes along the tall glass building
+fix the inward pincushion sag and dim edges on this gray interior hallway
+remove the optical barrel curve and shadowy corners from the red brick house
+repair the camera glass bowing along the straight horizon line and lift the dark edges
+
+# editor.filter.lens-distortion
+bend the photo outward like it was shot through a tiny peephole or fisheye glass
+warp the image with a heavy barrel curve so the center swells toward the viewer
+give this skate video frame that classic exaggerated wide-angle fisheye bend
+curve the straight lines inward into a dramatic pincushion warp
+add strong convex optical bowing to this street shot for a music video vibe
+bend the whole frame like looking through a thick glass bottle bottom
+warp the horizon into a curved arc like an ultra-wide skateboard camera
+give the dog's nose a goofy bulging fisheye curve
+pull the corners outward and squeeze the middle inward with concave optical bending
+add intentional barrel curvature to make this hallway feel claustrophobic
+curve the edges of the portrait like an extreme vintage wide-angle optic
+give this car shot an exaggerated bulbous fishbowl warp
+bend the straight buildings inward for a trippy concave optical effect
+push the center of the photo out with a dramatic curved glass warp
+add a playful fisheye dome bend to this group selfie
+warp the frame with heavy barrel or pincushion curvature alone
+make the skateboarder look huge in the middle with strong convex lens bending
+curve the room edges dramatically like a cheap door peephole
+bend the cityscape outward into a round bulbous optical bubble
+give this album cover an edgy curved-glass wide-angle warp
+fisheye warp
+barrel bend
+pincushion curve
+peephole effect
+fishbowl warp
+optical curvature
+wide-angle bend
+convex glass warp
+skate fisheye look
+curved glass filter
+fisheye it
+pincushion bend
+fishbowl look
+peephole warp
+bend glass
+curve frame
+bulge lens
+wide warp
+skate curve
+so i took a regular photo of my friend on a skateboard and i want to bend the whole frame outward like one of those crazy 90s fisheye skate videos
+wait not the cleanup tool that fixes dark corners and color fringes i literally just want to warp the curvature of the image into a dramatic fishbowl bend
+my dog has his face right up to the camera and i think adding a goofy barrel curve would make his nose look hilariously huge
+um can you curve the straight edges of this hallway inward with a weird pincushion warp so it looks surreal
+honestly the photo looks too flat and normal so bend it like we are looking through a front door peephole
+i tried pinching just one spot earlier but i want the whole frame warped smoothly with optical barrel curvature
+hey could you give this group selfie that fun exaggerated wide-angle dome bend
+i want to intentionally warp this cityscape with strong convex glass curvature for an edgy poster
+add a fisheye lense distortion to this
+give the skate shot barrel lens distrotion
+apply heavy lns distortion warp pls
+bend the edges with pincushion lens distorion
+make it look like a peephole lens distrtion
+warp the photo with lens ditortion curve
+curve the whole frame using lens distorition
+bend the red skateboard photo outward into a heavy convex fisheye curve
+warp the straight gray hallway inward with a dramatic concave pincushion bend
+give the brown dog portrait a playful bulging peephole optical curve
+curve the blue sky and buildings outward like an extreme wide-angle dome
+apply a subtle inward optical curvature along the four edges of the square frame
+
+# editor.filter.lens-flare
+add a bright golden sun starburst with glowing optical rings streaming diagonally across the shot
+put a cinematic camera glass glare with hexagonal light reflections coming from the upper corner
+make it look like the bright sun just grazed the edge of my camera glass
+add a dramatic sci-fi movie light streak and circular ghost rings across the frame
+drop a dazzling solar burst and rainbow optical halos into this outdoor portrait
+give the concert stage lights a dramatic cinematic starburst reflection across the picture
+add a warm afternoon sunbeam burst with translucent polygon rings trailing across the photo
+make the headlights trigger a dramatic streaked glass glare across the night road
+put a bright optical starburst right behind the singer's shoulder
+add subtle hexagonal glass reflection discs trailing from the bright sky down to the corner
+give this beach sunset a dazzling backlit sun glint with floating light circles
+create that classic action-movie optical flare shooting diagonally across the cityscape
+add a crisp starry burst of sunlight and soft rainbow reflection rings
+make it feel like shooting straight into the low sun without a hood on the camera
+put a glowing solar glint with trailing circular ghost spots across the mountain ridge
+add a bright studio lamp starburst and diagonal reflection orbs to this car photo
+give the sci-fi poster a bold anamorphic streak and glowing reflection rings
+drop a brilliant backlit sun sparkle and translucent optical discs into the forest canopy
+add a realistic camera glass glint with faint rainbow arcs crossing the portrait
+make the bright window throw a diagonal trail of circular optical reflections
+sun starburst
+anamorphic flare
+optical glare
+sun glint effect
+backlit sunbeam
+hexagonal light rings
+sunburst reflection
+camera glass glare
+sci-fi light streak
+sun flare
+add glint
+starburst light
+sun rings
+cinema flare
+glass glare
+backlit burst
+solar flare
+light orbs
+sun sparkle
+so i took this beach portrait at sunset and the sky is nice but i want a dramatic golden sun starburst with those translucent circular reflection rings trailing diagonally across the photo
+wait not a soft dreamy bloom everywhere and not an orange film edge streak i want a crisp camera glass starburst with hexagonal light orbs like shooting straight into the sun
+i am making a sci-fi movie poster and this spaceship needs a bright cinematic glare shooting across the frame from the top left
+um can you put a warm backlit sun glint behind the trees with a few faint rainbow optical circles falling toward the bottom right
+honestly the outdoor shot feels a little flat so drop a dazzling solar starburst right near the horizon to give it that sunny afternoon energy
+i tried placing a regular spotlight earlier but what i really want is that classic optical flare with starry rays and floating glass reflections
+hey could you add a subtle sunbeam burst and circular ghost reflections coming off the bright upper corner of this mountain photo
+this car ad would look way cooler with a bright headlight starburst and diagonal reflection rings streaking across the asphalt
+add a golden lense flare from the top
+put a sunny lens flaer on the beach pic
+give it a sci-fi lnes flare pls
+drop a cinematic lens flre across the sky
+add starburst rings with lense flar
+bright sunset lns flare on the corner
+put a realistic lens flrae behind the trees
+place a bright golden starburst with circular reflection rings in the top right corner
+add a cool blue sci-fi optical streak and glowing orbs across the dark cityscape
+put a warm orange backlit sun glint near the left edge of the green meadow
+drop a subtle white starburst and faint hexagonal rings coming from the upper window
+add a dazzling afternoon sun flare trailing diagonally from top left to bottom right
+
+# editor.filter.light-leak
+wash the side of this snapshot with warm orange and red streaks like an old camera door popped open
+give my digital photo that nostalgic amber fogging bleeding in from the frame edge
+add dreamy ruby and tangerine sun-burn bands across the corner like a leaky analog back
+make this concert shot feel like a vintage roll that got slightly exposed to daylight
+bleed soft glowing crimson and gold film-burn streaks along the border of the picture
+give the portrait a warm lo-fi disposable camera edge flash in amber and rose
+add hazy reddish-orange edge washes like stray sunlight hit the negative inside the body
+make this road trip photo look like it came out of a beat-up thrift store camera with bad seals
+sweep a soft burnt-orange analog veil across one side of the frame
+give the summer snapshot nostalgic rosy-amber edge streaks from a loose film door
+add accidental vintage darkroom exposure washes in glowing tangerine and magenta
+make the borders bleed warm sunlit orange haze like an old toy plastic camera
+give this indie album photo a hazy nostalgic film-burn wash along the edge
+let glowing amber and coral streaks spill across the shadow side like a faulty camera seal
+add that dreamy retro 1970s edge flare where stray light fogged the roll
+wash the corner in soft warm orange-red analog fog for a sentimental scrapbook vibe
+make this street photo look like daylight sneaked past the foam seals on an old camera
+overlay a subtle nostalgic peach and crimson film-edge burn across the side
+give the portrait warm accidental exposure streaks bleeding in from the frame border
+add lo-fi amber and rose analog haze creeping across the edge of the snapshot
+film burn overlay
+analog edge flare
+camera seal leak
+vintage light wash
+toy camera burn
+lo-fi orange streak
+retro film fogging
+disposable camera burn
+warm edge bleed
+negative light burn
+edge flare
+orange wash
+analog bleed
+retro burn
+amber streak
+camera leak
+lo-fi wash
+warm bleed
+edge haze
+so i shot these summer vacation photos on a digital camera and they feel a little too clean i want that nostalgic warm orange streak bleeding in from the edge like an old camera with bad light seals
+wait not a starry sun flare with hexagonal rings and not a soft glow on the highlights i mean those dreamy amber and red analog washes creeping in from the side of the frame
+i love how cheap plastic toy cameras accidentally fog the corner of a roll with glowing tangerine and rose haze can we give this portrait that look
+um can you add a subtle vintage film burn along the left border so it feels like a found 1970s scrapbook snapshot
+honestly the dark side of this concert photo looks empty so let a warm crimson and gold analog streak bleed across the edge
+i tried adding a spotlight earlier and it looked too staged what i really want is that accidental nostalgic light bleed from a loose camera back
+hey could you wash the corner of this street shot in soft reddish orange retro haze like daylight snuck onto the negative
+my friend wants her band photo to have that dreamy lo-fi disposable camera edge burn in warm amber tones
+add a vintage lgiht leak on the side
+give it a warm orange light laek pls
+put nostalgic analog lght leak streaks on it
+make it look like a camera light leka
+add dreamy red and gold lightleak wash
+retro film light leke along the border
+bleed warm amber light leack over the corner
+wash the left edge of the black and white portrait with a warm orange and crimson film burn
+bleed a soft golden-amber streak across the right side of the dark concert photo
+add a subtle rosy-peach analog edge fogging to the top corner of the beach snapshot
+sweep a heavy burnt-red leaky-camera streak across the bottom of the street shot
+give the faded green landscape a delicate warm tangerine edge wash on the left
+
+# editor.filter.motion-blur
+streak the photo sideways so this parked race car looks like it is flying down the track
+smear the background horizontally like panning a camera along with a speeding cyclist
+give the runner a crisp sense of forward velocity with directional linear streaking
+make the whole scene rush sideways as if photographed from a fast train window
+add straight directional smear along one angle so the skateboard looks fast
+drag every detail along a diagonal line to fake sudden camera movement
+make this static street shot feel like you whipped the camera rapidly to the right
+stretch the city lights into straight parallel streaks of speed
+give the falling rain a fast slanted linear streak across the frame
+blur the background smoothly in one straight direction like a panning sports shot
+turn this still motorcycle photo into a dynamic high-speed sideways rush
+add linear wind-streak softness along the path of the leaping dog
+smear the trees horizontally so the road looks like we are going eighty miles an hour
+give the dancer a sweeping straight-line movement trail across the stage
+drag the highlights into parallel directional ribbons like fast shutter panning
+make the subway train look like it is roaring past the platform in a straight blur
+add a brisk diagonal speed smear to give this action shot real momentum
+streak the clouds straight across the sky to suggest fierce gale winds
+blur the entire selection along a single straight vector to convey speed
+give the still soccer ball a crisp directional streak as if kicked hard
+panning blur
+directional speed blur
+linear streak filter
+shutter drag effect
+wind streak blur
+speed smear
+action panning effect
+straight-line blur
+velocity streak
+fast shutter blur
+speed streak
+pan blur
+linear smear
+drag sideways
+fast streak
+add velocity
+direction blur
+streak it
+wind smear
+action blur
+so i took a photo of my friend's sports car parked on the road and i want to smear the background straight sideways so it looks like it is blasting down the highway
+wait not a spinning circle blur and not even softness everywhere i want straight parallel streaking along one single direction like panning a camera
+i am editing a soccer action shot and the ball looks frozen in midair can we add a brisk diagonal linear streak to give it real speed
+um can you drag the trees and streetlights horizontally like i snapped this picture out the window of a fast moving train
+honestly this skateboarding jump feels too static so stretch the background along a crisp straight angle to show momentum
+i tried regular gaussian softening earlier and it just looked out of focus what i really want is directional speed streaking in one straight line
+hey could you give these neon headlights a straight sideways shutter drag across the wet street
+my running photo needs more energy so streak the whole layer along a slight diagonal angle like a fast panning shot
+add sideways motoin blur to the car
+give the runner some linear motin blur
+apply directional moiton blur pls
+streak the road with fast mtoion blur
+make the train look fast with moton blur
+horizontal motino blur on the background
+add a diagonal moshun blur across this
+streak the red sports car horizontally at 0 degrees with a 25 pixel speed smear
+apply a 45 degree diagonal linear movement blur across the falling rain
+smear the green forest background straight sideways by 15 pixels like a train window
+add a crisp vertical downward streak of 20px to the waterfall photo
+give the yellow taxi a fast horizontal panning streak of 30 pixels
+
+# editor.filter.oil-paint
+impasto effect
+fine art paint filter
+bristle texture filter
+
+# editor.filter.paint-by-numbers
+turn my vacation photo into a printable numbered coloring sheet with a color key for hand painting
+split the landscape into crisp outlined zones labeled with digits so my kids can paint it
+create a DIY craft painting template from this dog photo with numbered fields and a swatch legend
+convert this portrait into flat numbered regions with thin outlines ready to print on paper
+make a hobbyist numbered canvas guide out of my garden shot with a matching pigment list
+divide the picture into clean numbered shapes so i can trace and fill each color by hand
+generate a printable numbered painting kit layout with labeled regions and palette swatches
+turn this sunset into an outline map of numbered zones with an A4 or letter sheet to color in
+break the photo into tidy numbered cells with a legend telling me which color goes where
+make a DIY numbered art sheet from my cat picture so my mom can paint it this weekend
+convert this flower close-up into crisp black-outlined numbered patches and a color chart
+prepare a numbered hobby-painting blueprint from this photo with clear region labels
+turn the beach scene into a color-coded numbered template ready to print and paint
+split the image into simplified numbered islands with a reference palette beside it
+create a custom numbered painting pattern from my daughter's portrait for a weekend craft
+outline every color region cleanly and stamp a small number inside each one with a key
+turn this mountain photo into a printable numbered craft canvas with its own swatch guide
+make a numbered coloring-by-palette guide out of this still life with clear border lines
+convert the bird photo into labeled paint zones and an exportable printable sheet
+produce a numbered hobbyist outline map and matching color legend from this snapshot
+numbered coloring template
+DIY painting kit generator
+numbered canvas guide
+color-key outline sheet
+printable numbered zones
+hobby paint template
+numbered region map
+craft painting blueprint
+color-by-digit sheet
+outlined swatch guide
+numbered zones
+coloring template
+craft sheet
+numbered canvas
+color key
+DIY kit
+numbered map
+paint sheet
+digit template
+outline guide
+so my mom loves doing those weekend craft canvases where every little outlined shape has a tiny number inside it and a matching color chart can we turn this photo of her cat into one
+wait not an oil painting with brushstrokes and not just reducing colors i actually need the crisp outlined regions with numbers printed inside each zone and a printable color legend
+i want to print out an A4 sheet for my kids to paint this afternoon so break this lighthouse photo into clean numbered fields with a swatch guide
+um can you convert my dog portrait into a DIY numbered painting template with thin outlines and a list of colors at the side
+honestly i want to paint this landscape by hand on paper so generate a numbered region blueprint ready to export as a PDF
+i tried posterizing it earlier but there were no outlines or numbers what i really want is a proper numbered hobby painting sheet with a palette key
+hey could you divide this flower photo into tidy labeled color zones so i can print it out and fill each number with acrylics
+my sister asked for a custom numbered craft canvas of her wedding bouquet with clean region borders and a numbered color list
+turn this photo into a panit by numbers sheet
+make a printable paint by numebrs guide pls
+create a diy paintbynumbers canvas from this
+convert my cat to paint by numbrs with key
+generate a paitn by numbers template for a4
+split photo into paint by numberz regions
+make a paint by nmbers pdf coloring sheet
+turn the yellow sunflower photo into a printable numbered canvas with 12 color swatches
+convert the dog portrait into an A4 numbered painting template with 16 labeled regions
+make a Letter-size numbered craft sheet with 8 simplified colors from this beach sunset
+break the red barn landscape into 20 outlined numbered fields with a matching color legend
+create a printable numbered painting guide with 10 clean color zones from this bird shot
+
+# editor.filter.pinch-bulge
+puff the center of this portrait outward like a goofy funhouse bubble mirror
+squeeze the middle of the photo inward like it is being sucked into a tiny drain
+make my dog's nose balloon outward dramatically right in the center
+pull the focal spot inward into a pinched waist like a cartoon hourglass
+inflate a big round magnifying bubble right over the middle of the picture
+shrink and pull the center toward a single point while the edges stretch in
+make the middle of the cat's face swell up like a silly inflated balloon
+cinch the center of the pattern tightly inward like a drawstring pouch
+pop the center outward in a playful convex dome like a glass marble sitting on the photo
+suck the central region inward into a tight puckered dimple
+make the subject in the middle bloat outward like a comical caricature
+draw the pixels tightly toward the center for a dramatic cinched-in warp
+give the portrait a silly magnified puff right in the middle of the frame
+squeeze the center of the geometric grid inward to make it look pulled tight
+balloon the middle area out so it looks like a swollen soap bubble
+pull the middle inward like a miniature black hole tugging on the surrounding pixels
+inflate the center spot outward for a fun exaggerated big-head look
+pinch the midpoint together tightly while leaving the outer corners mostly intact
+puff out a spherical bump in the center of the texture like a water droplet lens
+make the center shrink inward sharply as if pinched between two fingers
+funhouse bubble effect
+inflate center warp
+squeeze middle filter
+balloon bulge effect
+magnifying bubble warp
+pucker inward effect
+convex puff filter
+cinch center warp
+caricature swell
+spherical bump filter
+puff out
+squeeze in
+bubble center
+balloon it
+cinch middle
+inflate spot
+pucker center
+swell middle
+funhouse warp
+marble bump
+so i took a close-up of my puppy and i think it would be hilarious to puff the very middle of his snout outward like a big cartoon balloon
+wait not a whole-frame optical camera lens correction and not a spiral swirl i just want to either puff the center outward like a bubble or squeeze it tightly inward
+i am making a funny birthday meme of my brother and i want to inflate the middle of his face like a funhouse mirror
+um can you suck the center of this geometric pattern inward so it looks pinched together like a drawstring
+honestly the middle of this abstract grid looks too flat so balloon the center spot outward like a glass marble resting on top of it
+i tried bending the whole frame with lens distortion earlier but i really want that localized pinched-in pucker right in the center
+hey could you squeeze the middle of this portrait inward slightly or puff it out like a silly caricature bubble
+my kid wants to make his face look swollen like a giant bubble right in the center of the photo
+apply a pnich bulge warp to the center
+puff out the middle with pinch bulg pls
+squeeze the center using pich / bulge
+make his nose balloon with pinchbluge
+inflate a funhouse bubble pnich and bulge
+pucker the center in with pinch/bluge
+give the dog face a silly pich bulge
+puff the center of the brown puppy's nose outward into a comical round bubble
+squeeze the middle of the black and white checkerboard sharply inward
+inflate a subtle convex bump right over the red apple in the center
+pinch the center of the blue starburst tightly inward like a tiny dimple
+balloon the middle of the portrait outward by a moderate amount for a caricature look
+
+# editor.filter.pixelize
+turn this license plate into big chunky square blocks so nobody can read the numbers
+censor the bystander's face with coarse mosaic squares like on the evening news
+break the whole photo down into huge blocky colored tiles like an old low-res censor bar
+make the selected name tag unreadable by turning it into chunky square blocks
+convert this portrait into coarse retro square grid blocks for a minimalist mosaic look
+hide the address on the mailbox using big opaque square mosaic tiles
+turn the street scene into chunky low-resolution squares with hard edges
+obscure the credit card digits with thick blocky square cells
+make this wallpaper look like a giant grid of solid colored square blocks
+break the smooth photograph into chunky 16-by-16 style square mosaic tiles
+blur out the stranger's face using classic TV news censor squares instead of smooth blur
+turn the logo into big hard-edged square blocks so it looks ultra low-res
+anonymize the house number with chunky square pixel blocks
+make this landscape look built out of big flat square mosaic tiles
+obscure the private text on the screen with coarse blocky mosaic squares
+turn the portrait into huge chunky squares like an extreme zoom on a tiny thumbnail
+break the selected badge into big unreadable colored square tiles
+give the poster background a bold coarse square-block mosaic grid
+hide the car registration plate with thick square censor tiles
+convert the photo into big crisp square blocks without any soft edges
+mosaic censor blocks
+chunky square tiles
+censor face squares
+blocky mosaic filter
+low-res square grid
+TV censor effect
+coarse pixel blocks
+anonymize with squares
+big square mosaic
+hide plate blocks
+mosaic blocks
+make blocky
+chunky tiles
+hide face
+square mosaic
+blocky grid
+obscure text
+low-res blocks
+censor it
+so i want to post this photo of my new car online and i need to turn the license plate into big chunky square blocks so nobody can read it
+wait not smooth gaussian blur and not tiny retro stipple dithering i want those classic TV news censor squares that turn the selected area into coarse blocky tiles
+there is a random kid in the background of my street shot and i want to anonymize his face with chunky square mosaic blocks
+um can you break this whole portrait down into big hard-edged square tiles so it looks like a super low-resolution mosaic
+honestly i just need to hide the address label on this package with thick unreadable colored squares
+i tried blurring the text earlier and you could still kinda guess the letters so let us turn that selection into coarse blocky squares instead
+hey could you turn this colorful sunset into a bold grid of big flat square mosaic blocks for a geometric wallpaper
+my friend wants his avatar to look ultra blocky like a giant grid of coarse square tiles
+pixleize the license plate so nobody reads it
+turn the bystander face into pixelze blocks
+apply chunky pxielize censor squares pls
+make the background blocky with pixelzie
+hide the text using big pixeliz squares
+convert the whole photo to pixlize tiles
+coarse mosaic pixelze on the selected area
+turn the white license plate at the bottom into 12px chunky censor squares
+obscure the bystander's face on the left with coarse 16 pixel square blocks
+break the whole red and blue portrait into big 24px solid mosaic tiles
+censor the black text box on the right side with 10 pixel blocky squares
+convert the green landscape into a bold grid of 32px hard-edged square blocks
+
+# editor.filter.polar-coordinates
+wrap this wide city skyline into a round floating tiny planet in the middle of the sky
+bend the straight horizon into a full 360-degree circular ring around the center
+turn my beach panorama into a whimsical little globe surrounded by ocean
+map the flat rectangular landscape into a round circular planet projection
+unwrap a circular ring image back into a flat rectangular strip
+fold the straight forest treeline into a surreal little round planet floating in space
+curve the entire horizontal photo into a complete circle with the sky on the outside
+make this sunset panorama look like a miniature round world from a sci-fi storybook
+turn the straight street and buildings into a circular inward-pointing tunnel ring
+convert the rectangular image from flat grid coordinates into a circular radial wrap
+make a cute tiny-planet sphere out of this wide mountain horizon photo
+wrap the rectangular bridge photo completely around a center point into a disc
+bend the flat coastal skyline into a circular stereographic-style little globe
+project the straight horizontal stripe pattern into a concentric circular starburst
+turn this wide park panorama into a round floating island planet
+map the straight edges of the photo around a 360-degree circle
+unwrap the circular target graphic back into straight horizontal rows
+curve the entire mountain range into a whimsical spherical mini-world
+wrap the flat skyline around itself so the left and right edges meet in a ring
+convert this rectangular photo into a round circular tiny-planet view
+tiny planet effect
+little planet wrap
+circular panorama projection
+rectangular to polar wrap
+stereographic planet look
+360 ring wrap
+globe panorama filter
+polar unwrap
+mini world projection
+circular coordinate map
+little world
+planet wrap
+360 wrap
+ring projection
+mini globe
+polar map
+round world
+circle wrap
+unwrap ring
+so i shot a wide panoramic photo of the city skyline and i want to wrap the whole straight horizon around into one of those cool tiny floating planets
+wait not mirrored pie slices like a kaleidoscope and not a spiral twist i want the entire flat rectangle bent 360 degrees into a round little globe
+i saw those whimsical mini-world beach photos where the sand forms a circle in the middle and the blue sky wraps all around the outside can we do that here
+um can you convert this rectangular forest panorama into a circular projection so the trees stick out like a tiny planet
+honestly i also have a circular dial photo that i want to unwrap back into a flat horizontal strip can we use the coordinate mapper for that
+i tried fisheye distortion earlier and it only curved the edges slightly what i really want is a full 360-degree wrap into a round planet
+hey could you bend this mountain horizon all the way around into a surreal miniature circular world
+my friend wants his wide street panorama turned into a circular inward-pointing city tunnel ring
+turn this skyline into a polar coordnates tiny planet
+wrap the beach panorama with polar cordinates
+apply polra coordinates rectangular to polar pls
+make a little planet using polar coordinats
+bend the horizon into a ring with polar coordintes
+unwrap this circle using ploar coordinates
+tiny planet wrap via polar coordiates
+wrap the wide blue ocean panorama into a full 360-degree tiny planet
+bend the green pine treeline into a round floating miniature globe centered in the frame
+convert the flat red and white striped banner into a circular radial ring
+unwrap the round clock dial photo back into a flat rectangular strip
+map the golden sunset cityscape into a complete circular mini-world
+
+# editor.filter.radial-blur
+make the whole crowd spin rapidly in a circle around the dancer in the middle
+add a dramatic outward zoom burst streaking away from the runner's face
+blur the background in a dizzying circular whirl like a fast merry-go-round
+create an explosive tunnel-vision speed burst radiating straight out from the center
+spin the city lights into circular blurred rings around the middle of the frame
+give this portrait a chaotic rushing-forward zoom streak centered on the eyes
+blur the outer edges into a fast rotating carousel whirl while the center stays clear
+make the concert stage explode outward with dramatic radial zoom streaks
+turn the starry night sky into spinning circular motion trails around the center
+add a thrilling roller-coaster rush blur radiating outward toward all four corners
+spin the colorful autumn leaves into a fast circular blur around the hub
+make the skateboarder look like he is bursting right out of the screen with zoom streaks
+give the carnival wheel a dizzying circular rotation blur around its axle
+create a dramatic hyperdrive starfield rush streaking out from the center point
+blur the street scene in a rapid spinning motion around the subject in the middle
+add intense outward zoom streaking to pull every eye straight to the center
+turn this ordinary hallway into a vertigo-inducing forward speed tunnel
+spin the neon reflections into smooth circular streaks around the focal point
+give the car wheel and surrounding road a fast rotational spin blur
+make the fireworks burst outward in dramatic zoom-blur streaks from the center
+spin blur effect
+zoom burst blur
+carousel spin blur
+tunnel vision streak
+hyperdrive blur
+rotational blur
+center zoom streak
+whirling motion blur
+explosive zoom blur
+circular spin streak
+whirl blur
+tunnel rush
+speed zoom
+circle blur
+rush inward
+hyperdrive look
+rotate blur
+burst blur
+so i took a photo of a street performer in the middle of a busy square and i want the whole crowd around him to spin in a dizzying circular blur while he stays clear in the center
+wait not straight sideways motion blur and not twisting the pixels into a static spiral i want a fast rotational spin blur or an explosive outward zoom burst
+i want this superhero cosplay shot to have dramatic tunnel-vision streaks rushing straight out toward the four corners like he is flying at the camera
+um can you blur the carousel lights in a fast circular rotation around the middle so it looks like the ride is spinning rapidly
+honestly the photo feels a bit sleepy so add an explosive zoom burst radiating from the center to pull your eye right into the subject
+i tried linear motion blur earlier and it just smeared everything sideways what i really want is a hyperdrive zoom blur bursting outward from the middle
+hey could you give these autumn trees a dizzying circular spin blur around the center of the frame
+this concert photo of the guitarist would look epic with dramatic rushing-forward zoom streaks radiating away from him
+apply a radail blur spin around the dancer
+give the portrait a zoom burst radil blur
+add dizzying circular rdaial blur pls
+make a hyperdrive rush with radia blur
+spin the lights using radial blru
+outward zoom radail blr from the center
+add fast carousel radial bluer to the crowd
+spin the colorful carnival lights in a circular blur around the center of the frame
+add a strong outward zoom burst radiating from the red sports car in the middle
+blur the blue starry sky into gentle circular spinning trails around the center point
+create an explosive tunnel-vision speed burst centered on the singer's face
+apply a light circular spin blur around the yellow flower in the middle of the shot
+
+# editor.filter.repeat-last-filter
+do that exact same effect one more time on this layer
+hit the photo with whichever filter i just ran a second ago
+run the previous filter again without making me open the menu
+apply that same effect a second time so it gets twice as strong
+re-run my last filter on this new layer right away
+do the exact same filter step again with the same settings
+give it another pass of the filter i just applied
+run whatever filter i used most recently one more time
+apply the previous effect again to stack it on top
+do that last filter over again on this next photo
+stack one more pass of the exact same filter i just finished
+reapply the most recent filter immediately with one click
+hit this selection with the same filter i just used
+run my previous filter again so i do not have to hunt for it
+do the exact same effect once more on the active layer
+apply that last filter a second time to double the look
+trigger the exact filter i just ran without opening its dialog
+give this second layer the same filter i just put on the first
+replay my most recent filter step right now
+run that previous filter one more round on this picture
+redo last effect
+reapply previous filter
+cmd F filter
+run it again
+double last filter
+second pass
+same filter again
+replay last effect
+stack previous filter
+one more pass
+again pls
+same effect
+another pass
+redo filter
+run again
+double it
+same thing
+hit again
+reapply it
+so i just ran a filter on the top layer and i really like how it looks but i want to stack one more pass of that exact same filter right on top without hunting through the menus again
+wait i dont want to open the full filter gallery i just want to run whichever filter i used a moment ago one more time on this layer
+i switched to the second photo layer now and i need to apply the exact same filter i just ran on the first one with the exact same settings
+um can you hit this selection with another round of the previous filter so the effect is twice as strong
+honestly it is annoying to keep clicking back through the submenus so just replay the last filter i applied right away
+i already ran the blur once and it wasnt quite enough can we trigger that exact same filter a second time
+hey could you do that previous filter step over again immediately on this layer
+i want to double up the effect i just finished applying so run the most recent filter one more time
+repaet last filter on this layer
+run the prevoius filter again pls
+reapply lsat filter one more time
+do the same fliter again right now
+repat the last effect with same settings
+hit it with the lsat filter again
+replay prevous filter on this pic
+run the exact same filter one more time on the second layer
+give the selected area a 2nd pass of the previous filter
+apply that last filter again to double the effect on the blue sky
+re-run the most recent filter on layer 3 right now
+stack one more identical pass of the previous filter on the left half
+
+# editor.filter.rgb-noise
+sprinkle raw red green and blue digital static speckles across the frame
+add harsh color-channel sensor static like a cheap webcam in a pitch black room
+dirty up this clean render with independent red green and blue pixel noise
+cover the flat background in gritty color digital static dots
+simulate high-gain digital camera sensor noise with tiny red green and blue specks
+add synthetic three-channel color static evenly across the layer
+roughen the smooth gradient with independent red green and blue pixel snow
+give this night shot raw digital chroma static in primary color dots
+sprinkle random red green and blue pixel snow like a bad digital video feed
+break up the sterile flat fill with crisp three-channel color noise
+inject raw digital sensor static with distinct red green and blue speckles
+add gritty electronic color-channel static across the shadows
+make the smooth poster background look noisy with scattered primary-color digital dots
+add fine random fluctuations directly to the red green and blue channels
+simulate an over-boosted digital sensor full of multicolored electronic static
+sprinkle tiny random red green and blue specks over the entire canvas
+give the graphic a raw electronic snow texture in three color channels
+add pure digital channel noise to stop smooth gradients from banding
+roughen this flat illustration with synthetic red green and blue speckle static
+dirty up the picture with harsh digital primary-color sensor snow
+color channel static
+digital sensor noise
+electronic snow filter
+three-channel static
+webcam low-light noise
+raw color speckles
+red green blue static
+digital chroma snow
+synthetic sensor grain
+primary channel noise
+sensor static
+color snow
+digital specks
+channel noise
+webcam noise
+pixel snow
+electronic grit
+raw noise
+three-channel grit
+so i am making a lo-fi digital graphic and i want to sprinkle raw red green and blue static speckles across the background like a cheap webcam in the dark
+wait not organic 35mm film grain and not hue-saturation-value jitter i specifically want raw independent red green and blue channel digital static
+the smooth gradient on this banner has weird banding so can you add a tiny amount of three-channel digital sensor noise to break it up
+um can you dirty up this overly clean 3D render with harsh electronic color snow across the shadows
+honestly i want that ugly high-ISO digital camera sensor static where you see tiny red green and blue dots everywhere
+i tried analog film grain earlier and it looked too soft and warm what i really want is crisp synthetic red green and blue pixel snow
+hey could you add random independent pixel noise across the red green and blue channels of this flat gray layer
+this security-camera mockup needs gritty multicolored electronic sensor static over the whole frame
+add some rbg noise to this background
+sprinkle digital rgb nosie across the pic
+apply raw r g b static noise pls
+give it cheap webcam rgb niose
+dirty up the gradient with rg b noise
+add subtle three channel rgb nois
+make it look like digital sensor rbg noise
+add light red green and blue channel static across the dark gray backdrop
+sprinkle heavy multicolored digital sensor snow over the black night photo
+inject subtle three-channel pixel static into the smooth blue gradient
+add harsh primary-color electronic noise to the shadowy left side
+put fine independent red green and blue static speckles across the whole square frame
+
+# editor.filter.ripple
+make the reflection in the window wiggle in tiny horizontal wavy lines
+distort the photo like you are looking through textured bathroom privacy glass
+give the street scene gentle side-to-side wavy wiggles like heat rising off hot asphalt
+make the vertical lines undulate back and forth in small rhythmic wave creases
+warp the picture with fine horizontal water-breeze shimmer lines
+give the portrait a subtle wavy glass distortion moving evenly across the frame
+make the straight text squiggle gently side to side like a wavy reflection on a canal
+bend the photo into tight rhythmic vertical or horizontal wavy bands
+add a shimmering heat-haze wiggle across the desert horizon
+make the image look viewed through ribbed wavy shower glass
+distort the reflections with crisp repeating sine-wave wiggles across the whole layer
+give this poster a retro wavy-mirror funhouse shimmer along one axis
+make the buildings wobble gently in fine parallel wavy lines
+warp the photo with subtle horizontal sawtooth wiggles like a breeze brushing a puddle
+turn the flat reflection into undulating horizontal wave ridges
+add fine parallel wavy distortion lines running uniformly across the canvas
+make the scene look submerged under gently trembling shallow water
+give the typography a groovy wavy wobble from side to side
+distort the portrait with tight rhythmic glass-wave wiggles
+make the straight edges snake gently in even parallel wavy lines
+wavy glass effect
+heat haze wiggle
+ribbed glass distortion
+sine wave warp
+water shimmer lines
+parallel wave wobble
+canal reflection effect
+wavy mirror filter
+sawtooth wiggle
+textured glass warp
+wavy glass
+heat shimmer
+make wavy
+wiggle lines
+ribbed glass
+gentle wobble
+water wiggle
+sine warp
+wavy bands
+shimmer warp
+so i took a photo of a neon sign reflected in a puddle and i want to make the reflection wiggle gently side to side in fine parallel wavy lines like a breeze hit the water
+wait not concentric circular pond rings spreading out from a drop i want straight parallel wavy wiggles across the whole surface like looking through rippled glass
+i am designing a summer desert poster and i want the horizon to shimmer with subtle horizontal heat-haze wiggles
+um can you distort this portrait so it looks like you are viewing it through wavy textured bathroom privacy glass
+honestly the straight text looks too stiff so give it a groovy gentle side-to-side sine-wave wobble
+i tried circular pond waves earlier and it warped from the center out what i really want is uniform parallel wavy distortion across the whole frame
+hey could you add fine horizontal wavy glass wiggles to this canal reflection photo
+this psychedelic album cover needs rhythmic wavy lines snaking evenly across the portrait
+apply a gentle riple distortion to the water
+make it look like wavy glass with rippl pls
+add horizontal ripel wiggles to the reflection
+distort the desert horizon with heat riple
+give the text a groovy ripplle wobble
+apply sine wave riple across the photo
+wavy shower glass rippel effect on this
+make the blue puddle reflection wiggle horizontally with gentle parallel wave lines
+add tight vertical ribbed-glass wavy distortion across the white text banner
+give the orange desert horizon a subtle horizontal heat-shimmer wiggle
+warp the neon pink sign with medium-strength parallel wavy wiggles
+apply light side-to-side wavy glass distortion across the bottom half of the lake photo
+
+# editor.filter.scanlines-crt
+make this screenshot look like it is playing on a bulky 1980s tube television
+overlay crisp horizontal raster lines and vintage phosphor glow like an old arcade cabinet
+give the photo that retro living-room TV screen texture with dark horizontal line gaps
+make this modern game art look displayed on an antique curved monitor from the nineties
+add fine evenly spaced horizontal cathode-ray tube lines across the entire picture
+give the portrait a nostalgic VHS-on-a-glass-TV-set display look
+turn this neon graphic into a glowing retro arcade monitor screen with horizontal scan bars
+overlay subtle dark horizontal display lines like photographing a vintage computer screen
+make the photo feel like a late-night broadcast viewed up close on an old tube set
+add authentic retro raster lines so the colors glow like phosphor strips on glass
+give this synthwave poster an authentic 1980s arcade screen horizontal line grid
+make the digital illustration look projected on a dusty old surveillance tube monitor
+add crisp horizontal television line interleaving across the whole image
+give the snapshot that nostalgic retro gaming screen texture with thin dark scan bars
+make the artwork look like a still frame paused on an old glass television
+overlay vintage cathode-ray monitor lines with a faint glowing tube screen vibe
+turn this bright cityscape into a retro 90s TV broadcast screen with horizontal lines
+add fine dark horizontal monitor lines to give the graphic an analog video texture
+make this portrait look captured off a glowing vintage television tube
+give the scene classic horizontal raster scan bars like an old basement arcade machine
+tube TV effect
+arcade monitor lines
+retro phosphor screen
+cathode ray tube look
+raster line overlay
+vintage television screen
+90s monitor texture
+interlaced TV lines
+phosphor raster effect
+old TV screen filter
+tube TV
+arcade screen
+raster lines
+retro monitor
+TV lines
+phosphor look
+old television
+scan bars
+vintage screen
+cathode tube
+so i drew some pixel art for a retro game cover and i want it to look like it is actually glowing on an old bulky 1980s arcade tube monitor with horizontal dark lines across it
+wait not jagged broken glitch tears where the picture falls apart i just want clean horizontal raster lines like looking up close at a vintage glass television
+i am making a synthwave poster and the photo looks way too smooth can you overlay classic cathode-ray tube monitor lines across the whole thing
+um can you give this neon portrait that nostalgic late-night 90s television screen texture with crisp evenly spaced horizontal scan bars
+honestly it would look way cooler if it felt like a still frame photographed directly off an old basement tube TV
+i tried adding glitch tearing earlier and it messed up the face too much what i really want is neat retro phosphor television lines
+hey could you put subtle horizontal vintage monitor lines over this security-camera style shot
+my friend wants his electronic music cover to look like a glowing retro glass TV screen with fine dark horizontal lines
+add retro crt scanliens to this art
+make it look like an old tube tv with scanlnes
+apply vintage arcade scanline crt pls
+overlay horizontal crt scanliens across the pic
+give it 80s monitor scanliens and phosphor glow
+retro television scanlne crt effect
+put fine dark crt scanliens over the portrait
+overlay fine horizontal retro tube-TV lines across the pink and cyan synthwave poster
+give the green surveillance photo heavy dark cathode-ray monitor scan bars
+add subtle vintage 1990s television raster lines over the dark cityscape
+make the red arcade graphic look displayed on a glowing curved tube screen with crisp horizontal lines
+put thin dark horizontal monitor lines across the entire square album cover
+
+# editor.filter.sharpen
+this snapshot is slightly soft give it one quick crispness boost right away
+make the edges pop a bit more with a simple straightforward clarity pass
+give this handheld photo a fast one-step crispness touch-up
+tighten up the slightly mushy details quickly without messing with complex sliders
+make the blurry pet photo look a little crisper in one easy step
+give the whole picture a quick clean focus boost so it prints nicely
+bring back a bit of crisp bite to this slightly soft street shot
+make the fine details stand out better with a simple quick sharpening pass
+tighten the soft edges on this product photo quickly so it looks cleaner
+give this resized web image one quick snap of extra crispness
+make the slightly fuzzy landscape look noticeably crisper right away
+add a fast straightforward edge-crispness boost to this portrait
+clean up the slight softness from resizing with one simple pass
+give the text and architecture in this photo a quick crisp lift
+make this slightly out-of-focus vacation shot look tighter and cleaner
+add a simple instant crispness boost without overcomplicating things
+bring out the soft fur and whiskers quickly with a straightforward focus lift
+give this dull smartphone photo one quick pass to tighten the details
+make the slightly hazy details snappier in a single quick step
+give the whole photo a clean straightforward crispness lift
+quick crispness
+simple focus boost
+instant crispness
+fast edge tighten
+basic crisp filter
+quick detail lift
+straightforward crisp
+one-step focus
+simple crispness
+quick snap
+make crisp
+quick focus
+crisp up
+tighten edges
+less fuzzy
+snap focus
+crisp it
+quick detail
+tighten up
+more crisp
+so i just resized this photo down for my blog and it looks a tiny bit soft can you give it one quick straightforward crispness boost
+wait i dont want to mess with radius and threshold sliders or a neutral gray overlay layer i just want the fast simple one-step crispness filter
+my dog moved slightly when i snapped this picture so give the whole shot a quick clean focus lift to tighten up his fur
+um can you make this slightly mushy product photo look a bit crisper right away nothing complicated
+honestly this street shot just needs one fast pass to make the edges snappier before i export it
+i tried unsharp mask earlier and got confused by all the technical sliders just give me the quick simple crispness boost instead
+hey could you tighten the slightly fuzzy details on this vacation landscape in one straightforward step
+this portrait came out a hair soft from my phone camera so give it a quick crispness touch-up
+shrapen this slightly soft photo quickly
+give the dog pic a quick shrapen pls
+apply simple shrapen to tighten the edges
+make this fuzzy shot crisper with shapen
+one quick shrapen pass on the resized image
+shrapen it up a bit without sliders
+fast shrapen boost on the landscape
+give the slightly soft brown dog portrait one quick crispness lift
+apply a fast straightforward crispness boost to the resized blue skyline photo
+tighten the slightly fuzzy edges on the white ceramic mug product shot
+give the autumn forest photo one simple snap of extra focus
+make the slightly soft street sign on the left look crisper quickly
+
+# editor.filter.sketch
+pencil drawing effect
+hand-drawn pencil filter
+shaded pencil filter
+notebook drawing effect
+apply hand drawn sktech filter on white paper
+
+# editor.filter.smooth-skin
+even out the rough pore texture on her cheeks while keeping her eyes lashes and lips razor sharp
+soften the blotchy skin texture across his face automatically without blurring his hair or eyebrows
+make the complexion look rested and silky while preserving natural pores and crisp facial features
+gently airbrush the uneven skin tone on this close-up portrait without touching the eyes
+give the model's face a magazine-ready soft complexion while leaving lips and brows untouched
+tone down the harsh lighting texture on the forehead and cheeks automatically
+make her skin look calmer and more even while keeping the portrait natural and not plastic
+automatically detect the face and soften rough skin texture without losing sharp eyelashes
+give this studio headshot a polished rested complexion while keeping real skin texture intact
+soften the bumpy skin texture on the chin and nose while leaving hair strands crisp
+make the complexion look silky and well-rested automatically across the whole portrait
+calm down the harsh pore shadows on this close-up face without blurring the eyes or mouth
+give this senior portrait a gentle even complexion that still shows natural skin detail
+soften rough dry skin patches automatically while keeping eyebrows and jewelry sharp
+make the wedding portrait's complexion look luminous and even without looking fake
+automatically smooth out uneven skin texture across the face and neck while sparing the eyes
+reduce harsh facial texture under studio strobes while preserving crisp lips and hair
+give this work profile headshot a clean rested complexion automatically in one step
+soften the coarse skin grain on his cheeks while keeping his beard and eyes completely sharp
+make her complexion look gently polished and rested without wiping out natural pores
+skin airbrush
+complexion softener
+porcelain skin filter
+auto face softener
+beauty skin filter
+pore softener
+magazine complexion
+rested skin look
+portrait complexion smooth
+natural skin polish
+soften complexion
+airbrush skin
+even complexion
+rested face
+polish skin
+softer pores
+silky skin
+calm texture
+headshot polish
+gentle airbrush
+so i shot a close-up corporate headshot under harsh office lights and the pore texture on his forehead and cheeks looks really rough can you soften the skin automatically while keeping his eyes and beard sharp
+wait i dont need to click individual red pimples or draw under-eye lines i just want the automatic filter that finds the skin by itself and makes the complexion look rested without blurring eyes lips or hair
+this bridal portrait is super sharp and every tiny uneven patch on her cheeks shows up can we gently even out her complexion while keeping natural pores
+um can you automatically soften the skin texture across the face and neck without making her look like a blurry plastic doll
+honestly i tried blurring the face manually and it ruined her eyelashes so use the automatic complexion softener that leaves eyes and brows completely crisp
+i want this close-up portrait to look magazine-ready and well-rested by calming down the rough skin texture automatically
+hey could you give the model's face a silky polished complexion while keeping her lips hair and jewelry sharp
+this selfie has really harsh texture on the cheeks and nose so automatically soften the skin while preserving natural detail
+smoth skin on this headshot pls
+apply auto smoooth skin keeping eyes sharp
+soften her complexion with smoth skni
+give the portrait natural smoothe skin
+auto smoth skin on cheeks and forehead
+make his face look rested with smothskin
+gentle smoooth skni without blurring lashes
+automatically soften the rough skin texture on the bride's cheeks and forehead while keeping her eyes crisp
+even out the complexion on the close-up headshot with subtle pore softening
+give the man's face in the studio portrait a rested even complexion while leaving his brown beard sharp
+soften the uneven skin texture across the model's face and neck without touching her red lips
+apply gentle automatic complexion softening to the portrait on the right side
+
+# editor.filter.spread
+scatter the neighboring pixels randomly so the photo looks viewed through sandblasted frosted glass
+jostle adjacent pixels out of place for a gritty stippled spray-paint scatter texture
+shuffle nearby pixels randomly within a small radius like looking through textured shower glass
+make the sharp edges dissolve into a dusty scattered spray of displaced original pixels
+break up the crisp boundaries by randomly swapping local pixels like fine stippled frost
+give this portrait a grainy frosted-window look by scattering its own pixels outward
+spray the edges loosely into a speckled sandblasted mist without adding new colors
+disperse neighboring pixels randomly so the whole frame looks coarsely dusted and textured
+make the subject look like it is fading into scattered dry sand particles
+dissolve the clean outlines by randomly shuffling pixels slightly out of position
+give the graphic a misty airbrushed-speckle texture made purely from its own scattered pixels
+scatter local pixels into a fuzzy frosted-glass grain without smoothly blurring them
+make the logo edges look rough and stippled like ink splattered on coarse blotting paper
+jiggle neighboring pixels randomly across a small neighborhood for a grainy frosted look
+turn the sharp photo into a dreamy dusted scatter of displaced color specks
+break the smooth surface into a rough sandblasted windowpane texture by swapping nearby pixels
+make the silhouette look like it is dissolving into tiny blown dust specks
+scatter the photo's own pixels loosely around their original spots for a stippled frost look
+disperse sharp edges into a noisy speckled mist like viewing through pebbled glass
+give this backdrop a soft stippled frosted-glass grain by randomly swapping local pixels
+frosted glass scatter
+pixel scatter filter
+sandblasted glass look
+disperse pixels
+pixel shuffle filter
+stippled frost effect
+pebbled glass filter
+pixel spray effect
+diffuse scatter filter
+random pixel swap
+scatter pixels
+sandblast look
+pixel spray
+disperse edges
+pebbled glass
+pixel shuffle
+stippled mist
+dusty scatter
+frost edges
+so i want this window photo to look like you are viewing the street through coarse sandblasted frosted glass where the photo's own pixels get scattered randomly out of place
+wait not smooth gaussian blur and not adding rainbow RGB static on top i want the filter that literally swaps and scatters the image's own neighboring pixels around within a radius
+i am making an eerie poster and i want the edges of the figure to dissolve into tiny scattered dust specks like dry sand blowing away
+um can you shuffle nearby pixels randomly so the sharp outlines break up into a gritty stippled mist without adding any new colors
+honestly regular blur looks too creamy here so scatter the local pixels loosely like looking through pebbled shower glass
+i tried adding noise earlier but that painted new dots over the photo what i really want is the frosted scatter effect that just jostles the existing pixels around
+hey could you disperse the edges of this logo into a rough speckled spray-paint texture
+this background would look awesome with a grainy sandblasted frosted-window scatter across the whole frame
+apply a frosted glass spraed filter to this
+scatter the pixels with spred pls
+make the edges dusty using sprad filter
+give it a sandblasted spraed pixel look
+shuffle nearby pixels with spred effect
+pebbled glass spraed on the background
+dissolve the outlines using sprade filter
+scatter the neighboring pixels of the blue window photo by a small 4 pixel radius
+disperse the edges of the black silhouette into a heavy 15px frosted sandblasted mist
+apply a subtle 3px pixel scatter across the green forest backdrop like pebbled glass
+shuffle local pixels randomly over the selected portrait area with an 8 pixel radius
+give the red logo a gritty 10px stippled spray-scatter edge distortion
+
+# editor.filter.tilt-shift
+keep one thin horizontal band of cars razor sharp and blur the top and bottom heavily
+fake a miniature lens plane so the real buildings look like plastic dollhouse blocks
+blur the upper sky and lower foreground sharply while leaving a narrow strip in crisp focus
+give this bridge photo that playful toy-town illusion with shallow focus above and below
+keep only the middle band of the cityscape sharp and fade the rest into heavy creamy blur
+create a selective narrow plane of focus across the train station so everything looks pocket-sized
+turn the real beach umbrellas into miniature toys by blurring the top and bottom bands
+isolate a thin slanted strip of crisp focus and heavily defocus the foreground and distance
+apply a narrow focus-band blur so the sailboats look like tiny bath toys
+fake an optical swing-lens focus slice across the middle of this aerial cityscape
+blur everything above and below a slim focal strip to make real cars look like tiny models
+give this overhead park photo a charming miniature-world focus strip
+toy town filter
+diorama blur
+miniature lens effect
+swing-lens blur
+tiny world blur
+shallow strip focus
+focus strip
+band blur
+narrow focus
+wait not blurring everything evenly and not cutting out just one person for background blur i want that classic miniature diorama trick with a narrow strip of sharp focus and heavy blur above and below
+i love how aerial shots of harbors look like little handcrafted scale models when you blur the top and bottom bands heavily can we do that here
+um can you keep just the middle horizontal row of houses crisp and fade the foreground and sky into strong shallow focus
+i tried regular background blur earlier and it picked out one car instead of giving me a clean focus strip across the scene
+hey could you apply a selective narrow focus band across this train yard so it feels like a miniature toy set
+apply toy town tilt shfit blur pls
+narrow focus band tlitshift blur
+keep a narrow horizontal strip sharp across the middle of the red bridge and blur top and bottom
+turn the blue harbor full of boats into a miniature toy diorama with heavy upper and lower blur
+focus tightly on the yellow school bus band in the center and fade the foreground and skyline
+give the green park aerial shot a slanted miniature focus band across the middle
+make the gray train yard look like a tiny tabletop model with a narrow central strip in focus
+
+# editor.filter.touch-up-portrait
+clear up the red blemishes shiny forehead and tired dark circles under his eyes
+retouch this headshot by zapping the stray pimples and lightening the under-eye shadows
+clean up the temporary spots and oily glare on her nose without changing her face shape
+detect the red breakouts on her chin so i can remove them and keep her natural freckles
+brighten the tired dark bags under my eyes and clear away a few stubborn red spots
+give this graduation portrait a quick blemish cleanup and tone down the forehead shine
+spot-remove the breakouts on his cheeks while leaving his moles intact unless i click them
+freshen up this tired selfie by lifting the under-eye shade and clearing small blemishes
+clean up the shiny T-zone and temporary acne spots on this close-up headshot
+automatically ring the red blemishes so i can clear them and lighten the shadow under each eye
+remove the stray pimples and oily forehead reflections from this wedding portrait
+help this sleepy portrait look awake by brightening under-eye shadows and zapping spots
+clear the sudden breakout on her cheek without altering her jawline or erasing freckles
+fix the shiny nose glare tired eyes and small red spots on this profile photo
+tidy up the blemishes and dark under-eye circles on a separate layer i can fade later
+take away the temporary red bumps and forehead shine while keeping the portrait natural
+retouch the spots and dark eye bags on this corporate headshot without plastic smoothing
+clean up the few blemishes on his forehead and gently lift the shadows beneath his eyes
+freshen this family portrait by clearing red spots shine and tired under-eye shadows
+spot-clean the face blemishes and brighten under the eyes without reshaping anything
+portrait blemish remover
+headshot retouch tool
+spot and eye-bag fix
+acne and shine cleanup
+face retouch workflow
+under-eye and spot fix
+blemish ring remover
+clean up portrait spots
+portrait freshener
+retouch spots and eyes
+clear pimples
+retouch face
+fix eyes
+zap spots
+less shine
+freshen headshot
+spot cleanup
+so i have a big breakout on my chin in this graduation photo and my eyes look super tired can you open the tool that spots red blemishes automatically and lets me lighten under my eyes
+wait not the automatic whole-face skin smoother that blurs pores everywhere i specifically need the portrait cleanup tool that rings red spots lets me leave freckles alone and brightens under-eye shadows
+my forehead is super shiny from the camera flash and there are three red pimples on my cheek can we retouch this portrait on a separate layer
+um can you freshen up this corporate headshot by clearing temporary spots reducing nose shine and lifting the dark circles under his eyes without changing his face shape
+honestly i want to keep my natural moles and freckles so open the portrait retoucher where red blemishes get circled and i can undo any ring i want
+i tried smoothing the whole face earlier and the stubborn red spots were still visible so let us use the dedicated portrait blemish and under-eye tool instead
+hey could you help me zap the acne spots and draw a quick line under each eye to brighten the tired shadows on this selfie
+this wedding portrait has a little oily forehead glare and two blemishes near the brow that need cleaning up
+open touhc up portrait to fix these spots
+clean up pimples with touch up potrait pls
+freshen tired eyes using tuch up portrait
+run touchup portrat for blemishes and shine
+fix under eye bags with touch up portait
+remove red spots using toch up portrait
+open portrait touhc-up for this headshot
+clear the three red blemishes on her cheek and lighten the dark circles under both eyes
+remove the oily forehead shine and small spot near the left eyebrow on this headshot
+freshen up the bride's portrait by clearing red spots while keeping her natural freckles
+lighten the tired shadows beneath his eyes and zap the two pimples on his chin
+clean up the small blemishes and shiny nose glare on this close-up studio portrait
+
+# editor.filter.twirl
+twist the center of this photo into a tight spiral whirlpool like stirring wet paint
+swirl the colorful stripes around the middle like a giant peppermint lollipop
+spin the pixels into a hypnotic vortex funnel pulling inward from the center
+warp the portrait's face into a goofy spiraling cartoon cyclone
+bend the straight grid lines into a swirling marble cake pattern around the midpoint
+twist the clouds into a dramatic spiraling tornado vortex right in the middle
+curl the neon colors tightly around the center like a spinning galaxy arm
+give this abstract texture a groovy 1960s tie-dye spiral twist
+swirl the reflection in the water like somebody stirred the pond with a stick
+wind the center of the photograph tightly clockwise into a coiled spiral
+create a psychedelic spiral distortion twisting outward from the middle of the frame
+bend the flower petals into a whirling pinwheel vortex around the center
+twist the background colors into creamy swirled gelato ribbons
+distort this selfie into a silly cartoon whirlpool vortex in the middle
+coil the straight stripes into a tight spiral seashell swirl around the center
+give the painted canvas a dramatic swirling cyclone twist right down the middle
+warp the geometric pattern into a mesmerizing clockwise spiral vortex
+twist the smoke trails into a tight spinning corkscrew pattern
+curl the bright fireworks into a playful coiled spiral around the midpoint
+swirl the whole middle of the image into a psychedelic spinning vortex
+swirl distortion
+vortex warp
+whirlpool effect
+spiral twist filter
+stir paint warp
+cyclone swirl
+pinwheel twist
+psychedelic spiral
+coiled vortex
+corkscrew warp
+swirl it
+spiral warp
+whirlpool twist
+vortex center
+twist middle
+stir pixels
+spiral twist
+cyclone warp
+coil center
+spin twist
+so i have a colorful striped abstract background and i want to twist the middle of it into a groovy spiral like stirring two colors of paint together in a can
+wait not radial spin blur that smears everything out of focus i want the actual crisp pixels twisted into a coiled whirlpool vortex around the center
+my kid wants to make a silly caricature by swirling the middle of his portrait into a goofy cartoon cyclone
+um can you coil these neon clouds around the center point like a glowing spiral galaxy
+honestly this straight checkerboard looks way too rigid so twist the midpoint into a hypnotic psychedelic whirlpool
+i tried radial blur earlier and it got super blurry what i really want is a sharp spiraling lollipop twist in the center
+hey could you swirl the bright colors in this tie-dye photo tightly clockwise around the middle
+this water reflection would look super cool twisted into a coiled vortex like someone stirred it with a giant spoon
+apply a spiral trwil warp to the center
+twist the stripes with twril pls
+make a whirlpool vortex using twirl distortion
+swirl the middle with trwil effect
+give the portrait a goofy twril twist
+psychedelic twirl vortex on the background
+coil the pixels around center with twilr
+twist the blue and white stripes clockwise by 180 degrees into a tight spiral vortex
+swirl the center of the pink and yellow paint texture counterclockwise into a coiled whirlpool
+warp the middle of the green abstract grid with a gentle 60 degree spiral twist
+coil the bright orange flames tightly around the center into a dramatic cyclone
+apply a playful 120 degree spiral whirlpool twist right over the middle of the portrait
+
+# editor.filter.unsharp-mask
+sharpen this 12 megapixel portrait carefully with controllable amount radius and threshold sliders
+bring out crisp micro-contrast along the eyes and hair using classic darkroom edge sharpening
+give this final-size landscape print precise halo-free edge sharpening where i can dial the radius
+enhance the fine feather details on this bird photo with adjustable radius and threshold controls
+apply classic pro edge-contrast sharpening so smooth sky stays clean while details pop
+sharpen the architecture carefully by tuning amount radius and threshold so edges do not halo
+give this slightly soft macro flower shot controlled darkroom-style edge sharpening
+boost local edge crispness with full control over pixel radius and noise threshold
+tighten the fine textures in this product photo using classic three-slider sharpening
+prepare this high-res portrait for print with precise radius-based edge sharpening
+enhance the sharp boundaries of the mountain ridges while leaving flat clouds smooth via threshold
+give this scanned film photo authentic darkroom edge sharpening with fine radius control
+sharpen the eyelashes and fabric weave carefully without amplifying skin noise using threshold
+dial in crisp publication-grade edge contrast with adjustable strength radius and threshold
+bring back fine lens bite on this raw landscape using classic controlled halo-free sharpening
+sharpen the final resized export with exact radius and amount controls for crisp detail
+boost fine micro-edge contrast on this street photo while sparing flat walls with a threshold
+apply traditional darkroom edge enhancement with sliders for strength radius and threshold
+tighten the slightly soft telephoto wildlife shot using precise radius-controlled sharpening
+give this studio watch photo razor-sharp metallic edges using adjustable amount and radius
+darkroom edge sharpen
+radius threshold sharpen
+pro edge sharpening
+amount radius sharpen
+micro-contrast sharpen
+classic USM filter
+print sharpening
+threshold edge boost
+controlled sharpening
+USM filter
+pro sharpen
+radius sharpen
+darkroom sharpen
+controlled crisp
+edge sharpen
+print crisp
+fine sharpen
+USM pass
+threshold sharpen
+so i just resized this wildlife photo to its final print dimensions and it is a tiny bit soft i want the classic pro sharpening tool where i can set a small radius around 1 or 2 and raise the amount carefully
+wait not the one-click quick sharpen and not a neutral gray high-pass layer i specifically want the classic darkroom sharpening with amount radius and threshold sliders
+i need to sharpen this portrait for a magazine cover without turning the smooth skin grainy so i need a threshold slider to protect flat areas while crisping up the eyes
+um can you open the radius-controlled sharpening filter so i can dial in subtle edge contrast at 100 percent zoom without getting ugly halos
+honestly one-click sharpen is too blunt for this bird photo let me control the exact pixel radius and strength myself
+i learned to sharpen landscapes last with a radius of 1.5 and a moderate amount so open that classic three-slider sharpening tool please
+hey could you give this slightly soft macro photo controlled darkroom sharpening where i can fine-tune the radius and threshold
+this product watch shot needs crisp publication-grade edge sharpening with full control over amount radius and noise threshold
+apply unshrap mask with a small radius
+open unsharp msak to sharpen for print pls
+run classic unshrap msk with radius and threshold
+use unshrp mask on this soft landscape
+fine tune sharpness with unsharp msak
+apply subtle usnharp mask without halos
+classic darkroom unshrap mask on the portrait
+apply controlled edge sharpening with a 1.5 pixel radius and moderate amount to the portrait
+sharpen the blue sky landscape using a 2px radius and threshold of 4 so the clouds stay smooth
+tighten the fine feathers on the brown owl with a tight 1 pixel radius and high strength
+give the silver watch photo crisp metallic edge contrast at a 1.2 pixel radius
+sharpen the final black and white street print with a 2 pixel radius and zero halos
+
+# editor.filter.vignette
+the bright outer corners are pulling my eye away from her face darken the edges gently
+frame this moody portrait by dimming all four corners into a soft cozy shadow
+draw the viewer's focus straight to the couple in the middle by shading the perimeter
+the edges of this coffee table shot feel too bright and distracting soften them into dark shadows
+give this vintage portrait a classic darkroom edge falloff around the border
+dim the outer frame smoothly so the center glows like a spotlight in a dark theater
+add a subtle moody dark halo around the four corners to hold attention on the subject
+pull the eye inward on this street photo by gently darkening the surrounding edges
+give the wedding photo a romantic softly darkened perimeter framing the bride
+the bright white corners ruin the cozy mood fade the edges down into warm shadow
+frame this pet portrait nicely with a gradual dark border fading in from the corners
+add classic old-lens corner shading to make the middle of the landscape pop
+darken the four corners smoothly so the bright sky edges stop competing with the main subject
+give this still life a dramatic painterly edge shadow around the whole frame
+softly dim the outer border of the snapshot to create an intimate cinematic look
+close in the bright distracting edges with a gentle graduated shadow around the perimeter
+make the center of the forest path stand out by darkening all four outer corners
+add a soft dark framing fade around the borders like a classic studio portrait
+tone down the overly bright corners gradually so the eye stays locked on the face
+give this nostalgic black and white photo a gentle darkened corner frame
+corner darkening
+dark edge frame
+perimeter shadow
+focus-framing fade
+darkroom edge falloff
+soft dark border
+corner shading
+cinematic edge dim
+moody corner fade
+spotlight framing
+darken corners
+frame edges
+dim borders
+corner fade
+edge shadow
+moody edges
+border fade
+frame center
+soft corners
+so i love this portrait of my dog on the rug but the bright floorboards in all four corners keep pulling my eye away from his face can we gently darken the outer edges
+wait i dont want to brighten lens corners with lens correction and i dont want a spotlight cone i want to softly dim the perimeter so the frame pulls your eye right into the middle
+i am going for a cozy nostalgic darkroom look on this wedding shot so add a subtle gradual dark shadow around the four corners
+um the outer borders of this street scene feel way too bright and busy can you fade the edges down gently to frame the subject in the center
+honestly this black and white still life would look ten times more dramatic if the corners fell off into a soft velvety shadow
+i tried lowering overall brightness earlier and it made her face too dark what i really want is just darkening the four corners to frame the center
+hey could you close in the bright edges of this cafe photo with a gentle darkened border fade
+my moody studio headshot needs a classic soft dark edge falloff around the perimeter
+add a subtle vingette to darken the corners
+frame the portrait with a soft vignete pls
+darken the four corners using vigntte
+give this moody photo a dark vigenette
+apply gentle corner vigette around the edges
+soft dark vignett fade on the wedding shot
+add cinematic edge vignet to pull focus in
+darken all four corners of the warm portrait gently to frame the face in the center
+add a heavy dramatic dark edge falloff around the black and white street photo
+dim the bright white corners of the yellow flower shot into a subtle soft shadow
+apply a gentle dark perimeter frame around the green forest path
+fade the outer borders of the vintage monochrome portrait softly into shadow
+
+# editor.filter.waves
+drop a pebble in the middle of this photo so concentric circular water rings spread outward
+warp the image with round bullseye ripples expanding out from a center point like a pond
+make the reflection distort in concentric circular water rings radiating from the center
+create expanding circular pond waves spreading outward across the whole frame
+distort the photo like a raindrop just splashed right in the middle of a calm puddle
+radiate smooth concentric ring ripples outward from the center like a sound wave in water
+make the logo look submerged under expanding circular rings from a stone tossed in
+send concentric bullseye water ripples rolling smoothly out toward all four edges
+warp the portrait in rhythmic circular rings expanding outward from the middle
+simulate a pebble splash with round concentric waves pulsing away from a center point
+bend the reflection into widening circular pond rings radiating out from the middle
+make the bright moon reflection distort in concentric circular ripples across the lake
+create a hypnotic radial bullseye wave pattern spreading outward from the center
+distort the flat texture with smooth circular water-drop rings moving outward
+send expanding circular ripple rings across the glass surface from a central splash
+make the street scene wobble in concentric round waves like a puddle hit by rain
+warp the photo with rhythmic concentric rings pulsing smoothly out from the midpoint
+give this abstract graphic expanding circular pond-ripple distortion from the center
+make the reflection spread out in smooth round concentric waves from a single drop
+distort the scene with widening circular water rings radiating from the middle
+pebble drop waves
+concentric water rings
+bullseye ripple warp
+raindrop splash rings
+radial pond waves
+circular splash distortion
+expanding water rings
+stone in pond effect
+circular ripple warp
+pond rings
+pebble splash
+circular waves
+bullseye warp
+splash ripples
+ring waves
+pond waves
+radial rings
+so i took a photo of the autumn trees reflected in a quiet pond and i want it to look like somebody just dropped a pebble right in the middle sending concentric circular rings outward
+wait not straight parallel wavy lines like rippled glass i specifically want round concentric bullseye waves spreading outward from a center point like a raindrop splash
+i am making a music cover and i want the portrait to distort in smooth expanding circular rings pulsing out from the middle
+um can you warp this bright reflection with concentric circular pond waves radiating out toward the edges of the frame
+honestly straight horizontal ripples looked too much like bathroom glass what i really want is round expanding water-drop rings centered on the photo
+i tried twirling the center earlier and it twisted like a spiral instead of sending out clean circular pond ripples
+hey could you simulate a stone splashing into this calm lake photo with concentric circular waves spreading from the center
+this abstract blue background would look awesome warped into rhythmic concentric bullseye rings radiating outward
+apply circular pond wvaes from the center
+distort the reflection with concentric waevs pls
+add pebble drop wves rings to the lake
+make expanding bullseye waevs across the pic
+raindrop splash circular wvaes effect
+warp the water with concentric wve rings
+radial pond wvaes spreading from the middle
+send smooth concentric circular water rings outward from the center of the blue lake reflection
+warp the orange sunset puddle with gentle expanding bullseye waves from the middle
+add dramatic pebble-splash circular rings radiating outward across the black and white logo
+distort the green reflection in widening concentric pond waves starting from the center point
+apply subtle concentric raindrop rings pulsing outward across the calm water photo

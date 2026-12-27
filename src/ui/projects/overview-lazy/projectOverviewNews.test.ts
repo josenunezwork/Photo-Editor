@@ -49,11 +49,11 @@ describe('sinceVisit', () => {
 });
 
 const ids = (chosen: readonly string[], blocked: readonly string[] = []): ProjectStageIds =>
-  ({ chosen: new Set(chosen), edited: new Set(), checked: new Set(), delivered: new Set(), blocked: new Set(blocked) });
+  ({ chosen: new Set(chosen), edited: new Set(), checked: new Set(), delivered: new Set(), blocked: new Set(blocked), todo: new Set(chosen.filter(id => !blocked.includes(id))) });
 const receipt: ProjectExportReceipt = { id: 'r', projectId: 'p', projectCreatedAt: 1, at: 1, delivery: 'folder', total: 40, requested: 28, failed: 2, unrequested: 10, outcome: 'stopped' };
 const job = (id: string, createdAt: number, status: string, over: object = {}) => ({ id, createdAt, status, ...over }) as unknown as AutomationJobRecord;
 const health = (over: Partial<ProjectHealthInput> = {}) => projectHealth({
-  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2 }, receipt: null, jobs: [], storage: null, unreadable: [], unsaved: new Set(), ...over,
+  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2, readyToDeliver: 2, deliveredEditedOnly: false }, receipt: null, jobs: [], storage: null, unreadable: [], unsaved: new Set(), ...over,
 });
 
 describe('projectHealth', () => {
@@ -61,9 +61,13 @@ describe('projectHealth', () => {
     expect(health({ storage: { usageBytes: 79, quotaBytes: 100 }, jobs: [job('j', 1, 'succeeded')] })).toEqual([]);
   });
   it('after a failed export names what was missed, until those photos are delivered', () => {
-    const overview = { ids: ids(['a']), lastExport: 'stopped' as const, toDeliver: 12 };
+    const overview = { ids: ids(['a']), lastExport: 'stopped' as const, toDeliver: 12, readyToDeliver: 12, deliveredEditedOnly: false };
     expect(health({ overview, receipt })).toMatchObject([{ kind: 'export-short' }]);
-    expect(health({ overview: { ...overview, toDeliver: 0 }, receipt })).toEqual([]);
+    expect(health({ overview: { ...overview, toDeliver: 0, readyToDeliver: 0 }, receipt })).toEqual([]);
+    // After a partial edited export, untouched todo photos do not keep export-short alive once ready photos are settled.
+    const editedShort = { ids: ids(['a']), lastExport: 'partial' as const, toDeliver: 20, readyToDeliver: 1, deliveredEditedOnly: true };
+    expect(health({ overview: editedShort, receipt })).toMatchObject([{ kind: 'export-short' }]);
+    expect(health({ overview: { ...editedShort, toDeliver: 19, readyToDeliver: 0 }, receipt })).toEqual([]);
   });
   it('names a failed run only while it is the newest', () => {
     expect(health({ jobs: [job('old', 1, 'succeeded'), job('bad', 2, 'failed')] })).toEqual([{ kind: 'run-failed', jobId: 'bad' }]);
@@ -71,7 +75,7 @@ describe('projectHealth', () => {
   });
   it('names storage, paused results, unsaved edits and photos on another device', () => {
     const issues = health({
-      overview: { ids: ids(['a', 'b'], ['b']), lastExport: null, toDeliver: 1 }, storage: { usageBytes: 91, quotaBytes: 100 },
+      overview: { ids: ids(['a', 'b'], ['b']), lastExport: null, toDeliver: 1, readyToDeliver: 1, deliveredEditedOnly: false }, storage: { usageBytes: 91, quotaBytes: 100 },
       jobs: [job('full', 1, 'paused', { methodHold: { kind: 'storage-full' } })], unsaved: new Set(['a', 'rejected']),
     });
     expect(issues.map(issue => issue.kind)).toEqual(['not-here', 'results-full', 'storage-low', 'unsaved']);
