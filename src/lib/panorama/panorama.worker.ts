@@ -6,6 +6,7 @@
  * - Sends the finished picture in tiles, one at a time, so that it is never in memory as a whole.
  */
 
+import { createBitmapPixelReader } from './bitmapPixelReader';
 import { parseExifFocalLength, readExifFocalLength } from './exifFocalLength';
 import {
   computeGlobalColorGains,
@@ -90,33 +91,23 @@ function fitEdge(w: number, h: number, maxEdge: number): { readonly w: number; r
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
-async function decodeBitmap(file: File): Promise<ImageBitmap> {
+async function decodeBitmap(file: File, resize?: { readonly width: number; readonly height: number }): Promise<ImageBitmap> {
+  const base: ImageBitmapOptions = {
+    colorSpaceConversion: 'default',
+    imageOrientation: 'from-image',
+    premultiplyAlpha: 'none',
+  };
+  if (resize) {
+    try {
+      return await createImageBitmap(file, { ...base, resizeWidth: resize.width, resizeHeight: resize.height, resizeQuality: 'high' });
+    } catch { /* Fall back to full-size decode when resize options are unsupported. */ }
+  }
   try {
-    return await createImageBitmap(file, {
-      colorSpaceConversion: 'default',
-      imageOrientation: 'from-image',
-      premultiplyAlpha: 'none',
-    });
+    return await createImageBitmap(file, base);
   } catch {
     throw new Error(`Could not open ${stripExtension(file.name)}.`);
   }
 }
-
-/** The pixels of one part of a photo, in the size they are needed. */
-function readPixels(bitmap: ImageBitmap, x: number, y: number, w: number, h: number, dstW: number, dstH: number): Uint8Array {
-  const canvas = new OffscreenCanvas(dstW, dstH);
-  const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-  if (!ctx) throw new Error('Something went wrong. Try again.');
-  if (dstW !== w || dstH !== h) {
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-  }
-  ctx.drawImage(bitmap, x, y, w, h, 0, 0, dstW, dstH);
-  const data = ctx.getImageData(0, 0, dstW, dstH).data;
-  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-}
-
-const readScaled = (bitmap: ImageBitmap, outW: number, outH: number) => readPixels(bitmap, 0, 0, bitmap.width, bitmap.height, outW, outH);
 
 function stripExtension(name: string): string {
   const dot = name.lastIndexOf('.');
@@ -154,6 +145,8 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
   const features: FeatureSet[] = [];
   const matchGrays: GrayFloatImage[] = [];
   const unreadableNames: string[] = [];
+  const readPixels = createBitmapPixelReader();
+  const readScaled = (bitmap: ImageBitmap, outW: number, outH: number) => readPixels(bitmap, 0, 0, bitmap.width, bitmap.height, outW, outH);
   const report = (fraction: number, step: string) => post({ kind: 'progress', requestId, fraction, step });
 
   // 1. Decode photos strictly ONE AT A TIME, releasing each full-size bitmap at once.
@@ -337,9 +330,22 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
     }
   }
 
-  // Where the result has to be smaller than the photos, they are read at about 1.25 times its size: still crisp, less memory.
+  // Where the result has to be smaller than the photos, decode each photo once at ~1.25x output density: still crisp,
+  // half the bitmap memory, and 1:1 tile reads without re-downscaling every overlapping tile strip.
   const srcReadScale = fullUnitsPerOutPx > 1.35 ? Math.min(1, 1.25 / fullUnitsPerOutPx) : 1;
-  const readSource = (bitmap: ImageBitmap, x: number, y: number, w: number, h: number): RgbaSourceImage => {
+  const readPixels = createBitmapPixelReader();
+  const readSource = (bitmap: ImageBitmap, shot: StoredPanoramaShot, x: number, y: number, w: number, h: number): RgbaSourceImage => {
+    const bmpScaleX = bitmap.width / shot.fullWidth;
+    const bmpScaleY = bitmap.height / shot.fullHeight;
+    if (bitmap.width !== shot.fullWidth || bitmap.height !== shot.fullHeight) {
+      const sx = Math.max(0, Math.min(bitmap.width - 1, Math.floor(x * bmpScaleX)));
+      const sy = Math.max(0, Math.min(bitmap.height - 1, Math.floor(y * bmpScaleY)));
+      const sx1 = Math.max(sx + 1, Math.min(bitmap.width, Math.ceil((x + w) * bmpScaleX)));
+      const sy1 = Math.max(sy + 1, Math.min(bitmap.height, Math.ceil((y + h) * bmpScaleY)));
+      const sw = sx1 - sx;
+      const sh = sy1 - sy;
+      return { data: readPixels(bitmap, sx, sy, sw, sh, sw, sh), width: sw, height: sh, originX: sx, originY: sy, scaleX: bmpScaleX, scaleY: bmpScaleY };
+    }
     const width = srcReadScale < 1 ? Math.max(4, Math.round(w * srcReadScale)) : w;
     const height = srcReadScale < 1 ? Math.max(4, Math.round(h * srcReadScale)) : h;
     const scaleX = width / w;
@@ -357,13 +363,16 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
     if (readyTiles.length === 0 && futureTiles.length === 0) continue;
 
     const shot = made.shots[geom.cameras[c]!.shotIndex]!;
-    const bitmap = await decodeBitmap(shot.file);
+    const resize = srcReadScale < 0.95
+      ? { width: Math.max(4, Math.round(shot.fullWidth * srcReadScale)), height: Math.max(4, Math.round(shot.fullHeight * srcReadScale)) }
+      : undefined;
+    const bitmap = await decodeBitmap(shot.file, resize);
     try {
       for (const tile of readyTiles) {
         const sources = geom.cameras.map((_, camIdx): RgbaSourceImage | null => {
           const sb = tile.camBounds.get(camIdx);
           if (!sb) return null;
-          return camIdx === c ? readSource(bitmap, sb.x, sb.y, sb.w, sb.h) : strips.get(camIdx) ?? null;
+          return camIdx === c ? readSource(bitmap, shot, sb.x, sb.y, sb.w, sb.h) : strips.get(camIdx) ?? null;
         });
         const { x, y, w, h } = tile;
         const rgba = new Uint8Array(w * h * 4);
@@ -399,7 +408,7 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
         const top = Math.min(...needed.map(({ y }) => y));
         const right = Math.max(...needed.map(({ x, w }) => x + w));
         const bottom = Math.max(...needed.map(({ y, h }) => y + h));
-        if (right > left && bottom > top) strips.set(c, readSource(bitmap, left, top, right - left, bottom - top));
+        if (right > left && bottom > top) strips.set(c, readSource(bitmap, shot, left, top, right - left, bottom - top));
       }
     } finally {
       bitmap.close();

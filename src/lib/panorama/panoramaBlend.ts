@@ -25,6 +25,8 @@ export interface RgbGain {
   readonly r: number;
   readonly g: number;
   readonly b: number;
+  /** Shared radial vignetting exponent (`exp(vignette * r^2)` compensation, `r = 1` at corner); 0 when absent. */
+  readonly vignette?: number;
 }
 
 export interface RgbaSourceImage {
@@ -168,8 +170,9 @@ function sampleLinearBilinear(
 }
 
 /**
- * Solves per-camera linear-light R, G, B gain multipliers across all overlapping pairs using robust median log-ratios
- * + global weighted least squares, evening out both exposure and white balance with zero overall brightness drift.
+ * Solves per-camera linear-light R, G, B gain multipliers AND a shared radial vignetting exponent `v`
+ * (`I_corr = I_obs * g_c * exp(v * r^2)`) across all overlapping pairs via robust Huber IRLS + WLS,
+ * evening out exposure, white balance, and corner darkening with zero overall brightness drift.
  */
 export function computeGlobalColorGains(
   geom: SolvedPanoramaGeometry,
@@ -177,7 +180,7 @@ export function computeGlobalColorGains(
   previewsByCamera: readonly RgbaSourceImage[],
 ): readonly RgbGain[] {
   const M = geom.cameras.length;
-  if (M <= 1) return Array.from({ length: M }, () => ({ r: 1, g: 1, b: 1 }));
+  if (M <= 1) return Array.from({ length: M }, () => ({ r: 1, g: 1, b: 1, vignette: 0 }));
 
   // Sample overlapping pixels on a fast ~360 px panorama grid.
   const gridLong = 360;
@@ -187,12 +190,14 @@ export function computeGlobalColorGains(
   const stepX = bounds.uncroppedFullW / gw;
   const stepY = bounds.uncroppedFullH / gh;
 
-  // Store log-ratios per pair (a < b) and channel (0=R, 1=G, 2=B).
+  // Store interleaved (lr, dr2) samples per channel for each pair (a < b), plus luminance samples for joint vignetting IRLS.
   const pairMap = new Map<number, [number[], number[], number[]]>();
+  const vigSamples: { readonly ca: number; readonly cb: number; readonly lr: number; readonly dr2: number }[] = [];
   const rgbA = new Float32Array(3);
-  const rgbB = new Float32Array(3);
   const validCams: number[] = [];
   const validRgb: [number, number, number][] = [];
+  const validR2: number[] = [];
+  const camInvHalfDiagSq = geom.cameras.map((cam) => 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight));
 
   for (let gy = 0; gy < gh; gy += 1) {
     const Y = bounds.minY + (gy + 0.5) * stepY;
@@ -200,12 +205,17 @@ export function computeGlobalColorGains(
       const X = bounds.minX + (gx + 0.5) * stepX;
       validCams.length = 0;
       validRgb.length = 0;
+      validR2.length = 0;
       for (let c = 0; c < M; c += 1) {
-        const pt = panoramaPointToSource(geom.cameras[c]!, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
+        const cam = geom.cameras[c]!;
+        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
         if (!pt) continue;
         if (!sampleLinearBilinear(previewsByCamera[c]!, pt.u, pt.v, rgbA)) continue;
+        const dx = pt.u - cam.fullWidth * 0.5;
+        const dy = pt.v - cam.fullHeight * 0.5;
         validCams.push(c);
         validRgb.push([rgbA[0]!, rgbA[1]!, rgbA[2]!]);
+        validR2.push((dx * dx + dy * dy) * camInvHalfDiagSq[c]!);
       }
       if (validCams.length < 2) continue;
       for (let i = 0; i < validCams.length; i += 1) {
@@ -217,19 +227,81 @@ export function computeGlobalColorGains(
           if (!bucket) { bucket = [[], [], []]; pairMap.set(key, bucket); }
           const va = validRgb[i]!;
           const vb = validRgb[j]!;
-          rgbA[0] = va[0]; rgbA[1] = va[1]; rgbA[2] = va[2];
-          rgbB[0] = vb[0]; rgbB[1] = vb[1]; rgbB[2] = vb[2];
+          const dr2 = validR2[j]! - validR2[i]!;
           // Exclude dark shadows & clipped highlights where ratios distort.
+          let allOk = true;
           for (let ch = 0; ch < 3; ch += 1) {
-            const a = rgbA[ch]!;
-            const b = rgbB[ch]!;
+            const a = va[ch]!;
+            const b = vb[ch]!;
             if (a >= 0.015 && a <= 0.92 && b >= 0.015 && b <= 0.92) {
               const lr = Math.log(b / a);
-              if (Math.abs(lr) < 1.8) bucket[ch]!.push(lr);
+              if (Math.abs(lr) < 2.2) {
+                bucket[ch]!.push(lr, dr2);
+              } else allOk = false;
+            } else {
+              allOk = false;
+            }
+          }
+          if (allOk) {
+            const lumA = 0.2126 * va[0] + 0.7152 * va[1] + 0.0722 * va[2];
+            const lumB = 0.2126 * vb[0] + 0.7152 * vb[1] + 0.0722 * vb[2];
+            if (lumA >= 0.02 && lumA <= 0.88 && lumB >= 0.02 && lumB <= 0.88) {
+              const lr = Math.log(lumB / lumA);
+              if (Math.abs(lr) < 1.8) vigSamples.push({ ca, cb, lr, dr2 });
             }
           }
         }
       }
+    }
+  }
+
+  // Jointly solve shared radial vignetting exponent v >= 0 with luminance log-gains via 4-round Huber IRLS:
+  // k_a - k_b - v * (r2_b - r2_a) = ln(lum_b / lum_a).
+  let vignette = 0;
+  if (vigSamples.length >= 60) {
+    const stride = Math.max(1, Math.floor(vigSamples.length / 4000));
+    const dim = M + 1;
+    const Av = new Float64Array(dim * dim);
+    const bv = new Float64Array(dim);
+    let sol = new Float64Array(dim);
+    const huberDelta = 0.08;
+    for (let iter = 0; iter < 4; iter += 1) {
+      Av.fill(0);
+      bv.fill(0);
+      let used = 0;
+      for (let s = 0; s < vigSamples.length; s += stride) {
+        const smp = vigSamples[s]!;
+        const res = iter === 0 ? 0 : (sol[smp.ca]! - sol[smp.cb]! - sol[M]! * smp.dr2 - smp.lr);
+        const absRes = Math.abs(res);
+        const w = absRes <= huberDelta ? 1 : huberDelta / absRes;
+        const a = smp.ca;
+        const b = smp.cb;
+        const d = -smp.dr2;
+        Av[a * dim + a] = Av[a * dim + a]! + w;
+        Av[b * dim + b] = Av[b * dim + b]! + w;
+        Av[a * dim + b] = Av[a * dim + b]! - w;
+        Av[b * dim + a] = Av[b * dim + a]! - w;
+        Av[a * dim + M] = Av[a * dim + M]! + w * d;
+        Av[M * dim + a] = Av[M * dim + a]! + w * d;
+        Av[b * dim + M] = Av[b * dim + M]! - w * d;
+        Av[M * dim + b] = Av[M * dim + b]! - w * d;
+        Av[M * dim + M] = Av[M * dim + M]! + w * d * d;
+        bv[a] = bv[a]! + w * smp.lr;
+        bv[b] = bv[b]! - w * smp.lr;
+        bv[M] = bv[M]! + w * d * smp.lr;
+        used += 1;
+      }
+      if (used < 40) break;
+      for (let i = 0; i < M; i += 1) Av[i * dim + i] = Av[i * dim + i]! + 0.05;
+      // Gentle zero-prior keeps zero-vignette scenes clean while letting real 10-30% falloff recover accurately.
+      Av[M * dim + M] = Av[M * dim + M]! + 0.35;
+      const next = solveLinearSystem(Av, bv, dim);
+      if (!next) break;
+      sol = Float64Array.from(next);
+    }
+    const vRaw = sol[M]!;
+    if (Number.isFinite(vRaw) && vRaw >= 0.025) {
+      vignette = Math.min(0.45, vRaw);
     }
   }
 
@@ -239,15 +311,22 @@ export function computeGlobalColorGains(
     new Float64Array(M).fill(1),
   ];
 
-  // Solve per-channel log-gains k_i minimizing sum w_ij (k_i - k_j - median(ln(I_j/I_i)))^2 + reg * sum k_i^2.
+  // Shift stored (lr, dr2) samples in memory by `+ vignette * dr2` without re-projecting the grid.
   const A = new Float64Array(M * M);
   const rhs = new Float64Array(M);
+  // Keep global brightness anchored around mean frame radius (r^2 ~= 0.35) so lifting dark corners does not clip highlights.
+  const vigBrightNorm = vignette > 0 ? Math.exp(-vignette * 0.35) : 1;
   for (let ch = 0; ch < 3; ch += 1) {
     A.fill(0);
     rhs.fill(0);
     let edgesUsed = 0;
     for (const [key, buckets] of pairMap) {
-      const vals = buckets[ch]!;
+      const raw = buckets[ch]!;
+      const vals: number[] = [];
+      for (let k = 0; k < raw.length; k += 2) {
+        const lr = raw[k]! + vignette * raw[k + 1]!;
+        if (Math.abs(lr) < 1.8) vals.push(lr);
+      }
       if (vals.length < 20) continue;
       vals.sort((x, y) => x - y);
       // Trimmed mean around the median (middle 40%) rejects moving objects and suppresses quantization noise.
@@ -255,7 +334,7 @@ export function computeGlobalColorGains(
       const hi = Math.max(lo + 1, Math.ceil(vals.length * 0.7));
       let sum = 0;
       for (let t = lo; t < hi; t += 1) sum += vals[t]!;
-      const dAB = sum / (hi - lo); // target k_a - k_b = ln(I_b / I_a)
+      const dAB = sum / (hi - lo); // target k_a - k_b = ln(I_b / I_a) + v*(r2_b - r2_a)
       const ca = Math.floor(key / M);
       const cb = key % M;
       const w = Math.min(200, vals.length);
@@ -277,7 +356,7 @@ export function computeGlobalColorGains(
     for (let i = 0; i < M; i += 1) meanK += k[i]!;
     meanK /= M;
     for (let i = 0; i < M; i += 1) {
-      const gain = Math.exp(Math.max(-0.85, Math.min(0.85, k[i]! - meanK)));
+      const gain = Math.exp(Math.max(-0.85, Math.min(0.85, k[i]! - meanK))) * vigBrightNorm;
       channelGains[ch]![i] = Math.max(0.42, Math.min(2.35, gain));
     }
   }
@@ -286,6 +365,7 @@ export function computeGlobalColorGains(
     r: channelGains[0]![i]!,
     g: channelGains[1]![i]!,
     b: channelGains[2]![i]!,
+    vignette,
   }));
 }
 
@@ -521,6 +601,10 @@ export function computePanoramaSeamMap(
     const cam = geom.cameras[c]!;
     const prev = previewsByCamera[c]!;
     const gain = gains[c]!;
+    const vig = gain.vignette ?? 0;
+    const invHalfDiagSq = 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight);
+    const halfW = cam.fullWidth * 0.5;
+    const halfH = cam.fullHeight * 0.5;
     const valid = new Uint8Array(N);
     const srgb = new Float32Array(N * 3);
     for (let y = 0; y < sh; y += 1) {
@@ -533,11 +617,18 @@ export function computePanoramaSeamMap(
         if (!sampleLinearBilinear(prev, pt.u, pt.v, rgbTmp)) continue;
         const idx = row + x;
         valid[idx] = 1;
-        // Perceptual sRGB [0..1] after gain compensation.
+        let vg = 1;
+        if (vig > 1e-5) {
+          const du = pt.u - halfW;
+          const dv = pt.v - halfH;
+          const vx = vig * Math.min(1.15, (du * du + dv * dv) * invHalfDiagSq);
+          vg = 1 + vx * (1 + vx * (0.5 + vx * (1 / 6)));
+        }
+        // Perceptual sRGB [0..1] after gain and vignetting compensation.
         const o = idx * 3;
-        srgb[o] = linearToSrgbByte(rgbTmp[0]! * gain.r) * (1 / 255);
-        srgb[o + 1] = linearToSrgbByte(rgbTmp[1]! * gain.g) * (1 / 255);
-        srgb[o + 2] = linearToSrgbByte(rgbTmp[2]! * gain.b) * (1 / 255);
+        srgb[o] = linearToSrgbByte(rgbTmp[0]! * gain.r * vg) * (1 / 255);
+        srgb[o + 1] = linearToSrgbByte(rgbTmp[1]! * gain.g * vg) * (1 / 255);
+        srgb[o + 2] = linearToSrgbByte(rgbTmp[2]! * gain.b * vg) * (1 / 255);
       }
     }
 
@@ -1044,6 +1135,8 @@ function warpCameraIntoLinearTile(
   const gr = gain.r;
   const gg = gain.g;
   const gb = gain.b;
+  const vig = gain.vignette ?? 0;
+  const hasVig = vig > 1e-5;
   let validCount = 0;
 
   const swM1 = sw - 1;
@@ -1058,7 +1151,7 @@ function warpCameraIntoLinearTile(
   const fCam = cam.focalFullPx;
   const k1 = cam.k1;
   const hasK1 = Math.abs(k1) > 1e-7;
-  const invHalfDiagSq = hasK1 ? 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight) : 0;
+  const invHalfDiagSq = (hasK1 || hasVig) ? 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight) : 0;
   const isCyl = geom.projection === 'cylindrical';
   const backH = cam.planarBackH;
   const Rt = cam.Rt;
@@ -1174,6 +1267,16 @@ function warpCameraIntoLinearTile(
       const fx = bx - ix;
       const fy = by - iy;
       const o = di * 3;
+      let vg = 1;
+      if (hasVig) {
+        const du = u - halfFullW;
+        const dv = v - halfFullH;
+        const vx = vig * Math.min(1.15, (du * du + dv * dv) * invHalfDiagSq);
+        vg = 1 + vx * (1 + vx * (0.5 + vx * (1 / 6)));
+      }
+      const pGr = gr * vg;
+      const pGg = gg * vg;
+      const pGb = gb * vg;
 
       if (bicubic && ix >= 1 && iy >= 1 && ix < swM2 && iy < shM2) {
         if (d[(iy * sw + ix) * 4 + 3]! < 245) continue;
@@ -1206,9 +1309,9 @@ function warpCameraIntoLinearTile(
           + (SRGB_TO_LINEAR[d[p2 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p2 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p2 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p2 + 14]!]! * wx3) * wy2
           + (SRGB_TO_LINEAR[d[p3 + 2]!]! * wx0 + SRGB_TO_LINEAR[d[p3 + 6]!]! * wx1 + SRGB_TO_LINEAR[d[p3 + 10]!]! * wx2 + SRGB_TO_LINEAR[d[p3 + 14]!]! * wx3) * wy3;
 
-        rgb[o] = r > 0 ? r * gr : 0;
-        rgb[o + 1] = g > 0 ? g * gg : 0;
-        rgb[o + 2] = b > 0 ? b * gb : 0;
+        rgb[o] = r > 0 ? r * pGr : 0;
+        rgb[o + 1] = g > 0 ? g * pGg : 0;
+        rgb[o + 2] = b > 0 ? b * pGb : 0;
         valid[di] = 1;
         validCount += 1;
       } else {
@@ -1223,9 +1326,9 @@ function warpCameraIntoLinearTile(
         const w10 = fx * (1 - fy);
         const w01 = (1 - fx) * fy;
         const w11 = fx * fy;
-        rgb[o] = (SRGB_TO_LINEAR[d[i00]!]! * w00 + SRGB_TO_LINEAR[d[i10]!]! * w10 + SRGB_TO_LINEAR[d[i01]!]! * w01 + SRGB_TO_LINEAR[d[i11]!]! * w11) * gr;
-        rgb[o + 1] = (SRGB_TO_LINEAR[d[i00 + 1]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 1]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 1]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 1]!]! * w11) * gg;
-        rgb[o + 2] = (SRGB_TO_LINEAR[d[i00 + 2]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 2]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 2]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 2]!]! * w11) * gb;
+        rgb[o] = (SRGB_TO_LINEAR[d[i00]!]! * w00 + SRGB_TO_LINEAR[d[i10]!]! * w10 + SRGB_TO_LINEAR[d[i01]!]! * w01 + SRGB_TO_LINEAR[d[i11]!]! * w11) * pGr;
+        rgb[o + 1] = (SRGB_TO_LINEAR[d[i00 + 1]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 1]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 1]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 1]!]! * w11) * pGg;
+        rgb[o + 2] = (SRGB_TO_LINEAR[d[i00 + 2]!]! * w00 + SRGB_TO_LINEAR[d[i10 + 2]!]! * w10 + SRGB_TO_LINEAR[d[i01 + 2]!]! * w01 + SRGB_TO_LINEAR[d[i11 + 2]!]! * w11) * pGb;
         valid[di] = 1;
         validCount += 1;
       }
