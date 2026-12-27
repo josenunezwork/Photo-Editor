@@ -178,7 +178,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
   // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
   // 2026-12-27: raised from 24 kB; Move a Thing compares two looks of the finder and closes its holes here (24.50 kB measured).
-  'worker-lazy/otherPhoto.worker': 25 * KB,
+  // 2026-12-27: raised from 25 kB; Move a Thing takes a photo with even ground apart into ground, shade and thing here (about 4 kB more).
+  'worker-lazy/otherPhoto.worker': 30 * KB,
   'worker-lazy/openRasterLooksDifferent.worker': 5 * KB,
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).

@@ -13,7 +13,7 @@ import type { CutThing, PhotoPixels, PixelBox } from '@/ui/dialogs/add-from-phot
 /** Room round the thing that is looked at, as shares of its longer side: with other things close by only the nearer ground is even. And the cells along the longer side of that part. */
 const ROOMS = [1.5, 0.9, 0.5], CELLS = 220;
 /** Terms of a surface of the third degree, and of a band across the picture at each of some heights, level or leaning: where a wall meets a floor. */
-const DEGREE3 = 10, HEIGHTS = 10, TERMS = DEGREE3 + 2 * HEIGHTS;
+const DEGREE3 = 10, HEIGHTS = 10, TERMS = DEGREE3 + 2 * HEIGHTS, NEAR = DEGREE3 + 4;
 /** The fit goes round so often, each time with the shade better known; and within one round. */
 const ROUNDS = 4, STEPS = 6;
 /** Ground is even where the surface misses its light by no more than this (half and nine tenths of its cells). */
@@ -111,20 +111,22 @@ function sampler(from: readonly Float32Array[], w: number, h: number, wide: numb
 
 /** The surface through the cells that `weight` counts, for each color. */
 function surfaceThrough(from: Planes, weight: Float32Array, w: number, h: number): Planes | null {
-  const A = new Float64Array(TERMS * TERMS), B = [0, 1, 2].map(() => new Float64Array(TERMS)), t = new Float64Array(TERMS);
+  const A = new Float64Array(TERMS * TERMS), B = [0, 1, 2].map(() => new Float64Array(TERMS)), t = new Float64Array(NEAR), term = Uint8Array.from({ length: NEAR }, (_, k) => k);
+  // Of the bands a cell lies in two, so the rest need not be reckoned with.
   const terms = (i: number) => {
     const x = ((i % w) / w) * 2 - 1, y = (Math.floor(i / w) / h) * 2 - 1;
     t[0] = 1; t[1] = x; t[2] = y; t[3] = x * x; t[4] = x * y; t[5] = y * y; t[6] = x * x * x; t[7] = x * x * y; t[8] = x * y * y; t[9] = y * y * y;
-    const height = ((y + 1) / 2) * (HEIGHTS - 1);
-    for (let k = 0; k < HEIGHTS; k += 1) { const near = Math.max(0, 1 - Math.abs(height - k)); t[DEGREE3 + k] = near; t[DEGREE3 + HEIGHTS + k] = near * x; }
+    const height = ((y + 1) / 2) * (HEIGHTS - 1), low = Math.min(HEIGHTS - 2, Math.floor(height)), up = height - low, first = DEGREE3 + low;
+    t[10] = 1 - up; t[11] = up; t[12] = (1 - up) * x; t[13] = up * x;
+    term[10] = first; term[11] = first + 1; term[12] = first + HEIGHTS; term[13] = first + HEIGHTS + 1;
   };
   let all = 0;
   for (let i = 0; i < weight.length; i += 1) if (weight[i]! > 0) {
     terms(i); all += weight[i]!;
-    for (let r = 0; r < TERMS; r += 1) {
-      const part = t[r]! * weight[i]!;
-      for (let c = 0; c < TERMS; c += 1) A[r * TERMS + c]! += part * t[c]!;
-      for (let c = 0; c < 3; c += 1) B[c]![r]! += part * from[c]![i]!;
+    for (let r = 0; r < NEAR; r += 1) {
+      const part = t[r]! * weight[i]!, row = term[r]! * TERMS;
+      for (let c = 0; c < NEAR; c += 1) A[row + term[c]!]! += part * t[c]!;
+      for (let c = 0; c < 3; c += 1) B[c]![term[r]!]! += part * from[c]![i]!;
     }
   }
   // Where one side of the thing shows no ground the surface must not swing out there.
@@ -134,7 +136,7 @@ function surfaceThrough(from: Planes, weight: Float32Array, w: number, h: number
   const out = planes(weight.length);
   for (let i = 0; i < weight.length; i += 1) {
     terms(i);
-    for (let c = 0; c < 3; c += 1) { let sum = 0; for (let r = 0; r < TERMS; r += 1) sum += t[r]! * solved[c]![r]!; out[c]![i] = sum; }
+    for (let c = 0; c < 3; c += 1) { let sum = 0; for (let r = 0; r < NEAR; r += 1) sum += t[r]! * solved[c]![term[r]!]!; out[c]![i] = sum; }
   }
   return out;
 }
@@ -161,7 +163,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     free[i] = free[i]! >= f * f * 0.5 ? 1 : 0;
   }
   const covered = free.map((on) => 1 - on), beside = dilate(Uint8Array.from(covered), w, h, 2);
-  let shade: Uint8Array = new Uint8Array(n), weight = free.slice(), fit: Planes | null = null;
+  let shade: Uint8Array = new Uint8Array(n), shadeCells = 0, weight = free.slice(), fit: Planes | null = null;
   const off = planes(n), dark = new Float32Array(n);
   const measure = () => {
     for (let i = 0; i < n; i += 1) { for (let c = 0; c < 3; c += 1) off[c]![i] = light[c]![i]! - fit![c]![i]!; dark[i] = linearLuma709(off[0][i]!, off[1][i]!, off[2][i]!); }
@@ -179,7 +181,10 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
         weight[i] = !free[i] || shade[i] ? 0 : by < -dim ? Math.exp(-((-by - dim) ** 2)) : by > 3 ? Math.exp(-((by - 3) ** 2)) : 1;
       }
     }
-    const loose = unrest(), calm = evened(dark, free, w, h, 1), least = Math.max(DARK, DARK_TIMES * loose);
+    const loose = unrest();
+    // Ground as restless as this does not become even in the next rounds.
+    if (loose > 1.48 * 1.5 * EVEN_HALF) { reading.why = 'restless'; return null; }
+    const calm = evened(dark, free, w, h, 1), least = Math.max(DARK, DARK_TIMES * loose);
     const isShade = (i: number, from: number) => free[i]! > 0 && calm[i]! < -from
       && Math.max(off[0][i]!, off[1][i]!, off[2][i]!) - Math.min(off[0][i]!, off[1][i]!, off[2][i]!) <= TINT_FREE - TINT * calm[i]!;
     const next = new Uint8Array(n), queue: number[] = [];
@@ -208,26 +213,26 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
         if (!isSoft || piece.length < thingCells * APART_LEAST || piece.filter((j) => column[j % w]).length < piece.length / 2) for (const j of piece) next[j] = 0;
       }
     }
-    shade = next;
-    const wider = dilate(shade, w, h, 2 + Math.round(Math.max(w, h) * 0.015));
+    shadeCells = next.reduce((sum, on) => sum + on, 0);
+    const wider = dilate(next, w, h, 2 + Math.round(Math.max(w, h) * 0.015));
     weight = free.map((on, i) => (on && !wider[i] ? 1 : 0));
     shade = wider;
   }
   if (!fit) return null;
-  let shadeCells = 0, thingCells = 0, ground = 0, isCut = false;
+  let wide = 0, thingCells = 0, ground = 0, isCut = false;
   const open = { l: part.x > 0, r: part.x + part.w < width, t: part.y > 0, f: part.y + part.h < height };
   const miss: number[] = [];
   for (let i = 0; i < n; i += 1) {
     if (!free[i]) { thingCells += 1; continue; }
     if (shade[i]) {
       const x = i % w, y = (i - x) / w;
-      shadeCells += 1; isCut ||= dark[i]! < -CORE && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
+      wide += 1; isCut ||= dark[i]! < -CORE && ((open.l && x === 0) || (open.r && x === w - 1) || (open.t && y === 0) || (open.f && y === h - 1));
       continue;
     }
     if (Math.abs(dark[i]!) > EVEN_MOST * 1.5) continue;
     ground += 1; miss.push(Math.abs(dark[i]!));
   }
-  reading.half = quantile(miss, 0.5); reading.most = quantile(miss, 0.9); reading.free = ground / Math.max(1, n - thingCells - shadeCells); reading.shade = shadeCells / Math.max(1, thingCells);
+  reading.half = quantile(miss, 0.5); reading.most = quantile(miss, 0.9); reading.free = ground / Math.max(1, n - thingCells - wide); reading.shade = shadeCells / Math.max(1, thingCells);
   const why = reading.half > EVEN_HALF || reading.most > EVEN_MOST ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : isCut ? 'shade goes on' : null;
   if (why) { reading.why = why; return null; }
 
