@@ -1210,6 +1210,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/hand/handAgreement.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handAnswer.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handColors.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handOffer.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handPlaces.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handPrompt.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/hand/handRows.ts': ['agent-ask-hand', 'agent-ask-rules'],

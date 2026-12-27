@@ -5,17 +5,21 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
     'src/lib/automation/agent/creativePartner/hand/handAnswer.ts',
     'src/lib/automation/agent/creativePartner/hand/handColors.ts',
+    'src/lib/automation/agent/creativePartner/hand/handOffer.ts',
     'src/lib/automation/agent/creativePartner/hand/handPlaces.ts',
     'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
     'src/lib/automation/agent/creativePartner/hand/handRows.ts',
     'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/lib/hand/drawPlaces.ts',
     'src/lib/hand/likePlace.ts',
+    'src/lib/hand/pickPlace.ts',
     'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
     'src/ui/canvas/agent/askHandSession.ts',
   ],
   // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
   // no line; a new file that the page reads does.
   'agent-hand': [
+    'src/lib/fill/darkIdea.ts',
     'src/lib/hand/contract.ts',
     'src/lib/hand/exactUses.ts',
     'src/lib/hand/guide.ts',

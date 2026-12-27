@@ -483,6 +483,7 @@ const CUTOUT_MEND_SOURCE_PATHS = [
 const STRAY_SOURCE_HOMES = [
   ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
   ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
+  ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingAtClick.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingInRing.ts'],
   ['mask-reuse', 'src/ui/dialogs/useMaskPropertyPreview.ts'],
   ['desktop-host', 'src/ui/layout/systemFileRows.ts'],
@@ -760,6 +761,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/commandValues.ts',
   'src/lib/command/imageEngineFallbackKind.ts',
   'src/lib/command/layerNames.ts',
+  'src/lib/command/oldPhotoRequest.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
