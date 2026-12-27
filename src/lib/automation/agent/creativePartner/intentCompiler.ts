@@ -18,9 +18,15 @@ import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
+import { AREA_PIXELATE_RE, areaBlurMilliPixelsV1, areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1 } from './regions/areaWords';
+export { areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './regions/areaWords';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
-import { autoCorrectionKind } from './autoCorrectionRequest';
+import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
+import { asksWhatToWhitenV1 } from './vagueAskReading';
+import { joinSpokenAmountsV1, readLookShareV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
+import { readWhyQuestionV1 } from './whyQuestion';
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
@@ -167,6 +173,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   /** The marked area's bounding box in source pixels, read only by “crop to this” and “pixelate this”; the mask itself stays in the host. */
   markedAreaBounds?: CreativeAssignmentSubjectBoundsV1 | null;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
+  /** A measured amount is reached, not added again. Ask sets it; a set's recorded runs add, so never make it the default. */
+  measuredOnce?: boolean;
   markRemovalReady?: boolean;
   markRemovalInMarkedArea?: boolean;
   stepOffset?: number;
@@ -465,6 +473,9 @@ const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssign
   return { ...rest } as Values;
 };
 type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
+/** Measured on the photo under the draft: `once`, what the draft holds in the same direction already counts toward it. */
+const withMeasured = (held: number, measured: number, once: boolean | undefined): number =>
+  once && held * measured > 0 ? Math.sign(held) * Math.max(Math.abs(held), Math.abs(measured)) : held + measured;
 /**
  * ADR 0099: a stepped value is held inside the ranges its origin may set — the native effect's own
  * range for what a person types on the device, CP2 § 2 for the model route's inert intent values.
@@ -581,7 +592,7 @@ const CLEAN_UP_TARGET_RE = /\b(?:clean (?:(?:it|this|that|(?:the|this|that|my) (
 const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|product|e-?commerce) )?(?:shop|store|listings?|website|site|catalog(?:ue)?)\b/gu;
 
 function read(wording: string): Reading {
-  const repaired = repairAskSpellingV1(wording).text;
+  const repaired = withoutAmountHedgesV1(repairAskSpellingV1(wording).text);
   let cleaned = stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim());
   if (/\bclean\b.*\bup\b/u.test(cleaned)) {
     cleaned = cleaned.replace(CLEAN_UP_TARGET_RE, 'clean it up').replace(FOR_SHOP_SUFFIX_RE, '');
@@ -1539,7 +1550,7 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   const clauses = splitCreativeAssignmentSubmissionV1(text);
   if (clauses.length !== 1) return null;
   const wording = clauses[0]!;
-  if (readColorTreatment(wording) || autoCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
+  if (readColorTreatment(wording) || namedCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
     || creativeAssignmentFollowUpV1(wording)) return null;
   const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
@@ -1711,76 +1722,29 @@ function unkeptDraftShadow(request: ProgramInput): CreativeAssignmentOperationVa
   return operationOf('local', 'floor-shadow', valuesOf(added)!);
 }
 
-/** Words that ask a blur to hide what is under it: a face, a plate, a number, a name. */
-const PRIVACY_BLUR_RE = /\b(?:faces?|heads?|people|persons?|(?:licen[cs]e |number )?plates?|numbers?|names?|addresses|address|e-?mails?|phone|signatures?|ids?|identity|private|privacy|hide|unreadable|unrecogni[sz]able|anonymi[sz]e)\b/u;
-const LARGE_BLUR_RE = /\b(?:a lot|lots|much|heavily|heavy|really|very|fully|completely|totally|way)\b/u;
-
-/**
- * The first blur of a marked area, in milli-pixels, sized to the photo rather than the whole-photo 1.5 px step that
- * is invisible on a product and useless on a face. The mask's own bounds never reach the interpreter, so the photo's
- * short edge stands in. Only the word blur asks for it: an everyday blur is 0.6 % of that edge (at least 6 px), “a
- * lot” doubles it and “a bit” halves it; a blur that should hide something is the 24 px ceiling. Every value stays
- * inside the native 24 px range. (“Hide”, “censor” and “pixelate” are a pixelation, not a blur: `areaPixelateBlockPixelsV1`.)
- */
-function areaBlurMilliPixelsV1(text: string, source: Readonly<{ width: number; height: number }>,
-  flags: Readonly<{ small: boolean; large: boolean }>): number | null {
-  const shortEdge = Math.min(source.width, source.height);
-  // “Soften the skin” is a gentle smoothing, not a blur that should be seen: it keeps the 1.5 px step.
-  if (!Number.isFinite(shortEdge) || shortEdge <= 0 || !/\b(?:blur|blurry|blurrier|blurred)\b/u.test(text)) return null;
-  // A blur that should hide something is the strongest the native blur takes. Local blur values are in units of a
-  // 1500 px long edge and scale with the photo, so 24 is about 1.6 % of the long edge on every photo; on a 1200 × 900
-  // photo the 2 % rule gave 18 units (14 real px) and a 190 px wide face still showed its eyes and mouth.
-  if (PRIVACY_BLUR_RE.test(text)) return 24_000;
-  const base = Math.max(6_000, shortEdge * 6);
-  const scale = flags.small ? 0.5 : flags.large || LARGE_BLUR_RE.test(text) ? 2 : 1;
-  return Math.min(24_000, Math.round(base * scale));
+/** Looks and recipes of several steps: a figure said with one is a share of the whole, never the amount of its first step. */
+function hasNoAmountOfItsOwn(words: string): boolean {
+  const named = creativeAssignmentNamedTreatmentV1(words);
+  if (named?.kind === 'look') return true;
+  const properties = [...scanTokens(read(words).tokens).properties.keys()];
+  const spec = properties.length === 1 ? CREATIVE_ASSIGNMENT_STEPS_V1[properties[0]!] : null;
+  return spec !== null && (spec.numbers === 'none' || spec.steps.length > 1);
 }
-
-/** “Pixelate”, “pixelize it”, “mosaic this”: what the privacy words of a marked area are rewritten to, and typed as is. */
-const AREA_PIXELATE_RE = /^(?:pixel(?:l)?ate|pixeli[sz]e|mosaic)(?: (?:it|this|that|(?:the|this) (?:area|part|selection|marked area|selected area)))?$/u;
-
-const AREA_THING = String.raw`(?:it|this|that|(?:the|this|that) (?:marked area|selected area|(?!(?:layers?|photo|image|picture|document|canvas|whole|rest|shadows?|blacks?|whites?|highlights?|mids|midtones?|darks?|lights?|tones?|levels?|colou?rs?|contrast|exposure|brightness|saturation)\b)[a-z]+))`;
-const OWN_LAYER = String.raw`(?:(?:its|their) own|a new|a separate|another|new|separate|a) layer`;
-/** “Lift this”, “put this on its own layer”, “cut this out onto a layer”: the marked area moves to a new layer. */
-const AREA_LIFT_RE = new RegExp(String.raw`^(?:lift ${AREA_THING}(?: out)?(?: (?:on)?to ${OWN_LAYER})?|(?:put|move|place|separate) ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|cut ${AREA_THING}(?: out)? (?:on|onto|to|into) ${OWN_LAYER}|cut out ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|layer via cut)$`, 'u');
-/** “Duplicate this”, “copy this to a new layer”: a copy of the marked area on a new layer. */
-const AREA_COPY_RE = new RegExp(String.raw`^(?:duplicate ${AREA_THING}(?: (?:on|onto|to|into) ${OWN_LAYER})?|copy ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|(?:make|put) a copy(?: of ${AREA_THING})?(?: (?:on|onto|to|into) ${OWN_LAYER})?|layer via copy)$`, 'u');
-/** Whether words ask for the marked area on its own layer: 'lift' clears it from the photo layer, 'copy' leaves it. */
-export function readCreativeAssignmentLayerFromAreaV1(wording: string): 'lift' | 'copy' | null {
-  const text = stripClauseEdges(wording).toLowerCase().replace(/[.!]+$/u, '').replace(/\s+/gu, ' ').trim();
-  return AREA_LIFT_RE.test(text) ? 'lift' : AREA_COPY_RE.test(text) ? 'copy' : null;
+/** The same step, only that far from what the draft holds. */
+function atShareOf(item: ParsedItem, share: number, request: ProgramInput): ParsedItem {
+  if (!item.operation || item.operation.kind === 'invert') return item;
+  const { kind } = item.operation, to = valuesOf(item.operation)!, from = valuesOf(findOperation(request.program, kind, item.scope)) ?? NEUTRAL[kind];
+  const values = { ...to };
+  for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[kind]) values[field] = Math.round((from[field] ?? 0) + ((to[field] ?? 0) - (from[field] ?? 0)) * share);
+  const operation = operationOf(request.attempt.origin, kind, values);
+  return operation ? { ...item, operation } : item;
 }
-
-/** Whether words ask to pixelate a marked area, so the host measures the mark's bounds only for these and “crop to this”. */
-export function readsCreativeAssignmentAreaPixelateV1(wording: string): boolean {
-  return readCreativeAssignmentAreaPrivacyWordsV1(wording) !== null || AREA_PIXELATE_RE.test(stripClauseEdges(wording).replace(/[.!]+$/u, ''));
-}
-
-/**
- * Whether words ask a marked area to stop being readable: any pixelation, or a blur with the privacy words that
- * already size it to the ceiling (“blur the plate”, “blur it so it's unreadable”). The host then covers a Point
- * mark's whole extent instead of the colour it followed. A blur of the background behind something is not one.
- */
-export function readsCreativeAssignmentAreaHideV1(wording: string): boolean {
-  if (readsCreativeAssignmentAreaPixelateV1(wording)) return true;
-  const text = wording.toLowerCase();
-  return /\b(?:blur|blurry|blurred)\b/u.test(text) && PRIVACY_BLUR_RE.test(text) && !/\b(?:background|backdrop|behind)\b/u.test(text);
-}
-
-/**
- * The mosaic block, in source pixels, that hides a marked area: a sixth of the mark's short edge, so about six blocks
- * cross it whatever its size (a 190 px face gets 32 px blocks and shows no eyes or mouth), never finer than 1/250 of
- * the photo's short edge (at least 4 px) and never above the native Pixelize ceiling of 96 px. Without the mark's
- * bounds, a fortieth of the photo's short edge stands in.
- */
-export function areaPixelateBlockPixelsV1(source: Readonly<{ width: number; height: number }>,
-  bounds: CreativeAssignmentSubjectBoundsV1 | null | undefined): number {
-  const photoShort = Math.min(source.width, source.height);
-  const floor = Math.max(4, Math.round(photoShort / 250));
-  const areaShort = bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height) && bounds.width >= 1 && bounds.height >= 1
-    ? Math.min(bounds.width, bounds.height) : null;
-  const block = areaShort === null ? Math.round(photoShort / 40) : Math.max(Math.min(floor, Math.round(areaShort / 2)), Math.round(areaShort / 6));
-  return Math.max(2, Math.min(96, Number.isFinite(block) ? block : 2));
+/** The ends of the Noir curve lean on its contrast, so at a smaller share they are fitted to it again. */
+function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
+  const contrast = items.find(item => item.operation?.kind === 'brightness-contrast')?.operation;
+  const gray = items.some(({ operation }) => operation?.kind === 'vibrance' && operation.saturationPermille < 0);
+  return gray && contrast?.kind === 'brightness-contrast' ? items.map(item => item.operation?.kind === 'curves'
+    ? { ...item, operation: { ...item.operation, ...noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille) } } : item) : items;
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
@@ -1837,9 +1801,13 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   }
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
+    // A question changes nothing; the photo's host answers it from what it measured and offers the change.
+    if (readWhyQuestionV1(wording)) return failure('unsupported');
+    // Age is mended by Restore Old Photo, which Ask then offers; a marked part keeps its small correction.
+    if (scope.kind === 'whole-photo' && isOldPhotoRequest(stripConversationalEdgesV1(repairAskSpellingV1(wording).text))) return failure('unsupported');
     const cast = readColourCastRequest(wording);
-    const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
+    const wish = readMeasuredWish(wording, statistics);
     if (statistics && (cast || wish)) {
       const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
@@ -1851,7 +1819,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
         const values = { ...current };
         for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
           const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
-          values[field] = clampField('local', correction.kind, field, (current[field] ?? 0) + delta);
+          values[field] = clampField('local', correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce && wish === 'professional'));
         }
         const operation = operationOf('local', correction.kind, values);
         return { operation, scope, support: operation ? supportAt(request, operation, scope) : 'unsupported' };
@@ -1871,7 +1839,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
     return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
-  const correctionKind = autoCorrectionKind(wording);
+  const correctionKind = measuredCorrectionKind(wording, scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics);
   if (correctionKind) {
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
     if (request.attempt.origin !== 'local') return failure('unsupported');
@@ -1904,7 +1872,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       const values = { ...current };
       for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
         const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
-        values[field] = clampField(request.attempt.origin, correction.kind, field, (current[field] ?? 0) + delta);
+        values[field] = clampField(request.attempt.origin, correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce));
       }
       const operation = operationOf(request.attempt.origin, correction.kind, values);
       return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported' };
@@ -1974,6 +1942,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) {
     return failure(describeNearestOnDeviceV1(wording) || imageEngineFallbackKind(wording) ? 'unsupported' : 'needs-target');
   }
+  if (!hasTarget && asksWhatToWhitenV1(wording, request.photoStatistics)) return failure('needs-target');
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -2030,6 +1999,11 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (follow) {
     if (!request.conversation?.lastChange && /^(?:tone (?:it|that|this) down|tone down)$/u.test(stripClauseEdges(wording))) return parseClause('muted', request, singleClause);
     return followUp(follow.kind, follow.small, request, targetScope);
+  }
+
+  const share = request.attempt.origin === 'local' ? readLookShareV1(wording) : null;
+  if (share && hasNoAmountOfItsOwn(share.look)) {
+    return heldNoirCurve(parseClause(share.look, request, singleClause, siblingAddsGrain).map(item => atShareOf(item, share.share, request)));
   }
 
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
@@ -2192,7 +2166,9 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
   const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
-  if (named) return { kind: 'look', look: named };
+  // "It is faded" says what is wrong, and is answered with the opposite of the faded look.
+  const complains = readPhotoComplaint(wording) !== null;
+  if (named && !complains) return { kind: 'look', look: named };
   const scanned = scanTokens(reading.tokens);
   if (scanned.properties.size === 1 && !scanned.unknown && !scanned.film && scanned.looks.size === 0) {
     const [property] = [...scanned.properties.keys()];
@@ -2204,7 +2180,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
     // As in the grammar, a property word is never read as a look ("vivid" is vibrance, not the Vivid look).
     if (known) { const label = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]].label; if (label) return { kind: 'recipe', label }; continue; }
     const entry = creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token);
-    if (entry) return { kind: 'look', look: entry };
+    if (entry && !complains) return { kind: 'look', look: entry };
   }
   return null;
 }
@@ -2253,7 +2229,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.
   // A submission that is nothing but filler ("ok", "thanks") stays one clause: it is still unmet, and answered.
-  const pieces = held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  const pieces = withoutPraiseV1(joinSpokenAmountsV1(held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean)));
   const meaningful = pieces.filter(piece => stripClauseEdges(piece.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')).length > 0);
   if (hasDraftContext && meaningful.length >= 2) {
     const lead = stripClauseEdges(meaningful[0]!.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
@@ -2446,7 +2422,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   const readyMarkedRemoval = route === 'local' && input.markRemovalReady && input.markRemovalInMarkedArea
     && readMarkRemovalRequest(input.text, { markedArea: true })?.supported;
   const comparative = route === 'local' && input.conversation?.steeringTrail && readComparativeSteeringV1(input.text);
-  const words = readyMarkedRemoval || comparative ? [input.text.trim()] : route === 'local'
+  // "It looks bad, fix it" is one vague request in two parts: read apart, each part would bring the whole correction.
+  const vague = route === 'local' && (input.photoStatistics ?? input.regionPhotoStatistics)?.exposureEvidence && autoCorrectionKind(input.text);
+  const words = readyMarkedRemoval || comparative || vague ? [input.text.trim()] : route === 'local'
     ? splitLocalCreativeAssignmentSubmissionV1(readWholeFrameLook(input.text).text, true)
     : splitCreativeAssignmentSubmissionV1(input.text);
   if (route === 'local' && attempt.origin === 'local' && words[0]) {

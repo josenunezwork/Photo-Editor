@@ -770,8 +770,9 @@ it('leaves 12 close everyday non-targets uncaught or on their existing reading',
   expect(readCreativeAssignmentCompoundStepsV1('blur everything except the sky', SOURCE).exclusion?.target).toBe('non-sky');
   for (const phrase of ['blur everything except the label', 'blur everything except her face']) {
     expect(readSubjectBackgroundRequest(phrase, 'local', { width: 1600, height: 1200 }), phrase).toBeNull();
-    expect(readCreativeAssignmentCompoundStepsV1(phrase, SOURCE).unboundProtection, phrase).not.toBeNull();
   }
+  expect(readCreativeAssignmentCompoundStepsV1('blur everything except the label', SOURCE).unboundProtection).not.toBeNull();
+  expect(readCreativeAssignmentCompoundStepsV1('blur everything except her face', SOURCE).exclusion?.target).toBe('non-face');
   for (const phrase of ['blur everything', 'blur all', 'soften everything']) {
     expect(readSubjectBackgroundRequest(phrase, 'local', { width: 1600, height: 1200 }), phrase).toBeNull();
   }

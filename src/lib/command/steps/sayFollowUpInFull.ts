@@ -23,6 +23,8 @@ const SMALL_STEP = '(?:(?:just |only )?(?:a )?(?:tiny |little )?(?:bit|little|to
 const LARGE_STEP = '(?:(?:way|much|a lot|far) )';
 const STEP = new RegExp(`^(?:make (?:it|that) )?(?:(${SMALL_STEP})|(${LARGE_STEP})|even |still )?(more|less|les|bigger|larger|wider|higher|stronger|smaller|narrower|lower|weaker|thinner|thicker)(?: than (?:this|that))?$`, 'u');
 const GOES_DOWN = /^(?:less|les|smaller|narrower|lower|weaker|thinner)$/u;
+/** "It is too yellow", said once more, asks for less yellow again, not for less of the correction. */
+const WISHES_LESS = /\b(?:too|so|is|looks?|less|not|remove|reduce|fix|correct)\b|'s\b/u;
 const TOO_MUCH = /^(?:(?:it|that|this|now it)(?:'s| is| looks)? |is |it's )?(?:a (?:bit|little) |far |way |much )?(?:too|not (?:so|that|as)) (\p{L}+)(?: now)?$/u;
 const LARGE_WORDS = /^(?:much|strong|big|large|high|heavy|wide|many)$/u;
 const SMALL_WORDS = /^(?:weak|small|low|little|narrow|thin|short)$/u;
@@ -113,7 +115,7 @@ function readClause(said: string, wish: string): string | null {
   if (more) return withFigures(wish, value => value + Number(more[1]) * (GOES_DOWN.test(more[2]!) ? -1 : 1) * (value < 0 ? -1 : 1));
   const step = STEP.exec(said);
   const complaint = step ? null : TOO_MUCH.exec(said)?.[1];
-  const named = complaint !== null && complaint !== undefined && complaint.length > 3 && wish.includes(complaint.slice(0, 4));
+  const named = complaint !== null && complaint !== undefined && complaint.length > 3 && wish.includes(complaint.slice(0, 4)) && !WISHES_LESS.test(wish);
   if (step || complaint && (named || LARGE_WORDS.test(complaint) || SMALL_WORDS.test(complaint))) {
     const down = step ? GOES_DOWN.test(step[3]!) : named || LARGE_WORDS.test(complaint!);
     const factor = step?.[2] ? 2 : step?.[1] || !step ? 1.25 : 1.5;
