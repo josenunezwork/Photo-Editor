@@ -784,7 +784,10 @@ async function renderLocalMethodProgram(input: {
 
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
   readonly background: NonNullable<LocalMethodCandidate['background']>;
+  /** A person showed the outline. */
+  readonly shown?: true;
 };
+const shownBy = (route: string | undefined): { readonly shown?: true } => (route === PERSON_OUTLINE_ROUTE ? { shown: true } : {});
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
   & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'keptShadowAlpha' | 'shadowStrokeDetected' | 'shadowLeftOut' | 'bodyAltered' | 'backdropAtEdge'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
@@ -834,8 +837,29 @@ function localMethodToneLuts(operations: LocalMethodDerivedSummary['operations']
   return [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
 }
 
-/** A lower silhouette column can cast a shadow only if it reaches the contact band. */
-function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size): Uint8Array | null {
+/**
+ * The shadow under a product a person showed: its columns run into each other, so nothing under a small foot ends in a
+ * straight line. Every other picture keeps the shadow it always had.
+ */
+function shownProductShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size): Uint8Array | null {
+  if (!candidate.shown) return synthesizeLocalContactShadow(raster, candidate, source, raster);
+  const { width, height, alpha } = raster, { top, bottom } = candidate.transform.placedBox;
+  // Drawn under the product too, so that running together does not thin it at the product's edge.
+  const shadow = synthesizeLocalContactShadow(raster, candidate, source, { ...raster, alpha: new Float32Array(alpha.length) });
+  const reach = Math.max(1, Math.round((bottom - top) * SHADOW_RUN)), sums = new Float64Array(width + 1);
+  for (let pass = 0; shadow && pass < 3; pass++) for (let y = Math.max(0, Math.floor(top)); y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) sums[x + 1] = sums[x]! + shadow[row + x]!;
+    if (sums[width]) for (let x = 0; x < width; x++) shadow[row + x] = Math.round((sums[Math.min(width, x + reach + 1)]! - sums[Math.max(0, x - reach)]!) / (2 * reach + 1));
+  }
+  shadow?.forEach((_, i) => { if (alpha[i]! >= 1) shadow[i] = 0; });
+  return shadow;
+}
+/** How far neighboring columns run into each other, as a share of the product's height. */
+const SHADOW_RUN = 0.009;
+
+/** A lower silhouette column can cast a shadow only if it reaches the contact band; `onto` is what the shadow is drawn on. */
+function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size, onto: Raster): Uint8Array | null {
   const { width, height, alpha } = raster;
   const { placedBox } = candidate.transform;
   const subjectHeight = placedBox.bottom - placedBox.top;
@@ -855,7 +879,7 @@ function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRast
       if (alpha[i]! >= 0.5 && !grounded.has(supports.labels[i]!)) { feet[x] = y; break; }
     }
   }
-  const shadow = castLocalContactShadow(raster, candidate, source, {
+  const shadow = castLocalContactShadow(onto, candidate, source, {
     feet, sideFloor: feet, reachLeft: null, reachRight: null, sigma,
     horizontalReach: Math.ceil(sigma * 3.2), horizontalSigma: sigma * 1.25, upReach: Math.floor(sigma), rampUp: false,
   });
@@ -879,7 +903,7 @@ function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRast
       }
     });
   }
-  const legShadow = castLocalContactShadow(raster, candidate, source, {
+  const legShadow = castLocalContactShadow(onto, candidate, source, {
     feet: legFeet, sideFloor, reachLeft, reachRight, sigma,
     horizontalReach: Math.ceil(sigma * 0.65 * 3), horizontalSigma: sigma * 0.65, upReach: Math.min(3, Math.floor(sigma * 0.25)), rampUp: true,
   });
@@ -998,7 +1022,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
     toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, ...pixelOptions }, false);
-  return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
+  return shadow === 'add' ? { ...rendered, addedShadowAlpha: shownProductShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
 /** Keep layers the shadow the approved picture was drawn with. Finding it again in the photo gives another shadow. */
@@ -1127,7 +1151,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   if (!deferredRaster || !background || !receipt.derived) throw new Error('Invalid local method review draft.');
   const source = staged.source;
   const cleanSource = deferredRaster.cleanedRgba ? { ...source, rgba: deferredRaster.cleanedRgba } : source;
-  const full = { ...staged, background };
+  const full = { ...staged, background, ...shownBy(receipt.subject?.route) };
   const sweep = isSourceAlphaMatte(cleanSource.rgba, full.mask) ? null : estimateStudioSweepField(localMethodWorkingSource(cleanSource));
   const refractiveTrimap = receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const toneLuts = localMethodToneLuts(receipt.derived.operations);
@@ -1843,7 +1867,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE, outlineFound = outlineWasSeen(subject?.route);
     const pixelOptions = localMethodPixelOptions(cleanSource.rgba, mask, outlineFound);
     let preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
-      effects, ...(logo ? { logo } : {}) };
+      effects, ...(logo ? { logo } : {}), ...shownBy(subject?.route) };
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
     // Measured placement prepares the ink and geometry together in the logo layer.
     const reviewArtwork = placement ? null : decodedReplacementMark;

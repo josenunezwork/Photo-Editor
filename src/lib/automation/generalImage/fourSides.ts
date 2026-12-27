@@ -18,8 +18,8 @@ const ON_EDGE = 0.77, ON_EDGES = 0.88, EACH_FIFTH = 0.55;
 const OF_REGION = 0.3, FOUND = 0.33;
 /** What was found beyond the four sides, as a share of them, that is a part of its own: a bag's handles, a book's rings. */
 const BEYOND = 0.012;
-/** A small piece of that kind, the most of the thing that a sliver of ground at a corner is, and the step of color that parts the two. */
-const CRUMB = 0.001, SLIVER = 0.03, PARTS = 18;
+/** A small piece of that kind, the most of the thing that a sliver of ground at a corner is, the step of color that parts the two, and how near its corner it lies, as a share of the thing's side. */
+const CRUMB = 0.001, SLIVER = 0.03, PARTS = 18, NEAR_CORNER = 0.22;
 
 interface Line { readonly from: number; readonly to: number; readonly score: number; readonly sums: Float32Array; readonly steps: Float32Array }
 
@@ -174,16 +174,18 @@ export function withFourSides(photo: ShownPhoto, region: Region, mask: Uint8Arra
   const back = dilate(beyond.map((v, i) => Number(v && own(labels[i]!))), width, height, r + 1);
   const out = flat.map((v, i) => v || back[i] && mask[i]! >= 128 ? 255 : 0);
   // What the finder left out at a rim: the ground at a round corner has the ground's colors, or an edge of the photo parts it from the thing.
-  const added = out.map((v, i) => Number(v && mask[i]! < 128)), broad = erode(added, width, height, 2), slivers = labelComponents(added, width, height, 4), told = new Map(slivers.components.filter(({ pixels }) => pixels < area * SLIVER).map(({ id }) => [id, { all: 0, ground: 0, broad: 0, open: false, rim: 0, edge: 0 }]));
+  const added = out.map((v, i) => Number(v && mask[i]! < 128)), broad = erode(added, width, height, 2), slivers = labelComponents(added, width, height, 4), told = new Map(slivers.components.filter(({ pixels }) => pixels < area * SLIVER).map(({ id }) => [id, { all: 0, ground: 0, broad: 0, open: false, rim: 0, edge: 0, x: 0, y: 0 }]));
   added.forEach((v, i) => {
     const one = v && told.get(slivers.labels[i]!);
     if (!one) return;
-    one.all += 1; one.broad += broad[i]!; one.ground += Number(like(0, i) >= like(1, i));
+    one.all += 1; one.x += i % width; one.y += Math.floor(i / width); one.broad += broad[i]!; one.ground += Number(like(0, i) >= like(1, i));
     for (const by of [1, -1, width, -width]) {
       if (!out[i + by]) one.open = true;
       else if (!added[i + by]) { one.rim += 1; one.edge += Number([0, 1, 2].some(c => Math.abs((photo.rgba[(i - 3 * by) * 4 + c] ?? 0) - (photo.rgba[(i + 4 * by) * 4 + c] ?? 0)) > PARTS)); }
     }
   });
-  slivers.labels.forEach((id, i) => { const one = told.get(id); if (one?.open && one.broad > 0 && (one.ground > one.all / 2 || one.edge > one.rim * 0.7)) out[i] = 0; });
+  const atCorner = ({ x, y, all }: { x: number; y: number; all: number }) => corners.some(corner => Math.hypot(x / all - corner.x, y / all - corner.y) < side * NEAR_CORNER);
+  const notIts = new Set([...told].filter(([, one]) => one.open && one.broad > 0 && atCorner(one) && (one.ground > one.all / 2 || one.edge > one.rim * 0.7)).map(([id]) => id));
+  slivers.labels.forEach((id, i) => { if (notIts.has(id)) out[i] = 0; });
   return out;
 }
