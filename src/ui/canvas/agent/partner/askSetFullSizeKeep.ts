@@ -34,6 +34,7 @@ import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
 import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askSetFrame, cutAskSetFrame, frameRedraws } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
+import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
 export interface AskSetWorkingCutoutSeed {
@@ -404,7 +405,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     before,
     after,
     () => {
-      renderer.uploadPixelsToLayer(rasterLayer.id, width, height, filledRgba);
+      uploadMergedPixels(renderer, rasterLayer.id, { width, height, data: filledRgba });
       masked.install();
     },
     () => {
