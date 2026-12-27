@@ -58,7 +58,7 @@ interface Measured { readonly one: Case; readonly learned: LearnedFromPair; read
 
 function measure(one: Case): Measured {
   const made = JSON.parse(readFileSync(join(out, `${one.photo}.json`), 'utf8')) as MadePair;
-  const picture = (from: Picture) => { const { width, height, data } = rasterOf(from); return { width, height, data }; };
+  const picture = (from: Picture) => { const { width, height, data } = rasterOf(from); return { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }; };
   const before = picture(made.before), after = picture(made.after), began = performance.now();
   const learned = learnStepsFromPair(before, after), ms = performance.now() - began;
   if (!learned.ok) return { one, learned, mean: Infinity, worst: Infinity, ms };

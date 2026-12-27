@@ -1,5 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { COLOR_NEUTRAL, COLOR_RANGES, type ColorField, type ColorRange, type ColorRangeValues } from './colorRanges';
+import { COLOR_RANGES, type ColorRange } from './colorRanges';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 const COMP: Readonly<Record<string, ColorRange>> = { bluer: 'blues', greener: 'greens', lusher: 'greens', redder: 'reds' };

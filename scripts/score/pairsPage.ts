@@ -1,11 +1,12 @@
 /** The half of `pairs.ts` that runs in a page of the app: it edits the photo by the known steps, and hands back both small. */
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { readPairPicture } from '@/lib/automation/generalImage/learnFromPair/readPairPicture';
 import type { Case } from './pairsCases';
 
 export interface Picture { readonly width: number; readonly height: number; readonly rgba: string }
 export interface MadePair { readonly before: Picture; readonly after: Picture; /** The before with the true steps, nothing cut or replaced, small. */ readonly truth: Picture; readonly was: Picture; /** 255 where the after shows another thing. */ readonly other: string }
-interface Asked { readonly photo: string; readonly by: string | null; readonly one: Case; readonly outline: { readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number])[])[] } | null }
+interface Asked { readonly photo: string; readonly by: string | null; readonly one: Case; readonly outline: { readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number, ...unknown[]])[])[] } | null }
 
 const SMALL = 512;
 const bitmapOf = (base64: string) => createImageBitmap(new Blob([Uint8Array.from(atob(base64), letter => letter.charCodeAt(0))]));
@@ -53,7 +54,7 @@ export async function makePair({ photo, by, one, outline }: Asked): Promise<Made
   const beforeFile = await full.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
   const was = small(full.canvas, smallWidth, smallHeight);
   const pixels = full.pen.getImageData(0, 0, width, height), roi = { x: 0, y: 0, width, height };
-  let raster = { width, height, data: new Uint8Array(pixels.data.buffer) };
+  let raster: Raster = { width, height, data: new Uint8Array(pixels.data.buffer) };
   for (const [index, step] of one.steps.entries()) raster = applyAdjustmentNodeToRaster(raster, roi, null, step, 'editor', 1, { last: index === one.steps.length - 1, reuseSource: true });
   full.pen.putImageData(new ImageData(new Uint8ClampedArray(raster.data), width, height), 0, 0);
   const truth = small(full.canvas, smallWidth, smallHeight);
