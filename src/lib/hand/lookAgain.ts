@@ -17,8 +17,6 @@ const SEEN = 0.16, SEEN_COLOR = 0.07, RIM = 0.1;
 const MUCH_RIM = 0.22;
 /** Hues farther apart than this are two stuffs. */
 const OTHER = 0.3;
-/** What went from below the first to above the second got too much light, and so much of a place may do that: highlights on skin do, too. */
-const PLAIN = 200, BURNT = 238, MUCH_BURNT = 0.07;
 const SIDES = ['right', 'bottom right', 'bottom', 'bottom left', 'left', 'top left', 'top', 'top right'] as const;
 
 interface Cells { readonly light: Float32Array; readonly warm: Float32Array; readonly cold: Float32Array; /** How much single pixels differ from the cell they lie in. */ readonly rough: Float32Array }
@@ -88,14 +86,6 @@ export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStrok
     let other = 0;
     for (const i of core) if (Math.hypot(was.warm[i]! - inner[0], was.cold[i]! - inner[1]) > OTHER || (tool === 'tint' && Math.abs(was.light[i]! - light) > 1.6)) { other += 1; sides[Math.round(Math.atan2(Math.floor(i / w) - my, i % w - mx) / Math.PI * 4 + 8) % 8]! += 1; }
     if (other > 0.12 * core.length) facts.push({ bad: 4 * other / core.length, say: `${Math.round(other / core.length * 100)}% of what it changed looks like something else than the rest, most at the ${SIDES[sides.indexOf(Math.max(...sides))]}. Look whether it ran over an outline.` });
-  }
-  if (tool === 'lighten') {
-    // Light that came back too strong: plain cloth or skin now stands near white.
-    const top = (photo: HandPhoto, i: number) => { const p = (Math.floor(rect.y + (Math.floor(i / w) + 0.5) * ky) * photo.width + Math.floor(rect.x + (i % w + 0.5) * kx)) * 4; return Math.max(photo.data[p]!, photo.data[p + 1]!, photo.data[p + 2]!); };
-    let place = 0, hot = 0;
-    for (let i = 0; i < n; i += 1) if (share[i]! > 0.3) { place += 1; if (top(after, i) >= BURNT && top(before, i) < PLAIN) hot += 1; }
-    const burnt = hot / place;
-    if (burnt > MUCH_BURNT) facts.push({ bad: 12 * burnt, say: `${Math.round(burnt * 100)}% of the place is now burnt out. Lighten it less, or only where it is dark.` });
   }
   const glare = work.report.numbers.lighterAfter;
   if (tool === 'darken' && stroke.area && !stroke.even && !stroke.lightFrom && stroke.amount < 1.6 && glare !== undefined && glare > 0.8) facts.push({ bad: 3 * glare, say: `The place is still ${said(glare)} than what lies around it. Burned-in light takes "keep": "white" with "amount": 1.8.` });

@@ -3,6 +3,7 @@ import type { FoundFold } from '@/tools/paint/healAlong';
 import type { HandPlan, HandStroke, HandTool } from './contract';
 import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
 import type { ExactAsk } from './exactRun';
+import { withoutBurning } from './burnt';
 import { playColorBack } from './colorBack';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
@@ -76,7 +77,7 @@ const playPush = async ({ photo, stroke, scale, ports, signal }: HandTask): Prom
 const LENGTHS: ReadonlySet<string> = new Set(['moved', 'width', 'thingWide', 'thingHigh']);
 
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, level: playLevel, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: (task) => (task.stroke.even ? playColorBack(task) : playPen(task)), clone: playPen, push: playPush, select: playSelect, exact: playExact,
+  heal: playHeal, lighten: (task) => withoutBurning(task, playLight), darken: playLight, level: playLevel, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: (task) => (task.stroke.even ? playColorBack(task) : playPen(task)), clone: playPen, push: playPush, select: playSelect, exact: playExact,
 };
 
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';

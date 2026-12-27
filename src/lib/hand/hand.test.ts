@@ -4,6 +4,7 @@ import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight } from './applyLight';
+import { strokeLike } from './likePlace';
 import { lookAgain } from './lookAgain';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
@@ -780,10 +781,22 @@ describe('what a program may ask', () => {
     expect(Math.max(off(60), off(108), off(135), off(200))).toBeLessThan(14);
   });
 
-  it('says so when a place got so much light that it burns out', async () => {
-    const wall = picture(() => [150, 146, 120]), said = async (amount: number) => { const strokes = plan([{ tool: 'lighten', area: true, soft: 8, amount, path: [[60, 60], [150, 60], [150, 150], [60, 150]] }]), { photo, works } = await playHand(wall, strokes, ports); return lookAgain(wall, photo, strokes.strokes[0]!, works[0]!).join(' '); };
-    expect(await said(2.4)).toContain('burnt out');
-    expect(await said(0.6)).not.toContain('burnt out');
+  it('takes light back that burns a place out, and gives half of it', async () => {
+    const wall = picture(() => [150, 146, 120]), given = async (amount: number) => { const { photo, works } = await playHand(wall, plan([{ tool: 'lighten', area: true, soft: 8, amount, path: [[60, 60], [150, 60], [150, 150], [60, 150]] }]), ports); return { light: photo.data[(100 * W + 100) * 4]!, done: works[0]!.report.done, say: works[0]!.report.say }; };
+    const strong = await given(2.4), mild = await given(0.6), wild = await given(3);
+    expect(strong.say).toContain('taken back'); expect(strong.light).toBeLessThan(238); expect(strong.light).toBeGreaterThan(150);
+    expect(mild.say).not.toContain('taken back');
+    expect(wild.done ? wild.light < 238 : wild.light === 150).toBe(true);
+  });
+
+  it('gives light back where it is missing, not all over a rough outline', () => {
+    const shade = (x: number, y: number) => 1.4 * Math.min(1, Math.max(0, (1.17 - Math.hypot((x - 160) / 40, (y - 110) / 45)) / 0.35)), cloth = (x: number, y: number) => 0.3 * 2 ** (0.2 * Math.sin(x / 9) * Math.sin(y / 11)), byte = (v: number) => 255 * (1.055 * v ** (1 / 2.4) - 0.055);
+    const photo = picture((x, y) => { const v = byte(cloth(x, y) * 2 ** -shade(x, y)); return [v, v * 0.97, v * 0.9]; });
+    const answer = strokeLike(photo, { tool: 'lighten', area: true, like: [40, 100], path: [[115, 40], [200, 45], [205, 150], [120, 155]] }, undefined);
+    if ('wrong' in answer) throw new Error(answer.wrong);
+    const { amount, path } = answer.stroke as { readonly amount: number; readonly path: readonly (readonly [number, number])[] };
+    expect(Math.abs(amount - 1.4)).toBeLessThan(0.35);
+    expect(Math.min(...path.map(([, y]) => y))).toBeGreaterThan(55);
   });
 
   it('says what still stands out after a stroke, and nothing after a good one', async () => {
