@@ -338,7 +338,7 @@ it('reads the preview through the non-blocking readback and refuses a submission
   expect(captureCompositeSample).not.toHaveBeenCalled();
 });
 
-it('releases the outgoing Ask draft before the first source page and never releases another photo’s draft', async () => {
+it('releases the outgoing Ask draft before the first source page (transition or inactive) and never releases another photo’s draft', async () => {
   const fake = renderer();
   const document = createBlankDocument(8, 8);
   useEditorStore.getState().setDocument(document);
@@ -346,13 +346,28 @@ it('releases the outgoing Ask draft before the first source page and never relea
   const releases: string[] = [];
   const remove = observeAskDocumentPageOut(document.id, () => { releases.push('released'); });
   const removeOther = observeAskDocumentPageOut('another-photo', () => { releases.push('wrong-photo'); });
-  fake.renderer.resources.pageLayerResource = vi.fn(async () => {
-    expect(releases).toEqual(['released']);
+  fake.renderer.resources.pageLayerResource = vi.fn(async (id: string) => {
+    expect(releases).toContain('released');
+    fake.resident.delete(id);
+    fake.cold.add(id);
     return true;
   });
   try {
     await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
     expect(releases).toEqual(['released']);
+
+    // Deferred/background paging of an inactive photo also releases its Ask draft before the first layer write.
+    releases.length = 0;
+    fake.cold.clear();
+    fake.resident.add(document.layers[0]!.id);
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8));
+    await pageInactiveDocument(fake.renderer, document);
+    expect(releases).toEqual(['released']);
+
+    // Already-paged inactive photos do not re-fire Ask page-out listeners.
+    releases.length = 0;
+    await pageInactiveDocument(fake.renderer, document);
+    expect(releases).toEqual([]);
   } finally { remove(); removeOther(); }
 });
 

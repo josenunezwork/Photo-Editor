@@ -5,10 +5,10 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import type { DeferredPagingSlot } from './documentTabPaging';
 import { useLoadTabAhead } from './useLoadTabAhead';
 
 type PagingModule = typeof import('./documentTabPaging');
-type DeferredPagingEntry = { cancel: () => void; readonly rearm: () => void };
 
 export interface DocumentTabPagingPorts {
   readonly activeDocumentTabIdRef: { readonly current: string };
@@ -34,8 +34,8 @@ export function useDocumentTabPaging({
   tabOperationBusyRef,
   tabTransitionRef,
 }: DocumentTabPagingPorts) {
-  const deferredPagingRef = useRef<{ active: DeferredPagingEntry | null; mounted: boolean }>({ active: null, mounted: true });
-  const cancelDeferredPaging = useCallback((): DeferredPagingEntry | null => {
+  const deferredPagingRef = useRef<DeferredPagingSlot>({ active: null, mounted: true });
+  const cancelDeferredPaging = useCallback((): DeferredPagingSlot['active'] => {
     const prev = deferredPagingRef.current.active;
     deferredPagingRef.current.active = null;
     prev?.cancel();

@@ -84,6 +84,7 @@ export async function hydrateDocumentResources(
 export async function pageInactiveDocument(renderer: Compositor, document: Document): Promise<void> {
   if (useEditorStore.getState().document?.id === document.id) return;
   const ids = documentResourceIds(renderer, document);
+  if (ids.some(id => !renderer.resources.isLayerResourcePaged(id))) releaseAskDocumentForPaging(document.id);
   renderer.prepareForDocumentPaging?.(document.id, ids);
   let heldHere = false;
   const fail = (error: unknown): never => {
@@ -166,6 +167,10 @@ export function photosFitTogether(first: DocumentTabSession, second: DocumentTab
   return [first, second].reduce((bytes, tab) => bytes + (tab.session ? estimateDocumentSessionBytes(tab.session) : 0), 0) <= MAX_DOCUMENT_TABS_SESSION_BYTES;
 }
 
+function hasUnpagedLayer(renderer: Compositor, document: Document): boolean {
+  return document.layers.some(layer => (layer.type === 'raster' || layer.hasMask) && !renderer.resources.isLayerResourcePaged(layer.id));
+}
+
 /**
  * Whether the photo being left during an ordinary new-tab open may stay loaded until the app rests.
  * True only when every other open photo's layers are already paged out (ignoring History bytes) and
@@ -179,53 +184,30 @@ export function canKeepLeavingPhotoLoaded(
   if (!leaving.session?.document) return false;
   if ((failedPages.get(renderer)?.size ?? 0) > 0) return false;
   if (estimateDocumentSessionBytes(leaving.session) > MAX_DOCUMENT_TABS_SESSION_BYTES / 2) return false;
-  for (const tab of tabs) {
-    if (tab.id === leaving.id) continue;
-    const document = tab.session?.document;
-    if (!document) continue;
-    if (document.layers.some(layer => (layer.type === 'raster' || layer.hasMask) && !renderer.resources.isLayerResourcePaged(layer.id))) {
-      return false;
-    }
-  }
-  return true;
+  return tabs.every(tab => tab.id === leaving.id || !tab.session?.document || !hasUnpagedLayer(renderer, tab.session.document));
 }
 
-/** True when any inactive photo still holds unpaged pixels, owned resources, unspilled History, or a failed page. */
-export function hasUnpagedInactiveTab(renderer: Compositor, tabs: readonly DocumentTabSession[]): boolean {
+/** True when any inactive photo still holds unpaged pixels, owned resources, spillable History, or a failed page. */
+function hasUnpagedInactiveTab(renderer: Compositor, tabs: readonly DocumentTabSession[]): boolean {
   if ((failedPages.get(renderer)?.size ?? 0) > 0) return true;
   const activeDocumentId = useEditorStore.getState().document?.id;
   for (const { session } of tabs) {
     const document = session?.document;
     if (!document || document.id === activeDocumentId) continue;
-    if (document.layers.some(layer => (layer.type === 'raster' || layer.hasMask) && !renderer.resources.isLayerResourcePaged(layer.id))) return true;
-    const owned = renderer.resources.documentResourceIds?.(document.id);
-    if (owned?.some(id => !renderer.resources.isLayerResourcePaged(id))) return true;
-    if ([...session.history.undoStack, ...session.history.redoStack].some(({ spill }) => Boolean(spill && !spill.needsHydration()))) return true;
+    if (hasUnpagedLayer(renderer, document)) return true;
+    if (renderer.resources.documentResourceIds?.(document.id)?.some(id => !renderer.resources.isLayerResourcePaged(id))) return true;
+    if ([...session.history.undoStack, ...session.history.redoStack].some(({ spill }) => Boolean(spill && spill.canSpill() && !spill.needsHydration()))) return true;
   }
   return false;
-}
-
-/** Whether live editing, raster commits, mask drags, or tab/store transitions block deferred paging. */
-export function deferredPagingIsBusy(
-  sourceDocumentEditIsActive: () => boolean,
-  tabOperationBusy: () => boolean,
-  hasDeferredWork: () => boolean,
-): boolean {
-  return sourceDocumentEditIsActive()
-    || tabOperationBusy()
-    || hasDeferredWork()
-    || hasPendingRasterCommit()
-    || hasActiveMaskPropertiesDraft()
-    || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState());
 }
 
 /** Rest time after opening a new tab before writing the photo that was left loaded. */
 export const DEFERRED_PAGING_DELAY_MS = 1500;
 const DEFERRED_PAGING_POLL_MS = 250;
 
-export interface DeferredPagingHandle {
-  readonly cancel: () => void;
-}
+const viewportSample = (state = useEditorStore.getState()): ContextViewportSample => ({
+  panX: state.viewport.panX, panY: state.viewport.panY, zoom: state.viewport.zoom, documentId: state.document?.id ?? null,
+});
 
 /**
  * Schedules one deferred page-out of inactive photos once the app has rested for a full `delayMs`
@@ -236,105 +218,58 @@ export function scheduleDeferredPaging(
   run: () => Promise<void>,
   isBusy: () => boolean,
   delayMs = DEFERRED_PAGING_DELAY_MS,
-): DeferredPagingHandle {
+): { readonly cancel: () => void } {
   const win = globalThis.window;
   if (!win) return { cancel: () => {} };
   let timer = 0;
   let canceled = false;
   let waitingForIdle = false;
   const pointersDown = new Map<number, string>();
-  const schedule = (ms: number) => {
-    win.clearTimeout(timer);
-    timer = win.setTimeout(attempt, ms);
-  };
+  const clear = () => { win.clearTimeout(timer); timer = 0; };
+  const schedule = (ms: number) => { clear(); timer = win.setTimeout(attempt, ms); };
   const resetRest = () => {
     if (canceled) return;
     waitingForIdle = false;
-    if (pointersDown.size > 0) {
-      win.clearTimeout(timer);
-      timer = 0;
-      return;
-    }
-    schedule(delayMs);
+    if (pointersDown.size > 0) clear();
+    else schedule(delayMs);
   };
-  const onDown = (event: PointerEvent) => {
-    pointersDown.set(event.pointerId, event.pointerType || 'mouse');
-    waitingForIdle = false;
-    win.clearTimeout(timer);
-    timer = 0;
-  };
-  const onUp = (event: PointerEvent) => {
-    pointersDown.delete(event.pointerId);
-    resetRest();
-  };
+  const onDown = (event: PointerEvent) => { pointersDown.set(event.pointerId, event.pointerType || 'mouse'); waitingForIdle = false; clear(); };
+  const onUp = (event: PointerEvent) => { pointersDown.delete(event.pointerId); resetRest(); };
   const onMove = (event: PointerEvent) => {
     if (pointersDown.size === 0 || event.buttons !== 0 || (event.pointerType || 'mouse') !== 'mouse') return;
     let cleared = false;
-    for (const [id, kind] of pointersDown) {
-      if (kind === 'mouse') { pointersDown.delete(id); cleared = true; }
-    }
+    for (const [id, kind] of pointersDown) if (kind === 'mouse') { pointersDown.delete(id); cleared = true; }
     if (cleared) resetRest();
   };
-  const onBlur = () => {
-    if (pointersDown.size === 0) return;
-    pointersDown.clear();
-    resetRest();
-  };
-  const onWheel = () => { resetRest(); };
-  let lastViewport: ContextViewportSample | null = (() => {
-    const { document, viewport } = useEditorStore.getState();
-    return { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom, documentId: document?.id ?? null };
-  })();
+  const onBlur = () => { if (pointersDown.size > 0) { pointersDown.clear(); resetRest(); } };
+  const listeners = [
+    ['pointerdown', onDown, true], ['pointerup', onUp, true], ['pointercancel', onUp, true],
+    ['pointermove', onMove, true], ['wheel', resetRest, { capture: true, passive: true }], ['blur', onBlur, false],
+  ] as const;
+  let lastViewport: ContextViewportSample = viewportSample();
   const unsubscribeViewport = useEditorStore.subscribe((state) => {
-    const next: ContextViewportSample = {
-      panX: state.viewport.panX, panY: state.viewport.panY, zoom: state.viewport.zoom, documentId: state.document?.id ?? null,
-    };
+    const next = viewportSample(state);
     const movedByUser = viewportChangeIsUserActivity(lastViewport, next, state.viewportFollowsCanvas);
     lastViewport = next;
     if (movedByUser) resetRest();
   });
   const detach = () => {
-    win.clearTimeout(timer);
-    timer = 0;
+    clear();
     unsubscribeViewport();
-    win.removeEventListener('pointerdown', onDown, true);
-    win.removeEventListener('pointerup', onUp, true);
-    win.removeEventListener('pointercancel', onUp, true);
-    win.removeEventListener('pointermove', onMove, true);
-    win.removeEventListener('wheel', onWheel, true);
-    win.removeEventListener('blur', onBlur);
+    for (const [type, fn, opts] of listeners) win.removeEventListener(type, fn as EventListener, typeof opts === 'boolean' ? opts : opts.capture);
   };
   const attempt = () => {
     timer = 0;
     if (canceled || pointersDown.size > 0) return;
-    if (isBusy()) {
-      waitingForIdle = true;
-      schedule(DEFERRED_PAGING_POLL_MS);
-      return;
-    }
-    if (waitingForIdle) {
-      waitingForIdle = false;
-      schedule(delayMs);
-      return;
-    }
+    if (isBusy()) { waitingForIdle = true; schedule(DEFERRED_PAGING_POLL_MS); return; }
+    if (waitingForIdle) { waitingForIdle = false; schedule(delayMs); return; }
     canceled = true;
     detach();
     run().catch(() => { /* A change of photos pages them itself. */ });
   };
-  win.addEventListener('pointerdown', onDown, true);
-  win.addEventListener('pointerup', onUp, true);
-  win.addEventListener('pointercancel', onUp, true);
-  win.addEventListener('pointermove', onMove, true);
-  win.addEventListener('wheel', onWheel, { capture: true, passive: true });
-  win.addEventListener('blur', onBlur);
+  for (const [type, fn, opts] of listeners) win.addEventListener(type, fn as EventListener, opts);
   schedule(delayMs);
-  return {
-    cancel: () => {
-      if (canceled) return;
-      canceled = true;
-      detach();
-    },
-  };
+  return { cancel: () => { if (!canceled) { canceled = true; detach(); } } };
 }
 
 export interface DeferredPagingSlot {
@@ -342,7 +277,7 @@ export interface DeferredPagingSlot {
   mounted: boolean;
 }
 
-export interface DeferredPagingSlotPorts {
+interface DeferredPagingSlotPorts {
   readonly compositor: () => Compositor | null;
   readonly tabs: () => readonly DocumentTabSession[];
   readonly preparePaging: () => Promise<void>;
@@ -372,7 +307,9 @@ export function armDeferredPagingSlot(slot: DeferredPagingSlot, ports: DeferredP
     const tabs = ports.tabs();
     if (hasUnpagedInactiveTab(renderer, tabs)) await ports.preparePaging();
     else if (tabs.some(tab => tab.memoryBytes !== residentTabBytes(renderer, tab))) await ports.refreshBytes();
-  }, () => deferredPagingIsBusy(ports.isEditActive, ports.isTabBusy, ports.hasDeferredWork));
+  }, () => ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork()
+    || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft()
+    || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()));
   entry.cancel = handle.cancel;
   slot.active = entry;
 }
