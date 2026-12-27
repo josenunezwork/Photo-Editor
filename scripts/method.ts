@@ -29,9 +29,9 @@ const usage = [
   '',
   'Create options',
   '  --margin FRACTION      Margin on each side of the limiting axis (0.05–0.45, default 0.075).',
-  '  --background #RRGGBB  Background color (default #ffffff).',
+  '  --background #RRGGBB  Background colour (default #ffffff).',
   '  --shadow keep|remove|add  Contact shadow policy (default keep).',
-  '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colorway; different colorways change product color.',
+  '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colourway; different colourways change product colour.',
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, 0.9 for a new keep-size Look).',
@@ -215,7 +215,7 @@ async function main() {
     try { await runAuditSetCommand(args); }
     catch (error) {
       // Same refusal as `catalogue:prepare audit-set`: one message prefix and exit 2, not the generic exit 1 below.
-      console.error('Catalog preparation refused: ' + (error instanceof Error ? error.message : String(error)));
+      console.error('Catalogue preparation refused: ' + (error instanceof Error ? error.message : String(error)));
       process.exitCode = 2;
     }
     return;
@@ -257,7 +257,7 @@ async function main() {
     }
     if (result.referenceTone) {
       const { PROJECT_REFERENCE_MAX_EV } = await import('@/lib/automation/generalImage/methodRecipeTypes');
-      console.error(`Warning: --reference-photo equalizes product brightness toward the reference (up to ${PROJECT_REFERENCE_MAX_EV} EV). Use it only on photos of the same product or colorway.`);
+      console.error(`Warning: --reference-photo equalises product brightness toward the reference (up to ${PROJECT_REFERENCE_MAX_EV} EV). Use it only on photos of the same product or colourway.`);
     }
     console.log(JSON.stringify({ type: 'created-look', ...created }));
     return;
