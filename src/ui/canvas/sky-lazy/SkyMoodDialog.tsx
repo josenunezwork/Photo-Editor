@@ -10,7 +10,6 @@ import { SkyMaskCancelledError, type SkyMaskResult } from '@/lib/sky/skyMask';
 import {
   FIRST_SKY_MOOD,
   SKY_MOOD_OPTIONS,
-  admitSkyMoodKeep,
   alpha8ToBottomUpFloatMask,
   alpha8ToFloatMask,
   buildSkyMoodPlan,
@@ -20,10 +19,9 @@ import {
   type KeptSkyMood,
   type SkyMoodId,
   type SkyMoodLayerIds,
-  type SkyMoodMaskPayload,
 } from '@/lib/sky/skyMood';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId, findLayerById } from '@/model/Layer';
+import { createAdjustmentLayer, createId } from '@/model/Layer';
 import {
   flushPendingRasterCommit,
   hasPendingRasterCommit,
@@ -47,6 +45,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 
 import { findSky } from './findSky';
+import { keepSky } from './keepSky';
 import { SKY_MOOD_COPY as COPY } from './skyMoodCopy';
 
 const percent = (share: number) => Math.round(share * 100);
@@ -148,46 +147,6 @@ async function installPreviewMasksOnce(
     disposePreviewLayers(bridge, installedIds);
     return null;
   }
-}
-
-function installCommittedMasks(
-  document: Document,
-  masks: readonly SkyMoodMaskPayload[],
-): { redo: () => void; undo: () => void } {
-  const apply = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge) throw new Error('The canvas backing store is unavailable for sky masks.');
-    const installed: string[] = [];
-    try {
-      for (const item of masks) {
-        const layer = findLayerById(document.layers, item.layerId);
-        if (!layer) continue;
-        bridge.createMask(layer, 1);
-        installed.push(layer.id);
-        if (bridge.uploadMaskTopDown) {
-          bridge.uploadMaskTopDown(layer.id, item.width, item.height, alpha8ToFloatMask(item.alpha8));
-        } else {
-          bridge.uploadMask(layer.id, item.width, item.height, alpha8ToBottomUpFloatMask(item.alpha8, item.width, item.height));
-        }
-      }
-      if (useEditorStore.getState().resourceBridge !== bridge) {
-        throw new Error('The canvas backing store changed while creating sky masks.');
-      }
-    } catch (error) {
-      for (const id of installed.reverse()) {
-        try { bridge.disposeLayer(id); } catch { /* Preserve the original upload error. */ }
-      }
-      throw error;
-    }
-  };
-  const remove = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge) throw new Error('The canvas backing store is unavailable for sky mask undo.');
-    for (let i = masks.length - 1; i >= 0; i -= 1) {
-      bridge.disposeLayer(masks[i]!.layerId);
-    }
-  };
-  return { redo: apply, undo: remove };
 }
 
 /** One value in percent: its name, the number and the slider. */
@@ -519,50 +478,15 @@ function SkyMoodSheet() {
       return;
     }
     const plan = planFor(prepared, createSkyMoodLayerIds('sky'), false);
-    const memoryBytes = plan.masks.reduce((sum, item) => sum + item.alpha8.byteLength, 0);
-    const admission = admitSkyMoodKeep({
-      beforeDocument: prepared.source,
-      plan,
-      historyBytes: store.history.estimatedMemoryBytes,
-      history: store.history,
+    const refusal = keepSky(prepared.source, plan, () => {
+      previewGenRef.current += 1;
+      clearPreview();
+      disposePreviewMasks();
     });
-    if (!admission.admitted) {
-      setStatus(admission.refusal.message);
-      return;
-    }
-
-    previewGenRef.current += 1;
-    clearPreview();
-    disposePreviewMasks();
-
-    const { redo, undo } = installCommittedMasks(plan.after, plan.masks);
-    try {
-      redo();
-      const witness = store.commitCompletedDocumentResourceCommand(
-        plan.historyLabel,
-        prepared.source,
-        plan.after,
-        redo,
-        undo,
-        [],
-        memoryBytes,
-        { selectedLayerIdsAfter: [plan.skyLayerId] },
-      );
-      if (!witness) {
-        try { undo(); } catch { /* Best-effort rollback on refused commit. */ }
-        setPrepared(null);
-        setStatus(COPY.changed);
-        return;
-      }
-      shopReadyPort()?.markDirty();
-      closeSkyMood();
-    } catch {
-      if (useEditorStore.getState().document === prepared.source) {
-        try { undo(); } catch { /* Ignore cleanup failure after upload error. */ }
-      }
-      setPrepared(null);
-      setStatus(COPY.unavailable);
-    }
+    if (!refusal) { closeSkyMood(); return; }
+    // Where there is no room for it, a person can still choose other values.
+    if (refusal === COPY.changed || refusal === COPY.unavailable) setPrepared(null);
+    setStatus(refusal);
   };
 
   const isDefault = mood === DEFAULT_MOOD && strength === DEFAULT_STRENGTH && landLight === DEFAULT_LAND_LIGHT;

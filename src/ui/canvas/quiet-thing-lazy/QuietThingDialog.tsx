@@ -5,18 +5,15 @@ import { EyeOff, X } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { DetectedFaceCandidate } from '@/lib/pixelOps/hidePrivate/findPrivateFaces';
-import { colorName } from '@/lib/shell/colorName';
 import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { closeQuietThing, useQuietThingDialog } from '@/lib/shell/quietThingState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
-import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
 import type { Document } from '@/model/Document';
-import { createId, findLayerById } from '@/model/Layer';
+import { createId } from '@/model/Layer';
 import {
   flushPendingRasterCommit,
   hasPendingRasterCommit,
   useEditorStore,
-  type LayerResourceBridge,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
@@ -30,19 +27,13 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 
+import { bytesOf, excludeFaces, facesIn, keepQuietThings, nameForThing, packFaces, sampleResize, seedOfThing, toBottomUpFloat } from './keepQuietThings';
+import { QUIET_THING_COPY as COPY } from './quietThingCopy';
+import { finishQuietMask, SPARED } from './quietThingMask.worker';
 import {
-  finishQuietMask,
-  SPARED,
-  type QuietFaceBox,
-  type QuietMaskWorkerRequest,
-  type QuietMaskWorkerResponse,
-} from './quietThingMask.worker';
-import {
-  admitQuietThingKeep,
   buildQuietThingPlan,
   clothesAt,
   createQuietLayerId,
-  expandColorRimMask,
   faceOverlapShare,
   isPointOnFace,
   maskOverlapShare,
@@ -51,35 +42,11 @@ import {
   type PeopleLook,
   type QuietPhotoSample,
   type QuietThingAnalysis,
-  type QuietThingMaskPayload,
 } from './quietThingMath';
 
 const SAMPLE_MAX_EDGE = 1024;
 const DEFAULT_SLIDER = 75;
 const SLOW_PROGRESS_MS = 900;
-
-const COPY = {
-  title: 'Quiet a Thing',
-  subtitle: 'Blend into the surroundings',
-  howQuiet: 'How quiet',
-  clickPrompt: 'Click a loud thing in the photo.',
-  clickMore: 'Click another loud thing, or Keep.',
-  preparing: 'Reading the photo…',
-  finding: 'Finding it…',
-  keeping: 'Finishing edges…',
-  stop: 'Stop',
-  nothing: 'Nothing stands out there. Click the middle of it.',
-  faceRefused: 'Faces and skin are never changed. Click something else.',
-  unavailable: 'The photo could not be read. Try again.',
-  busy: 'Finish the current edit before opening Quiet a Thing.',
-  changed: 'The photo changed. Close and open Quiet a Thing again.',
-  occupied: 'Before/After Compare hides this preview.',
-  turnOffCompare: 'Turn off Compare',
-  previewShown: 'Quiet a Thing preview shown.',
-  remove: 'Remove',
-  cancel: 'Cancel',
-  keep: 'Keep',
-} as const;
 
 interface QuietedThing {
   readonly id: string;
@@ -101,45 +68,6 @@ interface PreparedPhoto {
   readonly faces: Promise<readonly DetectedFaceCandidate[]>;
 }
 
-function toTopDownFloat(alpha8: Uint8Array): Float32Array {
-  const out = new Float32Array(alpha8.length);
-  for (let i = 0; i < alpha8.length; i += 1) out[i] = alpha8[i]! / 255;
-  return out;
-}
-
-function toBottomUpFloat(alpha8: Uint8Array, width: number, height: number): Float32Array {
-  const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const src = (height - 1 - y) * width;
-    const dst = y * width;
-    for (let x = 0; x < width; x += 1) out[dst + x] = alpha8[src + x]! / 255;
-  }
-  return out;
-}
-
-function sampleResize(sample: QuietPhotoSample, longest: number): { width: number; height: number; data: Uint8Array } {
-  const { width, height, data } = sample;
-  const maxSide = Math.max(width, height);
-  if (longest >= maxSide) return { width, height, data: Uint8Array.from(data) };
-  const scale = longest / maxSide;
-  const w = Math.max(1, Math.round(width * scale));
-  const h = Math.max(1, Math.round(height * scale));
-  const out = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y += 1) {
-    const sy = Math.min(height - 1, Math.floor(((y + 0.5) * height) / h));
-    for (let x = 0; x < w; x += 1) {
-      const sx = Math.min(width - 1, Math.floor(((x + 0.5) * width) / w));
-      const si = (sy * width + sx) * 4;
-      const di = (y * w + x) * 4;
-      out[di] = data[si]!;
-      out[di + 1] = data[si + 1]!;
-      out[di + 2] = data[si + 2]!;
-      out[di + 3] = data[si + 3]!;
-    }
-  }
-  return { width: w, height: h, data: out };
-}
-
 function viewportMayCropPreview(docWidth: number, docHeight: number, zoom: number): boolean {
   if (docWidth <= 0 || docHeight <= 0 || !Number.isFinite(zoom) || zoom <= 0) return false;
   const rect = typeof globalThis.document !== 'undefined'
@@ -152,32 +80,6 @@ function viewportMayCropPreview(docWidth: number, docHeight: number, zoom: numbe
   return docWidth * scale * docHeight * scale > cw * dpr * ch * dpr * 1.5;
 }
 
-/** The faces in a picture `scaleX`, `scaleY` times the photo's size. */
-function packFaces(faces: readonly DetectedFaceCandidate[], scaleX = 1, scaleY = 1): readonly QuietFaceBox[] {
-  return faces.map(({ mask, rect }) => ({
-    x: rect.x * scaleX, y: rect.y * scaleY, w: rect.w * scaleX, h: rect.h * scaleY, maskW: mask.width, maskH: mask.height, maskAlpha: mask.alpha,
-  }));
-}
-
-const bytesOf = ({ data }: QuietPhotoSample): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-
-function runMaskWorker(request: Omit<QuietMaskWorkerRequest, 'seed'> & { readonly seeds: readonly Uint8Array[] }, signal: AbortSignal): Promise<readonly Uint8Array[]> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const worker = new Worker(new URL('./quietThingMask.worker.ts', import.meta.url), { type: 'module' });
-    const stop = () => { worker.terminate(); reject(new DOMException('Cancelled', 'AbortError')); };
-    signal.addEventListener('abort', stop, { once: true });
-    const done = () => { signal.removeEventListener('abort', stop); worker.terminate(); };
-    worker.onmessage = ({ data }: MessageEvent<QuietMaskWorkerResponse>) => {
-      done();
-      if (data.ok) resolve(data.masks);
-      else reject(new Error(data.error));
-    };
-    worker.onerror = () => { done(); reject(new Error('quiet-mask-worker-failed')); };
-    worker.postMessage(request, request.rgba ? [request.rgba.buffer] : []);
-  });
-}
-
 /** What the bundled people model sees in a square of the photo: hair, skin, clothes. */
 async function readPeople(sample: QuietPhotoSample, look: PeopleLook, signal: AbortSignal): Promise<Float32Array> {
   const [{ LocalSegmentationRuntime }, { photoSquare }] = await Promise.all([
@@ -187,125 +89,6 @@ async function readPeople(sample: QuietPhotoSample, look: PeopleLook, signal: Ab
   try {
     return await people.classScores(photoSquare({ width: sample.width, height: sample.height, rgba: bytesOf(sample) }, look.left, look.top, look.side), signal);
   } finally { people.dispose(); }
-}
-
-function disposeLayers(bridge: LayerResourceBridge, layerIds: readonly string[]): void {
-  if (useEditorStore.getState().resourceBridge !== bridge) return;
-  for (let i = layerIds.length - 1; i >= 0; i -= 1) {
-    try { bridge.disposeLayer(layerIds[i]!); } catch { /* Best-effort GPU cleanup. */ }
-  }
-}
-
-async function installFullMasksAsync(
-  bridge: LayerResourceBridge,
-  document: Document,
-  masks: readonly QuietThingMaskPayload[],
-  signal: AbortSignal,
-): Promise<string[] | null> {
-  const installed: string[] = [];
-  try {
-    for (const item of masks) {
-      if (signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-        disposeLayers(bridge, installed);
-        return null;
-      }
-      const layer = findLayerById(document.layers, item.layerId);
-      if (!layer) continue;
-      if (typeof bridge.installLayerMaskCheckedAsync === 'function') {
-        const ok = await bridge.installLayerMaskCheckedAsync(layer, item.width, item.height, item.alpha8, { signal });
-        if (!ok || signal.aborted || useEditorStore.getState().resourceBridge !== bridge) {
-          if (ok) installed.push(layer.id);
-          disposeLayers(bridge, installed);
-          return null;
-        }
-        installed.push(layer.id);
-      } else {
-        bridge.createMask(layer, 1);
-        installed.push(layer.id);
-        if (bridge.uploadMaskTopDown) bridge.uploadMaskTopDown(layer.id, item.width, item.height, toTopDownFloat(item.alpha8));
-        else bridge.uploadMask(layer.id, item.width, item.height, toBottomUpFloat(item.alpha8, item.width, item.height));
-      }
-    }
-    return installed;
-  } catch {
-    disposeLayers(bridge, installed);
-    return null;
-  }
-}
-
-/**
- * GPU-backed Undo/Redo for committed masks: Undo snapshots the resident GPU mask into a backup texture (<1 ms) so
- * Redo restores directly on the GPU with zero 96 MB Float32Array allocation, falling back to CPU upload only if the
- * WebGL context changed.
- */
-function buildMaskUndoRedo(
-  document: Document,
-  masks: readonly QuietThingMaskPayload[],
-): { readonly redo: () => void; readonly undo: () => void; readonly backupIds: string[] } {
-  const backupIds = masks.map((m) => createId(`quiet-bak-${m.layerId}`));
-  const backedUpBridge = new Map<string, LayerResourceBridge>();
-
-  const redo = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge) throw new Error('The canvas backing store is unavailable for masks.');
-    const installed: string[] = [];
-    try {
-      for (let i = 0; i < masks.length; i += 1) {
-        const item = masks[i]!;
-        const backupId = backupIds[i]!;
-        const layer = findLayerById(document.layers, item.layerId);
-        if (!layer) continue;
-        if (backedUpBridge.get(item.layerId) === bridge) {
-          bridge.restoreMask(backupId, item.layerId);
-          installed.push(layer.id);
-          backedUpBridge.delete(item.layerId);
-          try { bridge.disposeBackup(backupId); } catch { /* Best-effort cleanup. */ }
-        } else {
-          bridge.createMask(layer, 1);
-          installed.push(layer.id);
-          if (bridge.uploadMaskTopDown) bridge.uploadMaskTopDown(layer.id, item.width, item.height, toTopDownFloat(item.alpha8));
-          else bridge.uploadMask(layer.id, item.width, item.height, toBottomUpFloat(item.alpha8, item.width, item.height));
-        }
-      }
-      if (useEditorStore.getState().resourceBridge !== bridge) {
-        throw new Error('The canvas backing store changed while restoring masks.');
-      }
-    } catch (error) {
-      for (const id of installed.reverse()) {
-        try { bridge.disposeLayer(id); } catch { /* Preserve original error. */ }
-      }
-      throw error;
-    }
-  };
-
-  const undo = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    if (!bridge) throw new Error('The canvas backing store is unavailable for mask undo.');
-    for (let i = masks.length - 1; i >= 0; i -= 1) {
-      const item = masks[i]!;
-      const backupId = backupIds[i]!;
-      try {
-        bridge.copyMask(item.layerId, backupId);
-        backedUpBridge.set(item.layerId, bridge);
-      } catch {
-        backedUpBridge.delete(item.layerId);
-      }
-      bridge.disposeLayer(item.layerId);
-    }
-  };
-
-  return { redo, undo, backupIds };
-}
-
-function nameForThing(hex: string, existing: readonly QuietedThing[]): string {
-  const color = colorName(hex)?.replace(/\b[a-z]/gu, (letter) => letter.toUpperCase());
-  const base = color ? `Quiet ${color} Thing` : 'Quiet Thing';
-  if (!existing.some((item) => item.name === base)) return base;
-  for (let n = 2; n < 100; n += 1) {
-    const candidate = `${base} ${n}`;
-    if (!existing.some((item) => item.name === candidate)) return candidate;
-  }
-  return base;
 }
 
 /** Shows a small white marker on the photo while a click is being looked up, and forwards clicks/wheel to the photo. */
@@ -468,15 +251,7 @@ function QuietThingSheet() {
             width: sample.width, height: sample.height, rgba: null, seed, seedRgba: new Uint8Array(seed.length * 4), seedWidth: grid.width, seedHeight: grid.height, faces: [],
           })),
         };
-        const faceFrame = sampleResize(sample, 440);
-        const faces = import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')
-          .then(({ runFindPrivateFacesWorker }) => runFindPrivateFacesWorker(
-            { width: faceFrame.width, height: faceFrame.height, rgba: faceFrame.data },
-            currentDoc.width,
-            currentDoc.height,
-            abort.signal,
-          ))
-          .catch(() => [] as readonly DetectedFaceCandidate[]);
+        const faces = facesIn(sample, currentDoc, abort.signal);
         void lookAhead(picture, abort.signal);
         setPrepared({ source: currentDoc, bare, sample, picture, faces });
       } catch {
@@ -696,15 +471,7 @@ function QuietThingSheet() {
         }
       }
       if (leaveAlone) for (let i = 0; i < leaveAlone.length; i += 1) if (leaveAlone[i]) { excludeMask[i] = 1; priorMask[i] = 1; }
-      if (faces.length > 0) {
-        for (let y = 0; y < sample.height; y += 1) {
-          const dy = ((y + 0.5) * source.height) / sample.height;
-          const row = y * sample.width;
-          for (let x = 0; x < sample.width; x += 1) {
-            if (isPointOnFace({ x: ((x + 0.5) * source.width) / sample.width, y: dy }, faces)) excludeMask[row + x] = 1;
-          }
-        }
-      }
+      excludeFaces(excludeMask, sample, source, faces);
 
       // Subtract prior items from the new thing so overlapping boundaries never double-apply.
       const cleanThing = thing.slice();
@@ -717,8 +484,7 @@ function QuietThingSheet() {
         return;
       }
 
-      const rimExpanded = expandColorRimMask(sample, cleanThing, analysis, excludeMask);
-      const seedAlpha8 = Uint8Array.from(rimExpanded, (v, i) => (leaveAlone?.[i] ? SPARED : priorMask[i] ? 0 : Math.round(Math.max(0, Math.min(1, v)) * 255)));
+      const seedAlpha8 = seedOfThing(sample, cleanThing, analysis, excludeMask, (i) => (leaveAlone?.[i] ? SPARED : priorMask[i] ? 0 : null));
       const previewAlpha8 = finishQuietMask({
         width: sample.width, height: sample.height, rgba: bytesOf(sample), seed: seedAlpha8,
         seedRgba: bytesOf(sample), seedWidth: sample.width, seedHeight: sample.height,
@@ -797,93 +563,18 @@ function QuietThingSheet() {
       const { source, bare, sample } = prepared;
       const faces = await prepared.faces;
       if (abort.signal.aborted) return;
-      const port = shopReadyPort();
-      const full = await port?.renderer()?.readCompositeRegionPixelsSrgbAsync(bare, { x: 0, y: 0, w: source.width, h: source.height }, abort.signal);
-      port?.markDirty();
+      const refusal = await keepQuietThings({ source, bare, sample, faces, things: activeItems }, abort.signal, () => {
+        previewGenRef.current += 1;
+        clearPreview();
+      });
       if (abort.signal.aborted) return;
-      const masks = await runMaskWorker({
-        width: source.width, height: source.height, rgba: full ? bytesOf(full) : null,
-        seeds: activeItems.map((item) => item.seedAlpha8), seedRgba: bytesOf(sample), seedWidth: sample.width, seedHeight: sample.height,
-        faces: packFaces(faces),
-      }, abort.signal);
-      if (abort.signal.aborted) return;
-
-      const store = useEditorStore.getState();
-      if (store.document !== source) {
+      if (!refusal) { closeQuietThing(); return; }
+      if (refusal === COPY.changed) {
         previewGenRef.current += 1;
         clearPreview();
         setPrepared(null);
-        setTrouble(COPY.changed);
-        return;
       }
-
-      const plan = buildQuietThingPlan(
-        source,
-        activeItems.map((item, i) => ({
-          layerId: createQuietLayerId('quiet'),
-          name: item.name,
-          analysis: item.analysis,
-          quietness: item.quietness,
-          alpha8: masks[i]!,
-        })),
-      );
-      if (plan.masks.length === 0) return;
-      for (const mask of plan.masks) {
-        if (!transientLayerIdIsUncommitted(source, mask.layerId)) {
-          setTrouble(COPY.unavailable);
-          return;
-        }
-      }
-
-      const memoryBytes = plan.masks.reduce((sum, m) => sum + m.alpha8.byteLength, 0);
-      const admission = admitQuietThingKeep({
-        beforeDocument: source,
-        plan,
-        historyBytes: store.history.estimatedMemoryBytes,
-        history: store.history,
-      });
-      if (!admission.admitted) {
-        setTrouble(admission.refusal.message);
-        return;
-      }
-
-      // Release transient preview BEFORE installing durable full-res masks.
-      previewGenRef.current += 1;
-      clearPreview();
-
-      const bridge = useEditorStore.getState().resourceBridge;
-      if (!bridge) { setTrouble(COPY.unavailable); return; }
-
-      const installedIds = await installFullMasksAsync(bridge, plan.after, plan.masks, abort.signal);
-      if (!installedIds) {
-        if (!abort.signal.aborted) setTrouble(COPY.unavailable);
-        return;
-      }
-      if (abort.signal.aborted || useEditorStore.getState().document !== source || useEditorStore.getState().resourceBridge !== bridge) {
-        disposeLayers(bridge, installedIds);
-        if (!abort.signal.aborted) setTrouble(COPY.changed);
-        return;
-      }
-
-      const { redo, undo, backupIds } = buildMaskUndoRedo(plan.after, plan.masks);
-      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
-        COPY.title,
-        source,
-        plan.after,
-        redo,
-        undo,
-        backupIds,
-        memoryBytes,
-        plan.lastLayerId ? { selectedLayerIdsAfter: [plan.lastLayerId] } : undefined,
-      );
-      if (!witness) {
-        disposeLayers(bridge, installedIds);
-        setPrepared(null);
-        setTrouble(COPY.changed);
-        return;
-      }
-      shopReadyPort()?.markDirty();
-      closeQuietThing();
+      setTrouble(refusal);
     } catch {
       if (!abort.signal.aborted) setTrouble(COPY.unavailable);
     } finally {
