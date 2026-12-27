@@ -15,6 +15,7 @@ import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertP
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { openBeforeAfterDialog } from '@/ui/layout/menuBar/beforeAfterDialogState';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
+import { openPhotoFilm } from '@/ui/layout/menuBar/photoFilmEvent';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
 import { hasPrintableProjectPhotos } from '@/ui/layout/menuBar/usePrintDialog';
@@ -106,6 +107,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
             disabled: !hasDocument,
             onSelect: openMovingPictureDialog,
           },
+          { label: 'Make a Film…', commandId: 'editor.file.make-a-film', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => openPhotoFilm() },
           {
             commandId: 'editor.file.passport-photo',
             label: 'Passport or ID Photo…',

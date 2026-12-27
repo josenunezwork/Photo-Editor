@@ -86,6 +86,7 @@ function runWorkerEncode(
     worker.addEventListener('error', (event) => finish(() => reject(new Error(event.message))));
     worker.addEventListener('message', ({ data: message }: MessageEvent<MovingPictureWorkerResponse>) => {
       if (message.type === 'progress') onProgress(message.fraction);
+      else if (message.type === 'need-photo') return;
       else if (message.type === 'estimate') onEstimate?.(message.bytes);
       else if (message.type === 'error') finish(() => reject(new Error(message.message)));
       else finish(() => resolve(new Blob([message.buffer], { type: mimeType })));

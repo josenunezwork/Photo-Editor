@@ -184,12 +184,11 @@ function partitionBox(
  * YCbCr variance-minimizing binary split + Lloyd refinement, dedicating finer hue
  * separation to skin, hair, and smooth skies while streaming one frame at a time.
  */
-function buildGlobalPaletteStream(
+function* buildGlobalPaletteStream(
   frameCount: number,
-  renderFrame: (index: number) => Uint8ClampedArray,
   pixelCount: number,
   onProgress?: (fraction: number) => void,
-): {
+): Generator<number, {
   readonly r: Uint8Array;
   readonly g: Uint8Array;
   readonly b: Uint8Array;
@@ -197,7 +196,7 @@ function buildGlobalPaletteStream(
   readonly cb: Int16Array;
   readonly cr: Int16Array;
   readonly count: number;
-} {
+}, Uint8ClampedArray> {
   const sampleFrameCount = Math.min(frameCount, MAX_PALETTE_FRAMES);
   const targetPerFrame = Math.max(128, Math.min(pixelCount, Math.floor(MAX_PALETTE_SAMPLES / sampleFrameCount)));
   const stride = Math.max(1, Math.floor(pixelCount / targetPerFrame));
@@ -216,7 +215,7 @@ function buildGlobalPaletteStream(
 
   for (let s = 0; s < sampleFrameCount; s += 1) {
     const f = sampleFrameCount === 1 ? 0 : Math.round((s * (frameCount - 1)) / (sampleFrameCount - 1));
-    const rgba = renderFrame(f);
+    const rgba = yield f;
     // Offset starting phase across sampled frames so every spatial band is covered evenly.
     const offset = stride > 1 ? (s * 997) % stride : 0;
     for (let p = offset; p < pixelCount && sampleCount < estimatedSamples; p += stride) {
@@ -846,13 +845,33 @@ class GifLossyLzwEncoder {
  * changed bounding box, and packs with contrast-adaptive lossy LZW.
  */
 export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
-  const { width, height, frameCount, renderFrame, delayCs, frameDelaysCs, onProgress, onEstimateBytes } = options;
+  const steps = gifSteps(options);
+  let step = steps.next();
+  while (!step.done) step = steps.next(options.renderFrame(step.value));
+  return step.value;
+}
+
+/** The same GIF for a caller whose frames arrive later, such as a film that loads one photo ahead. */
+export async function writeGifStreamAsync(
+  options: Omit<GifStreamEncodeOptions, 'renderFrame'> & { readonly renderFrame: (index: number) => Promise<Uint8ClampedArray> },
+): Promise<Uint8Array> {
+  const steps = gifSteps(options);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await options.renderFrame(step.value));
+  return step.value;
+}
+
+/** Asks for each frame by its number and takes its pixels back. */
+function* gifSteps(
+  options: Omit<GifStreamEncodeOptions, 'renderFrame'>,
+): Generator<number, Uint8Array, Uint8ClampedArray> {
+  const { width, height, frameCount, delayCs, frameDelaysCs, onProgress, onEstimateBytes } = options;
   if (width < 1 || height < 1 || frameCount < 1) {
     throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
   }
   const pixelCount = width * height;
 
-  const palette = buildGlobalPaletteStream(frameCount, renderFrame, pixelCount, onProgress);
+  const palette = yield* buildGlobalPaletteStream(frameCount, pixelCount, onProgress);
   const pairLookup = createPairLookup(palette.y, palette.cb, palette.cr, palette.count);
   onProgress?.(0.2);
 
@@ -895,7 +914,7 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
   let frame0EndBytes = 0;
 
   for (let f = 0; f < frameCount; f += 1) {
-    const rgba = renderFrame(f);
+    const rgba = yield f;
     const frameDelay = Math.max(2, Math.round(frameDelaysCs?.[f] ?? delayCs));
     ditherFrameStationary(rgba, width, height, pairLookup, currIndices);
 

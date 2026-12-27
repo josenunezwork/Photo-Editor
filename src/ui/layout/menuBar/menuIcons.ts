@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from 'react';
 
 import {
-  Aperture, Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
+  Aperture, Blend, CircleDashed, Clapperboard, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
   FolderOpen, Frame, Grid3x3, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, QrCode, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Type,
   Undo2, UserRound, WandSparkles, Waves,
@@ -28,6 +28,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/editor.file.export-as': Download,
   'File/editor.file.export-moving-picture': Film,
   'File/editor.file.export-before-and-after': Contrast,
+  'File/editor.file.make-a-film': Clapperboard,
   'File/editor.file.print': Printer,
   'File/editor.file.passport-photo': UserRound,
   'Edit/editor.edit.undo': Undo2,

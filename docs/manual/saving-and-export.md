@@ -14,6 +14,7 @@ website, a shop, a print or a friend. You usually do both.
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 | A short looping MP4 or GIF of your photo | **File ▸ Make from Photos ▸ Moving Picture…** — Before and after, Slow zoom, or Built up, layer by layer |
 | A before-and-after film, sliding line, or still | **File ▸ Export Before and After…** — step-by-step film, sliding line, or split/side-by-side still |
+| A film from 5 to 60 photos | **File ▸ Make from Photos ▸ Make a Film…**, or a project's **⋯** menu — a title, calm movement toward what matters in each photo, your own sound if you like, saved as MP4 or a short GIF |
 | Many photos in another format, a smaller size or one PDF | **File ▸ Make from Photos ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
 
 ## Save

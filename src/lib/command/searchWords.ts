@@ -92,6 +92,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'before and after video', 'before and after gif', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['File > Export Before and After'], [
     'before and after film', 'before and after still', 'before and after sliding line', 'before after split', 'how it was made', 'making of', 'process video', 'edit replay', 'step by step video', 'export before and after', 'comparison video', 'comparison image']],
+  [['File > Make a Film'], [
+    'make a film', 'photo film', 'film from photos', 'slideshow', 'slide show', 'video from photos', 'photos to video', 'photos to mp4', 'movie from photos', 'music video']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original', 'reset', 'revert']],
@@ -274,8 +276,8 @@ const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `
  * so a person is never led to a command that only sounds right. `words` match a whole search; `anywhere` also inside one.
  */
 export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
-  { says: 'There is no video editing here; a photo can be exported as a short moving picture. Closest:', nearest: ['File > Export Moving Picture', 'File > Export Image'], anywhere: true,
-    words: ['video', 'videos', 'movie', 'slideshow', 'slide show', 'music'] },
+  { says: 'There is no video editing here; photos can be exported as a short moving picture or made into a photo film. Closest:', nearest: ['File > Export Moving Picture', 'File > Make a Film', 'File > Export Image'], anywhere: true,
+    words: ['video', 'videos', 'movie'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },

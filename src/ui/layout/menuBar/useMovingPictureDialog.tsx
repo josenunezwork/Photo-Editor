@@ -4,7 +4,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { retryableSurface, SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
 
 import { subscribeBeforeAfterOpen } from './beforeAfterDialogState';
-import { MovingPictureDialog } from './lazyMenuBarDialogs';
+import { MovingPictureDialog, PhotoFilmDialog } from './lazyMenuBarDialogs';
+import { OPEN_PHOTO_FILM_EVENT, type PhotoFilmLaunch } from './photoFilmEvent';
 
 const BeforeAfterDialog = retryableSurface(
   async () => ({ default: (await import('@/ui/dialogs/BeforeAfterDialog')).BeforeAfterDialog }),
@@ -13,10 +14,11 @@ const BeforeAfterDialog = retryableSurface(
   { widthClass: 'w-[min(880px,calc(100vw-24px))]', rows: 8 },
 );
 
-/** Lazy mount host for File ▸ Export Moving Picture… and File ▸ Export Before and After… so their dialogs and shared encoder load only when opened. */
+/** Mounts the three windows that write films (Moving Picture, Before and After, Make a Film), each loaded only when opened. */
 export function useMovingPictureDialog(applyTypedWords: () => boolean) {
   const [movingDialog, setMovingDialog] = useState({ mounted: false, open: false });
   const [beforeAfterDialog, setBeforeAfterDialog] = useState({ mounted: false, open: false });
+  const [filmDialog, setFilmDialog] = useState<{ readonly launch: PhotoFilmLaunch; readonly open: boolean; readonly key: number } | null>(null);
 
   const openMovingPictureDialog = useCallback(() => {
     if (!applyTypedWords()) return;
@@ -30,7 +32,16 @@ export function useMovingPictureDialog(applyTypedWords: () => boolean) {
     setBeforeAfterDialog({ mounted: true, open: true });
   }), [applyTypedWords]);
 
-  const movingPictureDialog = movingDialog.mounted || beforeAfterDialog.mounted ? (
+  useEffect(() => {
+    const onOpenFilm = (event: Event) => {
+      const detail = (event as CustomEvent<PhotoFilmLaunch | undefined>).detail ?? {};
+      setFilmDialog((prev) => ({ launch: detail, open: true, key: (prev?.key ?? 0) + 1 }));
+    };
+    window.addEventListener(OPEN_PHOTO_FILM_EVENT, onOpenFilm);
+    return () => window.removeEventListener(OPEN_PHOTO_FILM_EVENT, onOpenFilm);
+  }, []);
+
+  const movingPictureDialog = movingDialog.mounted || beforeAfterDialog.mounted || filmDialog ? (
     <>
       {movingDialog.mounted ? (
         <SeparateSuspense>
@@ -45,6 +56,16 @@ export function useMovingPictureDialog(applyTypedWords: () => boolean) {
           <BeforeAfterDialog
             onOpenChange={(open) => setBeforeAfterDialog((shown) => ({ ...shown, open }))}
             open={beforeAfterDialog.open}
+          />
+        </SeparateSuspense>
+      ) : null}
+      {filmDialog ? (
+        <SeparateSuspense>
+          <PhotoFilmDialog
+            key={filmDialog.key}
+            launch={filmDialog.launch}
+            onOpenChange={(open) => setFilmDialog((shown) => (open ? shown : null))}
+            open={filmDialog.open}
           />
         </SeparateSuspense>
       ) : null}
