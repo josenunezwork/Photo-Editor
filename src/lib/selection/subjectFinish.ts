@@ -10,6 +10,7 @@ import { settlePersonEdge } from './personEdge';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
+import { lookCloser } from './thingCloser';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -209,7 +210,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
   if (!small || !found) return null;
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const outlined = fitSubjectOutline(seed, found.width, found.height, small);
+    const outlined = (seed === found.seed ? lookCloser(small, found, x, y) : null) ?? fitSubjectOutline(seed, found.width, found.height, small);
     const alpha = small.width === width && small.height === height ? outlined : await ports.refine(outlined, { width: small.width, height: small.height });
     return alpha?.length === width * height ? (await finishFoundSubject({ alpha, unsure: false }, width, height, { ...ports, preview: async () => small }))?.alpha ?? null : null;
   };
