@@ -15,8 +15,6 @@ const WIDEST = 1.4;
 /** How far around a place it is looked for whether the line is there, in pixels of such a print, and on what part of that it has to be: a scratch is patchy. */
 const GAP = 14;
 const PATCHY = 0.2;
-/** The least it stands out there, as part of what it does on most of its way. */
-const FAINT = 0.25;
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 const middleOf = (values: readonly number[], share = 0.5): number => values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))] ?? 0;
@@ -54,10 +52,10 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
     const lively = isFold ? Math.max(...light.subarray(room >> 1)) - Math.min(...light.subarray(room >> 1)) : 0;
     return { white, light, whiteGround: ground(white), lightGround: ground(light), rim: hasRim ? Math.max(0, ground(light) - Math.min(...light.subarray(1, room)) - lively) : 0 };
   }));
-  // Where nothing stands out from both its sides there is nothing to fill: its way ran on along an edge of the photo.
-  const heights = looks.map(([left, right]) => Math.max(0, Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)), Math.min(left!.rim, right!.rim)));
-  const plain = Math.max(LEAST, FAINT * middleOf(heights)), stands = heights.map((over) => Number(over > plain));
-  const isThere = around(stands, Math.round(GAP * unit), (some) => some.reduce((sum, value) => sum + value, 0) / some.length).map((share) => isFold || share > PATCHY);
+  // Where nothing stands out from both its sides at an end there is nothing to fill: its way ran on along an edge of the photo.
+  // In between the scratch lies on ground as light as itself, and is as wide there as elsewhere.
+  const stands = looks.map(([left, right]) => Number(Math.max(Math.min(...[left!, right!].map((look) => Math.max(left!.white[0]!, left!.white[1]!, right!.white[1]!) - look.whiteGround)), Math.min(left!.rim, right!.rim)) > LEAST));
+  const isThere = around(stands, Math.round(GAP * unit), (some) => some.reduce((sum, value) => sum + value, 0) / some.length).map((share) => isFold || share > PATCHY), first = isThere.indexOf(true), last = isThere.lastIndexOf(true);
   // A rim lies along the whole scratch. What is dark in one place belongs to the photo.
   const isRimmed = [0, 1].map((k) => middleOf(looks.map((look) => look[k]!.rim)) > LEAST);
   const reach = [0, 1].map((k) => {
@@ -71,12 +69,12 @@ export function holeAlong({ width, height, data }: RestoreImage, points: readonl
       while (dark < room && light[dark + 1]! < lightGround - Math.max(LEAST, RIM_ENDS * rim)) dark += 1;
       return Math.max(end, dark);
     });
-    const calm = around(own, near, middleOf), widest = WIDEST * middleOf(calm, 0.75) + unit;
+    const usual = middleOf(own.filter((_, i) => isThere[i])), calm = around(own.map((value, i) => (isThere[i] ? value : usual)), near, middleOf), widest = WIDEST * middleOf(calm, 0.75) + unit;
     return around(calm.map((value) => (isFold ? value : Math.min(value, widest))), near, (some) => Math.max(...some)).map((value) => Math.max(least, value + soft));
   }) as [number[], number[]];
 
   const cover = new Float32Array(width * height);
-  way.forEach((p, i) => { if (isThere[i]) [-1, 1].forEach((to, k) => [0, 0.5].forEach((on) => {
+  way.forEach((p, i) => { if (first >= 0 && i >= first && i <= last) [-1, 1].forEach((to, k) => [0, 0.5].forEach((on) => {
     const wide = reach[k as 0 | 1][i]!, ahead = way[i + 1] ?? p;
     for (let t = 0; t <= wide + 1; t += 0.5) {
       const off = middle[i]! + to * t, x = Math.floor(p.x + (ahead.x - p.x) * on + side[i]!.x * off), y = Math.floor(p.y + (ahead.y - p.y) * on + side[i]!.y * off);
