@@ -1,4 +1,5 @@
 import { lookAtPerson, type PersonWish, type PiecePoint } from '@/lib/automation/agent/creativePartner/regions/personPieces';
+import type { SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 
 export type PersonPhoto = Readonly<{ width: number; height: number; data: Uint8Array }>;
@@ -49,6 +50,8 @@ export async function personHair(photo: PersonPhoto, signal: AbortSignal): Promi
   const scope = await personScope(photo, null, [], 'hair', signal);
   return scope && scope !== 'who' ? scope.piece : null;
 }
+
+export const recolorTarget = (recolor: SubjectRecolorRequest | undefined): 'hair' | 'subject' => recolor?.person?.wish === 'hair' ? 'hair' : 'subject';
 
 function strongest(a: Uint8Array, b: Uint8Array): Uint8Array {
   for (let i = 0; i < a.length; i++) if (b[i]! > a[i]!) a[i] = b[i]!;

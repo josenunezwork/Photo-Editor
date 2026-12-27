@@ -138,6 +138,19 @@ describe('healing a stroke again', () => {
     expect(run.mock.calls.map(([, job]) => (job as { kind: string }).kind)).toEqual(['healing']);
   });
 
+  it('heals the line although the fill takes over the buffers it is given, as a worker does', async () => {
+    const stroke = new HealScratchStroke(20);
+    for (let x = 60; x <= 340; x += 8) stroke.dab({ x, y: 200 }, 5_000);
+    const at = toneIn((await healAlong(stroke, {
+      rest: [{ x: 340, y: 200 }], size: SIZE, read: (part) => paint(part, (_, y) => Math.abs(y - 200) < 3 ? 20 : 90), strengthAt: () => 1, signal: new AbortController().signal,
+      fill: (_, pixels, state) => {
+        const taken = structuredClone({ pixels, state }, { transfer: [pixels.buffer, state.buffer] });
+        return Promise.resolve(taken.pixels.map((value, i) => i % 4 === 3 || taken.state[i >> 2] !== 1 ? value : 90));
+      },
+    }))!);
+    expect([at(100, 200), at(200, 200), at(300, 200)]).toEqual([90, 90, 90]);
+  });
+
   it('leaves the blot healed that a stroke along a scratch began on, and gives back the dot that a later dab took', async () => {
     run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray }) => Promise.resolve({
       kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 90),

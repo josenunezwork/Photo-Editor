@@ -49,6 +49,33 @@ describe('cutoutEdgeTiles', () => {
     from.kept[stitch] = 200;
     expect([...cutoutEdgeTiles(from)[0]!.pixels.subarray(stitch * 4, stitch * 4 + 4)]).toEqual(pale);
   });
+
+  it('decontaminates a wide soft fur band in linear light without leaving a pale rim', () => {
+    const w = 80, h = 80;
+    const rgba = new Uint8Array(w * h * 4), kept = new Uint8Array(w * h);
+    const fur = [44, 34, 30], ground = [244, 242, 238];
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const at = y * w + x;
+        // 12-px wide soft alpha ramp from x = 24 (0.0) to x = 36 (1.0)
+        const alpha = x < 24 ? 0 : x >= 36 ? 1 : (x - 24) / 12;
+        kept[at] = Math.round(alpha * 255);
+        for (let c = 0; c < 3; c += 1) {
+          rgba[at * 4 + c] = code(linear(ground[c]!) * (1 - alpha) + linear(fur[c]!) * alpha);
+        }
+        rgba[at * 4 + 3] = 255;
+      }
+    }
+    const [tile] = cutoutEdgeTiles({ width: w, height: h, rgba, kept });
+    expect(tile).toBeDefined();
+    // Mid-band soft fur pixels (alpha ~ 0.33..0.75) should move close to true dark fur, removing the white rim.
+    for (const x of [28, 30, 32]) {
+      const at = (40 * w + x) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        expect(Math.abs(tile!.pixels[at + c]! - fur[c]!)).toBeLessThan(18);
+      }
+    }
+  });
 });
 
 it('gives a worker, which gets a copy of the job, the same squares for a selection and for a mask', () => {

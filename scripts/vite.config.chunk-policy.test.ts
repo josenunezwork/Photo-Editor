@@ -1236,6 +1236,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/cutoutLastLook.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts': ['agent-set-pixels', 'agent-ask-rules'],

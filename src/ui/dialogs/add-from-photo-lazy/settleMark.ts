@@ -1,5 +1,6 @@
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { findSubjectOpenings } from '@/lib/selection/subjectOpenings';
+import { stepsTo } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
 // The finder draws a thing's outline on a coarse grid: it runs over the wall seen between two leaves, and leaves out the
 // wax round a candle's wick; its closer look may drop the piped edge of a cushion that the first one had. Where the
@@ -45,7 +46,7 @@ export function settleMark(mark: Float32Array, photo: Photo, first = mark): Floa
   }
   if (!area) return mark;
   const reach = Math.max(RIM * 2, Math.min(250, Math.round((Math.max(right - left, foot - top) + 1) * PIECE_REACH)));
-  const off = stepsFrom(solid, w, h, reach + 1), against = againstGround(off, reach, photo);
+  const off = stepsTo(solid, 1, w, h, reach + 1), against = againstGround(off, reach, photo);
   for (const i of addPieces(solid, first, off, reach, area, against, photo)) out[i] = 1;
   for (const i of heldGround(solid, area, against, photo)) { solid[i] = 0; out[i] = OPEN_GROUND; }
   // The hole of a handle, the triangle under a bracket.
@@ -83,7 +84,7 @@ function addPieces(solid: Uint8Array, first: Float32Array, off: Uint8Array, reac
   const added = droppedPieces(solid, first, unlike, w, h);
   for (const i of added) solid[i] = 1;
   if (rough > round * RESTLESS) return added;
-  if (added.length) off = stepsFrom(solid, w, h, reach + 1);
+  if (added.length) off = stepsTo(solid, 1, w, h, reach + 1);
 
   // Holes and gulfs in the mark that have the thing's own colour.
   const ways = [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1];
@@ -98,7 +99,7 @@ function addPieces(solid: Uint8Array, first: Float32Array, off: Uint8Array, reac
     if (met >= ENCLOSED && nearest < apart[i]! * 0.5) added.push(i);
   }
   for (const i of added) solid[i] = 1;
-  if (added.length) off = stepsFrom(solid, w, h, reach + 1);
+  if (added.length) off = stepsTo(solid, 1, w, h, reach + 1);
 
   const seen = new Uint8Array(n);
   for (let start = 0; start < n; start += 1) {
@@ -130,7 +131,7 @@ function addPieces(solid: Uint8Array, first: Float32Array, off: Uint8Array, reac
 /** What `first` holds and `solid` no longer does, where it is more than a strip and nothing like the ground. */
 function droppedPieces(solid: Uint8Array, first: Float32Array, unlike: (i: number) => boolean, w: number, h: number): number[] {
   const gone = Uint8Array.from(solid, (on, i) => Number(!on && first[i]! >= 0.5));
-  const depth = stepsFrom(gone.map((on) => Number(!on)), w, h, PIECE_DEPTH), { components, labels } = labelComponents(gone, w, h);
+  const depth = stepsTo(gone, 0, w, h, PIECE_DEPTH), { components, labels } = labelComponents(gone, w, h);
   const deep = new Uint8Array(components.length + 1), strange = new Uint32Array(components.length + 1), pieces: number[] = [];
   for (let i = 0; i < labels.length; i += 1) if (labels[i]) {
     if (depth[i] === PIECE_DEPTH) deep[labels[i]!] = 1;
@@ -258,12 +259,4 @@ function againstGround(off: Uint8Array, reach: number, { data, height: h, width:
     apart[i] = Math.max(Math.abs(r - gr), Math.abs(g - gg), Math.abs(b - gb));
   }
   return { apart, brightest, hueOff, level };
-}
-
-/** Steps from each pixel to the nearest solid one, sideways and up and down, at most `most`. */
-function stepsFrom(solid: Uint8Array, w: number, h: number, most: number): Uint8Array {
-  const steps = Uint8Array.from(solid, (on) => (on ? 0 : most));
-  for (let i = 1; i < steps.length; i += 1) steps[i] = Math.min(steps[i]!, i % w ? steps[i - 1]! + 1 : 255, i >= w ? steps[i - w]! + 1 : 255);
-  for (let i = steps.length - 2; i >= 0; i -= 1) steps[i] = Math.min(steps[i]!, i % w < w - 1 ? steps[i + 1]! + 1 : 255, i < w * (h - 1) ? steps[i + w]! + 1 : 255);
-  return steps;
 }

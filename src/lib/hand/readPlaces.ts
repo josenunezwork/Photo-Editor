@@ -14,6 +14,12 @@ export const outsideStroke = (index: number): string => `Stroke ${index + 1} lie
 /** What a stroke that borrows from its surroundings needs around it. */
 const AROUND_LEAST = 220;
 
+/** How far beyond the outline of a healed thing, or a point beside it, its shadow and the ground around that are looked at (`withWhatIsLeft`, `spotNear`). */
+const besideHealed = (across: number, { area, scale, path }: HandStroke): number => {
+  const fine = Math.max(1, scale);
+  return 1.5 * Math.min(92 * fine, Math.max(26 * fine, across)) + 4 + (area || !path.length ? 0 : 40 * fine);
+};
+
 /** How far from its path a stroke itself can reach. */
 function strokeReach(stroke: HandStroke): number {
   if (stroke.tool === 'smudge') return stroke.size + (stroke.hold !== 'none' ? 32 * stroke.scale : 0);
@@ -37,7 +43,7 @@ export function strokeReadRect(stroke: HandStroke, photo: { readonly width: numb
   }
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
   let margin: number;
-  if (stroke.tool === 'heal') margin = Math.ceil(Math.max(AROUND_LEAST, (stroke.size + stroke.soft) * 1.5, stroke.area ? Math.min(Math.min(spanX, spanY) * 0.75, 1600) : 0, 72 * stroke.scale));
+  if (stroke.tool === 'heal') margin = Math.ceil(Math.max(stroke.area || stroke.path.length < 2 ? besideHealed(Math.max(stroke.size, Math.sqrt(spanX * spanY)), stroke) : 0, AROUND_LEAST, (stroke.size + stroke.soft) * 1.5, stroke.area ? Math.min(Math.min(spanX, spanY) * 0.75, 1600) : 0, 72 * stroke.scale));
   else if ((stroke.tool === 'lighten' || stroke.tool === 'darken') && stroke.even) margin = Math.ceil(Math.max(AROUND_LEAST, stroke.size + stroke.soft * 3.5, Math.max(spanX, spanY) * 0.35));
   else if (stroke.tool === 'clone') margin = Math.ceil(Math.max(AROUND_LEAST, (stroke.size + stroke.soft) * 1.5));
   else {

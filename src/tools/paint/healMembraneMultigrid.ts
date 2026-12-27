@@ -197,6 +197,8 @@ export function solveHealMembraneMultigrid(
 const BYTE_SETTLED = 0.0005;
 /** Bound on byte-membrane cycles; thin or ragged masks settle in far fewer. */
 const BYTE_MAX_CYCLES = 60;
+/** What a settled solve leaves over at a pixel is near 0.001; from here on the surface shows, or has run away. */
+const BYTE_UNSETTLED = 0.05;
 
 interface ByteLevel {
   width: number;
@@ -376,6 +378,36 @@ export function solveByteHealMembrane(
   source?: ArrayLike<number>,
 ): void {
   byteHealMembraneCalls.count += 1;
+  solveByteGrids(membrane, mask, width, height, false, stats, source);
+  settleByteHealMembrane(membrane, mask, width, height, source, stats);
+}
+
+/**
+ * Solves again a membrane that did not settle, and leaves a settled one as it is.
+ *
+ * Where the masked area ends, to the right or below, on a multiple of a high power of two, every coarse grid puts that
+ * end half a cell too far out, and the corrections grow instead of shrinking: a hole 1023 pixels wide came out white.
+ */
+export function settleByteHealMembrane(
+  membrane: Float64Array, mask: ArrayLike<number>, width: number, height: number, source?: ArrayLike<number>, stats?: HealMembraneSolveStats,
+): void {
+  const size = width * height;
+  const solved: ByteLevel = { width, height, u: membrane, b: source ? Float64Array.from(source) : new Float64Array(size * 3),
+    free: new Uint8Array(0), inner: new Uint32Array(0), edge: new Uint32Array(0) };
+  let settled = true;
+  for (let p = 0; p < size && settled; p++) if (mask[p]) {
+    for (let c = 0; c < 3; c++) if (!(Math.abs(byteResidual(solved, p, c)) < BYTE_UNSETTLED)) settled = false;
+  }
+  if (settled) return;
+  for (let p = 0; p < size; p++) if (mask[p]) membrane.fill(0, p * 3, p * 3 + 3);
+  solveByteGrids(membrane, mask, width, height, true, stats, source);
+}
+
+/** With `careful`, a coarse pixel beside a fixed one to its right or below is fixed too, so no grid reaches too far out. */
+function solveByteGrids(
+  membrane: Float64Array, mask: ArrayLike<number>, width: number, height: number, careful: boolean,
+  stats?: HealMembraneSolveStats, source?: ArrayLike<number>,
+): void {
   if (stats) stats.cycles = 0;
   let free = new Uint8Array(width * height);
   let any = false;
@@ -389,13 +421,14 @@ export function solveByteHealMembrane(
   let levelHeight = height;
   while (Math.min(levelWidth, levelHeight) > SMALLEST_EDGE) {
     // A coarse pixel is free only when every child it covers is free.
+    const reach = careful ? 3 : 2;
     const coarseWidth = (levelWidth + 1) >> 1;
     const coarseHeight = (levelHeight + 1) >> 1;
     const coarseFree = new Uint8Array(coarseWidth * coarseHeight);
     let count = 0;
     for (let cy = 0; cy < coarseHeight; cy++) for (let cx = 0; cx < coarseWidth; cx++) {
       let all = true;
-      for (let j = 0; j < 2 && all; j++) for (let i = 0; i < 2; i++) {
+      for (let j = 0; j < reach && all; j++) for (let i = 0; i < reach; i++) {
         const x = cx * 2 + i;
         const y = cy * 2 + j;
         if (x < levelWidth && y < levelHeight && !free[y * levelWidth + x]) { all = false; break; }

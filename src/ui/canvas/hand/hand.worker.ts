@@ -1,30 +1,51 @@
 import { lookAt } from '@/lib/hand/look';
-import { playHand } from '@/lib/hand/play';
+import { playHand, type HandPorts } from '@/lib/hand/play';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
-/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills go back to it: several run at once. */
+/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills and hair passes go back to it. */
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<HandWorkerAsk>) => void) | null;
   postMessage: (message: HandWorkerAnswer, transfer?: Transferable[]) => void;
 };
-const waiting = new Map<number, (pixels: Uint8ClampedArray | null) => void>();
-let fills = 0;
+const waiting = new Map<number, (result: never) => void>();
+let rpcId = 0;
 
-const fill = (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number) => new Promise<Uint8ClampedArray | null>((resolve) => {
-  const id = fills++;
-  waiting.set(id, resolve);
-  scope.postMessage({ kind: 'fill', id, pixels, state, width, height });
+const ownBuffers = (...views: (ArrayBufferView | null | undefined)[]): Transferable[] => {
+  const seen = new Set<ArrayBufferLike>(), out: Transferable[] = [];
+  for (const v of views) if (v && v.byteOffset === 0 && v.byteLength === v.buffer.byteLength && v.buffer instanceof ArrayBuffer && !seen.has(v.buffer)) { seen.add(v.buffer); out.push(v.buffer); }
+  return out;
+};
+
+const askHost = <T>(msg: (id: number) => HandWorkerAnswer, views: ArrayBufferView[]): Promise<T | null> => new Promise((resolve) => {
+  const id = rpcId++;
+  waiting.set(id, resolve as (result: never) => void);
+  scope.postMessage(msg(id), ownBuffers(...views));
+});
+
+const portsFor = (req: number): HandPorts => ({
+  fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
+  hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
+  fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
 });
 
 scope.onmessage = async ({ data }) => {
-  if (data.kind === 'filled') { waiting.get(data.id)?.(data.pixels); waiting.delete(data.id); return; }
+  if (data.kind === 'filled' || data.kind === 'haired' || data.kind === 'folded') {
+    const done = waiting.get(data.id) as ((v: unknown) => void) | undefined;
+    waiting.delete(data.id);
+    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'haired' ? data.mask : data.fold);
+    return;
+  }
+  const { req } = data;
   try {
     if (data.kind === 'look') {
       const look = lookAt(data.photo);
-      scope.postMessage({ kind: 'looked', look }, [look.pixels.buffer]);
+      scope.postMessage({ kind: 'looked', req, look }, [look.pixels.buffer]);
       return;
     }
-    const { works } = await playHand(data.photo, data.plan, { fill }, { things: data.things, onStroke: (_, index) => scope.postMessage({ kind: 'stroke', index }) });
-    scope.postMessage({ kind: 'played', works }, works.flatMap(({ patch }) => (patch ? [patch.data.buffer] : [])));
-  } catch { scope.postMessage({ kind: 'failed' }); }
+    const { works } = await playHand(data.photo, data.plan, portsFor(req), {
+      things: data.things,
+      onStroke: (_, index) => scope.postMessage({ kind: 'stroke', req, index }),
+    });
+    scope.postMessage({ kind: 'played', req, works }, ownBuffers(...works.map((w) => w.patch?.data)));
+  } catch { scope.postMessage({ kind: 'failed', req }); }
 };
