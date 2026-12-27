@@ -9,6 +9,7 @@ export { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 export { textLayerClipboardPayload } from '@/lib/text/textCss';
 export { filterMenu } from '@/ui/layout/menuBar/filterMenu';
 export { imageMenu } from '@/ui/layout/menuBar/imageMenu';
-export { layerMenu } from '@/ui/layout/menuBar/layerMenu';
+export { layerMenu, layerShareDetailRows } from '@/ui/layout/menuBar/layerMenu';
+export { buildLookMenuRows } from '@/ui/layout/menuBar/lookMenuRows';
 export { paletteCommandList } from '@/ui/layout/menuBar/paletteCommandList';
 export { selectMenu } from '@/ui/layout/menuBar/selectMenu';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 
-import { OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
+import { getOpDefinition, OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { SmallPhotoPicture, SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
@@ -10,7 +10,7 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
-import { adjustmentPictureVariants } from '@/ui/panels/adjust/adjustmentExamples';
+import { adjustmentPictureVariants, neutralStartPreview } from '@/ui/panels/adjust/adjustmentExamples';
 import { pictureFrame, type AdjustmentPictureFrame } from '@/ui/panels/adjust/useAdjustmentPictures';
 import { SmallPictureShelf, useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -40,24 +40,28 @@ export interface FilterGalleryGroup { readonly label: string; readonly tiles: re
 const nameKey = (label: string) => label.replace(/…$/u, '').toLowerCase();
 const TYPE_BY_NAME = new Map(OP_DEFINITIONS.flatMap(({ label, type }) => [[nameKey(label), type], [nameKey(opDisplayLabel(type)), type]] as const));
 const METHOD_BY_NAME = new Map(Object.entries(WHOLE_LAYER_FILTER_CATALOG).map(([method, { label }]) => [nameKey(label), method]));
-/** Image menu groups that hold filters too. */
-const IMAGE_GROUPS = new Set(['Repair & Detail', 'Artistic']);
 /** The first two rows: filters that look unlike each other and work on any photo. */
 const LEAD = ['glow', 'halftoneImage', 'light-leak', 'lowPolyImage', 'glitch', 'inkSketch', 'pixelSortImage', 'emboss', 'kaleidoscope', 'pixelArtImage'];
 /** Then group by group, the ones that change a photo most first. */
-const GROUP_ORDER = ['Stylize', 'Artistic', 'Distort', 'Blur', 'Noise', 'Sharpen', 'Repair & Detail'];
+const GROUP_ORDER = ['Make It Art', 'Texture & Pixels', 'Distort', 'Sharp and Soft', 'Clean Up', 'Light', 'Color'];
 
-/** The filter rows of the menus, in the menus' own groups and order; a row that is no filter has no tile. */
+/** Neutral-default tone/color adjustments belong to the Adjust panel, not the one-click filter gallery. */
+function isNeutralToneOrColorAdjustment(type: AdjustmentOpType): boolean {
+  const { category } = getOpDefinition(type);
+  return (category === 'Tone' || category === 'Color') && neutralStartPreview(type) !== null;
+}
+
+/** The filter rows of the Filter menu, in its own wish groups and order; neutral tone/color adjustments and non-filters stay out. */
 export function filterGalleryGroups(menus: readonly { readonly label: string; readonly items: readonly DropdownItem[] }[]): FilterGalleryGroup[] {
-  const itemsOf = (menu: string) => menus.find(({ label }) => label === menu)?.items ?? [];
-  const rows = [...itemsOf('Filter'), ...itemsOf('Image').filter(({ label }) => IMAGE_GROUPS.has(label))];
+  const rows = menus.find(({ label }) => label === 'Filter')?.items ?? [];
   return rows.flatMap((row) => {
     const tiles = (row.children ?? [row]).flatMap((item): FilterGalleryTile[] => {
       const name = item.label.replace(/…$/u, '');
       const method = METHOD_BY_NAME.get(nameKey(name));
-      // The Filter menu's names are the live filters', the Image groups' the worker's.
-      const type = IMAGE_GROUPS.has(row.label) ? undefined : TYPE_BY_NAME.get(nameKey(name));
+      const original = item.originalLabel ? nameKey(item.originalLabel) : undefined;
+      const type = method ? undefined : (TYPE_BY_NAME.get(nameKey(name)) ?? (original ? TYPE_BY_NAME.get(original) : undefined));
       if (!item.onSelect || item.commandId === 'editor.filter.repeat-last-filter' || !(type ?? method)) return [];
+      if (type && isNeutralToneOrColorAdjustment(type)) return [];
       const base = { disabled: Boolean(item.disabled || row.disabled), item, name, reason: item.disabledReason ?? row.disabledReason };
       return [type ? { ...base, key: type, type } : { ...base, key: method!, method }];
     });

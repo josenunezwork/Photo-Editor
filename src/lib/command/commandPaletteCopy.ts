@@ -61,12 +61,19 @@ export function commandPaletteHiddenReasonLine(count: number, reason: string): s
   return `${countNoun(count, 'more command')} ${what}. Type to find one.`;
 }
 
+/** Visual top menu for Search Commands chips, headings and location paths; `command.group` stays registered for pins, automation and `searchWords.ts`. */
+export function commandPaletteVisualGroup(command: Pick<PaletteCommand, 'group' | 'menuPath'>): string {
+  return command.menuPath?.split(' › ')[0] ?? command.group;
+}
+
 /** Where a row's command lives in the menus. Under that menu's own heading or chip only the submenu is news; null when nothing is. */
 export function commandPaletteRowPlace(command: Pick<PaletteCommand, 'group' | 'menuLocation' | 'menuPath'>, groupNamed: boolean): string | null {
   const place = command.menuLocation ?? command.menuPath ?? command.group;
   if (!groupNamed || command.menuLocation !== undefined) return place;
-  const under = command.group + ' › ';
-  return place.startsWith(under) ? place.slice(under.length) : null;
+  const visualGroup = commandPaletteVisualGroup(command);
+  const under = visualGroup + ' › ';
+  if (place.startsWith(under)) return place.slice(under.length);
+  return place === visualGroup ? null : place;
 }
 
 /** Said when Enter or a click lands on a row that cannot run, so the press is never silent. */

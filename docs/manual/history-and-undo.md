@@ -21,7 +21,7 @@ Open **History**: in Pro it is in the dock at the right, in Essentials it is one
 | Find a step | The magnifier above the list: type a word, or show only one kind of step |
 
 **One thing to know:** if you go back and then change something, the faded steps are gone. To try a second idea and keep the
-first one, choose **File ▸ Duplicate Document** before you go back.
+first one, choose **File ▸ Photo & Brand ▸ Duplicate Document** before you go back.
 
 **Take Out This Step** works for adjustments, filters and layers you added. Paint, crops and fills cannot be taken out from the
 middle, because later steps were made on top of them.

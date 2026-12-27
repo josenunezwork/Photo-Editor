@@ -33,7 +33,7 @@ Two things help:
 
 If the browser or the computer stops, open the app again: a line says **Unsaved work on "photo"** with **Restore** and
 **Review…**. Restoring brings back the picture with its layers and masks, but not the Undo steps. Until you decide, the
-copies stay under **File ▸ Review Recovery Copies…**.
+copies stay under **File ▸ More Saving ▸ Review Recovery Copies…**.
 
 A red note at the bottom of the window means that no recovery copy can be written at the moment:
 

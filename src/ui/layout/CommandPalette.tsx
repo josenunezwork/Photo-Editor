@@ -18,6 +18,7 @@ import {
   commandPaletteRowPlace,
   commandPaletteSharedNeed,
   commandPaletteSharedReasonLine,
+  commandPaletteVisualGroup,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
@@ -165,8 +166,9 @@ interface CommandChipProps extends Omit<React.ComponentPropsWithoutRef<'button'>
 
 /** A pinned or recent command above the list. An unavailable one stays focusable so its reason can be read. */
 function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipProps) {
+  const visualGroup = commandPaletteVisualGroup(command);
   return (
-    <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} side="bottom">
+    <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? visualGroup} side="bottom">
       <button
         {...buttonProps}
         aria-disabled={!command.enabled}
@@ -177,7 +179,7 @@ function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipP
       >
         <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
         <span className="numeric shrink-0 text-[11px] leading-none text-muted">
-          {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
+          {command.shortcut ? shortcutGlyphLabel(command.shortcut) : visualGroup}
         </span>
       </button>
     </Tooltip>
@@ -259,7 +261,7 @@ export function CommandPalette({
   const activeGroupFilter = groupFilter;
   const missingGroup = groupFilter !== null && groupFilterItems.some((item) => item.group === groupFilter && item.count === 0);
   const scopedMatches = useMemo(
-    () => activeGroupFilter !== null ? fullRankedMatches.filter((match) => match.command.group === activeGroupFilter) : fullRankedMatches,
+    () => activeGroupFilter !== null ? fullRankedMatches.filter((match) => commandPaletteVisualGroup(match.command) === activeGroupFilter) : fullRankedMatches,
     [activeGroupFilter, fullRankedMatches],
   );
   // The existing command ID gates artifact and surface availability. This row
@@ -880,7 +882,7 @@ export function CommandPalette({
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
                         <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[11px] text-muted">
-                          <span className="truncate">{suggestion.edits === 'text' ? 'Layer' : suggestion.command.group}</span>
+                          <span className="truncate">{suggestion.edits === 'text' ? 'Layer' : commandPaletteVisualGroup(suggestion.command)}</span>
                           {suggestion.command.shortcut ? (
                             <kbd className="numeric shrink-0 rounded bg-elevated px-1 py-0.5 leading-none">
                               {shortcutGlyphLabel(suggestion.command.shortcut)}
@@ -1053,7 +1055,7 @@ export function CommandPalette({
                 const Glyph = commandPaletteGlyph(command);
                 // The menu's name is already on screen: over the row, or on the chosen chip.
                 const groupNamed = command.menuLocation === undefined
-                  && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === command.group));
+                  && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === commandPaletteVisualGroup(command)));
                 const place = commandPaletteRowPlace(command, groupNamed);
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 

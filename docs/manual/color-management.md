@@ -83,7 +83,7 @@ A color profile in a photo says which exact colors its numbers mean.
   brought to the nearest sRGB color.
 
 There is no CMYK, and no preview of how a certain printer will look. If a print shop asks for CMYK, send a TIFF or PDF;
-they convert it. **File ▸ Document Info…** shows which profile a photo had.
+they convert it. **File ▸ Photo & Brand ▸ Document Info…** shows which profile a photo had.
 
 ## If something does not work
 
