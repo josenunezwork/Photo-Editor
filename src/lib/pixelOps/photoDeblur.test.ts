@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blurFitsSharpness, edgeWidths, fitBlur, isBlurSlight } from '@/lib/photoBlurReading';
+import { readBlur } from '@/lib/photoBlurReading';
 import { photoDeblurHalo, type PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDeblur } from './photoDeblur';
 import type { RgbaImage } from './rgbaImage';
 
+const pause = () => Promise.resolve();
 const SIZE = 144, NOISE = Array.from({ length: 34 }, () => '1').join(',');
 
 /** Round and straight shapes with edges in every direction, smeared by `blur` in linear light the slow, obvious way. */
@@ -35,9 +36,9 @@ const furthest = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((most,
 describe('undoing a blur', () => {
   const blurs: readonly PhotoBlur[] = [{ kind: 'disk', radius: 2 }, { kind: 'smear', length: 8, degrees: 30 }];
 
-  it.each(blurs)('reads $kind from the photo and brings its detail back', (blur) => {
-    const sharp = shapes(null), soft = shapes(blur), read = fitBlur(edgeWidths([soft]));
-    expect(fitBlur(edgeWidths([sharp]))).toBeNull();
+  it.each(blurs)('reads $kind from the photo and brings its detail back', async (blur) => {
+    const sharp = shapes(null), soft = shapes(blur), read = (await readBlur([soft], 0.3, pause))?.blur;
+    expect(await readBlur([sharp], 0.7, pause)).toBeNull();
     expect(read?.kind).toBe(blur.kind);
     if (read?.kind === 'smear' && blur.kind === 'smear') expect(Math.abs(read.degrees - blur.degrees)).toBeLessThanOrEqual(10);
     expect(distance(photoDeblur(soft, { blur: read!, amount: 1, noise: NOISE }), sharp)).toBeLessThan(0.75 * distance(soft, sharp));
@@ -53,15 +54,8 @@ describe('undoing a blur', () => {
     }
   });
 
-  it('leaves a strongly blurred photo to the usual sharpening, because undoing that much draws rims', () => {
-    const slight = (blur: PhotoBlur) => isBlurSlight(fitBlur(edgeWidths([shapes(blur)]))!);
-    expect([{ kind: 'disk', radius: 1.5 } as const, { kind: 'smear', length: 5, degrees: 30 } as const].map(slight)).toEqual([true, true]);
-    expect([{ kind: 'disk', radius: 3 } as const, { kind: 'smear', length: 10, degrees: 30 } as const].map(slight)).toEqual([false, false]);
-  });
-
-  it('does not believe in a blur that one crisp edge contradicts', () => {
-    expect(blurFitsSharpness({ kind: 'disk', radius: 2.2 }, 0.52)).toBe(false);
-    expect(blurFitsSharpness({ kind: 'disk', radius: 1.5 }, 0.38)).toBe(true);
+  it('does not believe in a blur that one crisp edge contradicts', async () => {
+    expect(await readBlur([shapes(blurs[0]!)], 0.6, pause)).toBeNull();
   });
 
   it('leaves hidden pixels and transparency as they were', () => {

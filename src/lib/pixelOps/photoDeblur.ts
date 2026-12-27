@@ -15,6 +15,8 @@ export interface PhotoDeblurOptions {
   readonly amount: number;
   /** The whole photo's noise, from `encodeNoiseProfile`. A band of a photo must be given it. */
   readonly noise?: string;
+  /** For a trial (`photoBlurTrial.ts`): rims stay as they come out, because they tell of a blur that was read wrongly. */
+  readonly rims?: 'shown';
 }
 
 /** Keeps the ratios of near-black pixels finite, in linear light. */
@@ -30,6 +32,48 @@ const ENCODED = Uint8ClampedArray.from({ length: ENCODED_STEPS + 1 }, (_, i) => 
 
 /** A wide disk needs far more rounds than a narrow one. In a smear more rounds bring rims, and no detail. */
 const roundsFor = (blur: PhotoBlur): number => Math.round(blur.kind === 'disk' ? Math.min(32, 4 + 2.9 * blur.radius ** 2) : Math.min(24, 4 + 1.4 * blur.length));
+
+/**
+ * A mended pixel may pass every tone within the blur's reach by this share of the step between them, and nears that limit
+ * softly. Fine detail needs a little of it; the rims of a blur read not quite right would take far more.
+ */
+const MOST_PAST = 0.2;
+/** So much is always allowed, about two steps of 255 in the middle tones: where nothing but noise is, there is no edge to spare. */
+const LEAST_ROOM = 0.008;
+/**
+ * Where the photo is calm within two pixels, the blur took nothing, and what the mend draws there is the echo of an edge
+ * farther off. So a pixel may change by this many times what its surroundings vary beyond so many times their noise.
+ */
+const MOST_CHANGE = 3, CALM_NOISE = 6, LEAST_CHANGE = 0.003, CALM_REACH = 2;
+
+/** Holds `mended` to what `light` can answer for, both in linear light; `certain` is one over twice the noise there. Compared as square roots, which is about how they are seen. */
+function holdRims(mended: Float32Array, light: Float32Array, width: number, height: number, reach: number, certain: Float32Array): void {
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x, was = Math.sqrt(light[i]!);
+    let now = Math.sqrt(mended[i]!);
+    if (Math.abs(now - was) < LEAST_CHANGE / 3) continue;
+    let high = 0, low = Infinity;
+    const first = Math.max(0, x - CALM_REACH), last = Math.min(width - 1, x + CALM_REACH);
+    for (let row = Math.max(0, y - CALM_REACH), end = Math.min(height - 1, y + CALM_REACH); row <= end; row += 1) for (let j = row * width + first, stop = row * width + last; j <= stop; j += 1) {
+      const tone = light[j]!;
+      if (tone > high) high = tone;
+      if (tone < low) low = tone;
+    }
+    const change = MOST_CHANGE * Math.max(0, Math.sqrt(high) - Math.sqrt(low) - CALM_NOISE / (2 * SURE * certain[i]! * was)) + LEAST_CHANGE;
+    now = was + change * Math.tanh((now - was) / change);
+    // Few pixels are still past the tones around them; most of those soon meet one as far as their own.
+    for (let ring = CALM_REACH + 1; ring <= reach && (now * now > high || now * now < low); ring += 1) {
+      const top = Math.max(0, y - ring), bottom = Math.min(height - 1, y + ring), left = Math.max(0, x - ring), right = Math.min(width - 1, x + ring);
+      for (let row = top; row <= bottom; row += 1) for (let column = left; column <= right; column += row === top || row === bottom || right === left ? 1 : right - left) {
+        const tone = light[row * width + column]!;
+        if (tone > high) high = tone; else if (tone < low) low = tone;
+      }
+    }
+    const top = Math.sqrt(high), bottom = Math.sqrt(low), room = MOST_PAST * (top - bottom) + LEAST_ROOM;
+    if (now > top) now = top + room * Math.tanh((now - top) / room); else if (now < bottom) now = bottom - room * Math.tanh((bottom - now) / room);
+    mended[i] = now * now;
+  }
+}
 
 type Spread = readonly Readonly<{ dx: number; dy: number; share: number }>[];
 /** What a point became, as weights per pixel, by how much of each pixel it covers. */
@@ -87,7 +131,7 @@ function noiseByTone(profile: NoiseProfile): Float32Array {
 }
 
 /** Sharpens a photo by what softened it. Alpha, and every byte of a fully transparent pixel, come back unchanged. */
-export function photoDeblur(image: RgbaImage, { blur, amount, noise }: PhotoDeblurOptions, plain = false): RgbaImage {
+export function photoDeblur(image: RgbaImage, { blur, amount, noise, rims }: PhotoDeblurOptions, plain = false): RgbaImage {
   const { width, height, data } = image, spread = spreadOf(blur), rounds = roundsFor(blur);
   const quiet = noiseByTone((noise === undefined ? null : decodeNoiseProfile(noise)) ?? measurePhotoNoise(image));
   // Planes with a margin that repeats the photo's edge; the row sum may write three cells past a row.
@@ -148,6 +192,7 @@ export function photoDeblur(image: RgbaImage, { blur, amount, noise }: PhotoDebl
       }
     }
   }
+  if (rims !== 'shown') holdRims(last, light, width, height, photoBlurReach(blur), certain);
   const out = new Uint8ClampedArray(data);
   for (let i = 0; i < light.length; i += 1) {
     if (data[i * 4 + 3] === 0) continue;

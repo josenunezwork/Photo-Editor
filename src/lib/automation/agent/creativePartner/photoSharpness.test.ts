@@ -15,32 +15,40 @@ const asked = (...scales: number[]) => {
   const values = scales.map((scalePermille) => ({ kind: 'sharpen', scalePermille, stdDevMilliPixels: 1500 })), scope = { kind: 'whole-photo' };
   return { graph: { operations: values.map((value) => ({ ...value, scope })) }, brief: { clauses: values.map((operation) => ({ operation, scope })) } } as unknown as { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 };
 };
-const amount = (words: string, read: () => number | null, before = asked()) => {
-  const { graph, brief } = withMeasuredSharpening(asked(900), before.graph, words, () => ({ sharpness: read(), blur: null }));
+const amount = async (words: string, read: () => number | null, before = asked()) => {
+  const { graph, brief } = await withMeasuredSharpening(asked(900), before.graph, words, () => Promise.resolve({ sharpness: read(), blur: 'sharp' }));
   // The draft and what Keep checks it against name one amount.
   expect(brief.clauses[0]!.operation).toMatchObject({ scalePermille: (graph.operations[0] as unknown as { scalePermille: number }).scalePermille });
   return (graph.operations[0] as unknown as { scalePermille: number }).scalePermille;
 };
 
-it('sharpens a soft photo as before and a sharp one only a little', () => {
-  expect(amount('make it sharp', () => readPhotoSharpness([bars(6)]))).toBe(900);
-  expect(amount('make it sharp', () => readPhotoSharpness([bars(1)]))).toBe(200);
-  expect(amount('make it sharp', () => readPhotoSharpness([{ ...bars(1), data: new Uint8ClampedArray(128 * 64 * 4) }]))).toBe(900);
+it('sharpens a soft photo as before and a sharp one only a little', async () => {
+  expect(await amount('make it sharp', () => readPhotoSharpness([bars(6)]))).toBe(900);
+  expect(await amount('make it sharp', () => readPhotoSharpness([bars(1)]))).toBe(150);
+  expect(await amount('make it sharp', () => readPhotoSharpness([{ ...bars(1), data: new Uint8ClampedArray(128 * 64 * 4) }]))).toBe(900);
 });
 
-it('leaves an amount the person named, and a second sharpening, as asked', () => {
+it('leaves an amount the person named, and a second sharpening, as asked', async () => {
   const read = vi.fn(() => 1);
-  expect(amount('make it much sharper', read)).toBe(900);
-  expect(amount('sharpen it 90%', read)).toBe(900);
-  expect(amount('make it sharp', read, asked(300))).toBe(900);
+  expect(await amount('make it much sharper', read)).toBe(900);
+  expect(await amount('sharpen it 90%', read)).toBe(900);
+  expect(await amount('make it sharp', read, asked(300))).toBe(900);
   expect(read).not.toHaveBeenCalled();
 });
 
-it('undoes a blur it can read, also when the person says how blurry the photo is', () => {
+it('takes the gentle step where undoing a blur would leave rims, also when the person says the photo is blurry', async () => {
+  for (const words of ['make it sharp', 'this photo is blurry']) {
+    const { graph } = await withMeasuredSharpening(asked(900), asked().graph, words, () => Promise.resolve({ sharpness: 0.3, blur: 'rims' }));
+    expect(graph.operations[0]).toMatchObject({ scalePermille: 150 });
+    expect(blurToUndo(graph.operations[0]!)).toBeNull();
+  }
+});
+
+it('undoes a blur it can read, also when the person says how blurry the photo is', async () => {
   for (const [words, scale] of [['make it sharp', 900], ["it's a bit blurry", 300]] as const) {
-    const { graph, brief } = withMeasuredSharpening(asked(scale), asked().graph, words, () => ({ sharpness: 0.4, blur: { kind: 'smear', length: 5.5, degrees: 70 } }));
-    expect(graph.operations[0]).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70 });
-    expect(brief.clauses[0]!.operation).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70 });
-    expect(blurToUndo(graph.operations[0]!)).toEqual({ amount: 1, blur: { kind: 'smear', length: 5.5, degrees: 70 } });
+    const { graph, brief } = await withMeasuredSharpening(asked(scale), asked().graph, words, () => Promise.resolve({ sharpness: 0.4, blur: { blur: { kind: 'smear', length: 5.5, degrees: 70 }, amount: 1, heldBack: true } }));
+    expect(graph.operations[0]).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70, blurHeldBack: 1 });
+    expect(brief.clauses[0]!.operation).toMatchObject({ scalePermille: 900, blurMilliPixels: 5500, blurDegrees: 70, blurHeldBack: 1 });
+    expect(blurToUndo(graph.operations[0]!)).toEqual({ amount: 1, heldBack: true, blur: { kind: 'smear', length: 5.5, degrees: 70 } });
   }
 });

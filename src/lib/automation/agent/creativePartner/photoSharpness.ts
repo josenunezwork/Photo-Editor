@@ -1,4 +1,4 @@
-import type { PhotoBlur } from '@/lib/photoBlurShape';
+import type { BlurToUndo } from '@/lib/pixelOps/photoBlurTrial';
 import { complainsOfLostFocus } from './namedProblems';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 as Operation } from './assignmentTypes';
 
@@ -7,10 +7,10 @@ type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8
 /** A step between two pixels counts as an edge from here on, and a whole edge from there on, in steps of 255. */
 const LEAST_STEP = 6, LEAST_EDGE = 25;
 const LEAST_EDGES = 60;
-/** From here up a photo is sharp where it is meant to be; from there down all of it is soft. */
-const SHARP = 0.56, SOFT = 0.48;
+/** Up to here all of a photo is soft. Above it, one in which no blur was found is sharp, however few edges it has. */
+const SOFT = 0.48;
 /** Ask's step for a soft photo, and the one a sharp photo takes without rims, wiry hair and rough skin. */
-const SOFT_PERMILLE = 900, SHARP_PERMILLE = 200;
+const SOFT_PERMILLE = 900, SHARP_PERMILLE = 150;
 
 /**
  * How sharp the sharpest things in the photo are: the share of a whole edge that its steepest pixel step makes, read from
@@ -45,8 +45,8 @@ export function readPhotoSharpness(parts: readonly Pixels[]): number | null {
 /** Words that ask for a certain amount ("a bit sharper", "sharpen 40%") keep the amount they name. */
 const OWN_AMOUNT = /\d|\b(?:bit|little|touch|tad|slightly|subtl[ey]|gently|much|very|way|lot|really|extra|super|more|still|even|strong(?:ly)?)\b/iu;
 
-/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. */
-export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: PhotoBlur | null }>;
+/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. 'rims': undoing it, or undoing it again, would spoil the photo. */
+export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: BlurToUndo | 'sharp' | 'rims' }>;
 
 /**
  * Ask's first sharpening of the whole photo, as the photo needs it. "Make it sharp" is one fixed step for every photo,
@@ -54,24 +54,26 @@ export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: PhotoBlur
  * brief names the same operation as the draft, or Keep could not prove it. Every other request, and a second sharpening,
  * comes back as it is.
  */
-export function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
-  read: T, before: CreativeAssignmentGraphV1, words: string, softnessOf: () => PhotoSoftness | null,
-): T {
+export async function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
+  read: T, before: CreativeAssignmentGraphV1, words: string, softnessOf: () => Promise<PhotoSoftness | null>,
+): Promise<T> {
   const { graph, brief } = read;
   // In "it's a bit blurry" the little word is about the photo, not about the step.
   const complains = complainsOfLostFocus(words);
   const first = (operation: Operation) => operation.kind === 'sharpen' && (complains || operation.scalePermille === SOFT_PERMILLE);
   const whole = ({ scope }: Pick<CreativeAssignmentGraphV1['operations'][number], 'scope'>) => scope.kind === 'whole-photo';
   if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
-  const softness = softnessOf(), blur = softness?.blur, sharpness = softness?.sharpness ?? null;
-  let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number }>;
-  if (blur) {
-    measured = blur.kind === 'disk' ? { scalePermille: SOFT_PERMILLE, blurMilliPixels: Math.round(blur.radius * 1000) }
-      : { scalePermille: SOFT_PERMILLE, blurMilliPixels: Math.round(blur.length * 1000), blurDegrees: Math.round(blur.degrees) % 180 };
+  const softness = await softnessOf();
+  if (!softness) return read;
+  const { sharpness, blur: found } = softness;
+  let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number; blurHeldBack?: 1 }>;
+  if (typeof found === 'object') {
+    const { blur, amount, heldBack } = found, scalePermille = Math.round(SOFT_PERMILLE * amount);
+    measured = { scalePermille, blurMilliPixels: Math.round((blur.kind === 'disk' ? blur.radius : blur.length) * 1000),
+      ...(blur.kind === 'smear' ? { blurDegrees: Math.round(blur.degrees) % 180 } : {}), ...(heldBack ? { blurHeldBack: 1 as const } : {}) };
   } else {
-    if (complains || sharpness === null || sharpness <= SOFT) return read;
-    const share = Math.min(1, (sharpness - SOFT) / (SHARP - SOFT));
-    measured = { scalePermille: Math.round((SOFT_PERMILLE + (SHARP_PERMILLE - SOFT_PERMILLE) * share) / 50) * 50 };
+    if (found !== 'rims' && (complains || sharpness === null || sharpness <= SOFT)) return read;
+    measured = { scalePermille: SHARP_PERMILLE };
   }
   return {
     ...read,
@@ -80,12 +82,16 @@ export function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssig
   };
 }
 
+/** History steps that undid a blur. While one of them stands, what is left of the blur is not undone again: that draws rims. */
+export const BLUR_UNDONE_BY = new WeakSet<object>();
+
 /** The blur a sharpening undoes and how much of it, or null when it only draws edges harder. */
-export function blurToUndo(operation: Operation): Readonly<{ blur: PhotoBlur; amount: number }> | null {
+export function blurToUndo(operation: Operation): BlurToUndo | null {
   if (operation.kind !== 'sharpen' || !operation.blurMilliPixels || operation.scalePermille <= 0) return null;
   const size = operation.blurMilliPixels / 1000;
   return {
     blur: operation.blurDegrees === undefined ? { kind: 'disk', radius: size } : { kind: 'smear', length: size, degrees: operation.blurDegrees },
     amount: Math.min(1.3, operation.scalePermille / SOFT_PERMILLE),
+    heldBack: operation.blurHeldBack === 1,
   };
 }

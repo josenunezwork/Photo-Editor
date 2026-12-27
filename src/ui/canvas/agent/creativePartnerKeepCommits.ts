@@ -3,6 +3,7 @@
 // another download: the person may be offline, or a deploy may have replaced the files.
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { BLUR_UNDONE_BY } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 /** For the adapter's crop Keep, which names its geometry step through this lazy module rather than loading replyLine eagerly. */
 export { creativeAssignmentHistoryLabelV1 };
@@ -667,6 +668,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
     if (denoiseOutcome.code === 'refused') return denoiseOutcome;
     if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
     historyCommand = denoiseOutcome.historyCommand;
+    if (split.denoise.deblur) BLUR_UNDONE_BY.add(historyCommand);
   }
 
   const postState = useEditorStore.getState();
