@@ -21,12 +21,24 @@ const NAMED = /\b(?:rename\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))
 const ADDRESS = /\b(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|[\w.+-]+@[\w-]+\.\w+)/iu;
 const BADGE = /\bbadge\s+(?:with\s+|for\s+)?(.+?)\s*[.!]?$/iu;
 
+/** "Write SALE and under it 20 percent off": two lines of one text. */
+export const NEXT_LINE = /\s*,?\s+(?:(?:and|then|with)\s+)?(?:(?:right |just )?(?:under(?:neath)?|below|beneath)\s+(?:it|that|this)|(?:on|in) the (?:next|second) line)\s*[,:]?\s+(?:(?:write|put|add|type|the words?)\s+)?/iu;
+const LINE_TO_WRITE = new RegExp(String.raw`^(.+?)${TAIL}`, 'iu');
+
 /** "At the botom" still ends the words; the words themselves keep their spelling. */
 const withoutSlips = (text: string): string => text.replace(/(?<=\b(?:at|in|on|to) the )\p{L}+(?: \p{L}+)?$/iu, place => withoutUnitSlips(place));
 
 const EDGES = /^["“”'‘’\s]+|["“”'‘’\s.,]+$/gu;
 
 export function readSaidWords(sentence: string, title: string): SaidWords {
+  const [above, below, ...more] = /\b(?:text|words)\b/iu.test(title) ? sentence.split(NEXT_LINE) : [sentence];
+  if (above && below && more.length === 0) {
+    const first = readSaidWords(above, title), quoted = QUOTED.exec(below), second = (quoted?.[1] ?? quoted?.[2] ?? LINE_TO_WRITE.exec(below)?.[1])?.replace(EDGES, '');
+    if (first.text && second) {
+      const words = `${first.text}\n${second}`, at = below.indexOf(second);
+      return { text: words, words, title: words, content: words, name: words, around: `${first.around} ${below.slice(0, at)} ${below.slice(at + second.length)}`.toLowerCase() };
+    }
+  }
   const plain = withoutSlips(sentence.replace(/\s+/gu, ' ').trim()), found = (text: string | undefined): SaidWords => {
     const words = text?.replace(EDGES, '');
     if (!words) return { around: plain.toLowerCase() };

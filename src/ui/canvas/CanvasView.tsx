@@ -5962,7 +5962,7 @@ export function CanvasView() {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
         return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
       }
-      const selection = currentDocument.selection;
+      const selection = options?.clicked ?? currentDocument.selection;
       if (!selection?.bounds) {
         showToast(messages.noSelection, 'info');
         return canvasActionNoOp(messages.noSelection, revisionBefore);
@@ -7752,7 +7752,7 @@ export function CanvasView() {
     markAskSpot: point => {
       const renderer = compositorRef.current;
       return markAskSpot(point, renderer ? {
-        renderer, preview: previewTransientDocument,
+        renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
         awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
       } : null);
     },

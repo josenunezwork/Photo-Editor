@@ -6,7 +6,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { assertSpotExterior, makeSpotFixture, SPOT_FIXTURE_POINTS } from '@/test/markedSpotHealFixture';
 import type { AskSpotCanvasPort } from '@/ui/canvas/agent/askMarkedSpotCanvas';
-import { markAskSpot } from '@/ui/canvas/agent/askSpotPointPort';
+import { markAskSpot, type AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
 import { armAskSpotHeal } from './askSpotHealHandoff';
 
 const store = () => useEditorStore.getState();
@@ -47,12 +47,13 @@ function setup() {
       doc.layers.flatMap(layer => resources.get(layer.id) ?? []));
     return bytes;
   };
-  const port: AskSpotCanvasPort = {
+  const port: AskClickCanvasPort = {
+    redraw: () => undefined,
     renderer: {
       isContextLost: () => false,
       readCompositeRegionPixelsSrgb: (doc, rect) =>
         ({ width: rect.w, height: rect.h, data: copySpotHealRegion(draw(doc), width, rect) }),
-    },
+    } as Partial<AskSpotCanvasPort['renderer']> as AskClickCanvasPort['renderer'],
     awaitDisplayed: async () => true,
     preview: request => {
       if (request.kind === 'clear') {

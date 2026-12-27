@@ -24,7 +24,6 @@ import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageConte
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import type { ReactNode } from 'react';
 import { AskFrameLines } from '@/ui/layout/AskFrameLines';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, askProjectThreadForDisplay, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
@@ -42,7 +41,7 @@ import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { hasCableProbe } from '@/ui/canvas/findSpecksState';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, projectPhotoSelectionRevision, selectProjectReviewPhotos, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
@@ -91,7 +90,6 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { resolveAskSetTargets, reviewedPhotoIds } from '@/ui/automation/agentRun/creative/partner/askSetTargets';
 import { readAskSetBindingFacts } from '@/ui/automation/agentRun/creative/partner/scope/askScopeFacts';
 import { askSetGridSnapshot } from '@/ui/projects/askSetGridBridge';
-import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { AskSetSubset } from '@/lib/automation/agent/creativePartner/setPlainWords';
 import { askTurnPictureKept, askTurnToEngine, nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
@@ -102,7 +100,7 @@ import { asksForNoChange, reportsWhatWasDone } from '@/lib/automation/generalIma
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
-import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { isAskUserTyping, noteAskUserInput } from '@/lib/shell/askIdleScheduler';
@@ -110,8 +108,7 @@ import { CREATIVE_ASSIGNMENT_LIMITS_V1, type CreativeAssignmentBriefV1, type Cre
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { hubAskEnginePhotoUnchosen } from '@/lib/shell/askEngineEntry';
-import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEngineEntry';
+import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEngineEntry';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, newestCommandForDocument, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
@@ -140,18 +137,17 @@ import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } fr
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
-import { projectAssignmentActivity, projectPausedEngineActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { projectAssignmentActivity, projectPausedEngineActivity, projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askCompoundHandoffs, hardlyANewPicture, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
-import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
@@ -2319,9 +2315,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
       if (hand.hears(input.text)) return { code: 'accepted' as const };
-      const draftIsOpen = view?.currentDraft != null && view.publication !== 'committed';
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
-        if (!draftIsOpen) { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
+        if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
         changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
       }
       const triage = parsePhotoTriageRequest(input.text);
@@ -2835,7 +2830,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && (ignoreBrief || view?.brief === null || (liveEngineKeep || onePicture.makes(text)) && (draftKept || !draftWaits)) && (engineTurnCloses || !generalImageOpen)
     && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
     // No engine opens for a question, a report or an order to the app. Only a planned result takes a report: "you missed a spot".
-    && (!asksForNoChange(text) || liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text))
+    && (!asksForNoChange(text) || liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text)) && (liveEngineKeep || !hardlyANewPicture(text))
     // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
     // Retouch starts on the device. The optional engine gets its own explicit send review.

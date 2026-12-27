@@ -56,6 +56,12 @@ describe('the figures of a sentence', () => {
     expect(turned).toMatchObject({ turn: 3.5, note: 'Left out: only the sky.' });
   });
 
+  it('go the way that is asked for, not the way the photo is', () => {
+    const brightness = (words: string) => readCommandValues(command('editor.image.brightness-contrast', 'Brightness/Contrast'), words, photo, all,
+      { specs: [{ kind: 'number', name: 'brightness', min: -1, max: 1, default: 0 }, { kind: 'number', name: 'contrast', min: -1, max: 1, default: 0 }] })?.parameters?.brightness;
+    expect(['the bike is too dark, can you make it lighter', 'the shot is too bright, make it darker', 'make it darker'].map(brightness)).toEqual([0.2, -0.2, -0.2]);
+  });
+
   it('choose the command: ratios Crop, sizes Image Size, space around it Canvas Size', () => {
     expect(commandForFigures(all, '4 by 5')).toBe(portrait);
     expect(commandForFigures(all, '1200 wide')).toBe(size);

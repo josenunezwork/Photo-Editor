@@ -70,6 +70,10 @@ On a person, **Recolor** takes the garment you clicked and leaves skin and hair 
 **Brush** beside the box is for things Ask does not find: paint over the part. The first time, Ask wants to download the
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
+"Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
+around it. For "the lamp and the mug" you click each. If a piece stays, press **Click What Is Left**; **Undo** brings it
+back. This works on your computer. Thin or see-through things often need the brush.
+
 **Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
 the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
 
@@ -117,6 +121,7 @@ Ask tells you when it cannot do something, and does not do something else instea
   Amounts and places work the same way: "blur the top third by 40 px" offers **Select the top third** and
   **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
   You can also say what bothers you, "I look tired here", or ask for the way, "how do I save this for my sister".
+  When two or three tools could be meant, Ask shows them side by side, the likeliest first.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
