@@ -1,4 +1,4 @@
-# Draft ADR (neon154) — Ask's cut-out may ask the on-device object model
+# ADR 2142 — Draft ADR (neon154) — Ask's cut-out may ask the on-device object model
 
 Status: proposed (lane neon154, 2026-12-26). Extends [ADR 0319](0319-the-look-model-downloads-only-on-the-person-s-yes.md).
 Decided by the lane under the owner's delegation of product choices.
