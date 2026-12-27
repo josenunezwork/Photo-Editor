@@ -32,7 +32,7 @@ interface Gpu { requestAdapter(options: { readonly powerPreference: 'high-perfor
 
 const MAP_READ = 1, COPY_SRC = 4, COPY_DST = 8, STORAGE = 128;
 
-/** A card the model can run on, or null. Nothing is loaded to find out. */
+/** A card the model can run on, or null. Nothing is loaded to find out. Good for one use: a card gives one device only. */
 export async function findLamaCard(): Promise<{ readonly adapter: GpuAdapter; readonly isHalf: boolean; readonly largest: number } | null> {
   const gpu = (navigator as unknown as { readonly gpu?: Gpu }).gpu, adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
   if (!adapter || adapter.info?.isFallbackAdapter) return null;

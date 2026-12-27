@@ -19,7 +19,6 @@ const LONGEST_MS = 3000;
 /** Gigabytes, where the browser tells: making the model ready takes a third of one. */
 const LEAST_MEMORY = 4;
 
-const card = findLamaCard();
 let net: Promise<LamaNet> | null = null;
 
 async function weights(mayDownload: boolean): Promise<Uint8Array<ArrayBuffer>> {
@@ -39,7 +38,7 @@ async function weights(mayDownload: boolean): Promise<Uint8Array<ArrayBuffer>> {
 
 function open(mayDownload: boolean): Promise<LamaNet> {
   net ??= (async () => {
-    const found = await card;
+    const found = await findLamaCard();
     if (!found) throw new Error('No graphics card for it.');
     const opened = await openLamaNet(found, await weights(mayDownload));
     void opened.lost.then(() => { net = null; });
@@ -50,7 +49,7 @@ function open(mayDownload: boolean): Promise<LamaNet> {
 }
 
 async function canRun(): Promise<boolean> {
-  const memory = (navigator as { readonly deviceMemory?: number }).deviceMemory, found = await card;
+  const memory = (navigator as { readonly deviceMemory?: number }).deviceMemory, found = await findLamaCard();
   return found !== null && !(memory !== undefined && memory < LEAST_MEMORY) && await timeLamaCard(found) <= LONGEST_MS;
 }
 

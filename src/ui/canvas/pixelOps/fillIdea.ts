@@ -106,9 +106,9 @@ async function openLarge(mayDownload: boolean, signal: AbortSignal): ReturnType<
   return failed;
 }
 
-/** The question about the large model, where this computer can run it: whether it is here now. */
-async function takesLarge(signal: AbortSignal): Promise<boolean> {
-  if (largeFillYes.allowed() || isLargePutOff() || !('gpu' in navigator) || !await canFillLarge()) return false;
+/** The question about the large model, where this computer can run it: whether it is here now. Null: nobody was asked. */
+async function takesLarge(signal: AbortSignal): Promise<boolean | null> {
+  if (largeFillYes.allowed() || isLargePutOff() || !('gpu' in navigator) || !await canFillLarge()) return null;
   for (let stage: ModelQuestion['stage'] = 'ask'; ;) {
     if (signal.aborted || !await wantsDownload('large-fill', stage, signal, putLargeOff)) return false;
     const failed = await openLarge(true, signal);
@@ -120,7 +120,12 @@ async function takesLarge(signal: AbortSignal): Promise<boolean> {
 
 /** Answers what the fill's worker asks about a view: with a picture of the large model or the small one, or with none. */
 export async function answerFillView({ view, isLarge }: Extract<SelectionFillWorkerResponse, { kind: 'view' }>, use: FillIdeaUse, signal: AbortSignal, onMissing?: () => void): Promise<SelectionFillIdea> {
-  if (!isLarge) return use === 'ask' && await takesLarge(signal) ? { kind: 'idea', picture: null, goesLarge: true } : { kind: 'idea', picture: await fillIdea(view, use, signal, onMissing) };
+  if (!isLarge) {
+    const taken = use === 'ask' ? await takesLarge(signal) : null;
+    if (taken) return { kind: 'idea', picture: null, goesLarge: true };
+    // One question a fill: after this one, or with the large model's yes on record, the small one helps only if it is here.
+    return { kind: 'idea', picture: await fillIdea(view, taken === null && !largeFillYes.allowed() ? use : 'if-here', signal, onMissing) };
+  }
   if (!fillsLarge() || await openLarge(use === 'ask', signal)) return { kind: 'idea', picture: null };
   const drawn = await drawLargeFill(new Uint8ClampedArray(view.buffer), signal);
   if (drawn === 'graphics') turnLargeFillOff();

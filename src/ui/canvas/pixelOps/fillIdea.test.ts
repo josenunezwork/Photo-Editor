@@ -49,6 +49,19 @@ it('fills as before after a Not Now, and does not ask for it on the next visit e
   expect(client.openLargeFill).not.toHaveBeenCalled();
 });
 
+it('asks nothing more when the large model does not start after the download', async () => {
+  client.openLargeFill.mockResolvedValue('graphics');
+  const { answerFillView, fillsLarge, largeFillYes } = await visit(), answer = answerFillView({ kind: 'view', view: view() }, 'ask', signal);
+  await vi.waitFor(() => { expect(shown).not.toBeNull(); });
+  const { onDownload } = shown!;
+  shown = null;
+  largeFillYes.remember();
+  onDownload();
+  expect(await answer).toEqual({ kind: 'idea', picture: null });
+  expect(fillsLarge()).toBe(false);
+  expect(shown).toBeNull();
+});
+
 it('never asks or downloads where nobody waits', async () => {
   const { answerFillView, largeFillYes } = await visit();
   await answerFillView({ kind: 'view', view: view() }, 'if-here', signal);
