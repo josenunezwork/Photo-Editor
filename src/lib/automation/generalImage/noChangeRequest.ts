@@ -1,14 +1,14 @@
+import { actsOnTheService } from './serviceRequest';
+
 /**
  * Words that ask for no change to the photo: a question, a report of what was done, an order to the app itself. Each can
  * hold the verb of a wish ("do you delete my photos?", "you removed the wrong lamp", "delete this layer"), and a paid
  * card that opens for it answers something nobody asked.
  */
-const POLITE = /^(?:(?:please|pls|plz|now|then|and|also|ok(?:ay)?|hey|hi|just)\b[\s,]*|(?:can|could|would|will) (?:you|u)\s+(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|let(?:'s| us)\s+|help me\s+)+/u;
+const POLITE = /^(?:(?:please|pls|plz|now|then|and|also|ok(?:ay)?|hey|hi|just)\b[\s,]*|(?:(?:can|could|would|will) (?:you|u)|(?:can|could) we)\s+(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|let(?:'s| us)\s+|help me\s+)+/u;
 const POLITE_END = /(?:[\s,.!?]|\b(?:please|pls|plz|thanks|thank you)\b)+$/u;
 const lower = (words: string) => words.normalize('NFKC').replace(/[\u2018\u2019]/gu, "'").toLowerCase().replace(/\s+/gu, ' ').trim();
 
-/** The words without what is only polite. */
-export const bareRequest = (words: string) => lower(words).replace(POLITE, '').replace(POLITE_END, '');
 
 const THE = '(?:the|his|her|its|their|my|our|your|this|that|these|those|all|both|every|each)';
 const THE_APP = '(?:google|gemini|ask|the (?:app|ai|engine|image engine|(?:ai |image )model|program)|this (?:app|ai|program|tool))';
@@ -16,9 +16,11 @@ const THE_APP = '(?:google|gemini|ask|the (?:app|ai|engine|image engine|(?:ai |i
 const LEAD = /^(?:(?:please|pls|plz|now|then|and|also|so|but|ok(?:ay)?|hey|hi|hello|well|wait|sorry|just)\b[\s,.!]*)+/u;
 /** "Is it possible to remove the lamp?": the verb that follows says whether it is a wish. */
 const ASKS_TO = /^(?:(?:(?:is|would|could) (?:it|this|that) (?:be )?possible|is there (?:a|any) way|are you able|would it work) (?:for (?:you|us) )?to|do you think (?:you|we) (?:can|could)|what if (?:you|we)|why not) /u;
+/** The words without what is only polite. "Is it possible to add a boat" is as polite as "could you". */
+export const bareRequest = (words: string) => lower(words).replace(POLITE, '').replace(ASKS_TO, '').replace(POLITE, '').replace(POLITE_END, '');
 const SUGGESTS = new RegExp(`^(?:what if (?!my photos?\\b|the app\\b).+ (?:was|were|had|looked)|(?:how|what) about (?:an?|some|no)|(?:can|could) (?!${THE_APP}\\b)${THE} (?!(?:photo|image|picture)s?\\b).+ (?:be|have|look|wear)) `, 'u');
 const QUESTION = new RegExp('^(?:' + [
-  "(?:what|who|whose|when|where|why|which|how)(?:'s|'re|'d|'ll)?",
+  "(?:what|who|whose|when|where|why|which|how)(?:'?s|'?re|'d|'ll)?",
   "(?:is|are|was|were|am|does|did|has|had|should|must)(?:n't)?",
   'shall (?!we\\b)|may (?!i (?:please )?(?:have|get|see)\\b)|might (?!it (?:\\S+ ){0,3}(?:be|have|look)\\b)',
   "(?:do|don't|have|haven't) (?:you|i|we|they)",
@@ -72,11 +74,11 @@ const ORDERS_TO_THE_APP = [
   /^(?:undo|reverse|revert|cancel)\b.* (?:changes?|edits?|steps?)(?: (?:out|away|back))?$|^(?:delete|remove|clear|discard|get rid of|take)\b.* (?:(?:changes?|edits?)|(?:last|previous|prior|recent|latest|earlier|all|my|our|this|that|these|those|edit(?:ing)?|history)(?: \S+)? steps?)(?: (?:out|away|back))?$|^(?:clear|delete) (?:everything|all|it all|.+ steps?)$/u,
   /^(?:hang|hold) on(?: (?:a|one) (?:second|sec|minute|moment))?$/u,
 ];
-const ordersTheApp = (clause: string) => { const order = withoutTheirNames(bareRequest(clause)); return ORDERS_TO_THE_APP.some(pattern => pattern.test(order)); };
+const ordersTheApp = (clause: string) => { const order = withoutTheirNames(bareRequest(clause)); return ORDERS_TO_THE_APP.some(pattern => pattern.test(order)) || actsOnTheService(order); };
 
 const clausesOf = (words: string) => lower(words).split(/[,;:.!?—]+(?:\s+|$)|\s+[-–]\s+|\s+(?:and|but|so|then|because)\s+/u).map(clause => clause.replace(LEAD, '')).filter(clause => clause !== '');
 /** Verbs that change a photo. After a question only they make a wish: "do you delete my photos? I need them" asks for none. */
-const EDIT = /^(?:add|adjust|airbrush|align|apply|balance|blend|blur|boost|brighten|bring|center|centre|change|clean|clear|clone|close|colou?r(?:i[sz]e)?|comb|convert|cover|crop|cut|darken|declutter|decorate|deepen|delete (?=(?:the|this|that|these|those|his|her) )|denoise|desaturate|dim|draw|dress|dye|enhance|enlarge|erase|expand|extend|fill|fix|flip|fold|get rid|give (?!me\b)|have (?=.+ (?:removed|added|changed)\b)|heal|hide|improve|increase|inpaint|insert|iron|lift|lighten|lower|make|melt|mend|mirror|move|open|outpaint|paint|patch|peel|photoshop|place|polish|pull|push|put|raise|re-?paint|recolou?r|reduce|relocate|remove|repair|replace|reposition|restore|restyle|retouch|rotate|saturate|scrub|set|sharpen|shave|shift|shrink|smooth|soften|straighten|stretch|surround|swap|switch|take|tidy|tie|tilt|tint|tone|transform|trim|turn|unfold|untie|unwrap|warm|wash|whiten|widen|wipe|wrap)\b/u;
+const EDIT = /^(?:add|adjust|airbrush|align|apply|balance|blend|blur|boost|brighten|bring|center|centre|change|clean|clear|clone|close|colou?r(?:i[sz]e)?|comb|convert|cover|crop|cut|darken|declutter|decorate|deepen|delete (?=(?:the|this|that|these|those|his|her) )|denoise|desaturate|dim|draw|dress|dye|enhance|enlarge|erase|expand|extend|fill|fix|flip|fold|get (?=rid\b|.+ (?:off|out|away)\b)|give (?!me\b)|have (?=.+ (?:removed|added|changed)\b)|heal|hide|improve|increase|inpaint|insert|iron|lift|lighten|lower|make|melt|mend|mirror|move|open|outpaint|paint|patch|peel|photoshop|place|polish|pull|push|put|raise|re-?paint|recolou?r|reduce|relocate|remove|repair|replace|reposition|restore|restyle|retouch|rotate|saturate|scrub|set|sharpen|shave|shift|shrink|smooth|soften|straighten|stretch|surround|swap|switch|take|tidy|tie|tilt|tint|tone|transform|trim|turn|unfold|untie|unwrap|warm|wash|whiten|widen|wipe|wrap)\b/u;
 /** After a story ("I took this at night") a wish needs none of them: "I want it sunny", "it should look green". */
 const WISH = /^(?:(?:(?:i|we)(?:'d| would)|would) (?:like|love)|(?:(?:i|we) )?(?:(?:don't|do not) )?(?:want|need|wish)|show|get|give|.+ (?:should(?:n't)?|needs?|must|has to|have to)|(?:a (?:bit|little|touch) )?(?:more|less|brighter|darker|warmer|cooler|lighter|sharper|softer|smoother|cleaner|clearer))\b/u;
 /** Undo has these; no picture is made for them. */
@@ -85,7 +87,8 @@ const changesThePhoto = (clause: string) => EDIT.test(bareRequest(clause)) && !o
 const isPoliteWish = (clause: string) => !BACK.test(clause) && (SUGGESTS.test(clause) || ASKS_TO.test(clause) && changesThePhoto(clause.replace(ASKS_TO, '')));
 const isReport = (clause: string) => REPORTS.some(pattern => pattern.test(clause));
 const isNoChange = (clause: string) => !isPoliteWish(clause) && (QUESTION.test(clause) || isReport(clause) || ordersTheApp(clause));
-const hasWish = (clause: string, afterStory: boolean) => !isNoChange(clause) && !BACK.test(clause) && (isPoliteWish(clause) || changesThePhoto(clause) || afterStory && WISH.test(clause));
+/** A verb with nothing to act on is no wish: "what is the difference between remove and heal". */
+const hasWish = (clause: string, afterStory: boolean) => clause.includes(' ') && !isNoChange(clause) && !BACK.test(clause) && (isPoliteWish(clause) || changesThePhoto(clause) || afterStory && WISH.test(clause));
 
 /** Whether nothing in the words asks for a change to the photo. "The lamp is gone, bring in a plant" does. */
 export function asksForNoChange(words: string): boolean {
