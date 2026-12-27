@@ -13,6 +13,8 @@ const LEAST = 3e-5;
 const SHARPER = 1.1, BOTH = 0.7;
 /** What only color and edge have ends in a line at least this sharp beside the thing's whole one: the shade at the foot of a mug does not. */
 const PLAIN = 0.7;
+/** Least of the line round such a place that it must share with the thing: the wheel behind a person hangs on by a few cells. */
+const TOUCHES = 0.1;
 /** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
 const ROUND = 0.3;
 /** How much sharper the redrawn line must be to take something away: a thin cord is lost more easily than found. */
@@ -76,7 +78,7 @@ export function thingFromCloseLook(close: Uint8Array, drawn: Uint8Array, own: Ui
     const isGround = groundOf(small, i => !now[i] && !byColor[i], 2);
     // A hole that neither of the others has, and that does not show the ground, is none.
     add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (!outer || outerStep >= innerStep * BOTH) && !mostly(cells, isGround));
-    add(byColor, 2, ({ innerStep, outer, outerStep }, cells) => outer > 0 && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isGround));
+    add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isGround));
     // The other way round, a gap that color and edge leave open in what they have of the thing stays open where it shows the ground and has a plain edge: the loop at a shoe's heel.
     const shows = new Uint8Array(n), rest = now.slice();
     for (const cells of placesBetween(now, byColor, w, least)) if (!byColor[cells[0]!]) for (const i of cells) if (isGround(i)) shows[i] = 1;

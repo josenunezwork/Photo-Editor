@@ -13,6 +13,12 @@ it('gives the close look back what it let go of, but neither the shade at the fo
   expect(thingFromCloseLook(close, drawn, own, W, H, photo)).toEqual(mask(whole));
 });
 
+it('leaves alone what only touches the thing: a wheel behind it', () => {
+  const wheel = box(20, 40, 48, 80), touching = (x: number, y: number) => wheel(x, y) || box(48, 58, 50, 60)(x, y), both = (x: number, y: number) => whole(x, y) || touching(x, y);
+  const data = Uint8Array.from(Array.from({ length: W * H }, (_, i) => [...(both(i % W, Math.floor(i / W)) ? RED : GROUND), 255]).flat());
+  expect(thingFromCloseLook(mask(whole), mask(whole), mask(both), W, H, { width: W, height: H, data })).toEqual(mask(whole));
+});
+
 it('opens the hole the close look filled, where color and edge show the ground in it', () => {
   const filled = mask((x, y) => cup(x, y) || ear(x, y));
   expect(thingFromCloseLook(filled, filled, mask(whole), W, H, photo)).toEqual(mask(whole));
