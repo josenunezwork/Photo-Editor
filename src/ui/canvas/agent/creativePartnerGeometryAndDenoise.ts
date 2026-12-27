@@ -1,4 +1,3 @@
-import { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import { PHOTO_DEBLUR_METHOD, photoDeblurParams } from '@/lib/photoBlurShape';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
@@ -215,6 +214,8 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       const key = deblur ? JSON.stringify([width, height, h, deblur, sumOfPixels(pixels)]) : null;
       if (key !== null && undone?.key === key) return undone.output;
       const host = await ensureHost();
+      // Loaded with the host, because a plain import would tie Ask's own chunk to a menu's.
+      const { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } = await import('@/lib/photoNoise');
       if (!host || disposed || signal.aborted) return null;
       if (host.busy) {
         host.cancel('Superseded Ask denoise preview.');
