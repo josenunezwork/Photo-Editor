@@ -126,6 +126,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-color-old-photo': [
     'src/lib/colorOldPhoto/coverUnder.ts',
     'src/lib/colorOldPhoto/materialSwatches.ts',
+    'src/lib/colorOldPhoto/prepareFinderPhoto.ts',
     'src/lib/colorOldPhoto/previewTiles.ts',
     'src/lib/colorOldPhoto/segmentClickedThing.ts',
     'src/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog.tsx',

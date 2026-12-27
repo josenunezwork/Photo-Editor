@@ -247,7 +247,7 @@ function ColorOldPhotoSheet() {
     const wantsMore = mode === 'replace' && active !== null && holds(active.cover, x, y);
     void lookWithFinder((options) => session.segmentAt(at, {
       ...options,
-      baseCover: combine !== 'replace' ? active?.cover ?? null : null,
+      baseCover: combine !== 'replace' || wantsMore ? active?.cover ?? null : null,
       combine,
       wantsMore,
       material: combine !== 'replace' || wantsMore ? active?.material ?? null : null,
@@ -279,7 +279,7 @@ function ColorOldPhotoSheet() {
         setStatusNote(COPY.nothingFound);
         return;
       }
-      if (active && (combine !== 'replace' || wantsMore)) {
+      if (active && (combine !== 'replace' || (wantsMore && res.expanded !== false))) {
         // Re-render the existing colored thing immediately with its expanded/trimmed mask.
         const updatedActive: ActiveSelection = { ...active, cover: res.cover, previews: res.previews };
         setActive(updatedActive);
