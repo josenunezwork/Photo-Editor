@@ -772,6 +772,8 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/oldPhotoRequest.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
+  'src/lib/command/steps/plainFollowUp.ts',
+  'src/lib/command/steps/plainWish.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
   'src/lib/command/steps/takeBackFollowUp.ts',
   'src/lib/command/steps/splitWishes.ts',

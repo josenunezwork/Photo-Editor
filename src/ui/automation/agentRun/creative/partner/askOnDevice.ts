@@ -1,3 +1,4 @@
+import { isWrapped, sayPlainly } from '@/lib/command/steps/plainWish';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import { autoCorrectionKind, namedCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -92,6 +93,9 @@ export function createAskOnDeviceGraphCacheV1() {
  */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null, questionServes = true): boolean {
   if (readNamedObjectRequestV1(text) !== null) return true;
+  // "The wall looks way too dark, can you lighten only that corner a bit?" is a wish this device makes, once its reasons are taken off.
+  const plain = sayPlainly(text);
+  if (plain !== null && plain !== text && isWrapped(text)) return true;
   // A message that is vague as a whole is answered from the measured photo. A vague part of a longer one never is: the
   // rest may be the engine's ("the background is messy, replace it with marble"), so that is read part by part below.
   if (photoStatistics?.exposureEvidence && readVagueMessageV1(text) || vagueBackdropWordsV1(text, photoStatistics) !== null) return true;

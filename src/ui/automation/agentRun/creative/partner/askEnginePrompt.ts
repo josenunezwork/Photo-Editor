@@ -18,6 +18,8 @@ import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { asTyped } from '@/lib/command/values/spokenWords';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
+import { needsBrush, readPlacedWish, sayPlainly } from '@/lib/command/steps/plainWish';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
@@ -207,6 +209,19 @@ export interface AskToolOffer {
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
+  // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
+  if (!last && !drafted && needsBrush(plain ?? message)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
+  if (plain && !plain.split(', ').some(readPlacedWish)) {
+    // "A little less" steers the last command; "rotate 1.5 degrees to the left" is said in full and starts anew.
+    const steers = last !== null && /^(?:undo that|the other way|(?:a little |much )?(?:less|more)|half as much)$/u.test(plain);
+    const offer = readOffer(commands, [plain], plain, drafted, steers ? last : null);
+    if (offer.commands.length > 0) return last ? { ...offer, followsUp: true } : offer;
+  }
+  return readOffer(commands, left, message, drafted, last);
+}
+
+function readOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
   const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);
