@@ -8780,7 +8780,7 @@ export function CanvasView() {
       <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog startColor={backdropReview.color} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog startColor={backdropReview.color} canClear={backdropReview.canClear} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (

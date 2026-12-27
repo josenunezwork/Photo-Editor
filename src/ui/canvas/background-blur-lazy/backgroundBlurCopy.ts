@@ -3,6 +3,7 @@ export const BACKGROUND_BLUR_COPY = {
   blur: 'Blur',
   ground: 'Ground Line',
   looking: 'Looking at the photo…',
+  working: 'Blurring the full photo…',
   hasGround: 'The ground is sharp at the line and softer further back.',
   noGround: 'Everything behind is equally soft.',
   unsure: 'The outline may be wrong.',

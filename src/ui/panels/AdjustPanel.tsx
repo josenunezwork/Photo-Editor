@@ -51,7 +51,7 @@ import {
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
 import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel, opFindsItsArea } from '@/engine/ops/registry';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { hasPhotoLayer, NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import {
@@ -550,7 +550,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
   const canAddAsAdjustment = document !== null;
   const activeVisibleOpDescription = activeVisibleOp
-    ? (opFindsItsArea(activeVisibleOp.type) && !isPhotoLayer(activeLayer) ? SELECT_PHOTO_LAYER_REASON : opDescription(activeVisibleOp))
+    ? (opFindsItsArea(activeVisibleOp.type) && !hasPhotoLayer(document) ? NO_PHOTO_LAYER_REASON : opDescription(activeVisibleOp))
     : null;
   const activeVisibleOpAnnouncement = adjustmentPickerActiveOptionAnnouncement(
     activeVisibleOp?.label ?? null,
@@ -1007,7 +1007,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     else if (effectBrowser.undo.settle()) effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(type), opDisplayLabel(type));
   });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
-    if (opFindsItsArea(op.type) && !isPhotoLayer(activeLayer)) return;
+    if (opFindsItsArea(op.type) && !hasPhotoLayer(document)) return;
     actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
       if (asAdjustmentLayer || !canAddToLayer) {

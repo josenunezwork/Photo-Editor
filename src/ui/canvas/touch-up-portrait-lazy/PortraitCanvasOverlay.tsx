@@ -4,12 +4,15 @@ import { createPortal } from 'react-dom';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasBox, usePhotoPress } from '@/ui/dialogs/photoPress';
+import { PHOTO_TOOL_SURFACE_CLASS } from '@/ui/dialogs/photoSheet';
 
 import type { Spot } from './portraitSpots';
 
 interface PortraitCanvasOverlayProps {
   readonly spots: readonly Spot[];
   readonly leftOut: ReadonlySet<string>;
+  /** The lines drawn under the eyes so far. */
+  readonly lines: readonly (readonly Point[])[];
   /** Half the width of what a line under an eye covers, in the photo's pixels. */
   readonly lineReach: number;
   readonly onPress: (at: Point, spot: Spot | null) => void;
@@ -25,7 +28,7 @@ const ringOf = ({ radius }: Spot, zoom: number): number => Math.max(LEAST_RING_P
  * The spots as rings on the photo, there while the pointer is over it, so that beside it the photo is seen as it will be.
  * A press on the photo is a click on a spot or, once it moves, a line under an eye.
  */
-export function PortraitCanvasOverlay({ leftOut, lineReach, onLine, onPress, spots }: PortraitCanvasOverlayProps) {
+export function PortraitCanvasOverlay({ leftOut, lineReach, lines, onLine, onPress, spots }: PortraitCanvasOverlayProps) {
   const { panX, panY, zoom } = useEditorStore((state) => state.viewport), size = useEditorStore((state) => state.document);
   const [isOver, setIsOver] = useState(false);
   const [pointed, setPointed] = useState<string | null>(null);
@@ -54,11 +57,16 @@ export function PortraitCanvasOverlay({ leftOut, lineReach, onLine, onPress, spo
     onCancel: () => setLine(null),
   });
 
+  const strokeOf = (points: readonly Point[]) => ({
+    points: points.map(({ x, y }) => `${(x * zoom + panX).toFixed(1)},${(y * zoom + panY).toFixed(1)}`).join(' '),
+    stroke: 'var(--canvas-ink)', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: Math.max(6, 2 * lineReach * zoom),
+  } as const);
+
   if (!box || box.width <= 0 || box.height <= 0) return null;
   return createPortal(
     <div
       aria-hidden="true"
-      className={`pointer-events-auto fixed z-dialog touch-none select-none overflow-hidden ${pointed ? 'cursor-pointer' : 'cursor-crosshair'}`}
+      className={`${PHOTO_TOOL_SURFACE_CLASS} pointer-events-auto touch-none select-none ${pointed ? 'cursor-pointer' : 'cursor-crosshair'}`}
       data-touch-up-canvas=""
       ref={surface}
       style={{ height: box.height, left: box.left, top: box.top, width: box.width }}
@@ -71,8 +79,8 @@ export function PortraitCanvasOverlay({ leftOut, lineReach, onLine, onPress, spo
             <circle {...ring} stroke="var(--canvas-ink)" strokeDasharray={isOut ? '2 3' : undefined} strokeWidth={isPointed ? 2 : 1.25} />
           </g>;
         }) : null}
-        {line ? <polyline points={line.map(({ x, y }) => `${(x * zoom + panX).toFixed(1)},${(y * zoom + panY).toFixed(1)}`).join(' ')} stroke="var(--canvas-ink)"
-          strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.4} strokeWidth={Math.max(6, 2 * lineReach * zoom)} /> : null}
+        {isOver ? lines.map((drawn, at) => <polyline {...strokeOf(drawn)} data-touch-up-line="drawn" key={at} strokeOpacity={0.3} />) : null}
+        {line ? <polyline {...strokeOf(line)} strokeOpacity={0.4} /> : null}
       </svg>
     </div>,
     globalThis.document.body,

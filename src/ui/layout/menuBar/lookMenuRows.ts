@@ -9,7 +9,7 @@ import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview
 import { openQuietThing } from '@/lib/shell/quietThingState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
@@ -49,6 +49,7 @@ export interface LookMenuRowsContext extends Pick<EditorState,
   canCutPixels: boolean;
   hasDocument: boolean;
   hasMatchColorReference: boolean;
+  hasPhoto: boolean;
   hasRasterBelow: boolean;
   menuEffectPreview: ReturnType<typeof useMenuEffectPreviewBindings>;
   openFilterDialog: (method: string, label: string) => void;
@@ -67,7 +68,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
   const {
     actions, activeLayer, addEffectToActiveLayer, applyAutoColor, applyAutoContrast, applyAutoLevels,
     applyAutoWhiteBalance, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels,
-    hasDocument, hasMatchColorReference, hasRasterBelow, menuEffectPreview, openFilterDialog, paletteDisabledReason,
+    hasDocument, hasMatchColorReference, hasPhoto, hasRasterBelow, menuEffectPreview, openFilterDialog, paletteDisabledReason,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -86,12 +87,12 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
   const effectRow = (type: AdjustmentOpType, originMenu: 'Image' | 'Filter'): DropdownItem => {
     const def = getOpDefinition(type);
     const binding = menuEffectPreview({ type }, def.label, () => addEffectToActiveLayer(type));
-    const needsPhoto = opFindsItsArea(type) && !isPhotoLayer(activeLayer);
+    const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
     const base: DropdownItem = {
       label: def.label,
       shortcut: EFFECT_SHORTCUTS[type],
-      disabled: !canAddEffect || needsPhoto,
-      ...(canAddEffect && needsPhoto && hasDocument ? { disabledReason: SELECT_PHOTO_LAYER_REASON } : {}),
+      disabled: refused,
+      ...(findsPhoto && refused && hasDocument ? { disabledReason: NO_PHOTO_LAYER_REASON } : {}),
       ...binding,
     };
     const item: DropdownItem = def.params.length === 0 ? base : {

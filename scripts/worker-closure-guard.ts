@@ -187,6 +187,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/steady.worker': 16 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
+  // 2026-12-26: Touch Up Portrait looks at the skin here (4.4 kB measured).
+  'worker-lazy/touchUpPortrait.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
   'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,

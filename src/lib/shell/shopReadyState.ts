@@ -23,6 +23,8 @@ export interface ShopReadyMend {
   readonly mend: CutoutMend | null;
   readonly history: string;
   readonly action: string;
+  /** The color the photo lies faintly over where nothing is kept; white without it. */
+  readonly backdrop?: string;
   readonly accept: (selection: Selection, mend: CutoutMend | null) => void;
   readonly back: () => void;
 }

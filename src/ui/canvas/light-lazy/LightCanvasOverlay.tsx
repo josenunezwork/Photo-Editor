@@ -7,7 +7,7 @@ import { lampReach, type AddedLightLamp } from '@/model/AddedLight';
 import { useEditorStore } from '@/state/editorStore';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
-import { isOverCanvas, isPhotoSheetBackdrop } from '@/ui/dialogs/photoSheet';
+import { isOverCanvas, isPhotoSheetBackdrop, PHOTO_TOOL_SURFACE_CLASS } from '@/ui/dialogs/photoSheet';
 
 interface LightCanvasOverlayProps {
   readonly lamps: readonly AddedLightLamp[];
@@ -162,7 +162,7 @@ export function LightCanvasOverlay(props: LightCanvasOverlayProps) {
   return createPortal(
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed z-dialog overflow-hidden"
+      className={`${PHOTO_TOOL_SURFACE_CLASS} pointer-events-none`}
       data-add-light-canvas="true"
       style={{ height: box.height, left: box.left, top: box.top, width: box.width }}
     >

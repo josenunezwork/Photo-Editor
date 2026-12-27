@@ -6,9 +6,8 @@ import { Layers } from 'lucide-react';
 
 import { opDisplayLabel, opFindsItsArea, type OpDefinition } from '@/engine/ops/registry';
 import { opDescription, type OpCategoryGroup } from '@/lib/shell/adjustmentSearch';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { hasPhotoLayer, NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { activeLayerOf } from '@/model/Layer';
 import { Tooltip } from '@/ui/primitives';
 import { adjustmentPickerNewLayerActionLabel, adjustmentPickerPrimaryActionLabel } from './addPickerCopy';
 import { useAdjustmentPictures, type AdjustmentPictureFrame, type AdjustmentPicturesInput } from './useAdjustmentPictures';
@@ -96,7 +95,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
     return changed;
   };
 
-  const hasPhotoLayer = isPhotoLayer(activeLayerOf(pictures.document));
+  const hasPhoto = hasPhotoLayer(pictures.document);
 
   return <div className="space-y-3" onMouseLeave={onLeave}>{categories.map((category) => (
     <div key={category.category}>
@@ -106,7 +105,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
           const active = op.type === activeType;
           const label = opDisplayLabel(op.type);
           const newLayerLabel = adjustmentPickerNewLayerActionLabel(label);
-          const needsPhoto = opFindsItsArea(op.type) && !hasPhotoLayer;
+          const needsPhoto = opFindsItsArea(op.type) && !hasPhoto;
           const disabled = (!canAddToLayer && !canAddAsAdjustment) || needsPhoto;
           const tile = (
             <div
@@ -118,7 +117,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
               <Popover.Close asChild>
                 <button
                   aria-current={active ? 'true' : undefined}
-                  aria-label={needsPhoto ? `${label}. ${SELECT_PHOTO_LAYER_REASON}` : adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
+                  aria-label={needsPhoto ? `${label}. ${NO_PHOTO_LAYER_REASON}` : adjustmentPickerPrimaryActionLabel(label, layerName, opDescription(op), canAddToLayer)}
                   className="group/face mo-press block w-full min-w-0 text-left outline-none disabled:pointer-events-none disabled:opacity-dim"
                   disabled={disabled}
                   onClick={() => onSubmit(op, false)}
@@ -144,7 +143,7 @@ export function AdjustmentPickerGrid({ activeRef, activeType, canAddAsAdjustment
               ) : null}
             </div>
           );
-          return needsPhoto ? <Tooltip content={SELECT_PHOTO_LAYER_REASON} key={op.type} side="bottom">{tile}</Tooltip> : tile;
+          return needsPhoto ? <Tooltip content={NO_PHOTO_LAYER_REASON} key={op.type} side="bottom">{tile}</Tooltip> : tile;
         })}
       </div>
     </div>

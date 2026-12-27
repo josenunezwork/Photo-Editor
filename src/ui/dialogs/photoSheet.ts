@@ -4,7 +4,9 @@ import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 
 /** A sheet that changes what is on the photo leaves it sharp: no scrim, no blur (docs/adr, "Photo sheets"). */
-export const PHOTO_SHEET_OVERLAY_CLASS = 'photo-sheet-backdrop !bg-transparent !backdrop-blur-none';
+export const PHOTO_SHEET_OVERLAY_CLASS = 'photo-sheet-backdrop !z-cover !bg-transparent !backdrop-blur-none';
+/** Where a tool draws and takes presses on the photo while its sheet is open: over the canvas, under the zoom bar. */
+export const PHOTO_TOOL_SURFACE_CLASS = 'fixed z-cover overflow-hidden';
 
 const EDGE_GAP = 12;
 /** Below this the canvas and the panels beside it have no side to stand at, so the sheet stays a centred dialog. */
