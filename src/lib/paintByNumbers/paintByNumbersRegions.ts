@@ -314,7 +314,8 @@ export function segmentPaintByNumbers(rgba: Uint8Array | Uint8ClampedArray, srcW
   const msg = meanL < 0.16 && stdL < 0.11 ? 'Too dark for clean outlines. Brighten the photo or use the subject alone.'
     : stdL < 0.055 ? 'Very low contrast. Add contrast or draw the subject alone.'
       : hf / Math.max(1, cnt) > 0.42 && !subjectOnly ? 'Busy texture in this photo. Drawing the subject alone gives cleaner lines.'
-        : regions.length < 3 ? 'Few shapes stood out. Try raising Detail or drawing the subject alone.' : null;
+        // Far fewer colors than asked for: things of nearly one color ran together, as a pale lamp on a pale wall does.
+        : regions.length < 3 || compact.length * 2 < reqColors ? 'Few shapes stood out. Raise Detail, or add contrast to the photo first.' : null;
   onProgress?.(0.8);
   return { width: w, height: h, original, smoothed, grad, regionMap, distSq, protectMask, subjectMask, hasSubject, palette: namedPalette, numbers, referenceImage, quality: { good: !msg, message: msg, offerSubjectAlone: Boolean(msg && hasSubject && !subjectOnly), regionCount: regions.length } };
 }

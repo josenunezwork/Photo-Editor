@@ -357,6 +357,8 @@ describe('Paint by Numbers', () => {
     }
     const { numbers, quality } = buildPaintByNumbers(rgba, w, h, DEFAULT_PAINT_BY_NUMBERS_OPTIONS);
     expect(quality.regionCount).toBe(2);
+    // Two fields for all the colors asked for: the window says that little stood out.
+    expect(quality.good).toBe(false);
     const inside = (cx: number) => numbers.filter((number) => Math.hypot(number.x - cx, number.y - 80) < 36);
     expect([inside(60).length, inside(180).length]).toEqual([1, 1]);
     expect(inside(60)[0]!.colorNumber).toBe(inside(180)[0]!.colorNumber);

@@ -1,6 +1,6 @@
 export const COLOR_OLD_PHOTO_COPY = {
   title: 'Color an Old Photo',
-  subtitle: 'Click a thing, then pick a color. The colors are a guess.',
+  subtitle: 'Click a thing. Its colors are a guess.',
   prompt: 'Click a face, hair, clothing, or anything else on the photo to see six fitting colors for it.',
   hasColor: 'This photo already has color. Only what you click changes.',
   hint: 'Click the same thing again to take more of it. Shift-click adds a part, Alt-click takes one away.',
