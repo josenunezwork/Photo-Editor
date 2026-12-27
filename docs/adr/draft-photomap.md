@@ -23,5 +23,5 @@ program that runs elsewhere gets it only as it gets any other answer of the edit
 the program asks for new ones with `renew`; a sum over a map that no longer fits is refused.
 
 **Measured.** Twenty-four jobs on one place of a photo (`scripts/agent-exam/placeTasks.ts`), done by a small model, twice each way:
-12 and 15 right with the commands as they were, 21 and 20 with the map, and 12 calls for each job in place of 17. With the map the
+13 and 15 right with the commands as they were, 21 and 20 with the map, and 12 calls for each job in place of 17. With the map the
 program is also given the line about it that stands in the guide for programs; without that line many never looked for it.
