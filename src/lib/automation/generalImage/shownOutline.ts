@@ -1,7 +1,8 @@
 import { assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
-import { hangingPieces, withoutScraps } from './shownOutlineTidy';
+import { withFourSides } from './fourSides';
+import { hangingPieces, withoutFalseHoles, withoutScraps } from './shownOutlineTidy';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 /**
@@ -157,6 +158,9 @@ function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
   return assessSubjectMatte(small, resampleAlphaArea(mask, photo.width, photo.height, small.width, small.height), { pieces: 1 }).measures.edgeAgreement;
 }
 
+/** An outline with a flat thing's four sides in `region` whole and with no hole where the product goes on. */
+const whole = (photo: ShownPhoto, mask: Uint8Array, region: Frame): Uint8Array => withoutFalseHoles(photo, withFourSides(photo, region, mask) ?? mask);
+
 /** The product in the box, 0 or 255 at the photo's size; null where nothing stands out in it. */
 export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finder, signal?: AbortSignal): Promise<Uint8Array | null> {
   const hand = handFrame(photo, box);
@@ -178,7 +182,7 @@ export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finde
   if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length), true);
   if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)), false);
   const best = tries.reduce((a, b) => b.good > a.good + 0.02 ? b : a);
-  return best.mask.some(v => v > 0) ? best.mask : null;
+  return best.mask.some(v => v > 0) ? whole(photo, best.mask, hand) : null;
 }
 
 /** `mask` with the left-out thing under a click, or null where the click is beside them all. */

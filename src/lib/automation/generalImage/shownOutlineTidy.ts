@@ -84,3 +84,31 @@ export function hangingPieces(photo: ShownPhoto, mask: Uint8Array): { readonly s
   const { side, hanging } = outlineParts(photo, mask, NARROW);
   return { side, pieces: hanging.filter(({ share, reach }) => share <= SMALL && reach >= FAR_OUT) };
 }
+
+/** How much a color is the ground's (0) or the product's (1): `which` says for every place whether it is one, the other or neither (-1). */
+export function colorsOf({ rgba }: ShownPhoto, which: (i: number) => number): (of: 0 | 1, i: number) => number {
+  const bin = (i: number) => (Math.floor(rgba[i * 4]! * FINE / 256) * FINE + Math.floor(rgba[i * 4 + 1]! * FINE / 256)) * FINE + Math.floor(rgba[i * 4 + 2]! * FINE / 256);
+  const tables = [new Float32Array(FINE ** 3), new Float32Array(FINE ** 3)] as const, sums = [1, 1];
+  for (let i = 0; i < rgba.length / 4; i += 1) { const of = which(i); if (of >= 0) { tables[of]![bin(i)]! += 1; sums[of]! += 1; } }
+  return (of, i) => { const table = tables[of], b = bin(i); let sum = table[b]! * 2; for (const d of [1, FINE, FINE * FINE]) sum += (table[b - d] ?? 0) + (table[b + d] ?? 0); return sum / sums[of]!; };
+}
+const FINE = 16;
+/** The ground beside a product, as a share of its size, and how much of a hole has the ground's colors when the ground shows through it. */
+const BESIDE = 0.12, SHOWS_GROUND = 0.45;
+
+/** Holes in an outline, from the size of `least` as a share of it: which places they hold, and the share of each that has the ground's colors. */
+export function holesIn(photo: ShownPhoto, mask: Uint8Array, least: number): { readonly labels: ArrayLike<number>; readonly holes: readonly { readonly id: number; readonly pixels: number; readonly ground: number }[] } {
+  const { width, height } = photo, on = mask.map(v => Number(v >= 128)), area = on.reduce((sum, v) => sum + v, 0), { labels, components } = labelComponents(on.map(v => 1 - v), width, height, 4);
+  const inner = components.filter(c => !c.touchesFrame && c.pixels >= area * least), outer = new Set(components.filter(c => c.touchesFrame).map(c => c.id));
+  if (!inner.length) return { labels, holes: [] };
+  const edge = dilate(on, width, height, 3), near = dilate(on, width, height, Math.max(6, Math.round(Math.sqrt(area) * BESIDE)));
+  const like = colorsOf(photo, i => (on[i] ? 1 : near[i] && !edge[i] && outer.has(labels[i]!) ? 0 : -1)), count = new Map(inner.map(c => [c.id, 0]));
+  labels.forEach((id, i) => { const n = count.get(id); if (n !== undefined && like(0, i) > like(1, i)) count.set(id, n + 1); });
+  return { labels, holes: inner.map(({ id, pixels }) => ({ id, pixels, ground: count.get(id)! / pixels })) };
+}
+
+/** An outline without the holes that do not show the ground: a flower on a towel, a stamp in a soap. A mug's handle stays open. */
+export function withoutFalseHoles(photo: ShownPhoto, mask: Uint8Array): Uint8Array {
+  const { labels, holes } = holesIn(photo, mask, 0.0005), shut = new Set(holes.filter(({ ground }) => ground < SHOWS_GROUND).map(({ id }) => id));
+  return shut.size ? mask.map((v, i) => (shut.has(labels[i]!) ? 255 : v)) : mask;
+}
