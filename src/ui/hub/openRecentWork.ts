@@ -98,7 +98,7 @@ export const openRecentPhoto = (work: Pick<RecentPhotoWork, 'project' | 'ref'>, 
 export const openRecentOriginal = (source: AnyLinkedSource, actions: OpenActions) => alone(async () => {
   try {
     const read = await readLinkedFileToOpen(source, linkedSourceName({ source }) ?? '');
-    if (read.kind === 'file') await actions.openFileByMode(read.file, 'open', { recordRecent: false }, read.handle);
+    if (read.kind === 'file') await actions.openFileByMode(read.file, 'open', { recordRecent: false, checkOpenRasterAppearance: true }, read.handle);
   } catch {
     actions.showToast(PROJECT_DETAIL_COPY.openDocumentFailed, 'error');
   }

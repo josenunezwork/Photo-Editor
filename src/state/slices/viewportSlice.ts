@@ -11,7 +11,17 @@ type PhotoSize = Pick<Document, 'width' | 'height'>;
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
 const FIT_MARGIN = 56;
+// 32 px clears Free Transform rotate handles (24 px outward) and Crop/Move grips on a narrow stage;
+// when rulers are shown, fitInsets.left keeps the left margin at FIT_MARGIN so left handles clear the 28 px vertical ruler.
+const NARROW_FIT_MARGIN = 32;
+const NARROW_FIT_WIDTH = 560;
+const WIDE_FIT_WIDTH = 800;
 const MIN_MEASURED_CANVAS_EDGE = 32;
+
+export function sideFitMargin(stageWidth: number): number {
+  const ratio = Math.min(1, Math.max(0, (stageWidth - NARROW_FIT_WIDTH) / (WIDE_FIT_WIDTH - NARROW_FIT_WIDTH)));
+  return Math.round(NARROW_FIT_MARGIN + ratio * (FIT_MARGIN - NARROW_FIT_MARGIN));
+}
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -26,22 +36,26 @@ export function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
   );
 }
 
-export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasSize, padding = FIT_MARGIN): Viewport {
+export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasSize, padding?: number): Viewport {
   if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
 
-  // Compact review surfaces already reserve their surrounding controls. The
-  // ordinary editor keeps its established margin when no override is supplied.
-  const margin = Number.isFinite(padding) ? Math.max(0, padding) : FIT_MARGIN;
-  const availableWidth = Math.max(1, canvasSize.width - margin * 2);
-  const edges = canvasFitMargins(canvasSize, margin);
+  // Compact review surfaces supply their own margin. The editor narrows the
+  // side margin on a narrow stage so open panels leave more room for the photo,
+  // while keeping FIT_MARGIN on the left whenever rulers occupy that edge.
+  const explicit = padding !== undefined && Number.isFinite(padding) ? Math.max(0, padding) : null;
+  const sideMargin = explicit ?? sideFitMargin(canvasSize.width);
+  const leftInset = canvasSize.fitInsets?.left ?? 0;
+  const leftMargin = explicit ?? (leftInset > 0 ? Math.max(FIT_MARGIN, leftInset) : sideMargin);
+  const availableWidth = Math.max(1, canvasSize.width - leftMargin - sideMargin);
+  const edges = canvasFitMargins(canvasSize, explicit ?? FIT_MARGIN);
   const availableHeight = Math.max(1, canvasSize.height - edges.top - edges.bottom);
   const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
 
   return {
     zoom,
-    panX: Math.round((canvasSize.width - document.width * zoom) / 2),
+    panX: Math.round(leftMargin + (availableWidth - document.width * zoom) / 2),
     panY: Math.round(edges.top + (availableHeight - document.height * zoom) / 2),
   };
 }
@@ -51,7 +65,7 @@ export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasS
  * `shrinks`: the photo may get smaller for the drafts under the bar.
  */
 export function fitTopForResultBar(document: PhotoSize, canvasSize: InsetCanvasSize, bottom: number, bar: PhotoSize, shrinks = true): number {
-  const { zoom, panY } = fitViewport(document, { ...canvasSize, fitInsets: { top: 0, bottom } });
+  const { zoom, panY } = fitViewport(document, { ...canvasSize, fitInsets: { top: 0, bottom, left: canvasSize.fitInsets?.left } });
   const lowest = Math.floor(canvasSize.height - Math.max(FIT_MARGIN, bottom) - document.height * zoom);
   const room = resultBarRoom(bar, canvasSize, lowest, shrinks);
   return panY < room ? room : 0;
@@ -65,6 +79,7 @@ export function fitToWindowViewport(state: { readonly canvasSize: InsetCanvasSiz
     fitInsets: {
       top: canvasSize.fitInsets?.top ?? 0,
       bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
+      left: canvasSize.fitInsets?.left,
     },
   });
 }

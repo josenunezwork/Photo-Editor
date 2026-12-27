@@ -1,5 +1,6 @@
 import { useId } from 'react';
 
+import { paragraphRunsRightToLeft } from '@/lib/text/text';
 import type { VectorPath } from '@/model/VectorContent';
 import { wordsBaseline } from '@/state/textInShape';
 
@@ -33,6 +34,7 @@ export function BadgeDrawing({ badge: { seat, shape, text } }: { badge: LaidOutB
         </>
       ) : <path d={d} fill={shape.fill.color} />}
       <text
+        direction={paragraphRunsRightToLeft(text.content) ? 'rtl' : undefined}
         fill={text.color} fontFamily={text.fontFamily} fontSize={text.fontSize} fontWeight={text.fontWeight} textAnchor="middle"
         transform={`rotate(${(seat.angle * 180 / Math.PI).toString()} ${seat.center.x.toString()} ${seat.center.y.toString()})`}
         x={text.x} y={wordsBaseline(text)}

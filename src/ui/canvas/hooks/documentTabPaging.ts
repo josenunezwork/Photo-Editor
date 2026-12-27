@@ -1,14 +1,20 @@
+import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import type { ShowNotification } from '@/lib/platform/notifications';
 import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
 import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import { estimateRetainedMemory, type HistoryState } from '@/state/history';
+import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
 import {
-  forgetHeldHistory, heldHistoryFits, historyCopyHeld, historyCopyLoaded, historyCopyMayWait, historyCopyWritten, retryHeldHistory, spillHistorySteps,
+  forgetHeldHistory, heldHistoryFits, historyCopiesNotice, historyCopyHeld, historyCopyLoaded, historyCopyMayWait, historyCopyWritten, retryHeldHistory, spillHistorySteps,
 } from './documentHistoryCopies';
 import { DOCUMENT_PAGING_COPY } from './documentPagingCopy';
-import { useEditorStore } from '@/state/editorStore';
+import { graphicsCaughtUp } from './graphicsCaughtUp';
+import { hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextViewportSample } from '@/ui/canvas/contextRestorePlan';
 
 const failedPages = new WeakMap<Compositor, Map<string, Document>>();
 function documentResourceIds(renderer: Compositor, document: Document): readonly string[] {
@@ -54,12 +60,20 @@ async function loadDocumentPages(renderer: Compositor, document: Document): Prom
 }
 
 /** Resolves with the History copies that could not be loaded; a layer that cannot be loaded rejects. */
-export async function hydrateDocumentResources(renderer: Compositor, document: Document): Promise<readonly string[]> {
-  for (const failed of failedPages.get(renderer)?.values() ?? []) {
-    if (failed.id !== document.id) await pageInactiveDocument(renderer, failed);
+export async function hydrateDocumentResources(
+  renderer: Compositor,
+  document: Document,
+  options?: { readonly skipFailedPages?: boolean },
+): Promise<readonly string[]> {
+  if (!options?.skipFailedPages) {
+    for (const failed of [...(failedPages.get(renderer)?.values() ?? [])]) {
+      if (failed.id !== document.id) await pageInactiveDocument(renderer, failed);
+    }
   }
   try {
-    return await loadDocumentPages(renderer, document);
+    const unloaded = await loadDocumentPages(renderer, document);
+    failedPages.get(renderer)?.delete(document.id);
+    return unloaded;
   } catch (error) {
     try { await pageInactiveDocument(renderer, document); } catch { /* Failed cleanup blocks the next visit through failedPages. */ }
     throw error;
@@ -70,6 +84,7 @@ export async function hydrateDocumentResources(renderer: Compositor, document: D
 export async function pageInactiveDocument(renderer: Compositor, document: Document): Promise<void> {
   if (useEditorStore.getState().document?.id === document.id) return;
   const ids = documentResourceIds(renderer, document);
+  if (ids.some(id => !renderer.resources.isLayerResourcePaged(id))) releaseAskDocumentForPaging(document.id);
   renderer.prepareForDocumentPaging?.(document.id, ids);
   let heldHere = false;
   const fail = (error: unknown): never => {
@@ -152,6 +167,222 @@ export function photosFitTogether(first: DocumentTabSession, second: DocumentTab
   return [first, second].reduce((bytes, tab) => bytes + (tab.session ? estimateDocumentSessionBytes(tab.session) : 0), 0) <= MAX_DOCUMENT_TABS_SESSION_BYTES;
 }
 
+function hasUnpagedLayer(renderer: Compositor, document: Document): boolean {
+  return document.layers.some(layer => (layer.type === 'raster' || layer.hasMask) && !renderer.resources.isLayerResourcePaged(layer.id));
+}
+
+/**
+ * Whether the photo being left during an ordinary new-tab open may stay loaded until the app rests.
+ * True only when every other open photo's layers are already paged out (ignoring History bytes) and
+ * the leaving photo fits in half of `MAX_DOCUMENT_TABS_SESSION_BYTES`, leaving room for the next photo.
+ */
+export function canKeepLeavingPhotoLoaded(
+  renderer: Compositor,
+  leaving: DocumentTabSession,
+  tabs: readonly DocumentTabSession[],
+): boolean {
+  if (!leaving.session?.document) return false;
+  if ((failedPages.get(renderer)?.size ?? 0) > 0) return false;
+  if (estimateDocumentSessionBytes(leaving.session) > MAX_DOCUMENT_TABS_SESSION_BYTES / 2) return false;
+  return tabs.every(tab => tab.id === leaving.id || !tab.session?.document || !hasUnpagedLayer(renderer, tab.session.document));
+}
+
+/** True when any inactive photo still holds unpaged pixels, owned resources, spillable History, or a failed page. */
+function hasUnpagedInactiveTab(renderer: Compositor, tabs: readonly DocumentTabSession[]): boolean {
+  if ((failedPages.get(renderer)?.size ?? 0) > 0) return true;
+  const activeDocumentId = useEditorStore.getState().document?.id;
+  for (const { session } of tabs) {
+    const document = session?.document;
+    if (!document || document.id === activeDocumentId) continue;
+    if (hasUnpagedLayer(renderer, document)) return true;
+    if (renderer.resources.documentResourceIds?.(document.id)?.some(id => !renderer.resources.isLayerResourcePaged(id))) return true;
+    if ([...session.history.undoStack, ...session.history.redoStack].some(({ spill }) => Boolean(spill && spill.canSpill() && !spill.needsHydration()))) return true;
+  }
+  return false;
+}
+
+/** Rest time after opening a new tab before writing the photo that was left loaded. */
+export const DEFERRED_PAGING_DELAY_MS = 1500;
+const DEFERRED_PAGING_POLL_MS = 250;
+
+const viewportSample = (state = useEditorStore.getState()): ContextViewportSample => ({
+  panX: state.viewport.panX, panY: state.viewport.panY, zoom: state.viewport.zoom, documentId: state.document?.id ?? null,
+});
+
+/**
+ * Schedules one deferred page-out of inactive photos once the app has rested for a full `delayMs`
+ * with no pointer down, no viewport gesture, and no active edit. Canceling clears the timer and
+ * detaches its listeners.
+ */
+export function scheduleDeferredPaging(
+  run: () => Promise<void>,
+  isBusy: () => boolean,
+  delayMs = DEFERRED_PAGING_DELAY_MS,
+): { readonly cancel: () => void } {
+  const win = globalThis.window;
+  if (!win) return { cancel: () => {} };
+  let timer = 0;
+  let canceled = false;
+  let waitingForIdle = false;
+  const pointersDown = new Map<number, string>();
+  const clear = () => { win.clearTimeout(timer); timer = 0; };
+  const schedule = (ms: number) => { clear(); timer = win.setTimeout(attempt, ms); };
+  const resetRest = () => {
+    if (canceled) return;
+    waitingForIdle = false;
+    if (pointersDown.size > 0) clear();
+    else schedule(delayMs);
+  };
+  const onDown = (event: PointerEvent) => { pointersDown.set(event.pointerId, event.pointerType || 'mouse'); waitingForIdle = false; clear(); };
+  const onUp = (event: PointerEvent) => { pointersDown.delete(event.pointerId); resetRest(); };
+  const onMove = (event: PointerEvent) => {
+    if (pointersDown.size === 0 || event.buttons !== 0 || (event.pointerType || 'mouse') !== 'mouse') return;
+    let cleared = false;
+    for (const [id, kind] of pointersDown) if (kind === 'mouse') { pointersDown.delete(id); cleared = true; }
+    if (cleared) resetRest();
+  };
+  const onBlur = () => { if (pointersDown.size > 0) { pointersDown.clear(); resetRest(); } };
+  const listeners = [
+    ['pointerdown', onDown, true], ['pointerup', onUp, true], ['pointercancel', onUp, true],
+    ['pointermove', onMove, true], ['wheel', resetRest, { capture: true, passive: true }], ['blur', onBlur, false],
+  ] as const;
+  let lastViewport: ContextViewportSample = viewportSample();
+  const unsubscribeViewport = useEditorStore.subscribe((state) => {
+    const next = viewportSample(state);
+    const movedByUser = viewportChangeIsUserActivity(lastViewport, next, state.viewportFollowsCanvas);
+    lastViewport = next;
+    if (movedByUser) resetRest();
+  });
+  const detach = () => {
+    clear();
+    unsubscribeViewport();
+    for (const [type, fn, opts] of listeners) win.removeEventListener(type, fn as EventListener, typeof opts === 'boolean' ? opts : opts.capture);
+  };
+  const attempt = () => {
+    timer = 0;
+    if (canceled || pointersDown.size > 0) return;
+    if (isBusy()) { waitingForIdle = true; schedule(DEFERRED_PAGING_POLL_MS); return; }
+    if (waitingForIdle) { waitingForIdle = false; schedule(delayMs); return; }
+    canceled = true;
+    detach();
+    run().catch(() => { /* A change of photos pages them itself. */ });
+  };
+  for (const [type, fn, opts] of listeners) win.addEventListener(type, fn as EventListener, opts);
+  schedule(delayMs);
+  return { cancel: () => { if (!canceled) { canceled = true; detach(); } } };
+}
+
+export interface DeferredPagingSlot {
+  active: { cancel: () => void; readonly rearm: () => void } | null;
+  mounted: boolean;
+}
+
+interface DeferredPagingSlotPorts {
+  readonly compositor: () => Compositor | null;
+  readonly tabs: () => readonly DocumentTabSession[];
+  readonly preparePaging: () => Promise<void>;
+  readonly refreshBytes: () => Promise<void>;
+  readonly isEditActive: () => boolean;
+  readonly isTabBusy: () => boolean;
+  readonly hasDeferredWork: () => boolean;
+}
+
+/** Arms deferred paging in `slot`; if cancelled early, the returned entry's `rearm()` restores it only when needed. */
+export function armDeferredPagingSlot(slot: DeferredPagingSlot, ports: DeferredPagingSlotPorts): void {
+  const prev = slot.active;
+  slot.active = null;
+  prev?.cancel();
+  if (!slot.mounted) return;
+  const entry = {
+    cancel: () => {},
+    rearm: () => {
+      const renderer = ports.compositor();
+      if (slot.mounted && renderer && hasUnpagedInactiveTab(renderer, ports.tabs())) armDeferredPagingSlot(slot, ports);
+    },
+  };
+  const handle = scheduleDeferredPaging(async () => {
+    if (slot.active === entry) slot.active = null;
+    const renderer = ports.compositor();
+    if (!renderer) return;
+    const tabs = ports.tabs();
+    if (hasUnpagedInactiveTab(renderer, tabs)) await ports.preparePaging();
+    else if (tabs.some(tab => tab.memoryBytes !== residentTabBytes(renderer, tab))) await ports.refreshBytes();
+  }, () => ports.isEditActive() || ports.isTabBusy() || ports.hasDeferredWork()
+    || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft()
+    || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()));
+  entry.cancel = handle.cancel;
+  slot.active = entry;
+}
+
+/** Acquires a visit when needed, cancels any stale deferred timer, pages inactive photos, and refreshes tab bytes. */
+export async function pageOtherTabsForVisit(
+  renderer: Compositor,
+  tabs: () => readonly DocumentTabSession[],
+  resourceVisitOwned: boolean,
+  keepLoadedId: string | undefined,
+  isTransitionActive: () => boolean,
+  cancelDeferred: () => void,
+  refreshPagedTabBytes: () => Promise<void>,
+): Promise<void> {
+  const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
+  try {
+    if (!resourceVisitOwned && (isTransitionActive() || useEditorStore.getState().automationDocumentIsolationActive)) {
+      throw new Error('Photo paging waits for the document change.');
+    }
+    cancelDeferred();
+    await pageOtherDocuments(renderer, tabs(), keepLoadedId);
+    await refreshPagedTabBytes();
+  } finally { release?.(); }
+}
+
+/** Hydrates a document for tab activation or rollback, waits for its active layer bounds, reports missing copies, and refreshes bytes. */
+export async function hydrateDocumentForTab(
+  renderer: Compositor,
+  document: Document,
+  skipFailedPages: boolean,
+  showToast: ShowNotification,
+  refreshPagedTabBytes: () => Promise<void>,
+): Promise<void> {
+  try {
+    const unloaded = await hydrateDocumentResources(renderer, document, skipFailedPages ? { skipFailedPages: true } : undefined);
+    // The options bar asks for this layer's box as soon as the photo is in front.
+    const active = document.layers.find(({ id }) => id === document.activeLayerId);
+    if (active?.type === 'raster' && !pixelBoundsAreKept(renderer, active.id)) await graphicsCaughtUp(renderer);
+    const notice = unloaded?.length ? historyCopiesNotice(renderer, unloaded) : null;
+    // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
+    if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
+  } finally { await refreshPagedTabBytes(); }
+}
+
+/** Waits for full resolution and GPU flush, captures the leaving tab's preview, and either keeps it loaded or pages it out. */
+export async function pageTabForTransition(
+  renderer: Compositor,
+  tab: DocumentTabSession,
+  keepLoaded: boolean,
+  commitPreview: (preview: string | undefined, previewRevision: number | undefined) => void,
+  ownsTransition: () => boolean,
+  refreshPagedTabBytes: () => Promise<void>,
+): Promise<void> {
+  const session = tab.session;
+  if (!session?.document) return;
+  const source = session.document;
+  await awaitPendingFullResolutionUpgrade(source.id);
+  await graphicsCaughtUp(renderer);
+  let preview = tab.preview;
+  let previewRevision = tab.previewRevision;
+  try {
+    preview = await captureDocumentTabPreview(renderer, source);
+    previewRevision = source.revision;
+  } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
+  commitPreview(preview, previewRevision);
+  if (keepLoaded) {
+    keepLeftDocumentLoaded(renderer, source);
+    return;
+  }
+  await pageTransitionDocument(renderer, source, session.history, ownsTransition);
+  await refreshPagedTabBytes();
+}
+
 /**
  * Leaves the photo being left loaded, so Two Up can come back to it at once. What it owns is written down first: the
  * next photo's own page-out takes every resource that no other document is known to own.
@@ -188,6 +419,10 @@ export async function pageOtherDocuments(renderer: Compositor, tabs: readonly Do
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
   try {
     if (!ownsTransition()) throw new Error('The document changed before preparing its local page.');
+    for (const failed of [...(failedPages.get(renderer)?.values() ?? [])]) {
+      if (failed.id !== document.id) await pageInactiveDocument(renderer, failed);
+    }
+    if (!ownsTransition()) throw new Error('The document changed before preparing its local page.');
     releaseAskDocumentForPaging(document.id);
     // Everything this photo holds is tried again below; only what fails again is counted.
     forgetHeldHistory(renderer, document.id);
@@ -213,6 +448,7 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
     for (const layer of document.layers) {
       if (!ids.includes(layer.id)) renderer.invalidateLayerCache(layer.id);
     }
+    failedPages.get(renderer)?.delete(document.id);
     renderer.releaseDocumentPagingResources?.(document.id, ids, true);
   } catch (error) {
     // A multi-layer write can fail after earlier layers released their textures.

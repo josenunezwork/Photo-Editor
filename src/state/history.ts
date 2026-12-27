@@ -166,6 +166,7 @@ const ADJUSTMENT_LABEL_TERMS = [
   'edge-preserving',
   'smooth, keep edges',
   '3d lut',
+  'lut file',
   'filter',
   'tone',
   'spread',

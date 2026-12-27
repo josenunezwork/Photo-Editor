@@ -1364,8 +1364,9 @@ export function matchesDocumentResourceRedo(command: Command, before: Document, 
 /** Whether `document` is what `command` left, apart from layers shown, hidden or folded since. It may belong to a background tab. */
 export function documentStandsAtCommandResult(document: Document, command: Command): boolean {
   const witness = completedDocumentCommandWitnesses.get(command);
-  return !!witness && (documentMatchesHistoryCheckpoint(document, witness.after)
-    || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter));
+  if (witness) return documentMatchesHistoryCheckpoint(document, witness.after) || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter);
+  const resource = completedResourceCommandWitnesses.get(command);
+  return !!resource && (documentMatchesHistoryCheckpoint(document, resource.initialPublishedAfter) || documentMatchesHistoryCheckpoint(document, resource.redoDocument));
 }
 
 /** Read-only document snapshots stored for a History command; never mutates editor state. */
@@ -7093,7 +7094,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const { node, addedAsset } = draft;
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
-        label: review?.label ?? 'Import 3D LUT',
+        label: review?.label ?? 'Import LUT File',
         do: () => { setDocumentFromCommand(after, review?.isolationToken); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before, review?.isolationToken); set({ selectedEffectId: null, effectSoloTarget: null }); },
         memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,

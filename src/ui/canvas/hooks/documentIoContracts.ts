@@ -37,6 +37,8 @@ export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly onOpenedSmallerCopy?: (fileName: string) => void;
   /** This file is one of several placed together: they share one History step and stand side by side. */
   readonly placedSet?: PlacedSet;
+  /** False for non-final files of a multi-file open so earlier tabs page right away instead of double-stalling. */
+  readonly canDeferPaging?: boolean;
 }
 
 /** A project file made from an open picture: its tab is new work with no file behind it, so it opens unsaved and in silence. */

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { withNewOpVersionedParams } from '@/engine/ops/registry';
+import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
+import { colorFromChannels } from '@/lib/color/hsl';
+import { hsvToRgb } from '@/lib/color/color';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { deltaE2000Srgb8 } from '@/lib/marketplace/color';
 import { parseEffects } from '@/lib/project/gimpshop';
@@ -67,27 +71,6 @@ const hex = (value: unknown): Rgb => {
   const m = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/iu.exec(String(value))!;
   return [Number.parseInt(m[1]!, 16) / 255, Number.parseInt(m[2]!, 16) / 255, Number.parseInt(m[3]!, 16) / 255];
 };
-function hueSaturation(params: AdjustmentNode['params'], [r, g, b]: Rgb): Rgb {
-  const hue = params.hue as number[], sat = params.saturation as number[], light = params.lightness as number[];
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
-  let h = 0, s = 0;
-  if (d > 1e-6) {
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    h = (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
-  }
-  const range = (Math.min(6, Math.floor(h * 6 + 0.5)) % 6) + 1;
-  const H = (((h + (hue[0]! + hue[range]!) * 0.5) % 1) + 1) % 1;
-  const S = Math.min(1, Math.max(0, s * (1 + sat[0]! + sat[range]!)));
-  const lv = light[0]! + light[range]!;
-  const L = lv < 0 ? l * (1 + lv) : l + lv * (1 - l);
-  if (S === 0) return [L, L, L];
-  const q = L < 0.5 ? L * (1 + S) : L + S - L * S, p = 2 * L - q;
-  const channel = (t: number) => {
-    t = ((t % 1) + 1) % 1;
-    return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
-  };
-  return [channel(H + 1 / 3), channel(H), channel(H - 1 / 3)];
-}
 function tritone(params: AdjustmentNode['params'], rgb: Rgb): Rgb {
   const y = luma709(rgb), shadow = hex(params.shadow), mid = hex(params.midtone), high = hex(params.highlight);
   const amount = params.amount as number;
@@ -120,10 +103,18 @@ function tritone(params: AdjustmentNode['params'], rgb: Rgb): Rgb {
   }) as Rgb;
 }
 function renderDraft(image: Uint8Array, alpha8: Uint8Array, node: AdjustmentNode): Uint8Array {
+  if (node.type === 'hue-saturation') {
+    return applyAdjustmentNodeToRaster(
+      { width: alpha8.length, height: 1, data: image },
+      { x: 0, y: 0, width: alpha8.length, height: 1 },
+      alpha8,
+      { type: 'hue-saturation', params: node.params, opacity: node.opacity, enabled: node.enabled },
+    ).data;
+  }
   const out = new Uint8Array(image.length);
   for (let i = 0; i < alpha8.length; i++) {
     const src: Rgb = [image[i * 4]! / 255, image[i * 4 + 1]! / 255, image[i * 4 + 2]! / 255];
-    const fx = node.type === 'tritone' ? tritone(node.params, src) : node.type === 'hue-saturation' ? hueSaturation(node.params, src) : null;
+    const fx = node.type === 'tritone' ? tritone(node.params, src) : null;
     if (!fx) throw new Error(`no CPU model for ${node.type}`);
     const a = alpha8[i]! / 255;
     for (let c = 0; c < 3; c++) {
@@ -155,8 +146,48 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(prepared).not.toBeNull();
     const node = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
     expect(node).not.toBeNull();
+    node.params = withNewOpVersionedParams(node.type, node.params);
     return { prepared, rendered: renderDraft(built.sample.data, prepared.alpha8, node) };
   };
+
+  it('recolours border-hue and shaded near-border finishes accurately under smooth Hue-Saturation ranges', () => {
+    const hslByteRgb = (deg: number, sat: number, light: number): Rgb => {
+      const hsv = colorFromChannels([deg, sat * 100, light * 100], 'hsl', { h: 0, s: 0, v: 0 });
+      const { r, g, b } = hsvToRgb(hsv.h, hsv.s, hsv.v);
+      return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+    };
+    const request = readSubjectRecolor('recolor the product blue')!;
+    const target = request.destinationRgb;
+    const center = (inset + 20) * size + (inset + 20);
+
+    for (let deg = 0; deg < 360; deg += 5) {
+      const rgb = hslByteRgb(deg, 0.75, 0.5);
+      const { prepared, rendered } = recolour('recolor the product blue', build(() => rgb));
+      expect(prepared.operation.kind, `hue ${deg}°`).toBe('color-range');
+      expect(deltaE2000Srgb8(...pixel(rendered, center), ...target), `hue ${deg}°`).toBeLessThan(2);
+    }
+
+    // A shaded 22°–28° orange product sits inside the ±15° Reds/Yellows smooth blend zone and must stay uniform blue
+    // (preserving its ±3° shading spread, ΔE ≈ 3, rather than drifting into magenta at ΔE > 30).
+    const shaded = build((x) => hslByteRgb(22 + (6 * x) / (size - 2 * inset - 1), 0.75, 0.5));
+    const { prepared: shadedPrepared, rendered: shadedRendered } = recolour('recolor the product blue', shaded);
+    expect(shadedPrepared.operation.kind).toBe('color-range');
+    for (let x = inset; x < size - inset; x += 4) {
+      expect(deltaE2000Srgb8(...pixel(shadedRendered, (inset + 20) * size + x), ...target), `x=${x}`).toBeLessThan(5);
+    }
+    expect(deltaE2000Srgb8(
+      ...pixel(shadedRendered, (inset + 20) * size + inset),
+      ...pixel(shadedRendered, (inset + 20) * size + size - inset - 1),
+    )).toBeLessThan(7);
+
+    // Keeping a contrasting yellow-green trim while recolouring an orange finish leaves the trim untouched.
+    const trim = hslByteRgb(75, 0.75, 0.5);
+    const body = hslByteRgb(28, 0.75, 0.5);
+    const trimmed = build((x) => (x < 16 ? trim : body));
+    const { rendered: trimmedRendered } = recolour('recolor the orange product blue, keeping the trim green', trimmed);
+    expect(pixel(trimmedRendered, (inset + 20) * size + inset + 4)).toEqual(trim);
+    expect(deltaE2000Srgb8(...pixel(trimmedRendered, (inset + 20) * size + inset + 32), ...target)).toBeLessThan(2);
+  });
 
   it('does not transfer blockwise chroma differences into the paint coverage', () => {
     // Equal-luma beiges whose chroma (24 and 39) steps per 8×8 block, as a JPEG stores a painted panel.
@@ -400,6 +431,7 @@ describe('marked recolour reads as one deliberate colour on every finish', () =>
     const prepared = prepareSubjectRecolor(readSubjectRecolor(words)!, sample, whole, signal, true);
     if (!prepared) return null;
     const node = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
+    node.params = withNewOpVersionedParams(node.type, node.params);
     return { prepared, rendered: renderDraft(sample.data, prepared.alpha8, node) };
   };
   const hueOf = ([r, g, b]: Rgb) => {

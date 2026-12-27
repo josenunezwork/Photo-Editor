@@ -2,18 +2,18 @@
 
 export const ADJUSTMENT_PICKER_ACTIVE_OPTION_ID = 'adjustment-picker-active-option';
 export const LAYER_STYLE_PICKER_ACTIVE_OPTION_ID = 'layer-style-picker-active-option';
-export const LUT_IMPORT_ACTION_LABEL = 'Import 3D LUT…';
-export const LUT_IMPORT_INPUT_LABEL = 'Import 3D LUT';
-export const LUT_IMPORT_AVAILABLE_TOOLTIP = 'Import a local 3D LUT file';
-export const LUT_IMPORT_UNAVAILABLE_ERROR = 'Select a raster or adjustment layer before importing a 3D LUT.';
+export const LUT_IMPORT_ACTION_LABEL = 'Import LUT File…';
+export const LUT_IMPORT_INPUT_LABEL = 'Import LUT File';
+export const LUT_IMPORT_AVAILABLE_TOOLTIP = 'Use the colors of a .cube file from this device';
+export const LUT_IMPORT_UNAVAILABLE_ERROR = 'Select a photo or adjustment layer first, then import the LUT file.';
 export const LUT_IMPORT_SIZE_ERROR = 'This LUT is empty or larger than 2 MiB. Your photo is unchanged. Choose another LUT.';
 export const LUT_IMPORT_CHANGED_ERROR = 'The document changed during import. The LUT was not added. Choose the file again.';
 export const LUT_IMPORT_FAILED = 'The LUT could not be read. Your photo is unchanged. Check the file or choose another LUT.';
-export const LUT_IMPORT_UNAVAILABLE_TOOLTIP = 'Select a raster or adjustment layer to import a 3D LUT';
+export const LUT_IMPORT_UNAVAILABLE_TOOLTIP = 'Select a photo or adjustment layer first';
 
 export function lutImportedMessage(title: string | null | undefined): string {
   const clean = title?.trim();
-  return clean ? `Imported 3D LUT “${clean}”.` : 'Imported 3D LUT.';
+  return clean ? `Imported LUT file “${clean}”.` : 'Imported LUT file.';
 }
 
 export function lutImportFailedMessage(reason: string | null): string {

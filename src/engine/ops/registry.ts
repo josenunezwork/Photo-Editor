@@ -93,6 +93,12 @@ export const SMOOTH_BLUR_TAPS_PARAM = 'smoothTaps';
 export const SELECTIVE_COLOR_CHANNEL_BOUND_PARAM = 'channelBound';
 
 /**
+ * Hidden versioned setting of Hue-Saturation: `1` blends hue shift, saturation and lightness smoothly across color
+ * family borders; absent is the older hard-bordered rule, kept so stored edits do not change.
+ */
+export const SMOOTH_HUE_RANGES_PARAM = 'smoothRanges';
+
+/**
  * Hidden versioned setting of Glitch and Scanlines: `1` shifts R and B with smooth, coverage-aware taps that keep
  * hidden RGB under alpha 0 out of cut-out edges; absent is the older whole-pixel rule, kept so stored edits do not change.
  */
@@ -331,6 +337,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'lightness', label: 'Lightness ranges', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(7, 0) },
       { name: 'overlap', label: 'Overlap', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
     ],
+    versionedParams: { [SMOOTH_HUE_RANGES_PARAM]: 1 },
   },
   'color-balance': {
     label: 'Color Balance',
@@ -671,7 +678,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     ],
   },
   '3d-lut': {
-    label: '3D LUT',
+    label: 'LUT File',
     category: 'Color',
     // The binary payload is document-owned and intentionally not a ParamValue.
     // These references are set only by the local file-picker import command.
@@ -1005,6 +1012,11 @@ export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string,
 /** True when a Selective Color node uses the channel-bound rule (`SELECTIVE_COLOR_CHANNEL_BOUND_PARAM`). */
 export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('selective-color', params, SELECTIVE_COLOR_CHANNEL_BOUND_PARAM);
+}
+
+/** True when a Hue-Saturation node blends ranges smoothly across color borders (`SMOOTH_HUE_RANGES_PARAM`). */
+export function usesSmoothHueRanges(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('hue-saturation', params, SMOOTH_HUE_RANGES_PARAM);
 }
 
 /** True when a Glitch or Scanlines node uses smooth, coverage-aware RGB shifts (`SMOOTH_RGB_SHIFT_PARAM`). */
