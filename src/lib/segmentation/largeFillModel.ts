@@ -8,9 +8,5 @@ export const LARGE_FILL_FILE: PromptObjectModelFile = /* @__PURE__ */ Object.fre
   sha256: '326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec',
 });
 
-/** What is kept of it on the device: half the bytes, in the graphics card's order (bigLamaWeights.ts). Another order needs another name and hash. */
-export const LARGE_FILL_KEPT = /* @__PURE__ */ Object.freeze({
-  cache: 'gimpshop-large-fill-v1',
-  key: '/large-fill/weights',
-  sha256: 'f65d46fe11bc5cc3ea6f5d0d1910f4dddf862157da662d4b1e78aeaceb6cb6e8',
-});
+/** SHA-256 of what is kept of it on the device: half the bytes, in the graphics card's order (bigLamaWeights.ts). Another order needs another hash and another store. */
+export const LARGE_FILL_KEPT_SHA256 = 'f65d46fe11bc5cc3ea6f5d0d1910f4dddf862157da662d4b1e78aeaceb6cb6e8';

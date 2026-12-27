@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { saveHandImage } from '../hand/io';
 import { CASES } from './removeCases';
-import { askLargeFillAt, serveLargeFill } from './removeLarge';
+import { askLargeFillAt, serveLargeFill } from './removeLarge.testkit';
 import { faultsOf, type Faults } from './removeMeasure';
 import { randomFrom, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
 import { takeOut } from './removeWays.testkit';

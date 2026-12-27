@@ -21,6 +21,8 @@ interface Part {
   readonly turned?: true;
 }
 
+/** Side of the square picture it takes and gives. */
+export const LAMA_SIZE = 512;
 export const LOCAL = 128;
 export const GLOBAL = 384;
 export const CHANNELS = LOCAL + GLOBAL;

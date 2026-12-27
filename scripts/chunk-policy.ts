@@ -501,6 +501,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['menu-rare-photo-measurements', 'src/lib/color/toneCurveEnds.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ...(['lib/fill/bigLamaNet', 'lib/fill/bigLamaShaders', 'lib/fill/bigLamaWeights', 'lib/segmentation/largeFillModel', 'ui/canvas/segmentation-lazy/largeFill.worker'] as const).map((name) => ['largeFill.worker', `src/${name}.ts`] as const),
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
   ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
@@ -1017,6 +1018,7 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'segmentation-worker-math',
   'objectSegmentation.worker',
   'promptSegmentation.worker',
+  'largeFill.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

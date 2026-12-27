@@ -39,7 +39,7 @@ const MODELS = {
   },
   'large-fill': {
     label: 'Better fill',
-    ask: (megabytes: number) => `Fills like this one come out better with a one-time ${megabytes} MB download from huggingface.co. Your photo stays on this device.`,
+    ask: (megabytes: number) => `Fills like this one come out better with a one-time ${megabytes} MB download from Hugging Face. Your photo stays on this device.`,
     downloading: 'Downloading',
     starts: 'Starting…',
     bytes: LARGE_FILL_BYTES,

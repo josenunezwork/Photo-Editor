@@ -2,9 +2,8 @@
  * The large fill model (Big LaMa) on the graphics card, at 512 by 512: a view of a photo with a hole goes in, the whole
  * view without one comes out. Runs in a worker of its own (largeFill.worker.ts). The weights come from bigLamaWeights.ts.
  */
-import { BLOCKS, CHANNELS, GLOBAL, LOCAL, lamaLayerBytes, lamaLayout, type LamaLayer } from './bigLamaWeights';
+import { BLOCKS, CHANNELS, GLOBAL, LAMA_SIZE, LOCAL, lamaLayerBytes, lamaLayout, type LamaLayer } from './bigLamaWeights';
 import { convShader, HALF_WAVE, upShader, WAVE, waveShader, type ConvShape } from './bigLamaShaders';
-import { VIEW_SIZE } from './holeView';
 
 /** What is used here of WebGPU; the compiler's own library does not know it yet. */
 interface GpuBuffer { readonly size: number; mapAsync(mode: number): Promise<void>; getMappedRange(): ArrayBuffer; unmap(): void; destroy(): void }
@@ -37,7 +36,7 @@ const MAP_READ = 1, COPY_SRC = 4, COPY_DST = 8, STORAGE = 128;
 export async function findLamaCard(): Promise<{ readonly adapter: GpuAdapter; readonly isHalf: boolean; readonly largest: number } | null> {
   const gpu = (navigator as unknown as { readonly gpu?: Gpu }).gpu, adapter = await gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
   if (!adapter || adapter.info?.isFallbackAdapter) return null;
-  const isHalf = adapter.features.has('shader-f16'), largest = Math.max(lamaLayout().byteLength, 64 * VIEW_SIZE * VIEW_SIZE * (isHalf ? 2 : 4));
+  const isHalf = adapter.features.has('shader-f16'), largest = Math.max(lamaLayout().byteLength, 64 * LAMA_SIZE * LAMA_SIZE * (isHalf ? 2 : 4));
   return adapter.limits.maxStorageBufferBindingSize >= largest && adapter.limits.maxBufferSize >= largest ? { adapter, isHalf, largest } : null;
 }
 
@@ -72,7 +71,7 @@ export async function openLamaNet(card: NonNullable<Awaited<ReturnType<typeof fi
     let byteLength = 0;
     const buffer = (size: number, usage = STORAGE): GpuBuffer => { byteLength += size; return device.createBuffer({ size, usage }); };
     const picture = (channels: number, places: number): GpuBuffer => buffer(channels * places * (isHalf ? 2 : 4));
-    const { layers } = lamaLayout(), all = VIEW_SIZE * VIEW_SIZE, small = WAVE * WAVE, halfWave = WAVE * HALF_WAVE;
+    const { layers } = lamaLayout(), all = LAMA_SIZE * LAMA_SIZE, small = WAVE * WAVE, halfWave = WAVE * HALF_WAVE;
     const held = buffer(weights.byteLength, STORAGE | COPY_DST);
     for (let at = 0; at < weights.byteLength; at += 16 << 20) {
       device.queue.writeBuffer(held, at, weights, at, Math.min(16 << 20, weights.byteLength - at));
@@ -103,8 +102,8 @@ export async function openLamaNet(card: NonNullable<Awaited<ReturnType<typeof fi
       add(upShader({ size, inputs: layer.inputs, outputs: layer.outputs }, isHalf), layer.inputs * layer.outputs * 9 * size * size, layer, from, to);
     };
 
-    conv('in', { width: 512, bytes: 'view' }, view, large);
-    conv('down1', { width: 512, stride: 2 }, large, middle);
+    conv('in', { width: LAMA_SIZE, bytes: 'view' }, view, large);
+    conv('down1', { width: LAMA_SIZE, stride: 2 }, large, middle);
     conv('down2', { width: 256, stride: 2 }, middle, less);
     conv('down3', { width: 128, stride: 2 }, less, state);
     for (let block = 0; block < BLOCKS; block += 1) for (const [half, from, to] of [[1, state, next], [2, next, state]] as const) {
@@ -122,7 +121,7 @@ export async function openLamaNet(card: NonNullable<Awaited<ReturnType<typeof fi
     up('up1', 64, state, less);
     up('up2', 128, less, middle);
     up('up3', 256, middle, large);
-    conv('out', { width: 512, bytes: 'picture' }, large, made);
+    conv('out', { width: LAMA_SIZE, bytes: 'picture' }, large, made);
     const ready = await Promise.all(steps.map((step) => step()));
     const wrong = await device.popErrorScope() ?? await device.popErrorScope();
     if (wrong) throw new Error(wrong.message);

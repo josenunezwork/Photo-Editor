@@ -1,5 +1,5 @@
 /** The page's side of the large fill model (largeFill.worker.ts). */
-import LargeFillWorker from './largeFill.worker?worker';
+import workerUrl from './largeFill.worker?worker&url';
 import type { LargeFillReply, LargeFillRequest } from './largeFillProtocol';
 import type { PromptDownloadProgress } from './promptSegmentationProtocol';
 
@@ -20,15 +20,15 @@ function close(): void {
 }
 
 type Failed = Extract<LargeFillReply, { kind: 'failed' }>['reason'] | 'stopped';
-type Answered<Kind extends LargeFillRequest['kind']> = Extract<LargeFillReply, { kind: Kind }> | { readonly kind: 'failed'; readonly reason: Failed };
+type Answered = Exclude<LargeFillReply, { kind: 'progress' | 'failed' }> | { readonly kind: 'failed'; readonly reason: Failed };
 
 /** One at a time. Stopping it ends the worker, and with it a download or a run on the card. */
-function ask<Kind extends LargeFillRequest['kind']>(request: Extract<LargeFillRequest, { kind: Kind }>, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<Answered<Kind>> {
-  const next = last.then(() => new Promise<Answered<Kind>>((resolve) => {
+function ask(request: LargeFillRequest, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<Answered> {
+  const next = last.then(() => new Promise<Answered>((resolve) => {
     if (signal?.aborted) { resolve({ kind: 'failed', reason: 'stopped' }); return; }
     clearTimeout(rest);
     let late: ReturnType<typeof setTimeout> | undefined;
-    const settle = (answer: Answered<Kind>): void => {
+    const settle = (answer: Answered): void => {
       clearTimeout(late);
       signal?.removeEventListener('abort', stop);
       if (worker) { worker.onmessage = null; worker.onerror = null; }
@@ -37,12 +37,12 @@ function ask<Kind extends LargeFillRequest['kind']>(request: Extract<LargeFillRe
     };
     const stop = (): void => { settle({ kind: 'failed', reason: 'stopped' }); };
     const fail = (): void => { settle({ kind: 'failed', reason: 'graphics' }); };
-    try { worker ??= new LargeFillWorker(); } catch { fail(); return; }
+    try { worker ??= new Worker(workerUrl, { type: 'module' }); } catch { fail(); return; }
     signal?.addEventListener('abort', stop, { once: true });
     if (request.kind !== 'open') late = setTimeout(fail, LATE_MS);
     worker.onerror = fail;
     worker.onmessage = ({ data }: MessageEvent<LargeFillReply>) => {
-      if (data.kind === 'progress') onProgress?.(data.progress); else settle(data as Answered<Kind>);
+      if (data.kind === 'progress') onProgress?.(data.progress); else settle(data);
     };
     worker.postMessage(request, request.kind === 'fill' ? [request.view.buffer] : []);
   }));
@@ -65,5 +65,5 @@ export async function openLargeFill(mayDownload: boolean, signal: AbortSignal, o
 /** Its picture of `view` without the hole, once it is open. */
 export async function drawLargeFill(view: Uint8ClampedArray<ArrayBuffer>, signal: AbortSignal): Promise<Uint8ClampedArray<ArrayBuffer> | Failed> {
   const answer = await ask({ kind: 'fill', view }, signal);
-  return answer.kind === 'failed' ? answer.reason : answer.picture;
+  return answer.kind === 'fill' ? answer.picture : answer.kind === 'failed' ? answer.reason : 'graphics';
 }

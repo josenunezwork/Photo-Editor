@@ -10,7 +10,7 @@ export interface ConvShape {
   readonly inputs: number;
   readonly outputs: number;
   readonly kernel: number;
-  readonly stride?: 2;
+  readonly stride?: 1 | 2;
   /** The first channel read, and the first one written. */
   readonly from?: number;
   readonly to?: number;
@@ -35,7 +35,7 @@ const weights = (isHalf: boolean): string => isHalf
   : '@group(0) @binding(0) var<storage, read> weights: array<vec2<u32>>; fn w(i: u32) -> V { return vec4(unpack2x16float(weights[i].x), unpack2x16float(weights[i].y)); } fn added(i: u32) -> vec4<f32> { return vec4(bitcast<vec2<f32>>(weights[2u * i]), bitcast<vec2<f32>>(weights[2u * i + 1u])); }';
 
 /** A convolution with a mirrored border. Each run makes a block of places for four channels, so that they share what they read. */
-export function convShader({ width, height, inputs, outputs, kernel, stride = 1 as 1 | 2, from = 0, to = 0, plus, onto, bare, bytes }: ConvShape & { readonly stride?: 1 | 2 }, isHalf: boolean): { readonly code: string; readonly runs: readonly [number, number, number] } {
+export function convShader({ width, height, inputs, outputs, kernel, stride = 1, from = 0, to = 0, plus, onto, bare, bytes }: ConvShape, isHalf: boolean): { readonly code: string; readonly runs: readonly [number, number, number] } {
   const [bw, bh] = kernel === 1 ? [4, 2] : [2, 2], pad = kernel >> 1, outWidth = width / stride, outHeight = height / stride;
   const columns = count((bw - 1) * stride + kernel), rows = count((bh - 1) * stride + kernel), block = count(bw * bh);
   const fours = inputs / 4, places = kernel * kernel;

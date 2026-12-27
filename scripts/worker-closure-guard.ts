@@ -127,6 +127,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/generalImageStatus.worker': 24 * KB,
   'agent-lazy/pixelPreparation.worker': 333 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
+  // 2026-12-27: runs the large fill model with shaders of its own; the download comes with the other models' (not measured in a build yet).
+  'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,

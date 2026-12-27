@@ -2,7 +2,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { findLamaCard, openLamaNet, timeLamaCard, type LamaNet } from '@/lib/fill/bigLamaNet';
 import { lamaLayout, packLamaWeights } from '@/lib/fill/bigLamaWeights';
-import { LARGE_FILL_FILE, LARGE_FILL_KEPT } from '@/lib/segmentation/largeFillModel';
+import { LARGE_FILL_FILE, LARGE_FILL_KEPT_SHA256 } from '@/lib/segmentation/largeFillModel';
 import type { LargeFillReply, LargeFillRequest } from './largeFillProtocol';
 import { PromptSegmentationUnavailableError, loadModelFiles } from './promptSegmentationRuntime';
 
@@ -11,6 +11,9 @@ const scope = self as unknown as {
   postMessage: (message: LargeFillReply, transfer?: Transferable[]) => void;
 };
 
+/** Apart from the other models' files: it is erased with the local workspace. */
+const STORE = 'gimpshop-large-fill-v1';
+const KEPT_AS = '/large-fill/weights';
 /** Nobody waits longer than this for a fill. */
 const LONGEST_MS = 3000;
 /** Gigabytes, where the browser tells: making the model ready takes a third of one. */
@@ -20,17 +23,17 @@ const card = findLamaCard();
 let net: Promise<LamaNet> | null = null;
 
 async function weights(mayDownload: boolean): Promise<Uint8Array<ArrayBuffer>> {
-  const { byteLength } = lamaLayout(), kept = await caches.open(LARGE_FILL_KEPT.cache).catch(() => null);
-  const found = await kept?.match(LARGE_FILL_KEPT.key).catch(() => undefined);
+  const { byteLength } = lamaLayout(), kept = await caches.open(STORE).catch(() => null);
+  const found = await kept?.match(KEPT_AS).catch(() => undefined);
   if (found) {
     const bytes = new Uint8Array(await found.arrayBuffer());
-    if (bytes.byteLength === byteLength && await sha256Bytes(bytes) === LARGE_FILL_KEPT.sha256) return bytes;
-    await kept!.delete(LARGE_FILL_KEPT.key).catch(() => false);
+    if (bytes.byteLength === byteLength && await sha256Bytes(bytes) === LARGE_FILL_KEPT_SHA256) return bytes;
+    await kept!.delete(KEPT_AS).catch(() => false);
   }
   const { file } = await loadModelFiles({ file: LARGE_FILL_FILE }, { caches: null, mayDownload, onProgress: (progress) => { scope.postMessage({ kind: 'progress', progress }); } });
   const packed = packLamaWeights(file as Uint8Array<ArrayBuffer>);
   // A full disk only costs the next visit another download.
-  await kept?.put(LARGE_FILL_KEPT.key, new Response(packed)).catch(() => undefined);
+  await kept?.put(KEPT_AS, new Response(packed)).catch(() => undefined);
   return packed;
 }
 

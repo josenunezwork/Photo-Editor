@@ -1,0 +1,1 @@
+scripts/score/removeLarge.testkit.ts | package:http | loopback | Hands the stored weights to a browser page on this computer, and the score's views and the page's pictures back and forth.
