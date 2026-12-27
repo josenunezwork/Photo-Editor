@@ -42,6 +42,8 @@ export interface FaceLandmarks {
   readonly underEyes: readonly [readonly Point2[], readonly Point2[]];
   /** Protected anatomical features that must stay intact. */
   readonly features: Readonly<Record<string, FracBox>>;
+  /** Pimples and scabs the untouched photo really has: [x, y, radius as a share of face width]. Healing one is right, so a clean face is not judged there. */
+  readonly blemishes?: readonly (readonly [number, number, number])[];
 }
 
 const CURLS_LANDMARKS: FaceLandmarks = {
@@ -101,6 +103,7 @@ export const FACES: Readonly<Record<PortraitId, FaceLandmarks>> = {
       lips: [0.342, 0.562, 0.538, 0.608],
       marks: [0.285, 0.220, 0.610, 0.290],
     },
+    blemishes: [[0.611, 0.578, 0.032], [0.550, 0.618, 0.032], [0.537, 0.672, 0.024]],
   },
   'skin/woman-dark-skin': {
     skin: 'dark',
@@ -118,6 +121,7 @@ export const FACES: Readonly<Record<PortraitId, FaceLandmarks>> = {
       nostrils: [0.352, 0.460, 0.474, 0.494],
       lips: [0.342, 0.522, 0.514, 0.568],
     },
+    blemishes: [[0.543, 0.481, 0.032]],
   },
 };
 

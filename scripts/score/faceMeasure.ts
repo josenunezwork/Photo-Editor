@@ -264,11 +264,14 @@ export function measureFace(
   // 4. Grayness (chroma drop on changed skin) & clean-face metrics & structural shape preservation.
   let graySum = 0, grayN = 0;
   const faceDiffs: number[] = [];
+  // A real pimple of the untouched photo that is healed is no harm done.
+  const blemishes = isClean ? (FACES[one.photo].blemishes ?? []).map(([x, y, r]) => [x * rw, y * rh, r * faceWidthPx] as const) : [];
+  const onBlemish = (x: number, y: number) => blemishes.some(([bx, by, r]) => Math.hypot(faceBox.x0 + x * step - bx, faceBox.y0 + y * step - by) < r);
   const dFace = isClean ? unchangedFace : readLabPlanes(damaged, faceBox, step);
   const dSm = isClean ? unchangedSm : boxBlur3(dFace.lab, fw, fh, smoothR);
   for (let i = 0; i < fw * fh; i += 1) {
     const deClean = labDist(unchangedSm[0][i]!, unchangedSm[1][i]!, unchangedSm[2][i]!, resSm[0][i]!, resSm[1][i]!, resSm[2][i]!);
-    faceDiffs.push(deClean);
+    if (!blemishes.length || !onBlemish(i % fw, Math.floor(i / fw))) faceDiffs.push(deClean);
     const moved = labDist(dSm[0][i]!, dSm[1][i]!, dSm[2][i]!, resSm[0][i]!, resSm[1][i]!, resSm[2][i]!);
     if (moved > 1.2) {
       const cTruth = Math.hypot(truthSm[1][i]!, truthSm[2][i]!);
@@ -295,6 +298,7 @@ export function measureFace(
     for (let ty = 0; ty + sTile <= fh; ty += Math.max(2, sTile >> 1)) {
       const r0 = ty * (fw + 1), r1 = (ty + sTile) * (fw + 1);
       for (let tx = 0; tx + sTile <= fw; tx += Math.max(2, sTile >> 1)) {
+        if (blemishes.length && onBlemish(tx + sTile / 2, ty + sTile / 2)) continue;
         const sum = rawDe[r1 + tx + sTile]! - rawDe[r0 + tx + sTile]! - rawDe[r1 + tx]! + rawDe[r0 + tx]!;
         const m = sum * inv;
         if (m > cleanSpot) cleanSpot = m;
