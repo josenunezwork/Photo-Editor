@@ -1,4 +1,4 @@
-# Draft ADR: cropping, straightening and selecting rectangles by numbers
+# ADR 2141 — Draft ADR: cropping, straightening and selecting rectangles by numbers
 
 Date: 2026-12-26. Status: accepted; decided in lane `neon133` on the owner's order that cropping, straightening and selecting by numbers are `reversible-edit`.
 

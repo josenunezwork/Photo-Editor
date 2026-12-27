@@ -460,3 +460,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2138 | [Draft ADR: layer opacity, blend mode, placement and rotation commands](2138-draft-adr-layer-opacity-blend-mode-placement-and-rotation.md) |
 | 2139 | [Draft ADR: a program may change an adjustment or text layer that is already there](2139-draft-adr-a-program-may-change-an-adjustment-or-text-layer.md) |
 | 2140 | [Draft ADR: a program may give words to the Layer menu](2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md) |
+| 2141 | [Draft ADR: cropping, straightening and selecting rectangles by numbers](2141-draft-adr-cropping-straightening-and-selecting-rectangles-by.md) |
