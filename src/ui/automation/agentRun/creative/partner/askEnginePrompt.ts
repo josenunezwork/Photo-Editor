@@ -110,8 +110,9 @@ export function askToolsFor(commands: readonly PaletteCommand[], part: string, m
   const byName = (words: string, wholeSentence: boolean) => askEditorCommandsByName(commands, words, wholeSentence);
   // What the learned reader makes of it has the last word, but not over a layer called by its name.
   const settle = (words: string, found: PaletteCommand[]) => (found.some(isForNamedLayer) ? found : withoutOppositeSwitch(settleOffer(commands, words, found), words));
-  if (!meansOneCommand(job)) return settle(part, byName(part, !picture));
-  const offered = byName(job, !picture || surelyMeansACommand(job));
+  const surely = surelyMeansACommand(job);
+  if (!surely && !meansOneCommand(job)) return settle(part, byName(part, !picture));
+  const offered = byName(job, !picture || surely);
   return settle(job, offered.length > 0 ? offered : byName(part, !picture));
 }
 

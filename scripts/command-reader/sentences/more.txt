@@ -759,3 +759,35 @@ not in black and white
 do not turn it gray
 no vignette this time
 no frame around it please
+
+# editor.edit.free-transform
+resize and rotate it by hand
+i want to pull the corners and tilt it myself
+stretch and spin the sticker with the mouse
+size it and angle it freely
+drag the handles to make the layer bigger and turn it
+
+# editor.layer.rename-layer
+let me give the layer a different name
+the layer needs a new name
+change what this layer is called
+another title for the current layer
+
+# editor.image.dither-floyd-steinberg
+dither it with 16 colors
+dither down to 4 colors
+dithering with a small palette
+error diffusion with 8 shades
+
+# editor.help.about-gimpshop-web
+what version am i using
+is this the newest version
+tell me the version number
+
+# editor.layer.fit-text-to-canvas-width
+stretch the headline from edge to edge
+
+# editor.tool-options.arrow
+draw a blue arrow
+a red arrow pointing at the door
+draw a thick black arrow

@@ -35,6 +35,8 @@ export const LIMITS = {
   kept: 0.9,
   /** So sure that a wish which reads like one for a new picture is a job of the app after all. */
   noPicture: 0.8,
+  /** The same for a row of two or three together ("make it look like a painting"): on held-back sentences right in 184 of 188, and in the way of 3 of 263 wishes for a picture. */
+  noPictureRow: 0.9,
 };
 
 /** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
@@ -86,8 +88,12 @@ export function commandCertainty(sentence: string): number {
 }
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
-/** Beyond doubt a job of the app, though it may read like a wish for a new picture ("get rid of the fog"). */
-export const surelyMeansACommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.noPicture;
+/** Beyond doubt a job of the app, or one of two or three near ones, though it may read like a wish for a new picture ("get rid of the fog"). */
+export function surelyMeansACommand(sentence: string): boolean {
+  if (commandCertainty(sentence) >= LIMITS.noPicture) return true;
+  const near = reader ? clearestReading(reader, sentence).slice(0, 3).filter(({ id }) => !isNone(id) && mayOffer(id, sentence)) : [];
+  return near.length > 1 && near.reduce((sum, { share }) => sum + share, 0) >= LIMITS.noPictureRow;
+}
 
 /**
  * A second look at what the search for command names found: "put the logo in the middle" holds the words of another command.
