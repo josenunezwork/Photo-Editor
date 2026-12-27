@@ -2001,7 +2001,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     return followUp(follow.kind, follow.small, request, targetScope);
   }
 
-  const share = request.attempt.origin === 'local' ? readLookShareV1(text) : null;
+  const share = request.attempt.origin === 'local' ? readLookShareV1(wording) : null;
   if (share && hasNoAmountOfItsOwn(share.look)) {
     return heldNoirCurve(parseClause(share.look, request, singleClause, siblingAddsGrain).map(item => atShareOf(item, share.share, request)));
   }

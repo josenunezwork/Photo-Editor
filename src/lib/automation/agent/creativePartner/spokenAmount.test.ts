@@ -11,6 +11,7 @@ const operations = (words: string) => askOnDeviceGraphV1(words, photo)?.operatio
 describe('an amount somebody names is the amount that is set', () => {
   it.each([
     ['Soft glow, about 30 percent', 'glow', 'glowPermille', 300],
+    ['make it dreamy at 50 percent', 'glow', 'glowPermille', 500],
     ['vignette at 40%', 'vignette', 'vignettePermille', -400],
     ['sepia, roughly 60 per cent', 'sepia', 'sepiaPermille', 600],
     ['brighter, maybe 30%', 'brightness-contrast', 'brightnessPermille', 300],
@@ -21,7 +22,7 @@ describe('an amount somebody names is the amount that is set', () => {
     expect(made[0]).toMatchObject({ kind, [field]: amount });
   });
 
-  it.each(['cinematic look', 'noir', 'make it pop'])('%s at half its strength is halfway there, in every step', words => {
+  it.each(['cinematic look', 'noir', 'make it pop', 'teal and orange'])('%s at half its strength is halfway there, in every step', words => {
     const full = operations(words), half = operations(`${words} at 50%`);
     expect(full.length).toBeGreaterThan(0);
     expect(half.map(step => step.kind)).toEqual(full.map(step => step.kind));
