@@ -1,7 +1,7 @@
 import { HAND_LIMITS } from '@/lib/hand/contract';
 
 /** Complete guide printed by `npm --silent run hand -- guide` (under 800 words). */
-export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what, where and how much; the app finds the exact edge or line near your points, moves the real brush at full size and measures. Being 5 pixels off is fine.
+export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what, where and how much; the app finds the exact edge or line near your points, moves the real brush at full size and measures. 5 pixels off is fine.
 
 Coordinates
 Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its "size" in "seen", never in 0..1 fractions. Send "seen" back unchanged; a stroke from another close-up carries its own.
@@ -56,7 +56,7 @@ Window, mirror or corner washed out by light: darken, area, "corners": true, "ke
 Shadow or stain on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. In a close-up put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim (3 for a sharp stain).
 Color gone in one place: tint, area, "like" beside it on the same surface, outline just outside the place, "amount": 1.
 Whole thing needs a color: tint, area, "hold": "edge", 12 or more points around it ("corners": true for straight sides).
-Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where the thing rests on the ground, 6 or more points from its left end to its right end, on its lower edge; no "area", no "size". Too faint or strong: "amount" (1.9 when not said).
+Missing shadow: darken, "lightFrom": "left" | "right" | "above" | "behind". "path" is only the line where the thing rests on the ground, 6 or more points from its left end to its right end, on its lower edge; no "area", no "size". Strength: "amount" (1.9 when not said).
 
 Good habits
 One stroke per spot or thing. Never push a face or body. "select" goes in its own plan. Do only what was asked.`;
