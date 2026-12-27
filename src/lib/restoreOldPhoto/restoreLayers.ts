@@ -83,10 +83,14 @@ export function restoreLayers(old: OldPhoto, pictures: Readonly<Partial<Record<P
     const layer = createRasterLayer({ ...named, width: picture.width * across, height: picture.height * down, offset: { x, y } });
     return { ...layer, quad: { corners: corners as unknown as QuadCorners } };
   };
-  const stain = ({ columns, rows, cover, gains: lift, ...rect }: Stain): AdjustmentNode[] => {
+  const stain = ({ columns, rows, cover, gains: lift, extra, ...rect }: Stain): AdjustmentNode[] => {
     const map = fromCorners(cornersOf({ x: 0, y: 0, width, height }).map(toPage).map((at) => at && { x: ((at.x - rect.x) / rect.width) * columns, y: ((at.y - rect.y) / rect.height) * rows }));
-    const record = map && createSavedSelection({ id: `area-${crypto.randomUUID()}`, name: 'Area', selection: createSelectionFromNormalizedMask(columns, rows, Float32Array.from(cover, (value) => value / 255)), maxBytes: Infinity });
-    return map && record ? [{ ...gains(lift), area: adjustmentAreaFor(rememberAdjustmentArea(record), map) }] : [];
+    if (!map) return [];
+    const pass = (mask: Uint8Array, liftGains: readonly [number, number, number]): AdjustmentNode[] => {
+      const record = createSavedSelection({ id: `area-${crypto.randomUUID()}`, name: 'Area', selection: createSelectionFromNormalizedMask(columns, rows, Float32Array.from(mask, (value) => value / 255)), maxBytes: Infinity });
+      return record ? [{ ...gains(liftGains), area: adjustmentAreaFor(rememberAdjustmentArea(record), map) }] : [];
+    };
+    return [...pass(cover, lift), ...(extra ? extra.flatMap((part) => pass(part.cover, part.gains)) : [])];
   };
   const effects = (id: RestoreFaultId): AdjustmentNode[] => {
     const { contrast, faded, yellowing, soft } = old;

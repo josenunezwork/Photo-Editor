@@ -114,7 +114,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
-  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/canvas/put-behind-lazy/readEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -622,7 +622,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
-  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
+  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/quietThingState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   ...EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS,

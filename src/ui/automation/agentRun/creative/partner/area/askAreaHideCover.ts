@@ -8,6 +8,8 @@
 import { useSyncExternalStore } from 'react';
 
 const pointPicked = new WeakSet<Float32Array>();
+/** Where the person clicked to make a Point pick, in the photo's pixels: Recolor takes the garment at each place. */
+const pickPoints = new WeakMap<Float32Array, readonly Readonly<{ x: number; y: number }>[]>();
 const covered = new WeakMap<Float32Array, Float32Array>();
 /** Point picks whose latest request edited the cover rather than the pick, so the canvas shows what was edited. */
 const editedAsCover = new WeakSet<Float32Array>();
@@ -15,9 +17,14 @@ const editedListeners = new Set<() => void>();
 let editedVersion = 0;
 
 /** Records that `mask` came from a Point pick (and not from a brush stroke or a selection). */
-export function noteAskAreaPointPick(mask: Float32Array): Float32Array {
+export function noteAskAreaPointPick(mask: Float32Array, points: readonly Readonly<{ x: number; y: number }>[] = []): Float32Array {
   pointPicked.add(mask);
+  pickPoints.set(mask, points);
   return mask;
+}
+
+export function askAreaPickPoints(mask: Float32Array | null | undefined): readonly Readonly<{ x: number; y: number }>[] {
+  return (mask && pickPoints.get(mask)) ?? [];
 }
 
 export function isAskAreaPointPick(mask: Float32Array | null | undefined): boolean {

@@ -317,6 +317,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
   ],
+  // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
+  'menu-rare-put-on-surface': [
+    'src/ui/canvas/put-on-surface-lazy/PutOnSurface.tsx',
+    'src/ui/canvas/put-on-surface-lazy/SurfaceCanvasOverlay.tsx',
+    'src/ui/canvas/put-on-surface-lazy/surfaceMath.ts',
+    'src/ui/canvas/put-on-surface-lazy/surfaceSession.ts',
+  ],
   // Reads the photo with its adjustments, shows new layers over it and keeps them, and the parts their windows have in
   // common: for Restore Old Photo, Touch Up Portrait and Background Blur.
   'menu-rare-seen-photo': [
@@ -375,6 +382,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/sky-lazy/findSky.ts',
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
+  ],
+  // Filter ▸ Color ▸ Quiet a Thing…: its window, off-thread mask finishing, and OKLab surround-matching math.
+  'menu-rare-quiet-thing': [
+    'src/ui/canvas/quiet-thing-lazy/quietThingMath.ts',
+    'src/ui/canvas/quiet-thing-lazy/quietThingMask.worker.ts',
+    'src/ui/canvas/quiet-thing-lazy/QuietThingDialog.tsx',
   ],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],

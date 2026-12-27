@@ -126,6 +126,10 @@ Words behind a person’s head, or a product in front of a new sign:
 The layer goes into a group whose mask holds back what stands in front, so you can still move and edit it. If an edge is
 wrong, paint on that mask.
 
+**Layer ▸ Put on a Surface…** prints a picture or words onto a thing in the photo. Press the thing: a mug or bottle is wrapped
+around, anything else gets four corners to drag, and **Wrap Around It** bends the print where a round thing was not found. Words on
+a flat surface stay text; wrapped words become a picture.
+
 ## Layer styles
 
 Shadows, glows, outlines, bevels and color overlays that follow the layer’s shape and stay editable. Choose a layer and

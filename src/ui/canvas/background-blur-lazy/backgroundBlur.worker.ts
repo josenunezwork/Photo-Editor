@@ -3,7 +3,7 @@
  * once the sliders rest it draws the photo's own size, and stops that as soon as they move again.
  */
 import { groundFrom, whereItStands, type BlurPhoto, type Depth } from './groundLine';
-import { readBackground, softBackground, type BlurSource } from './lensBlur';
+import { readBackground, readBackgroundInSteps, softBackground, type BlurSource } from './lensBlur';
 
 /** `amount` from 0 to 1; `line` is where the thing stands, as a share of the height from the top. Null: there is no ground. */
 export interface BlurSettings { readonly amount: number; readonly line: number | null }
@@ -25,7 +25,7 @@ const scope = self as unknown as {
   postMessage: (message: BlurReply, transfer?: Transferable[]) => void;
 };
 
-interface Reading { readonly whole: BlurPhoto; readonly quick: BlurPhoto; readonly quickSource: BlurSource; readonly ground: BlurPhoto; wholeSource: BlurSource | null }
+interface Reading { readonly whole: BlurPhoto; readonly quick: BlurPhoto; readonly quickSource: BlurSource; readonly ground: BlurPhoto; wholeSource: BlurSource | null; /** Reads the whole photo; it goes on where it stopped for a slider. */ readonly wholeSteps: ReturnType<typeof readBackgroundInSteps> }
 let reading: Reading | null = null, isDrawing = false;
 /** The newest settings that nobody has begun to draw. */
 const next: { asked: { readonly id: number; readonly settings: BlurSettings } | null } = { asked: null };
@@ -61,10 +61,20 @@ function read({ height, rgba, sharp, width }: Extract<BlurRequest, { kind: 'read
   const whole: BlurPhoto = { width, height, rgba, sharp: Uint8Array.from(sharp, (value) => Math.round(value * 255)) };
   const quick = smaller(whole, QUICK_EDGE), ground = smaller(whole, GROUND_EDGE), quickSource = readBackground(quick);
   if (!quickSource) return { kind: 'empty' };
-  reading = { whole, quick, quickSource, ground, wholeSource: quick === whole ? quickSource : null };
+  reading = { whole, quick, quickSource, ground, wholeSource: quick === whole ? quickSource : null, wholeSteps: readBackgroundInSteps(whole) };
   let sum = 0, count = 0;
   ground.sharp.forEach((value, at) => { sum += value * (at % ground.width + 0.5); count += value; });
   return { kind: 'read', line: whereItStands(ground), middle: count ? sum / count / ground.width : 0.5 };
+}
+
+/** Null when a slider has moved meanwhile. */
+async function readWhole(steps: Reading['wholeSteps']): Promise<BlurSource | null> {
+  while (!next.asked) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await pause();
+  }
+  return null;
 }
 
 async function drawNewest({ ground, quick, quickSource, whole }: Reading): Promise<void> {
@@ -77,7 +87,7 @@ async function drawNewest({ ground, quick, quickSource, whole }: Reading): Promi
     if (small) send(id, quick, small);
     if (quick !== whole) await pause(REST_MS);
     if (quick === whole || next.asked) continue;
-    const source = reading!.wholeSource ??= readBackground(whole);
+    const source = reading!.wholeSource ??= await readWhole(reading!.wholeSteps);
     const full = source && await softBackground(source, depth, amount, () => pause().then(() => next.asked === null));
     if (full) send(id, whole, full);
   }

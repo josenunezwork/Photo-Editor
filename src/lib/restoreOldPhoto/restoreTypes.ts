@@ -43,13 +43,19 @@ export interface RestoreFault {
   readonly marks?: RestoreMarks;
 }
 
-/** A see-through stain: where it lies on the page, how strong it is there, and what brings the colors under it back. */
-export interface Stain extends Rect {
-  readonly columns: number;
-  readonly rows: number;
+/** One area-masked channel lift for a stain. */
+export interface StainLift {
   /** 255 where the full `gains` are needed. */
   readonly cover: Uint8Array;
   readonly gains: readonly [number, number, number];
+}
+
+/** A see-through stain: where it lies on the page, how strong it is there, and what brings the colors under it back. */
+export interface Stain extends Rect, StainLift {
+  readonly columns: number;
+  readonly rows: number;
+  /** Extra stacked passes (e.g. a ring's darker rim) so pale areas never clip against high peak gains. */
+  readonly extra?: readonly StainLift[];
 }
 
 export interface YellowingParams {

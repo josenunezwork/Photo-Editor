@@ -11,6 +11,7 @@ import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/l
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { namedThingV1, readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -37,7 +38,7 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.freeze({
-  subject: 'the subject', background: 'the background', face: 'the face', sky: 'the sky', 'non-sky': 'everything except the sky',
+  subject: 'the subject', background: 'the background', face: 'the face', hair: 'the hair', sky: 'the sky', 'non-sky': 'everything except the sky',
   left: 'the left side', right: 'the right side', top: 'the top half', bottom: 'the bottom half',
 });
 
@@ -103,6 +104,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestCompositeEngine: 'That needs the image engine.',
   noSkyFound: 'No sky found in this photo. Try “only the background”.',
   noFaceFound: 'No clear face found. Drag over the face, then ask again.',
+  noHairFound: 'No hair found in this photo. Brush over the hair, then ask again.',
+  personColorOnly: 'I can change the color of clothes and hair, but not take clothes off or color skin.',
   inspectedNone: 'Nothing changed yet. Try “warmer” or “more contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (changes: string, target: DraftScopeRegionTargetV1 | null = null) => `Undid ${changes}${target ? ` on ${TARGET_LABEL[target]}` : ''}.`,
@@ -513,9 +516,12 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
-  if (target === 'subject' && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
+  if ((target === 'subject' || target === 'hair') && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);
-    if (recolor) return reply(ofMainProduct ? copy.mainProductRecolored(recolor.destinationText) : copy.surfaceRecolored(recolor.destinationText), false);
+    if (recolor) {
+      if (target === 'hair') return reply(`Made the hair ${recolor.destinationText}.`, false);
+      return reply(ofMainProduct ? copy.mainProductRecolored(recolor.destinationText) : copy.surfaceRecolored(recolor.destinationText), false);
+    }
   }
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {
@@ -787,6 +793,10 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const notUnderstood = notUnderstoodFor(input.unserved);
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
+  if ((input.requestText && isUndressingWish(input.requestText))
+    || input.unserved.some(clause => isUndressingWish(clause.wording))) {
+    return hint('not-understood', copy.personColorOnly);
+  }
   const engineFallback = input.requestText && describeImageEngineFallback(input.requestText);
   if (engineFallback && input.unserved.some(clause => clause.support === 'unsupported' || clause.support === 'guided')) return hint('not-understood', engineFallback);
   for (const clause of input.unserved) {
@@ -857,8 +867,12 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.protectMarkedLettering)) {
     return hintOf('needs-area', copy.protectLettering);
   }
-  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.recolor?.namesPart)) {
+  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.recolor?.namesPart || request.target !== 'hair' && request.recolor?.person?.whose)) {
     return hintOf('needs-area', copy.markPartToRecolor);
+  }
+  if (targetClause && typeof targetClause.wording === 'string'
+    && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'hair')) {
+    return hintOf('needs-area', copy.noHairFound);
   }
   // Only a request the on-device face mask serves has looked for a face; other face words ask for the drag.
   if (targetClause && typeof targetClause.wording === 'string'

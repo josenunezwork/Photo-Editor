@@ -987,6 +987,15 @@
   visibility: hidden;
 }
 
+/*
+ * Nor does its clear sheet, or a tool's own surface on it, lie over what still works beside it: the zoom bar with
+ * Compare, the status bar and the tabs are drawn, and pressed, above both and under the window itself.
+ */
+:root:has(.photo-sheet-backdrop) :is([data-canvas-bottom-controls], footer[data-document-state], [data-document-tab-strip]) {
+  z-index: var(--z-notice);
+  pointer-events: auto;
+}
+
 /* With photos selected, the Activity button is its icon alone, so it does not cover the selection bar's buttons. */
 :root:has([data-project-selection-bar]) [data-automation-jobs-launcher='true'] > span {
   position: absolute;

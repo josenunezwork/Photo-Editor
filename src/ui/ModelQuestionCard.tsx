@@ -19,7 +19,7 @@ const MODELS = {
   /** Asked where a press on the photo found nothing: Ask's own question, yes and no. */
   finder: {
     label: 'Object finder',
-    ask: (megabytes: number) => `Nothing found there. The object finder can: a one-time ${megabytes} MB download that runs on this device.`,
+    ask: (megabytes: number) => `Nothing found there. The object finder can look closer. It is a one-time ${megabytes} MB download and runs on this device.`,
     downloading: 'Downloading the object finder',
     starts: OBJECT_FINDER_STARTS,
     bytes: PROMPT_OBJECT_MODEL_BYTES,

@@ -20,6 +20,8 @@ export interface SelectionFillSkip {
   readonly skip: { readonly message: string; readonly tone: ToastTone; readonly action?: NotificationAction };
 }
 
+export const outsideActiveLayer = (name: string): SelectionFillSkip => ({ skip: { message: `The selection does not overlap the active layer, “${name}”.`, tone: 'info' } });
+
 export interface PreparedSelectionFill {
   readonly kind: SelectionFillKind;
   /** Where the region sits in the layer. */
@@ -129,7 +131,7 @@ export function prepareSelectionFill(
   if (!selection.bounds) return skip('Make a selection first.');
   const { w: width, h: height } = layerSourceSize(layer);
   const scan = selectionSourceRect(layer, width, height, selection.bounds, 0.5);
-  if (!scan || scan.w < 1 || scan.h < 1) return skip('The selection does not overlap the active layer.');
+  if (!scan || scan.w < 1 || scan.h < 1) return outsideActiveLayer(layer.name);
   const mapPoint = prepareSourceToDocumentPoint(layer);
   const point = { x: 0, y: 0 };
   const strength = new Float32Array(scan.w * scan.h);

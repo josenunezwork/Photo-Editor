@@ -104,6 +104,15 @@ export function photoLayerSeen(document: Document): Layer | null {
   return (seen.find(({ layer }) => fillsDocument(document, layer)) ?? seen[0])?.layer ?? null;
 }
 
+/** From this share of the points on, the chosen layer is the one a person means there. */
+const CHOSEN = 0.25;
+
+/** The picture layer whose own pixels are seen at the points: the chosen one where it is among them, else the one seen at most of them. What only tints or lies clear over the photo is none. */
+export function pictureSeenAt(document: Document, points: readonly Point[]): Layer | null {
+  const seen = seenLayers(document, points, 0.5).filter(({ layer, share }) => share > 0 && isPicture(layer) && layer.blendMode === 'normal');
+  return (seen.find(({ layer, share }) => layer.id === document.activeLayerId && share >= CHOSEN) ?? seen.sort((a, b) => b.share - a.share)[0])?.layer ?? null;
+}
+
 /** The layer or group whose mask already cuts the visible photo out, so a new background only has to go under it. */
 export function maskedPhotoLayer(document: Document): Layer | null {
   const seen = seenLayers(document, gridPoints(0, 0, document.width, document.height)).filter(({ layer, share }) => isPicture(layer) && share >= 0.05);
