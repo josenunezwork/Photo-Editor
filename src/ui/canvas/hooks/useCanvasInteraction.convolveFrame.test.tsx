@@ -163,6 +163,7 @@ function useHarness(
   schedulePaintFrameFlush?: (flush: () => void) => void,
   showToast: CanvasInteractionPorts['showToast'] = vi.fn(),
   activeTool: CanvasInteractionPorts['activeTool'] = 'blurSharpen',
+  straightPaintGesture?: CanvasInteractionPorts['straightPaintGesture'],
 ) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
@@ -212,6 +213,7 @@ function useHarness(
     recordPickedColor: editor.recordPickedColor,
     activeRasterLayer: (source) => activeLayerOf(source),
     schedulePaintFrameFlush,
+    straightPaintGesture,
   };
   return { api: useCanvasInteraction(ports), convolveRef: state.convolveRef };
 }
@@ -786,5 +788,45 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(readCounts.composite).toBe(0);
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
     unmount();
+  });
+
+  it('cancels an in-flight Steady refine on the first Escape even when straightPaintGesture is armed', async () => {
+    const realRuntime = await steadyLoad.loadSteadyRuntime();
+    let resolveLoad!: (rt: typeof realRuntime) => void;
+    const delayed = new Promise<typeof realRuntime>((resolve) => { resolveLoad = resolve; });
+    const ifLoadedSpy = vi.spyOn(steadyLoad, 'steadyRuntimeIfLoaded').mockReturnValue(null);
+    const loadSpy = vi.spyOn(steadyLoad, 'loadSteadyRuntime').mockReturnValue(delayed);
+    try {
+      const original = splitEdgePixels();
+      const backend = createPixelBackend(original, true);
+      const compositor = withSteadyCompositor(backend);
+      openPhoto(backend, 'blur');
+      useEditorStore.setState({
+        toolOptions: { ...useEditorStore.getState().toolOptions, blurSharpenSteady: true, blurSharpenRate: 100, brushSize: 80 },
+      });
+      const retire = vi.fn(() => true);
+      const straight = { prepare: () => null, move: () => undefined, leave: () => undefined, finished: () => undefined, retire, preview: { anchor: null, endpoint: null } };
+
+      const { result, unmount } = renderHook(() => useHarness(compositor, undefined, undefined, 'blurSharpen', straight as never));
+      act(() => result.current.api.onPointerDown(pointer('pointerdown', 350, 450)));
+      act(() => result.current.api.onPointerMove(pointer('pointermove', 450, 450)));
+      act(() => result.current.api.endPointer(pointer('pointerup', 450, 450)));
+
+      // First Escape must cancel the pending refine rather than being swallowed by straightPaintGesture.retire().
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(retire).not.toHaveBeenCalled();
+
+      ifLoadedSpy.mockReturnValue(realRuntime);
+      resolveLoad(realRuntime);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      unmount();
+    } finally {
+      ifLoadedSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
   });
 });

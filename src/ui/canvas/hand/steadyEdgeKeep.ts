@@ -133,6 +133,10 @@ export function createSteadyEdgeKeepSession(params: {
       for (let y = dr.y; y < dr.y + dr.h && !(hasIn && hasOut); y += step) for (let x = dr.x; x < dr.x + dr.w; x += step) { const a = samplePatch(coarse, x, y); if (a >= 0.85) hasIn = true; else if (a <= 0.15) hasOut = true; }
       return hasIn && hasOut;
     };
+    const readRefine = (dr: StrokeDirtyRect) => {
+      const pad = Math.round(brushSize) + 16;
+      return readPatch(Math.min(dr.x - pad, sx - 8), Math.min(dr.y - pad, sy - 8), Math.max(dr.x + dr.w + pad, sx + 8), Math.max(dr.y + dr.h + pad, sy + 8), 1_048_576);
+    };
     return {
       alphaAt: (dx: number, dy: number) => (full ? samplePatch(full, dx, dy) : coarse ? samplePatch(coarse, dx, dy) : 1),
       ensure: (dr: StrokeDirtyRect) => {
@@ -145,12 +149,9 @@ export function createSteadyEdgeKeepSession(params: {
         if (canReadLive) refresh(); else withCleanComposite!(refresh);
       },
       needsRefine: (dr: StrokeDirtyRect) => Boolean(!coarse || dr.x < coarse.rect.x || dr.y < coarse.rect.y || dr.x + dr.w > coarse.rect.x + coarse.rect.w || dr.y + dr.h > coarse.rect.y + coarse.rect.h || (Math.max(coarse.rect.w / coarse.width, coarse.rect.h / coarse.height) > 1.25 && straddles(dr))),
-      readRefine: (dr: StrokeDirtyRect) => {
-        const pad = Math.round(brushSize) + 16;
-        return readPatch(Math.min(dr.x - pad, sx - 8), Math.min(dr.y - pad, sy - 8), Math.max(dr.x + dr.w + pad, sx + 8), Math.max(dr.y + dr.h + pad, sy + 8), 1_048_576);
-      },
+      readRefine,
       applyRefine: (rect: StrokeDirtyRect, width: number, height: number, alpha: Float32Array) => { full = { rect, width, height, alpha }; },
-      refine: (dr: StrokeDirtyRect) => { const pad = Math.round(brushSize) + 16, next = build(Math.min(dr.x - pad, sx - 8), Math.min(dr.y - pad, sy - 8), Math.max(dr.x + dr.w + pad, sx + 8), Math.max(dr.y + dr.h + pad, sy + 8), 1_048_576); if (!next) return false; full = next; return true; },
+      refine: (dr: StrokeDirtyRect) => { const p = readRefine(dr); if (!p) return false; full = { rect: p.rect, width: p.photo.width, height: p.photo.height, alpha: computeEdgeKeepMask(p.photo, p.seed, { seedRadius: p.seedRadius }).alpha }; return true; },
       dispose: () => { coarse = null; full = null; },
     };
   }).filter((s): s is NonNullable<typeof s> => s !== null);

@@ -11,7 +11,7 @@ import {
   type BrushStroke,
   type StrokeDirtyRect,
 } from '@/tools/paint/brush';
-import { loadSteadyRuntime, steadyRuntimeIfLoaded } from '@/ui/canvas/hand/steadyLoad';
+import { loadSteadyRuntime, steadyRuntimeIfLoaded, type SteadyRuntime } from '@/ui/canvas/hand/steadyLoad';
 import type { ConvolveSteadyFinishTask } from '@/ui/canvas/hand/steadyStrokeHost';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { fullLayerHistoryBytes, type PixelRegionRect, type TileCaptureRect } from '@/ui/canvas/pixelOps/regionTileHistory';
@@ -47,10 +47,7 @@ export function convolveCoveredRects(stroke: BrushStroke, dirty: StrokeDirtyRect
   if (!isTiledStrokeCoverageReader(reader)) return [dirty];
   const rects: StrokeDirtyRect[] = [];
   reader.forEachAllocatedTile(dirty, (x0, y0, x1, y1, tile, stride, tileX, tileY) => {
-    let minX = x1;
-    let minY = y1;
-    let maxX = -1;
-    let maxY = -1;
+    let minX = x1, minY = y1, maxX = -1, maxY = -1;
     for (let y = y0; y < y1; y += 1) {
       const row = (y - tileY) * stride;
       for (let x = x0; x < x1; x += 1) {
@@ -115,8 +112,7 @@ export function flushConvolveCumulative(
   const dirty = strokeDirtyRect(session.stroke);
   clearPendingStrokeBounds([session.stroke]);
   session.writtenTiles.clear();
-  if (!dirty) return;
-  if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
+  if (!dirty || (!session.sourceSnapshot && session.sourcePixels.data.length === 0)) return;
   const rects = session.wholeDrawableRewrite ? [dirty] : convolveCoveredRects(session.stroke, dirty);
   for (const rect of rects) {
     uploadConvolveCpuRect(session, target, rect, applyImageReplaceScoped, clampedOpacity, recordWrittenTiles);
@@ -163,6 +159,7 @@ export function scheduleSteadyConvolveFinish(
     const currentId = useEditorStore.getState().document?.id ?? null;
     return expectedDocumentId === null || currentId === expectedDocumentId;
   };
+  const canContinue = () => !callbacks.isDisplayLost(ports.compositorRef) && isSameDocument();
   const cleanup = () => {
     if (busyTimer !== null) { clearTimeout(busyTimer); busyTimer = null; }
     if (chunkTimer !== null) { clearTimeout(chunkTimer); chunkTimer = null; }
@@ -191,29 +188,46 @@ export function scheduleSteadyConvolveFinish(
     const previewId = createId('convolve-preview');
     ports.copyTarget(target, previewId);
     ports.restoreTarget(target, session.backupId);
-    try {
-      return read();
-    } finally {
+    try { return read(); } finally {
       ports.restoreTarget(target, previewId);
       useEditorStore.getState().resourceBridge?.disposeBackup(previewId);
     }
   };
+  const ensureEdgeKeep = (rt: SteadyRuntime, wrapClean: boolean) => {
+    let ek = task.getEdgeKeep();
+    if (ek) return ek;
+    const make = () => rt.createSteadyEdgeKeepSession({
+      compositor: task.meta.compositor,
+      document: task.meta.document,
+      target,
+      startDocPoints: [task.meta.startDocPoint],
+      brushSize: task.meta.brushSize,
+      zoom: task.meta.zoom,
+      skipInitialCoarse: true,
+    });
+    ek = wrapClean ? readCleanComposite(make) : make();
+    if (!ek) return null;
+    task.setEdgeKeep(ek);
+    rt.setStrokeCoverageMask(session.stroke, ek.alphaAt);
+    return ek;
+  };
+  const restoreBackupOnce = () => {
+    if (backupRestored) return;
+    ports.restoreTarget(target, session.backupId);
+    backupRestored = true;
+    session.writtenTiles.clear();
+  };
   const finalizeCommit = (allowAsyncTileCommit: boolean) => {
     if (done) return;
     if (bufferedTiles) {
-      ports.restoreTarget(target, session.backupId);
-      backupRestored = true;
-      session.writtenTiles.clear();
+      restoreBackupOnce();
       for (const item of bufferedTiles) {
         if (uploadConvolveCpuRect(session, target, item.rect, ports.applyImageReplaceScoped, clampedOpacity, callbacks.recordWrittenTiles, item.pixels)) wroteAnyTile = true;
         if (session.wholeDrawableRewrite) break;
       }
       bufferedTiles = null;
     }
-    if (!wroteAnyTile && !session.wholeDrawableRewrite && !backupRestored) {
-      ports.restoreTarget(target, session.backupId);
-      backupRestored = true;
-    }
+    if (!wroteAnyTile && !session.wholeDrawableRewrite) restoreBackupOnce();
     if (session.frameFlush) {
       session.frameFlush.dirtyRef.current = true;
       session.frameFlush.flushedOnce = true;
@@ -230,13 +244,8 @@ export function scheduleSteadyConvolveFinish(
     const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
     const tileRects = session.wholeDrawableRewrite ? null : callbacks.convolveWrittenTileRects(session);
     if (allowAsyncTileCommit && tileRects && callbacks.tryScheduleConvolveAsyncCommit(ports, session, target, tileRects, label)) return;
-    const plan = tileRects
-      ? ports.planTileHistory(target, session.backupId, tileRects)
-      : ({ status: 'unavailable' } as const);
-    if (plan.status === 'no-op') {
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      return;
-    }
+    const plan = tileRects ? ports.planTileHistory(target, session.backupId, tileRects) : ({ status: 'unavailable' } as const);
+    if (plan.status === 'no-op') { useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId); return; }
     if (plan.status === 'tiles') {
       ports.commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: true });
       useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
@@ -257,33 +266,17 @@ export function scheduleSteadyConvolveFinish(
   const prepareChunks = () => {
     const dirty = strokeDirtyRect(session.stroke);
     clearPendingStrokeBounds([session.stroke]);
-    if (!dirty || (!session.sourceSnapshot && session.sourcePixels.data.length === 0)) {
-      pendingRects = [];
-      return;
-    }
-    if (session.wholeDrawableRewrite) {
-      pendingRects = [dirty];
-      return;
-    }
+    if (!dirty || (!session.sourceSnapshot && session.sourcePixels.data.length === 0)) { pendingRects = []; return; }
+    if (session.wholeDrawableRewrite) { pendingRects = [dirty]; return; }
     pendingRects = convolveCoveredRects(session.stroke, dirty);
-    if (pendingRects.length <= 64) {
-      bufferedTiles = [];
-    } else {
-      ports.restoreTarget(target, session.backupId);
-      backupRestored = true;
-      session.writtenTiles.clear();
-    }
+    if (pendingRects.length <= 128) bufferedTiles = [];
+    else restoreBackupOnce();
   };
   const runSlice = (sync: boolean) => {
     if (done) return;
-    if (callbacks.isDisplayLost(ports.compositorRef) || !isSameDocument()) {
-      rollbackAndDispose();
-      return;
-    }
+    if (!canContinue()) { rollbackAndDispose(); return; }
     if (session.wholeDrawableRewrite) {
-      ports.restoreTarget(target, session.backupId);
-      backupRestored = true;
-      session.writtenTiles.clear();
+      restoreBackupOnce();
       const whole = convolveWholeDrawablePixels(session, clampedOpacity);
       if (whole) {
         ports.applyImageReplaceScoped(target, session.backupId, { x: 0, y: 0, w: target.width, h: target.height }, whole);
@@ -296,8 +289,7 @@ export function scheduleSteadyConvolveFinish(
     while (pendingRects && nextRectIndex < pendingRects.length) {
       const rect = pendingRects[nextRectIndex++]!;
       if (bufferedTiles) {
-        const pixels = convolveFramePixels(session, rect, clampedOpacity, new Uint8Array(rect.w * rect.h * 4));
-        bufferedTiles.push({ rect, pixels });
+        bufferedTiles.push({ rect, pixels: convolveFramePixels(session, rect, clampedOpacity, new Uint8Array(rect.w * rect.h * 4)) });
       } else {
         if (uploadConvolveCpuRect(session, target, rect, ports.applyImageReplaceScoped, clampedOpacity, callbacks.recordWrittenTiles)) wroteAnyTile = true;
         if (session.wholeDrawableRewrite) break;
@@ -313,41 +305,17 @@ export function scheduleSteadyConvolveFinish(
     if (done) return;
     ac.abort();
     if (chunkTimer !== null) { clearTimeout(chunkTimer); chunkTimer = null; }
-    if (callbacks.isDisplayLost(ports.compositorRef) || !isSameDocument()) {
-      rollbackAndDispose();
-      return;
-    }
+    if (!canContinue()) { rollbackAndDispose(); return; }
     if (!refineDone) {
       const rt = steadyRuntimeIfLoaded();
-      if (!rt) {
-        // Dynamic import has not settled yet; never commit unmasked pixels while Steady is on.
-        rollbackAndDispose();
-        return;
+      const dirty = rt ? strokeDirtyRect(session.stroke) : null;
+      const ek = rt && dirty ? ensureEdgeKeep(rt, true) : null;
+      if (!dirty || !ek) { rollbackAndDispose(); return; }
+      if (ek.needsFullSizeRefine(dirty)) {
+        const ok = readCleanComposite(() => ek.refineFullSize(dirty));
+        // Never commit unmasked pixels if cold-start edge-keep failed before a coarse mask existed.
+        if (!ok && task.needsColdStart) { rollbackAndDispose(); return; }
       }
-      const dirty = strokeDirtyRect(session.stroke);
-      if (!dirty) {
-        rollbackAndDispose();
-        return;
-      }
-      let ek = task.getEdgeKeep();
-      if (!ek) {
-        ek = readCleanComposite(() => rt.createSteadyEdgeKeepSession({
-          compositor: task.meta.compositor,
-          document: task.meta.document,
-          target,
-          startDocPoints: [task.meta.startDocPoint],
-          brushSize: task.meta.brushSize,
-          zoom: task.meta.zoom,
-          skipInitialCoarse: true,
-        }));
-        if (!ek) {
-          rollbackAndDispose();
-          return;
-        }
-        task.setEdgeKeep(ek);
-        rt.setStrokeCoverageMask(session.stroke, ek.alphaAt);
-      }
-      if (ek.needsFullSizeRefine(dirty)) readCleanComposite(() => ek.refineFullSize(dirty));
       refineDone = true;
       prepareChunks();
     }
@@ -368,39 +336,12 @@ export function scheduleSteadyConvolveFinish(
     try {
       const rt = steadyRuntimeIfLoaded() ?? await loadSteadyRuntime();
       if (done || ac.signal.aborted) return;
-      if (callbacks.isDisplayLost(ports.compositorRef) || !isSameDocument()) {
-        rollbackAndDispose();
-        return;
-      }
-      const dirty = strokeDirtyRect(session.stroke);
-      if (!dirty) {
-        rollbackAndDispose();
-        return;
-      }
-      let ek = task.getEdgeKeep();
-      if (!ek) {
-        ek = rt.createSteadyEdgeKeepSession({
-          compositor: task.meta.compositor,
-          document: task.meta.document,
-          target,
-          startDocPoints: [task.meta.startDocPoint],
-          brushSize: task.meta.brushSize,
-          zoom: task.meta.zoom,
-          skipInitialCoarse: true,
-        });
-        if (!ek) {
-          rollbackAndDispose();
-          return;
-        }
-        task.setEdgeKeep(ek);
-        rt.setStrokeCoverageMask(session.stroke, ek.alphaAt);
-      }
-      await ek.refineFullSizeAsync(dirty, rt.computeEdgeKeepMaskOffMain, readCleanComposite, ac.signal);
+      const dirty = canContinue() ? strokeDirtyRect(session.stroke) : null;
+      const ek = dirty ? ensureEdgeKeep(rt, false) : null;
+      if (!dirty || !ek) { rollbackAndDispose(); return; }
+      const ok = await ek.refineFullSizeAsync(dirty, rt.computeEdgeKeepMaskOffMain, readCleanComposite, ac.signal);
       if (done || ac.signal.aborted) return;
-      if (callbacks.isDisplayLost(ports.compositorRef) || !isSameDocument()) {
-        rollbackAndDispose();
-        return;
-      }
+      if (!canContinue() || (!ok && task.needsColdStart)) { rollbackAndDispose(); return; }
       refineDone = true;
       prepareChunks();
       runSlice(false);

@@ -189,39 +189,21 @@ export function convolveRegion(
         const acrossRowOffset = row * bw * stride;
         for (let col = 0; col < bw; col += 1) {
           const x = rx + cx0 + col;
-          let r = 0;
-          let g = 0;
-          let b = 0;
-          let a = 0;
-          let mSum = 0;
-          if (x - radius >= 0 && x + radius < width) {
-            for (let t = 0; t < tapCount; t += 1) {
-              const tx = x + t - radius;
-              const m = maskWin ? maskWin[maskRow + tx]! : 1;
-              if (m === 0) continue;
-              const tap = start + tx * 4;
-              const base = fullWeights[t]! * m;
-              const weight = base * (src[tap + 3]! / 255);
-              r += src[tap]! * weight;
-              g += src[tap + 1]! * weight;
-              b += src[tap + 2]! * weight;
-              a += weight;
-              if (maskWin) mSum += base;
-            }
-          } else {
-            for (let t = 0; t < tapCount; t += 1) {
-              const tx = Math.min(width - 1, Math.max(0, x + t - radius));
-              const m = maskWin ? maskWin[maskRow + tx]! : 1;
-              if (m === 0) continue;
-              const tap = start + tx * 4;
-              const base = fullWeights[t]! * m;
-              const weight = base * (src[tap + 3]! / 255);
-              r += src[tap]! * weight;
-              g += src[tap + 1]! * weight;
-              b += src[tap + 2]! * weight;
-              a += weight;
-              if (maskWin) mSum += base;
-            }
+          const interiorX = x - radius >= 0 && x + radius < width;
+          let r = 0, g = 0, b = 0, a = 0, mSum = 0;
+          for (let t = 0; t < tapCount; t += 1) {
+            const rawX = x + t - radius;
+            const tx = interiorX ? rawX : rawX < 0 ? 0 : rawX >= width ? width - 1 : rawX;
+            const m = maskWin ? maskWin[maskRow + tx]! : 1;
+            if (m === 0) continue;
+            const tap = start + tx * 4;
+            const base = fullWeights[t]! * m;
+            const weight = base * (src[tap + 3]! / 255);
+            r += src[tap]! * weight;
+            g += src[tap + 1]! * weight;
+            b += src[tap + 2]! * weight;
+            a += weight;
+            if (maskWin) mSum += base;
           }
           const target = acrossRowOffset + col * stride;
           across[target] = r;
@@ -246,34 +228,17 @@ export function convolveRegion(
           // Nothing of a clear texel is visible; its stored colour is not image content.
           if (!(amount > 0) || selfAlpha === 0) continue;
           const localCol = col - cx0;
-          let r = 0;
-          let g = 0;
-          let b = 0;
-          let a = 0;
-          let mSum = 0;
-          if (interiorY) {
-            let tap = ((y - radius - ny0) * bw + localCol) * stride;
-            const step = bw * stride;
-            for (let t = 0; t < tapCount; t += 1) {
-              const weight = fullWeights[t]!;
-              r += across[tap]! * weight;
-              g += across[tap + 1]! * weight;
-              b += across[tap + 2]! * weight;
-              a += across[tap + 3]! * weight;
-              if (maskWin) mSum += across[tap + 4]! * weight;
-              tap += step;
-            }
-          } else {
-            for (let t = 0; t < tapCount; t += 1) {
-              const ty = Math.min(height - 1, Math.max(0, y + t - radius));
-              const tap = ((ty - ny0) * bw + localCol) * stride;
-              const weight = fullWeights[t]!;
-              r += across[tap]! * weight;
-              g += across[tap + 1]! * weight;
-              b += across[tap + 2]! * weight;
-              a += across[tap + 3]! * weight;
-              if (maskWin) mSum += across[tap + 4]! * weight;
-            }
+          let r = 0, g = 0, b = 0, a = 0, mSum = 0;
+          for (let t = 0; t < tapCount; t += 1) {
+            const rawY = y + t - radius;
+            const ty = interiorY ? rawY : rawY < 0 ? 0 : rawY >= height ? height - 1 : rawY;
+            const tap = ((ty - ny0) * bw + localCol) * stride;
+            const weight = fullWeights[t]!;
+            r += across[tap]! * weight;
+            g += across[tap + 1]! * weight;
+            b += across[tap + 2]! * weight;
+            a += across[tap + 3]! * weight;
+            if (maskWin) mSum += across[tap + 4]! * weight;
           }
           const invM = maskWin ? (mSum > 1e-4 ? 1 / mSum : 0) : 1;
           const alphaNorm = a * invM;

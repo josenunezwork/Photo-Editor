@@ -7339,7 +7339,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || quickSelect.cancel() || straightPaintGesture?.retire() || steadyHostRef.current?.cancelLassoSnap() || steadyHostRef.current?.cancelConvolveRefine()) {
+        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || steadyHostRef.current?.cancelConvolveRefine() || quickSelect.cancel() || straightPaintGesture?.retire() || steadyHostRef.current?.cancelLassoSnap()) {
           event.preventDefault();
           return;
         }
