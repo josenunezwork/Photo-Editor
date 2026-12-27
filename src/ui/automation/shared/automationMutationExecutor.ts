@@ -30,7 +30,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import { pictureChange, type PictureChange } from './pictureChange';
+import { pictureChange, type PictureChange } from '@/automationRuntime/pictureChange';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods

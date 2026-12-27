@@ -92,7 +92,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
-import { readPictureSmall } from '@/ui/automation/shared/pictureChange';
+import { readPictureSmall } from '@/automationRuntime/pictureChange';
 /**
  * The three doors onto the on-demand provider seat (`agent-provider-lazy/`,
  * north-star §11.38). This bridge is install-precached, so it may not statically
