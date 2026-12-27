@@ -218,7 +218,7 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
       );
       await idle(page, 250);
       applied = (await undoCount(page)) > beforeUndo;
-      note = res.ok ? (applied ? 'applied' : 'nothing found') : res.err;
+      note = 'err' in res ? res.err : applied ? 'applied' : 'nothing found';
     } else if (one.tool === 'touch-up-eyes') {
       await page.getByRole('menuitem', { name: 'Filter', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Clean Up' }).hover();
@@ -243,7 +243,7 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
           await page.mouse.up();
           await page.waitForTimeout(250);
         }
-        const expectedLines = arcs.length === 1 ? '1 line drawn.' : `${arcs.length} lines drawn.`;
+        const expectedLines = `${arcs.length} lines drawn.`;
         const canKeep = await page.waitForFunction((wantText) => {
           const dialog = document.querySelector('[role="dialog"]');
           if (!dialog || !dialog.textContent?.includes(wantText)) return false;
@@ -269,7 +269,7 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
       );
       await idle(page, 250);
       applied = (await undoCount(page)) > beforeUndo;
-      note = res.ok ? (applied ? 'cleaned' : 'nothing found') : res.err;
+      note = 'err' in res ? res.err : applied ? 'cleaned' : 'nothing found';
     } else if (one.tool === 'smooth-skin') {
       await page.evaluate(() =>
         window.gimpshopAutomation!.runEditorCommand({ id: 'editor.filter.smooth-skin' }).catch(() => null),

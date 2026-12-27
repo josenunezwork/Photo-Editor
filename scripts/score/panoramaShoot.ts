@@ -492,9 +492,9 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
     const invHalfDiagSq = 4 / (cam.width * cam.width + cam.height * cam.height);
     const vig = cam.vignette;
     const noiseAmp = one.noise * 255;
-    const hasMoverHere = moving && (cam.viewIndex === moving.camA || cam.viewIndex === moving.camB);
-    const movTheta = hasMoverHere ? (cam.viewIndex === moving.camA ? moving.thetaA : moving.thetaB) : 0;
-    const movY = hasMoverHere ? (cam.viewIndex === moving.camA ? moving.yA : moving.yB) : 0;
+    const mover = moving && (cam.viewIndex === moving.camA || cam.viewIndex === moving.camB) ? moving : null, hasMoverHere = mover !== null;
+    const movTheta = mover ? (cam.viewIndex === mover.camA ? mover.thetaA : mover.thetaB) : 0;
+    const movY = mover ? (cam.viewIndex === mover.camA ? mover.yA : mover.yB) : 0;
 
     const r0 = R[0], r1 = R[1], r2 = R[2], r3 = R[3], r4 = R[4], r5 = R[5], r6 = R[6], r7 = R[7], r8 = R[8];
     const halfSrcW = srcW * 0.5;
