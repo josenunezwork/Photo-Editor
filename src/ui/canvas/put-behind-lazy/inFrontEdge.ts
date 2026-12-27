@@ -1,4 +1,5 @@
-import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { srgbToLinear } from '@/lib/color/color';
+import { settleStrands } from '@/lib/selection/strandEdge';
 
 /**
  * The outline of the thing that stands in front, read anew from the photo. What finds the thing gives a good shape with a
@@ -145,10 +146,9 @@ function dropLoose(covered: Float32Array, kind: Uint8Array, width: number, heigh
 /**
  * How much of each pixel the thing covers, 0 to 1, as large as the photo. `letters` is the colour that will stand behind:
  * a mask can hide the photo but not change its colour, so an outline pixel is hidden by as much as brings it nearest to
- * the thing's own colour over the letters, and the ground it still carries drops out. `clean`, the photo's pixels again,
- * is for a thing that takes its pixels along: the ground is taken out of those it shows through.
+ * the thing's own colour over the letters, and the ground it still carries drops out.
  */
-export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal, clean?: Uint8Array): Promise<Float32Array> {
+export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letters: LinearColor | null, signal: AbortSignal): Promise<Float32Array> {
   const { width: fullWidth, height: fullHeight, data: full } = photo;
   if (full.length !== mask.length * 4) return mask;
   const reach = Math.max(3, Math.min(24, Math.round(Math.max(fullWidth, fullHeight) * REACH)));
@@ -242,7 +242,7 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   await breathe();
 
   // A neighbour's pair may explain a pixel better than its own.
-  const settled = new Float32Array(open.length), sure = new Float32Array(open.length), colors = new Float32Array(open.length * 3), apartness = new Float32Array(open.length * 3);
+  const settled = new Float32Array(open.length), sure = new Float32Array(open.length), colors = new Float32Array(open.length * 3);
   const near: number[] = [];
   for (const yy of [-6, -3, -1, 0, 1, 3, 6]) for (const xx of [-6, -3, -1, 0, 1, 3, 6]) near.push(xx, yy);
   const own = new Float32Array(6);
@@ -275,7 +275,6 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     settled[at] = held + told * (mixed - held);
     sure[at] = 0.05 + told * Math.exp(-off * 18);
     if (told > 0.5 && mixed < 0.98) colors.set(own.subarray(0, 3), at * 3);
-    for (let c = 0; c < 3; c += 1) apartness[at * 3 + c] = told * (own[c]! - own[c + 3]!);
   }
   await breathe();
 
@@ -296,13 +295,20 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     covered[i] = value < 0.03 ? 0 : value > 0.97 ? 1 : value;
   }
   dropLoose(covered, kind, width, height);
+  await breathe();
+  // The gaps between strands, and the ground that shows through them.
+  const bytes = new Uint8Array(covered.length);
+  for (let i = 0; i < covered.length; i += 1) bytes[i] = Math.round(covered[i]! * 255);
+  const strands = settleStrands(bytes, { width, height, data: rgb });
+  for (let i = 0; i < covered.length; i += 1) covered[i] = Math.min(covered[i]!, strands[i]! / 255);
+  await breathe();
 
   const out = new Float32Array(mask.length);
   for (let i = 0; i < kind.length; i += 1) {
     let value = covered[i]!;
     if (value === 0) continue;
-    if (letters && value < 1) {
-      const at = slot[i]!;
+    const at = slot[i]!;
+    if (letters && value < 1 && at >= 0) {
       let along = 0, whole = 0;
       for (let c = 0; c < 3; c += 1) {
         const step = LINEAR[rgb[i * 4 + c]!]! - letters[c]!;
@@ -313,9 +319,6 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     }
     const x = i % width, to = ((i - x) / width + top) * fullWidth + x + left;
     out[to] = value;
-    if (clean && value < 1) for (let c = 0; c < 3; c += 1) {
-      clean[to * 4 + c] = Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, LINEAR[rgb[i * 4 + c]!]! + (1 - value) * apartness[slot[i]! * 3 + c]!))));
-    }
   }
   return out;
 }

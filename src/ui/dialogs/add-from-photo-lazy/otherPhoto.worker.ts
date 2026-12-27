@@ -155,7 +155,7 @@ async function cut(source: PhotoPixels, mark: Float32Array, width: number, heigh
   const rough = enlargeMask(near, w, h, part.w, part.h);
   // The finder's soft rim is no part of the thing: where the photo cannot tell the two apart it would stay as a haze.
   for (let at = 0; at < rough.length; at += 1) rough[at] = Math.max(0, Math.min(1, (rough[at]! - 0.5) * 4 + 0.5));
-  const mask = await edgeFromPhoto(rough, pixels, null, new AbortController().signal, pixels.data);
+  const mask = await edgeFromPhoto(rough, pixels, null, new AbortController().signal);
   const box = boxOf(mask, part.w, part.h, 0.5);
   if (!box) return null;
   const kept = Uint8Array.from(mask, (share) => Math.round(share * 255));
