@@ -105,7 +105,7 @@ export interface CatalogueTonePreflight {
 }
 
 export async function preflightCatalogueTone(options: Options): Promise<CatalogueTonePreflight> {
-  if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded color profiles are not converted');
+  if (!options.assumeSrgb) throw new Error('Pass --assume-srgb to acknowledge that embedded colour profiles are not converted');
   if (options.comparableViewsPath && !options.cohere) throw new Error('--comparable-views requires --cohere');
   refuseComparableViewPath(options.input);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink');

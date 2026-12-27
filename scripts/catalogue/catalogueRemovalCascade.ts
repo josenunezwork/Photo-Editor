@@ -123,7 +123,7 @@ async function saveJson(path: string, value: unknown) {
 
 function caseId(row: MaskRow) {
   const id = row.case?.id;
-  if (!id || !/^v2-catalogue-mask-\d{4}$/u.test(id)) throw new Error('Invalid catalog case ID.');
+  if (!id || !/^v2-catalogue-mask-\d{4}$/u.test(id)) throw new Error('Invalid catalogue case ID.');
   return id;
 }
 
@@ -131,12 +131,12 @@ async function loadRemoval(out: string, row: MaskRow, ink: CohortInk) {
   const directory = await developmentPath(join(out, 'cases', caseId(row)));
   const source = await developmentPath(join(directory, 'source.png'));
   if (cleanPlateDigest(await readFile(source)) !== row.sourcePngSha256 || !row.maskSha256) {
-    throw new Error('Catalog source or mask identity differs from preparation.');
+    throw new Error('Catalogue source or mask identity differs from preparation.');
   }
   const packed = await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png')), row.maskSha256);
   const ground = await groundCatalogueRemoval(row.case!, directory, source);
   const { native, working, scene, near } = ground;
-  if (packed.width !== native.width || packed.height !== native.height) throw new Error('Catalog mask grid differs from the source.');
+  if (packed.width !== native.width || packed.height !== native.height) throw new Error('Catalogue mask grid differs from the source.');
   const support = { ...unpackCohortSupport(packed), ink };
   const atlas = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, support.mask, support.protectedPixels);
   const { matte } = resolveRehearsalRemoval(atlas.atlas, near, native === working ? 'none' : 'preserve-hf', true);
@@ -147,7 +147,7 @@ type Removal = Awaited<ReturnType<typeof loadRemoval>>;
 async function classifyCatalogueRemoval({ directory, ground, support }: Removal, expectedInkSha256: string) {
   const { native, working, scene } = ground;
   const evidence = await readImageRgba(await developmentPath(join(directory, 'cohort-ink-evidence.png')), expectedInkSha256);
-  if (evidence.width !== native.width || evidence.height !== native.height) throw new Error('Catalog ink evidence grid differs from the source.');
+  if (evidence.width !== native.width || evidence.height !== native.height) throw new Error('Catalogue ink evidence grid differs from the source.');
   // An opaque occluder can cover the very landmark the write fence protects.
   // This atlas supplies classification evidence and is never used to render.
   const ink = Uint8Array.from({ length: native.width * native.height }, (_, i) => evidence.data[4 * i]!);

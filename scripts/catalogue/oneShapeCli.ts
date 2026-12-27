@@ -7,9 +7,9 @@ import { CatalogueUsageError } from './spec';
 
 export const ONE_SHAPE_USAGE = `npm run catalogue:one-shape -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075]
     [--format png|jpeg] [--concurrency N] [--resume | --fresh] [--on-error report-and-continue|fail]
-Puts every PNG, JPEG and WebP photo in one shape and size with the product centered. The photo keeps its own backdrop:
+Puts every PNG, JPEG and WebP photo in one shape and size with the product centred. The photo keeps its own backdrop:
 nothing is cut out, and light and color are not changed. Where the new shape needs more backdrop, a plain one is continued.
-Every photo in a run gets the same margin, so photos of one product match in size and place. The product alone is centered:
+Every photo in a run gets the same margin, so photos of one product match in size and place. The product alone is centred:
 a cast shadow and lettering beside it stay in the picture but do not move it (look, when keeping them does).
 Each photo gets a verdict in manifest.json: pass, look (a picture was written, with a reason to check it) or held (no
 picture, with the reason). Held: the product was not found or touches the edge, the backdrop is a scene or not plain

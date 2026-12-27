@@ -737,7 +737,7 @@ async function runAdmittedRoleProgramMethodFiles(
     throw new Error('Provide a nonempty set of distinct photo filenames from the input directory.');
   }
   const names = entries.map(name => basename(name).replace(/\.[^.]+$/, '').toLowerCase());
-  if (new Set(names).size !== names.length) throw new Error('Catalog output names would collide.');
+  if (new Set(names).size !== names.length) throw new Error('Catalogue output names would collide.');
   if (dryRun) {
     console.log(JSON.stringify({ type: 'dry-run', photos: entries, providerCalls: 0, spendMicros: 0 }));
     return null;

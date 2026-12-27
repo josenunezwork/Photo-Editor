@@ -148,7 +148,7 @@ export const CAPABILITY_AUTHOR_HELP = [
   '  - Without --work: the sandbox uses a temporary directory under the OS temp directory (created and removed by the sandbox).',
   '  - Directly decodable sRGB PNGs/JPEGs decode in-process with no sockets or browser processes.',
   '  - Profiled CMYK JPEGs use local Python 3 with Pillow and LittleCMS over pipes, with no temporary files.',
-  '  - Other color-managed fallback inputs lazily launch a local headless Chromium decoder using a 127.0.0.1 loopback HTTP listener (external requests aborted) and a transient Chromium profile under the OS temp directory (removed on teardown), including when --work is supplied.',
+  '  - Other colour-managed fallback inputs lazily launch a local headless Chromium decoder using a 127.0.0.1 loopback HTTP listener (external requests aborted) and a transient Chromium profile under the OS temp directory (removed on teardown), including when --work is supplied.',
 ].join('\n');
 
 export interface CapabilityAuthorCliIo {
@@ -579,7 +579,7 @@ export async function loadSortedPhotosFromDirectory(
       } catch (err) {
         if (err instanceof BrowserColorDecoderUnavailableError) {
           throw new Error(
-            `Failed to decode photo '${rel}': color-managed sRGB browser decoder is unavailable (${err.message}).`,
+            `Failed to decode photo '${rel}': colour-managed sRGB browser decoder is unavailable (${err.message}).`,
           );
         }
         throw err;

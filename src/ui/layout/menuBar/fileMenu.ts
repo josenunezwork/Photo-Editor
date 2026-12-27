@@ -13,6 +13,7 @@ import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { openFilmWindow } from '@/ui/layout/menuBar/filmWindows';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
@@ -105,6 +106,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
             disabled: !hasDocument,
             onSelect: openMovingPictureDialog,
           },
+          { label: 'Make a Film…', commandId: 'editor.file.make-a-film', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => openFilmWindow({}) },
           {
             commandId: 'editor.file.passport-photo',
             label: 'Passport or ID Photo…',
@@ -184,6 +186,15 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
           { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
           { commandId: 'editor.file.export-svg', humanOnly: true, label: 'Export SVG (.svg)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('svg') },
         ],
+      },
+      {
+        commandId: 'editor.file.export-before-and-after',
+        humanOnly: true,
+        label: 'Export Before and After…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: () => openFilmWindow('before-after'),
       },
       {
         commandId: 'editor.file.print',

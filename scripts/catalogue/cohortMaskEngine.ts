@@ -245,7 +245,7 @@ export async function runCatalogueRemoval(
             : harmoniseCatalogueTone({ source: native, draft: result,
               permission: atlases.limit, protectedPixels: support?.protectedPixels });
           if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, nativeTone.raster, atlases.limit)) {
-            throw new Error('Tone harmonization wrote outside the supplied mask.');
+            throw new Error('Tone harmonisation wrote outside the supplied mask.');
           }
           toneHarmonisation = { preview: preview.metrics, native: nativeTone.metrics, seconds: (performance.now() - toneStart) / 1000 };
           reference ??= result;

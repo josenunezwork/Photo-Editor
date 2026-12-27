@@ -167,7 +167,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     const url = req.url ?? '';
     if (url === '/catalogue-editor.html') {
       res.setHeader('Content-Type', 'text/html');
-      res.end('<!doctype html><title>Catalog editor</title>');
+      res.end('<!doctype html><title>Catalogue editor</title>');
       return true;
     }
     if (url.startsWith('/__catalogue/blob/')) {

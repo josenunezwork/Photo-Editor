@@ -132,14 +132,14 @@ const PNG_REFUSED = 'photo-unsafe: This PNG is damaged, has a second header, or 
 export function refusal(bytes: Uint8Array, format: 'jpeg' | 'png', declared: DeclaredContainer): string | null {
   if (declared.tooManyScans) return `photo-unsafe: This JPEG asks for more than ${MAX_JPEG_SCANS} passes over its pixels; a photo has about ten. Export it again.`;
   if (format === 'png' && !boundedPng(bytes)) return PNG_REFUSED;
-  if (format === 'png' && oversizedPngProfile(bytes)) return `photo-unsafe: The color profile inside this PNG is damaged or far larger than a real one. ${RESAVE}`;
-  if (declared.conflicting) return `colour-profile-conflicting: This file carries two different color profiles, so its colors are unknown. ${RESAVE}`;
+  if (format === 'png' && oversizedPngProfile(bytes)) return `photo-unsafe: The colour profile inside this PNG is damaged or far larger than a real one. ${RESAVE}`;
+  if (declared.conflicting) return `colour-profile-conflicting: This file carries two different colour profiles, so its colours are unknown. ${RESAVE}`;
   return null;
 }
 
 /** Why pixels about to be read as sRGB are not sRGB, or null. For a file whose colour the decoder could not convert. */
 export function unreadColour(declared: DeclaredContainer, greyProfileOnColour: string | null): string | null {
-  if (declared.wideCicp) return `colour-space-unsupported: This PNG says its colors are HDR or wide gamut (cICP), which cannot be converted here. ${RESAVE}`;
-  if (greyProfileOnColour) return `colour-profile-mismatch: This color photo carries the grayscale profile "${greyProfileOnColour}", so its colors are unknown. ${RESAVE}`;
+  if (declared.wideCicp) return `colour-space-unsupported: This PNG says its colours are HDR or wide gamut (cICP), which cannot be converted here. ${RESAVE}`;
+  if (greyProfileOnColour) return `colour-profile-mismatch: This colour photo carries the greyscale profile "${greyProfileOnColour}", so its colours are unknown. ${RESAVE}`;
   return null;
 }

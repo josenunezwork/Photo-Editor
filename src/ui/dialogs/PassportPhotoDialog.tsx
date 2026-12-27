@@ -64,6 +64,16 @@ const PROGRESS_DELAY_MS = 1000;
 
 type PassportExportFormat = 'jpeg' | 'png';
 
+/** What was chosen last, so that the next person's photo starts with the same document, paper and format. */
+let lastChoices: {
+  readonly countryId?: PassportCountryId;
+  readonly customSpec?: CustomPassportSpec;
+  readonly mode?: PassportStageMode;
+  readonly paper?: PassportSheetPaperId;
+  readonly cutLines?: boolean;
+  readonly format?: PassportExportFormat;
+} = {};
+
 interface PreparedBrowserPrint {
   readonly signature: string;
   readonly url: string;
@@ -141,12 +151,16 @@ function PassportPhotoBody({
   const sourceW = doc?.width ?? 1;
   const sourceH = doc?.height ?? 1;
 
-  const [countryId, setCountryId] = useState<PassportCountryId>(() => defaultPassportCountry());
-  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(DEFAULT_CUSTOM_PASSPORT);
-  const [mode, setMode] = useState<PassportStageMode>('single');
-  const [paper, setPaper] = useState<PassportSheetPaperId>(() => defaultPassportSheetPaper());
-  const [cutLines, setCutLines] = useState(true);
-  const [format, setFormat] = useState<PassportExportFormat>('jpeg');
+  const [countryId, setCountryId] = useState<PassportCountryId>(() => lastChoices.countryId ?? defaultPassportCountry());
+  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(() => lastChoices.customSpec ?? DEFAULT_CUSTOM_PASSPORT);
+  const [mode, setMode] = useState<PassportStageMode>(() => lastChoices.mode ?? 'single');
+  const [paper, setPaper] = useState<PassportSheetPaperId>(() => lastChoices.paper ?? defaultPassportSheetPaper());
+  const [cutLines, setCutLines] = useState(() => lastChoices.cutLines ?? true);
+  const [format, setFormat] = useState<PassportExportFormat>(() => lastChoices.format ?? 'jpeg');
+
+  useEffect(() => {
+    lastChoices = { countryId, customSpec, mode, paper, cutLines, format };
+  }, [countryId, customSpec, cutLines, format, mode, paper]);
   const [quarterTurns, setQuarterTurns] = useState(0);
   const [straightenDeg, setStraightenDeg] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -727,6 +741,7 @@ function PassportPhotoBody({
           </div>
 
           <PassportPhotoStage
+            detecting={detecting && !headKnown}
             framing={framing}
             mode={mode}
             onCommitLine={handleCommitLine}

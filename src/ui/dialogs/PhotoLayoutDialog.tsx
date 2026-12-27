@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { Check, ImagePlus, LayoutGrid, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
 
+import { createCollageDecodeSession } from '@/lib/image/decodeWorkerClient';
+import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import {
   LAYOUT_MOST, layoutForPhotos, layoutFrameCount, layoutPhotoCount, layoutsForCount, mostRadius, mostSpacing, photoLayoutCells, photoLayoutIn, photoLayoutLine, startingSpacing,
   type PhotoLayoutId, type PhotoLayoutSpacing,
@@ -12,6 +14,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { PhotoLayoutRequest } from '@/state/slices/photoFrameSlice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CollageSlotInput } from '@/ui/canvas/collageLoad';
 import type { PhotosForLayout } from '@/ui/canvas/photoVersionPictures';
 import { ColorSwatch, Dialog, Slider, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -20,21 +23,25 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import { fitCollagePhoto } from './collagePhotoFit';
 import { COLLAGE_SHAPES, collageCanvasSize, UNKNOWN_PHOTO_PIXELS, type CollageShape } from './collageShapes';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(760px,calc(100vw-24px))]';
-const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
+const WIDTH_CLASS = 'w-[min(784px,calc(100vw-24px))]';
+const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff,.dng,.nef,.arw';
 /** The room for the preview; the canvas is fitted into it. */
 const PREVIEW: Size = { w: 392, h: 392 };
 const PICTURE_EDGE = 640;
+const THUMB_EDGE = 384;
 const WHITE = '#ffffff';
 
 /** A photo for a frame: one from disk has its `file`, an open one its `tabId`. `pixels` is its size once known. */
-interface Picture { readonly key: string; readonly name: string; readonly url: string | null; readonly file?: File; readonly tabId?: string; readonly pixels?: number; readonly size?: Size }
+interface Picture {
+  readonly key: string; readonly name: string; readonly url: string | null;
+  readonly file?: File; readonly tabId?: string; readonly pixels?: number; readonly size?: Size;
+  readonly previewBlob?: Blob | null;
+}
 interface OpenPhotos { readonly all: readonly Picture[]; readonly ticked: readonly Picture[] }
 
 const NO_OPEN_PHOTOS: OpenPhotos = { all: [], ticked: [] };
@@ -67,7 +74,7 @@ function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }
     <button
       aria-disabled={disabledReason ? true : undefined}
       aria-pressed={chosen}
-      className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating px-1 pb-1.5 pt-2.5 aria-disabled:opacity-45 ' + choiceCard(chosen)}
+      className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating px-0.5 pb-1.5 pt-2.5 aria-disabled:opacity-45 ' + choiceCard(chosen)}
       data-dialog-choice=""
       onClick={() => { if (!disabledReason) onPick(); }}
       title={disabledReason ?? undefined}
@@ -277,7 +284,7 @@ function OpenPhotoTiles({ inLayout, onToggle, photos }: { inLayout: readonly Pic
         const isIn = inLayout.some(({ key }) => key === photo.key);
         return (
           <button aria-label={photo.name} aria-pressed={isIn} data-open-photo={photo.key} key={photo.key} onClick={() => onToggle(photo)} title={photo.name} type="button"
-            className={'focus-ring relative h-9 w-9 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro ' + (isIn ? '' : 'opacity-dim hover:opacity-100')}>
+            className={'focus-ring relative h-9 w-9 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro ' + (isIn ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'shadow-[0_0_0_1px_var(--control-hairline)] opacity-dim hover:opacity-100')}>
             {photo.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} /> : null}
             {isIn ? <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary"><Check size={10} strokeWidth={3} /></span> : null}
           </button>
@@ -287,25 +294,55 @@ function OpenPhotoTiles({ inLayout, onToggle, photos }: { inLayout: readonly Pic
   );
 }
 
-/** A picture the browser cannot show, such as a camera's own format, is named instead. */
+/** Disk photos are probed from their headers and thumbnailed in a worker so large files never stall the dialog. */
 function usePictures(first: readonly Picture[]) {
   const [pictures, setPictures] = useState(first);
   const urls = useRef(new Set<string>());
+  const nextId = useRef(0);
+  const alive = useRef(true);
+  const poolRef = useRef<{ sessions: ReturnType<typeof createCollageDecodeSession>[]; queues: Promise<void>[]; cursor: number } | null>(null);
   useEffect(() => {
+    alive.current = true;
     const made = urls.current;
-    return () => { for (const url of made) URL.revokeObjectURL(url); };
+    return () => {
+      alive.current = false;
+      for (const session of poolRef.current?.sessions ?? []) session.dispose();
+      poolRef.current = null;
+      for (const url of made) URL.revokeObjectURL(url);
+    };
   }, []);
+  const queueThumb = (key: string, file: File) => {
+    if (!poolRef.current) {
+      const sessions = [createCollageDecodeSession(), createCollageDecodeSession()];
+      poolRef.current = { sessions, queues: sessions.map(() => Promise.resolve()), cursor: 0 };
+    }
+    const pool = poolRef.current;
+    const lane = pool.cursor % pool.sessions.length;
+    pool.cursor += 1;
+    pool.queues[lane] = pool.queues[lane]!.then(async () => {
+      if (!alive.current) return;
+      const result = await pool.sessions[lane]!.thumb(file, THUMB_EDGE).catch(() => null);
+      if (!alive.current || !result) return;
+      const thumbUrl = result.thumb ? URL.createObjectURL(result.thumb) : null;
+      if (thumbUrl) urls.current.add(thumbUrl);
+      const size = result.originalWidth > 0 && result.originalHeight > 0 ? { w: result.originalWidth, h: result.originalHeight } : undefined;
+      setPictures((now) => now.map((entry) => (entry.key === key
+        ? { ...entry, ...(thumbUrl ? { url: thumbUrl, previewBlob: result.thumb } : {}), ...(size ? { size, pixels: size.w * size.h } : {}) }
+        : entry)));
+    });
+  };
   const add = (files: readonly File[]) => {
-    const photos = files.filter((file) => file.type.startsWith('image/') || /\.(?:avif|heic|heif|hif|tiff?|jpe?g|png|webp)$/iu.test(file.name));
+    const photos = files.filter((file) => file.type.startsWith('image/') || /\.(?:avif|heic|heif|hif|tiff?|jpe?g|png|webp|dng|nef|arw)$/iu.test(file.name));
     const next = photos.map((file): Picture => {
-      const url = URL.createObjectURL(file);
-      urls.current.add(url);
-      const picture = { file, key: url, name: file.name, url };
-      const probe = new Image();
-      probe.onerror = () => setPictures((now) => now.map((entry) => (entry.key === url ? { ...entry, url: null } : entry)));
-      probe.onload = () => setPictures((now) => now.map((entry) => (entry.key === url ? { ...entry, pixels: probe.naturalWidth * probe.naturalHeight, size: { w: probe.naturalWidth, h: probe.naturalHeight } } : entry)));
-      probe.src = url;
-      return picture;
+      nextId.current += 1;
+      const key = `photo-${nextId.current.toString()}-${file.name}`;
+      void probeImageDimensionsFast(file).then((dims) => {
+        if (!alive.current || !dims) return;
+        const size = { w: dims.width, h: dims.height };
+        setPictures((now) => now.map((entry) => (entry.key === key && !entry.size ? { ...entry, size, pixels: size.w * size.h } : entry)));
+      }, () => undefined);
+      queueThumb(key, file);
+      return { file, key, name: file.name, url: null };
     });
     setPictures((now) => [...now, ...next]);
     return next.length;
@@ -417,28 +454,26 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
     const run = onReading();
     try {
       const chosen = pictures.slice(0, count);
-      // Read open tabs one at a time (each holds full-size pixels while encoding) and shrink right away; shrink disk files in parallel.
-      const slots = new Array<File | null>(chosen.length).fill(null);
+      const slots: CollageSlotInput[] = [];
       const missed: PhotosForLayout['missed'][number][] = [];
-      const diskWork = Promise.all(chosen.map(async ({ file, size }, index) => {
-        if (!file) return;
-        slots[index] = await fitCollagePhoto(file, size, cells[index]!, run.signal);
-      }));
-      for (let index = 0; index < chosen.length; index += 1) {
-        const { size, tabId } = chosen[index]!;
-        if (!tabId) continue;
+      for (const entry of chosen) {
         if (run.signal.aborted) return;
-        const one = await photoLayouts.readPhotos([tabId]);
+        const entryFocus = focus.get(entry.key) ?? null;
+        if (entry.file) {
+          slots.push({ file: entry.file, natural: entry.size, previewBlob: entry.previewBlob, focus: entryFocus });
+          continue;
+        }
+        if (!entry.tabId) continue;
+        const one = await photoLayouts.readPhotos([entry.tabId]);
         if (run.signal.aborted) return;
         missed.push(...one.missed);
-        if (one.files[0]) slots[index] = await fitCollagePhoto(one.files[0], size, cells[index]!, run.signal);
+        if (one.files[0]) slots.push({ file: one.files[0], natural: entry.size, focus: entryFocus });
       }
-      await diskWork;
       if (run.signal.aborted) return;
-      const photos: PhotosForLayout = { files: slots.filter((file): file is File => file !== null), missed };
+      const photos: PhotosForLayout = { files: slots.map(({ file }) => file), missed };
       run.markCreating();
       const created = await photoLayouts.create({
-        width: canvas.w, height: canvas.h, layout, photos,
+        width: canvas.w, height: canvas.h, layout, photos, slots,
         focus: chosen.map(({ key }) => focus.get(key) ?? null),
         signal: run.signal,
       });
@@ -456,10 +491,18 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   };
   const canTurn = shape.w !== shape.h;
   const isTurned = canTurn && turned;
-  const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
+  const hint = extra > 0
+    ? COPY.tooMany(extra)
+    : pictures.length === 0
+      ? COPY.drop
+      : change
+        ? null
+        : pictures.length >= 2
+          ? COPY.arrange
+          : COPY.frameOne;
 
   return (
-    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="grid grid-cols-[minmax(0,1fr)_296px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="flex min-w-0 flex-col gap-2">
         <LayoutPreview
           background={background}
@@ -496,7 +539,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
       <div className="min-w-0 space-y-4">
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.layout}</div>
-          <div aria-label={COPY.layout} className="grid grid-cols-3 gap-2" role="group">
+          <div aria-label={COPY.layout} className="grid grid-cols-3 gap-1.5" role="group">
             {offered.map((layout) => (
               <LayoutTile canvas={canvas} chosen={layout.id === id} disabledReason={null}
                 id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} />

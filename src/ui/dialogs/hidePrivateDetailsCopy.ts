@@ -8,6 +8,7 @@ export const HIDE_PRIVATE_COPY = {
     [...count(hidden, 'area hidden', 'areas hidden'), ...count(suggested, 'suggestion to check', 'suggestions to check')].join(' · ')
   ),
   stageHintIdle: 'Click a thing to hide it, or drag a box',
+  stageHintSuggested: 'Click a dashed box to hide it, or press Hide All',
   stageHintHidden: 'Click a hidden area to show it again',
   nothingThere: 'Nothing found there. Drag a box over it.',
   findSection: 'Find on this device',
@@ -34,7 +35,8 @@ export const HIDE_PRIVATE_COPY = {
   zoomView: 'Zoom',
   cancel: 'Cancel',
   keep: 'Keep',
-  keepDisabledReason: 'Click or drag over something to hide first',
+  keepDisabledReason: 'Click or drag over something to hide first.',
+  keepSuggestedReason: 'Click a dashed box or press Hide All first.',
   loadingPhoto: 'Reading photo…',
   finding: 'Looking…',
   hiding: 'Hiding…',

@@ -20,7 +20,7 @@ export const COLLAGE_SHAPES: readonly CollageShape[] = [
 
 /**
  * The most pixels a collage is given: 4,000 pixels square prints sharp at 33 cm. Each photo is a layer of its own, made
- * as large as its frame needs (`collagePhotoFit.ts`), so nine of them still fit in what one tab may hold.
+ * as large as its frame needs (`collagePhotoSize.ts`), so up to twenty still fit in what one tab may hold.
  */
 export const COLLAGE_MOST_PIXELS = 16_000_000;
 const COLLAGE_MOST_EDGE = 8192;

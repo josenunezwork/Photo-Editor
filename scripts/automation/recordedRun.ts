@@ -373,7 +373,7 @@ export async function runRecordedAutomation(
       const decode = async (source: { path: string; name: string; digest: string | null }): Promise<CataloguePhotoInput> => {
         const bytes = await batchRead(source.path, MAX_PHOTO_BYTES);
         if (bytes.length > MAX_PHOTO_BYTES) throw new Error('Source exceeds 128 MiB');
-        if (hash(bytes) !== source.digest) throw new Error('Source changed during catalog processing');
+        if (hash(bytes) !== source.digest) throw new Error('Source changed during catalogue processing');
         const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         const { width, height, rgba } = decoded.source;

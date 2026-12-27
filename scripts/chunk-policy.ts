@@ -326,8 +326,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
   'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
+  // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
+  'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
   'menu-rare-photo-layout': [
     'src/lib/layer/photoLayouts.ts',
+    'src/ui/canvas/collageLoad.ts',
+    'src/ui/canvas/collagePhotoUpgrade.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',

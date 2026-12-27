@@ -1,22 +1,34 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
 
-import { MovingPictureDialog } from './lazyMenuBarDialogs';
+import { subscribeFilmWindows, type PhotoFilmLaunch } from './filmWindows';
+import { BeforeAfterDialog, MovingPictureDialog, PhotoFilmDialog } from './lazyMenuBarDialogs';
 
-/** Lazy mount host for File ▸ Export Moving Picture… so its encoder and dialog load only when opened. */
+/** Mounts the three windows that write films (Moving Picture, Before and After, Make a Film), each loaded only when opened. */
 export function useMovingPictureDialog(applyTypedWords: () => boolean) {
-  const [dialog, setDialog] = useState({ mounted: false, open: false });
-  const openMovingPictureDialog = useCallback(() => {
-    if (!applyTypedWords()) return;
-    if (!useEditorStore.getState().document) return;
-    setDialog({ mounted: true, open: true });
+  // Undefined until first opened; then the window stays mounted, open or not.
+  const [moving, setMoving] = useState<boolean>();
+  const [beforeAfter, setBeforeAfter] = useState<boolean>();
+  const [film, setFilm] = useState<{ readonly launch: PhotoFilmLaunch } | null>(null);
+
+  const openForDocument = useCallback((setOpen: (open: boolean) => void) => {
+    if (applyTypedWords() && useEditorStore.getState().document) setOpen(true);
   }, [applyTypedWords]);
-  const movingPictureDialog = dialog.mounted ? (
+  const openMovingPictureDialog = useCallback(() => openForDocument(setMoving), [openForDocument]);
+
+  useEffect(() => subscribeFilmWindows((request) => {
+    if (request === 'before-after') openForDocument(setBeforeAfter);
+    else setFilm({ launch: request });
+  }), [openForDocument]);
+
+  const movingPictureDialog = (
     <SeparateSuspense>
-      <MovingPictureDialog onOpenChange={(open) => setDialog((shown) => ({ ...shown, open }))} open={dialog.open} />
+      {moving === undefined ? null : <MovingPictureDialog onOpenChange={setMoving} open={moving} />}
+      {beforeAfter === undefined ? null : <BeforeAfterDialog onOpenChange={setBeforeAfter} open={beforeAfter} />}
+      {film ? <PhotoFilmDialog launch={film.launch} onOpenChange={(open) => { if (!open) setFilm(null); }} open /> : null}
     </SeparateSuspense>
-  ) : null;
+  );
   return { openMovingPictureDialog, movingPictureDialog };
 }

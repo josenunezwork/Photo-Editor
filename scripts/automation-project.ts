@@ -31,7 +31,7 @@ product can therefore give different results in the editor.
 Exit codes for run-project-look
   0    Job finished and prepared at least one result. Check the results for skipped photos.
   1    CLI usage or infrastructure error.
-  2    Job paused, interrupted, failed, canceled or finished without any prepared results.
+  2    Job paused, interrupted, failed, cancelled or finished without any prepared results.
   3    Run refused before it was queued.
   124  Wait timed out.
   130  Wait stopped by Ctrl+C.

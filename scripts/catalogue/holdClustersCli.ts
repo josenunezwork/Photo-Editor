@@ -26,7 +26,7 @@ interface TreeShape { schema?: unknown; complete?: unknown; folders?: unknown }
 interface TreeFolderEntry { folder?: unknown; report?: unknown }
 
 async function readTreeClusters(treeDir: string, parsed: TreeShape): Promise<HoldClusters> {
-  if (!Array.isArray(parsed.folders)) throw new Error('Not a catalog release tree report.');
+  if (!Array.isArray(parsed.folders)) throw new Error('Not a catalogue release tree report.');
   const root = await batchInput(treeDir);
   const entries: { folder: string; report: unknown }[] = [];
   for (const item of parsed.folders as TreeFolderEntry[]) {
@@ -55,7 +55,7 @@ async function readHoldClusters(path: string): Promise<HoldClusters> {
     if (treeFound) {
       const parsed = await readJson(tree) as TreeShape;
       if (!parsed || typeof parsed !== 'object' || parsed.schema !== TREE_SCHEMA) {
-        throw new Error('Not a catalog release tree report.');
+        throw new Error('Not a catalogue release tree report.');
       }
       return readTreeClusters(target, parsed);
     }

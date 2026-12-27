@@ -770,7 +770,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         ...(shadowPlacement ? { placement: shadowPlacement } : {}),
         render(source, frame, policies, transform) {
           const padding = frame.padding;
-          if (typeof padding === 'string') throw new Error('Presentation background must be a color.');
+          if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
           const evidence = frameSubjectOnBackground({
             width: source.width,
             height: source.height,

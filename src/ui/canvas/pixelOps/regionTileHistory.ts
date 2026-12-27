@@ -195,6 +195,12 @@ export interface CompatibleRegionTileRestorePorts {
   ) => void;
 }
 
+/** Also undoes the step on a copy of its layer, which leaves the photo and this record as they are. */
+export interface PaintedStepSpill extends CommandSpillController {
+  readonly target: CompatibleRegionTileTarget;
+  readonly undoOnCopy: (copyId: string, ports: CompatibleRegionTileRestorePorts) => void;
+}
+
 export interface CompatibleRegionTileDiffCommandParts {
   dispose: () => void;
   memoryBytes: number;
@@ -605,7 +611,12 @@ export function createCompatibleRegionTileDiffCommandParts(
     }, COMPACT_IDLE_DELAY_MS);
   };
 
-  const spill: CommandSpillController = {
+  const spill: PaintedStepSpill = {
+    target: retainedTarget,
+    undoOnCopy: (copyId, ports) => {
+      if (disposed || !resident || !ports.restoreDrawableTilesChecked) throw new Error('This step cannot be undone on a copy.');
+      ports.restoreDrawableTilesChecked(copyId, retainedTarget.kind, resident.before.map(unpackRetainedTile), resident.after.map(unpackRetainedTile));
+    },
     canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
     residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : residentBytes),
     needsHydration: () => !disposed && resident === null && persistedOnDisk,

@@ -95,7 +95,7 @@ async function resolveLogos(options: CreateMethodFileOptions, target: Size): Pro
   const bytes = await readRegularMethodFile(options.replacement, MAX_LOGO_FILE_BYTES);
   const header = probeStillLogoHeader(bytes);
   if (!header.ok || header.format !== 'png' || !canDecodePngWithoutColorConversion(bytes)) {
-    throw new Error('--replace-logo requires a still PNG in 8-bit sRGB without a color transform.');
+    throw new Error('--replace-logo requires a still PNG in 8-bit sRGB without a colour transform.');
   }
   if (header.width > MARK_LIMITS.maxDimension || header.height > MARK_LIMITS.maxDimension) {
     throw new Error(`The logo must be at most ${MARK_LIMITS.maxDimension} pixels on each edge.`);
@@ -141,7 +141,7 @@ async function resolveReferenceTone(path: string): Promise<LocalProjectReference
     decoded = await decodeSourceSrgb(bytes);
   } catch (error) {
     if (error instanceof BrowserColorDecoderUnavailableError) {
-      throw new Error('--reference-photo could not be decoded because color-managed intake is unavailable.');
+      throw new Error('--reference-photo could not be decoded because colour-managed intake is unavailable.');
     }
     throw error;
   }
@@ -170,7 +170,7 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   if (handBuiltSizeIssue(size)) throw new Error('--size needs supported dimensions in WIDTHxHEIGHT form.');
   const margin = boundedNumber(options.margin, '--margin', HAND_BUILT_MIN_MARGIN, HAND_BUILT_MAX_MARGIN) ?? HAND_BUILT_DEFAULTS.margin;
   const background = options.background ?? HAND_BUILT_DEFAULTS.background;
-  if (!validHandBuiltBackground(background)) throw new Error('--background must be a #RRGGBB color.');
+  if (!validHandBuiltBackground(background)) throw new Error('--background must be a #RRGGBB colour.');
   const shadow = options.shadow ?? HAND_BUILT_DEFAULTS.shadow;
   if (shadow !== 'keep' && shadow !== 'remove' && shadow !== 'add') throw new Error('--shadow must be keep, remove or add.');
   const maxEnlargement = boundedNumber(options.maxEnlargement, '--max-enlargement', MARK_LIMITS.minEnlargement, MARK_LIMITS.maxEnlargement);
