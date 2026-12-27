@@ -49,10 +49,10 @@ await editor.runEditorCommand({ id: 'editor.edit.undo' });
 
 A search puts the best named command first. When no command has all the words, you get those that have most of them.
 
-**One place of the photo.** Do not guess coordinates: `editor.select.photo-map` numbers up to 60 parts of the photo and says of each where
-it lies, how large, of what color, how light and how sharp it is. With `{ picture: true }` the answer also holds the photo with the
-numbers on it (`receipt.picture`, a JPEG as a data address: hand it to your model as a picture, not as text). Then select by a sum, and
-run any command inside that selection:
+**One place of the photo.** The main thing as a whole is `editor.select.subject`. For any other place do not guess coordinates:
+`editor.select.photo-map` numbers up to 60 parts of the photo and says of each where it lies, how large, of what color, how light and how
+sharp it is. With `{ picture: true }` the answer also holds the photo with the numbers on it (`receipt.picture`, a JPEG as a data address:
+hand it to your model as a picture, not as text). Then select by a sum, and run any command inside that selection:
 
 ```js
 const { receipt } = await editor.runEditorCommand({ id: 'editor.select.photo-map', parameters: { picture: true } });
