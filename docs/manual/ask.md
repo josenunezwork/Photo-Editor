@@ -41,7 +41,7 @@ moods.
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
 
 ## Change one thing in the photo
 
@@ -87,7 +87,8 @@ To carry over a change you just kept to other photos, use **Apply to Other Photo
 
 Ask tells you when it cannot do something, and does not do something else instead. It then offers one of these:
 
-- **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand.
+- **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand. Sizes, angles
+  and file types you said are filled in already: "1200 wide" opens Image Size with 1200 in it.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that

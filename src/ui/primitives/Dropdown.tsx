@@ -78,6 +78,8 @@ export interface DropdownItem {
   /** Marks a command that opens a dialog/input surface. Drives the palette's
    * requiresInput flag; the trailing '…' on the label is purely cosmetic. */
   opensDialog?: boolean;
+  /** Marks a parameterized automation command that requires values without opening a dialog for a person. */
+  requiresInput?: boolean;
   /**
    * The command's automation side-effect class, declared here rather than
    * guessed from `label`. Required for anything destructive or externally

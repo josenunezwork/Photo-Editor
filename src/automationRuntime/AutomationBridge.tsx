@@ -232,6 +232,7 @@ export interface GimpshopAutomationApi {
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
     outcome: import('@/lib/automation/recipe/editorCommands').EditorCommandOutcomeV1;
+    reason?: string;
     receipt: unknown;
     status: AutomationEditorStatus;
     statusBefore: AutomationEditorStatus;
@@ -350,6 +351,7 @@ function currentAutomationStatus(): AutomationEditorStatus {
     foregroundColor: state.foregroundColor,
     history: state.history,
     savedProjectName: state.savedProjectName,
+    selectedLayerIds: state.selectedLayerIds,
     showGuides: state.showGuides,
     snapToGuides: state.snapToGuides,
     viewport: state.viewport,

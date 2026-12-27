@@ -1,6 +1,7 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { REPAIR_AMOUNT } from '@/lib/repairChoices';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -168,7 +169,7 @@ export function FindOverlayBar(p: FindOverlayBarProps) {
       ),
       p.slider ? createElement('span', { className: 'flex shrink-0 items-center gap-2 text-secondary' },
         createElement('span', { 'aria-hidden': true }, p.slider.low),
-        createElement('span', { className: 'w-24 min-[1360px]:w-32' }, createElement(Slider, { defaultValue: p.slider.defaultValue, label: p.slider.label, max: 100, min: 0, onChange: p.slider.onChange, tooltip: p.slider.tooltip, value: p.slider.value, valueText: p.slider.valueText })),
+        createElement('span', { className: 'w-24 min-[1360px]:w-32' }, createElement(Slider, { defaultValue: p.slider.defaultValue, label: p.slider.label, ...REPAIR_AMOUNT, onChange: p.slider.onChange, tooltip: p.slider.tooltip, value: p.slider.value, valueText: p.slider.valueText })),
         createElement('span', { 'aria-hidden': true }, p.slider.high),
       ) : null,
       p.extra ?? null,

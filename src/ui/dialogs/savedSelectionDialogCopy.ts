@@ -38,6 +38,7 @@ export const SAVED_SELECTION_MANAGEMENT_HOST_COPY = Object.freeze({
 
 export const SAVE_MESSAGES: Record<string, string> = {
   full: `Only ${MAX_SAVED_SELECTIONS_PER_DOCUMENT.toString()} selections can be stored per document. Delete one before saving another.`,
+  empty: 'Nothing would be left to save.',
   'no-document': 'Open or create a document before saving a selection.',
   'no-selection': 'Make a selection before saving it.',
   'too-large': SAVED_SELECTION_METADATA_COPY.capacity,

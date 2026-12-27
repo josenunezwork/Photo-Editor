@@ -57,6 +57,17 @@ const FOR_WHAT = /\bfor (?:my|our|the|this|an?) (?:\S+ ){0,2}(?:projects?|folder
 const withoutTheirNames = (words: string) => words.replace(FOR_WHAT, 'for it').replace(THINGS_IN_THE_PHOTO, 'the thing');
 const HOLDS_ITS_OWN = new RegExp(`\\b${OWN}\\b`, 'u');
 
+/**
+ * What a person asks the app for and no photo is meant: each is the whole wish, so "give the man a brush", "put a brush in
+ * the jar" and "remove the QR code" stay wishes for a picture. Add only words that a command answers: with neither a
+ * picture nor a tool, Ask offers the image engine's longer and dearer way.
+ */
+const ASKS_FOR_THE_APPS_OWN = [
+  /^give me (?:(?:an?|the|my) (?:brush|eraser|lasso|magic wand|pencil|pen|clone stamp|healing brush|paint bucket)(?: tool)?|the (?:magnifying glass|colou?r picker|(?:move|hand|text|type|zoom|gradient|healing|sponge|smudge|shape|marquee|history brush|bucket) tool))$/u,
+  /^show(?: me)? the grid between (?:the )?pixels$/u,
+  /^(?:add|put|place|insert|make|create|give)(?: (?:me|it))? an? qr cod(?:e)?(?: (?:on|to) (?:it|(?:the|this|my) (?:photo|image|picture)))?$/u,
+];
+
 const ANY = '(?:(?:the|this|that|my|our|your|these|those|all|an?|another|one|more|some|new|last|next|other|whole|entire|old|first|current|original|top|bottom|left|right|active|selected|of) )*';
 const PHOTO = '(?:photo|image|picture|pic|shot)s?';
 const UI_PANEL = '(?:(?!(?:solar|electric(?:al)?|wood(?:en)?|glass|metal)\\b)\\S+ )?panels?';
@@ -111,4 +122,10 @@ export function ordersTheAppItself(words: string): boolean {
 /** Whether the words name one of the app's own things anywhere: "remove the logo with a mask". No single picture is made from those. */
 export function namesTheAppsOwn(words: string): boolean {
   return HOLDS_ITS_OWN.test(withoutTheirNames(lower(words)));
+}
+
+/** Whether the whole wish is for one of the app's own things: "give me a brush". */
+export function asksForTheAppsOwn(words: string): boolean {
+  const asked = bareRequest(words);
+  return ASKS_FOR_THE_APPS_OWN.some(pattern => pattern.test(asked));
 }

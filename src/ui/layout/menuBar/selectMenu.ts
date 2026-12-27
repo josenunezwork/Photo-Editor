@@ -11,7 +11,9 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuFamily } from '@/ui/layout/menuBar/menuFamilies';
+import { savedSelectionCommand, selectionRefinementCommand } from '@/ui/layout/menuBar/selectionValueCommands';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -40,6 +42,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
     invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
+  const selectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.makeSelectionFirst : noDocumentReason;
   const noSavedSelectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.noSavedSelection : noDocumentReason;
 
   return {
@@ -143,18 +146,18 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
       { label: '-' },
       ...menuFamily('Refine Selection', [
         { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
-          opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,
-          onSelect: () => actions?.openSelectionRefinement('edge') },
+          opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason,
+          onSelect: selectionRefinementCommand(actions, () => actions?.openSelectionRefinement('edge'), 'edge') },
         { label: 'Transform Selection', commandId: 'editor.select.transform-selection', sideEffect: 'reversible-edit',
           disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: openTransformSelection },
         {
           label: 'Modify',
           children: [
-            { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
-            { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
-            { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
-            { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
-            { label: 'Smooth…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => actions?.openSelectionRefinement('smooth') },
+            { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason, onSelect: selectionRefinementCommand(actions, () => openSelectionAdjustDialog('feather'), 'feather') },
+            { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason, onSelect: selectionRefinementCommand(actions, () => openSelectionAdjustDialog('grow'), 'grow') },
+            { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason, onSelect: selectionRefinementCommand(actions, () => openSelectionAdjustDialog('shrink'), 'shrink') },
+            { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason, onSelect: selectionRefinementCommand(actions, () => openSelectionAdjustDialog('border'), 'border') },
+            { label: 'Smooth…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: selectionReason, onSelect: selectionRefinementCommand(actions, () => actions?.openSelectionRefinement('smooth'), 'smooth') },
           ],
         },
       ], !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection),
@@ -174,10 +177,8 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !hasSelection,
-            disabledReason: !hasDocument
-              ? noDocumentReason
-              : 'Make a selection before saving it',
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('save'),
+            disabledReason: selectionReason,
+            onSelect: savedSelectionCommand('save'),
           },
           {
             label: 'Load Selection…',
@@ -186,7 +187,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
             opensDialog: true,
             disabled: !hasSavedSelection,
             disabledReason: noSavedSelectionReason,
-            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
+            onSelect: savedSelectionCommand('load'),
           },
           {
             label: MENU_BAR_COPY.manageSavedSelections,
@@ -236,7 +237,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         // It finds the photo's own layer, so any layer may be selected.
         disabled: !hasDocument,
         disabledReason: noDocumentReason,
-        onSelect: () => actions?.openBackgroundReplacement(),
+        onSelect: lookCommand('replace-background', actions, () => actions?.openBackgroundReplacement()),
       },
     ],
   };

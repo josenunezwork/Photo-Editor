@@ -117,7 +117,7 @@ import {
 } from './textStateHelpers';
 import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
-import { planUniformTextScale } from './textUniformScale';
+import { isSameUniformTextPlan, planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
   duplicateEffectNode,
@@ -195,6 +195,7 @@ import {
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
+import { codeLayerNameAfterEdit } from '@/model/VectorCode';
 import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
@@ -1098,8 +1099,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
-  /** `options` lets a quick run of opacity keys merge into one History entry (see `setLayerBlendIf`). */
-  setLayerOpacity: (layerId: string, opacity: number, options?: Pick<DocumentMutationOptions, 'coalesceKey'>) => void;
+  /** `options` lets a quick run of opacity keys merge into one History entry (see `setLayerBlendIf`), or target only `layerId`. */
+  setLayerOpacity: (layerId: string, opacity: number, options?: Pick<DocumentMutationOptions, 'coalesceKey'> & { includeSelection?: boolean }) => void;
   beginLayerOpacityChange: (layerId: string) => LayerOpacityBeginResult;
   previewLayerOpacity: (token: LayerOpacityToken, opacity: number) => LayerOpacityResult;
   commitLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
@@ -1140,8 +1141,9 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   applyAutoColor: () => void;
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
-  flipDocument: (axis: 'horizontal' | 'vertical') => void;
-  rotateDocument: (clockwise: boolean | 'half') => void;
+  /** Gives back the running work, so that a program that asked for it can wait for the turned photo. */
+  flipDocument: (axis: 'horizontal' | 'vertical') => unknown;
+  rotateDocument: (clockwise: boolean | 'half') => unknown;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   /** A person choosing a preset: it takes the place of the styles the last preset added. Recipes use `applyLayerStylePreset`, which only adds. */
@@ -1171,7 +1173,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
-  scaleTextLayerUniformly: (layerId: string, scale: number, nextOffset: Point, undoDocument?: Document) => boolean;
+  scaleTextLayerUniformly: (layerId: string, scale: number, nextOffset: Point, undoDocument?: Document, label?: string) => boolean;
   /** Commits exact ordered input deltas against the current styled text sidecars. */
   commitTextSplices: (layerId: string, request: TextSpliceCommitRequest) => TextSpliceCommitStatus;
   commitTextRunStyle: (layerId: string, request: TextRunStyleCommitRequest) => TextRunStyleCommitStatus;
@@ -1189,8 +1191,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
-  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
-  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. `name` stands as it is, else `baseName` gets a number. */
+  addVectorLayer: (content: VectorContent, baseName: string, label: string, name?: string) => boolean;
   /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
   addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
@@ -1206,7 +1208,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
     layerId: string,
     content: VectorContent,
     label: string,
-    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'> & { readonly offsetDelta?: Point },
   ) => void;
   rasterizeVectorLayer: (layerId?: string) => void;
   vectorLayerToSelection: (layerId?: string) => void;
@@ -4211,7 +4213,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }): boolean => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }, name?: string): boolean => {
     const before = get().document;
 
     if (!before) {
@@ -4219,7 +4221,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const whole = createRasterLayer({
-      name: layerName(before, baseName),
+      name: name ?? layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
@@ -6748,12 +6750,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       const before = get().document;
       if (!before) return;
-      const layerIds = operationLayerIdsForRequestedLayer(
-        before,
-        get().selectedLayerIds,
-        layerId,
-        'property',
-      );
+      const layerIds = operationLayerIdsForRequestedLayer(before, get().selectedLayerIds, layerId, 'property', options?.includeSelection ?? true);
       const after = updateLayerSet(before, layerIds, (layer) => (
         layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
       ));
@@ -7146,12 +7143,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
+      return geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
     },
     rotateDocument: (clockwise) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
+      return geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     duplicateLayerStyle: (styleId) => {
       flushPendingRasterCommit();
@@ -7518,12 +7515,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
           const text = textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
             textBoxReachV1(current, get().resourceBridge ? document : null).bottom);
-          return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
+          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
     },
-    scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument) => {
+    scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument, label) => {
       const source = get();
       const sourceDocument = source.document;
       if (!sourceDocument || (undoDocument && undoDocument !== sourceDocument)) {
@@ -7531,7 +7528,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       const layer = findLayerById(sourceDocument.layers, layerId);
       const plan = layer && planUniformTextScale(layer, scale, nextOffset, Boolean(source.resourceBridge));
-      if (!layer || !plan) return false;
+      if (!layer || !plan || isSameUniformTextPlan(layer, plan)) return false;
       const sourceSize = layerSourceSize(layer);
       const { w: nextW, h: nextH } = plan.sourceSize;
 
@@ -7547,7 +7544,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const ran = runTextDocumentCommand(
-        'Free transform',
+        label?.trim() || 'Free transform',
         layerId,
         (document) => updateLayer(document, layerId, (current) => (
           current === layer
@@ -7725,11 +7722,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => get().addVectorLayer({ shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }] }, 'Path', 'Add path layer'),
-    addVectorLayer: (made, baseName, label) => {
+    addVectorLayer: (made, baseName, label, name) => {
       const content = validateVectorContent(made);
       if (!content) return false;
       try {
-        return insertVectorLayer(content, baseName, label);
+        return insertVectorLayer(content, baseName, label, undefined, name);
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;
@@ -7847,10 +7844,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!previousLayer?.vector) return;
       const bridge = get().resourceBridge;
       const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
-      const drawn = growth?.layer.vector ?? next;
+      const shift = requestedOptions?.offsetDelta;
+      const shiftOffset = (target: Layer): Layer => (shift && Number.isFinite(shift.x) && Number.isFinite(shift.y) && (shift.x || shift.y) ? { ...target, offset: { x: target.offset.x + shift.x, y: target.offset.y + shift.y } } : target);
+      const shiftedGrowth = growth && { ...growth, layer: shiftOffset(growth.layer) };
+      const drawn = shiftedGrowth?.layer.vector ?? next;
       let source: ReturnType<typeof vectorSourceHistory.prepare>;
       try {
-        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
+        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth: shiftedGrowth,
           undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
       } catch (error) {
         if (tellGraphicsMemoryRefusal(error, 'edit')) return;
@@ -7862,7 +7862,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         runDocumentCommand(
           label.trim() || 'Edit vector shape',
           (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-            current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
+            current.vector && !current.locked
+              ? { ...shiftOffset(growth?.layer ?? { ...current, vector: next }), name: codeLayerNameAfterEdit(current.name, current.vector.code, next.code) } : current
           )),
           source?.redo,
           source?.undo,

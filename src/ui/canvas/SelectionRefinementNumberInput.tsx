@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type Ref } from 'react';
 
+import { REFINEMENT_RADIUS } from '@/lib/selection/refinementStartRadii';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 import { NumberInput } from '@/ui/primitives/NumberInput';
@@ -20,7 +21,7 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, onSubmit, v
   const draftRef = useRef<{ start: number; live: number } | null>(null);
   const clampAndNotice = (typed: number) => {
     const rounded = Math.round(typed);
-    const clamped = Math.min(1024, Math.max(0, rounded));
+    const clamped = Math.min(REFINEMENT_RADIUS.max, Math.max(REFINEMENT_RADIUS.min, rounded));
     setNotice(clamped !== rounded ? COPY.radiusClamped(rounded, clamped) : null);
     return clamped;
   };
@@ -75,7 +76,7 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, onSubmit, v
   };
   return (<>
     {/* Radius is preview state, not History (Apply is the one step), so a label drag may re-preview on every move. */}
-    <NumberInput expression inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1} scrub
+    <NumberInput expression inputRef={inputRef} label={COPY.radius} min={REFINEMENT_RADIUS.min} max={REFINEMENT_RADIUS.max} step={1} scrub
       data-draft-active={draft === null ? undefined : 'true'} value={draft ?? value}
       onChange={(event) => {
         const text = event.currentTarget.value;

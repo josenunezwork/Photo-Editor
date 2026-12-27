@@ -1,8 +1,10 @@
 import { COMMAND_PHRASES, commandAliasKeywords, commandAliasTitle } from './commandAliases';
 import type { PaletteCommand } from './commandPaletteCore';
-import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { normalizeMindGerundV1, stripConversationalEdgesV1, stripRequestReason } from './requestNormalizer';
 import { PHOTO_REGIONS } from './searchWords';
+import { readSpokenShape } from './spokenNumbers';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
+import { LIMITS, commandCertainty, offerWithLearned } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -33,12 +35,13 @@ const SAID_LONGER: readonly (readonly [RegExp, string])[] = [
   [/\b(\d+) ?(?:by|x|×|to|\/) ?(\d+)\b/gu, '$1:$2'],
   [/\b(rotate|turn|flip)\b(.*?)\b(?:to the )?right\b/gu, '$1$2 cw'], [/\b(rotate|turn|flip)\b(.*?)\b(?:to the )?left\b/gu, '$1$2 ccw'],
 ];
-const ASKING = new RegExp('^(?:(?:hello|hi|hey|dear \\w+|excuse me|sorry[^,]*|thank you|thanks)[\\s,!.]+(?:and |but )?|(?:would|could|can|will) (?:you|we)(?: be so (?:kind|good) as to| please| kindly| maybe| perhaps| possibly| help me(?: to)?)? '
-  + "|(?:i was|i am|i'm) (?:wondering|hoping) if you could |(?:do you think|would it be possible|is it possible|is there a way)(?: that| for)? ?(?:you could|to) |(?:i would|i'd) be (?:grateful|happy|glad) if you could "
-  + "|(?:please )?(?:be so (?:good|kind) as to|help me(?: to)?|kindly|let me|allow me to) |(?:if|when) [^,]+, |(?:i would|i'd) (?:really )?like (?:you )?to |i (?:want|need) (?:you )?to )", 'u');
-/** Why a person wants it says nothing about what is wanted. */
-const REASON = /[\s,]+(?:so (?:that|i|it|we|they)|because|since|as i|in case|for (?:my|our|the|a) (?:blog|shop|store|website|site|friend|mother|sister|brother|boss|post|album)|for a moment|for later|right now)\b.*$/u;
-const REFUSES = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|stop|without|leave|keep)\b/u;
+/** Openings only a button may read past: elsewhere "thanks, that looks great" keeps a picture and "if the sky is gray, …" is a condition. */
+const ASKING = /^(?:(?:thank you|thanks)[\s,!.]+(?:and |but )?|(?:please )?let me |(?:if|when) [^,]+, |help me(?: to)? )/u;
+const FORBIDS = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|without)\b/u;
+/** Asks to be told something; "which photos are open" and "what are the shortcuts" may still name a list of the app. */
+const QUESTION = /^(?:did|does|do|is|are|was|were|has|have|who|why|when|where|how)\b/u;
+/** "Leave the sky as it is", but "keep this selection for later" is a job. */
+const REFUSES = /^(?:stop|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */
 const ONE_MORE = /\b(?:another|new|better|different|second|next)(?: (?:one|picture|image|photo|shot|try))?$/u;
 const FILE_NAME = /_|\.(?:jpe?g|png|webp|heic|gif|tiff?|psd|pdf)\b/u;
@@ -153,12 +156,19 @@ const NEARLY_AS_GOOD = 0.94;
 /** A word no command knows cannot tell two commands apart; it only says that something is asked besides. */
 const UNHEARD = 2.5;
 
-/** The commands these words name, likeliest first, at most three; none when they only sound alike. */
+/** The commands a sentence means, likeliest first, at most three; none when they only sound alike. */
 export function readCommandSentence(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
-  plain = plain.replace(REASON, '');
-  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
+  plain = readSpokenShape(normalizeMindGerundV1(stripRequestReason(plain)));
+  if (wordsIn(plain).length === 0 || QUESTION.test(plain) || FORBIDS.test(plain) || FORBIDS.test(sentence.trim().toLowerCase())) return [];
+  if ((REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain)) && commandCertainty(sentence) < LIMITS.kept) return [];
+  return offerWithLearned(commands, sentence, plain, readNamedCommands(commands, plain), TELLS.test(plain));
+}
+
+/** The commands these words name in the tables. */
+function readNamedCommands(commands: readonly PaletteCommand[], plain: string): PaletteCommand[] {
+  if (TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
   const { names, namesWith, known, all: everyWord, titled, weightOf, vocabulary } = commandWords(commands);
   const isKnown = (word: string) => SAME_WORD.has(word) || everyWord.has(word);
   let slips = 0;
@@ -209,4 +219,24 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   const first = ranked[0]?.[1] ?? 0, second = ranked[1]?.[1] ?? 0;
   if (first < SURE && (first < LIKELY || first - second < LEAD)) return [];
   return ranked.filter(([, score]) => score >= first * NEARLY_AS_GOOD).slice(0, 3).map(([entry]) => commands[entry]!);
+}
+
+const wordsKnownTo = ({ all }: CommandWords, text: string): string[] => wordsIn(stripConversationalEdgesV1(text), word => SAME_WORD.has(word) || all.has(word));
+
+/** Whether nothing a sentence says is foreign to this command: no word is left that may be a second wish. */
+export function commandKnowsEveryWord(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), known = words.known[commands.indexOf(command)];
+  return known !== undefined && wordsKnownTo(words, sentence).every(word => known.has(word));
+}
+
+/** Whether a sentence says anything this command is known by. */
+export function commandKnowsAWord(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), known = words.known[commands.indexOf(command)];
+  return known !== undefined && wordsKnownTo(words, sentence).some(word => known.has(word));
+}
+
+/** Whether a sentence says the command's whole name, in any order: "blur the background" for Background Blur. */
+export function saysCommandName(commands: readonly PaletteCommand[], command: PaletteCommand, sentence: string): boolean {
+  const words = commandWords(commands), said = wordsKnownTo(words, sentence), name = wordsKnownTo(words, command.title);
+  return name.length > 0 && name.every(word => said.includes(word));
 }

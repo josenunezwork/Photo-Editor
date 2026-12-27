@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { editorCommandAutomationMeta, type EditorCommandSource } from './editorCommands';
+import { parseEditorCommandParameters } from './editorCommandParameters';
+import { editorCommandAutomationMeta, type EditorCommandParamSpec, type EditorCommandSource } from './editorCommands';
 import {
   editorCommandDescriptor,
   executePreparedEditorCommand,
@@ -121,6 +122,16 @@ describe('editor automation commands', () => {
     expect(listAutomationEditorCommands(sources, { includeDisabled: false }).commands).toHaveLength(1);
   });
 
+  it('puts the best named command first, and finds the nearest when no command has every word', () => {
+    const named = (group: string, title: string, keywords = '') => command({ automation: editorCommandAutomationMeta(group, title), group, keywords, title });
+    const sources = [named('File', 'Try Sample', 'text demo'), named('Layer', 'Add Text Layer'), named('Layer', 'Rename Layer')];
+    const found = (query: string) => listAutomationEditorCommands(sources, { query }).commands.map(({ title }) => title);
+
+    expect(found('text')).toEqual(['Add Text Layer', 'Try Sample']);
+    expect(found('layer properties')).toEqual(['Add Text Layer', 'Rename Layer']);
+    expect(found('email')).toEqual([]);
+  });
+
   it('blocks disabled, dialog, and confirmation-gated execution until explicitly allowed', () => {
     const dialog = command({
       automation: editorCommandAutomationMeta('File', 'Export As', { requiresInput: true }),
@@ -137,6 +148,12 @@ describe('editor automation commands', () => {
 
     const unavailable = command({ enabled: false, disabledReason: 'Select a layer first' });
     expect(prepareEditorCommandExecution([unavailable], { id: editorCommandDescriptor(unavailable).id }).errors).toEqual(['Select a layer first']);
+
+    // A program cannot open a menu, so the command the reason names comes with its id.
+    const subject = command({ group: 'Select', title: 'Subject', automation: editorCommandAutomationMeta('Select', 'Subject') });
+    const waiting = command({ enabled: false, disabledReason: 'Make a selection first, for example with Select ▸ Subject' });
+    expect(prepareEditorCommandExecution([subject, waiting], { id: editorCommandDescriptor(waiting).id }).errors).toEqual([
+      `${waiting.disabledReason!}. Select ▸ Subject is editor.select.subject.`]);
   });
 
   it('resolves a satisfied command without running it, and keeps every other gate', async () => {
@@ -216,5 +233,17 @@ describe('editor automation commands', () => {
       awaited: false,
       result: { status: 'applied' },
     });
+  });
+
+  it('allows omitting optional parameters while still validating them strictly when supplied', () => {
+    const specs: readonly EditorCommandParamSpec[] = [
+      { kind: 'text', maxLength: 100, minLength: 1, multiline: false, name: 'text' },
+      { integer: true, kind: 'number', max: 200, min: 6, name: 'size', optional: true },
+    ];
+    expect(parseEditorCommandParameters(specs, { text: 'Sale' })).toEqual({ ok: true, value: { text: 'Sale' } });
+    expect(parseEditorCommandParameters(specs, { size: 48, text: 'Sale' })).toEqual({ ok: true, value: { size: 48, text: 'Sale' } });
+    expect(parseEditorCommandParameters(specs, { size: 2, text: 'Sale' })).toEqual({ ok: false, code: 'params-out-of-bounds' });
+    expect(parseEditorCommandParameters(specs, { size: undefined, text: 'Sale' })).toEqual({ ok: false, code: 'params-invalid' });
+    expect(parseEditorCommandParameters(specs, { size: 48 })).toEqual({ ok: false, code: 'params-missing' });
   });
 });

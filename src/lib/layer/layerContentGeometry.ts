@@ -166,3 +166,26 @@ export function layerContentFittedTo(layer: Layer, bounds: ContentBox, fill: boo
   const size = { w: layer.size.w * factor, h: layer.size.h * factor };
   return { ...layerMovedToOffset(layer, { x: center.x - size.w / 2, y: center.y - size.h / 2 }), size };
 }
+
+/** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
+export function normalizedDegrees(degrees: number): number {
+  if (!Number.isFinite(degrees)) return 0;
+  const turned = ((degrees % 360) + 360) % 360;
+  const value = turned > 180 ? turned - 360 : turned;
+  return Math.abs(value) < 1e-9 ? 0 : value;
+}
+
+/** Smallest `axis` size that keeps the other side at least 1 px when proportions stay linked. */
+export function linkedLayerAxisMin(size: Size, axis: keyof Size): number {
+  const other: keyof Size = axis === 'w' ? 'h' : 'w';
+  return size[other] > 0 ? Math.max(1, size[axis] / size[other]) : 1;
+}
+
+/** Proportional `{ w, h }` when `axis` is set to `value`, or null when `value` would push the other side below 1 px. */
+export function proportionalLayerSize(size: Size, axis: keyof Size, value: number): Size | null {
+  if (!(size.w > 0) || !(size.h > 0) || !Number.isFinite(value) || value < linkedLayerAxisMin(size, axis)) return null;
+  const other: keyof Size = axis === 'w' ? 'h' : 'w';
+  // Multiply before dividing and floor at 1 so a value right on linkedLayerAxisMin never underflows to 0.9999999999999999.
+  const companion = Math.max(1, size[other] * value / size[axis]);
+  return axis === 'w' ? { w: value, h: companion } : { w: companion, h: value };
+}

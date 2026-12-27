@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 
 import { chosenBadgeColors, photoBadgeColors, type BadgeColors } from '@/lib/badge/badgeColors';
-import { BADGE_DESIGNS, badgeMeasure, badgePlaces, seatBadge, type BadgeDesign, type BadgePlace } from '@/lib/badge/badgeDesigns';
+import { BADGE_DESIGNS, badgeMeasure, seatBadge, type BadgeDesign, type BadgePlace } from '@/lib/badge/badgeDesigns';
 import { badgeWords } from '@/lib/badge/badgeWords';
-import { calmestPlace, colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
+import { colorUnder, type SmallPicture } from '@/lib/badge/calmCorner';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
-import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { colorName } from '@/lib/shell/colorName';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,7 +20,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { BadgeDrawing } from './BadgeDrawing';
 import { useBadgePanelStore } from './badgePanelStore';
-import { badgeForWords, badgeHolds, layOutBadge, makeBadge, ownBadgeWords, type BadgeRequest, type LaidOutBadge } from './makeBadge';
+import { badgeForWords, badgeHolds, badgeNeighbours, findBadgePlace, layOutBadge, makeBadge, ownBadgeWords, type BadgeRequest, type LaidOutBadge } from './makeBadge';
 
 /** Drawn at four times the tile's size: type sizes are whole numbers, and small ones would crowd the badge's ends. */
 const TILE = { w: 416, h: 336 };
@@ -140,7 +139,7 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
     const found = new Map<string, { design?: BadgeDesign; measure?: number; place: BadgePlace; under: string | null }>();
     if (!document) return found;
     const frame = { w: document.width, h: document.height }, measure = badgeMeasure(frame);
-    const taken = document.layers.filter((layer) => layer !== own && (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
+    const taken = badgeNeighbours(document, own);
     for (const design of BADGE_DESIGNS) {
       const sized = own?.text && badgeForWords(design, own.text, frame);
       if (own && sized) {
@@ -152,10 +151,7 @@ export function BadgePanel({ onOpenChange, open }: { onOpenChange: (open: boolea
         found.set(design.id, { ...sized, place: { corner: 'top-left', slide: { x: x - box.x, y: y - box.y } }, under: read ? colorUnder(read.picture, document.width, { ...box, x, y }) : null });
         continue;
       }
-      const kinds = badgePlaces(design, frame, measure).map((kind) => kind.map((place) => ({ place, box: seatBadge(design, frame, place, measure).box })));
-      if (!read) { found.set(design.id, { place: kinds[0]![0]!.place, under: null }); continue; }
-      const { box, place } = calmestPlace(read.picture, frame, kinds, taken, measure * 0.14);
-      found.set(design.id, { place, under: colorUnder(read.picture, document.width, box) });
+      found.set(design.id, findBadgePlace(design, frame, measure, read?.picture ?? null, taken));
     }
     return found;
   }, [document, own, read]);

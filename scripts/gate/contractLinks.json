@@ -131,6 +131,12 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "scripts/command-reader/commandSentences.test.ts",
+      "reason": "Reads the example sentences and the command catalog, so every command of the app has sentences Ask can learn from.",
+      "include": ["^scripts/command-reader/", "^src/lib/automation/recipe/editorCommandCatalogPin", "^src/lib/command/learned/"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "scripts/standin/boundary.test.ts",
       "reason": "Scans scripts/standin/*.ts to enforce the stand-in engine no-outbound boundary.",
       "include": ["^scripts/standin/.*\\.ts$"],
