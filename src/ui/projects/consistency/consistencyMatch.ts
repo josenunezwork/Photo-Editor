@@ -27,15 +27,28 @@ export interface SetMatch {
 /** `mixed`: the photos share no plain backdrop, so nothing here says what alike would be. `alike`: nothing to change. */
 export type SetMatchAnswer = SetMatch | { readonly none: 'mixed' | 'few' | 'alike'; readonly leftOut: SetMatch['leftOut'] };
 
+/**
+ * The backdrop most of the photos nearly have, or else the one closest to all of them: always one that a photo really has,
+ * as a middle taken channel by channel can be a color that none of them shows.
+ */
+function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals['backdrop'] {
+  const colors = photos.flatMap(({ measurement: { kind, backdrop } }) => kind === 'plain' && backdrop ? [backdrop] : []);
+  const apart = colors.map(color => colors.map(other => Math.abs(luma(...color) - luma(...other)) + tintDistance(tintOf(color), tintOf(other))));
+  const alike = apart.map(row => row.filter(gap => gap < 0.025).length), most = Math.max(0, ...alike);
+  const rank = (i: number) => (most > 1 ? alike[i]! * 1000 : 0) - apart[i]!.reduce((sum, gap) => sum + gap, 0);
+  return colors[colors.reduce((best, _, i) => rank(i) > rank(best) ? i : best, 0)] ?? null;
+}
+
 const middle = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
 
 export function matchSet(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string): SetMatchAnswer {
-  const { normals, bands } = consistencyNormals(photos, target);
+  const { normals: shared, bands } = consistencyNormals(photos, target);
   if (photos.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
-  if (normals.backdropKind !== 'plain' || !normals.backdrop) return { none: 'mixed', leftOut: [] };
-  const backdrop = normals.backdrop, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
+  const backdrop = target.kind === 'set' ? agreedBackdrop(photos) : shared.backdrop;
+  if (shared.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
+  const normals: ConsistencyNormals = { ...shared, backdrop, tint: tintOf(backdrop) }, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
   const plain = others.filter(photo => photo.measurement.kind === 'plain');
   const slope = Math.max(SEEN_SLOPE, middle(plain.map(photo => photo.measurement.uneven ?? 0)) + 0.05);
   const newBackdrop: AskSetBackgroundFillIntent = {

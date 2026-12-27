@@ -128,6 +128,17 @@ function touchesFrame({ width, height, data }: Pixels, backdrop: Rgb): boolean {
   return side(0, 1, width) || side((height - 1) * width, 1, width) || side(0, width, height) || side(width - 1, width, height);
 }
 
+/**
+ * The photo as it would be with its backdrop at one light gray. How far a soft shadow stands off its backdrop depends on
+ * the photo's light, so without this one product measures a tenth larger or smaller in a darker or a tinted photo.
+ */
+function inOneLight(photo: Pixels, backdrop: Rgb): Pixels {
+  if (Math.min(...backdrop) < 90) return photo;
+  const data = new Uint8Array(photo.data), tables = backdrop.map(channel => Uint8Array.from({ length: 256 }, (_, v) => Math.min(255, Math.round(v * 236 / channel))));
+  for (let p = 0; p < data.length; p += 4) for (let c = 0; c < 3; c++) data[p + c] = tables[c]![data[p + c]!]!;
+  return { ...photo, data };
+}
+
 /** `fine` is the photo at up to 640 px, for its edges; `coarse` the same photo at up to 320 px, for everything else. */
 export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidth: number, sourceHeight: number): ConsistencyMeasurement {
   const { width, height, data } = coarse, count = width * height;
@@ -135,11 +146,12 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   for (let p = 3; p < data.length; p += 4) if (data[p]! <= 16) clear++;
   const cutout = clear >= count * 0.01;
   const backdrop = cutout ? null : readBackdrop(coarse);
-  const subject = cutout || backdrop ? deriveClassicalSubject({ width, height, rgba: data }) : null;
-  const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (backdrop !== null && touchesFrame(coarse, backdrop.rgb));
+  const lit = backdrop ? inOneLight(coarse, backdrop.rgb) : coarse, litBackdrop: Rgb | null = backdrop && (lit === coarse ? backdrop.rgb : [236, 236, 236]);
+  const subject = cutout || backdrop ? deriveClassicalSubject({ width, height, rgba: lit.data }) : null;
+  const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, litBackdrop));
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
-  const cut = alpha && wholeProductBounds(alpha, coarse);
-  const box = cut ?? (backdrop && backdrop.uneven <= 0.1 ? contrastBox(coarse, backdrop.rgb) : null);
+  const cut = alpha && wholeProductBounds(alpha, lit);
+  const box = cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];
   let sum = 0, visible = 0, productPixels = 0;

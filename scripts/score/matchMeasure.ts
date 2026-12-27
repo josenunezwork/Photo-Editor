@@ -15,6 +15,8 @@ export interface Apart {
   readonly tones: number; readonly color: number;
   readonly backdrop: Lab; readonly wasBackdrop: Lab; readonly slope: number; readonly wasSlope: number;
   readonly size: number; readonly right: number; readonly down: number; readonly turn: number; readonly shape: number;
+  /** The product's longer side in parts of the photo's shorter one, and where its middle is. */
+  readonly fill: number; readonly x: number; readonly y: number;
   /** How well the edges lie on each other, 1 is all: low means that the product is damaged or was not found. */
   readonly found: number;
 }
@@ -112,7 +114,7 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     light: middle(light), a: middle(a), b: middle(b), tones: spread(has) / Math.max(1, spread(had)), color: (mean(hasColor) + 4) / (mean(hadColor) + 4),
     backdrop: back.color, wasBackdrop: before.color, slope: back.slope, wasSlope: before.slope,
     size: frame(now) * best.scale / frame(was), right: best.x / now.width - midX / width, down: best.y / now.height - midY / height, turn: best.turn,
-    shape: now.width / now.height, found: top,
+    shape: now.width / now.height, fill: long * best.scale / Math.min(now.width, now.height), x: best.x / now.width, y: best.y / now.height, found: top,
   };
 }
 
@@ -123,11 +125,15 @@ const range = (values: readonly number[]) => Math.max(...values) - Math.min(...v
 const farthest = (points: readonly (readonly number[])[]) => Math.max(0, ...points.flatMap((p, i) => points.slice(i + 1).map(o => Math.hypot(...p.map((v, c) => v - o[c]!)))));
 export interface Unlike { readonly light: number; readonly tint: number; readonly backdrop: number; readonly slope: number; readonly size: number; readonly place: number; readonly turn: number; readonly tones: number; readonly color: number; readonly shape: number; readonly wrongTint: number; readonly wrongLight: number; readonly found: number }
 
+/** Alike in size and place: as they were before the harm, or all equally large, or all in the same place. */
+const sizeRange = (set: readonly Apart[]) => Math.min(range(set.map(p => Math.log(p.size))), range(set.map(p => Math.log(p.fill))));
+const placeRange = (set: readonly Apart[]) => Math.min(Math.max(range(set.map(p => p.right)), range(set.map(p => p.down))), Math.max(range(set.map(p => p.x)), range(set.map(p => p.y))));
+
 /** How far the photos of one set are from each other, and how far the product colors are from what they were. */
 export function unlike(set: readonly Apart[]): Unlike {
   return {
     light: range(set.map(p => p.light)), tint: farthest(set.map(p => [p.a, p.b])), backdrop: farthest(set.map(p => p.backdrop)), slope: Math.max(...set.map(p => p.slope - p.wasSlope)),
-    size: range(set.map(p => Math.log(p.size))), place: Math.max(range(set.map(p => p.right)), range(set.map(p => p.down))), turn: range(set.map(p => p.turn)), tones: range(set.map(p => p.tones)), color: range(set.map(p => p.color)), shape: range(set.map(p => Math.log(p.shape))),
+    size: sizeRange(set), place: placeRange(set), turn: range(set.map(p => p.turn)), tones: range(set.map(p => p.tones)), color: range(set.map(p => p.color)), shape: range(set.map(p => Math.log(p.shape))),
     wrongTint: Math.max(...set.map(p => Math.hypot(p.a, p.b))), wrongLight: Math.max(...set.map(p => Math.abs(p.light))), found: Math.min(...set.map(p => p.found)),
   };
 }

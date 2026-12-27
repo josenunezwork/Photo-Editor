@@ -7,13 +7,14 @@
  *   … --only <text>            sets whose kind matches this pattern; --sets 3,14 names them by number
  *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"; several with / between them
  *   … --out <folder>           writes each set as pictures (was, harmed, now) and `sets.json`; --read <folder> prints that table again
- *   … --pages 4                windows side by side; --browser <address> uses a browser that already runs
+ *   … --pages 4                windows side by side; --browser <address> uses a browser that already runs, and the
+ *                              windows of the app that are open in it
  * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { chromium, type Page } from '@playwright/test';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { apart, complaints, picture, unlike, type Apart, type Unlike } from './matchMeasure';
 import type { Built, Read, Scene } from './matchScene';
@@ -192,18 +193,20 @@ async function main(): Promise<void> {
   const running = option('--browser'), origin = new URL(url).origin, results: Result[] = [];
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
   // Every window has a library of its own: in a shared one, adding photos in one window holds up the others.
-  const openContext = async () => {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+  const fence = async (context: BrowserContext) => {
     await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
     await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
-    return context;
   };
-  const work = async () => {
-      const context = await openContext();
-      const openPage = async () => {
-        const page = await context.newPage();
+  const kept = running ? browser.contexts()[0]!.pages().filter(page => page.url().startsWith(origin)) : [];
+  if (kept.length) await fence(browser.contexts()[0]!);
+  const work = async (_: unknown, place: number) => {
+      const old = kept[place], context = old ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+      if (context) await fence(context);
+      const openPage = async (again = false) => {
+        const page = old ?? await context!.newPage();
         page.setDefaultTimeout(120_000);
-        await page.goto(url, { waitUntil: 'commit' });
+        if (old) { await page.setViewportSize({ width: 1440, height: 900 }); await page.emulateMedia({ colorScheme: 'dark' }); }
+        if (!old || again) await page.goto(url, { waitUntil: 'commit' });
         await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 240_000 });
         await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
         await page.addScriptTag({ type: 'module', content: IN_PAGE });
@@ -216,12 +219,13 @@ async function main(): Promise<void> {
         catch (error) {
           console.error(`${next.index.toString()} ${next.one.kind} (${next.road}): ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
           if (out) await page.screenshot({ path: join(out, `${next.index.toString()}-stuck.png`) }).catch(() => undefined);
-          await page.close(); page = await openPage();
+          if (!old) await page.close();
+          page = await openPage(true);
         }
       }
-      await context.close();
+      await context?.close();
   };
-  try { await Promise.all(Array.from({ length: Math.min(waiting.length, Number(option('--pages') ?? 4)) }, work)); }
+  try { await Promise.all(Array.from({ length: Math.min(waiting.length, kept.length || Number(option('--pages') ?? 4)) }, work)); }
   finally { if (!running) await browser.close(); }
   results.sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'sets.json'), JSON.stringify(results));
