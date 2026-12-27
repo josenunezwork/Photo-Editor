@@ -32,6 +32,7 @@ export const PASSPORT_COPY = {
   noSubjectHint: 'No head found. Drag the lines into place.',
   sheetPrintHint: 'In the print window, choose no margins and actual size.',
   rulesOf: (source: string) => `Rules: ${source}. Check them before you print.`,
+  applicationNoRules: 'No official rules. If you were given a size, choose Own size.',
   customCheckBeforePrint: 'Check the size rules before you print.',
   prepareFailed: 'Could not prepare the passport photo. Try again.',
   sheetTooLarge: (paperName: string) => `Too large for ${paperName}. Choose A4 or Letter.`,

@@ -2,10 +2,11 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { LibraryProject } from '@/lib/library/types';
-import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { ProjectSampleOption, ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import type { ProjectSampleSubject } from '@/ui/projects/project-methods-lazy/projectMethodSampleSubject';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { readSource, useProjectLookAuthoring, type ProjectLookSaved } from './useProjectLookAuthoring';
+import { chooseSubstituteSample, firstSamplePhotos, preferProjectSampleOptions, readSource, useProjectLookAuthoring, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 // Drives Look authoring with no dialog mounted, through the same calls the Make These Consistent dialog makes:
 // choose samples, Continue, Try on Samples, replace one sample, try the newcomer, accept, Save.
@@ -227,4 +228,96 @@ it('sets quotaBlocked when saving hits the 12-version limit and clears it on a s
   await act(async () => { await result.current.save(); });
   expect(result.current.quotaBlocked).toBe(false);
   expect(onLookSaved).toHaveBeenCalledTimes(1);
+});
+
+it('firstSamplePhotos skips edited and rejected photos when enough untouched remain, and keeps remaining untouched first below batch size', () => {
+  const makeDoc = (id: string, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
+    id, title: id, width: 1200, height: 800, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: `t-${id}` }, ...over,
+  });
+  const makeEdited = (id: string) => makeDoc(id, {
+    layerCount: 3,
+    versions: [{ id: 'v1', tileDocumentId: `old-${id}`, savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: id, width: 1200, height: 800, layerCount: 1 }],
+  });
+
+  // 5 of 12 edited: seed contains only untouched photos.
+  const fiveEdited = Array.from({ length: 12 }, (_, i) => i < 5 ? makeEdited(`p${i}`) : makeDoc(`p${i}`));
+  expect(firstSamplePhotos(fiveEdited, null).every(p => Number(p.id.slice(1)) >= 5)).toBe(true);
+
+  // 9 of 12 edited (3 untouched + 1 reject + 8 edited): takes all 3 untouched plus 1 edited, no reject.
+  const nineEdited = Array.from({ length: 12 }, (_, i) =>
+    i === 0 ? makeDoc(`p${i}`, { flag: 'reject' }) : i < 9 ? makeEdited(`p${i}`) : makeDoc(`p${i}`));
+  const nineSeed = firstSamplePhotos(nineEdited, null).map(p => p.id);
+  expect(nineSeed).toHaveLength(4);
+  expect(nineSeed.slice(0, 3)).toEqual(['p9', 'p10', 'p11']);
+  expect(nineSeed).not.toContain('p0');
+
+  // 10 of 12 edited (2 untouched + 1 reject + 9 edited): takes both untouched plus 2 edited, no reject.
+  const tenEdited = Array.from({ length: 12 }, (_, i) =>
+    i === 0 ? makeDoc(`p${i}`, { flag: 'reject' }) : i < 10 ? makeEdited(`p${i}`) : makeDoc(`p${i}`));
+  const tenSeed = firstSamplePhotos(tenEdited, null).map(p => p.id);
+  expect(tenSeed).toHaveLength(4);
+  expect(tenSeed.slice(0, 2)).toEqual(['p10', 'p11']);
+  expect(tenSeed).not.toContain('p0');
+
+  // 12 of 12 edited (1 reject + 11 edited): still keeps rejects out.
+  const allEdited = Array.from({ length: 12 }, (_, i) =>
+    i === 0 ? makeEdited(`p${i}`) : makeEdited(`p${i}`)).map((p, i) => i === 0 ? { ...p, flag: 'reject' as const } : p);
+  expect(firstSamplePhotos(allEdited, null).map(p => p.id)).not.toContain('p0');
+});
+
+it('preferProjectSampleOptions applies edited preference before modal-size narrowing', () => {
+  const makeOpt = (id: string, width: number, height: number, flags: { edited?: true; rejected?: true } = {}): ProjectSampleOption => {
+    const digest = id.padStart(64, '0');
+    return {
+      sample: {
+        id, sourceIdentity: id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
+        width, height, decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null,
+      },
+      group: 'Plain background', alpha: 0, plainBackground: 0.9, tone: 0.5, materialRisk: null, subjectConfidence: null,
+      hasPreview: true, subjectRefusal: null, ...flags,
+    };
+  };
+  // 5 edited square photos (modal 1600x1600) + 4 untouched photos of varied sizes.
+  const fiveEditedSquare = [
+    ...Array.from({ length: 5 }, (_, i) => makeOpt(`e${i}`, 1600, 1600, { edited: true })),
+    makeOpt('u0', 1200, 900),
+    makeOpt('u1', 900, 1400),
+    makeOpt('u2', 1500, 1000),
+    makeOpt('u3', 1100, 1300),
+  ];
+  const sizes = fiveEditedSquare.map(o => o.sample);
+  expect(preferProjectSampleOptions(fiveEditedSquare, sizes).map(o => o.sample.id)).toEqual(['u0', 'u1', 'u2', 'u3']);
+
+  // 10 edited square + 2 untouched varied-size: preserves both untouched photos alongside the modal edited ones.
+  const tenEditedSquare = [
+    ...Array.from({ length: 10 }, (_, i) => makeOpt(`e${i}`, 1600, 1600, { edited: true })),
+    makeOpt('u0', 1200, 900),
+    makeOpt('u1', 900, 1400),
+  ];
+  const tenPool = preferProjectSampleOptions(tenEditedSquare, tenEditedSquare.map(o => o.sample)).map(o => o.sample.id);
+  expect(tenPool.slice(0, 2)).toEqual(['u0', 'u1']);
+  expect(tenPool.length).toBe(12);
+});
+
+it('chooseSubstituteSample prefers unedited over edited and falls through if an unedited candidate already failed checks', () => {
+  const makeOpt = (id: string, flags: { edited?: true; rejected?: true } = {}): ProjectSampleOption => {
+    const digest = id.padStart(64, '0');
+    return {
+      sample: {
+        id, sourceIdentity: id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
+        width: 1200, height: 1200, decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null,
+      },
+      group: 'Plain background', alpha: 0, plainBackground: 0.9, tone: 0.5, materialRisk: null, subjectConfidence: null,
+      hasPreview: true, subjectRefusal: null, ...flags,
+    };
+  };
+  const opts = [makeOpt('s1'), makeOpt('s2'), makeOpt('s3'), makeOpt('r1', { rejected: true }), makeOpt('e1', { edited: true }), makeOpt('u4')];
+  expect(chooseSubstituteSample(opts, ['s1', 's2', 's3'], [], null, { width: 1200, height: 1200 })).toBe('u4');
+
+  // If u4 was already checked and refused, fall through to e1 rather than returning undefined.
+  const failedU4 = new Map<string, ProjectSampleSubject | null>([
+    ['u4', { subjectConfidence: 0, subjectRefusal: 'no-subject', framing: null } as unknown as ProjectSampleSubject],
+  ]);
+  expect(chooseSubstituteSample(opts, ['s1', 's2', 's3'], [], failedU4, { width: 1200, height: 1200 })).toBe('e1');
 });

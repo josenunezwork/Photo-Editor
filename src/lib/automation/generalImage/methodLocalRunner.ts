@@ -1708,7 +1708,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
       ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
       : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' || subject?.route === PERSON_OUTLINE_ROUTE
-        ? 2
+        ? Math.max(2, subject.things ?? 1)
         : 1;
     // Base flecks this device's own cutout kept widen the framing box and hold the photo as ink islands. Only tiny pieces
     // within two wide gaps of the product go (the flecks measured on held photos); badges, far pieces and any matte a

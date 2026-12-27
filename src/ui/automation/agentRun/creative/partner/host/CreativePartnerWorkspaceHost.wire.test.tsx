@@ -465,6 +465,24 @@ describe('a discarded draft can come back', () => {
     act(() => { effects.props!.onInput({ type: 'submit', text: 'cooler', context: checked.inputContext }); });
     await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
   });
+
+  it('saying thanks over a strength-adjusted draft keeps the chosen strength for Discard then Bring back', async () => {
+    const { checked, stub } = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'set-strength', percent: 60, context: checked.inputContext! }); });
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'thanks', context: checked.inputContext }); });
+    expect(messages().at(-1)?.reply).toBe('You’re welcome. What would you like to change next?');
+    act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+    stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+    await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+    stub.dispatch.mockClear();
+    let rev = checked.viewRevision + 2;
+    stub.dispatch.mockImplementation(() => {
+      stub.setView({ ...checked, viewRevision: rev++ });
+      return { code: 'accepted' as const };
+    });
+    act(() => { hooks().onBringBack!(); });
+    await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'set-strength', percent: 60 })));
+  });
 });
 
 describe('project Ask routes look words to the look on the page first', () => {

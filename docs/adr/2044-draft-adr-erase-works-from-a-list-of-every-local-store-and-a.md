@@ -53,7 +53,8 @@ for good left its runs, prepared photos, imported originals and Ask words on the
 | Private files | gimpshop-imported-originals | original photos | missed | erased, except those a saved project uses |
 | Private files | gimpshop-photo-pages, gimpshop-undo-spill | open photo and undo pixels | missed | erased, except another open window's |
 | Private files | batch-export-zips, recorded-export-staging | exports being zipped | missed | erased |
-| Cache | gimpshop-local-models-v1, gimpshop-shell:*, gimpshop-room-test:* | models, app files | kept, unsaid | kept, and the dialog says so |
+| Cache | gimpshop-shell:*, gimpshop-room-test:* | app files | kept, unsaid | kept, and the dialog says so |
+| Cache | gimpshop-local-models-v1 | models | kept, unsaid | erased since 2026-12-27, as the large fill model is: their yes is erased too |
 | Keys | gimpshop:*, gimpshop.* | preferences, Ask words, choices | erased | erased |
 | Keys | gimpshop-* | markers | missed | erased |
 

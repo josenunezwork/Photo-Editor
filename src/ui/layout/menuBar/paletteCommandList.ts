@@ -23,6 +23,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CORNER_RADIUS_LABEL, focusToolOption } from '@/ui/layout/focusToolOption';
 import { arrangePaletteCommands } from '@/ui/layout/menuBar/arrangePaletteCommands';
 import { darkenPaletteCommands } from '@/ui/layout/menuBar/darkenPaletteCommands';
+import { quickPhotoEditCommands } from '@/ui/layout/menuBar/quickPhotoEditCommands';
 import { steadyPaletteCommands } from '@/ui/canvas/hand/steadyOptions';
 import { menuCommandTitle, menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { plainRowOriginalLabel, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
@@ -283,7 +284,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     });
   }
 
-  paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions), ...steadyPaletteCommands(useEditorStore.getState()));
+  paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions), ...quickPhotoEditCommands(actions), ...steadyPaletteCommands(useEditorStore.getState()));
 
   paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 

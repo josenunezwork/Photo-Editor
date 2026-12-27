@@ -5,6 +5,7 @@ export {
   projectArchiveLookupCount as askSetArchiveLookupCount,
   projectLinkedRevertCheckCount as askSetLinkedRevertCheckCount,
   projectRevertLinkHoldsOriginal as askSetRevertLinkHoldsOriginal,
+  projectRevertLinkVerifiedFile as askSetRevertLinkVerifiedFile,
   planProjectHeadRevert as planAskSetProjectRevert,
 } from '@/lib/library/projectHeadRevert';
 export type {

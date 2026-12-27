@@ -10,6 +10,8 @@ export interface QuickSelectGesturePorts {
   readonly source: (document: Document) => QuickSelectSource | null;
   readonly preview: (selection: Selection | null) => void;
   readonly failed: () => void;
+  /** Lets the object finder read the photo ahead of the first click, where it is on this device. */
+  readonly prepareThing: (document: Document) => Promise<void>;
   /** Shows the whole thing under a document pixel, and once more where that was only a part of it. */
   readonly findThing: (document: Document, point: LocalPoint, show: (thing: Selection) => void, signal: AbortSignal) => Promise<void>;
 }
@@ -93,6 +95,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         warmedRef.current = document;
         // The press reports a failure; getting ready early may fail quietly.
         void controller().then((ready) => ready.warm()).catch(() => undefined);
+        void portsRef.current.prepareThing(document).catch(() => undefined);
       },
       begin: (event, point, { size, subtract }) => {
         const { document } = useEditorStore.getState();

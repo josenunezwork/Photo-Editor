@@ -2,7 +2,11 @@ import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import {
+  analysePhotoStatistics,
+  sampleSelectionCoverage,
+  type PhotoStatistics,
+} from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
@@ -148,15 +152,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
                   : live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
                 if (!sample || token !== generation) return;
                 const selection = live.document.selection;
-                let coverage: Uint8Array | undefined;
-                if (selection) {
-                  coverage = new Uint8Array(sample.width * sample.height);
-                  for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
-                    const sx = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / sample.width));
-                    const sy = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / sample.height));
-                    coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
-                  }
-                }
+                const coverage = selection ? sampleSelectionCoverage(selection, sample.width, sample.height) : undefined;
                 let whole: PhotoStatistics | null = null;
                 let selected: PhotoStatistics | null = null;
                 if (askPreparationWorkerAvailable()) {

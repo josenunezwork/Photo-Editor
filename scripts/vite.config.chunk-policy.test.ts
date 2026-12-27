@@ -477,6 +477,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
+        'src/lib/segmentation/thingOrPerson.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
         'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
@@ -925,6 +926,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/nlm.ts',
   'src/lib/pixelOps/normalMap.ts',
   'src/lib/pixelOps/photoDehaze.ts',
+  'src/lib/pixelOps/photoDeblur.ts',
   'src/lib/pixelOps/photoDenoise.ts',
   'src/lib/pixelOps/pixelArt.ts',
   'src/lib/pixelOps/pixelSort.ts',
@@ -1669,6 +1671,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/plainPaper.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/pointObjectParts.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
@@ -1682,6 +1685,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/toneMatch.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneSampling.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1714,6 +1718,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1740,6 +1745,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx': ['agent-ask-numbers', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
@@ -2084,8 +2090,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/carryBackdropOn.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts': ['menu-rare-ask-object-finder', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2326,6 +2330,8 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/wordsAndPictures.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'agent-image-kernels', match: 'exact', path: 'src/lib/marketplace/backdropSampler.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -2921,6 +2927,8 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/plainPaper.ts',
+  'src/lib/marketplace/wordsAndPictures.ts',
 ];
 
 const CULL_PREVIEW_SOURCES: readonly string[] = [
@@ -3242,7 +3250,17 @@ describe('the project page sections of waves 3 and 4', () => {
   it('keeps numeric crop and angle-rotation commands in their own on-demand chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/dialogs/cropGeometryCommands.ts', mode)).toBe('menu-rare-crop-commands');
+      expect(manualChunkForPinnedSource('/project/src/tools/surePerspective.ts', mode)).toBe('menu-rare-sure-perspective');
     }
     expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('menu-rare-sure-perspective')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps quick photo edit runner in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.ts', mode)).toBe('menu-rare-quick-photo-edit');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.worker.ts', mode)).toBe('menu-rare-quick-photo-edit');
+    }
+    expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });

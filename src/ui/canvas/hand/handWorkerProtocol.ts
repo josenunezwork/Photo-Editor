@@ -14,7 +14,7 @@ import type { FoundFold } from '@/tools/paint/healAlong';
 
 /** What the page asks of the hand's worker: one plan, then only what it asks for in between: fills, natural colors, hair, folds, exact tools and looks at a healed line. */
 export type HandWorkerAsk =
-  | { readonly kind: 'play'; readonly req: number; readonly photo: HandPhoto; readonly plan: HandPlan; readonly things: readonly (HandThing | null)[] }
+  | { readonly kind: 'play'; readonly req: number; readonly photo: HandPhoto; readonly plan: HandPlan; readonly things: readonly (HandThing | null)[]; /** The large fill model is on this device. */ readonly isLarge?: boolean }
   | { readonly kind: 'filled'; readonly id: number; readonly pixels: Uint8ClampedArray | null }
   | { readonly kind: 'colored'; readonly id: number; readonly patch: HandPatch | null }
   | { readonly kind: 'matched'; readonly id: number; readonly light: MatchedLight | null }

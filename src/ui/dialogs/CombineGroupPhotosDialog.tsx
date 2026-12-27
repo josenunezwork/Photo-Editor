@@ -8,6 +8,7 @@ import type { GroupPhotoInput, GroupPhotoPick, PreviewSeamOutline } from '@/lib/
 import {
   CombineGroupWorkerClient, type AlignedGroupResult, type CombineProgress, type RenderedGroupTile,
 } from '@/lib/combineGroup/combineGroupWorkerClient';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -23,6 +24,7 @@ import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
 import { PhotoWorkProgress } from './MultiPhotoPickStage';
 import { drawRgbaToCanvas, isAbortError, isPhotoFile, readOpenTabPhotos } from './multiPhotoDocument';
 import { useDialogVisit } from './useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from './useLeaveQuestion';
 
 const PICK_WIDTH_CLASS = 'w-[min(680px,calc(100vw-32px))]';
 const EDIT_WIDTH_CLASS = 'w-[min(1100px,calc(100vw-32px))]';
@@ -63,6 +65,7 @@ function CombineGroupBody({
   onActiveSpotChange,
   onCancel,
   onDone,
+  onLeaveBody,
   onPhaseChange,
   onSubtitle,
   open,
@@ -73,6 +76,7 @@ function CombineGroupBody({
   readonly onActiveSpotChange: (active: boolean) => void;
   readonly onCancel: () => void;
   readonly onDone: () => void;
+  readonly onLeaveBody: (body: string | null) => void;
   readonly onPhaseChange: (wide: boolean, busy: boolean) => void;
   readonly onSubtitle: (text: string) => void;
   readonly open: boolean;
@@ -192,6 +196,13 @@ function CombineGroupBody({
     onActiveSpotChange(phase.kind === 'edit' && !isBuilding && activeSpot !== null);
   }, [activeSpot, isBuilding, onActiveSpotChange, phase.kind]);
 
+  useEffect(() => {
+    if (photos.length === 0) { onLeaveBody(null); return; }
+    const parts = [countNoun(photos.length, 'photo')];
+    if (phase.kind === 'edit' && currentEdit.picks.length > 0) parts.push(countNoun(currentEdit.picks.length, 'change'));
+    onLeaveBody(LEAVE_QUESTION_COPY.body(parts));
+  }, [currentEdit.picks.length, onLeaveBody, phase.kind, photos.length]);
+
   const pushSnapshot = useCallback((next: EditSnapshot) => {
     setEditNotice(null);
     setHistory((prev) => [...prev.slice(0, historyIdx + 1), next]);
@@ -227,6 +238,7 @@ function CombineGroupBody({
     if (phase.kind !== 'edit' || isBuilding) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && activeSpot) {
+        if (event.target instanceof Element && event.target.closest('[role="alertdialog"]')) return;
         event.preventDefault();
         event.stopPropagation();
         setActiveSpot(null);
@@ -1189,6 +1201,9 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hasActiveSpot, setHasActiveSpot] = useState(false);
+  const [leaveState, setLeaveState] = useState<{ visit: unknown; body: string | null }>({ visit: null, body: null });
+  const leaveBody = leaveState.visit === visit ? leaveState.body : null;
+  const setLeaveBody = useCallback((body: string | null) => setLeaveState({ visit, body }), [visit]);
   const [footer, setFooter] = useState<React.ReactNode>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per open visit, matching PhotoLayoutDialog.
   const openPhotos = useMemo(() => (open ? readOpenTabPhotos() : []), [visit]);
@@ -1199,33 +1214,38 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
   }, []);
   // The same function at every render: the body sets the footer anew when it changes, and that renders this window again.
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const leave = useLeaveQuestion({ open, hasWork: !busy && leaveBody !== null, body: leaveBody ?? '', onLeave: close });
 
   return (
-    <Dialog
-      dismissable={!busy}
-      escapeDismissable={!busy && !hasActiveSpot}
-      footer={footer}
-      icon={Layers}
-      initialFocusRef={chooseRef as RefObject<HTMLElement>}
-      onOpenChange={onOpenChange}
-      open={open}
-      subtitle={subtitle}
-      surfaceWidthClass={wide ? EDIT_WIDTH_CLASS : PICK_WIDTH_CLASS}
-      title={COPY.title}
-      tone="tool"
-    >
-      <CombineGroupBody
-        chooseRef={chooseRef}
-        key={visit}
-        onActiveSpotChange={setHasActiveSpot}
-        onCancel={close}
-        onDone={close}
-        onPhaseChange={handlePhaseChange}
-        onSubtitle={setSubtitle}
+    <>
+      <Dialog
+        dismissable={!busy}
+        escapeDismissable={!busy && !hasActiveSpot}
+        footer={footer}
+        icon={Layers}
+        initialFocusRef={chooseRef as RefObject<HTMLElement>}
+        onOpenChange={(next) => { if (!next) { if (busy) close(); else leave.ask(); } else onOpenChange(true); }}
         open={open}
-        openPhotos={openPhotos}
-        registerFooter={setFooter}
-      />
-    </Dialog>
+        subtitle={subtitle}
+        surfaceWidthClass={wide ? EDIT_WIDTH_CLASS : PICK_WIDTH_CLASS}
+        title={COPY.title}
+        tone="tool"
+      >
+        <CombineGroupBody
+          chooseRef={chooseRef}
+          key={visit}
+          onActiveSpotChange={setHasActiveSpot}
+          onCancel={close}
+          onDone={close}
+          onLeaveBody={setLeaveBody}
+          onPhaseChange={handlePhaseChange}
+          onSubtitle={setSubtitle}
+          open={open}
+          openPhotos={openPhotos}
+          registerFooter={setFooter}
+        />
+      </Dialog>
+      {leave.question}
+    </>
   );
 }

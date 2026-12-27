@@ -20,7 +20,7 @@ How to work
    The untouched photo and strokes stay in RESULT.hand.json: play on RESULT adds strokes without re-encoding, and --out may name RESULT again. Each stroke prints what was measured; --sheet writes 100% before-beside-after close-ups (RESULT.sheet.jpg). look RESULT --compare (or --draft) shows another box.
 3. Change one stroke without redoing the rest:
    npm --silent run hand -- adjust RESULT --stroke N --strength 0.6 | --off | --redo PART.json
-4. Stop as soon as the close-ups look clean. Three rounds max. Worse? Revert with adjust.
+4. Stop once the close-ups look clean. Three rounds max. Worse? Revert with adjust.
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
@@ -40,9 +40,10 @@ exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   first choice
 heal (spot)   {"tool":"heal","path":[[240,180]]}
 heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
 heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}
-lighten       {"tool":"lighten","area":true,"like":[250,420],"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
+lighten      {"tool":"lighten","area":true,"like":[250,420],"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
 darken        {"tool":"darken","area":true,"corners":true,"keep":"white","amount":1.8,"soft":64,"path":[[-200,-200],[300,-200],[260,250],[-200,330]]}
 darken (shadow) {"tool":"darken","lightFrom":"left","path":[[200,410],[240,428],[300,434],[360,429],[400,412]]}
+level         {"tool":"level","area":true,"soft":30,"amount":0.6,"path":[[220,180],[340,175],[330,290],[210,280]]}
 tint          {"tool":"tint","area":true,"hold":"edge","soft":2,"color":"#1a3560","amount":0.85,"path":[[140,260],[260,240],[380,290],[360,360],[130,350]]}
 paint (line)  {"tool":"paint","like":[90,300],"path":[[110,290],[240,250]]}   a broken line: from where it stops to where it goes on
 paint (write) {"tool":"paint","write":"mine","hand":"friendly","pen":"brush","color":"#ffffff","size":44,"path":[[420,180],[560,175]]}

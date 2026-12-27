@@ -31,6 +31,7 @@ import {
   PASSPORT_PPI,
   PASSPORT_RULE_ORDER,
   PASSPORT_RULES,
+  passportExportFileName,
   passportOutputPixels,
   resolvePassportRule,
   sourceReadbackRect,
@@ -642,16 +643,11 @@ function PassportPhotoBody({
       if (signal.aborted) return;
       const base = stripExportExtension(doc.name || 'photo');
       const ext = exportExtension(format);
-      const slug = rule.id === 'custom'
-        ? `${Math.round(rule.widthMm)}-${Math.round(rule.heightMm)}mm`
-        : rule.id;
-      const fileName = mode === 'sheet'
-        ? `${base}-passport-${slug}-${paper}.${ext}`
-        : `${base}-passport-${slug}.${ext}`;
+      const fileName = passportExportFileName(base, rule, mode, paper, ext);
       downloadBlob(blob, fileName);
       setStatusNotice(COPY.saved(fileName));
     });
-  }, [doc, format, mode, paper, renderExportBlob, rule.heightMm, rule.id, rule.widthMm, runBusyWork, sheetLayout.count]);
+  }, [doc, format, mode, paper, renderExportBlob, rule, runBusyWork, sheetLayout.count]);
 
   const handleBrowserPrint = useCallback(async () => {
     if (sheetLayout.count === 0) return;
@@ -692,9 +688,11 @@ function PassportPhotoBody({
 
   const stageHint = detecting ? COPY.detectingHead : headKnown ? COPY.dragLinesHint : COPY.noSubjectHint;
 
-  const ruleLines = rule.sourceName === null
-    ? [COPY.customCheckBeforePrint]
-    : [`${rule.backgroundSummary} ${COPY.noRetouching}`, COPY.rulesOf(rule.sourceName)];
+  const ruleLines = rule.id === 'application'
+    ? [COPY.applicationNoRules]
+    : rule.sourceName === null
+      ? [COPY.customCheckBeforePrint]
+      : [`${rule.backgroundSummary} ${COPY.noRetouching}`, COPY.rulesOf(rule.sourceName)];
 
   const activeBrowserPrint = browserPrint !== null
     && browserPrint.signature === printSignature

@@ -1,3 +1,4 @@
+import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import type { FillIdeaUse } from './fillIdea';
 import type { PreparedSelectionFill } from './selectionFill';
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
@@ -36,9 +37,10 @@ export function runSelectionFillWorker(
       worker.terminate();
       resolve(outcome);
     };
-    const answer = async (view: Uint8Array<ArrayBuffer>): Promise<void> => {
-      const picture = idea ? await import('./fillIdea').then(({ fillIdea }) => fillIdea(view, idea, signal)).catch(() => null) : null;
-      worker.postMessage({ kind: 'idea', picture } satisfies SelectionFillIdea, picture ? [picture.buffer] : []);
+    const answer = async (asked: Extract<SelectionFillWorkerResponse, { kind: 'view' }>): Promise<void> => {
+      const none: SelectionFillIdea = { kind: 'idea', picture: null };
+      const answered = idea ? await import('./fillIdea').then(({ answerFillView }) => answerFillView(asked, idea, signal)).catch(() => none) : none;
+      worker.postMessage(answered, answered.picture ? [answered.picture.buffer] : []);
     };
     const onAbort = (): void => settle({ kind: 'cancelled' });
     signal.addEventListener('abort', onAbort, { once: true });
@@ -47,13 +49,14 @@ export function runSelectionFillWorker(
     worker.onmessage = (event: MessageEvent<SelectionFillWorkerResponse>) => {
       const reply = event.data;
       if (reply.kind === 'progress') onProgress?.(reply.fraction);
-      else if (reply.kind === 'view') void answer(reply.view);
+      else if (reply.kind === 'view') void answer(reply);
       else if (reply.kind === 'no-surround') settle({ kind: 'failed', reason: 'This fill needs surrounding pixels to sample from.' });
       else if (reply.kind === 'done' && reply.pixels.byteLength === width * height * 4) settle({ kind: 'ok', pixels: new Uint8ClampedArray(reply.pixels) });
       else settle(failed);
     };
     const request: SelectionFillWorkerRequest = {
       kind: prepared.kind, width, height, pixels: prepared.pixels.buffer, state: prepared.state.buffer, takesIdea: idea !== undefined,
+      isLarge: idea !== undefined && prepared.kind === 'texture' && fillsLarge(),
     };
     try { worker.postMessage(request, [request.pixels, request.state]); } catch { settle(failed); }
   });

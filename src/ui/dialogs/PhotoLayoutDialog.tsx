@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { Check, ImagePlus, LayoutGrid, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
 
 import { createCollageDecodeSession } from '@/lib/image/collageDecodeSession';
@@ -29,6 +29,7 @@ import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { isEligibleOpenPhotoTab } from './multiPhotoDocument';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from './useLeaveQuestion';
 
 const WIDTH_CLASS = 'w-[min(784px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff,.dng,.nef,.arw';
@@ -403,12 +404,13 @@ interface LayoutBodyProps {
   readonly change: boolean; readonly formId: string; readonly firstRef: RefObject<HTMLButtonElement>; readonly openPhotos: OpenPhotos;
   /** Closes the dialog. */
   readonly onDone: () => void;
+  readonly onLeaveBody: (body: string | null) => void;
   /** Begins a cancellable submit run; `end` always clears the busy state. */
   readonly onReading: () => SubmitRun;
   readonly onSubtitle: (text: string) => void;
 }
 
-function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, openPhotos }: LayoutBodyProps) {
+function LayoutBody({ change, firstRef, formId, onDone, onLeaveBody, onReading, onSubtitle, openPhotos }: LayoutBodyProps) {
   const actions = useCanvasActions();
   // The photo as the dialog found it; Apply looks at the live one again.
   const [found] = useState(() => {
@@ -469,6 +471,16 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const most = mostSpacing(canvas);
   const roundest = mostRadius(cells);
   const extra = pictures.length - count;
+
+  const initialKeys = useMemo(() => openPhotos.ticked.map((photo) => photo.key), [openPhotos.ticked]);
+  const hasWork = !change && (
+    pictures.length !== initialKeys.length
+    || pictures.some((photo, index) => photo.key !== initialKeys[index])
+    || pictures.some((photo) => focus.has(photo.key))
+  );
+  useEffect(() => {
+    onLeaveBody(hasWork ? LEAVE_QUESTION_COPY.body(pictures.length > 0 ? [countNoun(pictures.length, 'photo')] : []) : null);
+  }, [hasWork, onLeaveBody, pictures.length]);
 
   useEffect(() => {
     onSubtitle([dimensionText(canvas.w, canvas.h), ...(pictures.length > 0 ? [countNoun(pictures.length, 'photo')] : [])].join(' · '));
@@ -663,22 +675,35 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit: no photo opens or closes while the dialog is up.
   const openPhotos = useMemo(() => (change || !open ? NO_OPEN_PHOTOS : readOpenPhotos()), [change, visit]);
   const [readingVisit, setReadingVisit] = useState<unknown>(null);
+  const [leaveState, setLeaveState] = useState<{ visit: unknown; body: string | null }>({ visit: null, body: null });
   const isReading = readingVisit === visit;
+  const leaveBody = leaveState.visit === visit ? leaveState.body : null;
+  const setLeaveBody = useCallback((body: string | null) => setLeaveState({ visit, body }), [visit]);
   const runRef = useRef<{ visit: unknown; controller: AbortController; creating: boolean } | null>(null);
   useEffect(() => () => { runRef.current?.controller.abort(); }, []);
+
+  const closeNow = () => {
+    const active = runRef.current;
+    if (active && active.visit === visit) {
+      active.controller.abort();
+      // Once the new tab is being built, wait the moment it takes to stop and close it before hiding the dialog.
+      if (active.creating) return;
+      runRef.current = null;
+      setReadingVisit(null);
+    }
+    onOpenChange(false);
+  };
+
+  const leave = useLeaveQuestion({ open, hasWork: !isReading && leaveBody !== null, body: leaveBody ?? '', onLeave: closeNow });
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {
       const active = runRef.current;
-      if (active && active.visit === visit) {
-        active.controller.abort();
-        // Once the new tab is being built, wait the moment it takes to stop and close it before hiding the dialog.
-        if (active.creating) return;
-        runRef.current = null;
-        setReadingVisit(null);
-      }
+      if (active && active.visit === visit) { closeNow(); return; }
+      leave.ask();
+      return;
     }
-    onOpenChange(next);
+    onOpenChange(true);
   };
 
   const beginReading = (): SubmitRun => {
@@ -698,26 +723,29 @@ export function PhotoLayoutDialog({ change, onOpenChange, open }: { change: bool
   };
 
   return (
-    <Dialog
-      footer={(
-        <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => handleOpenChange(false)} type="button">Cancel</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={submitRef} type="submit" {...busyRefusal(isReading)}>
-            {change ? COPY.apply : <SteadyLabel busy={isReading} rest={COPY.create} working={COPY.creating} />}
-          </button>
-        </>
-      )}
-      icon={LayoutGrid}
-      initialFocusRef={change ? undefined : (openPhotos.ticked.length > 0 ? submitRef : firstRef) as RefObject<HTMLElement>}
-      onOpenChange={handleOpenChange}
-      open={open}
-      subtitle={subtitle}
-      surfaceWidthClass={WIDTH_CLASS}
-      title={change ? COPY.changeTitle : COPY.newTitle}
-      tone="tool"
-    >
-      <LayoutBody change={change} firstRef={firstRef} formId={formId} key={visit} onDone={() => onOpenChange(false)} onSubtitle={setSubtitle} openPhotos={openPhotos}
-        onReading={beginReading} />
-    </Dialog>
+    <>
+      <Dialog
+        footer={(
+          <>
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={closeNow} type="button">Cancel</button>
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={submitRef} type="submit" {...busyRefusal(isReading)}>
+              {change ? COPY.apply : <SteadyLabel busy={isReading} rest={COPY.create} working={COPY.creating} />}
+            </button>
+          </>
+        )}
+        icon={LayoutGrid}
+        initialFocusRef={change ? undefined : (openPhotos.ticked.length > 0 ? submitRef : firstRef) as RefObject<HTMLElement>}
+        onOpenChange={handleOpenChange}
+        open={open}
+        subtitle={subtitle}
+        surfaceWidthClass={WIDTH_CLASS}
+        title={change ? COPY.changeTitle : COPY.newTitle}
+        tone="tool"
+      >
+        <LayoutBody change={change} firstRef={firstRef} formId={formId} key={visit} onDone={() => onOpenChange(false)} onLeaveBody={setLeaveBody} onSubtitle={setSubtitle} openPhotos={openPhotos}
+          onReading={beginReading} />
+      </Dialog>
+      {leave.question}
+    </>
   );
 }
