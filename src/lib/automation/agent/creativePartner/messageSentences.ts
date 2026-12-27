@@ -22,7 +22,7 @@ export function sentencesOfMessage(text: string): readonly string[] {
 export const asksForSomething = (piece: string): boolean => hasOwnVerb(piece) || /\b(?:again|twice|once more|undo|\p{L}+er)\b/iu.test(piece);
 
 const CHAT_BEFORE = /^(?:(?:ok|okay|so|also|and|but|then|hey|hi|oh|well|like|maybe|perhaps|honestly|basically|actually|just|kinda|kind of|sort of|if (?:u|you) can|if possible|(?:can|could|would|will) (?:u|you)(?: (?:also|maybe|please|pls|just))*|please|pls)[\s,]+)+(?=\S)/iu;
-const CHAT_AFTER = /[\s,]+(?:lol|haha+|tho|though|tbh|ngl|please|pls|too|as well|a bit too|if (?:u|you) can|if possible|or something|if that(?:'s| is) ok(?:ay)?|sweetheart|dear|coach|mate|(?:that )?would be (?:great|nice|lovely|amazing)[^,]*)[\s,.!?]*$/iu;
+const CHAT_AFTER = /[\s,]+(?:lol|haha+|tho|though|tbh|ngl|please|pls|too|perhaps|as well|a bit too|if (?:u|you) can|if possible|or something|if that(?:'s| is) ok(?:ay)?|sweetheart|dear|coach|mate|(?:that )?would be (?:great|nice|lovely|amazing)[^,]*)[\s,.!?]*$/iu;
 /** Why, for what and like what. It is cut off where the words before it are a wish Ask can do. */
 const WHY = /[\s,(]+(?:so(?: that)? (?=(?:it|its|it's|they|they're|the|i|we|he|she|people|my|our|you|that|this)\b)|because |cause |cuz |since |as if |it(?:['’]?s| is) (?:too|so|kinda|not|just|the) |rather than |to match ).+$/iu;
 const REASONS: readonly RegExp[] = [WHY,
@@ -31,30 +31,52 @@ const REASONS: readonly RegExp[] = [WHY,
 ];
 const ALL = '(?:the|our|my|this) (?:(?:whole|entire|overall) )?(?:light|lighting|lights|room|scene|thing|photo|picture|pic|image|shot|colou?rs|tones|place|space)';
 /** "I need it to feel warm" is a wish, said as what it is for. */
-const GOAL = /^(?:i|we)(?: (?:really |just )?(?:need|want|would like)|['’]d (?:like|love)) (?:it|this|them) to (?:feel|look|be) (?=\S)/iu;
+const GOAL = /^(?:i|we)(?: (?:really |just )?(?:need|want|would (?:really )?(?:like|love))|['’]d (?:like|love)) (?:it|this|them) to (?:feel|look|be) (?=\S)/iu;
 /** "Clean up the carpet background so it's plain white": the color is said as the outcome. */
 const COLOR_AS_OUTCOME = /^((?:clean up|make|turn|change) (?:the|my|our) )(?:[\p{L}-]+ )?(background|backdrop)\b.* (?:so|to|into) (?:it(?:['’]?s| is) )?(?:an? )?(.+?)(?: or .*)?$/iu;
 const COLOR_PHRASE = /^(?:make|turn|change) ((?:the |my |our )?(?:background|backdrop|bg))(?: look)?(?: (?:in)?to)? (?:(?:more )?like )?(?:an? )?((?:[\p{L}-]+ ){0,3}[\p{L}-]+)$/iu;
+const PHOTO = '(?:it|this|(?:the |my |this )?(?:whole )?(?:photo|picture|pic|image|shot|light|lighting|colou?rs?))';
+const COLOR = '(red|green|blue|yellow|orange|pink|purple)';
+/** What strangers say in place of an order, and the order in it. */
+const MEANS: readonly (readonly [RegExp, string])[] = [
+  [/^(?:can|could|should) ((?:it|this|that|they|them)|the [\p{L} ]+?) (?:be|look|feel) (.+?)(?: instead)?$/iu, 'make $1 $2'],
+  [/^(the [\p{L} ]+?) should be (?!the\b|an? (?!bit|little))(.+)$/iu, 'make $1 $2'],
+  [/^(?:can|could) (the [\p{L} ]+?) (?:go away|go|disappear|be gone)$/iu, 'remove $1'],
+  [/^(?:i|we|make|turn)\b.* (?:in|into) black (?:and|&) white$/iu, 'make it black and white'],
+  [/^make (?:it|this|the (?:photo|picture))(?: look)? (?:more )?like an? old(?:[- ]time)? (?:photo|photograph|picture)$/iu, 'make it vintage'],
+  [new RegExp(`^(?:.* (?:but|and) )?${PHOTO}(?:['’]?s| is| are| was| looks?| seems?| came out| turned out)(?: (?:a bit|a little|a|way|very|really|rather|kinda|so|pretty|quite|too|just))* (dark|dim|bright|yellow|orange|blue|cold|warm|flat|dull|grainy|noisy|blurry|washed out)(?: (?:photo|picture|pic|one|shot))?$`, 'iu'), 'it is too $1'],
+  [new RegExp(`^(?:.* (?:but|and) )?${PHOTO} (?:is|came out) (?:so |very |really )?(?:full of|covered in) (?:grain|noise)$`, 'iu'), 'reduce the grain'],
+  [/^(the [\p{L}]+) (?:was|were)(?: (?:so|much|way|a lot|even))* (bluer|greener|redder|brighter|more dramatic|more colou?rful)(?: (?:than|in)\b.*)?$/iu, 'make $1 $2'],
+  [/^.*\bon(?:to)? an? ([\p{L} -]+?) (?:background|backdrop)$/iu, 'make the background $1'],
+  [/^.*?\b((?:pure |plain |clean )?(?:white|black|gr[ae]y)) behind (?:the|my|our|it)\b.*$/iu, 'make the background $1'],
+  [/^(blur|darken|lighten|brighten|soften) (?:whatever|everything|what|all)(?:['’]?s| is| that is)? (?:behind|in the back)\b.*$/iu, '$1 the background'],
+  [new RegExp(`^(?:calm|tone|turn|bring) the ${COLOR}s? down$`, 'iu'), 'tone down the $1s'],
+  [new RegExp(`^make the ${COLOR}s?(?: (?:a bit|a little|much|even))? (?:stronger|richer|deeper|bolder|more intense)$`, 'iu'), 'make the $1s pop'],
+  [/^(?:a |in )?(square|\d+:\d+)(?: (?:format|crop|size|shape))?$/iu, 'crop it to $1'],
+  [/^make (?:it|the light) ((?:a (?:bit|little) )?)(?:co[sz]ier|more co[sz]y)$/iu, 'make it $1warmer'],
+];
+const meaning = (words: string): string => MEANS.reduce((said, [stranger, order]) => said.replace(stranger, order), words.replace(GOAL, 'make it ')).replace(/^make (?:The|My|Our)\b/u, start => start.toLowerCase());
 /** The same wish in the words Ask's readers know, where it does not know the stranger's. */
-function saidPlainly(words: string): readonly [string] | null {
+function saidPlainly(typed: string): readonly [string] | null {
+  const words = meaning(typed);
   const color = COLOR_PHRASE.exec(words.replace(COLOR_AS_OUTCOME, 'make the $2 $3'));
   if (color) {
     const names = color[2]!.replace(/\b(?:soft |light |pale )?blush(?: pink)?\b/iu, 'light pink').replace(/\boatmeal\b/iu, 'cream').replace(/[- ]?(?:colou?r(?:ed)?|tone|shade|one)$/iu, '').split(' ');
     const at = names.findIndex((_, i) => !/(?:er|ish)$/iu.test(names[i]!) && resolveBackgroundColourName(names.slice(i).join(' ')));
     if (at >= 0) return [`make ${color[1]!} ${names.slice(at).join(' ')}`];
   }
-  const plain = words.replace(GOAL, 'make it ')
+  const plain = words
     .replace(/^(?:a |the )?(?:more )?clean(?:er)? (?:background|backdrop)$|^the (?:background|backdrop) (?:more )?clean(?:er)?$/iu, 'clean up the background')
     .replace(new RegExp(`^(make|turn|get) ${ALL}(?: (?:look|feel))? (?=\\S)`, 'iu'), 'make it ')
     .replace(new RegExp(`^(warm|brighten|lighten|cool|tone)( up| down)? ${ALL}(?: (?:up|down))?(?=$| a )`, 'iu'), (_all, verb: string, way = '') => `${verb} it${way as string}`)
     .replace(/^((?:a (?:bit|little) )?(?:warmer|brighter|cooler|darker|softer)) (?:light|lighting|tones?|colou?rs|feel|look|mood|vibes?)$/iu, 'make it $1')
-    .replace(/^(?:soften|lighten) the shadows? (?:under(?:neath)?|below|beneath|behind)\b.*$/iu, 'soften the shadows')
+    .replace(/^(?:soften|lighten) the (?:shadow|shadows? (?:under(?:neath)?|below|beneath|behind)\b.*)$/iu, 'soften the shadows')
     .replace(/^crop (?:it |this )?(?:in )?((?:a (?:bit|little) )?)(?:tighter|closer)\b.*$/iu, 'crop it $1tighter')
     .replace(/^make (?:it|this|(?:the|this|my) (?:photo|picture|image))(?: (?:look|feel))?(?= )(?!.*\b(?:night|into)\b).* (?:cozy|cosy|sunny|homely)\b.*$/iu, 'make it warmer')
     .replace(/^make (?:it|this|(?:the|this|my) (?:photo|picture|image)) (?:look )?(?:less (?:dingy|gloomy|dull)|fresher)$/iu, 'make it brighter')
     .replace(/^make the [\p{L}-]+ ([\p{L}-]+) pop\b/iu, 'make the $1 pop').replace(/^((?:make|brighten|lighten|darken|blur|soften|clean up|warm up)) the [\p{L}-]+ (background|backdrop)\b/iu, '$1 the $2')
     .replace(/\bpop (?:(?:a (?:bit|little) )?more|out)$/iu, 'pop');
-  return plain === words ? null : [plain];
+  return plain === typed ? null : [plain];
 }
 
 /** What must stay as it is. `compoundSteps.ts` knows what to do with it. "Leave some space at the top" is a wish. */
@@ -67,7 +89,7 @@ const MAKES = /^((?:make|turn|get) .+?)(?: look)?(?: (?:a |much |even )?(?:bit |
 const INSTEAD = / (?:instead of|rather than) .+$/iu;
 const HOW = /^(?:a (?:bit|little|lot) |much |more |less |even )?[\p{L}-]+$/iu;
 /** What is wrong with the photo, and the wish that mends it. Said beside that wish it is its reason, not a second dose. */
-const FAULT = /^(?:it|this|the (?:photo|picture|pic|image|shot|whole thing|lighting|light|room))(?:['’]?s| is| looks?| seems?| came out)\b/iu;
+const FAULT = /^(?:it|this|(?:the )?(?:photo|picture|pic|image|shot|whole thing|lighting|light|room))(?:['’]?s| is| looks?| seems?| came out)\b/iu;
 const FAULT_OF_A_PART = /^(?:the|my) (?:[\p{L}-]+ ){1,3}(?:is|are|looks?|seems?)\b/iu;
 const MENDED_BY: readonly (readonly [RegExp, RegExp])[] = [[/\b(?:dark|dim|dull|gloomy|dingy|underexposed)\b/iu, /\b(?:bright|light(?:er|en))/iu], [/\b(?:blue|bluish|cold|cool)\b/iu, /\bwarm/iu],
   [/\b(?:yellow|orange|warm)/iu, /\b(?:cool|less (?:yellow|orange|warm))/iu], [/\b(?:blurry|soft)\b/iu, /\bsharp/iu], [/\b(?:flat|dull|washed)\b/iu, /\b(?:contrast|pop)\b/iu]];
@@ -79,6 +101,13 @@ const NAMES_A_PAGE = /\b(?:receipt|page|paper|document|whiteboard|worksheet|home
 
 /** "Keep the vase the same tho, just the background and flowers please": the second half says the first once more. */
 const ONLY_THE_REST = /^((?:keep|leave)\b.+?)(?: tho| though)?, (?:just|its|it['’]s)\b.*$/iu;
+/** "The brick is too loud, can you blur it?" speaks of the brick, and what stands behind the thing is the background. */
+const SPEAKS_OF = /(?:^|\b(?:says?|said|think|thinks) )((?:the|my|our) (?:[\p{L}-]+ ){0,2}?[\p{L}-]+)( (?:behind|around|in the back)\b[^,]*?| (?:above|under|below|next to|on|in|of) [^,]*?)? (?:is|are|was|were|looks?|seems?)\b/iu;
+const BEHIND = /\b(?:background|backdrop|walls?|bricks?)$/iu;
+/** "Can you fix that?" after what is wrong adds nothing to it. */
+const MEND_THAT = /^(?:fix|sort|change|correct|get|clean|take|bring|help|do something about)(?: \p{L}+)? (?:that|it|this)(?: (?:out|up|off|away|for me))*$/iu;
+/** "The sun came from behind" tells, and orders nothing. */
+const TELLS = /^(?:the|my|our|his|her|it|this|these|they|there|i|we|he|she)\b[^,]*?\b(?:came|was|were|is|are|has|have|had|goes|took|says?|said|gave|loved?|wants?|wanted)\b/iu;
 const cutChat = (piece: string): string => {
   let said = piece.trim().replace(ONLY_THE_REST, '$1');
   for (let before = ''; before !== said;) { before = said; said = said.replace(CHAT_BEFORE, '').replace(CHAT_AFTER, '').replace(/[\s,.!?…]+$/u, ''); }
@@ -99,10 +128,12 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
   // First the words that name their place or their crop outright, then what Ask can do once the place is clear.
   const inWordsAskKnows = (said: string): string | undefined => {
     const shorter = [...new Set([said, ...REASONS.map(reason => said.replace(reason, '')), REASONS.reduce((left, reason) => left.replace(reason, ''), said)])].filter(Boolean);
-    const ways = shorter.flatMap(words => [words, ...saidPlainly(words) ?? []]);
+    // "It's a dark photo" is no order for a darker one: where the words mean something else, that comes first.
+    const ways = shorter.flatMap(words => meaning(words) === words ? [words, ...saidPlainly(words) ?? []] : [...saidPlainly(words) ?? [], words]);
     return ways.find(words => serves(words, true)) ?? ways.find(words => serves(words, false));
   };
-  for (const sentence of sentences) {
+  let spokenOf = null as string | null, saidIn = -1, faultNamed = false;
+  for (const [number, sentence] of sentences.entries()) {
     let before = null as string | null, list: string[] = wishes, isLimit = false, isStory = false;
     // "A clean, bright white" is one color.
     for (const piece of split(sentence.replace(/\b(an? (?:clean|soft|light|warm|bright|pale|dark|deep|crisp|pure|nice|simple|plain)), (?=\p{L})/giu, '$1 '))) {
@@ -114,15 +145,22 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
       // "Brighten the background, like a warmer cream tone instead of this blue-gray" says which color it should have.
       const color = before && /\b(?:background|backdrop|bg)\b/iu.test(before) && INSTEAD.test(said) ? saidPlainly(`make the background ${said.replace(INSTEAD, '').replace(/^more like |\/[\p{L}-]+/giu, '')}`)?.[0] : null;
       if (color && /^make the background [\p{L} -]+$/iu.test(color) && serves(color, true)) { list[list.length - 1] = before = color; continue; }
+      if (faultNamed && MEND_THAT.test(said)) continue;
+      const about = SPEAKS_OF.exec(said), it = number - saidIn <= 1 ? spokenOf : null;
+      if (about) { spokenOf = new RegExp(`^${PHOTO}$`, 'iu').test(about[1]!) ? null : BEHIND.test(about[1]!) || /^ (?:behind|around|in the back)/iu.test(about[2] ?? '') ? 'the background' : about[1]!; saidIn = number; }
+      // Light and warmth for a part no mask finds still go to the whole photo. A blur of all of it would be the opposite of the wish.
+      const meant = it && !about && (it === 'the background' || /^(?:blur|soften)\b/iu.test(said)) ? meaning(said).replace(/\b(?:it|them|that)\b/iu, it) : said;
       const makes = before && HOW.test(said) ? MAKES.exec(before)?.[1] : null;
-      const whole = makes ? `${makes} ${said}` : said, goesOn = isLimit && (!hasOwnVerb(said) || !said.includes(' '));
+      const whole = makes ? `${makes} ${said}` : meant, goesOn = isLimit && (!hasOwnVerb(said) || !said.includes(' '));
       // "I took this at dusk, with a shadow": what goes on with the story is no wish, unless it says how the photo should be or what is wrong with it.
-      const tells = isStory && !hasOwnVerb(said) && !GOAL.test(said) && !/\p{L}er\b/u.test(said) && !FAULT.test(said) && !FAULT_OF_A_PART.test(said);
+      const tells = isStory && !hasOwnVerb(said) && !GOAL.test(said) && !/\p{L}er\b/u.test(said) && !FAULT.test(said) && !FAULT_OF_A_PART.test(said) && meaning(said) === said;
       const done = goesOn || tells ? undefined : inWordsAskKnows(whole);
+      const means = meaning(said) !== said.replace(GOAL, 'make it ');
+      faultNamed ||= done !== undefined && means;
       if (done) { add(done); isLimit = false; }
-      else if (!goesOn && (makes || hasOwnVerb(said) && !/^(?:black|white|color|cool|clean|open|square|light|warm)\b.* (?:is|are)\b/iu.test(said))) { const told = whole.replace(WHY, ''); add(told.split(' ').length > 2 ? told : whole); isLimit = false; }
+      else if (!goesOn && (makes || means || hasOwnVerb(said) && !TELLS.test(said) && !/^(?:black|white|color|cool|clean|open|square|light|warm)\b.* (?:is|are)\b/iu.test(said))) { const told = (makes ? whole : said).replace(WHY, ''); add(told.split(' ').length > 2 ? told : whole); isLimit = false; }
       // "Remove the boxes and the buckets" names two things of one wish.
-      else if (before && !/^(?:just|only|like)\b/iu.test(piece.trim()) && NAMES_A_THING.test(said) && !SAYS_HOW_IT_IS.test(said)) {
+      else if (before && !/^(?:just|only|like)\b/iu.test(piece.trim()) && NAMES_A_THING.test(said) && !SAYS_HOW_IT_IS.test(said) && !TELLS.test(said)) {
         const at = sentence.indexOf(before), end = sentence.indexOf(said, at + before.length), both = at < 0 || end < 0 ? `${before} and ${said}` : sentence.slice(at, end + said.length);
         if (isLimit || !serves(before, false) || serves(both, true)) list[list.length - 1] = before = both;
         else if (/^(?:the|my|our|his|her|their)\b/iu.test(said)) wishes.push(said);
@@ -134,7 +172,7 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
   const isOnlyWhy = (wish: string, at: number): boolean => {
     const ofAll = FAULT.test(wish);
     return (ofAll || FAULT_OF_A_PART.test(wish)) && MENDED_BY.some(([fault, cure]) => fault.test(wish)
-      && (wishes.some(other => !FAULT.test(other) && !FAULT_OF_A_PART.test(other) && cure.test(other) && (ofAll ? /\b(?:bit|little|slightly|touch|tad)\b/iu.test(other) : ALL_OF_IT.test(other) || /\bthem\b/iu.test(other)))
+      && (wishes.some(other => !FAULT.test(other) && !FAULT_OF_A_PART.test(other) && cure.test(other) && (ofAll ? !/\b(?:dark|dim|gloomy)\b/iu.test(wish) || /\b(?:bit|little|slightly|touch|tad)\b/iu.test(other) : ALL_OF_IT.test(other) || /\bthem\b/iu.test(other)))
         || ofAll && wishes.slice(0, at).some(other => FAULT.test(other) && fault.test(other))));
   };
   const asked = wishes.filter((wish, at) => (doses[at] === null || doses.indexOf(doses[at]!) === at) && !isOnlyWhy(wish, at));

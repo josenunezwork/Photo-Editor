@@ -2211,7 +2211,7 @@ const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|p
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   const wishes = wishesOfMessage(text, sentence => splitLocalCreativeAssignmentSubmissionV1(sentence, hasDraftContext), (words, namesItsPlace) => namesItsPlace
-    ? readMarkRemovalRequest(words)?.supported === true || readSubjectBackgroundRequest(words, 'local') !== null || readCropIntentV1(words) !== null || canDraftCreativeAssignmentInRegionV1(splitLookPlacementV1(words)?.look ?? '')
+    ? readMarkRemovalRequest(words)?.supported === true || readSubjectBackgroundRequest(words, 'local') !== null || readCropIntentV1(words) !== null || readDenoiseIntentV1(words) !== null || canDraftCreativeAssignmentInRegionV1(splitLookPlacementV1(words)?.look ?? '')
     : canDraftCreativeAssignmentInRegionV1(words));
   if (wishes) return wishes;
   const qualified = sayAmountOfEachV1(readEverydayWishesV1(text));

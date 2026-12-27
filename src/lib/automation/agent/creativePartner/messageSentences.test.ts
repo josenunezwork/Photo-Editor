@@ -38,4 +38,18 @@ describe('a message of several sentences', () => {
   it('needs no mask for a face that a change behind it never reaches', () => {
     expect(readCreativeAssignmentCompoundStepsV1('make the background a little warmer. keep my face natural')).toEqual({ steps: ['make it a little warmer'], unboundProtection: null, exclusion: { wording: 'make the background a little warmer', target: 'background' } });
   });
+
+  it('knows what "it" speaks of, and does not blur the whole photo for one part', () => {
+    expect(stepsOf('the brick is too loud, can you blur it? thanks man')).toEqual(['blur the background']);
+    expect(stepsOf('I forge knives. The shadow above it is ugly, can you soften it?')).toEqual(['soften the shadows']);
+    expect(stepsOf('Good morning. My granddaughter says the wall behind the vase is dreary. Could it be a nice pale blue instead?')).toEqual(['make the background pale blue']);
+  });
+
+  it('hears an order in what a stranger says is wrong or would love', () => {
+    expect(stepsOf('It’s a dark photo, the sun came from behind. Can you fix that?')).toEqual(['it is too dark']);
+    expect(stepsOf('This is our bestseller but the photo is full of grain. Please clean that up.')).toEqual(['reduce the grain']);
+    expect(stepsOf('We got lost in Tokyo. I’d love it in black and white.')).toEqual(['make it black and white']);
+    expect(stepsOf('The shelf looks empty. put them on a clean light grey background?')).toEqual(['make the background light grey']);
+    expect(stepsOf('need this for a banner, so wide format please, 16:9. bit brighter too')).toEqual(['crop it to 16:9', 'bit brighter']);
+  });
 });
