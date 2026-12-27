@@ -256,7 +256,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   for (let i = 0; i < silhouette.length; i += 3) if (!silhouette[i] && level[i]! < 0.88 && level[i]! > 0.45 && tint[i]! < 0.16) clear.push(color(i));
   const [r, g] = clear.length < 40 ? [0, 0] : [0, 1].map(c => middle(clear.map(one => one[c]!))) as [number, number];
   const off = Float32Array.from(level, (_, i) => { if (!silhouette[i]) return 0; const [x, y] = color(i) as [number, number]; return Math.hypot(x - r, y - g, x - r + y - g) * Math.min(1, level[i]! * 3); });
-  const like = (i: number) => silhouette[i] === 1 && level[i]! < SHADOW_LEVEL && off[i]! < SHADOW_NEAR;
+  const like = (i: number, lightest = SHADOW_LEVEL) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < SHADOW_NEAR;
   const rest: number[] = [];
   for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
   if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
@@ -265,8 +265,8 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
   // Its steep parts cut it into pieces: first the dark ones, then what runs out as softly right beside them.
   for (let pass = 0; pass < 3; pass += 1) {
-    const beside = widened(out, 3, width, height), found: number[][] = [];
-    for (const list of regions(i => i > low && !out[i] && like(i) && !sharp[i], every, width, silhouette.length)) {
+    const beside = widened(out, 5, width, height), found: number[][] = [];
+    for (const list of regions(i => i > low && !out[i] && like(i, pass ? 1.03 : SHADOW_LEVEL) && !sharp[i], every, width, silhouette.length)) {
       let rim = 0, soft = 0, dark = 0, touching = 0;
       for (const at of list) {
         if (level[at]! < SHADOW_DARK) dark += 1;
@@ -280,11 +280,10 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
       if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * 0.3 && soft > rim * SHADOW_SOFT) found.push(list);
     }
     for (const list of found) for (const at of list) out[at] = 1;
+    // Its steep sides, and the slivers close beside it.
+    const close = widened(out, 3, width, height), about = widened(out, 12, width, height);
+    for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && sharp[i]) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
   }
-  // Its own slivers: what lies close beside it, and farther off what is too thin to be a part of the product.
-  const close = widened(out, 3, width, height), about = widened(out, 14, width, height), left = silhouette.map((on, i) => on && !out[i] ? 1 : 0);
-  const solid = widened(widened(left.map(on => on ? 0 : 1), 3, width, height).map(on => on ? 0 : 1), 3, width, height);
-  for (let i = 0; i < out.length; i += 1) if ((close[i] || about[i] && !solid[i]) && i > low && silhouette[i] && level[i]! < 1.03 && off[i]! < SHADOW_NEAR * 1.5) out[i] = 1;
   return out;
 }
 

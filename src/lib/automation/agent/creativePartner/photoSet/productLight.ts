@@ -114,6 +114,10 @@ const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 0.9;
 const CUT_OFF = 252, CUT_OFF_COST = 1.2;
 /** A fit no better than this is no fit: the photo is not simply the other one in another light. */
 const NO_FIT = 9;
+/** A change within reach that brings the product this near is a sure one, however well another out of reach would fit. */
+const GOOD_FIT = 3.5;
+/** A product with less color than this, a white shoe, says nothing about how strong the colors are: a tinted light would pass for it. */
+const COLORLESS = 5;
 
 export interface ProductLight {
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
@@ -136,6 +140,8 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   const readings: Reading[] = [{ operations: [], paper: paperDiffers, beyond: false, cost: asIs, off: asIs }];
   if (byPaper.length) readings.push({ operations: byPaper, paper: false, beyond: false, cost: asPaper, off: asPaper });
   if (Math.min(asIs, asPaper) > ALIKE) {
+    // A product without color of its own says nothing about how strong the colors are.
+    const free = goal.reduce((sum, [, a, b]) => sum + Math.hypot(a, b), 0) / goal.length < COLORLESS ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5];
     if (paperDiffers) {
       // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
       const lacks = (knobs: Knobs) => { const most = relit([255, 255, 255], knobs); return labOf(wanted.paper.map((value, c) => Math.min(value, most[c]!)) as Triple).map((value, c) => (value - paper.wanted[c]!) * 2); };
@@ -145,11 +151,12 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
       readings.push({ operations: operationsOf(light), paper: true, beyond: atLimit(light), cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (cutOff(light) ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
     }
     for (const start of [NONE, knobsOf(byPaper)]) {
-      const all = fit(knobs => gaps(own.tones, goal, paper, knobs), [0, 1, 2, 3, 4, 5], start);
+      const all = fit(knobs => gaps(own.tones, goal, paper, knobs), free, start);
       readings.push({ operations: operationsOf(all), paper: false, beyond: atLimit(all), cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
     }
   }
-  const best = readings.reduce((a, b) => b.cost < a.cost ? b : a);
+  const within = readings.filter(reading => !reading.beyond && reading.off <= GOOD_FIT);
+  const best = (within.length ? within : readings).reduce((a, b) => b.cost < a.cost ? b : a);
   return best.off <= NO_FIT ? best : null;
 }
 
