@@ -64,9 +64,11 @@ export interface AskComposerProps {
   /**
    * The photo is being re-read after a change (for example Undo), or the request before this one still runs. A send
    * pressed in that brief window is held and goes out once sending is available again, as long as the words are
-   * unchanged and the wait stays short.
+   * unchanged. `'active'` marks a reload or run already in flight: it waits until it settles instead of timing out at
+   * `ASK_HELD_SEND_MS` on a large photo, and drops if the words change, the session changes, or the reload stops
+   * without becoming sendable.
    */
-  readonly holdSendWhileReloading?: boolean;
+  readonly holdSendWhileReloading?: boolean | 'active';
   /**
    * The photo a reference image is attached for. Left out, it is the open document; null offers no attachment.
    */
@@ -168,13 +170,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // The read in flight, if any: a send pressed meanwhile waits for it instead of going out without the image.
   const reading = useRef<{ sequence: number; at: number } | null>(null);
   const [readPending, setReadPending] = useState(false);
-  const heldSend = useRef<{ text: string; at: number; afterRead: boolean } | null>(null);
+  const heldSend = useRef<{ text: string; at: number; afterRead: boolean; active: boolean; settling: boolean } | null>(null);
   // What the Send button shows of the hold above. It is read from the hold and never written back to it.
   const [held, setHeld] = useState<AskSendHeld | null>(null);
+  const [settleCheck, setSettleCheck] = useState(0);
   const mirrorHeld = () => {
-    const hold = heldSend.current;
-    setHeld(shown => hold === null ? null : shown !== null && shown.sinceMs === hold.at && shown.forImage === hold.afterRead ? shown
-      : { sinceMs: hold.at, forMs: ASK_HELD_SEND_MS, forImage: hold.afterRead });
+    const hold = heldSend.current && !heldSend.current.settling ? heldSend.current : null;
+    const forMs = hold?.active && !hold.afterRead ? 0 : ASK_HELD_SEND_MS;
+    setHeld(shown => hold === null ? null : shown !== null && shown.sinceMs === hold.at && shown.forImage === hold.afterRead && shown.forMs === forMs ? shown
+      : { sinceMs: hold.at, forMs, forImage: hold.afterRead });
   };
   const [nudge, setNudge] = useState(0);
   const stopReading = () => { reading.current = null; setReadPending(false); };
@@ -336,6 +340,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // `recalled` is read inside key handlers; this mirror only draws the recalled request's place in the box.
   const [recalledAt, setRecalledAt] = useState<number | null>(null);
   useLayoutEffect(() => { recalled.current = null; setRecalledAt(null); }, [requestCount, latestRequest, requestSessionId]);
+  useLayoutEffect(() => { heldSend.current = null; }, [requestSessionId]);
   const [sent, setSent] = useState(false);
   // Set by a Keep that Enter made here; Cmd/Ctrl+Z in the box while it stays empty takes that Keep back.
   const keptByEnter = useRef(false);
@@ -394,12 +399,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     // settles. A read that outlives the hold no longer blocks sending.
     const read = reading.current;
     if (read && Date.now() - read.at <= ASK_HELD_SEND_MS && text.trim().length > 0) {
-      heldSend.current = { text, at: Date.now(), afterRead: true };
+      heldSend.current = { text, at: Date.now(), afterRead: true, active: false, settling: false };
       mirrorHeld();
       return;
     }
     if (!sendable) {
-      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now(), afterRead: false } : null;
+      heldSend.current = holdSendWhileReloading && text.trim().length > 0
+        ? { text, at: Date.now(), afterRead: false, active: holdSendWhileReloading === 'active', settling: false } : null;
       mirrorHeld();
       // Words that cannot go and are not held: the button says so with a nudge instead of doing nothing.
       if (heldSend.current === null && text.trim().length > 0) setNudge(count => count + 1);
@@ -431,18 +437,32 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(() => {
     const held = heldSend.current;
     if (!held) return;
-    if (held.text !== text || Date.now() - held.at > ASK_HELD_SEND_MS) { heldSend.current = null; return; }
+    const activeReload = holdSendWhileReloading === 'active';
+    const expired = Date.now() - held.at > ASK_HELD_SEND_MS;
+    if (held.text !== text || (expired && (!held.active || held.afterRead))) { heldSend.current = null; return; }
+    if (holdSendWhileReloading && (held.settling || (activeReload && !held.active))) {
+      heldSend.current = { ...held, active: held.active || activeReload, settling: false };
+    }
     if (compositionActive) return;
     // Wait on an in-flight read only while it still blocks sending (same freshness window as submit), preserving held.at.
     const read = reading.current;
     if (readPending && read !== null && Date.now() - read.at <= ASK_HELD_SEND_MS) {
-      if (sendable && !held.afterRead) heldSend.current = { ...held, afterRead: true };
+      if (sendable && !held.afterRead) heldSend.current = { ...held, at: held.active ? Date.now() : held.at, afterRead: true, settling: false };
       return;
     }
-    // Settled (or read went stale) while sending is unavailable: only the reload hold may keep waiting, as for any other send.
-    if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
+    // Settled (or read went stale) while sending is unavailable: give a layout-effect context rebind one commit before
+    // dropping the hold, so stale-draft or failed reloads never leave a held send waiting behind them.
+    if (!sendable) {
+      if (!holdSendWhileReloading) {
+        if (held.settling) heldSend.current = null;
+        else { heldSend.current = { ...held, settling: true }; setSettleCheck(count => count + 1); }
+      } else if (held.afterRead) {
+        heldSend.current = { ...held, afterRead: false, active: held.active || activeReload, settling: false };
+      }
+      return;
+    }
     submitRef.current(held.afterRead);
-  }, [sendable, text, compositionActive, readPending, holdSendWhileReloading]);
+  }, [sendable, text, compositionActive, readPending, holdSendWhileReloading, settleCheck]);
   // Every other place the hold is dropped or changed re-renders, so one look after each render keeps the ring true.
   useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);

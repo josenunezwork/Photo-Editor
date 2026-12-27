@@ -319,6 +319,8 @@ export interface AskExperienceProps {
      * own while the read lasts. Once the read ends unadmitted, or another edit lands, the photo reads changed as ever.
      */
     readingOwnChange?: boolean;
+    /** Undo's re-admission and draft restore are in flight; sends wait until the restored draft starts or settles. */
+    restoring?: boolean;
     /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null;
     /** The step rows' Undo: `onUndo`, or the editor's Undo of an earlier Ask Keep once it is on top of History. */
     onStepUndo?: () => void; stepUndoAvailable?: boolean }> | null;

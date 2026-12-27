@@ -239,11 +239,12 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [morePartsOpen]);
+  const hasParts = activeParts !== null;
   useLayoutEffect(() => {
     const full = fullNameRef.current;
     const visible = visibleNameRef.current;
-    if (!full || !visible || activeParts !== null) {
-      setNameOverflow(false);
+    if (!full || !visible || hasParts) {
+      setNameOverflow(current => current ? false : current);
       return undefined;
     }
     // One line: the full name, unwrapped, against the room the visible name has.
@@ -253,7 +254,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     observer?.observe(visible);
     observer?.observe(full);
     return () => observer?.disconnect();
-  }, [section, shownName, activeParts, layout.stacked, layout.slider, isSettled]);
+  }, [section, shownName, hasParts, layout.stacked, layout.slider, isSettled]);
   // The loupe's glyph or a wide amount can leave a one-row bar no room for the name, which then read as a single
   // letter. The room is worked out from the fixed-size parts, which do not change when the bar stacks (the stacked
   // controls keep their own width), so the layouts cannot chase each other.

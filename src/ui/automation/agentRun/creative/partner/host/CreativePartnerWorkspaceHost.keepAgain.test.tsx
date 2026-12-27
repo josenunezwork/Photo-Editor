@@ -135,7 +135,7 @@ async function liveSession(drafted = true) {
     dispose: vi.fn(() => unsubscribe()),
   };
   effects.createSession.mockResolvedValue(session);
-  return { checked, admitSource, dispatch, publish, restores, view: () => view };
+  return { checked, admitSource, dispatch, publish, restores, session, view: () => view };
 }
 
 async function mount(photo = createBlankDocument(20, 10, 'Product')) {
@@ -349,5 +349,66 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     live.admitSource.mockImplementationOnce(async () => ({ code: 'refused', reason: 'unsupported' }));
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_STEP_COPY.redo })); });
     await expectHeldWordsGivenBack(live);
+  });
+
+  it('keeps words typed before external Undo stale after Undo re-admits and restores the undone Keep', async () => {
+    const live = await liveSession();
+    const restoredContext = { ...live.checked.inputContext!, sourceDigest: 'e'.repeat(64), workEpoch: live.checked.inputContext!.workEpoch + 2 };
+    live.admitSource.mockImplementationOnce(async () => {
+      live.publish({ ...live.view(), sourceStatus: 'current', publication: 'none', currentDraft: null, displayedFrame: null,
+        publicationReview: null, reply: null, refusal: null, inputContext: null,
+        brief: live.view().brief ? { ...live.view().brief!, clauses: [] } : null,
+        announcement: { id: 'admitted-undo', code: 'idle' } });
+      return { code: 'admitted' };
+    });
+    live.session.restoreUndoneKeep = vi.fn(() => {
+      live.publish({ ...live.checked, publication: 'none', inputContext: restoredContext,
+        announcement: { id: 'restored-undo', code: 'draft-ready' } });
+      return true;
+    });
+    await mount();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Old words written BEFORE undo' } });
+    live.dispatch.mockClear();
+    await act(async () => { useEditorStore.getState().undo(); });
+    await waitFor(() => expect(live.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+    expect(box.value).toBe('Old words written BEFORE undo');
+    expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+    expect((screen.getByTestId('drive-ask-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(live.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('holds Enter pressed during external Undo across an async restoreUndoneKeep without dispatching early', async () => {
+    const live = await liveSession();
+    const restoredContext = { ...live.checked.inputContext!, sourceDigest: 'e'.repeat(64), workEpoch: live.checked.inputContext!.workEpoch + 2 };
+    live.admitSource.mockImplementationOnce(async () => {
+      live.publish({ ...live.view(), sourceStatus: 'current', publication: 'none', currentDraft: null, displayedFrame: null,
+        publicationReview: null, reply: null, refusal: null, inputContext: null,
+        brief: live.view().brief ? { ...live.view().brief!, clauses: [] } : null,
+        announcement: { id: 'admitted-undo-async', code: 'idle' } });
+      return { code: 'admitted' };
+    });
+    let resolveRestore!: (restored: boolean) => void;
+    live.session.restoreUndoneKeep = vi.fn(() => new Promise<boolean>(resolve => { resolveRestore = resolve; }));
+    await mount();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    live.dispatch.mockClear();
+    await act(async () => { useEditorStore.getState().undo(); });
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'More contrast' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(live.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+    // While async restoreUndoneKeep is still pending after reconcile-source, Enter must NOT dispatch early.
+    expect(live.dispatch).not.toHaveBeenCalled();
+    await act(async () => {
+      live.publish({ ...live.checked, publication: 'none', inputContext: restoredContext,
+        announcement: { id: 'restored-undo-async', code: 'draft-ready' } });
+      resolveRestore(true);
+    });
+    await waitFor(() => expect(live.dispatch).toHaveBeenCalledOnce());
+    expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'More contrast', context: restoredContext }));
   });
 });
