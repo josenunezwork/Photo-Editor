@@ -5946,6 +5946,7 @@ export function CanvasView() {
       messages: { noLayer: string; noSelection: string; success: string },
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
+      flushPendingRasterCommit();
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);

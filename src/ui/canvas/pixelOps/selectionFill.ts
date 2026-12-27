@@ -23,12 +23,18 @@ import { SOLID_ALPHA, selectionFillMargin, type SelectionFillKind } from './sele
 
 /** Less coverage than this cannot change a byte. */
 const LEAST_COVERAGE = 0.5 / 255;
+/** Share of the pixels just outside the selection that are clear on the layer (or solid in the picture) before the picture is used. */
+const MOSTLY = 0.75;
+const RIM = 2;
+const SLICE_MS = 12;
 
 export interface SelectionFillSkip {
   readonly skip: { readonly message: string; readonly tone: ToastTone; readonly action?: NotificationAction };
 }
 
-export const outsideActiveLayer = (name: string): SelectionFillSkip => ({ skip: { message: `The selection does not overlap the active layer, “${name}”.`, tone: 'info' } });
+export const outsideActiveLayer = (name: string): SelectionFillSkip => ({
+  skip: { message: `The selection does not overlap the active layer, “${name}”.`, tone: 'info' },
+});
 
 export interface PreparedSelectionFill {
   readonly kind: SelectionFillKind;
@@ -61,9 +67,9 @@ export type SelectionFillSource = ReadbackPixels | ((region: RectShape) => Readb
 /** Async sister of {@link SelectionFillSource}: lets the graphics card deliver the region without holding the window. */
 export type SelectionFillAsyncSource = ReadbackPixels | ((region: RectShape) => ReadbackPixels | null | Promise<ReadbackPixels | null>);
 
-const SLICE_MS = 12;
 const skipInfo = (message: string): SelectionFillSkip => ({ skip: { message, tone: 'info' } });
 const skipUnreadable = (): SelectionFillSkip => ({ skip: { message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' } });
+const STOPPED = skipInfo('Fill canceled.');
 
 /** MessageChannel yield avoids Chromium's 4 ms clamp on nested setTimeout(0) slices. */
 function yieldPage(): Promise<void> {
@@ -75,18 +81,28 @@ function yieldPage(): Promise<void> {
   });
 }
 
-function createSliceYielder(signal?: AbortSignal, isLive?: () => boolean): { check: () => Promise<boolean>; reset: () => void } {
+function createSliceYielder(signal?: AbortSignal, isLive?: () => boolean) {
   let sliceStart = performance.now();
+  const alive = () => !signal?.aborted && isLive?.() !== false;
   return {
+    alive,
     reset: () => { sliceStart = performance.now(); },
     check: async () => {
-      if (signal?.aborted || isLive?.() === false) return false;
+      if (!alive()) return false;
       if (performance.now() - sliceStart < SLICE_MS) return true;
       await yieldPage();
       sliceStart = performance.now();
-      return !signal?.aborted && isLive?.() !== false;
+      return alive();
     },
   };
+}
+
+async function forRowsAsync(from: number, to: number, body: (y: number) => void, check: () => Promise<boolean>): Promise<boolean> {
+  for (let y = from; y < to; y += 1) {
+    body(y);
+    if (((y - from) & 63) === 63 && !(await check())) return false;
+  }
+  return true;
 }
 
 function raceAbort<T>(value: T | Promise<T>, signal?: AbortSignal): Promise<T | null> {
@@ -114,10 +130,6 @@ function extractRegionRow(read: ReadbackPixels, region: RectShape, width: number
   out.set(read.data.subarray(from, from + region.w * 4), y * region.w * 4);
 }
 
-/** Share of the pixels just outside the selection that are clear on the layer (or solid in the picture) before the picture is used. */
-const MOSTLY = 0.75;
-const RIM = 2;
-
 function solidRimRow(
   data: Uint8Array | Uint8ClampedArray, region: RectShape, changed: RectShape, coverage: Float32Array, y: number, counts: { rim: number; solid: number },
 ): void {
@@ -133,7 +145,7 @@ function solidRimRow(
   }
 }
 
-function solidRimSync(data: Uint8Array | Uint8ClampedArray, region: RectShape, changed: RectShape, coverage: Float32Array): number | null {
+function solidRim(data: Uint8Array | Uint8ClampedArray, region: RectShape, changed: RectShape, coverage: Float32Array): number | null {
   const counts = { rim: 0, solid: 0 };
   for (let y = -RIM; y < changed.h + RIM; y += 1) solidRimRow(data, region, changed, coverage, y, counts);
   return counts.rim === 0 ? null : counts.solid / counts.rim;
@@ -143,20 +155,13 @@ async function solidRimAsync(
   data: Uint8Array | Uint8ClampedArray, region: RectShape, changed: RectShape, coverage: Float32Array, check: () => Promise<boolean>,
 ): Promise<number | null | 'stopped'> {
   const counts = { rim: 0, solid: 0 };
-  for (let y = -RIM; y < changed.h + RIM; y += 1) {
-    solidRimRow(data, region, changed, coverage, y, counts);
-    if (((y + RIM) & 63) === 63 && !(await check())) return 'stopped';
-  }
+  if (!(await forRowsAsync(-RIM, changed.h + RIM, (y) => solidRimRow(data, region, changed, coverage, y, counts), check))) return 'stopped';
   return counts.rim === 0 ? null : counts.solid / counts.rim;
 }
 
 function mapSeenRow(
-  mapPoint: ReturnType<typeof prepareSourceToDocumentPoint>,
-  point: { x: number; y: number },
-  region: RectShape,
-  photo: Pick<Selection, 'width' | 'height'>,
-  places: Int32Array,
-  y: number,
+  mapPoint: ReturnType<typeof prepareSourceToDocumentPoint>, point: { x: number; y: number },
+  region: RectShape, photo: Pick<Selection, 'width' | 'height'>, places: Int32Array, y: number,
   bounds: { x0: number; y0: number; x1: number; y1: number },
 ): void {
   for (let x = 0, p = y * region.w * 2; x < region.w; x += 1, p += 2) {
@@ -174,12 +179,12 @@ function mapSeenRow(
 }
 
 function copySeenRow(places: Int32Array, read: ReadbackPixels, x0: number, y0: number, regionW: number, data: Uint8Array, y: number): void {
-  const start = y * regionW * 2, end = start + regionW * 2;
-  for (let p = start; p < end; p += 2) {
+  for (let p = y * regionW * 2, end = p + regionW * 2; p < end; p += 2) {
     const u = places[p]! - x0, v = places[p + 1]! - y0;
-    if (u < 0 || v < 0 || u >= read.width || v >= read.height) continue;
-    const from = (v * read.width + u) * 4;
-    data.set(read.data.subarray(from, from + 4), p * 2);
+    if (u >= 0 && v >= 0 && u < read.width && v < read.height) {
+      const from = (v * read.width + u) * 4;
+      data.set(read.data.subarray(from, from + 4), p * 2);
+    }
   }
 }
 
@@ -201,30 +206,20 @@ function seenOnLayer(layer: Layer, region: RectShape, photo: Pick<Selection, 'wi
 }
 
 async function seenOnLayerAsync(
-  layer: Layer,
-  region: RectShape,
-  photo: Pick<Selection, 'width' | 'height'>,
-  seen: SeenPixelsAsync,
-  check: () => Promise<boolean>,
-  signal?: AbortSignal,
+  layer: Layer, region: RectShape, photo: Pick<Selection, 'width' | 'height'>, seen: SeenPixelsAsync,
+  check: () => Promise<boolean>, signal?: AbortSignal,
 ): Promise<ReadbackPixels | null | 'stopped'> {
   const mapPoint = prepareSourceToDocumentPoint(layer), point = { x: 0, y: 0 };
   const places = new Int32Array(region.w * region.h * 2);
   const bounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (let y = 0; y < region.h; y += 1) {
-    mapSeenRow(mapPoint, point, region, photo, places, y, bounds);
-    if ((y & 63) === 63 && !(await check())) return 'stopped';
-  }
+  if (!(await forRowsAsync(0, region.h, (y) => mapSeenRow(mapPoint, point, region, photo, places, y, bounds), check))) return 'stopped';
   if (bounds.x1 < bounds.x0) return null;
   if (!(await check())) return 'stopped';
   const read = await raceAbort(seen({ x: bounds.x0, y: bounds.y0, w: bounds.x1 - bounds.x0 + 1, h: bounds.y1 - bounds.y0 + 1 }), signal);
   if (signal?.aborted) return 'stopped';
   if (!read) return null;
   const data = new Uint8Array(region.w * region.h * 4);
-  for (let y = 0; y < region.h; y += 1) {
-    copySeenRow(places, read, bounds.x0, bounds.y0, region.w, data, y);
-    if ((y & 63) === 63 && !(await check())) return 'stopped';
-  }
+  if (!(await forRowsAsync(0, region.h, (y) => copySeenRow(places, read, bounds.x0, bounds.y0, region.w, data, y), check))) return 'stopped';
   return { data, width: region.w, height: region.h };
 }
 
@@ -271,11 +266,7 @@ function planToRegion(
   const canvas = selectionSourceRect(layer, width, height, { x: 0, y: 0, w: selection.width, h: selection.height }, 0.5)
     ?? { x: 0, y: 0, w: width, h: height };
   const rx = Math.max(canvas.x, x0 - margin), ry = Math.max(canvas.y, y0 - margin);
-  const region = {
-    x: rx, y: ry,
-    w: Math.min(canvas.x + canvas.w, x1 + 1 + margin) - rx,
-    h: Math.min(canvas.y + canvas.h, y1 + 1 + margin) - ry,
-  };
+  const region = { x: rx, y: ry, w: Math.min(canvas.x + canvas.w, x1 + 1 + margin) - rx, h: Math.min(canvas.y + canvas.h, y1 + 1 + margin) - ry };
   return { width, height, scan, strength, changed, region };
 }
 
@@ -283,9 +274,7 @@ function countOpaqueRow(strength: Float32Array, original: ReadbackPixels, scan: 
   let opaque = 0;
   const sRow = (changed.y - scan.y + y) * scan.w + changed.x - scan.x;
   const oRow = (changed.y - region.y + y) * region.w + changed.x - region.x;
-  for (let x = 0; x < changed.w; x += 1) {
-    if (strength[sRow + x]! > 0 && original.data[(oRow + x) * 4 + 3]! > 0) opaque += 1;
-  }
+  for (let x = 0; x < changed.w; x += 1) if (strength[sRow + x]! > 0 && original.data[(oRow + x) * 4 + 3]! > 0) opaque += 1;
   return opaque;
 }
 
@@ -300,8 +289,7 @@ function buildCoverage(strength: Float32Array, scan: RectShape, changed: RectSha
 
 function markRegionRow(state: Uint8Array, pixels: Uint8ClampedArray, onCanvas: Int32Array | null, regionW: number, y: number, least: number): number {
   let known = 0;
-  const from = onCanvas ? onCanvas[y * 2]! : 0;
-  const to = onCanvas ? onCanvas[y * 2 + 1]! : regionW;
+  const from = onCanvas ? onCanvas[y * 2]! : 0, to = onCanvas ? onCanvas[y * 2 + 1]! : regionW;
   for (let x = 0, p = y * regionW; x < regionW; x += 1, p += 1) {
     if (x >= from && x < to && pixels[p * 4 + 3]! >= least) { state[p] = FILL_KNOWN; known += 1; }
     else state[p] = FILL_IGNORED;
@@ -311,8 +299,7 @@ function markRegionRow(state: Uint8Array, pixels: Uint8ClampedArray, onCanvas: I
 
 function markChangedRow(state: Uint8Array, pixels: Uint8ClampedArray, coverage: Float32Array, region: RectShape, changed: RectShape, y: number): number {
   let removed = 0;
-  const row = (changed.y - region.y + y) * region.w + changed.x - region.x;
-  const cRow = y * changed.w;
+  const row = (changed.y - region.y + y) * region.w + changed.x - region.x, cRow = y * changed.w;
   for (let x = 0; x < changed.w; x += 1) {
     if (coverage[cRow + x] === 0) continue;
     const p = row + x;
@@ -362,9 +349,9 @@ export function prepareSelectionFill(
   if (region.w < 3 || region.h < 3) return skipInfo('Selection is too small for this fill.');
   const coverage = buildCoverage(strength, scan, changed);
   let seen: ReadbackPixels | undefined;
-  if (seenPixels && (opaque === 0 || (solidRimSync(original.data, region, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
+  if (seenPixels && (opaque === 0 || (solidRim(original.data, region, changed, coverage) ?? 1) <= 1 - MOSTLY)) {
     const picture = seenOnLayer(layer, region, selection, seenPixels);
-    if (picture && (solidRimSync(picture.data, region, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
+    if (picture && (solidRim(picture.data, region, changed, coverage) ?? 0) >= MOSTLY) seen = picture;
   }
   if (opaque === 0 && !seen) return skipInfo('The selected area is transparent, so there is nothing to fill.');
   const pixels = new Uint8ClampedArray((seen ?? original).data);
@@ -382,89 +369,65 @@ export function prepareSelectionFill(
 
 /** Async sister of {@link prepareSelectionFill}: awaits GPU region/seen reads and yields between row slices on large photos. */
 export async function prepareSelectionFillAsync(
-  layer: Layer,
-  source: SelectionFillAsyncSource,
-  selection: Selection,
-  kind: SelectionFillKind,
-  seenPixels?: SeenPixelsAsync,
-  lockedClear?: SelectionFillSkip,
-  signal?: AbortSignal,
-  isLive?: () => boolean,
+  layer: Layer, source: SelectionFillAsyncSource, selection: Selection, kind: SelectionFillKind,
+  seenPixels?: SeenPixelsAsync, lockedClear?: SelectionFillSkip, signal?: AbortSignal, isLive?: () => boolean,
 ): Promise<PreparedSelectionFill | SelectionFillSkip> {
   const init = initSelectionFillScan(layer, selection);
   if ('skip' in init) return init;
   const { width, height, scan, mapPoint, point, strength, bounds } = init;
   const slice = createSliceYielder(signal, isLive);
-  const stopped = (): SelectionFillSkip => skipInfo('Fill canceled.');
-  for (let y = 0; y < scan.h; y += 1) {
-    scanStrengthRow(scan, selection, mapPoint, point, strength, y, bounds);
-    if ((y & 63) === 63 && !(await slice.check())) return stopped();
-  }
+  if (!(await forRowsAsync(0, scan.h, (y) => scanStrengthRow(scan, selection, mapPoint, point, strength, y, bounds), slice.check))) return STOPPED;
   const plan = planToRegion(layer, selection, kind, width, height, scan, strength, bounds);
   if ('skip' in plan) return plan;
-  if (signal?.aborted || isLive?.() === false) return stopped();
+  if (!slice.alive()) return STOPPED;
   const { changed, region } = plan;
   const read = typeof source === 'function' ? await raceAbort(source(region), signal) : source;
-  if (signal?.aborted || isLive?.() === false) return stopped();
+  if (!slice.alive()) return STOPPED;
   const readKind = validateReadSize(read, region, width, height);
   if (!readKind) return skipUnreadable();
   slice.reset();
-  let original: ReadbackPixels;
-  if (readKind === 'region') {
-    original = read!;
-  } else {
+  let original: ReadbackPixels = read!;
+  if (readKind === 'full') {
     const data = new Uint8Array(region.w * region.h * 4);
-    for (let y = 0; y < region.h; y += 1) {
-      extractRegionRow(read!, region, width, data, y);
-      if ((y & 63) === 63 && !(await slice.check())) return stopped();
-    }
+    if (!(await forRowsAsync(0, region.h, (y) => extractRegionRow(read!, region, width, data, y), slice.check))) return STOPPED;
     original = { data, width: region.w, height: region.h };
   }
   let opaque = 0;
-  for (let y = 0; y < changed.h; y += 1) {
-    opaque += countOpaqueRow(strength, original, scan, region, changed, y);
-    if ((y & 63) === 63 && !(await slice.check())) return stopped();
-  }
+  if (!(await forRowsAsync(0, changed.h, (y) => { opaque += countOpaqueRow(strength, original, scan, region, changed, y); }, slice.check))) return STOPPED;
   if (opaque === 0 && lockedClear) return lockedClear;
   if (region.w < 3 || region.h < 3) return skipInfo('Selection is too small for this fill.');
   const coverage = buildCoverage(strength, scan, changed);
   let seen: ReadbackPixels | undefined;
   if (seenPixels) {
     const rimRatio = opaque === 0 ? 0 : await solidRimAsync(original.data, region, changed, coverage, slice.check);
-    if (rimRatio === 'stopped') return stopped();
+    if (rimRatio === 'stopped') return STOPPED;
     if ((rimRatio ?? 1) <= 1 - MOSTLY) {
       const picture = await seenOnLayerAsync(layer, region, selection, seenPixels, slice.check, signal);
-      if (picture === 'stopped') return stopped();
+      if (picture === 'stopped') return STOPPED;
       if (picture) {
         slice.reset();
         const picRim = await solidRimAsync(picture.data, region, changed, coverage, slice.check);
-        if (picRim === 'stopped') return stopped();
+        if (picRim === 'stopped') return STOPPED;
         if ((picRim ?? 0) >= MOSTLY) seen = picture;
       }
     }
   }
   if (opaque === 0 && !seen) return skipInfo('The selected area is transparent, so there is nothing to fill.');
-  if (!(await slice.check())) return stopped();
+  if (!(await slice.check())) return STOPPED;
   const pixels = new Uint8ClampedArray((seen ?? original).data);
   const state = new Uint8Array(region.w * region.h);
   const onCanvas = canvasRows(layer, region, selection);
   const markAsync = async (least: number): Promise<number | null> => {
     let known = 0;
-    for (let y = 0; y < region.h; y += 1) {
-      known += markRegionRow(state, pixels, onCanvas, region.w, y, least);
-      if ((y & 63) === 63 && !(await slice.check())) return null;
-    }
-    for (let y = 0; y < changed.h; y += 1) {
-      known -= markChangedRow(state, pixels, coverage, region, changed, y);
-      if ((y & 63) === 63 && !(await slice.check())) return null;
-    }
+    if (!(await forRowsAsync(0, region.h, (y) => { known += markRegionRow(state, pixels, onCanvas, region.w, y, least); }, slice.check))) return null;
+    if (!(await forRowsAsync(0, changed.h, (y) => { known -= markChangedRow(state, pixels, coverage, region, changed, y); }, slice.check))) return null;
     return known;
   };
   const firstKnown = await markAsync(SOLID_ALPHA);
-  if (firstKnown === null) return stopped();
+  if (firstKnown === null) return STOPPED;
   if (firstKnown === 0) {
     const fallbackKnown = await markAsync(1);
-    if (fallbackKnown === null) return stopped();
+    if (fallbackKnown === null) return STOPPED;
     if (fallbackKnown === 0) return skipInfo('This fill needs surrounding pixels to sample from.');
   }
   return assemblePrepared(layer, kind, region, original, pixels, state, coverage, changed, seen);
@@ -472,9 +435,7 @@ export async function prepareSelectionFillAsync(
 
 function applySelectionFillRow(
   prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed' | 'seen' | 'keepsAlpha'>,
-  filled: Uint8ClampedArray,
-  output: Uint8Array,
-  y: number,
+  filled: Uint8ClampedArray, output: Uint8Array, y: number,
 ): void {
   const { region, original, coverage, changed, seen, keepsAlpha } = prepared;
   const fromRow = ((changed.y - region.y + y) * region.w + changed.x - region.x) * 4;
@@ -482,12 +443,11 @@ function applySelectionFillRow(
   for (let x = 0; x < changed.w; x += 1) {
     const amount = coverage[y * changed.w + x]!;
     if (amount === 0) continue;
-    const to = (y * changed.w + x) * 4;
-    const from = fromRow + x * 4;
+    const to = (y * changed.w + x) * 4, from = fromRow + x * 4;
     const over = seen ? amount * seen.data[from + 3]! / 255 : amount;
     if (seen && !keepsAlpha) {
-      const under = output[to + 3]! / 255 * (1 - over);
       if (over === 0) continue;
+      const under = output[to + 3]! / 255 * (1 - over);
       for (let c = 0; c < 3; c += 1) output[to + c] = Math.round((filled[from + c]! * over + output[to + c]! * under) / (over + under));
       output[to + 3] = Math.round((over + under) * 255);
       continue;
@@ -512,17 +472,12 @@ export function applySelectionFill(
 /** Async row-sliced sister of {@link applySelectionFill}: avoids >12 ms main-thread blocks at 48 MP. */
 export async function applySelectionFillAsync(
   prepared: Pick<PreparedSelectionFill, 'region' | 'original' | 'coverage' | 'changed' | 'seen' | 'keepsAlpha'>,
-  filled: Uint8ClampedArray,
-  signal?: AbortSignal,
-  isLive?: () => boolean,
+  filled: Uint8ClampedArray, signal?: AbortSignal, isLive?: () => boolean,
 ): Promise<{ output: Uint8Array; rect: RectShape } | null> {
   const output = new Uint8Array(prepared.changed.w * prepared.changed.h * 4);
   const slice = createSliceYielder(signal, isLive);
-  for (let y = 0; y < prepared.changed.h; y += 1) {
-    applySelectionFillRow(prepared, filled, output, y);
-    if ((y & 63) === 63 && !(await slice.check())) return null;
-  }
-  return signal?.aborted || isLive?.() === false ? null : { output, rect: prepared.changed };
+  if (!(await forRowsAsync(0, prepared.changed.h, (y) => applySelectionFillRow(prepared, filled, output, y), slice.check))) return null;
+  return slice.alive() ? { output, rect: prepared.changed } : null;
 }
 
 export type InteractiveSelectionFillReady =
@@ -567,8 +522,7 @@ export async function runInteractiveSelectionFill(steps: {
     await steps.waitGpu();
   } catch {
     steps.disposeBackup(backupId);
-    if (steps.signal.aborted || !steps.isLive()) return cancelled();
-    return { ok: false, message: pixelFailureReason(PIXEL_EDIT_FAILURE_COPY.unreadable), tone: 'error' };
+    return steps.signal.aborted || !steps.isLive() ? cancelled() : { ok: false, ...skipUnreadable().skip };
   }
   try {
     steps.assertActive();
@@ -576,10 +530,7 @@ export async function runInteractiveSelectionFill(steps: {
     steps.disposeBackup(backupId);
     throw error;
   }
-  if (steps.signal.aborted || !steps.isLive()) {
-    steps.disposeBackup(backupId);
-    return cancelled();
-  }
+  if (steps.signal.aborted || !steps.isLive()) { steps.disposeBackup(backupId); return cancelled(); }
   return { ok: true, result, backupId };
 }
 
@@ -597,9 +548,9 @@ export interface SelectionFillHistorySettlement {
 }
 
 /**
- * Captures before/after Undo tiles asynchronously in small 8-tile PBO batches so 24–48 MP fills never block
- * the main thread with a multi-hundred-millisecond synchronous `gl.readPixels`. Registers a pending raster
- * commit synchronously so Undo, tab switches, saves, or the next stroke flush it immediately if needed.
+ * Captures before/after Undo tiles asynchronously in 8-tile PBO batches so 24–48 MP fills never block
+ * the main thread with a synchronous `gl.readPixels`, while registering a pending raster commit so
+ * Undo, tab switches, saves, or the next stroke flush it immediately if needed.
  */
 export function settleSelectionFillHistory(opts: SelectionFillHistorySettlement): Promise<void> {
   const { layerId, backupId, rect, width, height, bridge, isCurrent, registerPendingCommit, fallbackSyncPlan, publish } = opts;
@@ -612,32 +563,24 @@ export function settleSelectionFillHistory(opts: SelectionFillHistorySettlement)
     publish(fallbackSyncPlan());
     return Promise.resolve();
   }
-  const tilesPerBatch = 8, maxInFlight = 24;
   const pending: TileCaptureRect[][] = [];
-  for (let i = 0; i < rects.length; i += tilesPerBatch) pending.push(rects.slice(i, i + tilesPerBatch));
+  for (let i = 0; i < rects.length; i += 8) pending.push(rects.slice(i, i + 8));
   const total = pending.length;
   const inFlight: Array<{ rects: TileCaptureRect[]; capture: AsyncRawTextureTilePairCapture }> = [];
   let finished = 0, stopped = false;
-  const cancelAll = () => {
-    stopped = true;
-    pending.length = 0;
-    for (const entry of inFlight.splice(0)) entry.capture.cancel();
-  };
+  const cancelAll = () => { stopped = true; pending.length = 0; for (const entry of inFlight.splice(0)) entry.capture.cancel(); };
   const fillWindow = (): boolean => {
     try {
-      while (!stopped && inFlight.length < maxInFlight && pending.length > 0) {
+      while (!stopped && inFlight.length < 24 && pending.length > 0) {
         const batch = pending.shift()!;
         const capture = bridge.beginCaptureDrawableTilePairAsync!(layerId, 'layer', backupId, layerId, batch, captureOptions);
         if (!capture) { cancelAll(); return false; }
         inFlight.push({ rects: batch, capture });
       }
+      return true;
     } catch { cancelAll(); return false; }
-    return true;
   };
-  if (!fillWindow()) {
-    publish(fallbackSyncPlan());
-    return Promise.resolve();
-  }
+  if (!fillWindow()) { publish(fallbackSyncPlan()); return Promise.resolve(); }
   const combined: RegionTileDiff = { before: [], after: [], bytes: 0 };
   let plan: RegionTileHistoryPlan = { status: 'no-op' };
   const fail = () => { cancelAll(); plan = { status: 'unavailable' }; };
@@ -652,10 +595,7 @@ export function settleSelectionFillHistory(opts: SelectionFillHistorySettlement)
         { captureTiles: (id, r) => bridge.captureDrawableTiles?.(layerId, 'layer', id, r, captureOptions) ?? [], captureTilePair: () => pair },
         backupId, layerId, batch.rects, width, height, 'layer',
       );
-    } catch {
-      batch.capture.cancel();
-      next = { status: 'unavailable' };
-    }
+    } catch { batch.capture.cancel(); next = { status: 'unavailable' }; }
     if (next.status === 'unavailable') { fail(); return; }
     if (next.status === 'tiles') {
       combined.before.push(...next.diff.before);
@@ -666,8 +606,7 @@ export function settleSelectionFillHistory(opts: SelectionFillHistorySettlement)
     if (!fillWindow()) fail();
   };
   return new Promise<void>((resolve) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false, timer: ReturnType<typeof setTimeout> | null = null;
     const settle = (forced: boolean) => {
       if (settled) return;
       const live = isCurrent();
@@ -678,10 +617,7 @@ export function settleSelectionFillHistory(opts: SelectionFillHistorySettlement)
           else { if (!done() && inFlight[0]?.capture.pollReady()) collectOne(); ready = done(); }
         }
       } catch { fail(); ready = true; }
-      if (live && !ready) {
-        timer = setTimeout(() => settle(false), 4);
-        return;
-      }
+      if (live && !ready) { timer = setTimeout(() => settle(false), 4); return; }
       settled = true;
       if (timer !== null) clearTimeout(timer);
       unregister();

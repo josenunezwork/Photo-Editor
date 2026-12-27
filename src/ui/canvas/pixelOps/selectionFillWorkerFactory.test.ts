@@ -47,10 +47,20 @@ it('fills no pixels that the mask of a cut-out hides, and uses async composite r
   expect(syncSeen).toHaveBeenCalledTimes(syncCallsBeforeAsync);
 
   const beginLazyLayerBackup = vi.fn(() => true);
+  const stageLayerBackup = vi.fn(() => true);
   const copyLayer = vi.fn();
-  stageSelectionFillBackup({ beginLazyLayerBackup, copyLayer }, 'layer-1');
+  stageSelectionFillBackup({ beginLazyLayerBackup, stageLayerBackup, copyLayer }, 'layer-1');
   expect(beginLazyLayerBackup).toHaveBeenCalledOnce();
+  expect(stageLayerBackup).not.toHaveBeenCalled();
   expect(copyLayer).not.toHaveBeenCalled();
+
+  // Falls through when a fast backup path returns false so Undo never loses its backup texture.
+  stageSelectionFillBackup({ beginLazyLayerBackup: () => false, stageLayerBackup, copyLayer }, 'layer-1');
+  expect(stageLayerBackup).toHaveBeenCalledOnce();
+  expect(copyLayer).not.toHaveBeenCalled();
+
+  stageSelectionFillBackup({ beginLazyLayerBackup: () => false, stageLayerBackup: () => false, copyLayer }, 'layer-1');
+  expect(copyLayer).toHaveBeenCalledOnce();
 
   giveBackAsync();
   giveBack();

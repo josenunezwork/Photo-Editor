@@ -24,25 +24,16 @@ import type { SelectionFillKind } from './selectionFillWorkerProtocol';
 /** Apart from the host so unit tests can run the host without a browser `Worker`. */
 export const createSelectionFillWorker = (): Worker => new SelectionFillWorker();
 
-const maskChecked = (
-  document: ReturnType<typeof useEditorStore.getState>['document'],
-  layer: Layer,
-  selection: Selection,
-  prepared: PreparedSelectionFill | SelectionFillSkip,
-): PreparedSelectionFill | SelectionFillSkip => {
-  // A cut-out keeps its photo's pixels behind the mask: filled there, nothing on the photo would change. What is laid on
-  // clear pixels (`seen`) is not in the layer yet, so its own picture cannot tell whether it will show.
-  const { bounds, data, width } = selection;
-  return 'skip' in prepared || prepared.seen || !document || !bounds || !masksHideAll(document, layer.id, bounds, (x, y) => data[y * width + x]!)
-    ? prepared : outsideActiveLayer(layer.name);
-};
-
 /** `layer` belongs to the document in front: the caller checks that just before. */
 export const prepareSelectionFill = (layer: Layer, source: SelectionFillSource, selection: Selection, kind: SelectionFillKind) => {
   const document = useEditorStore.getState().document;
   const prepared = prepare(layer, source, selection, kind, document ? (rect) => readSeenUpTo(document, layer.id, rect) : undefined,
     document && layer.transparencyLocked ? { skip: { ...transparentPixelsRefusal(document, layer), tone: 'refused' } } : undefined);
-  return maskChecked(document, layer, selection, prepared);
+  // A cut-out keeps its photo's pixels behind the mask: filled there, nothing on the photo would change. What is laid on
+  // clear pixels (`seen`) is not in the layer yet, so its own picture cannot tell whether it will show.
+  const { bounds, data, width } = selection;
+  return 'skip' in prepared || prepared.seen || !document || !bounds || !masksHideAll(document, layer.id, bounds, (x, y) => data[y * width + x]!)
+    ? prepared : outsideActiveLayer(layer.name);
 };
 
 /** Async sister of {@link prepareSelectionFill} for interactive canvas fills. */
@@ -52,20 +43,15 @@ export const prepareSelectionFillAsync = async (
   const document = useEditorStore.getState().document;
   const liveDoc = () => useEditorStore.getState().document === document && isLive?.() !== false;
   const prepared = await prepareAsync(
-    layer,
-    source,
-    selection,
-    kind,
+    layer, source, selection, kind,
     document ? (rect) => (liveDoc() ? readSeenUpToAsync(document, layer.id, rect, signal) : Promise.resolve(null)) : undefined,
     document && layer.transparencyLocked ? { skip: { ...transparentPixelsRefusal(document, layer), tone: 'refused' } } : undefined,
-    signal,
-    liveDoc,
+    signal, liveDoc,
   );
-  if ('skip' in prepared || prepared.seen || !document || !selection.bounds || signal?.aborted || !liveDoc()) return prepared;
   const { bounds, data, width } = selection;
+  if ('skip' in prepared || prepared.seen || !document || !bounds || signal?.aborted || !liveDoc()) return prepared;
   const hidden = await masksHideAllAsync(document, layer.id, bounds, (x, y) => data[y * width + x]!, signal);
-  if (signal?.aborted || !liveDoc()) return prepared;
-  return hidden ? outsideActiveLayer(layer.name) : prepared;
+  return !signal?.aborted && liveDoc() && hidden ? outsideActiveLayer(layer.name) : prepared;
 };
 
 export const settleSelectionFillHistory = (
@@ -85,9 +71,9 @@ export const stageSelectionFillBackup = (
   layerId: string,
 ): string => {
   const id = createId('fill-backup');
-  if (bridge.beginLazyLayerBackup) bridge.beginLazyLayerBackup(layerId, id);
-  else if (bridge.stageLayerBackup) bridge.stageLayerBackup(layerId, id);
-  else bridge.copyLayer(layerId, id);
+  if (bridge.beginLazyLayerBackup?.(layerId, id)) return id;
+  if (bridge.stageLayerBackup?.(layerId, id)) return id;
+  bridge.copyLayer(layerId, id);
   return id;
 };
 
