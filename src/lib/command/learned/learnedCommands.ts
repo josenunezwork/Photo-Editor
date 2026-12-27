@@ -37,6 +37,16 @@ export const LIMITS = {
   noPicture: 0.8,
 };
 
+/** Undo does not bring back what these take away, so they are offered only when the words name the thing itself: "wipe my history", never "remove the steps". */
+export const ONLY_BY_NAME: Readonly<Record<string, RegExp>> = {
+  'editor.edit.clear-history': /\bhistory\b/iu,
+  'editor.edit.clear-recent-colors': /\bcolou?rs?\b/iu,
+  'editor.file.close-document': /\bclos(?:e|ing)\b/iu,
+  'editor.select.delete-saved-selection': /\bselections?\b/iu,
+  'editor.window.reset-workspace': /\b(?:workspace|layout|panels?|windows?)\b/iu,
+};
+const mayOffer = (id: string, words: string): boolean => ONLY_BY_NAME[id]?.test(words) ?? true;
+
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
 const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
 const isNone = (id: string): boolean => id.startsWith('none.');
@@ -72,7 +82,7 @@ function clearestReading(opened: CommandReader, sentence: string): readonly Comm
 /** How surely the whole message means one of the app's own jobs: 0 when it means none, or two of them. */
 export function commandCertainty(sentence: string): number {
   const first = reader && clearestReading(reader, sentence)[0];
-  return first && !isNone(first.id) ? first.share : 0;
+  return first && !isNone(first.id) && mayOffer(first.id, sentence) ? first.share : 0;
 }
 /** One job of the app, whatever joins its words ("mix the red and blue channels"). */
 export const meansOneCommand = (sentence: string): boolean => commandCertainty(sentence) >= LIMITS.sure;
@@ -94,7 +104,9 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   const [whole, bare] = [sentence, plain].map(words => clearestReading(reader!, words));
   const guesses = whole!.length > 0 && bare![0]!.share > whole![0]!.share ? bare! : whole!;
   const none = guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0);
-  const meant = guesses.filter(({ id }) => !isNone(id)).slice(0, 3).flatMap(({ id, share }) => {
+  const wished = guesses.filter(({ id }) => !isNone(id));
+  if (wished[0] && !mayOffer(wished[0].id, sentence)) return named;
+  const meant = wished.filter(({ id }) => mayOffer(id, sentence)).slice(0, 3).flatMap(({ id, share }) => {
     const command = commands.find(one => catalogId(one) === id);
     return command ? [{ command, share }] : [];
   });
