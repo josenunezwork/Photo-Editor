@@ -9,7 +9,7 @@
 import { alike, LEVEL, ramp, type Mark } from './mark';
 import { lookAt } from './markLook';
 import { dustAllOver, isStarry, outOnBackdrop, plainBackdrop, withoutTwins, type Ground, type LoneMark } from './scanDust';
-import { liesOnTop, traceHair } from './traceHair';
+import { isScratchOnSkin, liesOnTop, traceHair } from './traceHair';
 
 export interface SpeckImage {
   readonly width: number;
@@ -57,6 +57,14 @@ const SEED_OVER_GRAIN = 4.5;
 const GROW_OVER_GRAIN = 2.3;
 /** How many marks make a place texture: in a cell this many of the largest mark across, and in a wide one. */
 const PLACES = [{ across: 8, marks: 12, least: 2 }, { across: 24, marks: 45, least: 1 }] as const;
+
+/** A scratch on skin may be this many times as thick as a hair on a scan. */
+const WIDEST_SCRATCH = 2;
+
+/** Whether a color may be skin, of any depth and in warm or cool light: red over green over blue or near it, never strong. */
+function isSkinTone(r: number, g: number, b: number): boolean {
+  return r > 38 && r >= g * 1.06 && g >= b * 0.88 && r - b > 0.16 * r && r - b < 0.72 * r;
+}
 
 function shrinkFor(width: number, height: number): number {
   return Math.max(1, Math.ceil(Math.sqrt((width * height) / WORKING_PIXELS)));
@@ -723,12 +731,21 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
     }
   }
   const lines = [...marks, ...large];
+  const isSkinAt = (x: number, y: number): boolean => {
+    const u = Math.round(x * shrink), v = Math.round(y * shrink);
+    if (u < 0 || v < 0 || u >= image.width || v >= image.height) return false;
+    const at = (v * image.width + u) * 4;
+    return isSkinTone(image.data[at]!, image.data[at + 1]!, image.data[at + 2]!);
+  };
   for (const mark of lines) {
-    const hair = mark.long && mark.thickness <= thickest ? traceHair(mark, w, thickest) : null;
+    const hair = mark.long && mark.thickness <= WIDEST_SCRATCH * thickest ? traceHair(mark, w, WIDEST_SCRATCH * thickest) : null;
     if (!hair || hasCompany(mark, 1.5 * hair.length + largest, lines)) continue;
     // A shorter line may as well be a strand on somebody's head or a crease in a shirt.
-    const long = ramp(hair.length, 0.028 * Math.max(w, h), 0.04 * Math.max(w, h));
-    const score = long * liesOnTop(hair, mark.dark, luma, w, h) * (0.3 + 0.7 * dusty);
+    const share = hair.length / Math.max(w, h);
+    const lint = hair.thickness <= thickest ? ramp(share, 0.028, 0.04) * liesOnTop(hair, mark.dark, luma, w, h) * (0.3 + 0.7 * dusty) : 0;
+    // On skin nothing else is one thin pale line with two free ends, so that needs no dust round it. A dark one may be a wrinkle or a strand.
+    const scratch = mark.dark ? 0 : 0.8 * ramp(share, 0.02, 0.03) * isScratchOnSkin(hair, luma, w, h, isSkinAt);
+    const score = Math.max(lint, scratch);
     const known = judged.find((one) => one.mark === mark);
     if (!known) judged.push({ mark, score }); else known.score = Math.max(known.score, score);
   }

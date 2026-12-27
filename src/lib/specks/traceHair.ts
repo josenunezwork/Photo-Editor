@@ -73,12 +73,39 @@ function isRuled(path: Hair['path']): boolean {
  * sides and past both ends. A crack or a ripple fades, thickens, or has an edge or its like beside it; a rail, a spoke or a
  * strand on a head ends at the thing it is fixed to.
  */
-export function liesOnTop({ path, thickness }: Hair, dark: boolean, luma: Int16Array, w: number, h: number): number {
+export function liesOnTop(hair: Hair, dark: boolean, luma: Int16Array, w: number, h: number): number {
+  const { clear, ends, uneven } = lineOnGround(hair, dark, luma, w, h);
+  return ramp(clear, 0.6, 0.85) * (1 - ramp(uneven, 0.18, 0.3)) * (1 - ramp(ends, 0.3, 0.5));
+}
+
+/**
+ * How surely a traced pale line is a scratch on skin, 0 to 1: with skin all along both sides and past both ends. A face is
+ * round and has freckles, so less of the way need be calm than for a hair; a fold, a strand and the rim of a lip still
+ * end at something, or differ from one side to the other.
+ */
+export function isScratchOnSkin(hair: Hair, luma: Int16Array, w: number, h: number, isSkinAt: (x: number, y: number) => boolean): number {
+  const { path, thickness } = hair;
+  // Close by, and farther out too: the handle of a mug has the color of skin, and air on both sides.
+  for (const [aside, least] of [[thickness / 2 + 6, 0.85], [Math.max(8 * thickness, 0.02 * Math.max(w, h)), 0.7]] as const) {
+    let onSkin = 0, all = 0;
+    for (let i = 1; i < path.length - 1; i += 1) {
+      const a = path[i - 1]!, { x, y } = path[i]!, c = path[i + 1]!, step = Math.max(1e-6, Math.hypot(c.x - a.x, c.y - a.y));
+      for (const side of [-aside, aside]) { all += 1; if (isSkinAt(x + (a.y - c.y) / step * side, y + (c.x - a.x) / step * side)) onSkin += 1; }
+    }
+    if (onSkin < least * all) return 0;
+  }
+  const { clear, ends, unevenInside } = lineOnGround(hair, false, luma, w, h);
+  return ramp(clear, 0.4, 0.6) * (1 - ramp(unevenInside, 0.22, 0.32)) * (1 - ramp(ends, 0.3, 0.5));
+}
+
+/** Of a traced line: the share of its way with calm ground on both sides, how much its boldness changes, and how much of what lies past its ends is not the ground. */
+function lineOnGround({ path, thickness }: Hair, dark: boolean, luma: Int16Array, w: number, h: number): { readonly clear: number; readonly uneven: number; readonly unevenInside: number; readonly ends: number } {
   const at = (x: number, y: number) => {
     const u = Math.round(x), v = Math.round(y);
     return u < 0 || v < 0 || u >= w || v >= h ? -1 : luma[v * w + u]!;
   };
   let clear = 0, sum = 0, squares = 0;
+  const inside: number[] = [];
   const ground: number[] = [];
   const points = path.length - 2;
   for (let i = 1; i <= points; i += 1) {
@@ -91,10 +118,16 @@ export function liesOnTop({ path, thickness }: Hair, dark: boolean, luma: Int16A
     const contrast = (((left + right) / 2 - own) * (dark ? 1 : -1)) / LEVEL;
     ground.push((left + right) / 2);
     sum += contrast; squares += contrast * contrast;
+    if (i > points * 0.12 && i < points * 0.88) inside.push(contrast);
     const stray = Math.max(...beside[0]!.map((value) => Math.abs(value - left)), ...beside[1]!.map((value) => Math.abs(value - right))) / LEVEL;
     if (contrast >= BOLD && Math.abs(left - right) / LEVEL < 0.25 * contrast && stray < 0.35 * contrast) clear += 1;
   }
   const mean = sum / points, uneven = Math.sqrt(Math.max(0, squares / points - mean * mean)) / Math.max(1, mean);
+  /** The same without the tips, which run out, without the slow change that the light on a round face brings, and with its grain calmed. */
+  const half = (inside.length - 1) / 2, middle = inside.reduce((all, value) => all + value, 0) / Math.max(1, inside.length);
+  const slope = inside.reduce((all, value, i) => all + (i - half) * value, 0) / Math.max(1, inside.reduce((all, _, i) => all + (i - half) ** 2, 0));
+  const off = inside.map((value, i) => value - middle - slope * (i - half)), calmed = off.map((value, i) => (value + (off[i - 1] ?? value) + (off[i + 1] ?? value)) / 3);
+  const unevenInside = Math.sqrt(calmed.reduce((all, value) => all + value * value, 0) / Math.max(1, inside.length)) / Math.max(1, middle);
   /** How much of what lies past an end is not the ground beside it. */
   const blocked = (tip: number, inner: number, beside: number) => {
     const { x, y } = path[tip]!, back = path[inner]!, step = Math.max(1e-6, Math.hypot(x - back.x, y - back.y));
@@ -106,7 +139,7 @@ export function liesOnTop({ path, thickness }: Hair, dark: boolean, luma: Int16A
     }
     return other / 25;
   };
-  if (ground.length < 2 || isRuled(path)) return 0;
+  if (ground.length < 2 || isRuled(path)) return { clear: 0, ends: 1, uneven: 1, unevenInside: 1 };
   const ends = Math.max(blocked(0, 2, ground[0]!), blocked(path.length - 1, path.length - 3, ground.at(-1)!));
-  return ramp(clear / points, 0.6, 0.85) * (1 - ramp(uneven, 0.18, 0.3)) * (1 - ramp(ends, 0.3, 0.5));
+  return { clear: clear / points, ends, uneven, unevenInside };
 }
