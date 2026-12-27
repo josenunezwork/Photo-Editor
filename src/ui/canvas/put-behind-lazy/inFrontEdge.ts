@@ -304,11 +304,11 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   }
   dropLoose(covered, kind, width, height);
   await breathe();
-  // The gaps between strands, and the ground that shows through them.
+  // The gaps between strands, the ground that shows through them, and single hairs.
   const bytes = new Uint8Array(covered.length);
   for (let i = 0; i < covered.length; i += 1) bytes[i] = Math.round(covered[i]! * 255);
   const strands = settleStrands(bytes, { width, height, data: rgb });
-  for (let i = 0; i < covered.length; i += 1) covered[i] = Math.min(covered[i]!, strands[i]! / 255);
+  for (let i = 0; i < covered.length; i += 1) if (strands[i] !== bytes[i]) covered[i] = strands[i]! / 255;
   await breathe();
 
   const out = new Float32Array(mask.length);
