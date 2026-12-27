@@ -1,5 +1,5 @@
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
-import { clippedTo, foundIn, frameOf, handFrame, type FindObject, type ShownBox, type ShownPhoto } from './shownOutline';
+import { answersFor, clippedTo, foundIn, frameOf, handFrame, type FindObject, type ShownBox, type ShownPhoto } from './shownOutline';
 import { colorsOf, holesIn } from './shownOutlineTidy';
 
 /** Round what was found, as a share of the photo's longer side, that is painted over with it: its shadow and soft edge. */
@@ -9,10 +9,10 @@ const LOOKS = 2;
 /** A thing left out: its least size as a share of the outline, how sure the finder is of it, and half its least width as a share of the outline's side. */
 const LEAST = 0.008, SURE = 225, WIDTH = 0.012;
 
-/** A color this rare round the box is not the ground's, and colors in these shares of the ground's own, all three alike, are its shadow. */
-const RARE = 0.002, SHADOW = [0.25, 1.02] as const, ALIKE = 0.12;
-/** A hole of this size where the finder is this sure, 0 to 255, that the product goes on is worth a look. */
-const HOLE = 0.008, HALF_SURE = 45;
+/** A color this rare round the box is not the ground's, and colors in these shares of the ground's own, all three alike, are its shadow; the least size of such a place as a share of the outline. */
+const RARE = 0.002, SHADOW = [0.25, 1.04] as const, ALIKE = 0.24, ODD = 0.02;
+/** What the finder saw this faintly, 0 to 255, is worth a look, and so is a hole of this size that is so on the whole. */
+const FAINT = 40, HOLE = 0.008;
 
 /** Things in the box that the outline does not hold: their own outline, 0 or 255, and where each lies, the largest first. */
 export interface ThingsLeftOut { readonly mask: Uint8Array; readonly places: readonly ShownBox[] }
@@ -71,16 +71,18 @@ export async function thingsLeftOut(photo: ShownPhoto, box: ShownBox, mask: Uint
     if (!things.size) break;
     labels.forEach((id, i) => { if (things.has(id) && !known[i]) { left[i] = 255; known[i] = 1; } });
   }
-  // The finder names what strikes it; what only has another color than the ground, or a hole it doubts, is drawn too.
-  const tidy = (on: Uint8Array) => dilate(erode(on, width, height, r), width, height, r), odd = tidy(unlikeGround(photo, box, dilate(known, width, height, by))), seen = labelComponents(odd, width, height, 8);
-  const odds = new Set(seen.components.filter(({ pixels }) => pixels >= area * LEAST).map(({ id }) => id));
+  // The finder names what strikes it; what it saw faintly, what has another color than the ground and a hole it doubts are drawn too.
+  const broad = 2 * r, over = dilate(known, width, height, by), odd = unlikeGround(photo, box, over), hand = handFrame(photo, box);
+  for (const answer of answersFor(photo, box)) clippedTo(answer, photo, hand).forEach((v, i) => { if (v >= FAINT && !over[i]) odd[i] = 1; });
+  const seen = labelComponents(dilate(erode(odd, width, height, broad), width, height, broad), width, height, 8);
+  const odds = new Set(seen.components.filter(({ pixels }) => pixels >= area * ODD).map(({ id }) => id));
   seen.labels.forEach((id, i) => { if (odds.has(id) && !known[i]) { left[i] = 255; known[i] = 1; } });
   const { labels: hole, holes } = holesIn(photo, mask, HOLE);
   if (holes.length) {
     const found = await foundIn(photo, frameOf(photo, box, 0.06), find), sure = new Map(holes.map(({ id }) => [id, 0]));
     signal?.throwIfAborted();
     found.forEach((v, i) => { const sum = sure.get(hole[i]!); if (sum !== undefined) sure.set(hole[i]!, sum + v); });
-    const doubted = new Set(holes.filter(({ id, pixels }) => sure.get(id)! >= HALF_SURE * pixels).map(({ id }) => id));
+    const doubted = new Set(holes.filter(({ id, pixels }) => sure.get(id)! >= FAINT * pixels).map(({ id }) => id));
     left.forEach((_, i) => { if (doubted.has(hole[i]!)) left[i] = 255; });
   }
   const { components } = labelComponents(left.map(v => Number(v > 0)), width, height, 8);

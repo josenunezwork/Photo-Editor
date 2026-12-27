@@ -1,4 +1,4 @@
-import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import type { ShownPhoto } from './shownOutline';
 import { colorsOf } from './shownOutlineTidy';
 
@@ -18,8 +18,8 @@ const ON_EDGE = 0.77, ON_EDGES = 0.88, EACH_FIFTH = 0.55;
 const OF_REGION = 0.3, FOUND = 0.33;
 /** What was found beyond the four sides, as a share of them, that is a part of its own: a bag's handles, a book's rings. */
 const BEYOND = 0.012;
-/** The most of the thing that a sliver of ground at a corner is. */
-const SLIVER = 0.01;
+/** A small piece of that kind, the most of the thing that a sliver of ground at a corner is, and the step of color that parts the two. */
+const CRUMB = 0.001, SLIVER = 0.03, PARTS = 18;
 
 interface Line { readonly from: number; readonly to: number; readonly score: number; readonly sums: Float32Array; readonly steps: Float32Array }
 
@@ -73,13 +73,15 @@ function linesOn({ crest, step, across, along }: ReturnType<typeof crests>): Lin
     if (!kept.some(other => Math.abs(other.from - one.from) + Math.abs(other.to - one.to) < 2 * SAME)) kept.push(one);
   }
   return kept.map(line => {
-    // Between the steps of the search lies the best place.
-    let best = line, most = -1;
+    // Between the steps of the search lies the best place; of several alike, their middle.
+    let most = -1, many = 0, fromAll = 0, toAll = 0;
     for (let from = line.from - 2; from <= line.from + 2; from += 0.5) for (let to = line.to - 2; to <= line.to + 2; to += 0.5) {
       let on = 0;
       for (let n = 0; n < along; n += 1) { const k = Math.round(from + (to - from) * n / (along - 1)); if (k > 0 && k < across - 1 && crest[n * across + k]) on += crest[n * across + k - 1]! + crest[n * across + k + 1]!; }
-      if (on > most) { most = on; best = { from, to, score: line.score }; }
+      if (on > most) { most = on; many = 0; fromAll = 0; toAll = 0; }
+      if (on === most) { many += 1; fromAll += from; toAll += to; }
     }
+    const best = { from: fromAll / many, to: toAll / many, score: line.score };
     const sums = new Float32Array(along + 1), steps = new Float32Array(along + 1);
     for (let n = 0; n < along; n += 1) {
       const k = Math.round(best.from + (best.to - best.from) * n / (along - 1)), on = k >= 0 && k < across && crest[n * across + k]! > 0;
@@ -164,18 +166,24 @@ export function withFourSides(photo: ShownPhoto, region: Region, mask: Uint8Arra
   const corners = fourSides(photo, region, mask);
   if (!corners) return null;
   const { width, height } = photo, flat = insideFour(corners, width, height), area = flat.reduce((sum, v) => sum + v, 0), side = Math.sqrt(area), r = Math.max(2, Math.round(side * 0.008));
-  // Rings of a book are many crumbs near each other, so crumbs are weighed together.
-  const near = dilate(flat, width, height, r), beyond = mask.map((v, i) => Number(v >= 128 && !near[i])), { labels, components } = labelComponents(dilate(beyond, width, height, 2 * r), width, height, 8), many = new Float64Array(components.length + 1);
-  beyond.forEach((v, i) => { if (v) many[labels[i]!]! += 1; });
-  const back = dilate(beyond.map((v, i) => Number(v && many[labels[i]!]! >= area * BEYOND)), width, height, r + 1);
-  const out = flat.map((v, i) => v || back[i] && mask[i]! >= 128 ? 255 : 0), added = labelComponents(out.map((v, i) => Number(v && mask[i]! < 128)), width, height, 4);
-  const small = new Set(added.components.filter(({ pixels }) => pixels < area * SLIVER).map(({ id }) => id));
-  if (!small.size) return out;
-  const like = colorsOf(photo, i => (out[i] ? mask[i]! >= 128 ? 1 : -1 : near[i] ? -1 : 0)), ground = new Float64Array(added.components.length + 1), all = new Float64Array(ground.length);
-  added.labels.forEach((id, i) => { if (small.has(id)) { all[id]! += 1; ground[id]! += Number(like(0, i) >= like(1, i)); } });
-  // Closed in by the product it is a hole, which another rule reads.
-  const open = new Set<number>();
-  added.labels.forEach((id, i) => { if (small.has(id) && [i - 1, i + 1, i - width, i + width].some(j => !out[j])) open.add(id); });
-  added.labels.forEach((id, i) => { if (open.has(id) && ground[id]! > all[id]! * 0.5) out[i] = 0; });
+  // Rings of a book are many crumbs near each other, so crumbs are weighed together; a small piece counts by its colors.
+  const near = dilate(flat, width, height, r), beyond = mask.map((v, i) => Number(v >= 128 && !near[i])), { labels, components } = labelComponents(dilate(beyond, width, height, 2 * r), width, height, 8);
+  const like = colorsOf(photo, i => (mask[i]! >= 128 ? flat[i] ? 1 : -1 : near[i] ? -1 : 0)), many = new Float64Array(components.length + 1), ground = new Float64Array(components.length + 1);
+  beyond.forEach((v, i) => { if (v) { many[labels[i]!]! += 1; ground[labels[i]!]! += Number(like(0, i) >= like(1, i)); } });
+  const own = (id: number) => many[id]! >= area * BEYOND || many[id]! >= area * CRUMB && ground[id]! < many[id]! / 2;
+  const back = dilate(beyond.map((v, i) => Number(v && own(labels[i]!))), width, height, r + 1);
+  const out = flat.map((v, i) => v || back[i] && mask[i]! >= 128 ? 255 : 0);
+  // What the finder left out at a rim: the ground at a round corner has the ground's colors, or an edge of the photo parts it from the thing.
+  const added = out.map((v, i) => Number(v && mask[i]! < 128)), broad = erode(added, width, height, 2), slivers = labelComponents(added, width, height, 4), told = new Map(slivers.components.filter(({ pixels }) => pixels < area * SLIVER).map(({ id }) => [id, { all: 0, ground: 0, broad: 0, open: false, rim: 0, edge: 0 }]));
+  added.forEach((v, i) => {
+    const one = v && told.get(slivers.labels[i]!);
+    if (!one) return;
+    one.all += 1; one.broad += broad[i]!; one.ground += Number(like(0, i) >= like(1, i));
+    for (const by of [1, -1, width, -width]) {
+      if (!out[i + by]) one.open = true;
+      else if (!added[i + by]) { one.rim += 1; one.edge += Number([0, 1, 2].some(c => Math.abs((photo.rgba[(i - 3 * by) * 4 + c] ?? 0) - (photo.rgba[(i + 4 * by) * 4 + c] ?? 0)) > PARTS)); }
+    }
+  });
+  slivers.labels.forEach((id, i) => { const one = told.get(id); if (one?.open && one.broad > 0 && (one.ground > one.all / 2 || one.edge > one.rim * 0.7)) out[i] = 0; });
   return out;
 }
