@@ -36,7 +36,8 @@ class Refusal extends Error {
   constructor(message: string, readonly code: EditorCommandRefusalCodeV1 = 'run-no-op') { super(message); }
 }
 /** Nothing to do here: no failure, and nothing was changed. */
-const nothingFound = (message: string) => new Refusal(message, 'run-result-unverified');
+class NothingToDo extends Error {}
+const nothingFound = (message: string) => new NothingToDo(message);
 
 type Work = (values: EditorCommandParameters, document: Document, actions: CanvasActions) => unknown | Promise<unknown>;
 
@@ -244,6 +245,7 @@ export async function runCanvasCommand(command: keyof CanvasCommandRuns, values:
   try {
     facts = await RUNS[command](values, document, actions);
   } catch (error) {
+    if (error instanceof NothingToDo) return { reason: error.message, status: 'nothing-done' } as const;
     if (error instanceof Refusal) return refused(error.message, error.code);
     throw error;
   } finally {

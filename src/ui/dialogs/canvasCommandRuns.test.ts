@@ -59,17 +59,24 @@ describe('canvas commands that carry their values', () => {
 
   it.each([
     ['a height that does not go with the width', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, height: 21 }, /height of 20/],
-    ['the size the photo has', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, height: 40, width: 60 }, /already/],
     ['Detail for a smaller photo', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, pixels: 'detail' }, /smooth/],
     ['a color where nothing is added', 'editor.image.canvas-size', 'canvas-size', { anchor: 'top', color: '#ffffff', fill: 'color', height: 30, width: 50 }, /transparent/],
     ['a guide outside the photo', 'editor.view.new-guide', 'new-guide', { direction: 'horizontal', position: 41 }, /0 to 40/],
     ['a layer that is not there', 'editor.layer.duplicate-layer-with-options', 'duplicate-layer', { layer: 4 }, /1 to 3/],
-    ['a photo of one color', 'editor.image.trim', 'trim', { basis: 'automatic', bottom: true, left: true, margin: 0, right: true, tolerance: 8, top: true }, /nothing would be left/],
   ] as const)('refuses %s, says what fits, and changes nothing', async (_what, id, command, values, reason) => {
     const { document } = state();
     expect(await run(id, command, values)).toMatchObject({ reason: expect.stringMatching(reason) as string, status: 'no-op' });
     expect(state().document).toBe(document);
     expect(resize).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the size the photo has', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, height: 40, width: 60 }, /already/],
+    ['a photo of one color', 'editor.image.trim', 'trim', { basis: 'automatic', bottom: true, left: true, margin: 0, right: true, tolerance: 8, top: true }, /nothing would be left/],
+  ] as const)('takes %s as nothing to do, not as a failure', async (_what, id, command, values, reason) => {
+    const { document } = state();
+    expect(await run(id, command, values)).toMatchObject({ reason: expect.stringMatching(reason) as string, status: 'nothing-done' });
+    expect(state().document).toBe(document);
   });
 
   it('gives the program the words the app gives a person when the canvas cannot do it', async () => {

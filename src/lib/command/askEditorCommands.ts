@@ -43,6 +43,17 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false, page: LayerPage | null = useEditorStore.getState().document): PaletteCommand[] {
+  const found = matchedCommands(commands, words, wholeSentence, page), wanted = turnsOnOrOff(stripConversationalEdgesV1(words));
+  // "Hide the rulers" with no rulers in view: the row now reads Show Rulers, which would do the opposite.
+  const isOpposite = (command: PaletteCommand) => wanted !== null && (turnsOnOrOff(command.title.toLowerCase()) ?? wanted) !== wanted;
+  return found[0] && isOpposite(found[0]) ? [] : found.filter(command => !isOpposite(command));
+}
+
+/** What the words do to a thing that is on or off: "hide the rulers", "turn the guides off", "Show Rulers". */
+const turnsOnOrOff = (words: string): 'on' | 'off' | null => (/^(?:hide|disable|(?:turn|switch) (?:off\b|.+ off$))/u.test(words) ? 'off'
+  : /^(?:show|unhide|enable|(?:turn|switch) (?:on\b|.+ on$))/u.test(words) ? 'on' : null);
+
+function matchedCommands(commands: readonly PaletteCommand[], words: string, wholeSentence: boolean, page: LayerPage | null): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];

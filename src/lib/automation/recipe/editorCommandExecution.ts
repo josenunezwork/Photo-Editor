@@ -178,6 +178,17 @@ export function findAutomationEditorCommand(
   return null;
 }
 
+/** The ids of the commands a reason names by their menu ("for example with Select ▸ Subject"): a program has no menu to open. */
+function idsOfNamedCommands(reason: string, sources: readonly EditorCommandSource[]): string {
+  const ids = [...reason.matchAll(/(\p{L}+) ▸ (?:[^▸.,;]+ ▸ )*([^▸.,;]+)/gu)].flatMap(([path, group, rest]) => {
+    const said = rest!.toLowerCase();
+    const named = sources.filter((source) => source.group === group && (said + ' ').startsWith(source.title.toLowerCase().replace(/…$/, '') + ' '))
+      .sort((a, b) => b.title.length - a.title.length)[0];
+    return named ? [' ' + path.slice(0, path.length - rest!.length) + named.title + ' is ' + editorCommandDescriptor(named).id + '.'] : [];
+  });
+  return [...new Set(ids)].join('');
+}
+
 export function prepareEditorCommandExecution(
   sources: readonly EditorCommandSource[],
   request: AutomationEditorCommandRunRequest
@@ -199,7 +210,9 @@ export function prepareEditorCommandExecution(
 
   // A command that takes input cannot be satisfied before that input is known.
   if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
-    errors.push(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.'));
+    const reason = found.descriptor.disabledReason;
+    const ids = reason ? idsOfNamedCommands(reason, sources) : '';
+    errors.push(reason ? (ids && !reason.endsWith('.') ? reason + '.' : reason) + ids : found.descriptor.title + ' is unavailable in the current editor state.');
     refusals.push('command-disabled');
   }
 

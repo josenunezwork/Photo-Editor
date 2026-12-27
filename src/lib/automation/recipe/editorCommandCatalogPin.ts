@@ -324,7 +324,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.mask-density', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Mask Density' },
   { group: 'Layer', id: 'editor.layer.mask-feather', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Feather Mask' },
   { group: 'Layer', id: 'editor.layer.mask-paste', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Paste Mask' },
-  { group: 'Layer', id: 'editor.layer.mask-refine-selection', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Select and Mask' },
+  { group: 'Layer', id: 'editor.layer.mask-refine-selection', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Select and Mask' },
   { group: 'Layer', id: 'editor.layer.mask-selection-add', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Mask to Selection' },
   { group: 'Layer', id: 'editor.layer.mask-selection-intersect', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Intersect Mask with Selection' },
   { group: 'Layer', id: 'editor.layer.mask-selection-subtract', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Subtract Mask from Selection' },

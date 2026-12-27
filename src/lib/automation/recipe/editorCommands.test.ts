@@ -147,6 +147,12 @@ describe('editor automation commands', () => {
 
     const unavailable = command({ enabled: false, disabledReason: 'Select a layer first' });
     expect(prepareEditorCommandExecution([unavailable], { id: editorCommandDescriptor(unavailable).id }).errors).toEqual(['Select a layer first']);
+
+    // A program cannot open a menu, so the command the reason names comes with its id.
+    const subject = command({ group: 'Select', title: 'Subject', automation: editorCommandAutomationMeta('Select', 'Subject') });
+    const waiting = command({ enabled: false, disabledReason: 'Make a selection first, for example with Select ▸ Subject' });
+    expect(prepareEditorCommandExecution([subject, waiting], { id: editorCommandDescriptor(waiting).id }).errors).toEqual([
+      `${waiting.disabledReason!}. Select ▸ Subject is editor.select.subject.`]);
   });
 
   it('resolves a satisfied command without running it, and keeps every other gate', async () => {
