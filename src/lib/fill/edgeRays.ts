@@ -160,18 +160,18 @@ interface Line { readonly p: Point; readonly ox: number; readonly oy: number; re
 
 const steps = new Float64Array(3 * FARTHEST);
 
+/** Position and unit tangent `u` cells along a line (`kappa = 0`) or circular arc of curvature `kappa` rad/cell. */
+export function arcPose(p: Point, ox: number, oy: number, kappa: number, u: number): readonly [number, number, number, number] {
+  if (kappa === 0) return [p.x + u * ox, p.y + u * oy, ox, oy];
+  const a = kappa * u, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
+  return [p.x + ua * ox - na * oy, p.y + ua * oy + na * ox, ca * ox - sa * oy, ca * oy + sa * ox];
+}
+
 /** How strongly an edge leaves `p` in one direction (or along an arc of curvature `kappa` rad/cell): the step across it, as far as it agrees with itself on the way. Not followed when it starts out below `least`. */
 function lineFrom(reader: Reader, p: Point, ox: number, oy: number, length: number, least = 0, kappa = 0): Line {
   let r = 0, g = 0, b = 0, n = 0;
   for (; n < length; n += 1) {
-    let x: number, y: number, tx = ox, ty = oy;
-    if (kappa === 0) {
-      x = p.x + (n + 1) * ox; y = p.y + (n + 1) * oy;
-    } else {
-      const a = kappa * (n + 1), ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
-      x = p.x + ua * ox - na * oy; y = p.y + ua * oy + na * ox;
-      tx = ca * ox - sa * oy; ty = ca * oy + sa * ox;
-    }
+    const [x, y, tx, ty] = arcPose(p, ox, oy, kappa, n + 1);
     if (!reader.read(x + BESIDE * ty, y - BESIDE * tx)) break;
     const r0 = reader.r, g0 = reader.g, b0 = reader.b;
     if (!reader.read(x - BESIDE * ty, y + BESIDE * tx)) break;
@@ -249,11 +249,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
   const r = start.r / norm, g = start.g / norm, b = start.b / norm;
   const row = new Float64Array(9);
   let reach = 0, firstSeen = 1, skipped = false;
-  const pose = (u: number): readonly [number, number, number, number] => {
-    if (kappa === 0) return [px + u * ox, py + u * oy, ox, oy];
-    const a = kappa * u, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
-    return [px + ua * ox - na * oy, py + ua * oy + na * ox, ca * ox - sa * oy, ca * oy + sa * ox];
-  };
+  const pose = (u: number): readonly [number, number, number, number] => arcPose({ x: px, y: py }, ox, oy, kappa, u);
   for (let round = 0, limit = 16; round < 4; round += 1, limit = Math.min(FARTHEST, limit * 2)) {
     let sw = 0, su = 0, sn = 0, suu = 0, sun = 0, missed = 0, usual = 0, count = 0;
     let slope = 0, shift = 0, seen = 0, firstU = 0;
@@ -267,12 +263,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       for (let k = 0; k < PIECE && whole; k += 1) {
         const uk = u + k;
         const off = guide ? guide.a + guide.b * uk + guide.c * uk * uk : offset;
-        let cx = px + uk * ox, cy = py + uk * oy, tx = ox, ty = oy;
-        if (kappa !== 0) {
-          const a = kappa * uk, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
-          cx = px + ua * ox - na * oy; cy = py + ua * oy + na * ox;
-          tx = ca * ox - sa * oy; ty = ca * oy + sa * ox;
-        }
+        const [cx, cy, tx, ty] = pose(uk);
         for (let n = 0; n < 9; n += 1) {
           const side = n - 4 + off;
           if (!reader.read(cx - side * ty, cy + side * tx)) { whole = false; break; }
@@ -372,7 +363,8 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       const sag = (Math.abs(kNew) * span * span) / 8;
       const noise = Math.max(arcOff, 0.08);
       const gain = lineOrtho * lineOrtho * (count - 2) - arcOff * arcOff * (count - 3);
-      const roughOk = (round === 0 || arcOff <= Math.max(0.3, 1.5 * rough)) && arcOff <= 0.5;
+      // Give a speckled curved rim one refinement round with nearSoFar active before capping final rough at 0.55.
+      const roughOk = (round === 0 || arcOff <= Math.max(0.3, 1.5 * rough)) && arcOff <= (round < 3 ? 0.75 : 0.55);
       useArc = Math.abs(kNew) <= 1 / 42 && sag >= 0.35 && gain > 12 * noise * noise && arcOff < 0.8 * lineOrtho && roughOk
         && bowsOneWay(pieces, residuals, arc.mean, arc.m2, kNew);
     }

@@ -7,7 +7,7 @@
  */
 import { carriedThrough } from './carriedEdges';
 import { carryLight } from './carriedLight';
-import { Reader, outlinesOf, raysAt, smallCopy, type Box, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
+import { Reader, arcPose, outlinesOf, raysAt, smallCopy, type Box, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
 import { stripBetween, stripTo, type End, type Strip } from './edgeStrips';
 import { viewOf, type HoleView } from './holeView';
 import { keepToPlainSurround } from './plainSurround';
@@ -176,9 +176,7 @@ function partsOf(small: SmallCopy, width: number, height: number, paths: readonl
         const kappa = -(curve * Math.PI) / (180 * f), ox = -d.x, oy = -d.y, arcEnd = Math.PI / (2 * Math.abs(kappa));
         let lx = p.x, ly = p.y, tx = ox, ty = oy, inside = true;
         for (let u = 0; u <= arcEnd; u += f / 4) {
-          const a = kappa * u, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
-          lx = p.x + ua * ox - na * oy; ly = p.y + ua * oy + na * ox;
-          tx = ca * ox - sa * oy; ty = ca * oy + sa * ox;
+          [lx, ly, tx, ty] = arcPose(p, ox, oy, kappa, u);
           if (!mark(lx, ly, ty, -tx)) { inside = false; break; }
         }
         if (inside) for (let v = f / 4; mark(lx + v * tx, ly + v * ty, ty, -tx); v += f / 4);

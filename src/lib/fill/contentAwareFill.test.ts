@@ -207,6 +207,15 @@ describe('Content-Aware Fill', () => {
     expect(strip.lines.length).toBe(1);
     expect(Math.abs(strip.small.y0 + strip.lines[0]!.to!.p.y - (360 - Math.sqrt(220 ** 2 - 195 ** 2)))).toBeLessThan(3);
 
+    // Foreshortened 3:1 rim (mug/bowl top) whose outer sides curve much faster than its flatter top still carries across.
+    const mugTop = picture(560, 320, 6, (x, y) => {
+      const q = Math.hypot((x - 280) / 240, (y - 190) / 80);
+      const gx = (x - 280) / (240 * 240 * (q || 1)), gy = (y - 190) / (80 * 80 * (q || 1));
+      const m = Math.max(0, Math.min(1, 0.5 - (q - 1) / (Math.hypot(gx, gy) || 1)));
+      return [215 * (1 - m) + 90 * m, 208 * (1 - m) + 58 * m, 198 * (1 - m) + 40 * m];
+    });
+    expect(carried(mugTop, hole(560, 320, 114, 82, 446, 174)).lines.length).toBe(1);
+
     // Healing bar removal leaves curved rings alone rather than masking along straight tangents.
     const ring = picture(320, 320, 0, (x, y) => (Math.abs(Math.hypot(x - 160, y - 260) - 180) <= 7 ? [30, 30, 32] : [200, 200, 196]));
     const ringHole = new Uint8Array(320 * 320).fill(FILL_KNOWN);

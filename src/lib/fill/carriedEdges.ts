@@ -10,7 +10,7 @@
  * on its two sides are the ones seen next along the photo's end.
  */
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './textureFill';
-import { NOWHERE, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
+import { NOWHERE, arcPose, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
 
 const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) / 3);
 /** Height at `value` of the half bell curve of this width. */
@@ -121,12 +121,26 @@ function asOneEdge(small: SmallCopy, k: Ray, j: Ray, widthK: number, widthJ: num
   // Geometric mean matches a circle identically and follows an ellipse's sharp-to-flat curvature without over-predicting from the apex.
   const cMean = both ? Math.sign(cK) * Math.sqrt(Math.abs(cK * cJ)) : (cK || cJ);
   const expected = 0.5 * cMean * length;
-  if (bend > sure && signed * expected <= 0) return -Infinity;
+  const sign = Math.sign(expected);
+  // On any convex oval arc, neither end may turn opposite to the expected curving sense.
+  if (bend > sure && (signed * sign <= 0 || away * sign < -sure || home * sign < -sure)) return -Infinity;
   if (!curveInHole(small, k, j, length)) return -Infinity;
-  const off = Math.abs(signed - expected);
-  const bendWidth = (both ? 1 : 2) * Math.max(sure, 0.25 * Math.abs(expected));
+  const exp = Math.abs(expected);
+  const bendWidth = (both ? 1 : 2) * Math.max(sure, 0.25 * Math.min(50, exp));
   const skewWidth = Math.hypot(sure, 0.25 * bend);
-  return Math.log(75 * (0.95 * half(off, bendWidth) + 0.05 * half(off, Math.max(2 * bendWidth, 6)))) + Math.log(75 * (0.98 * half(skew, skewWidth) + 0.02 * half(skew, 4)))
+  let bendLike: number;
+  if (both) {
+    // Foreshortened rims (mugs, bowls, glasses, plates) are flatter across their top/bottom than at the sharper sides outside the hole.
+    const lo = 0.2 * exp, hi = Math.min(50, exp);
+    const offEll = bend < lo ? lo - bend : bend > hi ? bend - hi : 0;
+    const circle = half(Math.abs(signed - expected), bendWidth);
+    const ellipse = Math.exp(-0.5 * (offEll / bendWidth) ** 2) / (Math.max(0, hi - lo) + 1.2533 * bendWidth);
+    bendLike = 150 * (0.55 * circle + 0.45 * ellipse);
+  } else {
+    const off = Math.abs(signed - expected);
+    bendLike = 75 * (0.95 * half(off, bendWidth) + 0.05 * half(off, Math.max(2 * bendWidth, 6)));
+  }
+  return Math.log(bendLike) + Math.log(75 * (0.98 * half(skew, skewWidth) + 0.02 * half(skew, 4)))
     - 4 * Math.max(0, Math.max(k.rough, j.rough) - 0.3) - 5 * (1 - (k.share + j.share) / 2) + colorsAgree(k, j);
 }
 
@@ -180,11 +194,7 @@ function wayOut(reader: Reader, from: Ray): Carried | null {
   // A short stretch is enough: often the thing that is taken away has a neighbour close by. The grounds beside it decide.
   if (from.rough > 0.3 || reach < (curve === 0 ? 16 : 24) || from.clear < 1.5) return null;
   const kappa = (curve * Math.PI) / 180;
-  const pose = (u: number): readonly [number, number, number, number] => {
-    if (kappa === 0) return [p.x + u * d.x, p.y + u * d.y, d.x, d.y];
-    const a = kappa * u, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
-    return [p.x + ua * d.x - na * d.y, p.y + ua * d.y + na * d.x, ca * d.x - sa * d.y, ca * d.y + sa * d.x];
-  };
+  const pose = (u: number): readonly [number, number, number, number] => arcPose(p, d.x, d.y, kappa, u);
   const at = (u: number, n = 0): Point => {
     const [cx, cy, tx, ty] = pose(u);
     return { x: cx - n * ty, y: cy + n * tx };
