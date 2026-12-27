@@ -1064,7 +1064,7 @@ export function AskAreaCanvasOverlay({
     let noPixels = false;
     let warning = null as AskAreaPickWarning | null;
     const sampleKey = askAreaPickSampleKey(binding);
-    const sampleAt = (edge: number) => readAskAreaPhoto(binding, edge, sampleMergedPixels);
+    const sampleAt = (edge: number) => readAskAreaPhoto(binding, edge, sampleMergedPixels, true);
     // Recolor has drawn the mark in to a garment: Shift adds the next garment, not the whole person again.
     const piece = combine === 'add' && isAskAreaPersonPiece(resolveActiveAskArea(openDocument).featheredMask);
     const pick = known ?? pickObjectAtPoint;
@@ -1510,7 +1510,7 @@ export function AskAreaCanvasOverlay({
     if (!stroke.erase && sampleMergedPixels) {
       // An object-level request may later ask which object this rough stroke points at (askAreaBrushObject.ts).
       const photo = { documentId: stroke.docId, revision: stroke.revision };
-      const sampleAt = (edge: number) => readAskAreaPhoto(photo, edge, sampleMergedPixels);
+      const sampleAt = (edge: number) => readAskAreaPhoto(photo, edge, sampleMergedPixels, true);
       noteAskAreaBrushStroke(committed, stroke.width, stroke.height, async (seed, signal) => {
         if (!isAskAreaPhotoOpen(photo)) return null;
         return pickObjectAtPoint({
