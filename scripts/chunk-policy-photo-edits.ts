@@ -16,6 +16,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // no line; a new file that the page reads does.
   'agent-hand': [
     'src/lib/hand/contract.ts',
+    'src/lib/hand/exactUses.ts',
     'src/lib/hand/guide.ts',
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
@@ -38,6 +39,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
+  // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
+  'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the

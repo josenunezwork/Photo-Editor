@@ -2,7 +2,7 @@ import { lookAt } from '@/lib/hand/look';
 import { playHand, type HandPorts } from '@/lib/hand/play';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
-/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills, natural colors, hair and folds go back to it: they have workers of their own. */
+/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills, natural colors, hair, folds and the app's exact tools go back to it: they have workers of their own. */
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<HandWorkerAsk>) => void) | null;
   postMessage: (message: HandWorkerAnswer, transfer?: Transferable[]) => void;
@@ -27,13 +27,14 @@ const portsFor = (req: number): HandPorts => ({
   natural: (photo, cover, options) => { const data = photo.data.slice(); return askHost((id) => ({ kind: 'natural', id, req, photo: { ...photo, data }, cover, options }), [data]); },
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
+  exact: (ask) => { const data = ask.photo.data.slice(); return askHost((id) => ({ kind: 'exact', id, req, ask: { ...ask, photo: { ...ask.photo, data } } }), [data]); },
 });
 
 scope.onmessage = async ({ data }) => {
-  if (data.kind === 'filled' || data.kind === 'colored' || data.kind === 'haired' || data.kind === 'folded') {
+  if (data.kind === 'filled' || data.kind === 'colored' || data.kind === 'haired' || data.kind === 'folded' || data.kind === 'exacted') {
     const done = waiting.get(data.id) as ((v: unknown) => void) | undefined;
     waiting.delete(data.id);
-    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'colored' ? data.patch : data.kind === 'haired' ? data.mask : data.fold);
+    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'colored' ? data.patch : data.kind === 'haired' ? data.mask : data.kind === 'folded' ? data.fold : data.done);
     return;
   }
   const { req } = data;
