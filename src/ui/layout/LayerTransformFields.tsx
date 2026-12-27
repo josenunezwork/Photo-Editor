@@ -165,6 +165,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
             {...common}
             {...text(axis)}
             aria-label={axis === 'x' ? copy.x : copy.y}
+            data-transform-field={axis}
             key={axis}
             label={axis.toUpperCase()}
             math
@@ -224,6 +225,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
             {...common}
             {...text('angle')}
             aria-label={copy.angle}
+            data-transform-field="angle"
             label="Angle"
             math
             onCommit={(value) => guard(() => setRotation(value))}

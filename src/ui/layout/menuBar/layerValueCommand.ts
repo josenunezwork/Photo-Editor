@@ -1,8 +1,8 @@
 import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import type { PanelDockFocusTarget } from '@/state/slices/workspaceSlice';
 import type { LayerCommandName } from '@/ui/dialogs/layerCommandRun';
-import { LAYER_TRANSFORM_COPY } from '@/ui/layout/menuBarCopy';
 import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
@@ -26,18 +26,18 @@ export function layerPropertyValueRows(context: {
   noDocumentReason: string;
 }): DropdownItem[] {
   const { activeLayer, canAlignLayer, goToPanel, hasActiveLayer, hasDocument, heldByGroup, noDocumentReason } = context;
-  const openPosition = () => {
+  const openTarget = (
+    panel: 'layers' | 'properties',
+    makeTarget: (ids: { documentId: string; layerId: string }) => PanelDockFocusTarget,
+  ) => () => {
     const current = useEditorStore.getState().document;
     const chosen = findLayerById(current?.layers, current?.activeLayerId);
-    goToPanel(
-      'properties',
-      current && chosen ? { kind: 'disclosure', id: 'position', documentId: current.id, layerId: chosen.id } : undefined,
-    );
+    goToPanel(panel, current && chosen ? makeTarget({ documentId: current.id, layerId: chosen.id }) : undefined);
   };
   const placeTurnDisabledReason = !hasDocument
     ? noDocumentReason
     : !activeLayer || activeLayer.type !== 'raster'
-      ? LAYER_TRANSFORM_COPY.needsLayer
+      ? 'Choose a pixel, text or shape layer first.'
       : activeLayer.locked
         ? 'This layer is locked. Unlock it with Unlock Layer first.'
         : heldByGroup
@@ -52,7 +52,7 @@ export function layerPropertyValueRows(context: {
       sideEffect: 'reversible-edit',
       disabled: !hasActiveLayer,
       disabledReason: !hasDocument ? noDocumentReason : 'Select a layer first',
-      onSelect: layerValueCommand('setOpacity', () => goToPanel('layers')),
+      onSelect: layerValueCommand('setOpacity', openTarget('layers', (ids) => ({ ...ids, kind: 'layer-control', control: 'opacity' }))),
     },
     {
       commandId: 'editor.layer.set-blend-mode',
@@ -66,7 +66,7 @@ export function layerPropertyValueRows(context: {
         : !activeLayer
           ? 'Select a layer first'
           : 'An adjustment layer has no blend mode. Choose a pixel layer or a group.',
-      onSelect: layerValueCommand('setBlendMode', () => goToPanel('layers')),
+      onSelect: layerValueCommand('setBlendMode', openTarget('layers', (ids) => ({ ...ids, kind: 'layer-control', control: 'blend-mode' }))),
     },
     {
       commandId: 'editor.layer.place-layer',
@@ -76,7 +76,7 @@ export function layerPropertyValueRows(context: {
       sideEffect: 'reversible-edit',
       disabled: !canAlignLayer,
       disabledReason: placeTurnDisabledReason,
-      onSelect: layerValueCommand('placeLayer', openPosition),
+      onSelect: layerValueCommand('placeLayer', openTarget('properties', (ids) => ({ ...ids, kind: 'disclosure', id: 'position', field: 'x' }))),
     },
     {
       commandId: 'editor.layer.turn-layer',
@@ -86,7 +86,7 @@ export function layerPropertyValueRows(context: {
       sideEffect: 'reversible-edit',
       disabled: !canAlignLayer,
       disabledReason: placeTurnDisabledReason,
-      onSelect: layerValueCommand('turnLayer', openPosition),
+      onSelect: layerValueCommand('turnLayer', openTarget('properties', (ids) => ({ ...ids, kind: 'disclosure', id: 'position', field: 'angle' }))),
     },
   ];
 }
