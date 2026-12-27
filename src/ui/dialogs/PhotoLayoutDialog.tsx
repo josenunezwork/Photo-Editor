@@ -26,7 +26,7 @@ import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(760px,calc(100vw-24px))]';
+const WIDTH_CLASS = 'w-[min(784px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 /** The room for the preview; the canvas is fitted into it. */
 const PREVIEW: Size = { w: 392, h: 392 };
@@ -67,7 +67,7 @@ function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }
     <button
       aria-disabled={disabledReason ? true : undefined}
       aria-pressed={chosen}
-      className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating px-1 pb-1.5 pt-2.5 aria-disabled:opacity-45 ' + choiceCard(chosen)}
+      className={'flex min-w-0 flex-col items-center gap-1.5 rounded-floating px-0.5 pb-1.5 pt-2.5 aria-disabled:opacity-45 ' + choiceCard(chosen)}
       data-dialog-choice=""
       onClick={() => { if (!disabledReason) onPick(); }}
       title={disabledReason ?? undefined}
@@ -277,7 +277,7 @@ function OpenPhotoTiles({ inLayout, onToggle, photos }: { inLayout: readonly Pic
         const isIn = inLayout.some(({ key }) => key === photo.key);
         return (
           <button aria-label={photo.name} aria-pressed={isIn} data-open-photo={photo.key} key={photo.key} onClick={() => onToggle(photo)} title={photo.name} type="button"
-            className={'focus-ring relative h-9 w-9 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro ' + (isIn ? '' : 'opacity-dim hover:opacity-100')}>
+            className={'focus-ring relative h-9 w-9 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro ' + (isIn ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'shadow-[0_0_0_1px_var(--control-hairline)] opacity-dim hover:opacity-100')}>
             {photo.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} /> : null}
             {isIn ? <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary"><Check size={10} strokeWidth={3} /></span> : null}
           </button>
@@ -456,10 +456,18 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   };
   const canTurn = shape.w !== shape.h;
   const isTurned = canTurn && turned;
-  const hint = extra > 0 ? COPY.tooMany(extra) : pictures.length === 0 ? COPY.drop : null;
+  const hint = extra > 0
+    ? COPY.tooMany(extra)
+    : pictures.length === 0
+      ? COPY.drop
+      : change
+        ? null
+        : pictures.length >= 2
+          ? COPY.arrange
+          : COPY.frameOne;
 
   return (
-    <form className="grid grid-cols-[minmax(0,1fr)_272px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="grid grid-cols-[minmax(0,1fr)_296px] gap-5" id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="flex min-w-0 flex-col gap-2">
         <LayoutPreview
           background={background}
@@ -496,7 +504,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
       <div className="min-w-0 space-y-4">
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.layout}</div>
-          <div aria-label={COPY.layout} className="grid grid-cols-3 gap-2" role="group">
+          <div aria-label={COPY.layout} className="grid grid-cols-3 gap-1.5" role="group">
             {offered.map((layout) => (
               <LayoutTile canvas={canvas} chosen={layout.id === id} disabledReason={null}
                 id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} />

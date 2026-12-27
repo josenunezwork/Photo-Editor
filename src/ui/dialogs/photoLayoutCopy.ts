@@ -22,6 +22,8 @@ export const PHOTO_LAYOUT_COPY = {
   choose: 'Choose Photos…',
   addMore: 'Add Photos…',
   drop: 'Drop photos here, or choose them',
+  arrange: 'Drag a photo to frame or swap it',
+  frameOne: 'Drag to frame it, or add more photos',
   remove: (name: string) => `Take out ${name}`,
   photo: (index: number, name: string) => `Photo ${index.toString()}, ${name}. Drag it onto another photo, or use the arrow keys, to swap them. Drag inside it, or hold Option with the arrow keys, to show another part.`,
   emptyFrame: (index: number) => `Frame ${index.toString()} is empty. Choose photos.`,
