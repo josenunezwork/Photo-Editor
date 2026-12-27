@@ -154,7 +154,7 @@ const SHINE_GOES = 0.90, STAYS_LIGHTER = 1.06;
 
 /** A patch of shine this many face widths away from anything but skin lies openly on it. */
 const OPEN_SKIN = 0.07;
-/** This much of a sheen that belongs to the shape of the face still goes. The middle of the slider (`shineOpacity`) makes it about 0.15. */
+/** This much of a sheen that belongs to the shape of the face still goes. The middle of the slider (`opacityOf` in touchUpLayers.ts) makes it about 0.15. */
 const SHEEN_GOES = 0.19;
 /** A wet spot may lie on a sheen that reaches the hair. Above the second share of the light it stands by itself; there it has to shine as strongly and be as wide, in face widths, as only a wet spot does, or it is the top of the sheen. */
 const HEIGHTS = [0.05, 0.28] as const, STRONG = [0.37, 0.42] as const, WIDE = [0.065, 0.08] as const;
