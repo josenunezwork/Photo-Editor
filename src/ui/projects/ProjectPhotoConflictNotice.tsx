@@ -61,7 +61,7 @@ export async function reloadLatest(actions: CanvasActions, project: LibraryProje
       const { file } = read;
       // Checked after the read, as before: a tab change while the file opens still refuses.
       if (readTab() !== source || useEditorStore.getState().document !== before) throw new Error(COPY.reloadFailed);
-      return actions.openFileByMode(file, 'open', { preserveHubOnOpen }, handle);
+      return actions.openFileByMode(file, 'open', { preserveHubOnOpen, checkOpenRasterAppearance: false }, handle);
     })();
   const latest = useEditorStore.getState().document;
   const latestTabId = useDocumentTabsStore.getState().activeTabId;

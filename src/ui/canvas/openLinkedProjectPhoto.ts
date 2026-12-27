@@ -25,6 +25,6 @@ export async function openLinkedProjectPhoto(
     const result = await actions.openLibrarySnapshotInTab(keptCopy!.tileDocumentId, ref.title, { preserveHubOnOpen: options.preserveHubOnOpen });
     return { ...result, onItsOwn: true };
   }
-  const { opened } = await actions.openFileByMode(read.file, 'open', options, read.handle);
+  const { opened } = await actions.openFileByMode(read.file, 'open', { checkOpenRasterAppearance: false, ...options }, read.handle);
   return { opened, onItsOwn: !read.isLinkedFile };
 }

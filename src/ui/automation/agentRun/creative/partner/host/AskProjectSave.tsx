@@ -99,7 +99,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
     } else {
       const read = await readLinkedFile(latestNext.source, { prompt: true });
       if (!read.ok && 'error' in read) throw read.error;
-      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, linkedFileHandle(latestNext.source))).opened;
+      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', { checkOpenRasterAppearance: false }, linkedFileHandle(latestNext.source))).opened;
     }
     const nextDoc = useEditorStore.getState().document;
     if (!opened || !nextDoc || nextDoc === before) return false;
