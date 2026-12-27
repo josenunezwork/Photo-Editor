@@ -780,6 +780,12 @@ describe('what a program may ask', () => {
     expect(Math.max(off(60), off(108), off(135), off(200))).toBeLessThan(14);
   });
 
+  it('says so when a place got so much light that it burns out', async () => {
+    const wall = picture(() => [150, 146, 120]), said = async (amount: number) => { const strokes = plan([{ tool: 'lighten', area: true, soft: 8, amount, path: [[60, 60], [150, 60], [150, 150], [60, 150]] }]), { photo, works } = await playHand(wall, strokes, ports); return lookAgain(wall, photo, strokes.strokes[0]!, works[0]!).join(' '); };
+    expect(await said(2.4)).toContain('burnt out');
+    expect(await said(0.6)).not.toContain('burnt out');
+  });
+
   it('says what still stands out after a stroke, and nothing after a good one', async () => {
     const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
     const ring = (r: number, x = 160) => Array.from({ length: 20 }, (_, i) => [x + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
