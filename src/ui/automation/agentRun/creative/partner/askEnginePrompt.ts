@@ -23,7 +23,7 @@ import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes'
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
-import { isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -254,7 +254,7 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   // "Scale and turn this layer by hand" is one job, and its halves alone sound like others; "hide the rulers and the guides" is two.
   const oneJob = ofMessage && !drafted && last === null && several ? likeliestCommand(message) : null;
   const knowsJob = ([command, words]: readonly [PaletteCommand, string]) => { const known = likeliestCommand(words); return known !== null && known.share >= LIMITS.overrules && known.id === editorCommandDescriptor(command).id; };
-  if (oneJob && oneJob.share >= LIMITS.oneJob && !(jobs.length > 1 && jobs.every(knowsJob))) {
+  if (oneJob && (oneJob.share >= LIMITS.oneJob || jobs.length > 1 && !areSeveralJobs(message, jobs.map(([, words]) => words))) && !(jobs.length > 1 && jobs.every(knowsJob))) {
     const named = read(message);
     if (named[0] && editorCommandDescriptor(named[0]).id === oneJob.id) return offer(named.map(command => [command, message]), true);
   }

@@ -38,3 +38,14 @@ A new command needs sentences; `commandSentences.test.ts` names the ones without
 - A button found for one scrap of a message needs at least 0.02 in the whole of it, and a message the reader knows as one job (0.9) is not cut at its "and".
 - A second button stands beside the first from 0.05 on: two to choose from are better than one that may be wrong.
 - What it brought, on 240 sentences by twelve new invented people, counted once: 111 right, 32 in part, 80 without an answer, 17 wrong, where the version before had 110, 32, 80 and 18. Of the wishes a tool can do, 12 instead of 19 still open the paid card. New voices gain from fewer paid cards, not from more right buttons.
+
+## Amended 2026-12-27 (lane `cmdlearn6`)
+- Of 80 wishes without an answer, the right command stood first in 45 and second or third in 21. The reader knew; the rules around it did not listen. So the rules changed, not the sentences.
+- All the words of a message count together. Before, the clause the reader was surest of spoke for the whole; it is often sure of the wrong thing. At 7 wrong buttons in 100 messages that way allowed 340 right ones of 918, all the words together 515.
+- Up to three buttons stand when the likeliest commands *together* hold enough (`LIMITS.row`), instead of one that has to be sure alone. `SURE_OF` is gone. In a message of seven words or fewer doubt is real and the bar is 0.8; from 18 words on it is mostly the story around the wish, and 0.4 is enough.
+- A question for the way ("where is the zoom out thing") is a wish. Other questions and refusals ("should I crop it") get a button only when the reader is almost certain (0.88).
+- Ask asks which part comes first only when two parts of a message name two different jobs, not at every comma.
+- Where the reader clearly means another command than the tables do, its button stands first.
+- The bar before the paid card is lower (`noCard` 0.4): free buttons to choose from come before it more often.
+- Tried and left out, because no list gained: a table of 67 ideas for 3,245 words, made by a language model; the strongest piece of a message, in reading and in training; leaving out clauses that are only talk; training with real talk around the wishes; three or four parts instead of two. In training half of the places are left out each time instead of 0.4, which was a little better on every list.
+- RESULT

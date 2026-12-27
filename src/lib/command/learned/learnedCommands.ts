@@ -23,7 +23,7 @@ export const LIMITS = {
   /** Up to so many words say all there is, and doubt about them is real: from 0.5 to 0.8 that was wrong more often than right. In a long message it is mostly the story around the wish: right three times in four from 0.4 on. */
   fewWords: 7, few: 0.8, manyWords: 18, many: 0.4,
   /** The same for words that tell something ("the ink looks gray"), that ask for the way ("where is the zoom"), that ask or refuse otherwise ("should I crop it"), and where the paid card would open. */
-  told: 0.6, way: 0.6, asked: 0.88, noCard: 0.6,
+  told: 0.6, way: 0.6, asked: 0.88, noCard: 0.4,
   /** A button stands in the row with this share, and this part of the first one's. */
   inRow: 0.03, near: 0.05,
   /** One job beyond doubt. */
@@ -153,8 +153,11 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   const [first, second] = buttons(guesses.filter(({ id }) => !isNone(id) && mayOffer(id, sentence)).slice(0, 3));
   if (!first) return named;
   if (guesses.reduce((sum, { id, share }) => isNone(id) ? sum + share : sum, 0) > LIMITS.surelyNone) return [];
-  // Among commands the tables found, theirs is the usual order: Flip Horizontal before Flip Vertical.
   if (named.length === 1 && named[0] === first.command && second && second.share >= LIMITS.second) return [first.command, second.command];
-  if (named.includes(first.command) || first.share < LIMITS.beside) return named;
-  return first.share >= LIMITS.overrules ? [first.command] : [named[0]!, first.command];
+  // Among commands the tables found, theirs is the usual order (Flip Horizontal before Flip Vertical), unless one of them is clearly meant.
+  if (named.includes(first.command)) return first.share >= LIMITS.clearlyOther ? [first.command, ...named.filter(command => command !== first.command)] : named;
+  if (first.share < LIMITS.beside) return named;
+  if (first.share >= LIMITS.overrules) return [first.command];
+  const ofNamed = guesses.find(({ id }) => id === catalogId(named[0]!))?.share ?? 0;
+  return ofNamed < first.share * LIMITS.unlike ? [first.command, named[0]!] : [named[0]!, first.command];
 }
