@@ -51,6 +51,15 @@ function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals
   return colors[colors.reduce((best, _, i) => rank(i) > rank(best) ? i : best, 0)] ?? null;
 }
 
+/** The size most of the photos nearly have: a middle that none of them has would leave some as they are and bring the others elsewhere. */
+function agreedFill(photos: readonly ConsistencyPhoto[], usual: number): number {
+  const fills = photos.flatMap(({ measurement: { kind, framing: own, cropped } }) => kind === 'plain' && own && !cropped ? [own.fill] : []);
+  const alike = (fill: number) => fills.filter(other => Math.abs(Math.log(other / fill)) < SEEN_FILL / 2);
+  const rank = (fill: number) => alike(fill).length * 10 - Math.abs(Math.log(fill / usual));
+  const best = fills.reduce((a, b) => rank(b) > rank(a) ? b : a, usual);
+  return alike(best).length > 1 ? middle(alike(best)) : usual;
+}
+
 /**
  * The frame that shows this photo's product as large and in the same place as the set's. The whole photo moves in it, with
  * its own shadow and backdrop; where the frame reaches past the photo, that plain backdrop is carried on.
@@ -104,7 +113,8 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
   if (photos.length < (target.kind === 'photo' ? 2 : MIN_SET_PHOTOS)) return { none: 'few', leftOut: [] };
   const backdrop = target.kind === 'set' ? agreedBackdrop(photos) : shared.backdrop;
   if (shared.backdropKind !== 'plain' || !backdrop) return { none: 'mixed', leftOut: [] };
-  const normals: ConsistencyNormals = { ...shared, backdrop, tint: tintOf(backdrop) }, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
+  const fill = target.kind === 'set' && shared.fill !== null ? agreedFill(photos, shared.fill) : shared.fill;
+  const normals: ConsistencyNormals = { ...shared, backdrop, tint: tintOf(backdrop), fill }, others = photos.filter(photo => target.kind !== 'photo' || photo.refId !== target.refId);
   const plain = others.filter(photo => photo.measurement.kind === 'plain');
   const slope = Math.max(SEEN_SLOPE, middle(plain.map(photo => photo.measurement.uneven ?? 0)) + 0.05);
   const newBackdrop: AskSetBackgroundFillIntent = {

@@ -107,7 +107,7 @@ function fit(measure: (knobs: Knobs) => number[], free: readonly number[], start
 const atLimit = (knobs: Knobs) => knobs.some((value, k) => Math.abs(value) >= LIMITS[k]! - 1e-6);
 
 /** Below this a person sees no difference between two photos of one product. */
-const ALIKE = 1.6;
+const ALIKE = 1;
 /** What a further kind of change must win, so that a plainer reading is kept where both fit. Another light and another paper at once is the rarest. */
 const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 1.5;
 /** A paper this bright was cut off by the camera: it shows less of the light's color than the product does. */
@@ -156,6 +156,8 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
 /** The tones after `operations`, as the editor would show them. */
 export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };
 
+/** What a look must win over that of a photo which stands on the set's own paper: that one was most likely never off. */
+const RELIT_COST = 4;
 /**
  * The look most of the photos agree on. Each offers its product as it is and as it is once its paper is brought to the
  * set's; whichever of the two is nearer counts, so neither a dark photo nor another paper pulls the answer its way.
@@ -165,7 +167,7 @@ export function agreedTones(offers: readonly (readonly (readonly Rgb[])[])[]): r
   const apart = (a: readonly Triple[], b: readonly Triple[]) => size(a.flatMap((lab, k) => lab.map((value, c) => (value - b[k]![c]!) * (WEIGHTS[k] ?? 1))));
   let best = offers[0]![0]!, least = Infinity;
   labs.forEach((offer, i) => offer.forEach((own, k) => {
-    const sum = labs.reduce((all, other) => all + Math.min(8, ...other.map(tones => apart(own, tones))), 0);
+    const sum = labs.reduce((all, other) => all + Math.min(8, ...other.map(tones => apart(own, tones))), 0) + (k || offer.length > 1 ? RELIT_COST : 0);
     if (sum < least - 1e-6) { least = sum; best = offers[i]![k]!; }
   }));
   return best;

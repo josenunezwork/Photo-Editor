@@ -154,12 +154,12 @@ function widened(mask: Uint8Array, by: number, width: number, height: number): U
   return out;
 }
 
-/** Even, and as light as the paper there: a product as pale as this still has a light and a dark side. */
+/** The paper's own color and light, with at most a soft shadow on it: a product as pale still has a tint of its own. */
 function isBarePaper(list: readonly number[], level: Float32Array, tint: Float32Array): boolean {
   let light = 0, squares = 0, off = 0;
   for (const at of list) { light += level[at]!; squares += level[at]! ** 2; off += tint[at]!; }
   light /= list.length;
-  return Math.abs(light - 1) < 0.03 && off < list.length * 0.012 && squares / list.length - light * light < 0.02 ** 2;
+  return light > 0.94 && light < 1.03 && off < list.length * 0.008 && squares / list.length - light * light < 0.045 ** 2;
 }
 
 type Beside = ReturnType<typeof besidePaper>;
@@ -171,6 +171,8 @@ function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: n
   const thick = widened(wall, GAP, width, height), frame: number[] = [];
   for (let x = 0; x < width; x += 1) frame.push(x, count - width + x);
   for (let y = 0; y < height; y += 1) frame.push(y * width, y * width + width - 1);
+  // Beside the frame the way is narrow because the photo ends there.
+  for (const at of frame) { const x = at % width, y = (at - x) / width; for (let k = 0; k <= GAP; k += 1) for (const to of [!x ? at + k : x === width - 1 ? at - k : -1, !y ? at + k * width : y === height - 1 ? at - k * width : -1]) if (to >= 0) thick[to] = wall[to]!; }
   const out = new Uint8Array(count).fill(1);
   let rim: number[] = [];
   for (const list of regions(i => !thick[i], frame, width, count)) for (const at of list) { out[at] = 0; rim.push(at); }
@@ -180,8 +182,9 @@ function silhouetteOf({ level, tint, edge }: Beside, otherTint: number, width: n
     rim = next;
   }
   // What only that kept out is paper after all where it looks like nothing else: the space between two ear cups.
-  const thin = widened(wall, 1, width, height);
-  for (const list of regions(i => out[i] === 1 && !thin[i], Array.from({ length: count }, (_, i) => i), width, count)) if (list.length >= count * 0.001 && isBarePaper(list, level, tint)) {
+  const thin = widened(wall, 1, width, height), open = regions(i => !thin[i], frame, width, count).flat(), reached = new Uint8Array(count);
+  for (const at of open) reached[at] = 1;
+  for (const list of regions(i => out[i] === 1 && reached[i] === 1, open, width, count)) if (list.length >= count * 0.001 && isBarePaper(list, level, tint)) {
     let around = list;
     for (const at of list) out[at] = 0;
     for (let step = 0; step < 2; step += 1) { const next: number[] = []; for (const at of around) for (const to of [at - 1, at + 1, at - width, at + width]) if (out[to] && !wall[to]) { out[to] = 0; next.push(to); } around = next; }

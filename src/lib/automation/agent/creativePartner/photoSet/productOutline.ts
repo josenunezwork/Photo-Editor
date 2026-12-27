@@ -8,8 +8,33 @@ const SPOT_RAYS = 24, SPOT_STEPS = [0.22, 0.44, 0.62, 0.76, 0.88] as const;
 export const SPOTS = SPOT_RAYS * SPOT_STEPS.length;
 const RAY = 2 * Math.PI / OUTLINE_RAYS;
 
+/**
+ * The product with every hollow in it closed, as if a band were laid round it. Where a product has the very color of its
+ * paper a part of it is taken for paper; its corners still show, so the band round them is the same in every photo.
+ */
+function withBand(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(mask.length), corners: (readonly [number, number])[] = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = mask.subarray(y * width, (y + 1) * width), left = row.indexOf(1);
+    if (left >= 0) corners.push([left, y], [row.lastIndexOf(1), y]);
+  }
+  const side = (sign: 1 | -1) => {
+    const line: (readonly [number, number])[] = [];
+    for (const next of corners.filter((_, i) => i % 2 === (sign > 0 ? 0 : 1))) {
+      while (line.length > 1) { const [ax, ay] = line.at(-2)!, [bx, by] = line.at(-1)!; if (((bx - ax) * (next[1] - ay) - (next[0] - ax) * (by - ay)) * sign < 0) break; line.pop(); }
+      line.push(next);
+    }
+    return line;
+  };
+  const left = side(1), right = side(-1);
+  const at = (line: typeof left, y: number) => { let k = 0; while (k + 2 < line.length && line[k + 1]![1] < y) k += 1; const [ax, ay] = line[k]!, [bx, by] = line[k + 1] ?? line[k]!; return by === ay ? ax : ax + (bx - ax) * (y - ay) / (by - ay); };
+  for (const [, y] of corners.filter((_, i) => i % 2 === 0)) out.fill(1, y * width + Math.round(at(left, y)), y * width + Math.round(at(right, y)) + 1);
+  return out;
+}
+
 /** Reads the product standing on the paper, or null when there is too little of it, or it runs out of the frame. */
-export function readProduct({ product, silhouette, width, height }: PhotoPaper, data: Uint8Array): ConsistencyProduct | null {
+export function readProduct({ product, silhouette: shown, width, height }: PhotoPaper, data: Uint8Array): ConsistencyProduct | null {
+  const silhouette = withBand(shown, width, height);
   let count = 0, sumX = 0, sumY = 0, atEdge = 0;
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (silhouette[i]) { count += 1; sumX += x + 0.5; sumY += y + 0.5; if (!x || !y || x === width - 1 || y === height - 1) atEdge += 1; }
   if (count < width * height * 0.01 || atEdge > (width + height) * 0.02) return null;
