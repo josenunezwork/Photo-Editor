@@ -12,4 +12,4 @@
 - **What still may not happen:**
   - No new tool authority, generic command string, shell, file, or network authority is granted.
   - Nothing modifies the document without the person's explicit **Keep** (one Keep = one History step; one Undo removes all colored layers; Cancel leaves nothing behind).
-  - No photo or words leave the device except via the person's explicit visible Send in Ask; **Image ▸ Repair & Detail ▸ Color an Old Photo…** runs on the device and uploads nothing.
+  - No photo or words leave the device except via the person's explicit visible Send in Ask; **Filter ▸ Clean Up ▸ Color an Old Photo…** runs on the device and uploads nothing.

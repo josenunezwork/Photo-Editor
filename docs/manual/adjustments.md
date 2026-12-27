@@ -5,9 +5,9 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 
 ## Four quick ways to a better photo
 
-- **Image ▸ Choose by Eye…** shows your photo lighter, darker, warmer, cooler and so on. Click the version you like better,
+- **Filter ▸ Choose by Eye…** shows your photo lighter, darker, warmer, cooler and so on. Click the version you like better,
   as often as you want.
-- **Image ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
+- **Filter ▸ Auto Fix ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
   **Auto Contrast** (⌥⇧⌘L) changes only the contrast, and **Auto White Balance** only the color of the light. Each adds an
   adjustment you can open and change.
 - Click a picture under **Looks** and set **Strength**. See [Looks](presets-and-looks.md).
@@ -17,7 +17,7 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 
 1. Choose the photo's layer.
 2. Press **Add** in the **Adjust** panel and pick one. The list shows each as a picture of your photo, and you can type to
-   search. The same ones are in the menus **Image ▸ Tone**, **Image ▸ Color** and **Filter**, and in **Search commands** (⌘K).
+   search. The same ones are in the **Filter** menu (**Light**, **Color** and the other groups), and in **Search commands** (⌘K).
 3. Move the sliders and watch the photo. A small bar on the photo makes the change weaker or stronger with **Less** and
    **More**.
 
@@ -82,7 +82,7 @@ Drag the ring in the colored field: left is cooler, right is warmer, up is more 
 the picker beside the numbers and click something in the photo that should be plain gray or white, such as paper, a
 plate or a wall.
 
-**Image ▸ Auto White Balance** looks for something gray by itself. Under a strong yellow lamp it leaves some of the warmth,
+**Filter ▸ Auto Fix ▸ Auto White Balance** looks for something gray by itself. Under a strong yellow lamp it leaves some of the warmth,
 and when there is nothing gray to go by, it changes nothing.
 
 ### Levels
@@ -110,10 +110,10 @@ It becomes an adjustment like the others.
 
 ## The same on other photos
 
-1. On the finished photo choose **Edit ▸ Copy Adjustments** (⇧⌘C).
-2. In another open photo choose **Edit ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
+1. On the finished photo choose **Edit ▸ Copy & Paste Edits ▸ Copy Adjustments** (⇧⌘C).
+2. In another open photo choose **Edit ▸ Copy & Paste Edits ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
    them. A window shows each photo before and after; untick what you do not want.
-3. If the photo belongs to a project, **Edit ▸ Give This Edit to…** does it for the other photos of the project without
+3. If the photo belongs to a project, **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** does it for the other photos of the project without
    opening them. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
 
 Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
@@ -123,7 +123,7 @@ Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are
 - **The order matters.** Contrast before color gives another photo than color before contrast.
 - The **histogram** in the panel shows how the tones are spread. A tall edge at the far left or right means detail is lost
   there.
-- **Repair & Detail** and **Artistic** in the Image menu change the pixels for good, unlike everything on this page. See
+- Photo filters in **Filter** (rows ending in **…**) change the pixels for good, unlike everything on this page. See
   [Filters](filters.md#two-kinds).
 
 ## If something does not work

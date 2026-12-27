@@ -73,8 +73,6 @@ const Tile = memo(function Tile({ current, documentWidth, frame, index, onPick, 
 });
 
 const ALL = 'all';
-/** Pixelize is a menu row of its own; here it stands with the filters it looks like. */
-const groupOf = (label: string) => (label === 'Pixelize' ? 'Stylize' : label);
 
 function Gallery({ menus, onPick }: { readonly menus: Menus; readonly onPick: (item: DropdownItem) => void }) {
   const document = useEditorStore((state) => state.document);
@@ -83,9 +81,9 @@ function Gallery({ menus, onPick }: { readonly menus: Menus; readonly onPick: (i
   const { frame, live, worked } = useFilterGalleryPictures(useOptionalCanvasActions(), document, wall);
   const [group, setGroup] = useState(ALL);
   const [current, setCurrent] = useState<string | null>(null);
-  const names = useMemo(() => [...new Set(groups.map(({ label }) => groupOf(label)))], [groups]);
+  const names = useMemo(() => [...new Set(groups.map(({ label }) => label))], [groups]);
   const tiles = useMemo(() => (group === ALL ? wall
-    : groups.filter(({ label }) => groupOf(label) === group).flatMap((entry) => entry.tiles)), [group, groups, wall]);
+    : groups.filter(({ label }) => label === group).flatMap((entry) => entry.tiles)), [group, groups, wall]);
   const reached = tiles.find(({ key }) => key === current)?.key ?? tiles[0]?.key;
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -103,7 +101,7 @@ function Gallery({ menus, onPick }: { readonly menus: Menus; readonly onPick: (i
     <div className="scroll-mt-6 space-y-3 outline-none" data-filter-wall onKeyDown={move} tabIndex={-1}>
       <div className="-mx-0.5 overflow-x-auto px-0.5 py-0.5">
         <ToggleGroup
-          items={[{ label: 'All', value: ALL }, ...names.map((name) => ({ ariaLabel: name, label: name.split(' ')[0]!, value: name }))]}
+          items={[{ label: 'All', value: ALL }, ...names.map((name) => ({ ariaLabel: name, label: name, value: name }))]}
           label="Kind of filter" onValueChange={setGroup} value={group}
         />
       </div>

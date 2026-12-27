@@ -117,7 +117,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
     'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
   ],
-  // Image ▸ Repair & Detail ▸ Color an Old Photo…: its window, click overlay, layers, color swatches, and worker host.
+  // Filter ▸ Clean Up ▸ Color an Old Photo…: its window, click overlay, layers, color swatches, and worker host.
   'menu-rare-color-old-photo': [
     'src/lib/colorOldPhoto/coverUnder.ts',
     'src/lib/colorOldPhoto/materialSwatches.ts',

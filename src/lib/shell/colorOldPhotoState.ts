@@ -7,7 +7,7 @@ interface ColorOldPhotoDialogState {
   readonly open: boolean;
 }
 
-/** Whether Image ▸ Repair & Detail ▸ Color an Old Photo… is open. Window and worker load on first use. */
+/** Whether Filter ▸ Clean Up ▸ Color an Old Photo… is open. Window and worker load on first use. */
 export const useColorOldPhotoDialog = create<ColorOldPhotoDialogState>(() => ({ asked: false, open: false }));
 
 export const openColorOldPhoto = (): void => {
