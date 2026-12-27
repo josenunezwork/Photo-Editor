@@ -15,7 +15,9 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
-import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
+import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
+import { AskPanelFrameSeat } from './AskPanelFrameSeat';
+import { useAskWarmup } from './useAskWarmup';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
   Suspense,
@@ -49,6 +51,7 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
+import { loadPhotoMenus } from '@/ui/layout/menuBar/lazyPhotoMenus';
 import { TWO_UP_LEFT_WIDTH_VARIABLE, TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 import { TwoUpSeat, TwoUpStage } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
@@ -154,12 +157,11 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // `src/lib/automation` graph (recipes, jobs database, agent + responses
 // protocols, AI-treatment planner) into the entry chunk for every cold boot,
 // including boots that never touch automation. They mount on every visit, right
-// after the first screen is drawn (`useAfterFirstScreen`), so
-// `window.gimpshopAutomation` still appears and queued jobs still resume
+// after the first screen is drawn, with the menus whose commands the bridge describes. So `window.gimpshopAutomation` still appears and queued jobs still resume
 // without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
 // A defect here still reaches the application boundary: this root owns document isolation, and an editor left
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
-const AutomationRoot = retryableSurface(async () => (await import('@/automationRuntime/AutomationRoot')).loadAutomationRoot(),
+const AutomationRoot = retryableSurface(async () => (await Promise.all([import('@/automationRuntime/AutomationRoot'), loadPhotoMenus()]))[0].loadAutomationRoot(),
   'Automation', 'corner', false, { catches: 'loads', quietOffline: true });
 
 // All five lazy seats share the lazyEditorChrome barrel with the photo's own controls (`lazyPhotoControls.tsx`). Hub actions that open the
@@ -254,11 +256,7 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AskPanel');
-// Ask on a project selection also shows its set starting points, which load as their own small chunk.
-const importAskForSelection = () => Promise.all([
-  importAskWorkspace(),
-  import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints'),
-]);
+const importAskSetStarts = () => import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints');
 const AskPanel = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
@@ -266,6 +264,8 @@ const AskPanel = __AGENT_RUNS__
       ).AskPanel,
     }))
   : null;
+/** Rejects when Ask's code cannot be had; once it resolves, Ask draws in the same frame instead of its loading surface. */
+const loadAskPanel = () => importAskWorkspace().then(() => AskPanel?.preload());
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }), 'Creative Studio', 'dialog', false);
@@ -655,7 +655,7 @@ export function AppShell() {
     const rect = document.getElementById('canvas-workspace')?.getBoundingClientRect();
     if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
   }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
-  useEffect(() => (__AGENT_RUNS__ ? preloadAskOnProjectSelection(importAskForSelection) : undefined), []);
+  useAskWarmup(loadAskPanel, importAskSetStarts, hubOpen, editorWarmupShouldSkip);
   useEffect(() => {
     if (!pendingPhotoId) return;
     const state = useAgentWorkspaceStore.getState();
@@ -669,7 +669,7 @@ export function AppShell() {
       });
       return;
     }
-    const cancel = loadAskAtIdle(importAskWorkspace, available => {
+    const cancel = loadAskAtIdle(loadAskPanel, available => {
       const editor = useEditorStore.getState();
       const ask = useAgentWorkspaceStore.getState();
       if (available && editor.document?.id === pendingPhotoId && !editor.hubOpen && !editor.zenMode
@@ -1449,7 +1449,7 @@ export function AppShell() {
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
-                {photoReserved && !agentWorkspaceOpen ? <div aria-hidden="true" style={{ gridColumn: 4 }} /> : null}
+                {photoReserved && !agentWorkspaceOpen && !effectiveHubOpen ? <AskPanelFrameSeat onClose={closeAgentWorkspace} /> : null}
                 {agentWorkspaceMounted && AskPanel ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,

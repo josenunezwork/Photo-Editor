@@ -2,6 +2,9 @@ import type { LookPhotoAdaptation } from '@/engine/ops/presets';
 import { analyseLookPhoto, subjectVignettePlacement } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analysePhotoStatistics, safeTemperaturePermille, safeTintPermille } from '@/lib/automation/agent/creativePartner/photoStatistics';
 
+/** Read together with the measure to know an older Look again, so it loads with it. */
+export { FORMER_LOOKS } from '@/lib/effect/formerLooks';
+
 export type LookPhotoSample = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
 
 /**

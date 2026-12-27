@@ -34,7 +34,7 @@ describe('seedStoredRun', () => {
     const { job } = await p.database.load(jobId);
     expect(job?.status).toBe(STATUS[ending]);
     const report = job!.artifacts.find(artifact => artifact.kind === 'report');
-    if (STATUS[ending] === 'cancelled' && kind !== 'steps') expect(report).toMatchObject({ summary: expect.stringContaining('Cancelled outcome: ') });
+    if (STATUS[ending] === 'cancelled' && kind !== 'steps') expect(report).toMatchObject({ summary: expect.stringContaining('Canceled outcome: ') });
     else expect(report).toBeUndefined();
     if (ending === 'canceled-uncertain' && kind !== 'steps') expect(job!.batchSummary?.resumeSafety).toBe('uncertain');
   });

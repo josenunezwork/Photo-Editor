@@ -84,6 +84,17 @@ it.each([
   expect(sentences.filter(words => opensTheCard(words) !== opens)).toEqual([]);
 });
 
+// The verb is the one of an edit in both; what it acts on is not. The first kind offered to send the photo to Google.
+it('offers no picture for words about the app, the account or what is kept of the person', () => {
+  const service = ['Is it possible to remove my photo from your servers?', 'please remove my data from google', 'can you remove my card from the billing page', 'can you add more languages', 'could you add a dark mode setting', 'make the app faster',
+    'delete all the photos i uploaded to you', 'whats the difference between remove and heal',
+    'can i add my own brushes', 'could you add a spanish version', 'is it possible to add a second monitor'];
+  const edits = ['is it possible to get rid of the cable', 'would it be possible to change the floor to wood', 'is it possible to add a boat on the lake', 'can we lose the power lines', 'change the language on the sign to French',
+    'remove the ad on the bus stop', 'remove the data cable', 'add my name on the birthday cake', 'could you remove the app icons on the phone screen',
+    'add a second monitor to the desk', 'remove the second monitor', 'add brushes to the jar', 'add a spanish flag'];
+  expect([...service, ...edits].filter(opensTheCard)).toEqual(edits);
+});
+
 it('treats polite wishes, story-then-wish and photo nouns as wishes, and plain statements or app orders as no change', () => {
   const wishes = [
     'is it possible to remove the man from the photo?', 'could it have a blue sky?', 'can the model wear sunglasses?', 'what if the background was a beach?',

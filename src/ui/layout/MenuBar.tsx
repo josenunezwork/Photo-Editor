@@ -27,7 +27,6 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
-import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, offeredExportFormat, saveTextFile, type ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
@@ -37,7 +36,6 @@ import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
-import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import {
@@ -54,8 +52,6 @@ import {
   runNextStepsStripSuggestion,
   toolHidesNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
-import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
-import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -69,12 +65,11 @@ import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/li
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
+import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
-import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
@@ -120,7 +115,7 @@ import type { SelectCriterion } from '@/model/ToolValueTypes';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { lineUpPhotosActionMeta } from '@/lib/shell/lineUpPhotosState';
-import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
+import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
@@ -190,7 +185,6 @@ import {
 } from './menuBar/lazyMenuBarDialogs';
 import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
-import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
 import { cutSelectionToLayer, FillDialogMount, openFillDialog, withSelectionEdges } from './fillAndCut';
 import { fillKeepingTransparency } from './fillKeepingTransparency';
@@ -198,9 +192,8 @@ import { copyMergedRow, pasteIntoRow, transformAgainRows } from './menuBar/handR
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { windowMenu } from './menuBar/windowMenu';
-import { filterMenu } from './menuBar/filterMenu';
-import { buildLookMenuRows } from './menuBar/lookMenuRows';
-import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
+import { hasPhotoColors } from './menuBar/hasPhotoColors';
+import { loadPhotoMenus, photoMenusForRow, usePhotoMenus } from './menuBar/lazyPhotoMenus';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { useDesignPickerDialog } from '@/ui/layout/menuBar/useDesignPickerDialog';
@@ -218,8 +211,7 @@ import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDial
 import { CodeDialogMount } from './menuBar/CodeDialogMount';
 import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
-import { layerMenu, layerShareDetailRows } from './menuBar/layerMenu';
-import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
+import type { CommandAliasLookup } from './menuBar/paletteCommandList';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -298,6 +290,7 @@ function mapDropdownItems(
 // ── 3. Command and rendering closure ─────────────────────────────────────────
 
 const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
+const NO_COMMANDS: PaletteCommand[] = [];
 
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
@@ -455,6 +448,7 @@ export function MenuBar() {
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
+  const { menus: photoMenus, failed: photoMenusFailed } = usePhotoMenus(!hubOpen || document !== null || commandPaletteOpen);
   const searchAllCommands = useCallback((words: string) => { keepWordsForSearch(words); setCommandPaletteOpen(true); }, []);
   const openFilterLight = useCallback(() => {
     const index = visibleMenusRef.current.findIndex((menu) => menu.label === 'Filter');
@@ -1192,8 +1186,8 @@ export function MenuBar() {
       actions?.showToast('Select an editable text layer first.', 'refused');
       return;
     }
-
-    const payload = textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+    const payload = photoMenusForRow(actions)?.textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1211,7 +1205,8 @@ export function MenuBar() {
       return;
     }
 
-    const payload = layerClipboardPayload(format, layer);
+    const payload = photoMenusForRow(actions)?.layerClipboardPayload(format, layer);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1228,7 +1223,8 @@ export function MenuBar() {
       return;
     }
 
-    const payload = layerStackSummaryPayload(currentDocument);
+    const payload = photoMenusForRow(actions)?.layerStackSummaryPayload(currentDocument);
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1372,7 +1368,8 @@ export function MenuBar() {
       return;
     }
 
-    const payload = historySummaryPayload(state.history, { documentName: state.document.name });
+    const payload = photoMenusForRow(actions)?.historySummaryPayload(state.history, { documentName: state.document.name });
+    if (!payload) return;
 
     void copyTextToClipboard(payload.text)
       .then(() => actions?.showToast(payload.successMessage, 'success'))
@@ -1404,12 +1401,14 @@ export function MenuBar() {
     }
 
     const state = useEditorStore.getState();
-    saveTextFile(editorHandoffDownloadFilename(state.document?.name ?? null), text);
+    const fileName = photoMenusForRow(actions)?.editorHandoffDownloadFilename(state.document?.name ?? null);
+    if (!fileName) return;
+    saveTextFile(fileName, text);
     actions?.showToast('Saved the full editor report', 'success');
   }, [actions]);
   const copyEditorHandoffPack = useCallback(() => {
     const state = useEditorStore.getState();
-    const payload = editorHandoffPayload({
+    const payload = photoMenusForRow(actions)?.editorHandoffPayload({
       canvasSize: state.canvasSize,
       dirty: state.dirty,
       document: state.document,
@@ -1436,8 +1435,8 @@ export function MenuBar() {
       },
     });
 
-    copyEditorHandoffText(payload.text);
-  }, [copyEditorHandoffText]);
+    if (payload) copyEditorHandoffText(payload.text);
+  }, [actions, copyEditorHandoffText]);
   const copyAutomationRecipePack = useCallback(() => {
     void importRecipePackText()
       .then(({ recipePackText }) => copyTextToClipboard(recipePackText()))
@@ -1676,13 +1675,16 @@ export function MenuBar() {
       disabledReason: bakedFilterRefusal,
     };
 
-    const { chooseByEyeMenuItem, filterWishGroups, imageLookPaletteOnly } = buildLookMenuRows({
+    const lookRows = photoMenus?.buildLookMenuRows({
       actions, activeLayer, addEffectToActiveLayer, applyAutoColor, applyAutoContrast, applyAutoLevels,
       applyAutoWhiteBalance, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels,
       hasDocument, hasMatchColorReference, hasPhoto, hasRasterBelow, menuEffectPreview, openFilterDialog, paletteDisabledReason,
     });
 
     const allPanelsItem: DropdownItem = { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels };
+
+    // Its name stands in the bar at once; its rows come with `photoMenus`.
+    const menuOnItsWay = (label: WorkspaceMenu['label']): WorkspaceMenu => ({ label, items: photoMenusFailed ? [{ label: MENU_BAR_COPY.menuDidNotLoad, disabled: true }] : [] });
 
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
@@ -1867,7 +1869,7 @@ export function MenuBar() {
               { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyHistorySummary },
               { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
               { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
-              ...layerShareDetailRows({ copyActiveLayerHandoff, copyLayerStackSummary, hasActiveLayer, hasDocument, menuOnly: true, noDocumentReason }),
+              ...(photoMenus?.layerShareDetailRows({ copyActiveLayerHandoff, copyLayerStackSummary, hasActiveLayer, hasDocument, menuOnly: true, noDocumentReason }) ?? []),
               { label: '-' },
               { label: 'Copy Color CSS Tokens', sideEffect: 'external', onSelect: copyColorCssTokens },
               { label: 'Copy Foreground CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('foreground') },
@@ -1909,12 +1911,12 @@ export function MenuBar() {
           { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedoStep, onSelect: redoNewest },
         ],
       },
-      imageMenu({
+      photoMenus && lookRows ? photoMenus.imageMenu({
         actions, cropToSelection, flattenImage, flipDocument, hasDocument, hasSelection, hasSizeNews,
-        imageLookPaletteOnly, openFilterLight, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
+        imageLookPaletteOnly: lookRows.imageLookPaletteOnly, openFilterLight, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
         setScaleDialogOpen, setTrimDialogOpen,
-      }),
-      layerMenu({
+      }) : menuOnItsWay('Image'),
+      photoMenus ? photoMenus.layerMenu({
         actions, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup, addAdjustmentLayer,
         alignLayer, canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
         canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
@@ -1935,15 +1937,15 @@ export function MenuBar() {
         setAdjustmentScope, setAllGroupsCollapsed, setLayerBlendMode, setLayerClipToBelow, setLayerColorLabel,
         setLayerLocked, setLayerVisibility, showAllLayers, snapLayerToAnchor, stampVisibleMeta, takePeopleAwayMeta, textLayerToSelection,
         toggleLayerMaskEnabled, turnSet, turnSetReason, vectorLayerToSelection,
-      }),
-      selectMenu({
+      }) : menuOnItsWay('Layer'),
+      photoMenus ? photoMenus.selectMenu({
         actions, activeLayer, canReselect, colorRangeCommand, document, hasDocument, hasSavedSelection, hasSelection,
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
-      }),
-      filterMenu({
-        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, chooseByEyeMenuItem,
-        filterWishGroups, hasDocument, hasPhoto, recentFilters, setFilterGalleryOpen,
-      }),
+      }) : menuOnItsWay('Select'),
+      photoMenus && lookRows ? photoMenus.filterMenu({
+        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, chooseByEyeMenuItem: lookRows.chooseByEyeMenuItem,
+        filterWishGroups: lookRows.filterWishGroups, hasDocument, hasPhoto, recentFilters, setFilterGalleryOpen,
+      }) : menuOnItsWay('Filter'),
       withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
         clearGuides, compareEffectsEnabled, copyNavigatorViewSummary, effectComparisonMeta, experienceMode,
@@ -2040,7 +2042,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
-    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName,
+    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName, photoMenus, photoMenusFailed,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so
@@ -2056,9 +2058,9 @@ export function MenuBar() {
 
   const visibleMenusRef = useRef(visibleMenus);
   visibleMenusRef.current = visibleMenus;
-  const effectiveOpenMenuLabel = openMenuLabel !== null && visibleMenus.some((menu) => menu.label === openMenuLabel)
-    ? openMenuLabel
-    : null;
+  const openMenu = visibleMenus.find((menu) => menu.label === openMenuLabel);
+  // A menu whose rows are still on their way opens with them, not as an empty box before.
+  const effectiveOpenMenuLabel = openMenu && openMenu.items.length > 0 ? openMenu.label : null;
   openMenuLabelRef.current = effectiveOpenMenuLabel;
 
   // Switching between Editor and Project Hub (or hiding a menu from visibleMenus)
@@ -2070,10 +2072,10 @@ export function MenuBar() {
   }, [hubOpen]);
 
   useEffect(() => {
-    if (openMenuLabel !== null && effectiveOpenMenuLabel === null) {
+    if (openMenuLabel !== null && !openMenu) {
       setOpenMenuLabel(null);
     }
-  }, [effectiveOpenMenuLabel, openMenuLabel]);
+  }, [openMenu, openMenuLabel]);
 
   const effectiveActiveMenuIndex = visibleMenus.length > 0
     ? Math.min(activeMenuIndex, visibleMenus.length - 1)
@@ -2087,6 +2089,7 @@ export function MenuBar() {
 
   const handleMenuOpenChange = useCallback((label: string, index: number, open: boolean) => {
     if (open) {
+      void loadPhotoMenus();
       setActiveMenuIndex(index);
       setOpenMenuLabel(label);
     } else {
@@ -2134,7 +2137,8 @@ export function MenuBar() {
   // Keyed on the memoized menu tree plus the four preset lists and the
   // eligibility flags the non-menu commands read.
   const paletteCommands = useMemo(() => {
-    return paletteCommandList({
+    if (!photoMenus) return NO_COMMANDS;
+    return photoMenus.paletteCommandList({
       actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
       canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
       hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
@@ -2143,7 +2147,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument, photoMenus,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
@@ -2193,15 +2197,15 @@ export function MenuBar() {
   // leaves nothing to sample from, so a fill that would refuse is not offered.
   const newestChangeLabel = useEditorStore((state) => {
     const newest = state.history.undoStack[state.history.undoStack.length - 1];
-    return currentAppliedEffect(state)?.originatingCommandLabel
+    return photoMenus?.currentAppliedEffect(state)?.originatingCommandLabel
       ?? (newest && commandPublishedForDocument(state.document) === newest ? newest.label : null);
   });
   const documentSelection = document?.selection;
-  const selectionCoversCanvas = useMemo(() => selectionCoversWholeCanvas(documentSelection), [documentSelection]);
+  const selectionCoversCanvas = useMemo(() => photoMenus?.selectionCoversWholeCanvas(documentSelection) ?? false, [documentSelection, photoMenus]);
   // Also memoized: it scans the whole ~330-command list, and a fresh array
   // every render would make the next-steps strip re-render for nothing.
-  const contextualSuggestions = useMemo(() => (experienceMode === 'essentials'
-    ? resolveContextualCommands({
+  const contextualSuggestions = useMemo(() => (photoMenus && experienceMode === 'essentials'
+    ? photoMenus.resolveContextualCommands({
         activeLayerLocked: activeLayer?.locked ?? false,
         activeLayerType: activeLayer?.text ? 'text' : activeLayer?.vector ? 'vector' : (activeLayer?.type ?? null),
         dirty,
@@ -2213,7 +2217,7 @@ export function MenuBar() {
       }, hubScopedPaletteCommands)
     : []), [
     activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands,
-    newestChangeLabel, selectedLayerIds.length, selectionCoversCanvas,
+    newestChangeLabel, photoMenus, selectedLayerIds.length, selectionCoversCanvas,
   ]);
   const nextStepsStripVisible = nextStepsStripVisibilityMeta({
     activeToolHidesBar: activeToolHidesActionBar,
@@ -2257,12 +2261,14 @@ export function MenuBar() {
   // the Hub prevents them from running. Release is token-keyed so an unmount
   // that lands after another registration still retires only its own entry.
   useLayoutEffect(() => {
+    // Not registered reads as "still starting"; a list without these menus would read as complete.
+    if (!photoMenus) return;
     const registration = commandRegistry.registerCommands(agentSafePaletteCommands, {
       surfaceScope: hubOpen ? 'project-hub' : 'editor',
     });
 
     return () => registration.release();
-  }, [agentSafePaletteCommands, commandRegistry, hubOpen]);
+  }, [agentSafePaletteCommands, commandRegistry, hubOpen, photoMenus]);
   useLayoutEffect(() => {
     personCommands.publish(hubScopedPaletteCommands);
     return () => personCommands.publish([]);

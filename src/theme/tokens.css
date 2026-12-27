@@ -89,9 +89,10 @@
   --success: #30d158;
   --success-surface: #29392c;
   --success-border: #509d64;
-  --warn: #ffd60a;
-  --warn-surface: #3b3727;
-  --warn-border: #a08a33;
+  /* A notice has no hue: gray ground, and the "!" sign carries the meaning (index.css). Coral is Ask, red is failed or delete. */
+  --warn: #f5f5f7;
+  --warn-surface: #454547;
+  --warn-border: #9d9da2;
   --control-fill: var(--bg-panel-raised);
   --control-track-fill: #323234;
   --control-hover: #404043;
@@ -272,9 +273,9 @@
   --success: #065f46;
   --success-surface: #e2f2ec;
   --success-border: #3a8a6f;
-  --warn: #854d0e;
-  --warn-surface: #fbf3dc;
-  --warn-border: #9c7522;
+  --warn: #1c1c1e;
+  --warn-surface: #e4e4e6;
+  --warn-border: #77777b;
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;

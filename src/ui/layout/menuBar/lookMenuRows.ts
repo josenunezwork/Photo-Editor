@@ -20,14 +20,10 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
-
-/** Words and drawn shapes, a contact shadow among them, have no photo colors to match. */
-export function hasPhotoColors(layer: Layer): boolean {
-  return layer.type === 'raster' && !layer.text && !layer.vector;
-}
 
 const EFFECT_SHORTCUTS: Partial<Record<AdjustmentOpType, string>> = {
   levels: SHORTCUTS.levels,

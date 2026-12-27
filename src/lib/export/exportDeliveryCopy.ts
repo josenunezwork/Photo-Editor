@@ -1,8 +1,9 @@
 import { exportSizeAgainstLimit } from './exportByteText';
+import { EXPORT_FAILED_COPY } from './exportFailedCopy';
 import { MAX_WEBP_DIMENSION } from './resolution';
 
 export const EXPORT_DELIVERY_COPY = {
-  failed: 'The export could not finish. Your photo is unchanged. Check your downloads before trying again.',
+  failed: EXPORT_FAILED_COPY,
   stalled: 'The export stopped responding. Your photo is unchanged and no download was requested. Try again.',
   beforeDownload: 'The export could not finish. Your photo is unchanged and no download was requested. Review the settings and try again.',
   unconfirmed: 'The editor could not confirm the download request. Your photo is unchanged. Check your downloads before trying again.',

@@ -68,7 +68,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
   try {
     for (const row of selected) {
       const item = row.case;
-      if (!item || !/^v2-catalogue-mask-\d+$/.test(item.id)) throw new Error('Invalid catalogue removal case id.');
+      if (!item || !/^v2-catalogue-mask-\d+$/.test(item.id)) throw new Error('Invalid catalog removal case id.');
       const directory = await developmentPath(join(out, 'cases', item.id));
       const source = await developmentPath(join(directory, 'source.png'));
       const ground = await groundCatalogueRemoval(item, directory, source);

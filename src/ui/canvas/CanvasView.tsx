@@ -101,7 +101,7 @@ import {
   drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
   fullLayerHistoryBytes, healReadableLayer, loadCanvasEditing, planRegionTileHistory, rasterizeQuickMaskTint,
   refreshQuickMaskTintRegion, regionTileRects, reopenContextFromSources, restoreContextFromCheckpoint,
-  strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
+  runPlaceDocumentCompositeCopy, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { brushStampOptions } from './pixelOps/brushStampOptions';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
@@ -487,7 +487,6 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 import { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
-import { runPlaceDocumentCompositeCopy } from './runPlaceDocumentCompositeCopy';
 import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
 import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
@@ -5124,7 +5123,7 @@ export function CanvasView() {
   });
 
   const placeDocumentCompositeCopy = useCallback((request: PlaceDocumentCompositeCopyRequest) =>
-    runPlaceDocumentCompositeCopy(request, { compositorRef, documentTabsRef }), [documentTabsRef]);
+    compositorRef.current ? runPlaceDocumentCompositeCopy(request, { compositorRef, documentTabsRef }) : Promise.resolve(Object.freeze({ status: 'stale' as const })), [documentTabsRef]);
 
   const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(
     () => __AGENTIC_PROVIDERS__

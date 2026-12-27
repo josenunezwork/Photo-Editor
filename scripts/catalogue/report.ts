@@ -258,7 +258,7 @@ export function nextStep(row: ImageRow): string {
   if (row.status === 'held') return 'Inspect the candidate and QC evidence; correct the source or policy, then use --only with this listing ID.';
   const reasons = row.exceptions.map(entry => entry.reason).join(' ');
   if (/cmyk|precision-unsupported|16-bit-unsupported/iu.test(reasons)) {
-    return 'Convert a copy locally to an 8-bit sRGB PNG/JPEG with a colour-managed tool, relink it in listings, then rerun with --resume. Originals stay unchanged.';
+    return 'Convert a copy locally to an 8-bit sRGB PNG/JPEG with a color-managed tool, relink it in listings, then rerun with --resume. Originals stay unchanged.';
   }
   if (/ENOENT|source-unavailable|source-unreadable/iu.test(reasons)) {
     return 'Check the image path relative to --assets and restore or relink the missing source; rerun with --resume.';
@@ -338,7 +338,7 @@ export function summary(rows: ImageRow[], selected: number, skipped: number): st
     : 'Candidates require visual review. No document Keep or customer publication occurred. Provider requests: 0; provider spend: 0.';
 
   return [
-    '# Catalogue preparation', '',
+    '# Catalog preparation', '',
     `${new Set(rows.map(row => row.listingId)).size} listings; ${rows.length} image rows; ${rows.reduce((n, row) => n + row.outputs.length, 0)} candidate outputs.`,
     `${rows.filter(row => row.status === 'prepared').length} prepared (${released} released PASS); ${rows.filter(row => row.status === 'held').length} held; ${rows.filter(row => row.status === 'error').length} errors.`
       + (removedMarks ? ` ${removedMarks} vendor marks removed from plain corners before preparation.` : ''),
@@ -365,6 +365,6 @@ export function summary(rows: ImageRow[], selected: number, skipped: number): st
     set ? `Marketplace pre-mark/pre-JPEG measurements on ${set.count} images: background identical by the matte-defined check: ${set.backgroundIdentical}; layout policy identical: ${set.layoutHashIdentical}; ${set.outliers.length} layout/groundline outliers.` : 'No marketplace output measurements available.',
     'See consistency.json for background deviants, fill/centre/groundline medians and median absolute deviations, and image IDs for outliers. A matte that includes clutter can pass its background check.', '',
     '## Not checked', '',
-    'Badges, watermarks, title/picture mismatch, missing product parts, product-colour fidelity, and semantic correctness are unchecked.', '',
+    'Badges, watermarks, title/picture mismatch, missing product parts, product-color fidelity, and semantic correctness are unchecked.', '',
   ].join('\n');
 }

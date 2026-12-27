@@ -675,7 +675,7 @@ describe('runReviewedProjectAiTreatmentCanary', () => {
     const canaryCall = vi.mocked(deps.runCanaryInSession).mock.calls[0]?.[0];
     expect(canaryCall?.recipe.steps[0]).toEqual({ type: 'apply-look-preset', presetId: 'vivid' });
     expect(canaryCall?.lookPresetSnapshots[0]?.label).toBe('Vivid');
-    expect(canaryCall?.lookPresetSnapshots[0]?.nodes[0]?.params).toMatchObject({ vibrance: 0.4 });
+    expect(canaryCall?.lookPresetSnapshots[0]?.nodes[0]?.params).toEqual(captureLookPresetSnapshotV1(vivid).nodes[0]?.params);
   });
 
   it('revalidates inside the exclusive boundary and does not materialize a changed ref', async () => {

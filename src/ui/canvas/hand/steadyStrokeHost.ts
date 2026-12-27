@@ -1,5 +1,4 @@
-/** Coordinates Steady hand sessions for `useCanvasInteraction` (start-up safe; lazy-loads `steadyRuntime`). */
-import { useCallback, useEffect, useRef } from 'react';
+/** Coordinates Steady hand sessions for `useCanvasInteraction`. Loads with the renderer (`lazyCanvasEditing.ts`); fetches `steadyRuntime` itself. */
 import type { Compositor } from '@/engine/Compositor';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -23,16 +22,6 @@ export interface SteadyLassoScheduleParams {
   readonly drawnPoints: readonly PointShape[]; readonly zoom: number; readonly featherRadius: number; readonly combineMode: SelectionCombineMode;
   readonly applySelection: (selection: Selection, mode: SelectionCombineMode, label: string) => void;
   readonly beginBusyOverlay?: (onCancel: () => void, label: string) => () => void;
-}
-export { isSteadyEnabled, steadyEdgeKeepActive } from './steadyOptions';
-export function preloadSteadyIfNeeded(hasDocument: boolean, tool: ToolId, options: ToolOptionsState): void { if (hasDocument && isSteadyEnabled(tool, options)) void loadSteadyRuntime(); }
-export function useSteadyHost(document: EditorDocument | null, activeTool: ToolId, toolOptions: ToolOptionsState) {
-  const ref = useRef<SteadyStrokeHost | null>(null);
-  const get = useCallback(() => (ref.current ??= new SteadyStrokeHost()), []);
-  useEffect(() => { preloadSteadyIfNeeded(Boolean(document), activeTool, toolOptions); }, [activeTool, document, toolOptions]);
-  useEffect(() => { ref.current?.cancelLassoSnap(); }, [activeTool, document?.id]);
-  useEffect(() => () => ref.current?.disposeAll(), []);
-  return { ref, get };
 }
 interface PaintCb {
   readonly getSession: () => StrokeSession | null; readonly getTarget: () => DrawableTarget | null; readonly getDocument: () => EditorDocument | null;

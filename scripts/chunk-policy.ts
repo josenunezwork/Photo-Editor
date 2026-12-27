@@ -393,17 +393,42 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
 
-/** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
+/**
+ * Small files that start-up reads and later code reads some of: unpinned, Rollup gives each its own start-up chunk, a request
+ * more and a worse compression. Only leaves belong here (a file that imports editor-core or the entry would close a cycle),
+ * and none that a worker reads: the worker would fetch the whole chunk, and React with it.
+ */
 const START_UP_SHARED_SOURCE_PATHS = [
   'src/automationRuntime/automationJobCoordinatorStore.ts',
+  'src/lib/brandDrawing.ts',
   'src/lib/color/colorContrast.ts',
+  'src/lib/image/sampleFile.ts',
+  'src/lib/layer/layerCopyList.ts',
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/platform/recoverySessionOffer.ts',
   'src/lib/project/layersLeftOut.ts',
+  'src/lib/shell/awayTitlePrefix.ts',
+  'src/lib/shell/canvasDraftPresence.ts',
+  'src/lib/shell/modelQuestion.ts',
   'src/lib/shell/runProgressTitle.ts',
+  'src/lib/shell/shopReadyState.ts',
+  'src/model/sizeLineIdentity.ts',
+  'src/state/historyRecordingStore.ts',
   'src/state/swatchLayers.ts',
+  'src/tools/cropSession.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
+  'src/ui/canvas/editorActionErrorCopy.ts',
+  'src/ui/canvas/hand/steadyOptions.ts',
+  'src/ui/canvas/hooks/fileOpenRefusal.ts',
+  'src/ui/canvas/hooks/graphicsCaughtUp.ts',
+  'src/ui/canvas/selectionRefinementCopy.ts',
+  'src/ui/canvas/toolCanvas.ts',
+  'src/ui/canvas/trimCopy.ts',
+  'src/ui/layout/menuBar/personCommands.ts',
+  'src/ui/layout/readyShapeArm.ts',
+  'src/ui/projects/savePhotoWhileOpen.ts',
 ] as const;
 
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */

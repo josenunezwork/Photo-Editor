@@ -19,7 +19,7 @@ Use the installed offline pipelines under scripts/ for unattended local files.
 Start with npm run automation:agent-preflight. Read scripts/README.md for the
 available commands and the linked pipeline document before constructing inputs.
 ${cataloguePrepare
-    ? `For a catalogue release, follow docs/manual/catalogue.md. Run
+    ? `For a catalog release, follow docs/manual/catalogue.md. Run
 npm run catalogue:release -- --in DIR --out DIR [--look FILE]. This runs Prepare
 first, then Method with logos: remove and --catalogue-release on the exact
 original paths held in Prepare's manifest, using the saved --sources list.
@@ -49,7 +49,7 @@ names a page with the first accepts, tell the owner where it is. Never use
 yourself, and never call such a photo Ready.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}
 
-- Optional catalogue correction: one folder per product to measured report.json and an HTML
+- Optional catalog correction: one folder per product to measured report.json and an HTML
   contact sheet. Run npm run catalogue:consistency -- --input DIR --out NEW_DIR.
   Then npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR
   writes deterministic local PNG candidates and an exact manifest. Read

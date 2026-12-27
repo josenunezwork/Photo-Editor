@@ -406,13 +406,13 @@ function createRoleCatalogueWorker(): RoleCatalogueWorkerClient {
     async prepare(request) {
       const reply = await sendRequest(request);
       if (reply.kind === 'error') throw new Error(reply.reason);
-      if (reply.kind !== 'prepare') throw new Error('Unexpected role catalogue worker reply.');
+      if (reply.kind !== 'prepare') throw new Error('Unexpected role catalog worker reply.');
       return reply.reply;
     },
     async render(request) {
       const reply = await sendRequest(request);
       if (reply.kind === 'error') throw new Error(reply.reason);
-      if (reply.kind !== 'render') throw new Error('Unexpected role catalogue worker reply.');
+      if (reply.kind !== 'render') throw new Error('Unexpected role catalog worker reply.');
       return reply.reply;
     },
     abort() {
@@ -495,7 +495,7 @@ export async function runRoleProgramCatalogueFiles(
 ): Promise<RunRoleProgramFilesResult> {
   const template = resolveRoleProgramInput(input.programOrMethod, input.parameters);
   const names = input.photoPaths.map(path => basename(path).replace(/\.[^.]+$/, ''));
-  if (new Set(names.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide.');
+  if (new Set(names.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalog output names would collide.');
   input.signal?.throwIfAborted();
 
   const absPaths = input.photoPaths.map(filePath => resolve(filePath));
@@ -738,7 +738,7 @@ export async function runRoleProgramCatalogueDirectory(input: {
   }
   const photoPaths = photos.map(name => join(root, name));
   for (const path of photoPaths) {
-    if (!(await lstat(path)).isFile() || await realpath(path) !== path) throw new Error('Catalogue input must be a regular photo file.');
+    if (!(await lstat(path)).isFile() || await realpath(path) !== path) throw new Error('Catalog input must be a regular photo file.');
   }
   if (input.dryRun) {
     input.log?.(JSON.stringify({ type: 'dry-run', photos, providerCalls: 0, spendMicros: 0 }));
@@ -766,7 +766,7 @@ export function catalogueFramingRoleProgramFromPrompt(prompt: string): RoleProgr
   const size = /\b(\d+)\s*[×x]\s*(\d+)\s*px\b/i.exec(prompt);
   const padding = /\b(\d+)\s*px (?:of padding|on each end)/i.exec(prompt);
   if (!size || !padding) {
-    throw new Error('Catalogue framing prompt requires explicit dimensions and pixel padding.');
+    throw new Error('Catalog framing prompt requires explicit dimensions and pixel padding.');
   }
   const width = Number(size[1]);
   const height = Number(size[2]);

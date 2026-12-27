@@ -35,7 +35,7 @@ it('excludes a live writer, repairs a torn append, and invalidates a changed or 
   try {
     const legacy = join(root, 'catalogue.lock');
     await writeFile(legacy, JSON.stringify({ pid: process.pid }));
-    await expect(batchLock(root)).rejects.toThrow('legacy catalogue process');
+    await expect(batchLock(root)).rejects.toThrow('legacy catalog process');
     const exited = await execute(process.execPath, ['-p', 'process.pid']);
     await writeFile(legacy, JSON.stringify({ pid: Number(exited.stdout) }));
     const unlock = await batchLock(root);

@@ -5,7 +5,7 @@ import { measureToneQuantiles, toneLuminanceDiffers, type ToneSamplingPass } fro
 type Rgb = readonly [number, number, number];
 export type ToneScope = 'product-groups' | 'whole-set';
 export const TONE_KEPT_NO_PEERS = 'tone kept: no comparable photos';
-export const CLIPPED_BACKDROP = 'backdrop kept: clipped white carries no colour cast';
+export const CLIPPED_BACKDROP = 'backdrop kept: clipped white carries no color cast';
 export const TONE_KEPT_FOLDER_UNVERIFIED =
   'tone kept: folder not confirmed as one product and clipped white backdrops give no exposure evidence; use SKU file names, --comparable-views or --tone-anchors=hardware';
 

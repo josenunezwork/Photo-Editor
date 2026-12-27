@@ -2,7 +2,7 @@ import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { ImageCopyRefusal, imageCopyInProgress, writeImageToClipboard } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
-import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
+import { EXPORT_FAILED_COPY } from '@/lib/export/exportFailedCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { NotificationPolicy } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
@@ -81,7 +81,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         pending = null;
         // Only the module load can fail here, so no refusal the export code authored can reach this toast; reading
         // `exportDeliveryReason` for it put the encoder pool in start-up.
-        showToast(EXPORT_DELIVERY_COPY.failed, 'error');
+        showToast(EXPORT_FAILED_COPY, 'error');
         throw error;
       });
       return pending;
