@@ -100,7 +100,7 @@ const numberOf = new Map(ids.map((id, at) => [id, at]));
 function train(salt: number): ReaderPart {
   const examples = [...taught, ...names], own = new Set(names);
   // How often each sentence is seen in one round; what is no command counts more, since a wrong offer is worse than none.
-  const times = examples.map(one => own.has(one) ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
+  const times = examples.map(one => own.has(one) || one.or ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id));
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
   // Adagrad: every number has its own step, which shrinks as it learns.
@@ -112,8 +112,8 @@ function train(salt: number): ReaderPart {
     for (let at = order.length - 1; at > 0; at -= 1) { const other = Math.floor(chance() * (at + 1)); [order[at], order[other]] = [order[other]!, order[at]!]; }
     let loss = 0;
     for (const one of order) {
-      const { text, id } = examples[one]!;
-      const want = numberOf.get(id)!;
+      const { text, id, or } = examples[one]!;
+      const want = numberOf.get(id)!, other = or === undefined ? -1 : numberOf.get(or)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
       const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES, salt).filter(() => chance() >= DROP);
       if (found.length === 0) continue;
@@ -133,9 +133,9 @@ function train(salt: number): ReaderPart {
       }
       let sum = 0;
       for (let c = 0; c < ids.length; c += 1) { scores[c] = Math.exp(scores[c]! - top); sum += scores[c]!; }
-      loss -= Math.log(scores[want]! / sum + 1e-9);
+      loss -= Math.log((scores[want]! + (other < 0 ? 0 : scores[other]!)) / sum + 1e-9);
       for (let c = 0; c < ids.length; c += 1) {
-        const error = scores[c]! / sum - (c === want ? 1 : 0);
+        const error = scores[c]! / sum - (c === want ? other < 0 ? 1 : 0.5 : c === other ? 0.5 : 0);
         // Too small to matter, and most of the work. This holds only while the whole certainty goes to the right answer: when a part of
         // it was spread over all answers, far-off commands were never pushed down, and more sentences made the reader worse.
         if (Math.abs(error) < 2e-4) continue;

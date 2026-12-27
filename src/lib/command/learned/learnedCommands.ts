@@ -19,6 +19,8 @@ export const LIMITS = {
   sure: 0.8, lead: 0.3,
   /** Two or three buttons, when together they hold this much and each at least the second number. */
   together: 0.7, each: 0.05,
+  /** Beside the first button only what is nearly as sure: this part of its share. */
+  near: 0,
   /** More than this for "no command", and Ask stays quiet. */
   quiet: 0.15,
   /** So sure that the tables' words, which name another command, only sounded alike. */
@@ -53,6 +55,10 @@ const mayOffer = (id: string, words: string): boolean => ONLY_BY_NAME[id]?.test(
 
 /** Tools and presets carry no catalog id of their own; it is their id, spelled the catalog's way. */
 const catalogId = (command: PaletteCommand): string => command.automation?.id ?? `editor.${command.id.replaceAll(':', '.').toLowerCase()}`;
+/** The menu a command stands in, or `tool`, `preset`: how sure the reader has to be differs between them. */
+const kindOf = (id: string): string => id.split('.')[1] ?? '';
+/** Fitted with `scripts/ask-exam` on the half of the sentences that is open for work: a right button counts one, a wrong one minus two. */
+export const SURE_OF: Record<string, number> = {};
 const isNone = (id: string): boolean => id.startsWith('none.');
 
 /** A sentence is read once, though Ask asks about it on every render. */
@@ -121,7 +127,7 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
   if (wished[0] && !mayOffer(wished[0].id, sentence)) return named;
   const meant = wished.filter(({ id }) => mayOffer(id, sentence)).slice(0, 3).flatMap(({ id, share }) => {
     const command = commands.find(one => catalogId(one) === id);
-    return command ? [{ command, share }] : [];
+    return command ? [{ command, share, sure: SURE_OF[kindOf(id)] ?? LIMITS.sure }] : [];
   });
   const [first, second] = meant;
   if (!first) return named;
@@ -132,7 +138,9 @@ export function offerWithLearned(commands: readonly PaletteCommand[], sentence: 
     return first.share >= LIMITS.overrules ? [first.command] : [named[0]!, first.command];
   }
   if (none > LIMITS.quiet || told && first.share < LIMITS.told) return [];
-  if (first.share >= LIMITS.sure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
-  const likely = meant.filter(({ share }) => share >= LIMITS.each);
-  return likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together ? likely.map(({ command }) => command) : [];
+  const isSure = first.share >= first.sure;
+  if (isSure && first.share - (second?.share ?? 0) >= LIMITS.lead) return [first.command];
+  const likely = meant.filter(({ share }) => share >= Math.max(LIMITS.each, first.share * LIMITS.near));
+  if (likely.length > 1 && likely.reduce((sum, { share }) => sum + share, 0) >= LIMITS.together) return likely.map(({ command }) => command);
+  return isSure ? [first.command] : [];
 }
