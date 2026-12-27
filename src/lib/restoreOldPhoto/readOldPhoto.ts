@@ -108,8 +108,10 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   const taken = seen.filter((line) => !isDamaged || !isDoubtful(line)), found = taken.map(onPage);
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => b.certainty - a.certainty).slice(0, MOST_FAINT).map(onPage) : [];
+  // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
+  const hasScratch = speaks && seen.some(({ isFold }) => !isFold);
   const cleaned = isDusty || plain >= DUSTY.perhaps
-    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && speaks ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
+    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
   // Where nothing but the damage speaks for it, colors just off the usual are offered, not changed.
   const colors = hasFaded || !isDamaged ? faded : findFading(look, true);
 
