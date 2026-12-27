@@ -4,7 +4,7 @@
  * again, and that reaches a little way out of the mark, the rest of the thing still stands there. A fill that is shown it
  * goes on with it into the hole.
  */
-import { VIEW_SIZE, type HoleView } from './holeView';
+import type { HoleView } from './holeView';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, type TextureFillImage } from './textureFill';
 
 /** The finder answers in so many cells each way over the view of the hole. */
@@ -17,6 +17,8 @@ const FILLS = 0.4, REACH = 0.4;
 const AGREE = 2, SAME = 0.9;
 /** A smaller rest, in cells, is the unsteady edge of a mark. */
 const LEAST = 6;
+/** The mark was meant for all of the thing when no more than this share of its outline runs across the thing, and the rest is no larger than this share of the hole. Else a sticker was marked, or a stain, and the thing it is on is the ground. */
+const ACROSS = 0.5, MOST = 0.4;
 /** The rest is taken a little wider, in cells: its soft edge belongs to it. */
 const WIDER = 2;
 
@@ -92,19 +94,35 @@ export function leftStanding(cells: Uint8Array, answers: readonly Uint8Array[]):
   let n = 0;
   for (let q = 0; q < rest.length; q += 1) if (cells[q] !== 1 && isThing(q)) { rest[q] = 1; n += Number(cells[q] === 0); }
   if (n < LEAST) return null;
-  const wide = farFrom((q) => rest[q] === 1);
-  return Uint8Array.from(rest, (_, q) => Number(cells[q] !== 1 && wide[q]! <= WIDER));
+  const around = farFrom((q) => rest[q] === 1), wide = Uint8Array.from(rest, (_, q) => Number(cells[q] !== 1 && around[q]! <= WIDER));
+  let outline = 0, across = 0, all = 0;
+  for (let q = 0; q < wide.length; q += 1) {
+    all += wide[q]!;
+    if (cells[q] !== 0 || ![q % FOUND_CELLS ? q - 1 : q, (q + 1) % FOUND_CELLS ? q + 1 : q, q - FOUND_CELLS, q + FOUND_CELLS].some((near) => cells[near])) continue;
+    outline += 1; across += wide[q]!;
+  }
+  return across > ACROSS * outline || all > MOST * hole ? null : wide;
 }
 
-/** `state` with the rest of the thing left out of what a fill may look at. */
-export function withoutStanding({ width, height }: Pick<TextureFillImage, 'width' | 'height'>, state: Uint8Array, view: HoleView, rest: Uint8Array): Uint8Array {
-  const out = state.slice();
-  for (let y = view.y; y < Math.min(height, view.y + view.h); y += 1) for (let x = view.x; x < Math.min(width, view.x + view.w); x += 1) {
-    const p = y * width + x;
-    if (out[p] === FILL_KNOWN && rest[Math.floor(((y - view.y) * FOUND_CELLS) / view.h) * FOUND_CELLS + Math.floor(((x - view.x) * FOUND_CELLS) / view.w)]) out[p] = FILL_IGNORED;
+/** Hides the rest of the thing from what a fill may look at: changes `state`. */
+export function hideStanding({ width, height }: Pick<TextureFillImage, 'width' | 'height'>, state: Uint8Array, view: HoleView, rest: Uint8Array): void {
+  const from = (cell: number, start: number, length: number): number => Math.ceil(start + (cell * length) / FOUND_CELLS);
+  rest.forEach((is, q) => {
+    if (!is) return;
+    const x = q % FOUND_CELLS, y = Math.floor(q / FOUND_CELLS), x1 = Math.min(width, from(x + 1, view.x, view.w)), y1 = Math.min(height, from(y + 1, view.y, view.h));
+    for (let v = from(y, view.y, view.h); v < y1; v += 1) for (let p = v * width + from(x, view.x, view.w); p < v * width + x1; p += 1) if (state[p] === FILL_KNOWN) state[p] = FILL_IGNORED;
+  });
+}
+
+/** A view for the finder, with what stands in the hole: square, a few of the photo's pixels to each. */
+export function pictureForFinder({ width, height, data }: TextureFillImage, view: HoleView, side: number): Uint8Array {
+  const out = new Uint8Array(side * side * 4), n = Math.max(1, Math.min(3, Math.round(Math.max(view.w, view.h) / side)));
+  const at = (k: number, start: number, length: number, most: number): number => Math.min(most - 1, Math.floor(start + ((k + 0.5) * length) / (side * n)));
+  const across = Array.from({ length: side * n }, (_, k) => at(k, view.x, view.w, width));
+  for (let y = 0, to = 0; y < side; y += 1) for (let x = 0; x < side; x += 1, to += 4) {
+    let r = 0, g = 0, b = 0;
+    for (let v = 0; v < n; v += 1) for (let u = 0, row = at(y * n + v, view.y, view.h, height) * width; u < n; u += 1) { const p = (row + across[x * n + u]!) * 4; r += data[p]!; g += data[p + 1]!; b += data[p + 2]!; }
+    out[to] = r / n ** 2; out[to + 1] = g / n ** 2; out[to + 2] = b / n ** 2; out[to + 3] = 255;
   }
   return out;
 }
-
-/** The picture of a view for the finder: all of it, with what stands in the hole. */
-export const FOUND_VIEW = VIEW_SIZE;

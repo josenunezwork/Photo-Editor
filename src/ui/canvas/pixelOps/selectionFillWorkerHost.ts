@@ -1,11 +1,15 @@
 import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import type { FillIdeaUse } from './fillIdea';
+import type { RestOfThing } from './restOfThing';
 import type { PreparedSelectionFill } from './selectionFill';
 import type { SelectionFillIdea, SelectionFillOther, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
 
 export type SelectionFillOutcome =
-  /** `other`: a second fill of the same place, by the large model or without it, that looked worse than `pixels`. */
-  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray }
+  /**
+   * `other`: a second fill of the same place, by the large model or without it, that looked worse than `pixels`.
+   * `rest`: what the mark left out of the thing in it, null for nothing; missing when nobody looked (restOfThing.ts).
+   */
+  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -25,6 +29,13 @@ type Prepared = Pick<PreparedSelectionFill, 'kind' | 'region' | 'pixels' | 'stat
  * at the same time, and the better of the two is the answer.
  */
 export async function runSelectionFillWorker(createWorker: () => Worker, prepared: Prepared, options: SelectionFillRunOptions): Promise<SelectionFillOutcome> {
+  if (options.signal.aborted) return { kind: 'cancelled' };
+  const rest = options.idea !== undefined && prepared.kind === 'texture' ? await import('./restOfThing').then(({ hideRestOfThing }) => hideRestOfThing(prepared, options.signal)).catch(() => undefined) : undefined;
+  const outcome = await fillPrepared(createWorker, prepared, options);
+  return outcome.kind === 'ok' && rest !== undefined ? { ...outcome, rest } : outcome;
+}
+
+async function fillPrepared(createWorker: () => Worker, prepared: Prepared, options: SelectionFillRunOptions): Promise<SelectionFillOutcome> {
   if (options.signal.aborted) return { kind: 'cancelled' };
   if (options.idea === undefined || prepared.kind !== 'texture' || !fillsLarge()) return runOne(createWorker, prepared, options);
   const own = runOne(createWorker, { ...prepared, pixels: prepared.pixels.slice(), state: prepared.state.slice() }, { signal: options.signal, idea: options.idea }, 'own');

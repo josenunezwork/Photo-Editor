@@ -1,0 +1,35 @@
+import { holesOf } from '@/lib/fill/contentAwareFill';
+import { viewOf, type HoleView } from '@/lib/fill/holeView';
+import { FOUND_CELLS, hideStanding, holeCells, leftStanding, pictureForFinder, placesToAsk } from '@/lib/fill/leftStanding';
+import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
+import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
+import type { PreparedSelectionFill } from './selectionFill';
+
+/** Where the rest of a thing stands: the cells of `view`, a part of the layer's own pixels. */
+export interface RestOfThing { readonly view: HoleView; readonly cells: Uint8Array }
+
+/** The finder reads the photo in this size. */
+const SIDE = 512;
+/** Longer than this nobody waits for it, in milliseconds: it needs a fifth of that once it runs. */
+const WAIT = 2500;
+let named = 0;
+
+/**
+ * What a mark left out of the thing in it, by the object finder: that is hidden from the fill, in `state`. Null when
+ * nothing was left out, undefined when nobody looked: the finder is not on this device, or it was too slow.
+ */
+export async function hideRestOfThing({ region, pixels, state }: Pick<PreparedSelectionFill, 'region' | 'pixels' | 'state'>, signal: AbortSignal): Promise<RestOfThing | null | undefined> {
+  if (!promptObjectModelAllowed()) return undefined;
+  const finder = promptSegmentationClient(), image = { width: region.w, height: region.h, data: pixels }, hole = holesOf(state, null, region.w).get(0);
+  if (!hole || !await finder.isCached()) return undefined;
+  const view = viewOf(region.w, region.h, hole), cells = holeCells(image, state, view), points = placesToAsk(cells), sampleKey = `rest-of-thing:${String(named += 1)}`;
+  const late = AbortSignal.any([signal, AbortSignal.timeout(WAIT)]), output = { width: FOUND_CELLS, height: FOUND_CELLS };
+  const read = await finder.encode({ sampleKey, frame: { width: SIDE, height: SIDE, rgba: pictureForFinder(image, view, SIDE) }, transfer: true, mayDownload: false, signal: late });
+  if (!read.ok) return undefined;
+  const answers = await Promise.all((['click', 'part'] as const).flatMap((mode) => points.map((point) => finder.decode({ sampleKey, points: [point], mode, output, signal: late }))));
+  if (late.aborted) return undefined;
+  const rest = leftStanding(cells, answers.flatMap((answer) => (answer.ok ? [answer.value.alpha] : [])));
+  if (!rest) return null;
+  hideStanding(image, state, view, rest);
+  return { view: { ...view, x: view.x + region.x, y: view.y + region.y }, cells: rest };
+}
