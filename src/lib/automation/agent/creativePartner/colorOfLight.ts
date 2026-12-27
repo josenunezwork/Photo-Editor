@@ -15,7 +15,7 @@ function witnessesOf({ lightColor, brightColor, lightestColor: lightest }: Photo
 /** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. How much of it a lamp adds to the red. */
 const YELLOWEST_LAMP = 0.4, LAMP_RED = [0.3, 0.45] as const;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
-const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.5;
+const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 
 /** The color of the light that made a photo look yellow, blue or green; 1 is neutral. Null for a part of a photo. */
 export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
@@ -23,7 +23,7 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
   if (!seen) return null;
   let [red, blue] = seen.lightest;
   if (cast === 'yellow') {
-    const yellow = 0.97 * Math.min(YELLOWEST_LAMP, Math.max(0, -Math.max(seen.bright[1], blue ?? seen.bright[1])));
+    const yellow = 0.926 * Math.min(YELLOWEST_LAMP, Math.max(0, -Math.max(seen.bright[1], blue ?? seen.bright[1])));
     return [Math.exp(Math.max(LAMP_RED[0] * yellow, Math.min(LAMP_RED[1] * yellow, seen.bright[0]))), Math.exp(-yellow)];
   }
   if (cast === 'blue') {
@@ -37,7 +37,7 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
 }
 
 /** More gray than this between the darks and the lights, and the light cannot have a color. In shade warm things turn gray; under green tubes nothing does, but beside a green wall some white is left. */
-const GRAY_LEFT = 0.03, GRAY_IN_SHADE = 0.1, GRAY_UNDER_TUBES = 0.005;
+const GRAY_LEFT = 0.0672, GRAY_IN_SHADE = 0.1, GRAY_UNDER_TUBES = 0.005;
 
 /**
  * Whether the light itself has a color, though nobody said so. A colored wall, wood or a sunset leaves something gray, or
@@ -54,7 +54,7 @@ export function castNobodyNamed(stats: PhotoStatistics): LightCast | null {
   // Skin, wood and an evening sky are redder for their yellow than any lamp, unless a lamp shines on them too.
   const redder = seen.bright[0] / Math.max(0.01, -seen.bright[1]);
   // A lamp takes blue from the edges too. Where they have all of theirs, only the brightest things are yellow: a hand, wood, paper.
-  if (seen.edges[1] < 0 && colder < -0.12 && (both < -0.38 && redder < 0.53 || both < -0.9)) return 'yellow';
+  if (seen.edges[1] < 0 && colder < -0.12 && (both < -0.248 && redder < 0.53 || both < -0.9)) return 'yellow';
   if (stats.faultEvidence.grayShare < GRAY_UNDER_TUBES && lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
   return blueish && both > 0.25 ? 'blue' : null;
 }
@@ -63,7 +63,7 @@ export function castNobodyNamed(stats: PhotoStatistics): LightCast | null {
 export function leansToAColor(stats: PhotoStatistics): boolean {
   const seen = witnessesOf(stats);
   return !!seen && !!stats.faultEvidence && stats.faultEvidence.grayShare < GRAY_LEFT
-    && Math.abs(seen.bright[1] - seen.bright[0] + seen.edges[1] - seen.edges[0] + 0.03) >= 0.27;
+    && Math.abs(seen.bright[1] - seen.bright[0] + seen.edges[1] - seen.edges[0] + 0.03) >= 0.377;
 }
 /** True where only the brightest things are strongly colored: nothing white tells how much light is missing. */
 export function brightestIsPainted(stats: PhotoStatistics): boolean {
