@@ -1,7 +1,7 @@
 /**
  * How cleanly the app takes things out, on the device and without a picture engine. By hand:
  *
- *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
+ *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new|sealed|careless-sealed] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
  *
  * `--large`: as for a person who has downloaded the large fill model; the dev server has to run.
  *
