@@ -775,10 +775,10 @@ describe('what a program may ask', () => {
 
   it('says what still stands out after a stroke, and nothing after a good one', async () => {
     const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
-    const ring = (r: number) => Array.from({ length: 20 }, (_, i) => [160 + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
+    const ring = (r: number, x = 160) => Array.from({ length: 20 }, (_, i) => [x + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
     const facts = async (stroke: object) => { const read = plan([stroke]), { works, photo: after } = await playHand(photo, read, ports); return lookAgain(photo, after, read.strokes[0]!, works[0]!); };
     expect(await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 8, path: ring(33) })).toEqual([]);
-    expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(14) })).length).toBeGreaterThan(0);
+    expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(33, 185) })).length).toBeGreaterThan(0);
     expect((await facts({ tool: 'darken', area: true, corners: true, hold: 'none', soft: 1, amount: 1.5, path: ring(60) })).join(' ')).toContain('edge of its own');
   });
 });

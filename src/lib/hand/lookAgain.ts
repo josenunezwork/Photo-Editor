@@ -40,8 +40,8 @@ function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky: numbe
 const said = (stops: number): string => `${Math.abs(stops).toFixed(1)} stops ${stops < 0 ? 'darker' : 'lighter'}`;
 
 /** Facts about one stroke, for the one who planned it. Empty when nothing is to be said against it. */
-export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStroke, { patch }: Pick<HandWork, 'patch'>): readonly string[] {
-  const { tool } = stroke;
+export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStroke, work: HandWork): readonly string[] {
+  const { tool } = stroke, { patch } = work;
   if (!patch || stroke.exact || stroke.drawn || tool === 'select' || tool === 'paint' || tool === 'push' || tool === 'blur' || tool === 'sharpen' || tool === 'smudge') return [];
   const { rect: box } = patch, rect = rectAround([{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }], AROUND * Math.max(box.w, box.h) + 12, before);
   if (!rect) return [];
@@ -87,6 +87,8 @@ export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStrok
     for (const i of core) if (Math.hypot(was.warm[i]! - inner[0], was.cold[i]! - inner[1]) > OTHER || (tool === 'tint' && Math.abs(was.light[i]! - light) > 1.6)) { other += 1; sides[Math.round(Math.atan2(Math.floor(i / w) - my, i % w - mx) / Math.PI * 4 + 8) % 8]! += 1; }
     if (other > 0.12 * core.length) facts.push({ bad: 4 * other / core.length, say: `${Math.round(other / core.length * 100)}% of what it changed looks like something else than the rest, most at the ${SIDES[sides.indexOf(Math.max(...sides))]}. Look whether it ran over an outline.` });
   }
+  const glare = work.report.numbers.lighterAfter;
+  if (tool === 'darken' && stroke.area && !stroke.even && !stroke.lightFrom && stroke.amount < 1.6 && glare !== undefined && glare > 0.8) facts.push({ bad: 3 * glare, say: `The place is still ${said(glare)} than what lies around it. Burned-in light takes "keep": "white" with "amount": 1.8.` });
   if (tool === 'heal' || tool === 'level' || stroke.even) {
     const now = middle(is.rough, core), usual = middle(was.rough, ring), then = middle(was.rough, core);
     if (usual > 0.012 && now < 0.45 * Math.min(usual, tool === 'heal' ? usual : then)) facts.push({ bad: 1.2, say: 'Its grain is smoother than around it.' });

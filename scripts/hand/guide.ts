@@ -4,7 +4,7 @@ import { HAND_LIMITS } from '@/lib/hand/contract';
 export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what, where and how much; the app finds the exact edge or line near your points and measures.
 
 Coordinates
-Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its "size" in "seen", never in 0..1 fractions. Send "seen" back unchanged; a stroke from another close-up carries its own.
+Count [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its "size" in "seen", never in 0..1 fractions. Send "seen" back unchanged; a stroke from another close-up carries its own.
 Few points on straight parts, more in bends: one smooth curve goes through them, unless "corners": true.
 
 A stain, a dark face, a missing shadow, a gray patch in something colored? Always begin with
@@ -57,7 +57,7 @@ select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,
 
 Which stroke for what
 Thing too dark: lighten, area, "like" on the same stuff in good light.
-Window, mirror or corner washed out: darken, area, "corners": true, "keep": "white", "amount": 1.8. Follow the pale part, not only the panes: also pale frame, curtain and wall. It narrows away from the light: no box, stop where colors look full. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
+Too bright, light burned in (window, mirror, door, sky, edge, corner): always darken, area, "corners": true, "keep": "white", "amount": 1.8. Outline all that looks pale, frame, curtain and wall too, up to where colors look full: rather too wide. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
 Shadow on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. Put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim.
 Color gone in one place: tint, area, "even": true, outline just outside the place; no color.
 Whole thing lost its color: tint, area, "color", "keep": "light", "hold": "edge", 20 or more points close around it ("corners": true for straight sides). Without "keep" it becomes just that color.
