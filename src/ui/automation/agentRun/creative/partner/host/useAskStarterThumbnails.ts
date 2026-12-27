@@ -37,6 +37,8 @@ interface CachedStarterThumbnails {
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
+const INCOMPLETE_RETRY_MS = 160;
+const MAX_INCOMPLETE_RETRIES = 6;
 /** A photo whose starters have not reported yet: the grid holds unlabelled tiles instead of guessing an order. */
 const PENDING_VIEW: AskStarterThumbnailsView = Object.freeze({ plainUrl: null, looks: Object.freeze({}) });
 
@@ -156,6 +158,8 @@ export function useAskStarterThumbnails({
 
     const abort = new AbortController();
     const sameDocumentEdit = !sameContent && cached?.documentId === documentId;
+    let retryTimer = 0;
+    let retries = 0;
     const startBatch = () => {
       if (abort.signal.aborted) return;
       const resolvedKey = session.peekStarterThumbnailKey?.() ?? liveKey;
@@ -196,7 +200,7 @@ export function useAskStarterThumbnails({
         ? window.devicePixelRatio
         : 1;
 
-      void session.renderStarterThumbnails?.({
+      const batch = session.renderStarterThumbnails?.({
         starters: wantedStarters,
         ...(subjectStarters.length > 0 ? { subjectStarters } : {}),
         dpr,
@@ -230,11 +234,21 @@ export function useAskStarterThumbnails({
           scheduleFlush();
         },
       });
+      // A full-resolution upload or tab-texture paging can abort a batch mid-flight without changing any store field:
+      // retry until the visible starters have reported or retries run out.
+      void Promise.resolve(batch).then(() => {
+        if (abort.signal.aborted || cacheRef.current !== entry) return;
+        const missing = entry.plainUrl === null || wantedStarters.some(starter => !(starter.text in entry.looks));
+        if (!missing || retries >= MAX_INCOMPLETE_RETRIES) return;
+        retries += 1;
+        retryTimer = window.setTimeout(startBatch, Math.min(2000, INCOMPLETE_RETRY_MS * 2 ** (retries - 1)));
+      }, () => undefined);
     };
 
     if (!sameDocumentEdit) {
       startBatch();
       return () => {
+        window.clearTimeout(retryTimer);
         abort.abort();
       };
     }
@@ -242,6 +256,7 @@ export function useAskStarterThumbnails({
     const timer = window.setTimeout(startBatch, SAME_DOCUMENT_EDIT_DEBOUNCE_MS);
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(retryTimer);
       abort.abort();
     };
   }, [

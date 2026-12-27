@@ -674,24 +674,28 @@ export function normalizeWeightStack(weights: readonly Float32Array[], pixelCoun
  */
 export function blendImagesByWeightMaps(
   images: readonly RgbaImage[],
-  rawWeights: readonly Float32Array[],
+  rawWeights: readonly Float32Array[] | ((index: number) => Float32Array),
 ): RgbaImage {
   assertMergeInputs(images);
 
-  if (rawWeights.length !== images.length) {
-    throw new MergeInputError('A multi-image merge needs one weight map per image.');
-  }
-
   const { width, height } = images[0];
   const pixelCount = width * height;
+  const isFn = typeof rawWeights === 'function';
+  let covered: Uint8Array | null = null;
+  let weightTotal: Float32Array | null = null;
 
-  for (const weights of rawWeights) {
-    if (weights.length !== pixelCount) {
-      throw new MergeInputError('A multi-image merge weight map does not match the image size.');
+  if (isFn) {
+    weightTotal = new Float32Array(pixelCount);
+    for (let k = 0; k < images.length; k += 1) {
+      const w = rawWeights(k);
+      if (w.length !== pixelCount) throw new MergeInputError('A multi-image merge weight map does not match the image size.');
+      for (let p = 0; p < pixelCount; p += 1) weightTotal[p] += w[p];
     }
+  } else {
+    if (rawWeights.length !== images.length) throw new MergeInputError('A multi-image merge needs one weight map per image.');
+    for (const w of rawWeights) if (w.length !== pixelCount) throw new MergeInputError('A multi-image merge weight map does not match the image size.');
+    covered = normalizeWeightStack(rawWeights, pixelCount);
   }
-
-  const covered = normalizeWeightStack(rawWeights, pixelCount);
   const depth = pyramidDepth(width, height);
   const dims = pyramidLevelDims(width, height, depth);
   const accumulators: FloatPlane[][] = [0, 1, 2].map(() => dims.map((dim) => ({
@@ -706,15 +710,17 @@ export function blendImagesByWeightMaps(
   const scratchReduce: Float32Array[] = dims.map((dim, level) => (
     level === 0 ? new Float32Array(0) : new Float32Array(dim.width * dim.height)
   ));
-  const scratchExpand: Float32Array[] = dims.map((dim, level) => (
-    level < depth - 1 ? new Float32Array(dim.width * dim.height) : new Float32Array(0)
-  ));
+  // One full-size expand buffer reused across every level via `.subarray` saves a full pyramid tail (~32 MB at 24 MP).
+  const scratchExpand = new Float32Array(pixelCount);
   const weightScratch: Float32Array[] = dims.map((dim, level) => (
     level === 0 ? new Float32Array(0) : new Float32Array(dim.width * dim.height)
   ));
 
   for (let k = 0; k < images.length; k += 1) {
-    const weights = rawWeights[k];
+    const weights = isFn ? rawWeights(k) : rawWeights[k];
+    if (weightTotal) {
+      for (let p = 0; p < pixelCount; p += 1) weights[p] = weightTotal[p] > 0 ? weights[p] / weightTotal[p] : 0;
+    }
     const weightPyramid: FloatPlane[] = [{ width, height, data: weights }];
     for (let level = 1; level < depth; level += 1) {
       weightPyramid.push(reducePlaneInto(weightPyramid[level - 1], weightScratch[level]));
@@ -730,7 +736,12 @@ export function blendImagesByWeightMaps(
 
       for (let level = 0; level < depth - 1; level += 1) {
         const next = reducePlaneInto(current, scratchReduce[level + 1]);
-        const expanded = expandPlaneInto(next, current.width, current.height, scratchExpand[level]);
+        const expanded = expandPlaneInto(
+          next,
+          current.width,
+          current.height,
+          scratchExpand.subarray(0, current.width * current.height),
+        );
         accumulatePyramidBand(
           channelAcc[level].data,
           weightPyramid[level].data,
@@ -761,7 +772,7 @@ export function blendImagesByWeightMaps(
   const out = new Uint8ClampedArray(pixelCount * 4);
 
   for (let p = 0, i = 0; p < pixelCount; p += 1, i += 4) {
-    if (covered[p] === 0) {
+    if (covered ? covered[p] === 0 : weightTotal![p] <= 0) {
       out[i] = 0;
       out[i + 1] = 0;
       out[i + 2] = 0;

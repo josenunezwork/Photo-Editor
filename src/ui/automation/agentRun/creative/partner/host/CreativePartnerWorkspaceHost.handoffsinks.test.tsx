@@ -323,11 +323,11 @@ const FAMILIES: readonly Family[] = [
   { name: 'glass', engine: 'remembered', words: ['Make the glass look realistic'] },
   { name: 'compound perspective (crop)', engine: 'remembered', words: ['Straighten the verticals and crop to 1200 × 900'], size: [1600, 1200] },
   { name: 'compound perspective (tone)', engine: 'remembered', words: ['Fix the perspective and brighten the photo.'], size: [1600, 1200] },
-  { name: 'express', engine: 'remembered', words: ['Put it on a beach'] },
-  { name: 'auto-open', engine: 'remembered', words: ['Make it brighter', 'Put it on a beach'], viaAsk: true },
+  { name: 'express', engine: 'remembered', words: ['Add a red balloon'] },
+  { name: 'auto-open', engine: 'remembered', words: ['Make it brighter', 'Add a red balloon'], viaAsk: true },
   { name: 'editor-tools', engine: 'remembered', words: ['rotate left'] },
   { name: 'editor-tools, offered', engine: 'offered', words: ['rotate left'] },
-  { name: 'offer without a remembered setup', engine: 'offered', words: ['Put it on a beach'] },
+  { name: 'offer without a remembered setup', engine: 'offered', words: ['Add a red balloon'] },
 ];
 
 /**
@@ -459,7 +459,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
 
   it('Ask\'s own open after it could not make the change stops at the Send card, whatever setup is remembered', { timeout: 60_000 }, async () => {
     await run(FAMILIES.find(family => family.name === 'auto-open')!, false);
-    expect(handOffs()).toEqual(['open:Put it on a beach']);
+    expect(handOffs()).toEqual(['open:Add a red balloon']);
     const primary = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-general-image-send-primary]');
       expect(button?.disabled).toBe(false);
@@ -503,7 +503,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     await settle();
     fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
     await settle(20);
-    expect(handOffs()).toEqual(['open:Put it on a beach']);
+    expect(handOffs()).toEqual(['open:Add a red balloon']);
     // Not even once the review card's own warm-up has read the photo here.
     await waitFor(() => expect(effects.capture).toHaveBeenCalled(), { timeout: 10_000 });
     await settle();
@@ -562,7 +562,7 @@ describe('a held hand-off belongs to the request that made it (round 5)', () => 
     // Every name an engine button can carry (it follows the route), but never the composer's own submit.
     for (const name of ENGINE_OPEN_NAMES) for (const button of screen.queryAllByRole('button', { name })) if (button.getAttribute('type') !== 'submit') fireEvent.click(button);
     await settle();
-    expect(handOffs().filter(entry => entry.includes('Put it on a beach'))).toEqual([]);
+    expect(handOffs().filter(entry => entry.includes('Add a red balloon'))).toEqual([]);
   });
 
   it('a click on a button shown for an earlier held request does nothing once a newer one is held', async () => {
@@ -576,7 +576,7 @@ describe('a held hand-off belongs to the request that made it (round 5)', () => 
     if (block) expect(block.dataset.heldRequest).not.toBe(first);
     if (block) fireEvent.click(block.querySelector('button')!);
     await settle();
-    expect(handOffs().filter(entry => entry.includes('Put it on a beach'))).toEqual([]);
+    expect(handOffs().filter(entry => entry.includes('Add a red balloon'))).toEqual([]);
   });
 });
 
@@ -628,13 +628,13 @@ describe('a held continuation of a kept result stays a continuation that sends n
     act(() => { effects.onKept!({ outcome: 'kept', before, layerId } as never); });
     await settle();
     if (paused) pause();
-    await sendWords('Put it on a beach');
+    await sendWords('Add a red balloon');
     await settle(20);
   }
   for (const engine of ['remembered', 'offered'] as const) {
     it(`${engine}: unpaused it continues; paused, Engine… opens the Engine Door and Send Again continues the kept task without sending`, async () => {
       await keepAndSend(engine, false);
-      expect(handOffs()).toEqual(['continue:Put it on a beach']);
+      expect(handOffs()).toEqual(['continue:Add a red balloon']);
       reset();
       await keepAndSend(engine, true);
       expect(handOffs()).toEqual([]);
@@ -647,7 +647,7 @@ describe('a held continuation of a kept result stays a continuation that sends n
       await settle();
       fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
       await settle();
-      expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
+      expect(handOffs()).toEqual(['continue:Add a red balloon:no-send']);
       await settle(20);
       // Nothing reaches the provider and no express chain runs. (The review's on-device photo warm-up may capture the
       // photo locally once the panel's code has loaded; that sends nothing.)
@@ -669,7 +669,7 @@ describe('a second press that leaves out an older mark', () => {
   };
   afterEach(() => { resetAskAreaFinderQuestionForTests(); });
 
-  for (const words of ['Remove this', 'Put it on a beach']) {
+  for (const words of ['Remove this', 'Add a red balloon']) {
     it(`"${words}": says so on the button first, then stops at the Send card with nothing started`, async () => {
       await run({ name: 'none', engine: 'remembered', words: [], size: [4, 1], brushed: true }, false);
       find();
@@ -693,24 +693,24 @@ describe('a second press that leaves out an older mark', () => {
     act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
     await settle();
     find();
-    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    fireEvent.change(composer(), { target: { value: 'Add a red balloon' } });
     await press();
     expect(sendButton().getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
     later();
     await press();
-    expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
+    expect(handOffs()).toEqual(['continue:Add a red balloon:no-send']);
   });
 
   it('with no older mark the press takes the route the button already named', async () => {
     await run({ name: 'none', engine: 'remembered', words: [] }, false);
     find();
-    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    fireEvent.change(composer(), { target: { value: 'Add a red balloon' } });
     const named = sendButton().getAttribute('aria-label');
     await press();
     expect(sendButton().getAttribute('aria-label')).toBe(named);
     later();
     await press();
-    expect(handOffs()).toEqual(['express:Put it on a beach']);
+    expect(handOffs()).toEqual(['express:Add a red balloon']);
   });
 });
 
@@ -727,7 +727,7 @@ describe('the line under the box after an engine Keep', () => {
     act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
     act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
     await settle();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a red balloon' } });
     await settle();
     expect(document.querySelector('[data-ask-route-line]')?.textContent).toMatch(said);
   });
@@ -753,7 +753,7 @@ describe('Connect Image Engine is the person\'s own click (round 5)', () => {
   async function connectWithWords(paused: boolean) {
     effects.connection = { phase: 'found', worker: null, needsReconnect: false };
     await run({ name: 'connect', engine: 'remembered', words: [] }, false);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a red balloon' } });
     await settle();
     if (paused) pause();
     const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
@@ -769,14 +769,14 @@ describe('Connect Image Engine is the person\'s own click (round 5)', () => {
   it('paused or not, the words waiting in the composer go where the click sends them, never held', async () => {
     await connectWithWords(false);
     const unpaused = handOffs();
-    expect(unpaused).toEqual(['CONNECT', 'express:Put it on a beach']);
+    expect(unpaused).toEqual(['CONNECT', 'express:Add a red balloon']);
     reset();
     effects.connection = null;
     await connectWithWords(true);
     expect(handOffs()).toEqual(unpaused);
     expect(pausedBlock()).toBeNull();
     // The words are a turn now, so they are not also waiting in the box.
-    expect(document.querySelector('[data-ask-turn-bubble]')?.textContent).toBe('Put it on a beach');
+    expect(document.querySelector('[data-ask-turn-bubble]')?.textContent).toBe('Add a red balloon');
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
   });
 });
@@ -818,7 +818,7 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
 
   it('comes back with the words as they were edited on the card, each time it closes', async () => {
     await run({ name: 'none', engine: 'offered', words: [] }, false);
-    await sendWords('Put it on a beach');
+    await sendWords('Add a red balloon');
     const edit = async (from: string, to: string) => {
       await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
       fireEvent.click(within(card() as HTMLElement).getByRole('button', { name: 'Full setup' }));
@@ -831,27 +831,27 @@ describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () =>
       await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
       await settle(20);
     };
-    await edit('Put it on a beach', 'Put it on a sunny beach');
-    expect(card()!.textContent).toContain('Put it on a sunny beach');
-    await edit('Put it on a sunny beach', 'Put it on a rocky beach');
-    expect(card()!.textContent).toContain('Put it on a rocky beach');
+    await edit('Add a red balloon', 'Add a green balloon');
+    expect(card()!.textContent).toContain('Add a green balloon');
+    await edit('Add a green balloon', 'Add a blue balloon');
+    expect(card()!.textContent).toContain('Add a blue balloon');
     // Words emptied on the card leave the request itself to ask again.
-    await edit('Put it on a rocky beach', ' ');
-    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a sunny beach', 'open:Put it on a rocky beach', 'open:Put it on a rocky beach']);
-    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].map(bubble => bubble.textContent)).toEqual(['Put it on a beach']);
+    await edit('Add a blue balloon', ' ');
+    expect(handOffs()).toEqual(['open:Add a red balloon', 'open:Add a green balloon', 'open:Add a blue balloon', 'open:Add a blue balloon']);
+    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].map(bubble => bubble.textContent)).toEqual(['Add a red balloon']);
     expect(started()).toBe(false);
   });
 
   it('a request that would start at once with the remembered setup stops at the card when it is asked again', async () => {
     await run({ name: 'none', engine: 'offered', words: [] }, false);
-    await sendWords('Put it on a beach');
+    await sendWords('Add a red balloon');
     await closeCard();
     act(() => { generalImageSessionSetup.set(remembered); });
     await settle();
     fireEvent.click(again()!);
     await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
     await settle(20);
-    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a beach']);
+    expect(handOffs()).toEqual(['open:Add a red balloon', 'open:Add a red balloon']);
     expect(started()).toBe(false);
   });
 });
@@ -945,7 +945,7 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
     expect(started()).toBe(false);
     // Other words are another request: they never take the first one's picture.
     await closeCard();
-    await sendWords('Put it on a beach');
+    await sendWords('Add a red balloon');
     await settle(20);
     expect(pictures()).toEqual([]);
   });
@@ -1063,8 +1063,8 @@ describe('an added picture stays with its request', { timeout: 60_000 }, () => {
       // The photo is never read, so the task stays as it was sent and no card asks again.
       effects.capture.mockReturnValue(new Promise(() => {}));
       await start('remembered');
-      await sendWords('Put it on a beach');
-      expect(handOffs()).toEqual(['express:Put it on a beach']);
+      await sendWords('Add a red balloon');
+      expect(handOffs()).toEqual(['express:Add a red balloon']);
       await keepResult();
       await sendWords(MORE_LIKE_IT);
       expect(handOffs()).toEqual([]);
@@ -1213,7 +1213,7 @@ describe('a request the engine takes is a turn in the thread', () => {
   const replies = () => [...document.querySelectorAll('[data-ask-reply]')].map(reply => reply.textContent);
   /** The panel's code loads on the first open, which takes its own time when this block runs alone. */
   const panelOpen = () => waitFor(() => expect(document.querySelector('[data-ask-now-turn="engine"]')).not.toBeNull(), { timeout: 30_000 });
-  const beach: Family = { name: 'beach', engine: 'remembered', words: ['Put it on a beach'] };
+  const beach: Family = { name: 'beach', engine: 'remembered', words: ['Add a red balloon'] };
 
   for (const family of [...FAMILIES.filter(each => !each.viaAsk),
     { name: 'named engine', engine: 'remembered', words: ['Use the image engine to add a hat'] } as Family]) {
@@ -1247,14 +1247,14 @@ describe('a request the engine takes is a turn in the thread', () => {
     await run(FAMILIES.find(family => family.name === 'auto-open')!, false);
     await panelOpen();
     expect(handOffs()).toHaveLength(1);
-    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].filter(bubble => bubble.textContent === 'Put it on a beach')).toHaveLength(1);
+    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].filter(bubble => bubble.textContent === 'Add a red balloon')).toHaveLength(1);
     expect(document.querySelector('[data-ask-engine-route="engine"]')?.previousElementSibling).toBe(latestTurn());
   });
 
   it('a paused request is in the thread too, once, and Send Again adds no second turn', async () => {
     await run(beach, true);
     await settle(20);
-    expect(said(latestTurn())).toBe('Put it on a beach');
+    expect(said(latestTurn())).toBe('Add a red balloon');
     expect(pausedBlock()).not.toBeNull();
     act(() => { engineFailFastGuard.clear(); });
     await settle();

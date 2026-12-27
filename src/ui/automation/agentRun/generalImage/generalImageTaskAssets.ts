@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import type { OnePictureLaunch } from './onePictureLaunch';
 
 /**
  * The attachments a Start sends as approved references. Start builds its input from this and the paid line beside
@@ -49,5 +50,6 @@ export function taskAssetsForCapture(assets: readonly GeneralImageAsset[], captu
 export const attachedPixels = (assets: readonly GeneralImageAsset[]): number => assets.reduce((sum, asset) => asset.role === 'reference' ? sum + asset.width * asset.height : sum, 0);
 
 /** The last arguments of `captureCurrentPhoto`: only what differs from a plain capture is named. */
-export const captureRoom = (allowImageServices: boolean, attached: number): [undefined?, boolean?, number?] =>
-  attached > 0 ? [undefined, allowImageServices, attached] : allowImageServices ? [undefined, true] : [];
+export const captureRoom = (allowImageServices: boolean, attached: number, onePicture: OnePictureLaunch | null = null): [undefined?, boolean?, number?, OnePictureLaunch?] =>
+  onePicture ? [undefined, allowImageServices, attached, onePicture]
+    : attached > 0 ? [undefined, allowImageServices, attached] : allowImageServices ? [undefined, true] : [];

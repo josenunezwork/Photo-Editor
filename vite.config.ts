@@ -570,6 +570,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskWorkerClient.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
   { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
@@ -656,7 +657,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // itself sits at its 425 kB ceiling.
   { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/lib/selection/areaMaskOffMain.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/askIdleScheduler.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/types.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/generalImageLimits.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/base64Shape.ts' },
@@ -867,7 +867,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/baselineJpeg.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegDecode.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/plan.ts' },
-  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/color.ts' },
+  // Alone: beside the packer, one color sum loaded every export codec with it (45 kB) into the workers that find a subject.
+  { chunk: 'lab-color', match: 'exact', path: 'src/lib/marketplace/color.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/resample.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
 
@@ -1421,6 +1422,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Ask's lazy adapter stays here: it reads Agent copy, which the shared cutout root must not import.
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/floorShadowMake.ts' },
   // The face confidence grid comes from the same local model pass; Ask's face scoping reads it from here.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
@@ -1965,7 +1967,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/canvas/overlay/selectionOutline.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandSelectionMath.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandReducedPreview.ts' },
-  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
+  { chunk: 'wand-math', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
   // A spill always serializes its tiles and opens storage, so neither operation waits on a second fetch.
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillSerialization.ts' },
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillStorage.ts' },
@@ -2518,7 +2520,7 @@ export function emittedChunkFileName(chunkName: string): string {
     return 'image-codecs-lazy/[name]-[hash].js';
   }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
-  if (chunkName === 'codec-worker-pack') return 'worker-lazy/[name]-[hash].js';
+  if (chunkName === 'codec-worker-pack' || chunkName === 'lab-color') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';
   const marketplaceBatchRoot = marketplaceBatchOnDemandChunkRoot(chunkName);
   if (marketplaceBatchRoot) return `${marketplaceBatchRoot}/[name]-[hash].js`;

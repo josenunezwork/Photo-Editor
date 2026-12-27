@@ -28,6 +28,7 @@ export function encodeMovingPicture(
   { aiMade, sources, ...settings }: MovingPictureEncodeRequest,
   onProgress: (fraction: number) => void,
   signal: AbortSignal,
+  onEstimate?: (bytes: number) => void,
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(cancelled()); return; }
@@ -43,6 +44,7 @@ export function encodeMovingPicture(
     worker.addEventListener('message', ({ data: message }: MessageEvent<MovingPictureWorkerResponse>) => {
       if (message.type === 'progress') onProgress(message.fraction);
       else if (message.type === 'need-photo') return;
+      else if (message.type === 'estimate') onEstimate?.(message.bytes);
       else if (message.type === 'error') finish(() => reject(new Error(message.message)));
       else finish(() => resolve(new Blob([message.buffer], { type: settings.format === 'mp4' ? 'video/mp4' : 'image/gif' })));
     });

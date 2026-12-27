@@ -636,7 +636,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
       window.cancelAnimationFrame(rafId);
       audioPlayerRef.current?.stop();
     };
-  }, [audio, drawFrameAt, open, playing, saving, stage, timeline.totalDurationSec]);
+  }, [audio, drawFrameAt, hydratedProject, open, photos.length, playing, saving, stage, timeline.totalDurationSec]);
 
   const handleAddFiles = useCallback((files: readonly File[]) => {
     setPickNotice(null);

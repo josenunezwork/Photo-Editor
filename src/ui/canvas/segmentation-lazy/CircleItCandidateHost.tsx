@@ -51,6 +51,7 @@ import {
   circleItFeatherPx,
   circleItPreviewSelectionV1,
   circleItRingAlpha8V1,
+  isCircleItCandidateVisibleV1,
   rankCircleItCandidatesV1,
   scoreCircleItCandidateV1,
   selectionPlaneAtSize,
@@ -490,11 +491,13 @@ export function CircleItCandidateHost({
     readonly score: CircleItCandidateScoreV1 | null;
     readonly maskThumb: CandidateMaskThumb | null;
   }[] = useMemo(() => {
-    const semantic = derived.map((entry) => ({
-      kind: entry.kind as CircleItCandidateKindV1,
-      score: entry.score,
-      maskThumb: entry.maskThumb,
-    }));
+    const semantic = derived
+      .filter((entry) => isCircleItCandidateVisibleV1(entry.score))
+      .map((entry) => ({
+        kind: entry.kind as CircleItCandidateKindV1,
+        score: entry.score,
+        maskThumb: entry.maskThumb,
+      }));
     return [...semantic, { kind: 'ring' as const, score: null, maskThumb: null }];
   }, [derived]);
 
@@ -562,7 +565,7 @@ export function CircleItCandidateHost({
             {fromRing ? CIRCLE_IT_FIND_MATCH_LABEL : CIRCLE_IT_MATCH_SELECTION_LABEL}
           </button>
         ) : null}
-        {rows.length > 1 ? (
+        {status !== 'no-match' && rows.length > 1 ? (
           <div aria-labelledby={groupLabelId} className="flex flex-col gap-1.5" role="radiogroup">
             <span className="sr-only" id={groupLabelId}>{CIRCLE_IT_CANDIDATE_GROUP_LABEL}</span>
             {rows.map((row) => {
@@ -675,7 +678,7 @@ export function CircleItCandidateHost({
             })}
           </div>
         ) : null}
-        {rows.some((row) => row.kind === 'sky-estimate') ? (
+        {status !== 'no-match' && rows.some((row) => row.kind === 'sky-estimate') ? (
           <p className="rounded bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary">
             {CIRCLE_IT_SKY_EXPLANATION}
           </p>
@@ -693,6 +696,7 @@ export function CircleItCandidateHost({
         <button
           className={DIALOG_SUBMIT_BUTTON_CLASS}
           data-testid="circle-it-accept"
+          disabled={status === 'matching'}
           onClick={accept}
           type="button"
         >

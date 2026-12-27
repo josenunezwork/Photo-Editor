@@ -28,6 +28,7 @@ import { EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS } from './chunk-policy-boot-
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { PROJECT_WORK_SOURCE_PATHS } from './chunk-policy-project-work';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
+import { IMAGE_ENGINE_ASK_SOURCE_PATHS } from './image-engine-program-paths';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
 
@@ -62,7 +63,6 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/database.ts',
   'src/lib/automation/project/jobs/goalEnvelope.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
-  'src/lib/automation/project/jobs/projectBatchRetention.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
   'src/lib/automation/project/lookPresetSnapshots.ts',
@@ -112,6 +112,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/badges/makeBadge.ts',
   ],
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
+  'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
   'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
@@ -160,6 +161,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/command/commandAliases.ts',
     'src/lib/command/commandPalette.ts',
     'src/lib/command/commandPaletteCopy.ts',
+    'src/lib/command/recentToolWords.ts',
     'src/lib/shell/askWorkspaceDraft.ts',
   ],
   'menu-rare-palette': [
@@ -323,6 +325,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Offers a download, so it needs the network anyway.
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
   'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
+  'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
   'menu-rare-photo-layout': [
     'src/lib/layer/photoLayouts.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
@@ -331,9 +334,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
-    'src/ui/dialogs/PrintDialog.tsx',
-    'src/ui/dialogs/PrintSheetPortal.tsx',
-    'src/ui/dialogs/printCopy.ts',
+    'src/lib/export/printPdf.ts', 'src/lib/export/printPixels.ts',
+    'src/lib/export/printPlan.ts', 'src/lib/export/printRenderClient.ts',
+    'src/ui/dialogs/PrintDialog.tsx', 'src/ui/dialogs/PrintSheetPortal.tsx', 'src/ui/dialogs/PrintSheetStage.tsx', 'src/ui/dialogs/printCopy.ts', 'src/ui/dialogs/printProjectPhotos.ts',
   ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
@@ -353,12 +356,19 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
   ],
+  'menu-rare-find-shared': ['src/ui/canvas/pixelOps/commitCleanedRegionPatches.ts', 'src/ui/canvas/pixelOps/findOverlayLayer.ts'],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
     'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
     'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
     'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
+  ],
+  'menu-rare-find-cables': [
+    'src/lib/cables/cableCertainty.ts',
+    'src/ui/canvas/find-cables-lazy/FindCables.tsx',
+    'src/ui/canvas/find-cables-lazy/cablePaths.ts',
+    'src/ui/canvas/find-cables-lazy/cableWorkerHost.ts',
   ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
@@ -586,7 +596,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/lib/shell/addLightState.ts', 'src/ui/canvas/hand/handCanvasPort.ts',
+  'src/lib/shell/addLightState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
   'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
@@ -673,13 +683,10 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
   'src/lib/automation/agent/trust/agentExportAuthority.ts',
   'src/lib/automation/core/agentTurnWireBudget.ts',
-  'src/lib/automation/generalImage/discovery.ts',
-  'src/lib/automation/generalImage/engineProblem.ts',
-  'src/lib/automation/generalImage/localFrameRequest.ts',
-  'src/lib/automation/generalImage/markedSpotHeal.ts',
-  'src/lib/automation/generalImage/money.ts',
+  ...IMAGE_ENGINE_ASK_SOURCE_PATHS,
   'src/lib/command/askEditorCommands.ts',
   'src/lib/command/askProjectExport.ts',
+  'src/lib/command/cableRemovalRequest.ts',
   'src/lib/command/imageEngineFallbackKind.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',

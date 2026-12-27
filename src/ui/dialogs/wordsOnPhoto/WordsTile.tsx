@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 
 import type { WordsArrangement } from '@/lib/text/wordsOnPhoto/arrangements';
 import { setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
+import type { CutoutGround } from '@/lib/text/wordsOnPhoto/wordsInk';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { Tooltip } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
@@ -35,10 +36,12 @@ function TilePhoto({ photo }: { readonly photo: HTMLCanvasElement }) {
 }
 
 /** One arrangement with the person's own words on their own photo. */
-export const WordsTile = memo(function WordsTile({ arrangement, color, isChosen, onChoose, photo, place, scale, size, words }: Readonly<{
+export const WordsTile = memo(function WordsTile({ arrangement, color, cutoutGround, isChosen, keepClearOfFaces, onChoose, photo, place, scale, size, words }: Readonly<{
   arrangement: WordsArrangement;
   color: string | null;
+  cutoutGround: CutoutGround;
   isChosen: boolean;
+  keepClearOfFaces: boolean;
   onChoose: (arrangement: WordsArrangement) => void;
   photo: HTMLCanvasElement | null;
   place: WordsPlace | null;
@@ -47,7 +50,8 @@ export const WordsTile = memo(function WordsTile({ arrangement, color, isChosen,
   size: PictureSize;
   words: WordsOnPhoto | null;
 }>) {
-  const set = useMemo(() => (words && place ? setWords(arrangement, words, place, scale / 100, color) : null), [arrangement, color, place, scale, words]);
+  const set = useMemo(() => (words && place ? setWords(arrangement, words, place, scale / 100, color, cutoutGround, keepClearOfFaces) : null), [arrangement, color, cutoutGround, keepClearOfFaces, place, scale, words]);
+  const backdrop = set?.isSeeThrough || words?.calm?.isCutout ? (cutoutGround === 'dark' ? 'var(--bg-canvas)' : 'var(--brush-ground-light)') : undefined;
   return (
     <Tooltip content={arrangement.name} detail={set?.typefaces.join(', ')} side="left">
       <button
@@ -58,7 +62,7 @@ export const WordsTile = memo(function WordsTile({ arrangement, color, isChosen,
         onClick={() => onChoose(arrangement)}
         type="button"
       >
-        <span aria-hidden="true" className={`relative block overflow-hidden rounded-inner ${photo ? '' : 'bg-control-fill-hover'}`} style={{ height: size.height, width: size.width }}>
+        <span aria-hidden="true" className={`relative block overflow-hidden rounded-inner ${photo ? '' : 'bg-control-fill-hover'}`} style={{ background: backdrop, height: size.height, width: size.width }}>
           {photo ? <TilePhoto photo={photo} /> : null}
           {set && words ? <WordsDrawing parts={set.parts} scale={size.width / words.photo.width} /> : null}
         </span>

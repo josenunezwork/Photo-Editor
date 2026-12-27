@@ -15,10 +15,14 @@ export interface LayerPhotographicMergeRequest {
   readonly onExecuting: () => boolean;
   /** Hands source changes to the exact native publication observer. */
   readonly onPublishing: () => boolean;
+  /** Optional progress updates for long multi-shot merges. */
+  readonly onProgress?: (fraction: number, step: string) => void;
+  /** Registers or clears a cancellation hook while the worker is running. */
+  readonly onCancelReady?: (cancel: (() => void) | null) => void;
 }
 
 export type LayerPhotographicMergeOutcome =
-  | { readonly kind: 'confirmed'; readonly resultId: string; readonly resultName: string; readonly inputCount: number; readonly isCurrent: () => boolean }
+  | { readonly kind: 'confirmed'; readonly resultId: string; readonly resultName: string; readonly inputCount: number; readonly notice?: string; readonly isCurrent: () => boolean }
   | { readonly kind: 'refused'; readonly reason: 'unavailable' | 'selection' | 'memory' | 'load' }
   | { readonly kind: 'retired' }
   | { readonly kind: 'unconfirmed' };

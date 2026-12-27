@@ -137,5 +137,29 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
  */
 export function focusStack(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
-  return blendImagesByWeightMaps(images, focusStackWeights(images));
+  if (images.length <= 2) return blendImagesByWeightMaps(images, focusStackWeights(images));
+  const { width, height } = images[0]!, pixelCount = width * height;
+  const best = new Float32Array(pixelCount).fill(-Infinity), winner = new Int8Array(pixelCount).fill(-1), cand = new Uint8Array(pixelCount);
+  for (let k = 0; k < images.length; k += 1) {
+    const sharp = focusSharpness(images[k]!), data = images[k]!.data;
+    for (let p = 0, a = 3; p < pixelCount; p += 1, a += 4) {
+      if (data[a] === 0) continue;
+      cand[p] = cand[p]! + 1;
+      if (sharp[p]! > best[p]!) { best[p] = sharp[p]!; winner[p] = k; }
+    }
+  }
+  const hasForced = cand.includes(1);
+  const cover = hasForced
+    ? gaussianBlurPlane({ width, height, data: Float32Array.from(cand, (c) => (c >= 2 ? 1 : 0)) }, FOCUS_DECISION_SIGMA).data
+    : null;
+  return blendImagesByWeightMaps(images, (k) => {
+    const votes = new Float32Array(pixelCount), src = images[k]!.data;
+    for (let p = 0; p < pixelCount; p += 1) if (winner[p] === k && (!cover || cand[p]! >= 2)) votes[p] = 1;
+    const sm = gaussianBlurPlane({ width, height, data: votes }, FOCUS_DECISION_SIGMA).data;
+    for (let p = 0, a = 3; p < pixelCount; p += 1, a += 4) {
+      const val = cover ? (cand[p]! >= 2 ? sm[p]! / cover[p]! : winner[p] === k ? 1 : 0) : sm[p]!;
+      sm[p] = val * (src[a]! / 255);
+    }
+    return sm;
+  });
 }

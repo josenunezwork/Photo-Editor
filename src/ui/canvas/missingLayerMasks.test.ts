@@ -225,11 +225,28 @@ describe('settling missing masks', () => {
     expect(photo.masks.size).toBe(0);
   });
 
-  it('keeps a pass-through group drawn on its own once its mask is gone', async () => {
+  it('keeps a pass-through group pass-through once its mask is gone, and still restores older checkpoints saved as normal', async () => {
     const photo = open(null);
     const group = (id: string, maskEnabled: boolean): Layer => ({ ...createGroupLayer({ id, name: id, width: size, height: size }), blendMode: 'pass-through', hasMask: true, maskEnabled });
     const { document } = await settle(photo, { ...photo.document(), layers: [group('masked', true), group('mask off', false)] });
-    expect(document.layers.map(layer => [layer.hasMask, layer.blendMode])).toEqual([[false, 'normal'], [false, 'pass-through']]);
+    expect(document.layers.map(layer => [layer.hasMask, layer.blendMode])).toEqual([[false, 'pass-through'], [false, 'pass-through']]);
+
+    // Older checkpoints saved a masked pass-through group as Normal while keeping pass-through in the unread mask entry.
+    const olderPhoto = open(40);
+    const ptGroup: Layer = { ...createGroupLayer({ id: olderPhoto.layer.id, name: 'Folder', width: size, height: size }), blendMode: 'pass-through', hasMask: true, maskEnabled: true };
+    olderPhoto.show({ ...olderPhoto.document(), layers: [ptGroup] });
+    await olderPhoto.autosave();
+    olderPhoto.masks.clear();
+    olderPhoto.edit('later');
+    const read = failReads();
+    await olderPhoto.autosave();
+    const session = await loadRecoverySession(olderPhoto.tabId) as StoredTiledSession;
+    const savedAsNormal = { ...olderPhoto.document(), layers: [{ ...ptGroup, hasMask: false, blendMode: 'normal' as const }] };
+    const stillUnreadable = await settleRestoredMasks(session, savedAsNormal);
+    read.mockRestore();
+    expect(stillUnreadable.document.layers[0]).toMatchObject({ hasMask: false, blendMode: 'normal' });
+    const restored = await settleRestoredMasks(session, savedAsNormal);
+    expect(restored.document.layers[0]).toMatchObject({ hasMask: true, maskEnabled: true, blendMode: 'pass-through' });
   });
 
   it('plans a crop or resize without a lost mask, for the live document', async () => {

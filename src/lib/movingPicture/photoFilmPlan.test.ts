@@ -204,7 +204,7 @@ describe('photoFilmPlan', () => {
       fillText() { /* noop */ },
       measureText: () => ({ width: 50 }),
       createLinearGradient: () => ({ addColorStop() { /* noop */ } }),
-      drawImage(_img: unknown, _sx: number, _sy: number, _sw: number, _sh: number, _dx: number, _dy: number, dw: number, dh: number) {
+      drawImage(this: { readonly globalAlpha: number }, _img: unknown, _sx: number, _sy: number, _sw: number, _sh: number, _dx: number, _dy: number, dw: number, dh: number) {
         recorded.push({ dw, dh, alpha: this.globalAlpha });
       },
     } as unknown as FilmDrawContext;

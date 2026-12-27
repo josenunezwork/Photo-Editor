@@ -242,6 +242,18 @@ function geminiRegionalCostBound(
   return Number.isSafeInteger(bound) ? bound : null;
 }
 
+/**
+ * The most a direct picture can cost: its 2K picture and its words on `width` x `height`, both counted twice, one 2K
+ * picture, and the model's whole output limit at the price of thoughts, because Nano Banana 3 takes no limit for its
+ * answer. Null for a model whose answer has another limit.
+ */
+export function geminiDirectPictureCostBound(model: string, width: number, height: number, textBytes: number): number | null {
+  if (model !== 'gemini-nano-banana-3' || ![width, height, textBytes].every(Number.isSafeInteger) || width < 1 || height < 1 || textBytes < 0) return null;
+  const price = IMAGE_PRICES[model];
+  const inputTokens = 2 * (Math.ceil(width / 768) * Math.ceil(height / 768) * 258 + textBytes + 512);
+  return Math.ceil(inputTokens * price.input + price.image2K + price.maxSettledThought * price.textOutput);
+}
+
 function tokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }

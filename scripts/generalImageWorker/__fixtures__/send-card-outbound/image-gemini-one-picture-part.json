@@ -1,0 +1,30 @@
+{
+ "model": "gemini-nano-banana-3",
+ "input": [
+  {
+   "type": "text",
+   "text": [
+    "take the charging cable off the desk\n",
+    "(This is a part of a larger photo. ",
+    "It is about the point [500, 465], given as [y, x] normalized to 0-1000, in the centre of it.)"
+   ]
+  },
+  {
+   "type": "image",
+   "mime_type": "image/jpeg",
+   "data": "<jpeg 2336x1752>"
+  }
+ ],
+ "store": false,
+ "tools": [],
+ "generation_config": {
+  "thinking_level": "minimal",
+  "tool_choice": "none"
+ },
+ "response_format": {
+  "type": "image",
+  "mime_type": "image/jpeg",
+  "aspect_ratio": "4:3",
+  "image_size": "2K"
+ }
+}

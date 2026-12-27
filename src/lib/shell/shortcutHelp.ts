@@ -184,8 +184,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Ask',
     // Sourced from `ASK_SHORTCUT_HINTS` (src/lib/shell/askKeys.ts), the rows Ask's own handlers and Keys list read.
     // They act only with focus in Ask, its draft bar or the engine's result review, so `[`, `]` and `H` there are
-    // not the brush and Hand keys. `/` reaches the request box from anywhere that takes no typing, and the Point and
-    // Brush chords work from inside it.
+    // not the brush and Hand keys. `Cmd/Ctrl+/` opens Ask or reaches the request box, and the Point and Brush chords
+    // work from inside it.
     rows: ASK_SHORTCUT_HINTS.map((hint) => ({ action: hint.action, shortcut: shortcutDisplayLabel(hint.shortcut) })),
   },
   {
@@ -426,12 +426,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      // A bare `/` opens Ask here too. In the Hub it goes to the search field, so only the editor's row carries it.
-      return editorSections.map((section) => (
-        section.title === 'General'
-          ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
-          : section
-      ));
+      return editorSections;
     case 'ask':
       // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
       return [

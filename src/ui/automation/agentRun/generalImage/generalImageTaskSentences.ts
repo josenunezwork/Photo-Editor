@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCa
 import { GENERAL_IMAGE_LIMITS, type GeneralImageCandidate, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { generalImageFailureCause, generalImagePresentedPhase, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImageOnlyNeedsALook, generalImagePresentedPhase, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
@@ -27,6 +27,7 @@ export function partialFallbackSentence(view: GeneralImageTaskView): string {
   if (!view.layerProgram) return FAILURE_COPY.partial;
   const verdict = view.layerProgramVerdict;
   if (!verdict) return view.unmet.length > 0 ? FAILURE_COPY.partial : FAILURE_COPY.notCheckedSentence;
+  if (generalImageOnlyNeedsALook(view)) return FAILURE_COPY.lookFirst;
   return verdict.state === 'partial' && verdict.doubts.length === 0 && view.unmet.length === 0 ? FAILURE_COPY.checkUnfinished : FAILURE_COPY.partial;
 }
 
@@ -81,7 +82,9 @@ export function candidateTitle(candidate: GeneralImageCandidate, candidates: rea
     const number = group.findIndex(entry => entry.id === candidate.id) + 1;
     return CANDIDATE_COPY.localOption(number, candidate.localVariant.option);
   }
-  return `${COPY.candidate} ${candidate.id.match(/(\d+)$/)?.[1] ?? candidate.id}`;
+  // Several pictures of the same words are named after their tasks, not numbered: the place in the row says which one it is.
+  const place = candidates.findIndex(entry => entry.id === candidate.id) + 1;
+  return `${COPY.candidate} ${candidate.id.match(/-(\d{1,6})$/)?.[1] ?? (place > 0 ? place : candidate.id)}`;
 }
 
 export function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
@@ -110,6 +113,8 @@ export function semanticUpdate(view: GeneralImageTaskView | null, error: string 
   if (!view) return '';
   if (view.ledgerState === 'locked') return lockedSpendingCopy(view.ledgerMessage);
   if (view.ledgerState === 'unreadable') return COPY.spendLedgerUnreadable;
+  // One picture that gave nothing says itself why; the request was not an unsupported one.
+  if (view.directPicture && view.phase === 'unsupported') return view.summary;
   const status = view.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[generalImagePresentedPhase(view)];
   const selected = selectedCandidate(view);
   const selectedOutcome = selected && isCurrentAccepted(selected, view)

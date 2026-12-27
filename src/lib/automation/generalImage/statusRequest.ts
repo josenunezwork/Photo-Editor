@@ -8,6 +8,7 @@ import {
   type GeneralImageWorkerLayerSourceKind,
 } from './layerSourceProtocol';
 import { GENERAL_IMAGE_MARKED_PHOTO_FEATURE, GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from './types';
+import { DIRECT_PICTURE_FEATURE, DIRECT_PICTURE_HEADER } from './directPicture';
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
@@ -90,6 +91,8 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
   pasteZone: () => boolean;
   /** The same for `markedPhoto`. */
   markedPhoto: () => boolean;
+  /** The same for `directPicture`. */
+  directPicture: () => boolean;
 }> {
   const { origin, token } = pairing;
   if (origin !== ORIGIN || !/^[a-f0-9]{64}$/.test(token)) throw new TypeError('Invalid paired status recipient.');
@@ -101,7 +104,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
   if (callerSignal.aborted) abort();
   const timer = setTimeout(() => controller.abort(new DOMException('The worker status deadline expired.', 'TimeoutError')), 90_000);
   const signal = controller.signal;
-  let retries = 0, closed = false, pasteZone = false, markedPhoto = false;
+  let retries = 0, closed = false, pasteZone = false, markedPhoto = false, directPicture = false;
   const assertActive = () => {
     if (closed) throw new DOMException('The status request is closed.', 'AbortError');
     if (Date.now() >= deadlineAt && !signal.aborted) controller.abort(new DOMException('The worker status deadline expired.', 'TimeoutError'));
@@ -111,6 +114,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
     assertActive,
     pasteZone: () => pasteZone,
     markedPhoto: () => markedPhoto,
+    directPicture: () => directPicture,
     close: () => { closed = true; clearTimeout(timer); callerSignal.removeEventListener('abort', abort); },
     async read(features: string) {
       if (features.length > 2000 || !/^[a-z0-9-]+(?:,[a-z0-9-]+)*$/.test(features)) throw new TypeError('Invalid status features.');
@@ -129,6 +133,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
             onHeaders?.(response);
             pasteZone = response.headers.get(GENERAL_IMAGE_PASTE_ZONE_HEADER) === GENERAL_IMAGE_PASTE_ZONE_FEATURE;
             markedPhoto = response.headers.get(GENERAL_IMAGE_MARKED_PHOTO_HEADER) === GENERAL_IMAGE_MARKED_PHOTO_FEATURE;
+            directPicture = response.headers.get(DIRECT_PICTURE_HEADER) === DIRECT_PICTURE_FEATURE;
             const skillHeader = response.headers.get(GENERAL_IMAGE_LOCAL_SKILL_HEADER);
             const localSkills = skillHeader === GENERAL_IMAGE_LOCAL_SKILL_EVALUATION ? 'evaluation' as const
               : skillHeader === GENERAL_IMAGE_LOCAL_SKILL_VERSION ? 'qualified' as const : undefined;

@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   MousePointer2,
   Move,
+  Ruler,
   SquareDashed,
   Type,
   Waves,
@@ -91,6 +92,7 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   pen: PenTool,
   shape: Shapes,
   picker: Pipette,
+  measure: Ruler,
   zoom: ZoomIn,
   hand: Hand,
 };
