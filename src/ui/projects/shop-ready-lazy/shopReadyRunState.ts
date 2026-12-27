@@ -56,13 +56,18 @@ subscribeProjectChangeRetired((change) => {
 });
 
 // Purge finished runs (and their thumbnails/undo closures) if the project is archived, deleted, or replaced.
+// A run still going stops when its project is deleted or replaced: this page refuses that, another tab does not.
 useLibraryStore.subscribe((next, previous) => {
   if (runs.size === 0 || next.projects === previous.projects) return;
   let changed = false;
   for (const [id, run] of runs) {
-    if (run.outcome === null) continue;
     const current = next.projects.find((project) => project.id === id);
-    if (!current || current.createdAt !== run.project.createdAt || current.deletedAt !== undefined || current.archivedAt !== undefined) {
+    const gone = !current || current.createdAt !== run.project.createdAt || current.deletedAt !== undefined;
+    if (run.outcome === null) {
+      if (gone && previous.projects.some((project) => project.id === id)) stopProjectShopReady(id);
+      continue;
+    }
+    if (gone || current.archivedAt !== undefined) {
       runs.delete(id);
       changed = true;
     }

@@ -371,6 +371,22 @@ describe('shopReadyRunState', () => {
     expect(readProjectShopReady(projA.id)).toBeNull();
   });
 
+  it('stops a run still going when its project is deleted, and not when it only changed', async () => {
+    const projA = { ...makeProject([photoRef('a1', 'handle', 1)]), id: 'proj-a' };
+    useLibraryStore.setState({ projects: [projA] });
+    let signalSeen!: AbortSignal;
+    const runner = vi.fn((_proj, _refs, signal: AbortSignal) => new Promise<{ change: null; stopped: null }>((resolve) => {
+      signalSeen = signal;
+      signal.addEventListener('abort', () => resolve({ change: null, stopped: null }));
+    }));
+    expect(beginProjectShopReady(projA, projA.documents, { runner })).toBe(true);
+    useLibraryStore.setState({ projects: [{ ...projA, updatedAt: 11 }] });
+    expect(signalSeen.aborted).toBe(false);
+    useLibraryStore.setState({ projects: [{ ...projA, deletedAt: 12 }] });
+    expect(signalSeen.aborted).toBe(true);
+    await waitFor(() => expect(readProjectShopReady(projA.id)).toBeNull());
+  });
+
   it('restores keyboard focus to the project page when closing the finished line', async () => {
     const projA = { ...makeProject([photoRef('a1', 'handle', 1)]), id: 'proj-a' };
     const runnerPlain = vi.fn(async () => ({ change: null, stopped: null }));

@@ -3498,8 +3498,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     {
       key: 'shop-ready', label: PROJECT_DETAIL_COPY.shopReady, dataAttribute: 'data-project-shop-ready-open',
-      detail: shopReadyElsewhere ? SHOP_READY_RUNNING_REFUSAL : working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos,
-      refused: shopReadyElsewhere || working || ingestBusy || !hasPhotos,
+      detail: shopReadyElsewhere ? SHOP_READY_RUNNING_REFUSAL : working || ingestBusy ? PROJECT_BUSY_REFUSAL : hasPhotos ? PROJECT_DETAIL_COPY.shopReadyDetail : PROJECT_DETAIL_COPY.shopReadyNeedsPhotos, refused: shopReadyElsewhere || working || ingestBusy || !hasPhotos,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setShopReady({ projectId: project.id, refIds: [], start: !shopReadyRunning }); },
     },
     {
