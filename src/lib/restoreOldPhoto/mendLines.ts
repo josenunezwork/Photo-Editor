@@ -35,7 +35,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const reach = reachBeside(ground, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
+    const reach = fold?.evened ? own : reachBeside(before, points, own, radius), along = coverAlong(points, reach, rect.width, rect.height);
     const mended = fillAlong(ground, fold ? withLine(withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect), reach > own ? along : null) : along, points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
@@ -77,7 +77,7 @@ function hasRim({ width, height, data }: RestoreImage, points: readonly Point[],
 }
 
 /**
- * How far to each side of its middle a line differs from the ground, light or dark, on most of its way: a deep scratch has pushed
+ * How far to each side of its middle a line differs from the ground, light or dark, on a quarter of its way: a deep scratch has pushed
  * up a dark rim that its white middle does not tell of, and what is left of it would stay as a scar. At least `own`, at most `most`.
  */
 function reachBeside({ width, height, data }: RestoreImage, points: readonly Point[], own: number, most: number): number {
@@ -95,11 +95,14 @@ function reachBeside({ width, height, data }: RestoreImage, points: readonly Poi
       for (let off = 0; off <= far; off += 1) offs[off]!.push(both(off) - ground);
     }
   });
-  const usual = offs.map((values) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0), least = Math.max(RIM, 0.05 * Math.max(...usual.map(Math.abs)));
+  for (const values of offs) values.sort((a, b) => a - b);
+  // Its width and light change along the way, so that in the middle of its lights a dark rim and a white place cancel out. The quarters tell both.
+  const [dark, light] = [0.25, 0.75].map((part) => offs.map((values) => values[Math.floor(values.length * part)] ?? 0)) as [number[], number[]];
+  const calm = Math.ceil(far * 0.75), rest = (values: readonly number[]): number => values.slice(calm).reduce((sum, value) => sum + value, 0) / (far + 1 - calm);
+  const darkRest = rest(dark), lightRest = rest(light), least = Math.max(RIM, 0.05 * Math.max(...light));
   let reach = Math.floor(own);
-  while (reach < far && Math.abs(usual[reach + 1]!) > least) reach += 1;
-  // The middle of its widths: here and there it is wider.
-  return reach > own ? Math.min(far, reach * 1.25 + 1) : own;
+  while (reach < calm && (dark[reach + 1]! < darkRest - least || light[reach + 1]! > lightRest + least)) reach += 1;
+  return Math.max(own, reach > own ? reach + 1 : 0);
 }
 
 /** Both covers together. The line lies over the whole picture, as `coverAlong` gives it. */
