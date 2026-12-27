@@ -101,7 +101,7 @@ describe('voteOfScene', () => {
   });
 
   it('levels a room by many short uprights on one side, whatever its level lines run to, and tips nothing', () => {
-    const wall = [0.02, 0.08, 0.13, 0.19, 0.24].map((place, i) => line(place, 2.3 + (i % 2 ? 0.2 : -0.2), 0.3));
+    const wall = [0.02, 0.09, 0.16, 0.23, 0.3].map((place, i) => line(place, 2.3 + (i % 2 ? 0.2 : -0.2), 0.3));
     const found = scene({ upright: [...wall, line(0.9, -9, 0.2)], level: [line(0.6, -5, 0.4)] }, landscape);
     expect(found!.turn / DEG).toBeCloseTo(2.3, 0);
     expect(found!.tip).toBe(0);

@@ -95,10 +95,14 @@ export function voteOfScene(upright: readonly PhotoLine[], level: readonly Photo
   const first = agree[0]?.place ?? 0, apart = (agree[agree.length - 1]?.place ?? 0) - first;
   if (support(lines, middle, said) < 1.1 || agree.length < (said.k ? 3 : 4) || lengthOf(agree) < 0.55 * all) return null;
   const tip = Math.atan(said.k * focal), small = Math.abs(tip) < MIN_TIP;
-  // One thing with ribs or folds is no scene; and a fan is only a fan where it is seen from side to side.
-  if (apart < (said.k ? 0.42 : 0.15) * size.width / shorter) return null;
+  // One thing with ribs or folds is no scene; and a fan is only a fan where it is seen from side to side, with something
+  // between: the two sides of a bag lean apart too.
+  const span = size.width / shorter;
+  if (apart < (said.k ? 0.42 : 0.15) * span) return null;
+  if (said.k && !agree.some(({ place }) => place - first >= 0.1 * span && first + apart - place >= 0.1 * span)) return null;
   const levels = lengthOf(level.filter(line => line.seen > 0.12 && Math.abs(line.lean - said.turn) < 1.2 * DEGREE));
-  if (said.k ? levels < 0.18 : levels < 0.6 && level.some(line => line.seen > 0.7 && Math.abs(line.lean - said.turn) > 1.5 * DEGREE)) return null;
+  const other = Math.max(0, ...level.filter(line => line.seen > 0.7 && Math.abs(line.lean - said.turn) > 1.5 * DEGREE).map(line => line.seen));
+  if (said.k ? levels < 0.18 || other > 1.5 * levels : other && levels < 0.6) return null;
   if (Math.abs(said.turn) > MAX_TURN || Math.abs(tip) > MAX_TIP) return null;
   return { turn: said.turn, tip: small ? 0 : tip };
 }
