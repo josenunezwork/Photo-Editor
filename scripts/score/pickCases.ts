@@ -1,4 +1,5 @@
 /** The cases of `pick.ts`: what a person points at, and how. The true outlines stand in `pickOutlines.json`. */
+
 /** `work` and `count` are the first cases; `work 2` and `count 2` were made later, from things nobody had tuned on, for clicks, rings and things with a hole. */
 export type Half = 'work' | 'count' | 'work 2' | 'count 2';
 /** Select > Subject; Select > Sky; one click with Quick Selection; a ring with the Lasso's Circle; one click with the Magic Wand; words to Ask. */
