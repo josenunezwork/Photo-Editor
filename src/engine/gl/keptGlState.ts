@@ -1,5 +1,6 @@
+import { rememberedParameter } from './rememberedGlState';
 
-import { rememberedParameter } from './rememberedGlState';/** Handles whose owner deleted them. Asking WebGL instead (`isTexture`) would wait for the graphics card. */
+/** Handles whose owner deleted them. Asking WebGL instead (`isTexture`) would wait for the graphics card. */
 const deletedHandles = new WeakSet<WebGLTexture | WebGLFramebuffer>();
 
 export function noteDeletedHandle(handle: WebGLTexture | WebGLFramebuffer): void {

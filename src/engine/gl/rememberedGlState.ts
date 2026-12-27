@@ -11,12 +11,13 @@ const PIXEL_STORE: readonly Setting[] = ['PACK_ALIGNMENT', 'PACK_ROW_LENGTH', 'P
   'UNPACK_ROW_LENGTH', 'UNPACK_IMAGE_HEIGHT', 'UNPACK_SKIP_PIXELS', 'UNPACK_SKIP_ROWS', 'UNPACK_SKIP_IMAGES'];
 
 const remembered = new WeakMap<WebGL2RenderingContext, Map<number, unknown>>();
+const seenThere = new WeakMap<WebGL2RenderingContext, WeakSet<object>>();
 
 function watch(gl: WebGL2RenderingContext): Map<number, unknown> {
   const notes = new Map<number, unknown>();
   remembered.set(gl, notes);
   // A lost context takes no settings, and the one that replaces it starts from the defaults.
-  gl.canvas.addEventListener('webglcontextlost', () => { notes.clear(); });
+  gl.canvas.addEventListener('webglcontextlost', () => { notes.clear(); seenThere.delete(gl); });
   const note = (field: number, value: unknown) => { if (gl.isContextLost()) notes.clear(); else notes.set(field, value); };
   const { scissor, clearColor, colorMask, pixelStorei } = gl;
   const kept = new Set<number>(PIXEL_STORE.map((name) => gl[name]));
@@ -30,9 +31,26 @@ function watch(gl: WebGL2RenderingContext): Map<number, unknown> {
   return notes;
 }
 
+const isStandIn = (gl: WebGL2RenderingContext): boolean => typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext);
+
+/**
+ * Whether something its owner keeps for later, and alone deletes, still belongs to this context. `ask` is `gl.isTexture` or
+ * the like, which waits; once it said yes, only a lost context can change that.
+ */
+export function isStillThere(gl: WebGL2RenderingContext, handle: object, ask: () => boolean): boolean {
+  if (isStandIn(gl)) return ask();
+  if (!remembered.has(gl)) watch(gl);
+  let seen = seenThere.get(gl);
+  if (seen?.has(handle)) return !gl.isContextLost();
+  if (!ask()) return false;
+  if (!seen) seenThere.set(gl, seen = new WeakSet());
+  seen.add(handle);
+  return true;
+}
+
 /** `gl.getParameter` for a setting above, without the wait. Anything else, and a stand-in for a context, is asked as ever. */
 export function rememberedParameter(gl: WebGL2RenderingContext, field: number): unknown {
-  if (typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext)) return (gl as WebGL2RenderingContext).getParameter(field);
+  if (isStandIn(gl)) return (gl as WebGL2RenderingContext).getParameter(field);
   const notes = remembered.get(gl) ?? watch(gl);
   if (notes.has(field)) return notes.get(field);
   const value: unknown = gl.getParameter(field);

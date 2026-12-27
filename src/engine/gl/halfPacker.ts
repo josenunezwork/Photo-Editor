@@ -1,5 +1,5 @@
 
-import { rememberedParameter } from './rememberedGlState';/**
+import { isStillThere, rememberedParameter } from './rememberedGlState';/**
  * Shared GPU RGBA16F -> packed binary16 (`RGBA32UI` + `packHalf2x16`) packer.
  *
  * WebGL2 only guarantees `RGBA/FLOAT` readback for `RGBA16F` framebuffers; on
@@ -178,7 +178,7 @@ function acquireOrCreatePacker(gl: WebGL2RenderingContext): CachedHalfPacker | n
     return null;
   }
   let packer = cachedHalfPackers.get(gl);
-  if (packer && typeof maybeGl.isProgram === 'function' && !gl.isProgram(packer.program)) {
+  if (packer && typeof maybeGl.isProgram === 'function' && !isStillThere(gl, packer.program, () => gl.isProgram(packer!.program))) {
     // The handles belong to a previous context generation (context restore). Deleting them on the
     // restored context raises INVALID_OPERATION, so just forget them; the old objects died with it.
     cachedHalfPackers.delete(gl);
@@ -266,8 +266,8 @@ function isTargetHandleValid(
 ): boolean {
   if (!texture || !framebuffer) return false;
   const maybeGl = gl as Partial<WebGL2RenderingContext>;
-  if (typeof maybeGl.isTexture === 'function' && !gl.isTexture(texture)) return false;
-  if (typeof maybeGl.isFramebuffer === 'function' && !gl.isFramebuffer(framebuffer)) return false;
+  if (typeof maybeGl.isTexture === 'function' && !isStillThere(gl, texture, () => gl.isTexture(texture))) return false;
+  if (typeof maybeGl.isFramebuffer === 'function' && !isStillThere(gl, framebuffer, () => gl.isFramebuffer(framebuffer))) return false;
   return true;
 }
 

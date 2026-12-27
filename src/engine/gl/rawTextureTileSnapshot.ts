@@ -44,7 +44,7 @@ export {
   type RawTextureTileStorage,
   type StrokeCoverageReader,
 } from './rasterTileRects';
-import { rememberedParameter } from './rememberedGlState';
+import { isStillThere, rememberedParameter } from './rememberedGlState';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Tile geometry                               — Re-exported from `rasterTileRects.ts`, the start-up half.
@@ -361,7 +361,8 @@ function acquireTileAtlas(
   if (canCache) {
     const existing = cachedTileAtlases.get(gl);
     if (existing) {
-      const valid = gl.isTexture(existing.texture) && gl.isFramebuffer(existing.framebuffer);
+      const valid = isStillThere(gl, existing.texture, () => gl.isTexture(existing.texture))
+        && isStillThere(gl, existing.framebuffer, () => gl.isFramebuffer(existing.framebuffer));
       if (
         valid
         && existing.internalFormat === texture.internalFormat
