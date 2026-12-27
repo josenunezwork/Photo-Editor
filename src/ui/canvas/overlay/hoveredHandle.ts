@@ -46,7 +46,7 @@ export function hoveredHandle({ activeTool, document, interaction, point, select
 }): HoveredHandle | null {
   if (activeTool === 'crop') {
     if (interaction?.type !== 'crop' || interaction.drag || interaction.drawHorizon) return null;
-    const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
+    const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false, interaction.tip);
     const grip = rectHasArea(rect) ? hitCropTarget(rect, point, zoom) : null;
     return grip && grip !== 'move' ? { kind: 'crop', grip } : null;
   }
