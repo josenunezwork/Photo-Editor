@@ -78,6 +78,21 @@ export function buildPaintByNumbers(
   const toContent = (subs: VectorSubpath[], pfx: string, width: number): VectorContent => ({
     shapes: subs.map((sub, i) => ({ id: `${pfx}-${(i + 1).toString()}`, path: { subpaths: [sub] }, fill: { color: '#000000', alpha: 0, enabled: false }, stroke: { color: '#000000', alpha: 1, width, enabled: true, cap: 'round', join: 'round' } satisfies VectorStroke })),
   });
+  const filledShapes: VectorShape[] = [];
+  if (page.filledMap) {
+    const byId = new Map<number, { area: number; pts: Pt[] }[]>();
+    const signedArea = (pts: readonly Pt[]) => pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]!; return s + (p.x * q.y - q.x * p.y); }, 0) * 0.5;
+    for (const ch of traceBorders(page.filledMap, page.grad, w, h)) {
+      const cid = Math.max(ch.left, ch.right); if (!ch.closed || cid < 0 || ch.points.length < 3) continue;
+      const list = byId.get(cid) ?? []; list.push({ area: signedArea(ch.points), pts: ch.points }); byId.set(cid, list);
+    }
+    const bend = Math.max(2, innerW * 1.4);
+    for (const loops of byId.values()) {
+      loops.sort((u, v) => Math.abs(v.area) - Math.abs(u.area));
+      const subpaths = loops.map(({ area, pts }, idx) => fitCalmCurve((idx === 0 ? area < 0 : area > 0) ? [...pts].reverse() : pts, true, { minBendPx: bend, fitTolPx: 0.65, bounds: { width: w, height: h } })).filter((s): s is VectorSubpath => s !== null);
+      if (subpaths.length) filledShapes.push({ id: `pbn-fill-${(filledShapes.length + 1).toString()}`, path: { subpaths }, fill: { color: '#38383a', alpha: 1, enabled: true }, stroke: { color: '#000000', alpha: 0, width: 0, enabled: false } });
+    }
+  }
   hooks.onProgress?.(1);
-  return { scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'pbn-out', outerW), innerLines: toContent(innerSubs, 'pbn-in', innerW), numberLines: buildNumberShapes(page.numbers), palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
+  return { scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'pbn-out', outerW), innerLines: toContent(innerSubs, 'pbn-in', innerW), filledLines: { shapes: filledShapes }, numberLines: buildNumberShapes(page.numbers), palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
 }

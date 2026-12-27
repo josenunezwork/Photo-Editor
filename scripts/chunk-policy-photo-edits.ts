@@ -236,6 +236,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Filter ▸ Paint by Numbers…: its window, vector tracing/PDF code, and worker client.
   'menu-rare-paint-by-numbers': [
     'src/lib/paintByNumbers/paintByNumbersCurves.ts',
+    'src/lib/paintByNumbers/paintByNumbersFaces.ts',
     'src/lib/paintByNumbers/paintByNumbersFields.ts',
     'src/lib/paintByNumbers/paintByNumbersLayerPlan.ts',
     'src/lib/paintByNumbers/paintByNumbersLines.ts',
