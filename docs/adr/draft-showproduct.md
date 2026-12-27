@@ -21,14 +21,29 @@ could only click one point or cut the photo out by hand in the editor.
   reads it before it looks for an outline itself. A changed original drops it; a deleted photo or project takes it along.
 - Such a result says "Outline shown by you", and the proof sheet counts these photos apart.
 
+## Where to look, and what a person's word answers
+
+- The last check of the look is made in the window, on the photo at full size and in a second worker, a moment after the
+  outline appears. At most three places where it doubts the edge are drawn coral; N shows them up close, one after the other.
+- Whether the outline is the whole product, and its edge at the places the person was asked about, count as answered. Old
+  background anywhere else, the ground and the sharpness are judged as before. Photos found alone are judged as before.
+- The last check may move a shown edge by 0.6 % of the product's longer side. What needs more is marked, not cut.
+- Where the look would hold the photo all the same, the window says why before the person goes on, and a refused photo can
+  be brought back with its outline.
+- The outline is stored at the press. The next photo is opened, outlined and checked ahead.
+
 ## Measured
 
-34 photos of products in rooms, from shops nobody had tuned for. With at most one act, 16 finish and pass every check.
-Looked at in full size, 9 of the 16 are clean and 7 carry a fault that also shows in the window (a scrap of the ground, a
-gap in a knife). No outline lost more than 0.06 % of its area, away from the edge itself, between the window and the result.
+34 photos of products in rooms, from shops nobody had tuned for, with at most one act each: 28 finish (16 before) and 14 of
+them are clean at full size (9 before). The three right outlines that were refused before now finish. Of the 14 with a flaw,
+9 are marked at or beside it; 5 are not (a missing foot of a stand, a finger, a dark shadow along an edge, a crumb, and a
+part in another color that was left out). The window foretold 16 of 17 refusals and no false one.
+
+Forty-five held photos in one sitting in the app, on a busy Mac: the next one stood there with its outline after 0.12 s in
+the middle and 0.92 s at worst, and memory did not grow from the fifth photo to the forty-fifth.
 
 ## Consequences
 
-- The last checks still refuse some right outlines on patterned ground; three of the refused drafts looked finished. That
-  is left as it is: a person's word on the outline is not a word on the result.
-- A dark scrap on dark ground is marked by the white line alone and is easy to miss.
+- A part left out in another color than its neighbor, or a dark shadow taken in along a dark edge, is not marked: neither
+  the colors nor the finder show it. The person sees it only by the white line and the dimmed part.
+- The window holds two photos at full size while it is open.

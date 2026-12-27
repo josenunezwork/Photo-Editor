@@ -1,6 +1,7 @@
 import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
+import { hangingPieces, withoutScraps } from './shownOutlineTidy';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 /**
@@ -16,11 +17,13 @@ export type FindObject = (photo: ShownPhoto) => Promise<{ readonly width: number
 type Finder = FindObject | null;
 
 /** Air round the box in the finder's picture, as a share of the box's longer side: what stands alone in it is found best. */
-const AIR = [0.06, 0.2, 0] as const;
+const AIR = [0.06, 0.2, 0.5, 0] as const;
 /** A hand draws a box this much too tight or too wide, as a share of the photo and of the box. */
 const HAND = 0.01, LOOSE = 0.05;
-/** An outline that fills the box this well needs no second try. */
-const FILLS = 0.93;
+/** An outline that fills the box this well, and lies on the photo's edges this well, needs no second try. */
+const FILLS = 0.93, ON_EDGES = 0.95;
+/** Lying on the photo's edges says more of an outline than filling the box: a wrong one fills it with ground. */
+const EDGES_COUNT = 2.5;
 const SETTLE_SIDE = 420, BINS = 16, ROUNDS = 5, PASSES = 40;
 /** Half the width of a strand, in places of that small copy. */
 const STRAND = 4;
@@ -144,19 +147,21 @@ function onEdges(photo: ShownPhoto, mask: Uint8Array): number {
 export async function outlineInBox(photo: ShownPhoto, box: ShownBox, find: Finder, signal?: AbortSignal): Promise<Uint8Array | null> {
   const hand = frameOf(photo, { left: box.left - HAND, top: box.top - HAND, right: box.right + HAND, bottom: box.bottom + HAND }, 0);
   const tries: { mask: Uint8Array; fit: number; good: number }[] = [];
-  const add = (found: Uint8Array): number => {
-    const mask = wholePieces(clippedTo(found, photo, hand), photo), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand));
-    tries.push({ mask, fit, good: fit + onEdges(photo, mask) });
-    return fit;
+  const add = (found: Uint8Array): boolean => {
+    const mask = withoutScraps(photo, wholePieces(clippedTo(found, photo, hand), photo)), fit = Math.min(boxFit(found, photo, hand), boxFit(mask, photo, hand)), edges = onEdges(photo, mask);
+    tries.push({ mask, fit, good: fit + EDGES_COUNT * edges });
+    return fit >= FILLS && edges >= ON_EDGES;
   };
-  let hint: Uint8Array | null = null;
+  const answers: Uint8Array[] = [];
   for (const air of find ? AIR : []) {
     const found = await foundIn(photo, frameOf(photo, box, air), find!);
     signal?.throwIfAborted();
-    hint ??= found;
-    if (add(found) >= FILLS) break;
+    answers.push(found);
+    if (add(found)) break;
   }
-  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, hint ?? new Uint8Array(photo.width * photo.height)));
+  // Where the answers differ, what most of them hold is one more.
+  if (answers.length === AIR.length) add(answers[0]!.map((_, i) => answers.reduce((sum, one) => sum + one[i]!, 0) / answers.length));
+  if (tries.every(one => one.fit < FILLS)) add(settledByColor(photo, hand, answers[0] ?? new Uint8Array(photo.width * photo.height)));
   const best = tries.reduce((a, b) => b.good > a.good + 0.02 ? b : a);
   return best.mask.some(v => v > 0) ? best.mask : null;
 }
@@ -202,7 +207,7 @@ export async function partUnderTouch(photo: ShownPhoto, x: number, y: number, fi
 
 /** The outline to begin with: the main thing of the whole photo, by the finder. */
 export async function outlineOfPhoto(photo: ShownPhoto, find: FindObject): Promise<Uint8Array | null> {
-  const mask = wholePieces(await foundIn(photo, { x0: 0, y0: 0, x1: photo.width, y1: photo.height }, find), photo);
+  const mask = withoutScraps(photo, wholePieces(await foundIn(photo, { x0: 0, y0: 0, x1: photo.width, y1: photo.height }, find), photo));
   return mask.some(v => v > 0) ? mask : null;
 }
 
@@ -221,6 +226,9 @@ export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: 
     // A piece that stands apart goes whole, unless it is the product itself.
     const piece = pieceAt(mask, photo, px, py)!, many = piece.reduce((sum, v) => sum + Number(v > 0), 0);
     if (many < size * 0.5) return mask.map((v, i) => piece[i] ? 0 : v);
+    // So does a small part that hangs on by a narrow place.
+    const hangs = hangingPieces(photo, mask).pieces.find(({ pixels }) => pixels.includes(py * width + px));
+    if (hangs) { const next = mask.slice(); for (const i of hangs.pixels) next[i] = 0; return next; }
   }
   let part = await partUnderTouch(photo, x, y, find, away ? MOST_AWAY * size / (width * height) : MOST_OF_PHOTO, signal);
   if (!part) return null;

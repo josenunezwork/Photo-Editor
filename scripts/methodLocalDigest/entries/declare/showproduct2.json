@@ -1,0 +1,9 @@
+{
+  "lane": "showproduct2",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only an outline a person showed in Review (route person-outline) carries the places they were asked to look at; without them the last edge check reads, mends and holds exactly as before."
+}
