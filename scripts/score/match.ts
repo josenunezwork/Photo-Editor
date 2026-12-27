@@ -3,7 +3,7 @@
  * a project of the running app, mended the way a person would, kept, and compared with each other and with what they were.
  * No model judges, nothing leaves this computer.
  *   npx vite-node scripts/score/match.ts -- --url http://127.0.0.1:5173/      every set, first the table, last one line of JSON
- *   … --half work | count      one half; look at the pictures of the work half only
+ *   … --half work | count | pale   one part; look at the pictures of the work half and the pale sets only
  *   … --only <text>            sets whose kind matches this pattern; --sets 3,14 names them by number
  *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"; several with / between them
  *   … --out <folder>           writes each set as pictures (was, harmed, now) and `sets.json`; --read <folder> prints that table again
@@ -175,14 +175,14 @@ function reportRoad(road: string, results: readonly Result[]): void {
     console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} shreds${n(u.shreds, 3)} | ${r.why.join(', ')}`);
   }
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
-  console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count`);
+  console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count   pale`);
   for (const kind of KINDS) {
     const some = marked.filter(r => r.case.kind === kind); if (!some.length) continue;
     const part = (which: string) => { const of = some.filter(r => r.case.half === which); return `${count(of, 'right').toString()}/${of.length.toString()}`.padStart(7); };
-    console.log(`${kind.padEnd(20)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(v => String(v).padStart(8)).join('')}${part('work')}${part('count')}`);
+    console.log(`${kind.padEnd(20)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(v => String(v).padStart(8)).join('')}${part('work')}${part('count')}${part('pale')}`);
   }
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area: 'a set that looks alike', road, ...line(marked), ...Object.fromEntries((['work', 'count'] as const).map(which => [which, line(marked.filter(r => r.case.half === which))])) }));
+  console.log(JSON.stringify({ area: 'a set that looks alike', road, ...line(marked), ...Object.fromEntries((['work', 'count', 'pale'] as const).map(which => [which, line(marked.filter(r => r.case.half === which))])) }));
 }
 
 async function main(): Promise<void> {

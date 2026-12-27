@@ -106,9 +106,15 @@ function onePiece(mask: Uint8Array, width: number, height: number): Uint8Array {
 
 /**
  * Drawn by hand, in hundredths of the photo: where the product may be, so that its colored shadow is not taken for it.
- * `alone`: the product is as pale as its backdrop, so the outline itself is the edge.
+ * `alone`: the product is as pale as its backdrop, so the outline itself is the edge. `drawnShadow`: it stands on no plain
+ * backdrop to read a shadow from, so a soft one is laid at its foot.
  */
-const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly points: readonly number[] }>> = {
+const OUTLINES: Readonly<Record<string, { readonly alone?: true; readonly drawnShadow?: true; readonly points: readonly number[] }>> = {
+  'linen-lamp': { alone: true, drawnShadow: true, points: [32, 17, 36, 16.2, 50, 15.9, 63, 16.2, 67.8, 17.2, 69, 27, 70.9, 46, 70.9, 48, 67, 50, 58, 51.2, 51.7, 51.6, 51.7, 53.7, 55.8, 54.3, 56.5, 57.5, 61, 61, 64, 66, 64.6, 72, 64, 79, 62.5, 84, 60.5, 87.6, 56, 89.3, 50, 89.8, 44, 89.2, 40, 87.5, 37.5, 84, 35.8, 78, 35.3, 72, 36, 66, 39, 61, 43.2, 57.5, 43.9, 54.2, 48, 53.6, 48.3, 51.6, 41, 51, 33, 50, 29.2, 48, 29.1, 46, 31, 27] },
+  'cat-lamp': { alone: true, drawnShadow: true, points: [30, 26.4, 40, 25.8, 60, 25.8, 70, 26.5, 71.5, 40, 73.3, 54, 70, 55.6, 60, 56.6, 52.3, 56.9, 53, 57.8, 57, 58.2, 58, 60, 63, 63, 67, 68, 68, 73, 66.5, 78, 63, 83, 60, 85.5, 55, 86.6, 50, 86.8, 44, 86.5, 39.5, 85.2, 35, 81.5, 32, 76, 31.6, 71, 33.5, 66, 38, 62, 42, 60, 42.6, 58, 47, 57.7, 47.8, 56.9, 38, 56.5, 30, 55.5, 26.5, 54, 28.5, 40] },
+  'cat-candle': { alone: true, drawnShadow: true, points: [35.2, 35, 38, 33, 43, 31.7, 50, 31.4, 57, 31.8, 62, 33, 64.8, 35, 64.8, 55.2, 70, 57, 74.5, 60, 76, 63, 75.8, 67.5, 73, 71.5, 67, 75, 59, 77, 50, 77.5, 41, 77, 33, 75, 27, 71.5, 24.3, 67.5, 24, 62.5, 26, 59.5, 30, 57, 35.2, 55.2] },
+  'blue-candle': { alone: true, drawnShadow: true, points: [33.9, 32, 35.5, 29, 40, 26.2, 45, 25.1, 50, 24.9, 55, 25.2, 60, 26.3, 64.5, 29, 66, 32, 66, 40, 65.4, 55, 64.9, 66, 63.8, 72.5, 61.5, 78, 58, 81.5, 54, 83, 50, 83.3, 46, 83, 42, 81.5, 38.3, 78, 36, 72.5, 35, 65, 34.3, 50] },
+  'bath-bottle': { alone: true, drawnShadow: true, points: [34.3, 20.6, 36, 19.7, 40, 19.5, 43, 19.8, 43.9, 20.8, 43.9, 27.5, 43, 28.7, 45, 31, 46.2, 35.5, 46.4, 50, 46.5, 77, 45.5, 80, 43, 81.6, 39.8, 82, 36, 81.5, 33.8, 79.8, 33.1, 77, 32.6, 60, 32.2, 45, 32.1, 36, 33, 31.5, 35, 28.8, 34.3, 27.5] },
   'cat-mug': { points: [24.5, 33, 28, 31, 40, 30, 50, 29.8, 62, 30.5, 70, 32, 73.5, 35, 74, 38, 80, 38, 86, 42, 91, 48, 91, 53, 86, 59, 78, 65, 73, 69, 71, 73, 67, 77, 58, 79.2, 50, 79.8, 40, 79, 31, 76, 26.5, 72, 25, 60] },
   'clay-mug': { points: [28.5, 30, 33, 26, 42, 24.5, 52, 24.3, 62, 25.5, 69, 28.5, 71, 31, 71, 35, 77, 34, 83, 36.5, 87.5, 42, 87.5, 48, 84, 56, 77, 62, 70, 66.5, 68.5, 71, 65.5, 75.5, 58, 78.5, 50, 79.5, 41, 78.5, 34, 75.5, 31, 70, 29.5, 55] },
   'ribbed-vase': { alone: true, points: [38, 21.8, 44, 20.8, 50, 20.6, 57, 20.8, 62, 21.8, 62, 27, 63, 31, 65.5, 36, 66.5, 45, 67, 60, 67, 78, 65, 81.5, 61.5, 84.5, 56, 85.3, 50, 85.7, 43, 85.2, 38, 84, 35, 81.5, 33.2, 78, 33.2, 60, 33.6, 45, 34.8, 37, 37.4, 31, 38.2, 27] },
@@ -150,6 +156,12 @@ async function cutOut(folder: string, photo: string): Promise<Cut> {
     mask[i] = (!within || within[i * 4 + 3]! > 127) && (outline?.alone || apart > 0.075 || ratio > 1.09 || ratio < 0.42) ? 1 : 0;
   }
   onePiece(mask, width, height);
+  if (outline?.drawnShadow) {
+    const [across, along] = [0, 1].map(k => outline.points.filter((_, i) => i % 2 === k)) as [number[], number[]], left = Math.min(...across) / 100 * width, right = Math.max(...across) / 100 * width;
+    const middle = (left + right) / 2, half = (right - left) / 2, foot = Math.max(...along) / 100 * height - half * 0.05;
+    const fall = (x: number, y: number, wide: number, tall: number) => Math.exp(-(((x - middle) / (half * wide)) ** 2 + ((y - foot) / (half * tall)) ** 2));
+    for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) shade[i] = 1 - 0.42 * fall(x, y, 0.8, 0.1) - 0.12 * fall(x, y, 1.15, 0.3);
+  }
   const soften = (from: Float32Array, reach: number) => {
     const across = new Float32Array(count), down = new Float32Array(count);
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { let sum = 0; for (let k = -reach; k <= reach; k += 1) sum += from[y * width + Math.min(width - 1, Math.max(0, x + k))]!; across[y * width + x] = sum / (2 * reach + 1); }

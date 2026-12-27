@@ -4,7 +4,8 @@
  */
 import type { Harm, Rgb, Scene, Shot } from './matchScene';
 
-export type Half = 'work' | 'count';
+/** `pale`: more sets for work, of products as pale as their paper; none of them looks like a product of the counted half. */
+export type Half = 'work' | 'count' | 'pale';
 export const KINDS = ['light', 'tint', 'contrast and color', 'size and place', 'backdrop', 'a bit of all', 'a stranger'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Case { readonly half: Half; readonly kind: Kind; readonly scene: Scene; readonly mixed: boolean }
@@ -14,8 +15,8 @@ type Look = Pick<Shot, 'photo' | 'hue' | 'glaze' | 'mirrored'>;
 const same = (photo: string): Look[] => [{ photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }];
 
 /** Both halves show other products. */
-const SAME: Readonly<Record<Half, readonly string[]>> = { work: ['coral-shoe', 'navy-backpack', 'clay-mug'], count: ['cat-mug', 'ribbed-vase', 'knit-sneaker'] };
-const MIXED: Readonly<Record<Half, readonly (readonly Look[])[]>> = {
+const SAME: Readonly<Record<'work' | 'count', readonly string[]>> = { work: ['coral-shoe', 'navy-backpack', 'clay-mug'], count: ['cat-mug', 'ribbed-vase', 'knit-sneaker'] };
+const MIXED: Readonly<Record<'work' | 'count', readonly (readonly Look[])[]>> = {
   work: [
     [{ photo: 'clay-mug' }, { photo: 'clay-mug', hue: 100 }, { photo: 'coral-shoe' }, { photo: 'navy-backpack' }, { photo: 'clay-mug', hue: 200 }, { photo: 'coral-shoe', hue: 210 }],
     [{ photo: 'navy-backpack' }, { photo: 'coral-shoe', hue: 60 }, { photo: 'clay-mug' }, { photo: 'navy-backpack', hue: 120 }, { photo: 'coral-shoe' }, { photo: 'clay-mug', hue: 280 }],
@@ -25,7 +26,7 @@ const MIXED: Readonly<Record<Half, readonly (readonly Look[])[]>> = {
     [{ photo: 'ribbed-vase', glaze: [70, 110, 120] }, { photo: 'cat-mug', glaze: [225, 150, 60] }, { photo: 'ribbed-vase' }, { photo: 'knit-sneaker', glaze: [150, 190, 220] }, { photo: 'cat-mug', glaze: [200, 70, 70] }, { photo: 'cat-mug' }],
   ],
 };
-const STRANGERS: Readonly<Record<Half, readonly string[]>> = { work: ['green-sofa', 'brunch', 'cat-cushion'], count: ['city-rain', 'watch-desk', 'cat-basket'] };
+const STRANGERS: Readonly<Record<'work' | 'count', readonly string[]>> = { work: ['green-sofa', 'brunch', 'cat-cushion'], count: ['city-rain', 'watch-desk', 'cat-basket'] };
 
 const warm = (by: number): Rgb => [1 + 0.16 * by, 1, 1 - 0.2 * by];
 const green = (by: number): Rgb => [1 - 0.06 * by, 1 + 0.05 * by, 1 - 0.06 * by];
@@ -69,6 +70,17 @@ const HARMS: Readonly<Record<Kind, readonly (readonly Harm[])[]>> = {
 const BACKDROPS: readonly Rgb[] = [[240, 240, 239], [248, 248, 248], [226, 226, 228], [236, 230, 220]];
 const FRAMES: readonly (readonly [number, number])[] = [[1500, 1500], [1500, 1125], [1200, 1500]];
 
+const PALE_MIX: readonly (readonly Look[])[] = [
+  [{ photo: 'linen-lamp' }, { photo: 'cat-candle' }, { photo: 'bath-bottle' }, { photo: 'cream-headphones' }, { photo: 'blue-candle' }, { photo: 'cat-lamp' }],
+  [{ photo: 'cat-candle' }, { photo: 'blue-candle', glaze: [214, 150, 130] }, { photo: 'cream-headphones' }, { photo: 'linen-lamp' }, { photo: 'cat-candle', glaze: [150, 170, 200] }, { photo: 'bath-bottle' }],
+];
+/** Kind, which of its harms, one product or a mix of them, and on which paper. */
+const PALE: readonly (readonly [Kind, number, string | number, Rgb])[] = [
+  ['light', 0, 'linen-lamp', [240, 240, 239]], ['light', 1, 0, [248, 248, 248]], ['tint', 2, 'cat-candle', [236, 230, 220]], ['tint', 1, 1, [240, 240, 239]],
+  ['contrast and color', 1, 'blue-candle', [248, 248, 248]], ['size and place', 0, 'bath-bottle', [226, 226, 228]], ['backdrop', 1, 'cream-headphones', [240, 240, 239]], ['backdrop', 0, 0, [236, 230, 220]],
+  ['a bit of all', 0, 'cat-lamp', [248, 248, 248]], ['a bit of all', 1, 1, [240, 240, 239]],
+];
+
 export function matchCases(): Case[] {
   const cases: Case[] = [];
   for (const half of ['work', 'count'] as const) {
@@ -85,5 +97,9 @@ export function matchCases(): Case[] {
       next += 1;
     }
   }
+  PALE.forEach(([kind, harm, what, backdrop], next) => {
+    const looks = typeof what === 'string' ? same(what) : PALE_MIX[what]!, [width, height] = next === 5 ? [6000, 4000] : FRAMES[next % FRAMES.length]!;
+    cases.push({ half: 'pale', kind, mixed: typeof what === 'number', scene: { backdrop, width, height, fill: next % 3 === 0 ? 0.8 : 0.66, shots: looks.map((look, i): Shot => ({ ...look, name: `Photo ${(i + 1).toString()}`, harm: i ? HARMS[kind][harm]![i - 1]! : {} })) } });
+  });
   return cases;
 }
