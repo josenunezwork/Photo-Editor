@@ -2,12 +2,6 @@ import { LINEAR } from './patch';
 import type { HandRect } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 
-/**
- * A shade that lies on a thing, found by its light. Missing light changes how bright a stuff is, not what stuff it is. So
- * between neighbors of the same hue the photo has one slope too many all along the shade's soft rim. Of all round patches
- * the right one is the one whose removal leaves the least slopes, and how much light has to come back is found the same
- * way: it is not guessed from how bright a face ought to be. Pure: no canvas, no GPU.
- */
 /** A slope steeper than this between two cells is an edge of a thing, and no light is read from it. */
 const EDGE = 0.45;
 /** Hues farther apart than this are two stuffs. */
@@ -84,7 +78,14 @@ const CELLS = 15, AROUND = 2.3;
 /** How far off an expected size and place may be, as a share of them, and an expected light in stops; and so much calm outweighs one step away from it. */
 const ASIDE = 0.2, LOOSE_FACE = 0.16, LOOSE_STOPS = 0.6, NOISE = 8;
 
-/** Where a shade is expected from something else than its light: the light around it has the last word, as far as it says anything. */
+/**
+ * A shade that lies on a thing, found by its light. Missing light changes how bright a stuff is, not what stuff it is. So
+ * between neighbors of the same hue the photo has one slope too many all along the shade's soft rim. Of all round patches
+ * the right one is the one whose removal leaves the least slopes, and how much light has to come back is found the same
+ * way: it is not guessed from how bright a face ought to be. Pure: no canvas, no GPU.
+ * Where the shade is expected comes from something else, a face for one: the light around it has the last word, as far as
+ * it says anything.
+ */
 export function settleShade(photo: HandPhoto, start: Patch, expected: number): Rated {
   const radius = Math.sqrt(start[2] * start[3]), x = Math.max(0, start[0] - AROUND * radius), y = Math.max(0, start[1] - AROUND * radius), slopes = slopesIn(photo, { x, y, w: Math.min(photo.width, start[0] + AROUND * radius) - x, h: Math.min(photo.height, start[1] + AROUND * radius) - y }, Math.max(1, radius / CELLS));
   if (!slopes) return { patch: start, score: 0, stops: expected };
