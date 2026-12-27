@@ -218,7 +218,11 @@ async function main(): Promise<void> {
       };
       let page = await openPage();
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        try { results.push(await runCase(page, next.one, next.index, next.road)); }
+        try {
+          results.push(await runCase(page, next.one, next.index, next.road));
+          // Each set is saved as it is measured, so that a run cut short keeps what it has.
+          if (out) writeFileSync(join(out, 'sets.json'), JSON.stringify(results));
+        }
         catch (error) {
           console.error(`${next.index.toString()} ${next.one.kind} (${next.road}): ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
           if (out) await page.screenshot({ path: join(out, `${next.index.toString()}-stuck.png`) }).catch(() => undefined);
