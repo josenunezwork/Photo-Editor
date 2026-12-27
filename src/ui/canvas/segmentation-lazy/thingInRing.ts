@@ -168,6 +168,16 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
   if (!drawn?.drawn || !marked || (own && fills(own) && !fills(marked))) return own;
+  // What color and edge tell from where the finder knows the thing may fit it far better than what they told from the ring: the loop at a shoe's heel, open.
+  const { x: u, y: v } = parts[0]!.place, there = await runThingUnderClickWorker(u / w, v / h, false, w, h, ports, signal).catch(() => null);
+  signal.throwIfAborted();
+  /** How much of the thing a look has, and how much beside it: the shadow it throws. */
+  const held = (alpha: Uint8Array | null | undefined): readonly [number, number] => {
+    let both = 0, beside = 0;
+    if (alpha?.length === w * h) drawn.drawn!.alpha.forEach((on, i) => { if (alpha[i]! >= 128) { if (on >= 128) both += 1; else beside += 1; } });
+    return [both, beside];
+  };
+  const [now, besideNow] = held(ownHere), [then, besideThen] = held(there?.thing), byColor = then - besideThen > now - besideNow && besideThen * 2 < besideNow ? there!.thing : ownHere;
   const nearer: ObjectOutline[] = [];
   for (const { outline: part, place } of parts) {
     const near = await closerByFinder(photoHere, part, place, signal).catch(() => null);
@@ -175,8 +185,8 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     if (near) nearer.push(near);
   }
   const close = nearer.length === parts.length ? together(nearer) : null;
-  if (!ownHere && !close) return marked;
-  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.drawn, own: ownHere && { alpha: ownHere, width: w, height: h }, close: close || drawn.drawn }).catch(() => null);
+  if (!byColor && !close) return marked;
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.drawn, own: byColor && { alpha: byColor, width: w, height: h }, close: close || drawn.drawn }).catch(() => null);
   signal.throwIfAborted();
   return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }
