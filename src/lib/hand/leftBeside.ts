@@ -12,6 +12,11 @@ const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > 
 const quantile = (v: readonly number[], q: number): number => (v.length ? Float64Array.from(v).sort()[Math.min(v.length - 1, Math.floor(v.length * q))]! : 0);
 const median = (v: readonly number[]): number => quantile(v, 0.5);
 const diff3 = (a: Planes, b: Planes, i: number): number => Math.hypot(a[0][i]! - b[0][i]!, a[1][i]! - b[1][i]!, a[2][i]! - b[2][i]!);
+/** How far two cells of one picture are apart. */
+const apart = (p: Planes, i: number, j: number): number => Math.hypot(p[0][i]! - p[0][j]!, p[1][i]! - p[1][j]!, p[2][i]! - p[2][j]!);
+/** A step in three channels: its light, its color alone, and all of it. */
+const parts = (d0: number, d1: number, d2: number): [number, number, number] => { const m = (d0 + d1 + d2) / 3; return [m, Math.hypot(d0 - m, d1 - m, d2 - m), Math.hypot(d0, d1, d2)]; };
+const count = (cells: Uint8Array): number => cells.reduce((sum, v) => sum + v, 0);
 const smoothstep = (e0: number, e1: number, x: number): number => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 
 function bilinear(src: Float32Array, w: number, h: number, fx: number, fy: number): number {
@@ -40,8 +45,7 @@ function distanceFrom(mask: Uint8Array, w: number, h: number): Float32Array {
     const d = Math.hypot(x - (f % w), y - Math.floor(f / w));
     if (d < away[i]!) { away[i] = d; near[i] = f; }
   };
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; step(i, x, y, -1, 0); step(i, x, y, -1, -1); step(i, x, y, 0, -1); step(i, x, y, 1, -1); }
-  for (let y = h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1) { const i = y * w + x; step(i, x, y, 1, 0); step(i, x, y, 1, 1); step(i, x, y, 0, 1); step(i, x, y, -1, 1); }
+  for (const d of [1, -1]) for (let k = 0; k < n; k += 1) { const i = d > 0 ? k : n - 1 - k, x = i % w, y = Math.floor(i / w); step(i, x, y, -d, 0); step(i, x, y, -d, -d); step(i, x, y, 0, -d); step(i, x, y, d, -d); }
   return away;
 }
 
@@ -69,7 +73,7 @@ function closeSmallHoles(mask: Uint8Array, inside: Uint8Array, w: number, h: num
 
 /** Robust linear plane in log2 linear RGB: pure multiplicative shadows shift all 3 channels identically (zero tint). */
 function fitGround(samples: readonly number[], w: number, h: number, sm: Planes, raw: Planes) {
-  const coef = Float64Array.from([median(samples.map((i) => sm[0][i]!)), median(samples.map((i) => sm[1][i]!)), median(samples.map((i) => sm[2][i]!)), 0, 0, 0, 0, 0, 0]);
+  const coef = Float64Array.from({ length: 9 }, (_, c) => (c < 3 ? median(samples.map((i) => sm[c]![i]!)) : 0));
   const wt = new Float64Array(samples.length).fill(1), uv = (i: number): [number, number] => [((i % w) / Math.max(1, w - 1)) * 2 - 1, (Math.floor(i / w) / Math.max(1, h - 1)) * 2 - 1];
   const at = (c: number, u: number, v: number) => coef[c]! + coef[3 + c]! * u + coef[6 + c]! * v;
   for (let round = 0; round < 5; round += 1) {
@@ -88,9 +92,8 @@ function fitGround(samples: readonly number[], w: number, h: number, sm: Planes,
   }
   const inL: number[] = [], inT: number[] = [], inRaw: number[] = [];
   for (let s = 0; s < samples.length; s += 1) if (wt[s]! >= 0.35) {
-    const i = samples[s]!, [u, v] = uv(i), d0 = sm[0][i]! - at(0, u, v), d1 = sm[1][i]! - at(1, u, v), d2 = sm[2][i]! - at(2, u, v), m = (d0 + d1 + d2) / 3;
-    inL.push(Math.abs(m)); inT.push(Math.hypot(d0 - m, d1 - m, d2 - m));
-    inRaw.push(Math.hypot(raw[0][i]! - at(0, u, v), raw[1][i]! - at(1, u, v), raw[2][i]! - at(2, u, v)));
+    const i = samples[s]!, [u, v] = uv(i), off = (p: Planes) => parts(p[0][i]! - at(0, u, v), p[1][i]! - at(1, u, v), p[2][i]! - at(2, u, v)), [m, t] = off(sm);
+    inL.push(Math.abs(m)); inT.push(t); inRaw.push(off(raw)[2]);
   }
   const gRef = [0, 1, 2].map((c) => Float32Array.from({ length: w * h }, (_, i) => { const [u, v] = uv(i); return at(c, u, v); })) as unknown as Planes;
   return { gRef, noiseL: Math.max(0.015, median(inL)), noiseTint: Math.max(0.015, median(inT)), rawNoise: Math.max(0.035, median(inRaw)) };
@@ -133,10 +136,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
   const ground = fitGround(ring.filter((_, idx) => idx % Math.max(1, Math.floor(ring.length / 420)) === 0), w, h, sm, raw);
   let gRef = ground.gRef;
   const rawOff = (i: number) => diff3(raw, gRef, i);
-  const delta = (p: Planes, i: number): [number, number, number] => {
-    const d0 = p[0][i]! - gRef[0][i]!, d1 = p[1][i]! - gRef[1][i]!, d2 = p[2][i]! - gRef[2][i]!, m = (d0 + d1 + d2) / 3;
-    return [m, Math.hypot(d0 - m, d1 - m, d2 - m), Math.hypot(d0, d1, d2)];
-  };
+  const delta = (p: Planes, i: number, from: Planes = gRef) => parts(p[0][i]! - from[0][i]!, p[1][i]! - from[1][i]!, p[2][i]! - from[2][i]!);
 
   // Split large outlines that are mostly clean ground around scattered marks; clean uniform textures never split.
   let core = inside, split = false;
@@ -153,7 +153,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
       const fromBig = big.includes(1) ? distanceFrom(big, w, h) : null;
       const ringStep = Math.max(1, Math.floor(ring.length / 2000)), rSm: number[] = [], rRaw: number[] = [], rSym: number[] = [], rTint: number[] = [];
       // Grain and shade differ in light, a thing in its color too.
-      const tintOff = (i: number) => { const d = [0, 1, 2].map((c) => smIn[c]![i]! - localBg[c]![i]!), m = (d[0]! + d[1]! + d[2]!) / 3; return Math.hypot(d[0]! - m, d[1]! - m, d[2]! - m); };
+      const tintOff = (i: number) => delta(smIn, i, localBg)[1];
       for (const lim of [1.25, Math.max(0.85, 5.5 * ground.rawNoise)]) {
         for (let idx = 0; idx < ring.length; idx += ringStep) { const i = ring[idx]!; if (diff3(sm, gRef, i) <= lim && !(fromBig && fromBig[i]! < 8)) { rSm.push(diff3(smIn, localBg, i)); rTint.push(tintOff(i)); rRaw.push(diff3(raw, localBg, i)); rSym.push(diff3(smIn, coarseBg, i)); } }
         if (rSm.length >= 40) break;
@@ -199,9 +199,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
 
   // Phase 1: absorb bounded clipped rims touching `core`; if bright grain leaks, retry with pure chromatic contrast.
   const coreAway = split ? distanceFrom(core, w, h) : initAway, coreWithRem = core.slice(), remSeen = new Uint8Array(n);
-  let coreCells = 0;
-  for (let i = 0; i < n; i += 1) if (core[i]) coreCells += 1;
-  const maxRem = Math.max(64, coreCells * 0.95), remReach = split ? Math.max(3, Math.round((5 * fine) / k)) : Math.min(far * 0.45, Math.max((10 * fine) / k, (Math.sqrt(coreCells) * k * 0.28) / k));
+  const coreCells = count(core), maxRem = Math.max(64, coreCells * 0.95), remReach = split ? Math.max(3, Math.round((5 * fine) / k)) : Math.min(far * 0.45, Math.max((10 * fine) / k, (Math.sqrt(coreCells) * k * 0.28) / k));
   const remCut = Math.max(0.22, 2.3 * ground.rawNoise);
   const isChromaRim = (i: number) => { const [m, t] = delta(raw, i); return t > Math.max(0.30, 3.8 * ground.noiseTint + 0.22 * Math.max(0, -m)); };
   const isRem = (i: number) => { const [m, t, off] = delta(raw, i); return isChromaRim(i) || (off > remCut && (t > Math.max(0.16, 2.8 * ground.noiseTint + 0.22 * Math.max(0, -m)) || m > Math.max(0.18, 2.8 * ground.noiseL) || -m > Math.max(1.5, 8 * ground.noiseL))); };
@@ -217,20 +215,18 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
   });
   // A colored rim that runs into something else is followed as far as it looks like the thing it belongs to.
   if (kind !== 'thing') {
-    const own: number[] = [], follow = (nb: number, cur: number) => { if (!coreWithRem[nb] && coreAway[nb]! <= remReach && isChromaRim(nb) && Math.hypot(raw[0][nb]! - raw[0][cur]!, raw[1][nb]! - raw[1][cur]!, raw[2][nb]! - raw[2][cur]!) < 0.5 * rawOff(nb)) { coreWithRem[nb] = 1; own.push(nb); } };
+    const own: number[] = [], follow = (nb: number, cur: number) => { if (!coreWithRem[nb] && coreAway[nb]! <= remReach && isChromaRim(nb) && apart(raw, nb, cur) < 0.5 * rawOff(nb)) { coreWithRem[nb] = 1; own.push(nb); } };
     for (let i = 0; i < n; i += 1) if (core[i]) nbrs(i, w, n, (nb) => follow(nb, i));
     for (let at = 0; at < own.length; at += 1) nbrs(own[at]!, w, n, (nb) => follow(nb, own[at]!));
   }
   const hasRem = coreWithRem.some((v, i) => v !== core[i]), away = hasRem ? distanceFrom(coreWithRem, w, h) : coreAway;
   if (hasRem) sm = blurMasked(coreWithRem, 2.1);
-  let fullCore = coreCells;
-  if (hasRem) { fullCore = 0; for (let i = 0; i < n; i += 1) if (coreWithRem[i]) fullCore += 1; }
-  const fullDiam = Math.sqrt(fullCore) * k;
+  const fullCore = count(coreWithRem), fullDiam = Math.sqrt(fullCore) * k;
 
   // Phase 2: priority downhill flood over the thing's own cast shadow, refusing folds and staying shadows past `shFar`.
   const shDrop = new Float32Array(n), shTint = new Float32Array(n), rawDrop = new Float32Array(n), rawGrad = new Float32Array(n);
   for (let i = 0; i < n; i += 1) { const [m, t] = delta(sm, i); shDrop[i] = -m; shTint[i] = t; rawDrop[i] = -delta(raw, i)[0]; }
-  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) { const i = y * w + x; rawGrad[i] = Math.max(...[i - 1, i + 1, i - w, i + w].map((j) => Math.hypot(raw[0][i]! - raw[0][j]!, raw[1][i]! - raw[1][j]!, raw[2][i]! - raw[2][j]!))); }
+  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) { const i = y * w + x; rawGrad[i] = Math.max(...[i - 1, i + 1, i - w, i + w].map((j) => apart(raw, i, j))); }
   const minDrop = Math.max(0.05, 2.2 * ground.noiseL), uphillSlack = clamp(0.65 * ground.noiseL, 0.014, 0.026), sharpStep = Math.max(0.28, 2.8 * ground.rawNoise);
   const shFar = split ? Math.min(far, (14 * fine) / k) : Math.min(far, Math.max((24 * fine) / k, (fullDiam * 1.05) / k));
   const peakZone = Math.max(2, Math.min(shFar * 0.18, (3.2 * fine) / k)), foreignCut = Math.max(0.38, 3.4 * ground.rawNoise);

@@ -1,5 +1,5 @@
-/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. `thing` is `texture` where a whole thing stood: a model's picture of the place that looks burnt is not used. */
-export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing' | 'thing';
+/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
+export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing';
 
 export interface SelectionFillWorkerRequest {
   readonly kind: SelectionFillKind;

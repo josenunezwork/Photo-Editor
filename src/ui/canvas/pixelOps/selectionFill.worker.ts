@@ -2,7 +2,6 @@ import { setBarsAside } from '@/lib/fill/bareBars';
 import { carryLight } from '@/lib/fill/carriedLight';
 import { fillContentAware, viewForIdea } from '@/lib/fill/contentAwareFill';
 import { pictureOf } from '@/lib/fill/holeView';
-import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { startFromIdea } from '@/lib/fill/startFromIdea';
 import { fillTexture, type TextureFillIdea, type TextureFillImage } from '@/lib/fill/textureFill';
@@ -19,15 +18,15 @@ const scope = self as unknown as {
 let answered: (picture: SelectionFillIdea['picture']) => void = () => undefined;
 
 /** An idea of what stood behind the hole, where the surround alone cannot say and the page has a model to ask. */
-async function ideaFor(image: TextureFillImage, roles: Uint8Array, isThing: boolean): Promise<TextureFillIdea | null> {
+async function ideaFor(image: TextureFillImage, roles: Uint8Array): Promise<TextureFillIdea | null> {
   const view = viewForIdea(image, roles);
   if (!view) return null;
-  const { buffer } = pictureOf(image, roles, view), seen = isThing ? new Uint8Array(buffer.slice(0)) : null;
+  const { buffer } = pictureOf(image, roles, view);
   const picture = await new Promise<SelectionFillIdea['picture']>((resolve) => {
     answered = resolve;
     scope.postMessage({ kind: 'view', view: new Uint8Array(buffer) }, [buffer]);
   });
-  return picture && !(seen && isDarkIdea(seen, picture)) ? startFromIdea(view, picture) : null;
+  return picture && startFromIdea(view, picture);
 }
 
 scope.onmessage = async (event) => {
@@ -43,8 +42,8 @@ scope.onmessage = async (event) => {
     if (kind === 'strokes') {
       filled = fillTexture(image, roles, options);
       if (filled) carryLight({ width, height, data: filled }, roles, native);
-    } else if (kind === 'texture' || kind === 'healing' || kind === 'thing') {
-      const idea = takesIdea ? await ideaFor(image, roles, kind === 'thing') : null;
+    } else if (kind === 'texture' || kind === 'healing') {
+      const idea = takesIdea ? await ideaFor(image, roles) : null;
       if (idea) filled = fillTexture(image, roles, { ...options, idea });
       filled ??= fillContentAware(image, roles, options);
     }

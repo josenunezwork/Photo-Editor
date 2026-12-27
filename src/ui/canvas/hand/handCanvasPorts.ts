@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { HandPlan } from '@/lib/hand/contract';
+import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
@@ -118,7 +119,10 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
     activeWorker.onmessage = ({ data }: MessageEvent<SelectionFillWorkerResponse>) => {
       if (data.kind === 'progress') return;
       if (data.kind === 'view') {
-        void import('@/ui/canvas/pixelOps/fillIdea').then(({ fillIdea }) => fillIdea(data.view, 'if-here', signal, onModelMissing)).catch(() => null).then((picture) => {
+        const seen = data.view.slice();
+        void import('@/ui/canvas/pixelOps/fillIdea').then(({ fillIdea }) => fillIdea(data.view, 'if-here', signal, onModelMissing)).catch(() => null).then((made) => {
+          // Where a whole thing stood, a picture that goes on with its shadow looks burnt.
+          const picture = made && !isDarkIdea(seen, made) ? made : null;
           if (!done) activeWorker.postMessage({ kind: 'idea', picture } satisfies SelectionFillIdea, picture ? [picture.buffer] : []);
         });
         return;
@@ -128,7 +132,7 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: isThing ? 'thing' : 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing };
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
