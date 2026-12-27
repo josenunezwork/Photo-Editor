@@ -19,7 +19,7 @@ export const ASK_NUMBERS_COPY = Object.freeze({
   more: 'Click the next one, or press Done.',
   untouched: 'Your photo is as it was.',
   unread: 'Your photo couldn’t be read just now.',
-  unchanged: 'Nothing changed there. Try another one.',
+  unchanged: 'Nothing got better there, so your photo is as it was. Try another one, or use AI instead.',
   noRim: 'No stain found there. Click its middle, or brush over it.',
   draftFirst: 'Keep or discard the draft on your photo first.',
   group: (count: number) => (count === 0 ? 'No stain found. Click it on your photo, or press Escape to cancel.' : count === 1 ? '1 place found. Press 1 to choose it, or Escape to cancel.' : `${count} places found. Press 1 to ${count} to choose one, or Escape to cancel.`),

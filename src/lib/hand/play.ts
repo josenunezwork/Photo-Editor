@@ -5,6 +5,7 @@ import { formatIgnoredFieldsNote, ignoredStrokeFields } from './ignoredFields';
 import type { ExactAsk } from './exactRun';
 import { withoutBurning } from './burnt';
 import { playColorBack } from './colorBack';
+import { sayTakenBack, spoiledBy } from './neverWorse';
 import { playFocus } from './playFocus';
 import { playHeal } from './playHeal';
 import { playLevel } from './level';
@@ -117,9 +118,10 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
     const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole || stroke.tool === 'level' ? found : null });
-    const patch = all && found && !whole ? await confined(now, all, found, stroke, ports, signal) : all;
+    const laid = all && found && !whole ? await confined(now, all, found, stroke, ports, signal) : all;
+    const spoiled = laid && spoiledBy(now, laid, stroke), patch = spoiled ? null : laid;
     const ignored = ignoredStrokeFields(stroke, { spotFound, lineFound });
-    const baseSay = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
+    const baseSay = spoiled ? sayTakenBack(spoiled, stroke) : all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
     const report: HandReport = {
       tool: stroke.tool, done: patch !== null, say: baseSay + formatIgnoredFieldsNote(ignored), path,
       // Lengths come back in the pixels the program counts in.

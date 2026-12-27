@@ -19,9 +19,9 @@ const MUCH_RIM = 0.22;
 const OTHER = 0.3;
 const SIDES = ['right', 'bottom right', 'bottom', 'bottom left', 'left', 'top left', 'top', 'top right'] as const;
 
-interface Cells { readonly light: Float32Array; readonly warm: Float32Array; readonly cold: Float32Array; /** How much single pixels differ from the cell they lie in. */ readonly rough: Float32Array }
+export interface Cells { readonly light: Float32Array; readonly warm: Float32Array; readonly cold: Float32Array; /** How much single pixels differ from the cell they lie in. */ readonly rough: Float32Array }
 
-function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky: number, w: number, h: number): Cells {
+export function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky: number, w: number, h: number): Cells {
   const n = w * h, light = new Float32Array(n), warm = new Float32Array(n), cold = new Float32Array(n), rough = new Float32Array(n), step = Math.max(1, Math.floor(Math.min(kx, ky) / 5));
   for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
     let r = 0, g = 0, b = 0, m = 0, jumps = 0, last = -1;
