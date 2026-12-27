@@ -5,6 +5,7 @@ import { executePreparedEditorCommand, listAutomationEditorCommands, prepareEdit
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { automationEditorStatus } from '@/lib/automation/recipe/status';
 import { MATCH_COLOR_LUT_ID } from '@/lib/effect/effectName';
+import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -213,6 +214,21 @@ describe('choose-layer and choose-layers commands', () => {
     };
     const listed = listAutomationEditorCommands([...distractors, choose], { limit: 20, query: 'select layer' });
     expect(listed.commands[0]?.id).toBe('editor.layer.choose-layer');
+  });
+
+  it('reveals and focuses the Layers panel when a person runs Choose Layer without parameters', () => {
+    const prevWorkspace = useAgentWorkspaceStore.getState();
+    try {
+      useAgentWorkspaceStore.setState({ ...prevWorkspace, open: true, surface: 'ask', editorPanelsVisible: false, sharedRowAvailable: true, askDockExpanded: false });
+      useEditorStore.setState({ experienceMode: 'essentials', showPanels: false, hiddenPanels: ['layers'], panelDockFocusRequest: null });
+      chooseLayerValueCommand('chooseLayer')();
+      expect(useEditorStore.getState().showPanels).toBe(true);
+      expect(useEditorStore.getState().hiddenPanels).not.toContain('layers');
+      expect(useEditorStore.getState().panelDockFocusRequest?.panel).toBe('layers');
+      expect(agentWorkspaceLeavesDockShown(useAgentWorkspaceStore.getState())).toBe(true);
+    } finally {
+      useAgentWorkspaceStore.setState(prevWorkspace, true);
+    }
   });
 });
 

@@ -1,4 +1,6 @@
 import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
+import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerCommandName } from '@/ui/dialogs/layerCommandRun';
 
@@ -15,7 +17,15 @@ export function layerValueCommand(name: LayerCommandName, open: () => void): (pa
 export function chooseLayerValueCommand(kind: 'chooseLayer' | 'chooseLayers'): (parameters?: unknown) => unknown {
   return (parameters) => {
     const state = useEditorStore.getState();
-    if (!isEditorCommandParameters(parameters)) { state.focusPanel('layers'); return undefined; }
+    if (!isEditorCommandParameters(parameters)) {
+      if (!state.showPanels) state.togglePanels();
+      if (state.hiddenPanels.includes('layers')) state.showPanel('layers');
+      revealEditorDockFromAsk(state);
+      if (state.experienceMode === 'pro') dispatchAutomationPanelCommand('hide');
+      state.focusPanel('layers');
+      state.requestPanelDockFocus('layers');
+      return undefined;
+    }
     const { document } = state;
     return import('@/ui/dialogs/chooseLayerCommand').then(({ runChooseLayerCommand }) => runChooseLayerCommand(kind, document, parameters));
   };
