@@ -1,5 +1,5 @@
-import { AGENT_RECIPE_ACTION_LIMITS_V1 } from '@/lib/automation/agent/recipe/agentRecipeActionLimits';
 import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
+import { MAX_AUTOMATION_TEXT_FONT_SIZE, MIN_AUTOMATION_TEXT_FONT_SIZE } from '@/lib/automation/recipe/recipeValidation';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
 import type { TextAlign } from '@/model/Layer';
@@ -20,6 +20,7 @@ const WORDS_ARRANGEMENT_IDS = ['cover', 'headline', 'story', 'film', 'quote', 'p
 const LONGEST_WORDS = { title: 120, second: 160, small: 80 };
 const SMALLEST_CODE = 48;
 
+const LONGEST_TEXT = 1024;
 const LONGEST_NAME = 120;
 const LONGEST_BADGE = 40;
 /** The whole of it stands in the layer's name, and a longer one makes a code that few phones read. */
@@ -39,8 +40,8 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   'editor.layer.rename-layer': [LAYER, line('name', LONGEST_NAME)],
   'editor.layer.ungroup-layer': [LAYER],
   'editor.layer.add-text-layer': [
-    { kind: 'text', maxLength: AGENT_RECIPE_ACTION_LIMITS_V1.maxTextCharacters, minLength: 1, multiline: true, name: 'words' },
-    whole('size', AGENT_RECIPE_ACTION_LIMITS_V1.minFontSize, AGENT_RECIPE_ACTION_LIMITS_V1.maxFontSize),
+    { kind: 'text', maxLength: LONGEST_TEXT, minLength: 1, multiline: true, name: 'words' },
+    whole('size', MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE),
     color('color'), oneOf('align', ALIGNS), oneOf('place', PLACES), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
   ],
   'editor.layer.words-on-photo': [
