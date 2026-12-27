@@ -80,8 +80,8 @@ export async function closerByFinder(photo: PhotoForFinder, { alpha, height, wid
 
 /** Least of a piece that must lie in what color and edge tell to belong to the same thing: the wall behind a sofa does not. */
 const BELONGS = 0.9;
-/** All of a thing that the outline may be only a part of, as Ask's second click asks for it: the sofa of one cushion. `within` is what color and edge tell, at the photo's own size. Null where the finder sees nothing larger in there. */
-export async function wholeByFinder(photo: PhotoForFinder, { alpha, height, width }: ObjectOutline, within: Uint8Array, signal: AbortSignal): Promise<ObjectOutline | null> {
+/** All of a thing that the outline may be only a part of, as Ask's second click asks for it: the sofa of one cushion. `within` is what color and edge tell. Null where the finder sees nothing larger in there. */
+export async function wholeByFinder(photo: PhotoForFinder, { alpha, height, width }: ObjectOutline, within: ObjectOutline, signal: AbortSignal): Promise<ObjectOutline | null> {
   const [{ wholeThingAsked }, look] = await Promise.all([import('./wholeThingAsked'), photo.readAt(ASK_OBJECT_SELECTOR_EDGE)]);
   if (!look || signal.aborted) return null;
   const whole = await wholeThingAsked({ mark: alpha.map(v => Number(v >= 128)), width, height, pixels: { width: look.width, height: look.height, data: new Uint8ClampedArray(look.data) }, sampleKey: photo.name, signal,
@@ -90,7 +90,7 @@ export async function wholeByFinder(photo: PhotoForFinder, { alpha, height, widt
       if (!piece.ok) return piece;
       const { alpha: on, height: h, width: w } = piece.value;
       let area = 0, inside = 0;
-      on.forEach((v, i) => { if (v) { area += 1; inside += Number(within[Math.floor((Math.floor(i / w) + 0.5) * photo.height / h) * photo.width + Math.floor((i % w + 0.5) * photo.width / w)]! >= 128); } });
+      on.forEach((v, i) => { if (v) { area += 1; inside += Number(within.alpha[Math.floor((Math.floor(i / w) + 0.5) * within.height / h) * within.width + Math.floor((i % w + 0.5) * within.width / w)]! >= 128); } });
       return inside >= area * BELONGS ? piece : { ok: false, reason: 'no-object' };
     } } });
   return whole && { alpha: whole.map(v => v ? 255 : 0), width, height };

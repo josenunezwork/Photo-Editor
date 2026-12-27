@@ -153,13 +153,13 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
   }
   if (!outline) return own;
-  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
+  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
-  if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
+  if (!drawn?.drawn || !marked || (own && fills(own) && !fills(marked))) return own;
   const close = asked && await closerByFinder(photoHere, outline, asked, signal).catch(() => null);
   signal.throwIfAborted();
   if (!ownHere && !close) return marked;
-  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere, ...(close ? { close } : {}) }).catch(() => null);
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.drawn, own: ownHere && { alpha: ownHere, width: w, height: h }, close: close || drawn.drawn }).catch(() => null);
   signal.throwIfAborted();
   return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }
