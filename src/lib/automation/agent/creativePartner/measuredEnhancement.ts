@@ -1,9 +1,18 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import type { MeasuredWish } from './namedProblems';
+import { whiteBalanceOf, type MeasuredWish } from './namedProblems';
 import { linear, type PhotoStatistics } from './photoStatistics';
-import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv } from './photoCorrection';
+import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv, safeNegativeExposureMilliEv } from './photoCorrection';
 
 const LIGHT_STEP = 350;
+/** How far the shadows come up where one side of a photo lies in shade; more turns them gray before it evens the light. */
+const SHADE_LIFT = 750;
+
+/** Bright all over, down to the thing on a light backdrop: more light would only wash the photo out. */
+export function isBrightEnough(stats: PhotoStatistics): boolean {
+  return !stats.draftExposureMilliEv && stats.highlightChannel >= 0.9
+    && (stats.subjectMedianLuminance ?? stats.medianLuminance) >= 0.5 && (stats.darkFraction ?? 1) < 0.2;
+}
+
 /**
  * "It's too dark": nearly every well lit photo, and every well lit face or thing in one, has something close to white, so the
  * brightest things say how much light is missing. Where they are bright already only the rest is lifted.
@@ -24,9 +33,69 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
   ];
 }
 
+/**
+ * "It's too bright": where the photo's light is cut off, about three quarters of a stop too much fell on it. That comes off
+ * everything that still has its drawing; what is cut off cannot come back, and becomes a soft white rather than a flat gray.
+ * White that is meant as white, a backdrop or a page, stays white: there the light comes off everything else.
+ */
+function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  if (stats.standsOnWhite) {
+    return [stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
+      : { kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -105, shoulderPermille: -90, whitePermille: 0 }];
+  }
+  // Curves are for whole photos, and only they have a `brightColor`.
+  if (stats.highlightChannel >= 0.99 && stats.brightColor && !stats.draftBendsTones) {
+    return [{ kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -110, shoulderPermille: -165, whitePermille: -124 }];
+  }
+  return [{ kind: 'exposure', exposureMilliEv: Math.min(-60, safeNegativeExposureMilliEv(stats.safeShadowByte, -LIGHT_STEP)) }];
+}
+
+/**
+ * Light that haze, or a fading print, has laid over everything, in linear light: without it the darkest color of the darkest
+ * things would be near black. Where the darkest is lighter than `most`, it is a pale thing in its own color, and keeps most of it.
+ */
+function veilOf(stats: PhotoStatistics, most: number): number {
+  const darkest = linear(Math.max(0, (stats.safeShadowByte ?? 0) - 1) / 255);
+  return darkest > most ? most * most / darkest : darkest;
+}
+/** Less than this is an ordinary photo's black. */
+const LEAST_VEIL = 0.02;
+/** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
+function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): CreativeAssignmentOperationValueV1 {
+  const white = Math.max(0.72, Math.min(1, linear(stats.highlightChannel) / 0.92));
+  return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
+    shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
+}
+
+/** Yellowed paper is no yellower than this; a brighter color belongs to the thing itself, a wall or skin. */
+const YELLOWED = 0.07;
+/** "Bring back the color": the dyes of a print fade unevenly, so its darks turn gray and red and its whites yellow. */
+function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  const veil = veilOf(stats, 0.06), bright = stats.brightColor;
+  // Nothing has faded, or the draft has mended it already: then the words ask for more color.
+  if (veil < LEAST_VEIL * 0.6 || !bright || stats.draftBendsTones) {
+    const vibrance = Math.min(300, stats.safeVibrancePermille ?? 300);
+    return [{ kind: 'vibrance', vibrancePermille: Math.max(220, vibrance), saturationPermille: 0 }];
+  }
+  const curve = withoutVeil(stats, veil, -70);
+  // A black-and-white print must not get a tint.
+  if ((stats.meanChroma ?? 0) < 0.015) return [curve];
+  const [temperature, tint] = whiteBalanceOf(Math.min(1 + YELLOWED, Math.max(1 / (1 + YELLOWED), bright[0])), Math.min(1 + YELLOWED, Math.max(1 / (1 + 2 * YELLOWED), bright[1])));
+  // The whites show little of the red that has crept into the middle tones.
+  return [curve, { kind: 'temperature', temperaturePermille: Math.round(temperature * 0.9 - 135), tintPermille: Math.round(tint * 0.5) }];
+}
+
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
+  if (wish === 'dim') return lessLight(stats);
+  if (wish === 'faded') return withoutFading(stats);
+  if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
+  // Curves and `brightColor` are for whole photos.
+  if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
+    const veil = veilOf(stats, 0.22);
+    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil)];
+  }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);
   const dark = stats.medianLuminance < 0.09;

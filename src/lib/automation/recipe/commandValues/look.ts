@@ -1,3 +1,4 @@
+import { COLOR_RANGE_MODE_OPTIONS } from '@/lib/color/colorRange';
 import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
 import {
   SCREENSHOT_FRAMES, SCREENSHOT_MAX_CORNERS, SCREENSHOT_MAX_SPACE, SCREENSHOT_SHADOWS, SCREENSHOT_SIZES, SCREENSHOT_SOFTENED_COUNT,
@@ -29,6 +30,14 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   // `groundHeight`, in percent of the photo's height above its lower edge.
   'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), { ...percent('groundHeight'), optional: true }],
   'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
+  // Finds the sky and selects it; nothing is changed when the photo has none.
+  'editor.select.sky': [{ default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) }],
+  // With a box it finds the one thing in it; without one, the subject of the photo.
+  'editor.select.subject': [
+    ...(['x', 'y'] as const).map((name): EditorCommandParamSpec => ({ ...whole(name, 0, 100_000), about: `${name === 'x' ? 'left' : 'upper'} edge of a box around the one thing you want, in pixels of the photo`, optional: true })),
+    ...(['width', 'height'] as const).map((name): EditorCommandParamSpec => ({ ...whole(name, 8, 100_000), about: 'of that box, in pixels of the photo', optional: true })),
+    { default: 'replace', kind: 'enum', name: 'mode', options: COLOR_RANGE_MODE_OPTIONS.map(({ value }) => value) },
+  ],
   // `light` is the light's number: one that is there is changed, the next free number adds one. `x` and `y` go from 0 to 1.
   'editor.image.add-light': [whole('light', 1, MAX_ADDED_LAMPS), share('x'), share('y'), lightValue('strength'), lightValue('size'), lightValue('warmth'), lightValue('softness')],
   // `reference` is the place of an open photo in the row of tabs, from the left.

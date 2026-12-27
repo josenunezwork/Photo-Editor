@@ -35,6 +35,7 @@ import {
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { isMethodPersonFlagFailure, methodProductPointDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -43,8 +44,6 @@ import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, rea
 import { projectMethodFolderSource, sameProjectMethodFolderWitness } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {
   isMarginTextReviewOverride,
-  isMethodPersonFlagFailure,
-  methodProductPointDigest,
   methodReviewFailureDigest,
   projectMethodSource,
   type ProjectMethodReviewOverride,

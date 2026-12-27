@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Undo2, ZoomIn } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ShownBox, ShownPhoto } from '@/lib/automation/generalImage/shownOutline';

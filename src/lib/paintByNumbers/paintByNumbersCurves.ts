@@ -21,6 +21,8 @@ export interface CurveFitOptions {
   readonly cornerAngleRad?: number;
   /** Optional photo bounds so points pinned on the outer frame never drift inward. */
   readonly bounds?: Readonly<{ width: number; height: number }>;
+  /** Optional indices into rawPts that stay exact corners (e.g. ends of straight stretches). */
+  readonly corners?: readonly number[];
 }
 
 const r2 = (v: number): number => Math.round(v * 100) / 100 || 0;
@@ -477,49 +479,56 @@ export function fitCalmCurve(
 
   // Resample to uniform spacing ~ minBend / 4 so corner scales and Gaussian smoothing are isotropic.
   const step = Math.max(1.0, Math.min(3.0, minBend * 0.28));
-  const pts = resamplePolyline(rawPts, closed, step);
-  if (pts.length < 2) return null;
-
-  const corners = detectCorners(pts, closed, cornerAngle, minBend);
   const smoothSigma = minBend * 0.48;
   const tangentLook = Math.max(3, minBend * 0.7);
   const segs: FittedSeg[] = [];
-
-  if (closed && corners.length === 0) {
-    const smooth = smoothSpanGaussian(pts, true, smoothSigma, options.bounds);
-    const n = smooth.length;
-    if (n < 4) return segmentsToSubpath([{ p0: smooth[0]!, c1: null, c2: null, p3: smooth[n - 1]! }], false);
-    const half = Math.floor(n / 2);
-    const spanA = smooth.slice(0, half + 1);
-    const spanB = [...smooth.slice(half), smooth[0]!];
-    const t0 = normalize(smooth[1]!.x - smooth[n - 1]!.x, smooth[1]!.y - smooth[n - 1]!.y);
-    const tHalf = normalize(smooth[(half + 1) % n]!.x - smooth[half - 1]!.x, smooth[(half + 1) % n]!.y - smooth[half - 1]!.y);
-    segs.push(
-      ...fitCubicSpan(spanA, t0, { x: -tHalf.x, y: -tHalf.y }, fitTol),
-      ...fitCubicSpan(spanB, tHalf, { x: -t0.x, y: -t0.y }, fitTol),
-    );
-    return segmentsToSubpath(segs, true);
-  }
-
   const spans: CurvePt[][] = [];
-  if (closed) {
-    const n = pts.length;
-    for (let k = 0; k < corners.length; k += 1) {
-      const a = corners[k]!;
-      const b = corners[(k + 1) % corners.length]!;
-      const span: CurvePt[] = [];
-      let idx = a;
-      while (true) {
-        span.push(pts[idx]!);
-        if (idx === b && span.length > 1) break;
-        idx = (idx + 1) % n;
-        if (span.length > n + 1) break;
-      }
-      spans.push(span);
+
+  const forced = options.corners?.length
+    ? [...new Set(closed ? options.corners : [0, ...options.corners, rawPts.length - 1])]
+      .filter((i) => i >= 0 && i < rawPts.length).sort((a, b) => a - b)
+    : null;
+  if (forced && forced.length > 0) {
+    const m = rawPts.length;
+    const count = closed ? forced.length : forced.length - 1;
+    for (let k = 0; k < count; k += 1) {
+      const a = forced[k]!; const b = forced[(k + 1) % forced.length]!;
+      const part: CurvePt[] = !closed ? rawPts.slice(a, b + 1) : [];
+      if (closed) { let idx = a; while (true) { part.push(rawPts[idx]!); if (idx === b && part.length > 1) break; idx = (idx + 1) % m; if (part.length > m + 1) break; } }
+      if (part.length <= 2) { spans.push(part); continue; }
+      const sub = resamplePolyline(part, false, step);
+      const subCorners = detectCorners(sub, false, cornerAngle, minBend);
+      for (let j = 0; j < subCorners.length - 1; j += 1) spans.push(sub.slice(subCorners[j]!, subCorners[j + 1]! + 1));
     }
   } else {
-    for (let k = 0; k < corners.length - 1; k += 1) {
-      spans.push(pts.slice(corners[k]!, corners[k + 1]! + 1));
+    const pts = resamplePolyline(rawPts, closed, step);
+    if (pts.length < 2) return null;
+    const corners = detectCorners(pts, closed, cornerAngle, minBend);
+    if (closed && corners.length === 0) {
+      const smooth = smoothSpanGaussian(pts, true, smoothSigma, options.bounds);
+      const n = smooth.length;
+      if (n < 4) return segmentsToSubpath([{ p0: smooth[0]!, c1: null, c2: null, p3: smooth[n - 1]! }], false);
+      const half = Math.floor(n / 2);
+      const spanA = smooth.slice(0, half + 1);
+      const spanB = [...smooth.slice(half), smooth[0]!];
+      const t0 = normalize(smooth[1]!.x - smooth[n - 1]!.x, smooth[1]!.y - smooth[n - 1]!.y);
+      const tHalf = normalize(smooth[(half + 1) % n]!.x - smooth[half - 1]!.x, smooth[(half + 1) % n]!.y - smooth[half - 1]!.y);
+      segs.push(
+        ...fitCubicSpan(spanA, t0, { x: -tHalf.x, y: -tHalf.y }, fitTol),
+        ...fitCubicSpan(spanB, tHalf, { x: -t0.x, y: -t0.y }, fitTol),
+      );
+      return segmentsToSubpath(segs, true);
+    }
+    if (closed) {
+      const n = pts.length;
+      for (let k = 0; k < corners.length; k += 1) {
+        const a = corners[k]!; const b = corners[(k + 1) % corners.length]!;
+        const span: CurvePt[] = []; let idx = a;
+        while (true) { span.push(pts[idx]!); if (idx === b && span.length > 1) break; idx = (idx + 1) % n; if (span.length > n + 1) break; }
+        spans.push(span);
+      }
+    } else {
+      for (let k = 0; k < corners.length - 1; k += 1) spans.push(pts.slice(corners[k]!, corners[k + 1]! + 1));
     }
   }
 

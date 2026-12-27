@@ -16,7 +16,7 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
-import { isMethodOutlineFailure, isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { isMethodOutlineFailure, isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/library/photoMeasurementCache';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';

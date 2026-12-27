@@ -2,7 +2,7 @@ import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/datab
 import { rememberEncodedCandidate } from '@/lib/automation/project/jobs/projectMethodCandidateCodec';
 import { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
 import { projectMethodSourceInput, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { methodShownOutlineDigest } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { methodShownOutlineDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';

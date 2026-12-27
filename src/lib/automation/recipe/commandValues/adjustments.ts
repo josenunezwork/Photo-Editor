@@ -96,6 +96,7 @@ interface NumberMeta {
 const PARAM_NOTES: Readonly<Record<string, NumberMeta>> = {
   'box-blur:radiusX': { about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' },
   'box-blur:radiusY': { about: 'pixels of the photo; set both radiusX and radiusY for an even blur', unit: 'px' },
+  'brightness-contrast:brightness': { about: '0.1 goes 5 percent of the way to white, -0.1 to black; pale areas get lighter only with larger values' },
   'clouds:detail': { about: 'layers of fine detail; higher values add more texture' },
   'clouds:scale': { about: 'pattern size; higher values draw larger clouds' },
   'color-temperature:temperature': { about: 'positive warms, negative cools; 0.25 is 25 percent' },
