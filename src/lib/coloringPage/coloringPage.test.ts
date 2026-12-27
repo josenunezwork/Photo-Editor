@@ -158,11 +158,10 @@ describe('Coloring Page & Paint by Numbers', () => {
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
         const idx = y * w + x;
-        flatDark[idx * 4] = 16;
-        flatDark[idx * 4 + 1] = 16;
-        flatDark[idx * 4 + 2] = 18;
-        flatDark[idx * 4 + 3] = 255;
-        if (x > 50 && x < 110 && y > 30 && y < 90) subjectAlpha[idx] = 255;
+        // A thing that just shows in the dark.
+        const inside = x > 50 && x < 110 && y > 30 && y < 90;
+        flatDark.set(inside ? [30, 30, 32, 255] : [16, 16, 18, 255], idx * 4);
+        if (inside) subjectAlpha[idx] = 255;
       }
     }
 

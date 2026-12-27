@@ -72,14 +72,14 @@ function evidenceAtHalf(lab: LabPlanes, w: number, h: number, reach: number): (x
 const isRim = (mask: Uint8Array, w: number, h: number, i: number, reach: number) => { const x = i % w; const v = mask[i]; return (x >= reach && mask[i - reach] !== v) || (x < w - reach && mask[i + reach] !== v) || (i >= reach * w && mask[i - reach * w] !== v) || (i < (h - reach) * w && mask[i + reach * w] !== v); };
 
 /** The found subject at this size, unless its outline runs where the photo shows no edge. */
-function trustedSubject(guide: ColoringPageSubjectGuide | null, evidence: Float32Array, w: number, h: number): Uint8Array | null {
+function trustedSubject(guide: ColoringPageSubjectGuide | null, evidence: Float32Array, contrast: number, w: number, h: number): Uint8Array | null {
   if (!guide?.subjectAlpha || guide.subjectAlpha.length !== guide.width * guide.height) return null;
   const mask = new Uint8Array(w * h); let area = 0;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const inside = guide.subjectAlpha[Math.floor((y * guide.height) / h) * guide.width + Math.floor((x * guide.width) / w)]! >= 128 ? 1 : 0; mask[y * w + x] = inside; area += inside; }
   if (area < 0.01 * w * h || area > 0.92 * w * h) return null;
   if (guide.userPicked) return mask;
   let rim = 0; let held = 0;
-  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.05) held += 1; }
+  for (let i = 0; i < w * h; i += 1) if (isRim(mask, w, h, i, 1)) { rim += 1; if (evidence[i]! > 0.05 * contrast) held += 1; }
   return held >= (guide.faceBoxes?.length ? 0.4 : 0.75) * rim ? mask : null;
 }
 
@@ -102,7 +102,7 @@ export function readPhotoLines(rgba: Uint8Array | Uint8ClampedArray, srcW: numbe
   const wide = new Float32Array(n);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; const m = mid(x, y); const f = far(x, y); wide[i] = Math.min(m * 0.5 + f * 0.25, near.strength[i]! * 1.2); near.strength[i] = Math.max(near.strength[i]! * 0.42 + m * 0.38 + f * 0.2, near.strength[i]! * 0.75); }
   const ranked = near.strength.filter((_, i) => i % 23 === 0).sort(); const contrast = Math.max(0.45, Math.min(1, ranked[Math.floor(ranked.length * 0.97)]! / 0.13));
-  const subject = trustedSubject(guide, near.strength, w, h);
+  const subject = trustedSubject(guide, near.strength, contrast, w, h);
   // The subject's outline is one line: what runs close beside it, a welt or a rim of light, steps back.
   const exact = subject !== null && Boolean(guide?.userPicked || guide?.faceBoxes?.length);
   if (subject && exact) for (let i = 0; i < n; i += 1) near.strength[i] = isRim(subject, w, h, i, 2) ? near.strength[i]! * 1.5 + 0.03 : isRim(subject, w, h, i, Math.round(13 * scale)) ? near.strength[i]! * 0.35 : near.strength[i]!;

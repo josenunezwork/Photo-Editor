@@ -34,16 +34,16 @@ function computeGrad({ width: w, height: h, L, a, b }: OklabImage): Float32Array
   return grad;
 }
 
-function smoothOklab({ width: w, height: h, L, a, b }: OklabImage, r: number, eps: number, protect: Uint8Array | null, keepDark: boolean): OklabImage {
+function smoothOklab({ width: w, height: h, L, a, b }: OklabImage, r: number, eps: number, protect: Uint8Array | null): OklabImage {
   const blur = (s: Float32Array, rad = r) => boxBlurSeparable(s, w, h, rad);
   let gL = blur(blur(L), Math.max(1, r >> 1)); let gA = blur(blur(a), Math.max(1, r >> 1)); let gB = blur(blur(b), Math.max(1, r >> 1));
-  if (protect || keepDark) { const fL = blur(L, 1); const fA = blur(a, 1); const fB = blur(b, 1); for (let i = 0; i < w * h; i += 1) if (protect?.[i] || (keepDark && fL[i]! < 0.3 && gL[i]! - fL[i]! > 0.14)) { gL[i] = fL[i]!; gA[i] = fA[i]!; gB[i] = fB[i]!; } }
+  if (protect) { const fL = blur(L, 1); const fA = blur(a, 1); const fB = blur(b, 1); for (let i = 0; i < w * h; i += 1) if (protect[i]) { gL[i] = fL[i]!; gA[i] = fA[i]!; gB[i] = fB[i]!; } }
   const step = (guide: Float32Array, src: Float32Array, e: number) => { const { slopes, bases } = fitGuidedField(guide, src, e, blur); const out = new Float32Array(w * h); for (let i = 0; i < w * h; i += 1) out[i] = slopes[i]! * guide[i]! + bases[i]!; return out; };
   for (let i = 0; i < 3; i += 1) { gL = step(gL, L, eps); gA = step(gA, a, eps * 0.22); gB = step(gB, b, eps * 0.22); }
   return { width: w, height: h, L: gL, a: gA, b: gB };
 }
 
-function quantize({ width: w, height: h, L, a, b }: OklabImage, kT: number, active: Uint8Array | null, sub: Uint8Array | null, distinct: boolean) {
+function quantize({ width: w, height: h, L, a, b }: OklabImage, kT: number, active: Uint8Array | null, sub: Uint8Array | null) {
   const n = w * h; const st = Math.max(1, Math.floor(Math.sqrt(n / 10_000))); const idx: number[] = []; const wt: number[] = [];
   for (let y = st >> 1; y < h; y += st) for (let x = st >> 1; x < w; x += st) { const i = y * w + x; if (!active || active[i]) { idx.push(i); wt.push((1 + ((sub?.[i] ?? 0) >= 128 ? 1.4 : 0)) * (1 + Math.min(2.2, Math.hypot(a[i]!, b[i]!) * 9))); } }
   if (!idx.length) return { labels: new Int32Array(n).fill(-1), palette: [labToColor(1, 0, 0)] };
@@ -53,7 +53,7 @@ function quantize({ width: w, height: h, L, a, b }: OklabImage, kT: number, acti
   for (let c = 1; c < kT; c += 1) {
     let bi = -1; let bv = 0;
     for (let i = 0; i < idx.length; i += 1) { const p = idx[i]!; const d = oklabDistSq(L[p]!, a[p]!, b[p]!, cL[c - 1]!, cA[c - 1]!, cB[c - 1]!); if (d < minD[i]!) minD[i] = d; if (minD[i]! * wt[i]! > bv) { bv = minD[i]! * wt[i]!; bi = i; } }
-    if (bi < 0 || minD[bi]! < (distinct ? 0.00004 : 0.00012)) break;
+    if (bi < 0 || minD[bi]! < 0.00004) break;
     const p = idx[bi]!; cL[k] = L[p]!; cA[k] = a[p]!; cB[k] = b[p]!; k += 1;
   }
   const sL = new Float64Array(k); const sA = new Float64Array(k); const sB = new Float64Array(k); const sW = new Float64Array(k);
@@ -161,12 +161,12 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   if ((subjectOnly || guide?.userPicked) && subjectMask) for (let i = 0; i < n; i += 1) if (subjectMask[i]! >= 128 && (!activeMask || activeMask[i])) thingMap[i] = 1;
 
   onProgress?.(0.2);
-  const smoothed = smoothOklab(original, Math.max(2, Math.round((options.kind === 'coloring' ? 5 : 6) - t * 2.4)), (options.kind === 'coloring' ? 0.0055 : 0.008) * (1.2 - t * 0.45), protectMask, options.kind === 'coloring');
+  const smoothed = smoothOklab(original, Math.max(2, Math.round((6) - t * 2.4)), (0.008) * (1.2 - t * 0.45), protectMask);
   const grad = computeGrad(smoothed);
   for (let i = 0; i < n; i += 1) grad[i] = Math.max(grad[i]!, fineGrad[i]! * 0.65);
   onProgress?.(0.45);
-  const reqColors = options.kind === 'paint-by-numbers' ? Math.max(PAINT_COLORS_MIN, Math.min(PAINT_COLORS_MAX, Math.round(Number.isFinite(options.colorCount) ? options.colorCount : 14))) : Math.round(12 + t * 12);
-  const { labels: rawLabels, palette } = quantize(smoothed, reqColors, activeMask, subjectMask, options.kind === 'paint-by-numbers');
+  const reqColors = Math.max(PAINT_COLORS_MIN, Math.min(PAINT_COLORS_MAX, Math.round(Number.isFinite(options.colorCount) ? options.colorCount : 14)));
+  const { labels: rawLabels, palette } = quantize(smoothed, reqColors, activeMask, subjectMask);
   const labelMap = rawLabels;
   const smooth3x3 = (passes: number) => {
     const tmp = new Int32Array(n); const cnt = new Map<number, number>();
@@ -182,14 +182,14 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
       labelMap.set(tmp);
     }
   };
-  smooth3x3(options.kind === 'paint-by-numbers' ? (t < 0.35 ? 3 : 2) : (t < 0.35 ? 2 : 1));
+  smooth3x3(t < 0.35 ? 3 : 2);
 
   const ptPerPx = computeColoringPagePdfLayout({ kind: 'paint-by-numbers', width: w, height: h }, options.paperSize).artRectPt.width / Math.max(1, w);
   const outerPx = Math.max(1, Math.max(w, h) * (0.0032 - t * 0.001));
   const strictRad = Math.max(6.8, (7.2 * 0.74 + Math.max(0.95, Math.min(3.4, outerPx * ptPerPx)) * 0.55 + 1.5) / Math.max(1e-4, ptPerPx));
-  const minRad = options.kind === 'paint-by-numbers' ? Math.max(strictRad, (11.8 - t * 5.2) / Math.max(1e-4, ptPerPx)) : 3.4 - t * 2.1;
-  const minAreaPx = Math.max(22, Math.round(n * (options.kind === 'coloring' ? 0.006 * 0.08 ** t : 0.0046 * 0.095 ** t)));
-  const strongT = options.kind === 'coloring' ? 0.068 - t * 0.018 : 0.032 - t * 0.01;
+  const minRad = Math.max(strictRad, (11.8 - t * 5.2) / Math.max(1e-4, ptPerPx));
+  const minAreaPx = Math.max(22, Math.round(n * (0.0046 * 0.095 ** t)));
+  const strongT = 0.032 - t * 0.01;
   let regionMap = new Int32Array(n).fill(-1); let regions: Region[] = []; let distSq = new Float32Array(n);
 
   const mergePass = (strictOnly: boolean): boolean => {
@@ -206,7 +206,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
     const cSub = Float64Array.from(regions, (r) => r.subHits);
     const find = (x: number): number => { let c = x; while (par[c] !== c) c = par[c]!; return c; };
     const join = (ch: number, tg: number) => { par[ch] = tg; cPx[tg]! += cPx[ch]!; cL[tg]! += cL[ch]!; cA[tg]! += cA[ch]!; cB[tg]! += cB[ch]!; cSub[tg]! += cSub[ch]!; };
-    const colCnt = options.kind === 'paint-by-numbers' && !strictOnly ? new Int32Array(Math.max(1, palette.length)) : null;
+    const colCnt = !strictOnly ? new Int32Array(Math.max(1, palette.length)) : null;
     let alive = 0; if (colCnt) for (const r of regions) if (r.colorIndex >= 0 && r.colorIndex < colCnt.length) { if (colCnt[r.colorIndex] === 0) alive += 1; colCnt[r.colorIndex]! += 1; }
     let merges = 0; const order = regions.map((_, i) => i).sort((u, v) => regions[u]!.pixels - regions[v]!.pixels);
     const crossSub = (ru: number, rv: number) => {
@@ -217,7 +217,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
 
     // Pass 1: Collapse thin transition/anti-aliasing halo ribbons sandwiched between two contrasting neighbors so no double lines form.
     if (!strictOnly) {
-      const haloMaxRad = options.kind === 'coloring' ? 8.2 - t * 1.4 : Math.max(strictRad * 0.92, 8.5 - t * 1.4);
+      const haloMaxRad = Math.max(strictRad * 0.92, 8.5 - t * 1.4);
       for (const rid of order) {
         const reg = regions[rid]!; const nb = adj.get(rid);
         if (find(rid) !== rid || !nb || nb.size < 2 || reg.inscribedRadius > haloMaxRad || reg.pixels > n * 0.04) continue;
@@ -251,41 +251,18 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
       if (strictOnly ? reg.inscribedRadius >= strictRad : reg.pixels >= minAreaPx && reg.inscribedRadius >= minRad) continue;
       if (colCnt && alive <= Math.max(PAINT_COLORS_MIN, Math.round(reqColors * 0.85)) && reg.colorIndex >= 0 && colCnt[reg.colorIndex] === 1 && reg.inscribedRadius >= strictRad && reg.pixels >= 48) continue;
       let best = -1; let bestSc = Infinity; const rL = cL[rid]! / cPx[rid]!; const rA = cA[rid]! / cPx[rid]!; const rB = cB[rid]! / cPx[rid]!;
-      for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid) continue; const sameT = regions[rn]!.thingId === reg.thingId; if (!strictOnly && !sameT && (options.kind === 'paint-by-numbers' ? reg.inscribedRadius >= strictRad * 0.92 : reg.pixels >= Math.max(16, minAreaPx * 0.14))) continue; const sc = (oklabDistSq(rL, rA, rB, cL[rn]! / cPx[rn]!, cA[rn]! / cPx[rn]!, cB[rn]! / cPx[rn]!) * 1.3 + (e.gradSum / e.len) * 0.55) / (1 + Math.min(0.8, e.len * 0.008)) + (sameT ? 0 : 0.6) + (crossSub(rid, rn) ? 0.35 : 0); if (sc < bestSc) { bestSc = sc; best = rn; } }
+      for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid) continue; const sameT = regions[rn]!.thingId === reg.thingId; if (!strictOnly && !sameT && reg.inscribedRadius >= strictRad * 0.92) continue; const sc = (oklabDistSq(rL, rA, rB, cL[rn]! / cPx[rn]!, cA[rn]! / cPx[rn]!, cB[rn]! / cPx[rn]!) * 1.3 + (e.gradSum / e.len) * 0.55) / (1 + Math.min(0.8, e.len * 0.008)) + (sameT ? 0 : 0.6) + (crossSub(rid, rn) ? 0.35 : 0); if (sc < bestSc) { bestSc = sc; best = rn; } }
       if (best >= 0) { join(rid, best); if (colCnt && reg.colorIndex >= 0 && --colCnt[reg.colorIndex]! === 0) alive -= 1; merges += 1; }
     }
 
-    // Pass 3 (Coloring Page): Dissolve smooth wall/sky/skin shading ramps in lowest-edge-first order without crossing subject edges.
-    if (options.kind === 'coloring' && !strictOnly) {
-      const pairs: Array<{ u: number; v: number; score: number; face: boolean; flat: boolean }> = [];
-      for (const [u, nb] of adj) for (const [v, e] of nb) {
-        if (u >= v) continue; const ru = find(u); const rv = find(v); if (ru === rv || regions[ru]!.thingId !== regions[rv]!.thingId || crossSub(ru, rv)) continue;
-        const mg = e.gradSum / e.len; const ss = e.strong / e.len; const uL = cL[ru]! / cPx[ru]!; const vL = cL[rv]! / cPx[rv]!;
-        const dc = Math.hypot(cA[ru]! / cPx[ru]! - cA[rv]! / cPx[rv]!, cB[ru]! / cPx[ru]! - cB[rv]! / cPx[rv]!); const dl = Math.abs(uL - vL);
-        const faceSkin = regions[u]!.faceHits / regions[u]!.pixels >= 0.45 && regions[v]!.faceHits / regions[v]!.pixels >= 0.45 && uL > 0.36 && vL > 0.36 && dc < 0.052 && dl < 0.28 && mg < 0.095;
-        const flat = mg < 0.025 && ss <= 0.07 && dc < 0.026 && dl < 0.3;
-        const ramp = mg < 0.038 - t * 0.011 && ss < 0.15 - t * 0.04 && dc < 0.022 - t * 0.005 && dl < 0.12 - t * 0.025;
-        if (faceSkin || flat || ramp) pairs.push({ u, v, score: (faceSkin ? -2 : flat ? -1 : 0) + mg + dc * 1.4 + dl * 0.2, face: faceSkin, flat });
-      }
-      pairs.sort((x, y) => x.score - y.score);
-      for (const p of pairs) {
-        const ru = find(p.u); const rv = find(p.v); if (ru === rv || crossSub(ru, rv)) continue;
-        const dc = Math.hypot(cA[ru]! / cPx[ru]! - cA[rv]! / cPx[rv]!, cB[ru]! / cPx[ru]! - cB[rv]! / cPx[rv]!);
-        const dl = Math.abs(cL[ru]! / cPx[ru]! - cL[rv]! / cPx[rv]!);
-        if (!p.face && (dc >= (p.flat ? 0.036 : 0.028) || dl >= (p.flat ? 0.32 : 0.15))) continue;
-        if (cPx[ru]! >= cPx[rv]!) join(rv, ru); else join(ru, rv);
-        merges += 1;
-      }
-      for (const rid of order) { const reg = regions[rid]!; const nb = adj.get(rid); if (find(rid) === rid && !reg.touchesFrame && nb?.size === 1) { const [[nid, e]] = [...nb.entries()] as [[number, { len: number; gradSum: number; strong: number }]]; const rn = find(nid); if (rn !== rid && regions[rn]!.thingId === reg.thingId && !crossSub(rid, rn) && reg.pixels < minAreaPx * (3.0 - t) && e.gradSum / e.len < 0.1) { join(rid, rn); merges += 1; } } }
-    }
     if (!merges) return false;
     for (let i = 0; i < n; i += 1) { const rid = regionMap[i]!; if (rid < 0) continue; const rt = find(rid); if (rt !== rid) { labelMap[i] = regions[rt]!.colorIndex; thingMap[i] = regions[rt]!.thingId; } }
     return true;
   };
 
   onProgress?.(0.62);
-  for (let r = 0; r < (options.kind === 'paint-by-numbers' ? 8 : 6); r += 1) { if (signal?.aborted) throw new ColoringPageCancelledError(); if (!mergePass(false)) break; if (r === 0) smooth3x3(1); }
-  if (options.kind === 'paint-by-numbers') { for (let k = 0; k < 10 && mergePass(true); k += 1) { /* sweep tiny PBN fields */ } smooth3x3(1); for (let k = 0; k < 4 && mergePass(true); k += 1) { /* final sweep */ } }
+  for (let r = 0; r < 8; r += 1) { if (signal?.aborted) throw new ColoringPageCancelledError(); if (!mergePass(false)) break; if (r === 0) smooth3x3(1); }
+  { for (let k = 0; k < 10 && mergePass(true); k += 1) { /* sweep tiny PBN fields */ } smooth3x3(1); for (let k = 0; k < 4 && mergePass(true); k += 1) { /* final sweep */ } }
   ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, subjectMask, smoothed));
 
   let namedPalette: PaintPaletteEntry[] = []; let numbers: FieldNumberPlacement[] = []; let referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null = null;
