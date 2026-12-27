@@ -63,6 +63,20 @@ describe('photoFilmPlan', () => {
     expect(lowCenter.y).toBeLessThanOrEqual(headTopPx);
   });
 
+  it('shows a photo whole when a wide frame would cut the head, and fills the frame when it fits', () => {
+    const near = { focusX: 0.5, focusY: 0.45, safeTopY: 0.08, safeBottomY: 0.72, safeLeftX: 0.2, safeRightX: 0.8 };
+    for (const variation of [0, 1, 2, 3, 4]) {
+      const { endCrop, startCrop } = planPhotoMotion(0, variation, 2000, 2500, 16 / 9, near);
+      for (const crop of [startCrop, endCrop]) {
+        expect(crop.y).toBeLessThanOrEqual(near.safeTopY * 2500);
+        expect(crop.y + crop.height).toBeGreaterThanOrEqual(near.safeBottomY * 2500);
+        expect(crop.width / crop.height).toBeCloseTo(16 / 9, 3);
+        expect(crop.x + crop.width / 2).toBeCloseTo(1000, 3);
+      }
+    }
+    expect(planPhotoMotion(0, 0, 2000, 2500, 9 / 16, near).startCrop.width).toBeLessThanOrEqual(2000);
+  });
+
   it('produces varied calm moves when pressing Different and avoids consecutive duplicates', () => {
     const subject = { focusX: 0.55, focusY: 0.42 };
     const seq0 = Array.from({ length: 8 }, (_, i) => planPhotoMotion(i, 0, 1920, 1280, 16 / 9, subject).move);

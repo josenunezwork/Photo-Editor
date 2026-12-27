@@ -79,6 +79,7 @@ export const PHOTO_FILM_COPY = {
     return percent === null ? `${base}…` : `${base} · ${percent.toString()}%`;
   },
   cancel: 'Cancel',
+  close: 'Close',
   savedNotice: (name: string) => `Saved ${name}`,
   savedWithoutSoundNotice: (name: string) => `Saved ${name} without sound.`,
   encodeFailed: 'Could not make the film file. Try again or pick another format.',

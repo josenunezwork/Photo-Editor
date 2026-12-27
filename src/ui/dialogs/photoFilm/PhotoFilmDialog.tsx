@@ -944,7 +944,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
                 onClick={handleCancelWork}
                 type="button"
               >
-                {COPY.cancel}
+                {savedNoticeOn && !saving ? COPY.close : COPY.cancel}
               </button>
               <button
                 className={DIALOG_SUBMIT_BUTTON_CLASS}

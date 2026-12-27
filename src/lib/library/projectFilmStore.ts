@@ -68,6 +68,7 @@ function decodeSubject(value: unknown): PhotoSubjectFrame | undefined {
     ...(safeBottomY !== undefined ? { safeBottomY } : {}),
     ...(safeLeftX !== undefined ? { safeLeftX } : {}),
     ...(safeRightX !== undefined ? { safeRightX } : {}),
+    ...(value.isObject === true ? { isObject: true } : {}),
     ...(fromSubjectModel ? { fromSubjectModel } : {}),
   };
 }

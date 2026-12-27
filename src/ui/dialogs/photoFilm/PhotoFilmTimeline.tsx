@@ -27,6 +27,7 @@ const PX_PER_SEC = 29;
 const TITLE_CHIP_PX = 42;
 const CLOSING_CHIP_PX = 42;
 const GAP_PX = 4;
+const PLAYHEAD_MARGIN_PX = 48;
 
 export interface PhotoFilmTimelineHandle {
   setPlayheadTime(timeSec: number): void;
@@ -53,6 +54,7 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
   ref,
 ) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
@@ -72,6 +74,7 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
     readonly startX: number;
     readonly startDuration: number;
   } | null>(null);
+  const lastXRef = useRef(0);
 
   // Maps timeline seconds cleanly to horizontal pixel position along the strip.
   const timeToTrackX = useCallback((timeSec: number): number => {
@@ -111,7 +114,16 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
     setPlayheadTime(timeSec: number) {
       const marker = playheadRef.current;
       if (!marker) return;
-      marker.style.transform = `translate3d(${Math.round(timeToTrackX(timeSec)).toString()}px, 0, 0)`;
+      const x = Math.round(timeToTrackX(timeSec));
+      marker.style.transform = `translate3d(${x.toString()}px, 0, 0)`;
+      // A long strip turns its page when the playhead crosses an edge, never under a person's hand.
+      const scroller = scrollerRef.current;
+      const crossed = lastXRef.current !== x;
+      lastXRef.current = x;
+      if (!scroller || !crossed || dragOriginRef.current || resizeOriginRef.current || scroller.matches(':hover')) return;
+      if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - PLAYHEAD_MARGIN_PX) {
+        scroller.scrollLeft = Math.max(0, x - PLAYHEAD_MARGIN_PX);
+      }
     },
   }), [timeToTrackX]);
 
@@ -168,7 +180,7 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
       return;
     }
     const seg = timeline.segments[index];
-    if (seg) onSeek(seg.startSec + 0.02);
+    if (seg) onSeek(seg.startSec + seg.fadeInSec);
   };
 
   const handleTilePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -226,7 +238,7 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       const seg = timeline.segments[index];
-      if (seg) onSeek(seg.startSec + 0.02);
+      if (seg) onSeek(seg.startSec + seg.fadeInSec);
     }
   };
 
@@ -246,6 +258,7 @@ export const PhotoFilmTimeline = memo(forwardRef<PhotoFilmTimelineHandle, PhotoF
       aria-label={COPY.timelineLabel}
       className="relative overflow-x-auto rounded-floating bg-control-fill px-2.5 py-2 shadow-[inset_0_0_0_1px_var(--control-hairline)]"
       data-photo-film-timeline=""
+      ref={scrollerRef}
       role="region"
     >
       <div className="relative flex w-max items-stretch gap-1" ref={trackRef}>

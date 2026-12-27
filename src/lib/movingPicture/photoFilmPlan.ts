@@ -23,6 +23,8 @@ export const MAX_GIF_FILM_DURATION_SEC = 25;
 export const FILM_GIF_FPS = 15;
 export const FILM_MP4_FPS = MP4_FPS;
 export const FILM_AUDIO_FADE_OUT_SEC = 2.0;
+/** The closest a calm movement comes, so what fits at rest still fits at its end. */
+const WHOLE_PHOTO_ZOOM_ROOM = 1.1;
 
 export interface FilmTempoSpec {
   readonly photoSec: number;
@@ -73,6 +75,8 @@ export interface PhotoSubjectFrame {
   readonly safeLeftX?: number;
   /** Normalized 0..1 right edge of face/head so narrow tall crops never slice a face horizontally. */
   readonly safeRightX?: number;
+  /** The bounds are of a thing, not of a head: a little of it may leave the frame. */
+  readonly isObject?: boolean;
   /** True once Select Subject (or face detection) has refined this photo. */
   readonly fromSubjectModel?: boolean;
 }
@@ -180,9 +184,26 @@ export function filmFrameCount(totalDurationSec: number, format: MovingPictureFo
 }
 
 /**
- * Computes a crop rectangle strictly inside `[0, srcW] × [0, srcH]` matching `outAspect`
+ * True when a frame filled by the photo would cut what matters: any of a head, or more than a fifth of a thing.
+ * Such a photo is shown whole instead, and the renderer lays its own soft colors beside it.
+ */
+export function showsWholePhoto(srcW: number, srcH: number, outAspect: number, subject: PhotoSubjectFrame): boolean {
+  const { safeBottomY, safeLeftX, safeRightX, safeTopY } = subject;
+  if (safeTopY === undefined || safeBottomY === undefined || safeLeftX === undefined || safeRightX === undefined) return false;
+  const shown = subject.isObject ? 0.8 : 1;
+  const seenW = Math.min(1, (srcH * outAspect) / srcW) / WHOLE_PHOTO_ZOOM_ROOM;
+  const seenH = Math.min(1, srcW / outAspect / srcH) / WHOLE_PHOTO_ZOOM_ROOM;
+  // Only the side that the shape cuts can ask for the whole photo.
+  return srcW / srcH > outAspect
+    ? (safeRightX - safeLeftX) * shown > seenW
+    : (safeBottomY - safeTopY) * shown > seenH;
+}
+
+/**
+ * Computes a crop rectangle inside `[0, srcW] × [0, srcH]` matching `outAspect`
  * at `scale >= 1`, centered on `(centerX, centerY)` while NEVER cutting off a detected head
- * (`safeTopY`..`safeBottomY`).
+ * (`safeTopY`..`safeBottomY`). When the head does not fit, the rectangle holds the whole photo and
+ * reaches past two of its sides (`showsWholePhoto`).
  */
 export function computeHeadSafeCropRect(
   srcW: number,
@@ -198,8 +219,9 @@ export function computeHeadSafeCropRect(
   const aspect = Number.isFinite(outAspect) && outAspect > 0 ? outAspect : w / h;
   const srcAspect = w / h;
 
-  const baseW = srcAspect > aspect ? h * aspect : w;
-  const baseH = srcAspect > aspect ? h : w / aspect;
+  const byHeight = srcAspect > aspect !== showsWholePhoto(w, h, aspect, subject);
+  const baseW = byHeight ? h * aspect : w;
+  const baseH = byHeight ? h : w / aspect;
   const safeScale = Math.max(1, scale);
   const cropW = baseW / safeScale;
   const cropH = baseH / safeScale;
@@ -248,6 +270,8 @@ export function computeHeadSafeCropRect(
     }
   }
 
+  if (cropW > w) x = (w - cropW) / 2;
+  if (cropH > h) y = (h - cropH) / 2;
   return { x, y, width: cropW, height: cropH };
 }
 
@@ -289,7 +313,9 @@ export function planPhotoMotion(
   motionAmount = 1.0,
 ): PlannedPhotoMotion {
   const h = hashSeed(index, variation);
-  const move = MOVE_POOL[resolvedMoveIndex(index, variation)]!;
+  const planned = MOVE_POOL[resolvedMoveIndex(index, variation)]!;
+  // A photo that stands whole has no room to drift, so it only comes closer.
+  const move = planned.startsWith('drift') && showsWholePhoto(srcW, srcH, outAspect, subject) ? 'zoom-in' : planned;
 
   const fx = clamp(subject.focusX, 0.1, 0.9);
   const fy = clamp(subject.focusY, 0.1, 0.9);
@@ -537,7 +563,7 @@ export function estimateFilmBytes(
   }
   const frames = filmFrameCount(sec, 'gif');
   const pixels = dims.width * dims.height;
-  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * 0.38 + 4_096);
+  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * 0.16 + 4_096);
 }
 
 export function filmFileName(title: string, format: MovingPictureFormat): string {

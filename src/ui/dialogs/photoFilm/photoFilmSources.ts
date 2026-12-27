@@ -257,6 +257,7 @@ export async function refinePhotoSubjectWithModel(
     let sumX = 0;
     let sumY = 0;
     let topRow = h;
+    let bottomRow = -1;
     let leftCol = w;
     let rightCol = -1;
     for (let y = 0; y < h; y += 1) {
@@ -268,6 +269,7 @@ export async function refinePhotoSubjectWithModel(
         sumX += ((x + 0.5) / w) * a;
         sumY += ((y + 0.5) / h) * a;
         if (y < topRow) topRow = y;
+        if (y > bottomRow) bottomRow = y;
         if (x < leftCol) leftCol = x;
         if (x > rightCol) rightCol = x;
       }
@@ -282,8 +284,9 @@ export async function refinePhotoSubjectWithModel(
     return {
       focusX: cx,
       focusY: cy,
-      ...(safeTopY !== undefined ? { safeTopY } : {}),
+      ...(safeTopY !== undefined ? { safeTopY, safeBottomY: clamp((bottomRow + 1) / h, 0.1, 0.98) } : {}),
       ...(safeLeftX !== undefined && safeRightX !== undefined ? { safeLeftX, safeRightX } : {}),
+      isObject: true,
       fromSubjectModel: true,
     };
   } catch {

@@ -1,5 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import type { CropRect } from './movingPicturePlan';
 import type { FilmFrameState, FilmTitleStyle } from './photoFilmPlan';
 
 export type FilmDrawContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -44,11 +45,56 @@ function wrapTitleLines(ctx: FilmDrawContext, text: string, maxWidth: number, ma
   return lines;
 }
 
+/** A photo's own colors, softened, as a small picture to lay behind a photo that stands whole. */
+const backdrops = new WeakMap<object, OffscreenCanvas>();
+
+function backdropOf(source: CanvasImageSource, width: number, height: number): OffscreenCanvas | null {
+  const known = backdrops.get(source);
+  if (known) return known;
+  // Down to a few points and up again in two steps: soft without a blur filter, which not every browser has.
+  const points = new OffscreenCanvas(9, 9);
+  const soft = new OffscreenCanvas(96, 96);
+  const small = points.getContext('2d');
+  const large = soft.getContext('2d');
+  if (!small || !large) return null;
+  small.imageSmoothingQuality = 'high';
+  small.drawImage(source, 0, 0, width, height, 0, 0, 9, 9);
+  large.imageSmoothingQuality = 'high';
+  large.drawImage(points, 1, 1, 7, 7, 0, 0, 96, 96);
+  large.fillStyle = 'rgba(13, 13, 15, 0.22)';
+  large.fillRect(0, 0, 96, 96);
+  backdrops.set(source, soft);
+  return soft;
+}
+
+function drawPhotoLayer(
+  ctx: FilmDrawContext,
+  photo: FilmPhotoDrawable,
+  crop: CropRect,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  if (crop.width > photo.width + 1 || crop.height > photo.height + 1) {
+    const backdrop = backdropOf(photo.source, photo.width, photo.height);
+    if (backdrop) ctx.drawImage(backdrop, 0, 0, backdrop.width, backdrop.height, x, y, width, height);
+  }
+  // The canvas itself leaves out what lies beyond the photo's edges.
+  ctx.drawImage(photo.source, crop.x, crop.y, crop.width, crop.height, x, y, width, height);
+}
+
+interface PhotoLayer {
+  readonly photo: FilmPhotoDrawable;
+  readonly crop: CropRect;
+  readonly alpha: number;
+}
+
 function drawEditorialPhotoFrame(
   ctx: FilmDrawContext,
   width: number,
   height: number,
-  activePhotos: readonly { readonly source: CanvasImageSource; readonly crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }; readonly alpha: number }[],
+  activePhotos: readonly PhotoLayer[],
   title: string,
   opacity: number,
   progress: number,
@@ -75,7 +121,7 @@ function drawEditorialPhotoFrame(
     const layer = activePhotos[i]!;
     if (layer.alpha <= 0.002) continue;
     ctx.globalAlpha = layer.alpha;
-    ctx.drawImage(layer.source, layer.crop.x, layer.crop.y, layer.crop.width, layer.crop.height, innerX, innerY, innerW, innerH);
+    drawPhotoLayer(ctx, layer.photo, layer.crop, innerX, innerY, innerW, innerH);
   }
   ctx.restore();
 
@@ -235,7 +281,7 @@ export interface FilmPhotoDrawable {
 }
 
 function scaledCrop(
-  crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  crop: CropRect,
   srcWidth: number,
   srcHeight: number,
   bmpWidth: number,
@@ -276,17 +322,13 @@ export function drawFilmFrame(
     && state.activePhotos.length > 0;
 
   if (useEditorialOpening) {
-    const layers: Array<{
-      readonly source: CanvasImageSource;
-      readonly crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-      readonly alpha: number;
-    }> = [];
+    const layers: PhotoLayer[] = [];
     for (let i = 0; i < state.activePhotos.length; i += 1) {
       const layer = state.activePhotos[i]!;
       const bmp = getPhoto(layer.index);
       if (!bmp || layer.alpha <= 0.002) continue;
       layers.push({
-        source: bmp.source,
+        photo: bmp,
         crop: scaledCrop(layer.crop, layer.srcWidth, layer.srcHeight, bmp.width, bmp.height),
         alpha: layer.alpha,
       });
@@ -300,17 +342,7 @@ export function drawFilmFrame(
       const c = scaledCrop(layer.crop, layer.srcWidth, layer.srcHeight, bmp.width, bmp.height);
       ctx.save();
       ctx.globalAlpha = layer.alpha;
-      ctx.drawImage(
-        bmp.source,
-        c.x,
-        c.y,
-        c.width,
-        c.height,
-        0,
-        0,
-        width,
-        height,
-      );
+      drawPhotoLayer(ctx, bmp, c, 0, 0, width, height);
       ctx.restore();
     }
 
