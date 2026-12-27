@@ -1,3 +1,4 @@
+import { newNodeForPhoto } from '@/lib/effect/patternSize';
 import { registerProgramWarmup } from '@/lib/shell/programWarmupRequest';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { createAdjustmentNode, createNewAdjustmentNode } from '@/engine/ops/registry';
@@ -15,6 +16,7 @@ export async function linkProgramsFor(gl: WebGL2RenderingContext, cache: Program
 
 /** Kept separate from the canvas: no textures, draws, document edits or history writes. */
 export class IdleProgramWarmup {
+  private readonly urgent = new Map<string, ProgramRecipe>();
   private readonly queue = new Map<string, ProgramRecipe>();
   private readonly requested = new Set<string>();
   private task: number | null = null;
@@ -43,11 +45,16 @@ export class IdleProgramWarmup {
   }
 
   enqueue(nodes: readonly AdjustmentNode[], width = 1, height = 1): void {
+    this.add(nodes, width, height, true);
+  }
+
+  private add(nodes: readonly AdjustmentNode[], width: number, height: number, urgent: boolean): void {
     for (const node of nodes) {
       for (const recipe of programsForNode(node, width, height)) {
-        if (this.requested.has(recipe.key)) continue;
+        if (this.requested.has(recipe.key) && (!urgent || !this.queue.has(recipe.key))) continue;
         this.requested.add(recipe.key);
-        this.queue.set(recipe.key, recipe);
+        if (urgent) { this.queue.delete(recipe.key); this.urgent.set(recipe.key, recipe); }
+        else this.queue.set(recipe.key, recipe);
       }
     }
     this.schedule();
@@ -58,6 +65,7 @@ export class IdleProgramWarmup {
     this.releaseRequest?.();
     this.releaseRequest = null;
     this.cancel();
+    this.urgent.clear();
     this.queue.clear();
     document.removeEventListener('pointerdown', this.pointerDown, true);
     document.removeEventListener('pointerup', this.pointerUp, true);
@@ -83,16 +91,25 @@ export class IdleProgramWarmup {
       this.requested.add(recipe.key);
       this.queue.set(recipe.key, recipe);
     }
-    this.enqueue(priority.map((type) => (
+    this.add(priority.map((type) => (
       type === 'clarity' ? askClarity
         : type === 'sharpen' ? askSharpen
           : type === 'selective-color' ? createNewAdjustmentNode('selective-color')
             : createAdjustmentNode(type)
-    )), 4096, 4096);
-    this.enqueue([createNewAdjustmentNode('clarity'), createNewAdjustmentNode('sharpen'), createAdjustmentNode('selective-color')], 4096, 4096);
-    this.enqueue(OP_PRESETS.flatMap(preset => preset.nodes.map(entry => ({
+    )), 4096, 4096, false);
+    this.add([createNewAdjustmentNode('clarity'), createNewAdjustmentNode('sharpen'), createNewAdjustmentNode('selective-color')], 4096, 4096, false);
+    this.add(OP_PRESETS.flatMap(preset => preset.nodes.map(entry => ({
       ...createAdjustmentNode(entry.type), params: { ...createAdjustmentNode(entry.type).params, ...entry.params },
-    }))), 4096, 4096);
+    }))), 4096, 4096, false);
+    // Common filters not already covered by `priority` or `OP_PRESETS`.
+    const largePhoto = { width: 4096, height: 4096 };
+    const smoothSkin: AdjustmentNode = { ...newNodeForPhoto('smooth-skin', largePhoto), area: { id: 'warmup', map: [1, 0, 0, 0, 1, 0, 0, 0, 1] } };
+    this.add([
+      newNodeForPhoto('motion-blur', largePhoto),
+      newNodeForPhoto('box-blur', largePhoto),
+      newNodeForPhoto('high-pass', largePhoto),
+      smoothSkin,
+    ], largePhoto.width, largePhoto.height, false);
   }
 
   private readonly pointerDown = () => { this.pointerHeld = true; this.lastInput = performance.now(); };
@@ -101,6 +118,7 @@ export class IdleProgramWarmup {
   private readonly contextLost = () => {
     this.cancel();
     this.cache.clear();
+    this.urgent.clear();
     this.queue.clear();
     this.requested.clear();
     this.pending = false;
@@ -117,7 +135,7 @@ export class IdleProgramWarmup {
   }
 
   private schedule(): void {
-    if (this.stopped || this.task !== null || this.gl.isContextLost() || (!this.queue.size && !this.pending)) return;
+    if (this.stopped || this.task !== null || this.gl.isContextLost() || (!this.urgent.size && !this.queue.size && !this.pending)) return;
     this.taskIsIdle = typeof window.requestIdleCallback === 'function';
     this.task = this.taskIsIdle
       ? window.requestIdleCallback(this.run, { timeout: 1000 })
@@ -126,7 +144,7 @@ export class IdleProgramWarmup {
 
   private report(): void {
     if (import.meta.env.DEV && programDiagnostics.enabled) {
-      programDiagnostics.warmup = { queued: this.queue.size, pending: this.pending, programs: this.cache.states() };
+      programDiagnostics.warmup = { queued: this.urgent.size + this.queue.size, pending: this.pending, programs: this.cache.states() };
     }
   }
 
@@ -137,13 +155,15 @@ export class IdleProgramWarmup {
     // Built-in programs issued without a link check settle here once their parallel link is done.
     this.pending = this.cache.poll() || pollIssuedPrograms(this.gl) > 0;
     let count = 0;
-    for (const [key, recipe] of this.queue) {
-      if (count >= 2 || (deadline.timeRemaining() < 2 && (!deadline.didTimeout || count > 0))) break;
-      if (this.isBusy() || this.gl.isContextLost()) break;
-      this.queue.delete(key);
-      const admitted = this.cache.warm(key, recipe.fragment);
-      this.pending ||= admitted;
-      count += 1;
+    for (const source of [this.urgent, this.queue]) {
+      for (const [key, recipe] of source) {
+        if (count >= 2 || (deadline.timeRemaining() < 2 && (!deadline.didTimeout || count > 0))) break;
+        if (this.isBusy() || this.gl.isContextLost()) break;
+        source.delete(key);
+        const admitted = this.cache.warm(key, recipe.fragment);
+        this.pending ||= admitted;
+        count += 1;
+      }
     }
     this.schedule();
     this.report();
