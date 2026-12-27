@@ -2,6 +2,7 @@ import { lightOfPlace } from './matchCopy';
 import { LINEAR, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import type { HandCover } from './shape';
+import { withoutPale } from './paleParts';
 import type { HandPhoto } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
@@ -97,7 +98,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   const amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
-  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), back = stroke.keep === 'light' ? lacksOf(color) : null, fades = back ? atLight(color) : null, dyed = dyedLight(ownInk, middle);
+  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), back = stroke.keep === 'light' ? lacksOf(color) : null, unlessPale = back && withoutPale(photo, cover), fades = back ? atLight(color) : null, dyed = dyedLight(ownInk, middle);
   // Middle gray says "without its color": a bright sky stays bright.
   const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : fades ? fades(l) : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
   // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
@@ -125,7 +126,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
     let idx = y * rw, o = idx * 4;
     const srcRow = sy * pw, dstRow = dstY * pw;
     for (let x = 0; x < rw; x += 1, idx += 1, o += 4) {
-      const v = cov[idx]! * amount;
+      const own = amount * (unlessPale ? unlessPale(idx) : 1), v = cov[idx]! * own;
       if (!(v > 0.002)) continue;
       const sx = x + rx + dx;
       if (isClone && (sx < 0 || sx >= pw)) continue;
@@ -137,7 +138,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
           return () => (m ? [or * m[0], og * m[1], ob * m[2]] as const : [or, og, ob] as const);
         })() : rimChange!;
         // A pixel the thing shares with its background changes only by the thing's own part of it.
-        const shared = mix(idx, change, amount);
+        const shared = mix(idx, change, own);
         if (shared) { data[o] = shared[0]; data[o + 1] = shared[1]; data[o + 2] = shared[2]; data[o + 3] = 255; any = true; continue; }
       }
       const share = back ? back(LINEAR[src[p]!]!, LINEAR[src[p + 1]!]!, LINEAR[src[p + 2]!]!) : 1, alpha = (v * share * srcA + 0.5) | 0;
@@ -160,7 +161,7 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   }
   if (!any) return { say: isClone ? 'Nothing lay at "from" to copy.' : 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
-  if (isClone || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : back ? 'Gave back the color where it was gone; the light, and what still had color, stayed.' : SAY[tool]}${note}`, patch, path: line, numbers };
+  if (isClone || stroke.area) return { say: `${light ? 'Copied it there and matched it to the light of the place.' : back ? `Gave back the color where it was gone; the light, and what still had color, stayed.${unlessPale ? ' Its pale parts, which had none, stayed as they were.' : ''}` : SAY[tool]}${note}`, patch, path: line, numbers };
   const { contrast, shows } = contrastOf(photo, patch), done = stroke.drawn === 'write' ? 'Wrote it.' : stroke.drawn === 'sign' ? 'Drew the sign.' : SAY[tool];
   return { say: `${done}${shows ? '' : ` It hardly shows there: take a much ${middle > 0.2 ? 'darker' : 'lighter'} color${stroke.amount < 0.8 ? ' or a higher "amount"' : ''}.`}${note}`, patch, path: line, numbers: { ...numbers, contrast: rounded(contrast, 1) } };
 }
