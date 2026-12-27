@@ -536,9 +536,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const { from, to } = changes[0]!;
     return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
   }
-  if (changes.length === 1 && changes[0]!.kind === 'denoise' && changes[0]!.to > changes[0]!.from && askedJpegRepair) {
-    if (input.jpegGridDetected === false) return reply(copy.jpegSquaresNotFound(amount(changes[0]!)));
-    if (changes[0]!.from === 0) return reply(copy.jpegSquaresCleaned);
+  if (changes.length === 1 && changes[0]!.kind === 'denoise' && changes[0]!.from === 0 && changes[0]!.to > 0 && askedJpegRepair) {
+    return reply(input.jpegGridDetected === false ? copy.jpegSquaresNotFound(amount(changes[0]!)) : copy.jpegSquaresCleaned);
   }
   if ((target === 'subject' || target === 'hair') && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')) {
     const recolor = requests?.[0]?.recolor ?? readSubjectRecolorFollowUp(input.text);

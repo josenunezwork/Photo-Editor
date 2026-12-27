@@ -134,9 +134,11 @@ describe('resolveAskBackReferenceV1', () => {
       expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: base, after: denoise500, jpegGridDetected: true })?.text, phrase)
         .toBe('Cleaned up JPEG squares');
     }
-    // Clean photo does not falsely claim JPEG squares were cleaned.
+    // Clean photo does not falsely claim JPEG squares were cleaned, and follow-ups do not repeat the notice.
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts', before: base, after: denoise500, jpegGridDetected: false })?.text)
       .toBe('No JPEG squares found; reduced noise, 50%');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: denoise500, after: denoise750, jpegRepairDraft: true, jpegGridDetected: false })?.text)
+      .toBe('Reduced noise, 75%');
     // Compound request names JPEG cleanup alongside brightness.
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts and make it brighter', before: base, after: compound, jpegGridDetected: true })?.text)
       .toBe('Brighter and cleaned up JPEG squares');

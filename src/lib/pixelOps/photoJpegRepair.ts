@@ -105,31 +105,7 @@ export function decodeJpegRepairPlan(raw: unknown): PhotoJpegRepairPlan | null {
   return { phaseX, phaseY, excessX, excessY, ringing, bleedRepair: bleed === 1 };
 }
 
-/** True when a `jpegRepair` worker parameter carries an active 8×8 block repair plan. */
-export function isJpegRepairPlanActive(raw: unknown): boolean {
-  return decodeJpegRepairPlan(raw) !== null;
-}
-
 /** JPEG (JFIF, BT.601 full-range) Y'CbCr, the space the encoder quantized in. */
-function toPlanes(width: number, height: number, data: Uint8ClampedArray): Planes {
-  const n = width * height;
-  const y = new Float32Array(n);
-  const cb = new Float32Array(n);
-  const cr = new Float32Array(n);
-  const opaque = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) {
-    const at = i * 4;
-    const r = data[at]!;
-    const g = data[at + 1]!;
-    const b = data[at + 2]!;
-    y[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-    cb[i] = -0.168736 * r - 0.331264 * g + 0.5 * b;
-    cr[i] = 0.5 * r - 0.418688 * g - 0.081312 * b;
-    opaque[i] = data[at + 3] === 255 ? 1 : 0;
-  }
-  return { width, height, y, cb, cr, opaque };
-}
-
 function toPlanesRegion(
   img: RgbaImage,
   x0: number,
@@ -376,9 +352,7 @@ export function measurePhotoJpegRepair(img: RgbaImage): PhotoJpegRepairPlan | nu
   let bleedSamples = 0;
 
   for (const win of windows) {
-    const planes = win.w === img.width && win.h === img.height
-      ? toPlanes(img.width, img.height, img.data)
-      : toPlanesRegion(img, win.x0, win.y0, win.w, win.h);
+    const planes = toPlanesRegion(img, win.x0, win.y0, win.w, win.h);
     const { width, height, y, cb, cr, opaque } = planes;
     const strong = edgeDistance(planes, y, STRONG_EDGE, RING_BAND + 2);
     for (let yy = 1; yy < height - 1; yy += 1) {
@@ -549,7 +523,7 @@ function debleed(planes: Planes): void {
 const clampByte = (v: number) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
 
 function repairTile(img: RgbaImage, plan: PhotoJpegRepairPlan): RgbaImage {
-  const planes = toPlanes(img.width, img.height, img.data);
+  const planes = toPlanesRegion(img, 0, 0, img.width, img.height);
   const origY = new Float32Array(planes.y);
   const origCb = new Float32Array(planes.cb);
   const origCr = new Float32Array(planes.cr);

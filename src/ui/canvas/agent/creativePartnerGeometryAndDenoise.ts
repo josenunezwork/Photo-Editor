@@ -235,12 +235,15 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       }
       const copy = new Uint8ClampedArray(nativePixels.length);
       copy.set(nativePixels);
-      const measured = await host.measurePhotoDenoise({
-        identity: host.nextIdentity('ask-denoise-measure', 'base', 0),
-        width: nativeWidth,
-        height: nativeHeight,
-        pixels: copy,
-      });
+      const measured = await host.measurePhotoDenoise(
+        {
+          identity: host.nextIdentity('ask-denoise-measure', 'base', 0),
+          width: nativeWidth,
+          height: nativeHeight,
+          pixels: copy,
+        },
+        signal,
+      );
       if (!measured || disposed || signal.aborted) return null;
       const jpegGridDetected = measured.jpegRepair.length > 0;
       lastJpegGridDetected = jpegGridDetected;

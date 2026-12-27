@@ -601,19 +601,23 @@ export class WholeLayerFilterWorkerHost {
    * Whole-photo noise profile and JPEG repair plan, returning the transferred-back pixel buffer
    * without copying. Null when the host is busy or stopped, or the worker failed.
    */
-  measurePhotoDenoise(input: {
-    readonly identity: WholeLayerFilterJobIdentity;
-    readonly width: number;
-    readonly height: number;
-    readonly pixels: Uint8ClampedArray;
-  }): Promise<{ readonly noise: string; readonly jpegRepair: string; readonly pixels: Uint8ClampedArray } | null> {
-    if (this.#checkAdmission(input.identity)) return Promise.resolve(null);
+  measurePhotoDenoise(
+    input: {
+      readonly identity: WholeLayerFilterJobIdentity;
+      readonly width: number;
+      readonly height: number;
+      readonly pixels: Uint8ClampedArray;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ readonly noise: string; readonly jpegRepair: string; readonly pixels: Uint8ClampedArray } | null> {
+    if (this.#checkAdmission(input.identity, signal)) return Promise.resolve(null);
     this.#clearIdleTimer();
     const worker = this.#ensureWorkers(1, 'noise')?.[0];
     if (!worker) return Promise.resolve(null);
     return new Promise((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed); };
+      const onAbort = (): void => { this.cancel(PIXEL_EDIT_FAILURE_COPY.cancelled); };
       const pending: PendingBandJob = {
         kind: 'band',
         identity: input.identity,
@@ -625,6 +629,7 @@ export class WholeLayerFilterWorkerHost {
           worker.removeEventListener('message', onMessage);
           worker.removeEventListener('error', onError);
           worker.removeEventListener('messageerror', onError);
+          signal?.removeEventListener('abort', onAbort);
         },
         awaitingNoise: (noise, jpegRepair, returnedPixels) => {
           pending.settled = true;
@@ -639,6 +644,7 @@ export class WholeLayerFilterWorkerHost {
       worker.addEventListener('message', onMessage);
       worker.addEventListener('error', onError);
       worker.addEventListener('messageerror', onError);
+      signal?.addEventListener('abort', onAbort, { once: true });
       const buffer = input.pixels.buffer as ArrayBuffer;
       const message: WholeLayerFilterMeasureNoiseRequest = {
         kind: 'measure-noise', identity: input.identity, width: input.width, height: input.height, pixels: buffer,
