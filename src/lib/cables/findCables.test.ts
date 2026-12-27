@@ -262,6 +262,85 @@ describe('Find Cables and Wires', () => {
     expect(Math.abs(gx1! - (discX + discR))).toBeLessThanOrEqual(3);
   });
 
+  it('joins a cord running across a dark uneven patch wider than 24% of the short side', () => {
+    const W = 480, H = 200; // short side 200: 24% = 48px, 45% = 90px
+    const sagY = (x: number) => 86 + 18 * Math.sin((x / W) * Math.PI);
+    const photo = makeImage(W, H, (x, y) => {
+      if (x >= 202 && x <= 278 && y >= 40 && y <= 165) {
+        const tex = ((x * 29 + y * 13) % 15) - 7;
+        const base = x < 214 || x > 266 ? 26 + Math.round(tex * 0.6) : 46 + Math.round(Math.sin((x + y) * 0.22) * 6) + Math.round(tex * 0.7);
+        return [Math.max(0, base + 8), Math.max(0, base + 2), Math.max(0, base - 2)];
+      }
+      return [196, 166, 146];
+    });
+    drawLine(photo, sagY, 2.5, [26, 26, 30], 0, W - 1);
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    const cable = found[0]!;
+    expect(cable.length).toBeGreaterThan(W * 0.9);
+    expect(cable.gaps ?? []).toHaveLength(0);
+    for (const x of [215, 240, 265]) {
+      expect(minDistanceToPolyline({ x, y: sagY(x) }, cable.points)).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('leaves a dark uneven patch wider than 24% of the short side alone when the cord passes behind it', () => {
+    const W = 480, H = 200;
+    const sagY = (x: number) => 86 + 18 * Math.sin((x / W) * Math.PI);
+    const photo = makeImage(W, H, (x, y) => {
+      if (x >= 202 && x <= 278 && y >= 40 && y <= 165) {
+        const tex = ((x * 29 + y * 13) % 15) - 7;
+        const base = x < 214 || x > 266 ? 26 + Math.round(tex * 0.6) : 46 + Math.round(Math.sin((x + y) * 0.22) * 6) + Math.round(tex * 0.7);
+        return [Math.max(0, base + 8), Math.max(0, base + 2), Math.max(0, base - 2)];
+      }
+      return [196, 166, 146];
+    });
+    drawLine(photo, sagY, 2.5, [26, 26, 30], 0, W - 1, [202, 278]);
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(2);
+    for (const cable of found) {
+      for (const p of cable.points) {
+        expect(p.x < 204 || p.x > 276).toBe(true);
+      }
+      for (const x of [214, 240, 266]) {
+        expect(minDistanceToPolyline({ x, y: sagY(x) }, cable.points)).toBeGreaterThan(cable.width * 1.5);
+      }
+    }
+  });
+
+  it('keeps outer cable halves on a tight vertical portrait instead of dropping a long merge on gap ratio', () => {
+    const W = 320, H = 400; // short side 320: 24% = 77px, 45% = 144px; 122px patch (38%) would exceed 0.32 totGap/length
+    const sagY = (x: number) => 190 + 14 * Math.sin((x / W) * Math.PI);
+    const photo = makeImage(W, H, (x, y) => {
+      if (x >= 99 && x <= 221 && y >= 100 && y <= 300) {
+        const tex = ((x * 29 + y * 13) % 15) - 7;
+        const base = x < 114 || x > 206 ? 26 + Math.round(tex * 0.6) : 48 + Math.round(Math.sin((x + y) * 0.22) * 6) + Math.round(tex * 0.7);
+        return [Math.max(0, base + 8), Math.max(0, base + 2), Math.max(0, base - 2)];
+      }
+      return [196, 166, 146];
+    });
+    drawLine(photo, sagY, 2.5, [26, 26, 30], 0, W - 1);
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found.some((c) => c.points.some((p) => p.x < 80))).toBe(true);
+    expect(found.some((c) => c.points.some((p) => p.x > 240))).toBe(true);
+  });
+
+  it('does not bridge a cord behind a same-color foreground pillar within 24% of the short side', () => {
+    const W = 360, H = 200; // 24% short side = 48px; pillar is 40px wide
+    const photo = makeImage(W, H, (x, y) => (x >= 160 && x <= 200 && y >= 30 ? [28, 28, 32] : [200, 195, 188]));
+    drawLine(photo, (x) => 100 + 8 * Math.sin((x / W) * Math.PI), 2.5, [28, 28, 32], 0, W - 1, [160, 200]);
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(2);
+    for (const cable of found) {
+      for (const p of cable.points) expect(p.x < 163 || p.x > 197).toBe(true);
+    }
+  });
+
   it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
     const W = 420, H = 280;
     const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));

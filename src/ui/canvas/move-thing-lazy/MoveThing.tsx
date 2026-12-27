@@ -30,7 +30,7 @@ const COPY = {
 /** Waits for one press on the photo, takes what is there off it, and gives it to the Move tool. What is selected already needs no press. */
 export function MoveThing({ documentId }: { documentId: string }) {
   const actions = useCanvasActions(), asking = useAsksForModel();
-  const [hint, setHint] = useState<string>(COPY.press);
+  const [hint, setHint] = useState<string>(() => (useEditorStore.getState().document?.selection?.bounds ? COPY.finding : COPY.press));
   const document = useEditorStore((state) => (!state.hubOpen && state.document?.id === documentId ? state.document : null));
   const held = useRef<{ readonly here: Promise<PhotoHere | null>; readonly closed: AbortSignal } | null>(null);
   const pressed = useRef<AbortController | null>(null), lifting = useRef(false);
@@ -40,12 +40,13 @@ export function MoveThing({ documentId }: { documentId: string }) {
     window.document.querySelector<HTMLElement>('#canvas-workspace > [data-canvas-tool-surface]')?.focus({ preventScroll: true });
   };
   const lift = async (here: PhotoHere, mark: Float32Array | null, guessed: boolean, signal: AbortSignal) => {
+    if (signal.aborted) return;
     const before = useEditorStore.getState();
     lifting.current = true;
     setHint(COPY.lifting);
     const lifted = mark && await liftThing(here, mark, guessed, signal).catch(() => null);
-    lifting.current = false;
     if (signal.aborted && !lifted) return;
+    lifting.current = false;
     if (!lifted) { setHint(COPY.failed); return; }
     close();
     useEditorStore.getState().setActiveTool('move');
@@ -58,16 +59,24 @@ export function MoveThing({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (!document) return undefined;
     const closing = new AbortController(), closed = closing.signal, here = openPhotoHere(closed).catch(() => null);
+    // What is selected is taken at once, so a press has to wait.
+    const isSelected = Boolean(document.selection?.bounds);
     held.current = { closed, here };
+    lifting.current = isSelected;
+    setHint(isSelected ? COPY.finding : COPY.press);
     void here.then((opened) => {
-      if (!opened || closed.aborted) return;
+      if (closed.aborted) return;
+      if (!opened) {
+        if (isSelected) { lifting.current = false; setHint(COPY.failed); }
+        return;
+      }
       const { height, selection, width } = opened.document, { photo } = opened;
       if (!selection?.bounds) { void lookAhead(photo, closed); return; }
       // Drawn by hand it holds some of the ground.
       const drawn = enlargeMask(selection.data, width, height, photo.width, photo.height);
-      void photo.settle(drawn.slice(), drawn).then((mark) => latest.current(opened, mark, false, closed), () => undefined);
+      void photo.settle(drawn.slice(), drawn).then((mark) => latest.current(opened, mark, false, closed), () => latest.current(opened, null, false, closed));
     });
-    return () => { closing.abort(); askForModel(null); };
+    return () => { closing.abort(); pressed.current?.abort(); lifting.current = false; askForModel(null); };
   }, [document]);
 
   const press = async (point: PressPoint) => {

@@ -270,7 +270,12 @@ export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetada
   return undefined;
 }
 /** Without `documentId` it counts for every photo. */
-export function saveLastExportPreset(preset: QuickExportPreset, authored?: AuthoredExportMetadata, documentId?: string | null): boolean {
+export function saveLastExportPreset(
+  preset: QuickExportPreset,
+  authored?: AuthoredExportMetadata,
+  documentId?: string | null,
+  options?: { readonly rememberSize?: boolean },
+): boolean {
   const settings = parsePreset(preset);
   if (!settings) return false;
   let values: ExportMetadata | null;
@@ -280,7 +285,7 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
-    ofSizes.exports?.write(documentId, settings);
+    if (options?.rememberSize !== false) ofSizes.exports?.write(documentId, settings);
   } else lastOfPhoto.clear();
   return true;
 }

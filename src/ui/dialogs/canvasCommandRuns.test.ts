@@ -38,7 +38,7 @@ beforeEach(() => {
 describe('canvas commands that carry their values', () => {
   it.each([
     ['editor.image.image-size', 'image-size', IMAGE_SIZE],
-    ['editor.image.canvas-size', 'canvas-size', { anchor: 'left', color: '#ffffff', fill: 'transparent', height: 50, width: 60 }],
+    ['editor.image.canvas-size', 'canvas-size', { anchor: 'left', fill: 'transparent', height: 50, width: 60 }],
     ['editor.view.new-guide', 'new-guide', { direction: 'horizontal', position: 40 }],
     ['editor.layer.duplicate-layer-with-options', 'duplicate-layer', { layer: 3 }],
   ] as const)('%s gives a receipt and is one Undo step', async (id, command, values) => {
@@ -60,6 +60,7 @@ describe('canvas commands that carry their values', () => {
   it.each([
     ['a height that does not go with the width', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, height: 21 }, /height of 20/],
     ['Detail for a smaller photo', 'editor.image.image-size', 'image-size', { ...IMAGE_SIZE, pixels: 'detail' }, /smooth/],
+    ['a color that is not given', 'editor.image.canvas-size', 'canvas-size', { anchor: 'top', fill: 'color', height: 50, width: 60 }, /#ffffff/],
     ['a color where nothing is added', 'editor.image.canvas-size', 'canvas-size', { anchor: 'top', color: '#ffffff', fill: 'color', height: 30, width: 50 }, /transparent/],
     ['a guide outside the photo', 'editor.view.new-guide', 'new-guide', { direction: 'horizontal', position: 41 }, /0 to 40/],
     ['a layer that is not there', 'editor.layer.duplicate-layer-with-options', 'duplicate-layer', { layer: 4 }, /1 to 3/],

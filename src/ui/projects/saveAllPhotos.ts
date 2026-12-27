@@ -1,13 +1,16 @@
 import { gatherNotices, type NotificationDetail, type NotificationPolicy } from '@/lib/platform/notifications';
 import { countNoun, countText, shortenName } from '@/lib/shell/copyFormat';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { isCloseAllRunning } from '@/lib/shell/saveAllPort';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { tabsSettled } from '@/ui/layout/stepPhoto';
-import { collectProjectOwedTabIds, collectSavedProjectTabIds } from './projectCollectionSaveState';
-import { detachedProjectPhotos } from './projectDocumentLinkState';
+import { collectProjectOwedTabIds, collectSavedProjectTabIds, documentIsBeingWritten } from './projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { saveTogether, type SaveTogetherRun } from './saveTogether';
 
 export interface UnsavedPhoto { readonly tabId: string; readonly documentId: string; readonly title: string }
 export interface SaveAllResult {
@@ -17,10 +20,18 @@ export interface SaveAllResult {
 }
 type SaveAllActions = Pick<CanvasActions, 'saveCurrentDocument' | 'saveProject' | 'showToast' | 'switchDocumentTab'> & Partial<Pick<CanvasActions, 'readProjectSaveDestination'>>;
 
+export type SaveAllMode = 'ask' | 'each' | 'together';
+
 export const SAVE_ALL_COPY = {
   saving: (at: number, of: number) => `Saving photo ${countText(at)} of ${countText(of)}…`,
   nothing: 'Every open photo is saved.',
+  ask: (count: number) => `${countNoun(count, 'photo')} are not in a project yet.`,
+  oneProject: 'One Project',
+  oneEach: 'One Each',
   saved: (count: number) => `${countNoun(count, 'photo')} saved.`,
+  savedIn: (count: number, name: string) => `${countNoun(count, 'photo')} saved in “${name}”.`,
+  savedWithProject: (saved: number, grouped: number, name: string) =>
+    `${countNoun(saved, 'photo')} saved, ${countText(grouped)} in “${name}”.`,
   left: (saved: number, names: readonly string[]) => {
     const shown = names.slice(0, 3).map((name) => `“${shortenName(name, 28)}”`).join(', ');
     const more = names.length > 3 ? ` and ${countText(names.length - 3)} more` : '';
@@ -53,8 +64,50 @@ export function unsavedPhotos(): UnsavedPhoto[] {
   });
 }
 
+/** Unsaved photos that have no project yet (not linked, detached, being written, sized from one picture, or opened as a project file). */
+function projectlessPhotoIds(photos: readonly UnsavedPhoto[], readActions: () => SaveAllActions | null): Set<string> {
+  const tabsState = useDocumentTabsStore.getState();
+  const live = useEditorStore.getState().document;
+  const readDestination = readActions()?.readProjectSaveDestination;
+  const ids = new Set<string>();
+  for (const { tabId, documentId } of photos) {
+    if (getProjectDocumentLink(documentId) || detachedProjectPhotos.has(documentId) || documentIsBeingWritten(documentId)) continue;
+    const kind = readDestination?.(tabId).kind;
+    if (kind === 'opened-file' || kind === 'correspondence-review') continue;
+    const shown = tabId === tabsState.activeTabId;
+    const doc = shown ? live : tabsState.tabs.find((tab) => tab.id === tabId)?.session?.document;
+    if (doc?.sizeLink) continue;
+    ids.add(documentId);
+  }
+  return ids;
+}
+
+function defaultSaveTogetherName(now: Date = new Date()): string {
+  const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(now);
+  return `Photos, ${date}`;
+}
+
+function beginSaveTogether(name: string = defaultSaveTogetherName()): SaveTogetherRun {
+  const run: SaveTogetherRun = { name, currentDocumentId: null, projectId: null, projectName: null, savedCount: 0 };
+  saveTogether.run = run;
+  return run;
+}
+
+function setSaveTogetherDocument(run: SaveTogetherRun | null, documentId: string | null): void {
+  if (run && saveTogether.run === run) run.currentDocumentId = documentId;
+}
+
+function endSaveTogether(run: SaveTogetherRun): void {
+  if (saveTogether.run === run) {
+    run.currentDocumentId = null;
+    saveTogether.run = null;
+  }
+}
+
 /** Settles with the last run asked for, whatever became of it. */
 let running: Promise<void> | null = null;
+/** Invalidates earlier question notices in Notification History once answered, replaced, or followed by a save run. */
+let askGeneration = 0;
 
 /**
  * Saves every open photo that has changes, or only those among `documentIds`, each to where its own Save puts it. Works
@@ -62,14 +115,29 @@ let running: Promise<void> | null = null;
  * first; one notice says what was saved and names what was not. Asked again meanwhile, it waits and then looks for itself:
  * the run before may have been for other photos, and one it saved may have been edited since.
  */
-export function saveAllPhotos(documentIds?: ReadonlySet<string>, readActions: () => SaveAllActions | null = peekPublishedCanvasActions): Promise<SaveAllResult> {
-  const run = running ? running.then(() => saveThem(documentIds, readActions, true)) : saveThem(documentIds, readActions, false);
+export function saveAllPhotos(
+  documentIds?: ReadonlySet<string>,
+  readActions: () => SaveAllActions | null = peekPublishedCanvasActions,
+  mode: SaveAllMode = 'each',
+): Promise<SaveAllResult> {
+  // Don't queue a fresh prompt behind an in-flight run: it would overwrite the prior run's error report.
+  if (running && mode === 'ask' && !documentIds && !isCloseAllRunning()) {
+    return Promise.resolve({ saved: [], left: [] });
+  }
+  const run = running
+    ? running.then(() => saveThem(documentIds, readActions, true, mode))
+    : saveThem(documentIds, readActions, false, mode);
   const ended = run.then(() => undefined, () => undefined).then(() => { if (running === ended) running = null; });
   running = ended;
   return run;
 }
 
-async function saveThem(documentIds: ReadonlySet<string> | undefined, readActions: () => SaveAllActions | null, isFollowUp: boolean): Promise<SaveAllResult> {
+async function saveThem(
+  documentIds: ReadonlySet<string> | undefined,
+  readActions: () => SaveAllActions | null,
+  isFollowUp: boolean,
+  mode: SaveAllMode,
+): Promise<SaveAllResult> {
   await tabsSettled(ARRIVAL_WAIT_MS);
   const front = () => useDocumentTabsStore.getState().activeTabId;
   const first = front();
@@ -83,6 +151,32 @@ async function saveThem(documentIds: ReadonlySet<string> | undefined, readAction
     if (!documentIds && !isFollowUp) say(SAVE_ALL_COPY.nothing, 'info', undefined, undefined, notice({ kind: 'timed', delayMs: 4200 }));
     return { saved, left };
   }
+  if (mode === 'ask' && !documentIds && !isCloseAllRunning()) {
+    const projectless = projectlessPhotoIds(photos, readActions).size;
+    if (projectless >= 2) {
+      const generation = ++askGeneration;
+      const answer = (choice: 'together' | 'each') => {
+        if (askGeneration !== generation) return;
+        askGeneration += 1;
+        void saveAllPhotos(undefined, readActions, choice);
+      };
+      // Condition-ended so dismissing, answering, or replacing removes it from Recent Notifications without leaving dead buttons.
+      say(SAVE_ALL_COPY.ask(projectless), 'info', {
+        label: SAVE_ALL_COPY.oneProject,
+        run: () => answer('together'),
+        second: {
+          label: SAVE_ALL_COPY.oneEach,
+          run: () => answer('each'),
+        },
+      }, undefined, notice({ kind: 'condition', key: NOTICE_KEY }));
+      return { saved, left };
+    }
+  }
+  askGeneration += 1;
+  const projectlessIds = mode === 'together' ? projectlessPhotoIds(photos, readActions) : null;
+  const together: SaveTogetherRun | null = projectlessIds && projectlessIds.size >= 2
+    ? beginSaveTogether()
+    : null;
   let reason = null as string | null;
   let last = first;
   const stopGathering = gatherNotices((message, tone, policy) => {
@@ -100,7 +194,14 @@ async function saveThem(documentIds: ReadonlySet<string> | undefined, readAction
       }
       if (front() !== photo.tabId) { left.push({ ...photo, reason: reason ?? SAVE_ALL_COPY.notShown }); continue; }
       last = photo.tabId;
-      if (await saveFront(photo, readActions, index > 0 || first !== photo.tabId)) saved.push(photo);
+      if (projectlessIds?.has(photo.documentId)) setSaveTogetherDocument(together, photo.documentId);
+      let ok: boolean;
+      try {
+        ok = await saveFront(photo, readActions, index > 0 || first !== photo.tabId);
+      } finally {
+        setSaveTogetherDocument(together, null);
+      }
+      if (ok) saved.push(photo);
       else left.push({ ...photo, reason: reason ?? SAVE_ALL_COPY.failed });
     }
     // Back to where the person was, unless they have gone to another photo themselves.
@@ -109,9 +210,22 @@ async function saveThem(documentIds: ReadonlySet<string> | undefined, readAction
       if (first !== null) await readActions()?.switchDocumentTab(first);
     }
   } finally {
+    if (together) endSaveTogether(together);
     stopGathering();
-    if (left.length === 0) say(SAVE_ALL_COPY.saved(saved.length), 'success', undefined, undefined, notice({ kind: 'timed', delayMs: 4200 }));
-    else say(SAVE_ALL_COPY.left(saved.length, left.map(({ title }) => title)), 'error', undefined,
+    if (left.length === 0) {
+      if (together?.projectId && together.projectName) {
+        const projectId = together.projectId;
+        const message = together.savedCount === saved.length
+          ? SAVE_ALL_COPY.savedIn(saved.length, together.projectName)
+          : SAVE_ALL_COPY.savedWithProject(saved.length, together.savedCount, together.projectName);
+        say(message, 'success', {
+          label: PROJECT_LINKED_COPY.viewProject,
+          run: () => openProjectHub({ section: 'projects', projectId }),
+        }, undefined, notice({ kind: 'timed', delayMs: 4200 }));
+      } else {
+        say(SAVE_ALL_COPY.saved(saved.length), 'success', undefined, undefined, notice({ kind: 'timed', delayMs: 4200 }));
+      }
+    } else say(SAVE_ALL_COPY.left(saved.length, left.map(({ title }) => title)), 'error', undefined,
       left.map(({ title, reason: why }): NotificationDetail => ({ layerName: title, message: why })), notice({ kind: 'dismissed' }));
   }
   return { saved, left };

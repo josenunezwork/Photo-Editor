@@ -23,8 +23,10 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import { COLLAGE_SHAPES, collageCanvasSize, UNKNOWN_PHOTO_PIXELS, type CollageShape } from './collageShapes';
+import { COLLAGE_SHAPES, collageCanvasSize, collagePaperDpi, UNKNOWN_PHOTO_PIXELS, type CollageShape } from './collageShapes';
+import { createSubjectQueue, shareFor, type SubjectQueue } from './collageSubject';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { isEligibleOpenPhotoTab } from './multiPhotoDocument';
 import { PHOTO_LAYOUT_COPY as COPY } from './photoLayoutCopy';
 import { useDialogVisit } from './useDialogVisit';
 
@@ -40,7 +42,7 @@ const WHITE = '#ffffff';
 interface Picture {
   readonly key: string; readonly name: string; readonly url: string | null;
   readonly file?: File; readonly tabId?: string; readonly pixels?: number; readonly size?: Size;
-  readonly previewBlob?: Blob | null;
+  readonly previewBlob?: Blob | null; readonly subjectX?: number;
 }
 interface OpenPhotos { readonly all: readonly Picture[]; readonly ticked: readonly Picture[] }
 
@@ -48,12 +50,16 @@ const NO_OPEN_PHOTOS: OpenPhotos = { all: [], ticked: [] };
 
 /** The photos that are open. They start in the layout, as many as the widest one holds; an empty canvas and another layout wait to be asked for. */
 function readOpenPhotos(): OpenPhotos {
-  const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
-  const all = tabs.map(({ displayTitle, id, preview, session, title }): Picture => {
-    const { width, height } = session!.document!;
-    return { key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: width * height, size: { w: width, h: height } };
-  });
-  const ticked = all.filter((_, index) => tabs[index]!.origin !== undefined && !photoLayoutIn(tabs[index]!.session!.document!));
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const activeDoc = useEditorStore.getState().document;
+  const ordered = activeTabId ? [...tabs.filter((t) => t.id === activeTabId), ...tabs.filter((t) => t.id !== activeTabId)] : tabs;
+  const withDoc = ordered
+    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
+    .filter((entry): entry is { tab: typeof ordered[number]; doc: NonNullable<typeof entry.doc> } => Boolean(entry.doc));
+  const all = withDoc.map(({ doc, tab: { displayTitle, id, preview, title } }): Picture => (
+    { key: id, name: displayTitle ?? title, tabId: id, url: preview ?? null, pixels: doc.width * doc.height, size: { w: doc.width, h: doc.height } }
+  ));
+  const ticked = all.filter((_, index) => isEligibleOpenPhotoTab(withDoc[index]!.tab, withDoc[index]!.doc));
   return { all, ticked: ticked.slice(0, LAYOUT_MOST) };
 }
 
@@ -63,8 +69,9 @@ const placed = (box: RectShape, canvas: Size): CSSProperties => ({
 });
 
 /** A layout drawn from the very boxes it makes, in the shape of the canvas chosen, with the person's own photos in it. */
-function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }: {
+function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos, shownAt }: {
   canvas: Size; chosen: boolean; disabledReason: string | null; id: PhotoLayoutId; name: string; onPick: () => void; photos: readonly Picture[];
+  shownAt: (photo: Picture, cell: RectShape) => Point;
 }) {
   const edge = 52 / Math.max(canvas.w, canvas.h);
   const drawn = { w: canvas.w * edge, h: canvas.h * edge };
@@ -83,10 +90,11 @@ function LayoutTile({ canvas, chosen, disabledReason, id, name, onPick, photos }
       <span aria-hidden="true" className="grid h-[52px] place-items-center">
         <span className="relative block" style={{ width: drawn.w, height: drawn.h }}>
           {cells.map((cell, index) => {
-            const url = photos[index]?.url;
+            const photo = photos[index];
+            const shows = photo ? shownAt(photo, cell) : MIDDLE;
             return (
-              <span className={'absolute overflow-hidden rounded-[2px] ' + (url || !chosen ? 'bg-control-fill' : 'bg-accent-surface-strong')} key={[cell.x, cell.y].join()} style={placed(cell, room)}>
-                {url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={url} /> : null}
+              <span className={'absolute overflow-hidden rounded-[2px] ' + (photo?.url || !chosen ? 'bg-control-fill' : 'bg-accent-surface-strong')} key={[cell.x, cell.y].join()} style={placed(cell, room)}>
+                {photo?.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} style={{ objectPosition: `${percentText(shows.x, 2)} ${percentText(shows.y, 2)}` }} /> : null}
               </span>
             );
           })}
@@ -122,7 +130,7 @@ const clampShare = (share: number) => Math.min(1, Math.max(0, share));
  */
 interface PreviewDrag {
   readonly from: number; readonly over: number | null; readonly dx: number; readonly dy: number; readonly x: number; readonly y: number;
-  readonly mode: 'pan' | 'swap'; readonly start: Point;
+  readonly mode: 'pan' | 'swap'; readonly start: Point; readonly saved: Point | undefined;
   /** Screen pixels of the photo outside its frame, across and down. */
   readonly spare: Point;
 }
@@ -135,9 +143,9 @@ function spareOutside(natural: Size, frame: Size): Point {
 }
 
 /** The canvas as it will be. Photos change places when one is dragged onto another, and show another part when dragged inside. */
-function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDropFiles, onFocus, onMove, onRemove, photos, radius }: {
+function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDropFiles, onFocus, onMove, onRemove, photos, radius, shownAt }: {
   background: string | null; canvas: Size; cells: readonly RectShape[]; line: RectShape | null; photos: readonly Picture[]; radius: number;
-  focus: ReadonlyMap<string, Point>; onFocus?: (key: string, focus: Point) => void;
+  focus: ReadonlyMap<string, Point>; shownAt: (photo: Picture, cell: RectShape) => Point; onFocus?: (key: string, focus: Point | null) => void;
   onChoose?: () => void; onDropFiles?: (files: File[]) => void; onMove?: (from: number, to: number) => void; onRemove?: (index: number) => void;
 }) {
   const scale = Math.min(PREVIEW.w / canvas.w, PREVIEW.h / canvas.h);
@@ -161,7 +169,7 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
     const key = photos[held.from]?.key;
     const overOther = over !== null && over !== held.from;
     if (held.mode === 'pan' && !overOther) {
-      if (key) onFocus?.(key, {
+      if (key && ((held.spare.x > 0.5 && dx !== 0) || (held.spare.y > 0.5 && dy !== 0))) onFocus?.(key, {
         x: held.spare.x > 0.5 ? clampShare(held.start.x - dx / held.spare.x) : held.start.x,
         y: held.spare.y > 0.5 ? clampShare(held.start.y - dy / held.spare.y) : held.start.y,
       });
@@ -169,16 +177,21 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
       return;
     }
     // Over another photo: the part it showed comes back, and the photo is carried to swap.
-    if (held.mode === 'pan' && key) onFocus?.(key, held.start);
+    if (held.mode === 'pan' && key) onFocus?.(key, held.saved ?? null);
     setDrag({ ...held, mode: 'swap', dx, dy, over });
   };
-  const onKeyDown = (event: KeyboardEvent, index: number) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
     const photo = photos[index];
     if (step !== 0 && event.altKey && onFocus && photo) {
       event.preventDefault();
-      const now = focus.get(photo.key) ?? MIDDLE;
+      const cell = cells[index];
+      const img = event.currentTarget.querySelector('img');
+      const natural = photo.size ?? (img ? { w: img.naturalWidth, h: img.naturalHeight } : null);
+      const spare = cell && natural ? spareOutside(natural, { w: cell.w * scale, h: cell.h * scale }) : { x: 0, y: 0 };
       const sideways = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      if ((sideways ? spare.x : spare.y) <= 0.5) return;
+      const now = cell ? shownAt(photo, cell) : MIDDLE;
       onFocus(photo.key, sideways ? { ...now, x: clampShare(now.x - step * FOCUS_STEP) } : { ...now, y: clampShare(now.y - step * FOCUS_STEP) });
     } else if (step !== 0 && onMove && photos[index + step]) {
       event.preventDefault();
@@ -206,13 +219,13 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
           const photo = photos[index];
           const held = drag?.from === index;
           const lifted = held && drag.mode === 'swap';
-          const shows = focus.get(photo?.key ?? '') ?? MIDDLE;
+          const shows = photo ? shownAt(photo, cell) : MIDDLE;
           const corner = Math.min(radius, cell.w / 2, cell.h / 2) * scale;
           const box: CSSProperties = { ...placed(cell, canvas), borderRadius: corner };
           if (!photo) return (
             <button
               aria-label={COPY.emptyFrame(index + 1)}
-              className="focus-ring absolute grid place-items-center bg-elevated text-muted shadow-[inset_0_0_0_1px_var(--control-edge)] transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-control-fill-hover enabled:hover:text-primary"
+              className="focus-ring absolute grid place-items-center bg-elevated text-muted shadow-[inset_0_0_0_1px_var(--control-edge)] transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:text-primary"
               disabled={!onChoose}
               key={'empty-' + index.toString()}
               onClick={onChoose}
@@ -231,20 +244,20 @@ function LayoutPreview({ background, canvas, cells, focus, line, onChoose, onDro
               <div
                 {...(onMove ? {
                   'aria-label': COPY.photo(index + 1, photo.name), role: 'button', tabIndex: 0,
-                  onKeyDown: (event: KeyboardEvent) => onKeyDown(event, index),
+                  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => onKeyDown(event, index),
                   onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
                     if (event.button !== 0) return;
                     event.currentTarget.setPointerCapture(event.pointerId);
                     const img = event.currentTarget.querySelector('img');
                     const spare = img ? spareOutside({ w: img.naturalWidth, h: img.naturalHeight }, { w: event.currentTarget.clientWidth, h: event.currentTarget.clientHeight }) : { x: 0, y: 0 };
-                    setDrag({ from: index, over: index, dx: 0, dy: 0, x: event.clientX, y: event.clientY, mode: 'pan', start: shows, spare });
+                    setDrag({ from: index, over: index, dx: 0, dy: 0, x: event.clientX, y: event.clientY, mode: 'pan', start: shows, saved: focus.get(photo.key), spare });
                   },
                   onPointerMove: (event: PointerEvent) => { if (held) follow(event, drag); },
                   onPointerUp: release,
                   onPointerCancel: () => {
                     if (drag?.mode === 'pan') {
                       const key = photos[drag.from]?.key;
-                      if (key) onFocus?.(key, drag.start);
+                      if (key) onFocus?.(key, drag.saved ?? null);
                     }
                     setDrag(null);
                   },
@@ -295,22 +308,51 @@ function OpenPhotoTiles({ inLayout, onToggle, photos }: { inLayout: readonly Pic
 }
 
 /** Disk photos are probed from their headers and thumbnailed in a worker so large files never stall the dialog. */
-function usePictures(first: readonly Picture[]) {
+function usePictures(first: readonly Picture[], detectSubject: boolean) {
   const [pictures, setPictures] = useState(first);
   const urls = useRef(new Set<string>());
   const nextId = useRef(0);
   const alive = useRef(true);
+  const subjectQueueRef = useRef<SubjectQueue | null>(null);
+  const getSubjectQueue = () => (subjectQueueRef.current ??= createSubjectQueue());
   const poolRef = useRef<{ sessions: ReturnType<typeof createCollageDecodeSession>[]; queues: Promise<void>[]; cursor: number } | null>(null);
   useEffect(() => {
     alive.current = true;
     const made = urls.current;
     return () => {
       alive.current = false;
+      subjectQueueRef.current?.dispose();
+      subjectQueueRef.current = null;
       for (const session of poolRef.current?.sessions ?? []) session.dispose();
       poolRef.current = null;
       for (const url of made) URL.revokeObjectURL(url);
     };
   }, []);
+  useEffect(() => {
+    if (!detectSubject) return;
+    const queue = getSubjectQueue();
+    const cached = new Map<string, number>();
+    for (const { key, subjectX, url } of pictures) {
+      if (!url || subjectX !== undefined) continue;
+      const known = queue.peek(key);
+      if (known !== undefined) { if (known !== null) cached.set(key, known); continue; }
+      queue.enqueue(key, url, (x) => {
+        if (!alive.current) return;
+        setPictures((now) => now.map((entry) => (entry.key === key ? { ...entry, subjectX: x } : entry)));
+      });
+    }
+    if (cached.size > 0) {
+      setPictures((now) => now.map((entry) => {
+        const x = cached.get(entry.key);
+        return x !== undefined && entry.subjectX === undefined ? { ...entry, subjectX: x } : entry;
+      }));
+    }
+  }, [detectSubject, pictures]);
+  const resolveSubject = async (entry: Picture): Promise<number | undefined> => {
+    if (!detectSubject) return undefined;
+    if (entry.subjectX !== undefined) return entry.subjectX;
+    return await getSubjectQueue().resolve(entry.key, entry.url) ?? undefined;
+  };
   const queueThumb = (key: string, file: File) => {
     if (!poolRef.current) {
       const sessions = [createCollageDecodeSession(), createCollageDecodeSession()];
@@ -347,7 +389,7 @@ function usePictures(first: readonly Picture[]) {
     setPictures((now) => [...now, ...next]);
     return next.length;
   };
-  return { add, pictures, setPictures };
+  return { add, pictures, resolveSubject, setPictures };
 }
 
 interface SubmitRun {
@@ -377,7 +419,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const [shape, setShape] = useState<CollageShape>(COLLAGE_SHAPES[0]!);
   const [turned, setTurned] = useState(false);
   const [picked, setPicked] = useState<PhotoLayoutId | null>(found?.layout.id ?? null);
-  const { add, pictures, setPictures } = usePictures(openPhotos.ticked);
+  const { add, pictures, resolveSubject, setPictures } = usePictures(openPhotos.ticked, !change);
   const shown = pictures.slice(0, LAYOUT_MOST);
   const pixelKey = shown.map(({ pixels }) => pixels ?? UNKNOWN_PHOTO_PIXELS).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pixelKey` stands for the photos' sizes, which is all the size depends on.
@@ -399,6 +441,8 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const submittingRef = useRef(false);
   // What shows of each photo in its frame, by photo: it goes along when photos change places.
   const [focus, setFocus] = useState<ReadonlyMap<string, Point>>(new Map());
+  const shownAt = (photo: Picture, cell: RectShape): Point =>
+    focus.get(photo.key) ?? (!change && photo.subjectX !== undefined && photo.size ? shareFor(photo.subjectX, photo.size, cell) : MIDDLE);
 
   useEffect(() => {
     const read = actions?.photoLayouts?.readPicture;
@@ -456,10 +500,17 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
       const chosen = pictures.slice(0, count);
       const slots: CollageSlotInput[] = [];
       const missed: PhotosForLayout['missed'][number][] = [];
+      const placedFocus = async (entry: Picture, cell: RectShape | undefined): Promise<Point> => {
+        if (!cell) return MIDDLE;
+        if (focus.has(entry.key)) return focus.get(entry.key)!;
+        const subjectX = await resolveSubject(entry);
+        return subjectX !== undefined && entry.size ? shareFor(subjectX, entry.size, cell) : MIDDLE;
+      };
       for (const entry of chosen) {
         if (run.signal.aborted) return;
-        const entryFocus = focus.get(entry.key) ?? null;
         if (entry.file) {
+          const entryFocus = await placedFocus(entry, cells[slots.length]);
+          if (run.signal.aborted) return;
           slots.push({ file: entry.file, natural: entry.size, previewBlob: entry.previewBlob, focus: entryFocus });
           continue;
         }
@@ -467,14 +518,19 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
         const one = await photoLayouts.readPhotos([entry.tabId]);
         if (run.signal.aborted) return;
         missed.push(...one.missed);
-        if (one.files[0]) slots.push({ file: one.files[0], natural: entry.size, focus: entryFocus });
+        if (one.files[0]) {
+          const entryFocus = await placedFocus(entry, cells[slots.length]);
+          if (run.signal.aborted) return;
+          slots.push({ file: one.files[0], natural: entry.size, focus: entryFocus });
+        }
       }
       if (run.signal.aborted) return;
       const photos: PhotosForLayout = { files: slots.map(({ file }) => file), missed };
+      const dpi = collagePaperDpi(shape, canvas);
       run.markCreating();
       const created = await photoLayouts.create({
-        width: canvas.w, height: canvas.h, layout, photos, slots,
-        focus: chosen.map(({ key }) => focus.get(key) ?? null),
+        width: canvas.w, height: canvas.h, ...(dpi ? { dpi } : {}), layout, photos, slots,
+        focus: slots.map((slot) => slot.focus ?? MIDDLE),
         signal: run.signal,
       });
       if (run.signal.aborted) {
@@ -512,10 +568,15 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
           line={line}
           photos={pictures.slice(0, count)}
           radius={Math.min(radius, roundest)}
+          shownAt={shownAt}
           {...(change ? {} : {
             onChoose: choose,
             onDropFiles: add,
-            onFocus: (key: string, next: Point) => setFocus((now) => new Map(now).set(key, next)),
+            onFocus: (key: string, next: Point | null) => setFocus((now) => {
+              const copy = new Map(now);
+              if (next) copy.set(key, next); else copy.delete(key);
+              return copy;
+            }),
             onMove: (from: number, to: number) => setPictures((now) => now.map((entry, index) => (index === from ? now[to]! : index === to ? now[from]! : entry))),
             onRemove: (index: number) => setPictures((now) => now.filter((_, at) => at !== index)),
           })}
@@ -542,7 +603,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
           <div aria-label={COPY.layout} className="grid grid-cols-3 gap-1.5" role="group">
             {offered.map((layout) => (
               <LayoutTile canvas={canvas} chosen={layout.id === id} disabledReason={null}
-                id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} />
+                id={layout.id} key={layout.id} name={layout.name} onPick={() => pickLayout(layout.id)} photos={pictures} shownAt={shownAt} />
             ))}
           </div>
         </div>

@@ -1736,6 +1736,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -2081,6 +2082,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/canvas/agent/partner/askSetFraming.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
+  'src/ui/canvas/agent/partner/creativePartnerCutoutChoice.ts': ['menu-rare-ask-object-finder', 'agent-run'],
+  'src/ui/canvas/agent/partner/creativePartnerObjectFinder.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2180,6 +2183,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportSizeFit.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/lastExportFiles.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAllSizes.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportOpenPhotosButton.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useWhiteEdge.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPaperRow.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportSizeTabs.tsx' },
@@ -3231,5 +3235,12 @@ describe('the project page sections of waves 3 and 4', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/record/projectRecordDb.ts', mode)).toBe('project-record');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/groupEngine/groupSendRecord.ts', mode)).toBe('agent-leaf');
     }
+  });
+
+  it('keeps numeric crop and angle-rotation commands in their own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/cropGeometryCommands.ts', mode)).toBe('menu-rare-crop-commands');
+    }
+    expect(emittedChunkFileName('menu-rare-crop-commands')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });

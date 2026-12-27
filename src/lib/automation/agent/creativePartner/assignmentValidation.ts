@@ -64,9 +64,9 @@ function source(value: unknown): boolean {
 function scope(value: unknown): boolean { return fields(value, 'kind') && value.kind === 'whole-photo' || fields(value, 'kind regionId') && value.kind === 'region' && id(value.regionId); }
 type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, number])[]>>;
 /**
- * ADR 0099: what a person may ask for on the device, and therefore what the graph wire admits. The six
+ * ADR 0099: what a person may ask for on the device, and therefore what the graph wire admits. The
  * amount fields Ask names take the native effect's own slider range (`src/engine/ops/registry.ts`:
- * exposure −8…8 stops, brightness/contrast, temperature, vibrance, saturation and clarity −1…1);
+ * exposure −8…8 stops, brightness/contrast, temperature, tint, vibrance, saturation and clarity −1…1);
  * every other field keeps its CP2 value. Each widened range was qualified on the native pipeline at its
  * extremes; `treatmentMapping.ts` still checks every mapped
  * value against the live registry, so this table can never exceed what the effect accepts.
@@ -76,7 +76,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   exposure: [['exposureMilliEv', -8000, 8000]],
   curves: 'blackPermille toePermille midPermille shoulderPermille whitePermille'.split(' ').map(pm),
   'brightness-contrast': [pm('brightnessPermille'), pm('contrastPermille')],
-  temperature: [pm('temperaturePermille'), ['tintPermille', -250, 250]],
+  temperature: [pm('temperaturePermille'), pm('tintPermille')],
   vibrance: [pm('vibrancePermille'), pm('saturationPermille')],
   clarity: [pm('amountPermille'), ['radiusPixels', 1, 64]],
   'gaussian-blur': MODEL_PARAMS['gaussian-blur']!,

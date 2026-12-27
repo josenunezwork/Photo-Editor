@@ -120,7 +120,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   curves: 'tone contrast adjustment',
   exposure: 'brightness stops light tone',
   threshold: 'black white cutoff binary',
-  invert: 'negative reverse opposite',
+  invert: 'negative reverse opposite inverse selection selected area',
   posterize: 'reduce levels banding poster',
   'hue-saturation': 'hue and saturation hsl colorize vibrance lightness color',
   'color balance': 'cast tint shadows midtones highlights color',

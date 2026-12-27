@@ -44,6 +44,8 @@ export interface CreativePartnerSubjectBackgroundControls {
   prepare(): Promise<SubjectBackgroundStatus>;
   /** Warms the private working cutout concurrently with source admission without publishing a region. */
   warmWorking?(): Promise<void>;
+  /** Clears any pre-download cached cutout so the newly downloaded object finder runs fresh. */
+  invalidateForFinder?(): void;
   /** True while a request on a light backdrop has waited over a second for the product cutout. */
   readonly findingProduct?: Readonly<{ get(): boolean; subscribe(listener: () => void): () => void }>;
   /** Stages the computed coverage in the existing visible region review. */
