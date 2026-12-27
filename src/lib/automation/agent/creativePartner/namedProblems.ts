@@ -85,6 +85,18 @@ export function whiteBalanceOf(red: number, blue: number): readonly [number, num
   return [(r - b) * (1 - 0.12 * tint) / 0.6 * 1000, tint * 1000];
 }
 
+/** What a lamp takes from the blue of a white thing, and how much of that it adds to the red, as logarithms of the encoded color. */
+const YELLOWEST_LAMP = 0.34, LAMP_RED = [0.3, 0.45] as const;
+/**
+ * The light of a lamp, from the brightest things in the photo: edges show too little of it. Where these are yellower than any
+ * lamp they are a painted wall or skin, and the correction steps back so that the skin does not turn blue.
+ */
+function lampLight([red, blue]: readonly [number, number]): readonly [number, number] {
+  const seen = Math.max(0, -Math.log(blue));
+  const yellow = 0.95 * (seen <= YELLOWEST_LAMP ? seen : Math.max(0.25, 2 * YELLOWEST_LAMP - seen));
+  return [Math.exp(clamp(0.95 * Math.log(red), LAMP_RED[0] * yellow, LAMP_RED[1] * yellow)), Math.exp(-yellow)];
+}
+
 /**
  * The person has said which color is wrong; the photo says how much. A whole photo is judged by the color of its light and
  * corrected in full. A part of a photo has only its near-gray pixels, so there the step stays moderate
@@ -95,7 +107,8 @@ export function measuredColourCastCorrection(
   cast: ColourCast,
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
-  const [r, g, b] = stats.neutralMean, light = stats.lightColor;
+  const [r, g, b] = stats.neutralMean, bright = stats.brightColor;
+  const light = bright && (cast === 'yellow' || cast === 'orange') ? lampLight(bright) : stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
   const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];
