@@ -33,7 +33,8 @@ function calmLine(points: readonly CablePoint[], closed: boolean, rounds: number
 
 interface WorkImage { readonly w: number; readonly h: number; readonly shrink: number; readonly ch: readonly [Float32Array, Float32Array, Float32Array]; readonly opaque: Uint8Array }
 interface RidgeField { readonly work: WorkImage; readonly nms: Float32Array; readonly raw: Float32Array; readonly nx: Float32Array; readonly ny: Float32Array; readonly hw: Float32Array; readonly sign: Int8Array }
-interface RawSegment { points: CablePoint[]; gaps: [number, number][]; sign: number; hw: number; meanResp: number; mean: readonly [number, number, number] }
+type RawGap = [number, number, boolean?];
+interface RawSegment { points: CablePoint[]; gaps: RawGap[]; sign: number; hw: number; meanResp: number; mean: readonly [number, number, number] }
 interface EndInfo { readonly pt: CablePoint; readonly dx: number; readonly dy: number }
 interface EvalCable { readonly find: CableFind; readonly angle: number; readonly mid: CablePoint; readonly straight: number; readonly bEnds: number; readonly medC: number; readonly pol: -1 | 0 | 1; readonly mean: readonly [number, number, number] }
 
@@ -41,6 +42,17 @@ function endTangent(pts: readonly CablePoint[], atEnd: 0 | 1): EndInfo {
   const n = pts.length, span = Math.min(n - 1, Math.max(2, Math.round(n * 0.14)), 12);
   const a = atEnd === 0 ? pts[0]! : pts[n - 1]!, b = atEnd === 0 ? pts[span]! : pts[n - 1 - span]!, l = Math.hypot(a.x - b.x, a.y - b.y) || 1;
   return { pt: a, dx: (a.x - b.x) / l, dy: (a.y - b.y) / l };
+}
+
+function hermiteAt(a: EndInfo, b: EndInfo, gap: number, t: number): { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number } {
+  const t2 = t * t, t3 = t2 * t, h00 = 2 * t3 - 3 * t2 + 1, h10 = (t3 - 2 * t2 + t) * gap, h01 = -2 * t3 + 3 * t2, h11 = (t3 - t2) * gap;
+  const d00 = 6 * t2 - 6 * t, d10 = (3 * t2 - 4 * t + 1) * gap, d11 = (3 * t2 - 2 * t) * gap;
+  return {
+    x: h00 * a.pt.x + h10 * a.dx + h01 * b.pt.x - h11 * b.dx,
+    y: h00 * a.pt.y + h10 * a.dy + h01 * b.pt.y - h11 * b.dy,
+    dx: d00 * (a.pt.x - b.pt.x) + d10 * a.dx - d11 * b.dx,
+    dy: d00 * (a.pt.y - b.pt.y) + d10 * a.dy - d11 * b.dy,
+  };
 }
 
 function distToPoly(p: CablePoint, pts: readonly CablePoint[]): number {
@@ -190,23 +202,67 @@ function traceAndBridge(field: RidgeField): RawSegment[] {
   }
 
   const maxGap = Math.max(32, Math.min(260, Math.round(Math.min(w, h) * 0.24)));
+  const longMaxGap = Math.max(maxGap, Math.min(400, Math.round(Math.min(w, h) * 0.45)));
+  const { opaque } = field.work;
+  // Long bridges (> 24% short side) only join when the cable itself is actually seen along the bridge,
+  // so a head or foreground object hiding the cable stays unjoined.
+  const bridgeSeen = (ti: EndInfo, tj: EndInfo, gap: number, si: RawSegment, sj: RawSegment): boolean => {
+    const steps = Math.max(4, Math.round(gap / 2)), bhw = 0.5 * (si.hw + sj.hw), sideD = Math.max(2, bhw * 1.8 + 1.2);
+    const m0 = 0.5 * (si.mean[0] + sj.mean[0]), m1 = 0.5 * (si.mean[1] + sj.mean[1]), m2 = 0.5 * (si.mean[2] + sj.mean[2]);
+    const bSign = si.sign !== 2 ? si.sign : sj.sign, minC = shrink >= 4 ? 7.5 : shrink >= 3 ? 9 : 10, maxCd = bhw <= 1 ? 45 : 35;
+    let hits = 0, valid = 0;
+    for (let k = 1; k < steps; k += 1) {
+      const { x: bx, y: by, dx, dy } = hermiteAt(ti, tj, gap, k / steps);
+      if (bx < 2 || by < 2 || bx >= w - 2 || by >= h - 2) continue;
+      const dl = Math.hypot(dx, dy) || 1, nx = -dy / dl, ny = dx / dl;
+      valid += 1;
+      for (let o = -3; o <= 3; o += 1) {
+        const cx = bx + nx * o, cy = by + ny * o, x = Math.round(cx), y = Math.round(cy);
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const q = y * w + x; if (!opaque[q]) continue;
+        const c0 = ch[0][q]!, c1 = ch[1][q]!, c2 = ch[2][q]!;
+        if (Math.hypot(c0 - m0, c1 - m1, c2 - m2) > maxCd) continue;
+        const lx = Math.round(cx - nx * sideD), ly = Math.round(cy - ny * sideD), rx = Math.round(cx + nx * sideD), ry = Math.round(cy + ny * sideD);
+        if (lx < 0 || ly < 0 || lx >= w || ly >= h || rx < 0 || ry < 0 || rx >= w || ry >= h) continue;
+        const ql = ly * w + lx, qr = ry * w + rx; if (!opaque[ql] || !opaque[qr]) continue;
+        let ok = false;
+        if (bSign === 1) ok = ch[0][ql]! - c0 >= minC && ch[0][qr]! - c0 >= minC;
+        else if (bSign === -1) ok = c0 - ch[0][ql]! >= minC && c0 - ch[0][qr]! >= minC;
+        else ok = twoSided(c0, c1, c2, [ch[0][ql]!, ch[1][ql]!, ch[2][ql]!], [ch[0][qr]!, ch[1][qr]!, ch[2][qr]!]) >= minC;
+        if (ok) { hits += 1; break; }
+      }
+    }
+    return valid >= 4 && hits / valid >= 0.35;
+  };
   const ranked = segments.map((seg) => ({ seg, len: polyLen(seg.points) })).sort((a, b) => b.len * b.seg.meanResp - a.len * a.seg.meanResp).slice(0, 180);
-  const active: (RawSegment | null)[] = ranked.map((r) => ({ ...r.seg, points: [...r.seg.points], gaps: [] })), lengths = ranked.map((r) => r.len);
+  const active: (RawSegment | null)[] = ranked.map((r) => ({ ...r.seg, points: [...r.seg.points], gaps: [] })), lengths = ranked.map((r) => r.len), gapSums = ranked.map(() => 0);
   const ends: ([EndInfo, EndInfo] | null)[] = active.map((s) => [endTangent(s!.points, 0), endTangent(s!.points, 1)]);
+  const nAct = active.length, seenCache = new Map<number, boolean>();
   for (let round = 0; round < 64; round += 1) {
-    let bestCost = Infinity, bestPair: { i: number; j: number; eI: 0 | 1; eJ: 0 | 1 } | null = null;
-    for (let i = 0; i < active.length; i += 1) {
+    let bestCost = Infinity, bestPair: { i: number; j: number; eI: 0 | 1; eJ: 0 | 1; isLong: boolean } | null = null;
+    for (let i = 0; i < nAct; i += 1) {
       const si = active[i], ei = ends[i]; if (!si || !ei) continue;
-      for (let j = i + 1; j < active.length; j += 1) {
+      for (let j = i + 1; j < nAct; j += 1) {
         const sj = active[j], ej = ends[j];
         if (!sj || !ej || (si.sign !== 2 && sj.sign !== 2 && si.sign !== sj.sign) || Math.max(si.hw, sj.hw) / Math.max(0.4, Math.min(si.hw, sj.hw)) > 1.8) continue;
         const colSq = (si.mean[0] - sj.mean[0]) ** 2 + (si.mean[1] - sj.mean[1]) ** 2 + (si.mean[2] - sj.mean[2]) ** 2; if (colSq > 3600) continue;
         for (const eI of [0, 1] as const) for (const eJ of [0, 1] as const) {
           const ti = ei[eI], tj = ej[eJ], gx = tj.pt.x - ti.pt.x, gy = tj.pt.y - ti.pt.y, gap = Math.hypot(gx, gy);
-          if (gap < 2 || gap > maxGap || gap > (lengths[i]! + lengths[j]!) * 1.1) continue;
-          const alI = (ti.dx * gx + ti.dy * gy) / gap, alJ = -(tj.dx * gx + tj.dy * gy) / gap, minAl = gap > 90 ? 0.93 : 0.89;
+          if (gap < 2 || gap > longMaxGap || gap > (lengths[i]! + lengths[j]!) * 1.1) continue;
+          const isLong = gap > maxGap;
+          if (isLong) {
+            // Keep merged gap ratio under evaluateCandidate's 0.32 limit so a long merge never discards valid halves.
+            const newCnt = si.gaps.length + sj.gaps.length + 1, newGap = gapSums[i]! + gapSums[j]! + gap, newLen = lengths[i]! + lengths[j]! + gap;
+            if (lengths[i]! < gap * 0.4 || lengths[j]! < gap * 0.4 || newCnt >= 5 || newGap > newLen * (newCnt >= 4 ? 0.13 : 0.31)) continue;
+          }
+          const alI = (ti.dx * gx + ti.dy * gy) / gap, alJ = -(tj.dx * gx + tj.dy * gy) / gap, minAl = isLong ? 0.97 : gap > 90 ? 0.93 : 0.89;
           if (alI < minAl || alJ < minAl || ti.dx * -tj.dx + ti.dy * -tj.dy < 0.84) continue;
-          if (gap > 16) {
+          if (isLong) {
+            const key = ((i * nAct + j) << 2) | (eI << 1) | eJ;
+            let seen = seenCache.get(key);
+            if (seen === undefined) { seen = bridgeSeen(ti, tj, gap, si, sj); seenCache.set(key, seen); }
+            if (!seen) continue;
+          } else if (gap > 16) {
             const st = Math.max(6, Math.round(gap / 4)); let mv = 0, p0 = 0, p1 = 0, p2 = 0;
             for (let k = 0; k <= st; k += 1) {
               const p = Math.max(0, Math.min(h - 1, Math.round(ti.pt.y + gy * (k / st)))) * w + Math.max(0, Math.min(w - 1, Math.round(ti.pt.x + gx * (k / st))));
@@ -216,18 +272,19 @@ function traceAndBridge(field: RidgeField): RawSegment[] {
             if (mv < 64) continue;
           }
           const cost = gap * (2.2 - alI - alJ) + 0.08 * gap + 0.18 * Math.sqrt(colSq);
-          if (cost < bestCost) { bestCost = cost; bestPair = { i, j, eI, eJ }; }
+          if (cost < bestCost) { bestCost = cost; bestPair = { i, j, eI, eJ, isLong }; }
         }
       }
     }
     if (!bestPair) break;
-    const { i, j, eI, eJ } = bestPair, si = active[i]!, sj = active[j]!, ptsI = eI === 1 ? si.points : [...si.points].reverse(), ptsJ = eJ === 0 ? sj.points : [...sj.points].reverse();
+    const { i, j, eI, eJ, isLong } = bestPair, si = active[i]!, sj = active[j]!, ptsI = eI === 1 ? si.points : [...si.points].reverse(), ptsJ = eJ === 0 ? sj.points : [...sj.points].reverse();
     const p0 = ptsI.at(-1)!, p1 = ptsJ[0]!, t0 = endTangent(ptsI, 1), t1 = endTangent(ptsJ, 0), gap = Math.hypot(p1.x - p0.x, p1.y - p0.y), steps = Math.max(2, Math.round(gap / 2.5));
-    const bridge = Array.from({ length: steps - 1 }, (_, k) => { const t = (k + 1) / steps, t2 = t * t, t3 = t2 * t; return { x: (2 * t3 - 3 * t2 + 1) * p0.x + (t3 - 2 * t2 + t) * t0.dx * gap + (-2 * t3 + 3 * t2) * p1.x + (t3 - t2) * -t1.dx * gap, y: (2 * t3 - 3 * t2 + 1) * p0.y + (t3 - 2 * t2 + t) * t0.dy * gap + (-2 * t3 + 3 * t2) * p1.y + (t3 - t2) * -t1.dy * gap }; });
-    const lenI = lengths[i]!, lenJ = lengths[j]!, bSpan = polyLen([p0, ...bridge, p1]), wi = lenI / Math.max(1, lenI + lenJ), revG = (gs: [number, number][], L: number): [number, number][] => [...gs].reverse().map(([a, b]) => [Math.max(0, L - b), Math.max(0, L - a)]);
+    const bridge = Array.from({ length: steps - 1 }, (_, k) => { const { x, y } = hermiteAt(t0, t1, gap, (k + 1) / steps); return { x, y }; });
+    const lenI = lengths[i]!, lenJ = lengths[j]!, bSpan = polyLen([p0, ...bridge, p1]), wi = lenI / Math.max(1, lenI + lenJ), revG = (gs: RawGap[], L: number): RawGap[] => [...gs].reverse().map(([a, b, lg]) => [Math.max(0, L - b), Math.max(0, L - a), lg]);
     const pts = [...ptsI, ...bridge, ...ptsJ];
-    active[i] = { points: pts, gaps: [...(eI === 1 ? si.gaps : revG(si.gaps, lenI)), [lenI, lenI + bSpan], ...(eJ === 0 ? sj.gaps : revG(sj.gaps, lenJ)).map(([a, b]): [number, number] => [a + lenI + bSpan, b + lenI + bSpan])], sign: si.sign === 2 ? sj.sign : si.sign, hw: si.hw * wi + sj.hw * (1 - wi), meanResp: si.meanResp * wi + sj.meanResp * (1 - wi), mean: [si.mean[0] * wi + sj.mean[0] * (1 - wi), si.mean[1] * wi + sj.mean[1] * (1 - wi), si.mean[2] * wi + sj.mean[2] * (1 - wi)] };
-    lengths[i] = lenI + lenJ + bSpan; ends[i] = [endTangent(pts, 0), endTangent(pts, 1)]; active[j] = null; ends[j] = null;
+    active[i] = { points: pts, gaps: [...(eI === 1 ? si.gaps : revG(si.gaps, lenI)), [lenI, lenI + bSpan, isLong], ...(eJ === 0 ? sj.gaps : revG(sj.gaps, lenJ)).map(([a, b, lg]): RawGap => [a + lenI + bSpan, b + lenI + bSpan, lg])], sign: si.sign === 2 ? sj.sign : si.sign, hw: si.hw * wi + sj.hw * (1 - wi), meanResp: si.meanResp * wi + sj.meanResp * (1 - wi), mean: [si.mean[0] * wi + sj.mean[0] * (1 - wi), si.mean[1] * wi + sj.mean[1] * (1 - wi), si.mean[2] * wi + sj.mean[2] * (1 - wi)] };
+    lengths[i] = lenI + lenJ + bSpan; gapSums[i] = gapSums[i]! + gapSums[j]! + bSpan; ends[i] = [endTangent(pts, 0), endTangent(pts, 1)]; active[j] = null; ends[j] = null;
+    for (const k of seenCache.keys()) { const p = k >> 2, a = Math.floor(p / nAct), b = p % nAct; if (a === i || b === i || a === j || b === j) seenCache.delete(k); }
   }
   return active.filter((s): s is RawSegment => s !== null);
 }
@@ -243,15 +300,15 @@ function sideLab(image: CableImage, x: number, y: number, nx: number, ny: number
   for (const d of dists) { const p = fullLab(image, x + nx * d, y + ny * d); if (p[3]) { ls.push(p[0]); as.push(p[1]); bs.push(p[2]); } }
   return [medianOf(ls), medianOf(as), medianOf(bs), ls.length];
 }
-function twoSided(cL: number, cA: number, cB: number, bl: readonly [number, number, number, number], br: readonly [number, number, number, number]): number {
+function twoSided(cL: number, cA: number, cB: number, bl: readonly [number, number, number, number?], br: readonly [number, number, number, number?]): number {
   const vl0 = cL - bl[0], vl1 = cA - bl[1], vl2 = cB - bl[2], vr0 = cL - br[0], vr1 = cA - br[1], vr2 = cB - br[2], dot = vl0 * vr0 + vl1 * vr1 + vl2 * vr2;
   return dot <= 0 ? 0 : Math.min(Math.hypot(vl0, vl1, vl2), Math.hypot(vr0, vr1, vr2)) * (dot / Math.max(1e-6, Math.hypot(vl0, vl1, vl2) * Math.hypot(vr0, vr1, vr2)));
 }
 function probeLine(image: CableImage, cx: number, cy: number, nx: number, ny: number, side: number) {
-  const [l, a, b, ok] = fullLab(image, cx, cy); if (!ok) return { c: 0, one: 0, l: 0, a: 0, b: 0, ok: false };
+  const [l, a, b, ok] = fullLab(image, cx, cy); if (!ok) return { c: 0, one: 0, l: 0, a: 0, b: 0, dlL: 0, dlR: 0, ok: false };
   const ds = [side, side + Math.max(2, side * 0.35), side + 2 * Math.max(2, side * 0.35)], bl = sideLab(image, cx, cy, -nx, -ny, ds), br = sideLab(image, cx, cy, nx, ny, ds);
   const one = bl[3] > 0 && br[3] > 0 ? Math.max(Math.hypot(l - bl[0], a - bl[1], b - bl[2]), Math.hypot(l - br[0], a - br[1], b - br[2])) : 0;
-  return { c: bl[3] > 0 && br[3] > 0 ? twoSided(l, a, b, bl, br) : 0, one, l, a, b, ok: true };
+  return { c: bl[3] > 0 && br[3] > 0 ? twoSided(l, a, b, bl, br) : 0, one, l, a, b, dlL: bl[3] > 0 ? l - bl[0] : 0, dlR: br[3] > 0 ? l - br[0] : 0, ok: true };
 }
 function mergeGaps(raw: readonly (readonly [number, number])[], total: number): [number, number][] {
   const out: [number, number][] = [];
@@ -300,12 +357,84 @@ function refineAndExtend(image: CableImage, rough: readonly CablePoint[], estW: 
   return { points: pts, refinedLen, prepended };
 }
 
-function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: readonly (readonly [number, number])[], medW: number, medC: number, mean: readonly [number, number, number]): [number, number][] {
+function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawGap[], medW: number, medC: number, mean: readonly [number, number, number], shrink: number, pol: -1 | 0 | 1): [number, number][] {
   const n = pts.length; if (n < 3) return [];
-  const cum = new Float64Array(n); for (let i = 1; i < n; i += 1) cum[i] = cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
-  const total = cum[n - 1]!, side = Math.max(3.5, medW * 0.65 + 3), maxCD = Math.max(28, medC * 0.68), minC = Math.max(10, medC * 0.3), margin = Math.max(16, Math.round(medW * 1.4));
-  const ownTol = Math.max(6, medC * 0.12), span = medW * 0.35, minGap = medW * 2;
-  const hitAt = (dist: number) => {
+  const cum = new Float64Array(n);
+  const recomputeCum = () => { cum[0] = 0; for (let i = 1; i < n; i += 1) cum[i] = cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y); };
+  recomputeCum();
+  const side = Math.max(3.5, medW * 0.65 + 3), maxCD = Math.max(28, medC * 0.68), minC = Math.max(10, medC * 0.3), margin = Math.max(16, Math.round(medW * 1.4));
+  const ownTol = Math.max(6, medC * 0.12), span = medW * 0.35, minGap = medW * 2, oneCD = Math.max(18, medC * 0.38);
+  const trackCD = Math.min(maxCD, Math.max(24, medC * 0.45)), trackOneCD = Math.min(oneCD, 30);
+  const polTwo = (dlL: number, dlR: number) => pol === 0 || (pol * dlL >= -2 && pol * dlR >= -2 && pol * (dlL + dlR) >= minC * 0.5);
+  const polOne = (dlL: number, dlR: number) => pol === 0 || Math.max(pol * dlL, pol * dlR) >= minC * 0.4;
+  const trackScore = (cx: number, cy: number, nx: number, ny: number): number => {
+    const pr = probeLine(image, cx, cy, nx, ny, side);
+    if (!pr.ok) return 0;
+    const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
+    if (pr.c >= minC && cd <= trackCD && polTwo(pr.dlL, pr.dlR)) return 20 + Math.min(60, pr.c) - cd * 0.5;
+    if (pr.one >= minC && cd <= trackOneCD && polOne(pr.dlL, pr.dlR)) return 10 + Math.min(30, pr.one * 0.4) - cd * 0.5;
+    return 0;
+  };
+  let gapsNow: readonly RawGap[] = rawGaps;
+  let longRanges = mergeGaps(rawGaps.filter((g) => g[2]).map(([a, b]): [number, number] => [a, b]), cum[n - 1]!);
+  if (longRanges.length > 0) {
+    // Save fractional vertex positions so all gap bounds remap accurately after vertices move.
+    const distToParam = (d: number): readonly [number, number] => {
+      const tgt = Math.max(0, Math.min(cum[n - 1]!, d)); let lo = 0, hi = n - 1;
+      while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
+      return [lo, cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0];
+    };
+    const gapParams = rawGaps.map(([a, b, lg]) => [distToParam(a), distToParam(b), lg] as const);
+    const longParams = longRanges.map(([a, b]) => [distToParam(a), distToParam(b)] as const);
+    const reach = Math.max(6, Math.min(18, Math.round(shrink * 3))), S = reach * 2 + 1, maxStep = 2;
+    const origPts = [...pts], nms = normalsOf(origPts), moved = new Uint8Array(n);
+    for (const [g0, g1] of longRanges) {
+      const lo = g0 - margin, hi = g1 + margin, idxs: number[] = [];
+      for (let i = 1; i < n - 1; i += 1) if (cum[i]! >= lo && cum[i]! <= hi) idxs.push(i);
+      const M = idxs.length; if (M === 0) continue;
+      const back = new Uint8Array(M * S);
+      let prev = new Float64Array(S), cur = new Float64Array(S);
+      for (let k = 0; k < M; k += 1) {
+        const i = idxs[k]!, p = origPts[i]!, nm = nms[i]!, endAnchor = k === 0 || k === M - 1;
+        for (let s = 0; s < S; s += 1) {
+          const o = s - reach;
+          const sc = trackScore(p.x + nm.x * o, p.y + nm.y * o, nm.x, nm.y) - 0.35 * Math.abs(o) - (endAnchor ? 6 * o * o : 0);
+          if (k === 0) { cur[s] = sc; continue; }
+          let best = -Infinity, bs = s;
+          for (let ps = Math.max(0, s - maxStep); ps <= Math.min(S - 1, s + maxStep); ps += 1) {
+            const d = s - ps, v = prev[ps]! - 2.5 * d * d;
+            if (v > best) { best = v; bs = ps; }
+          }
+          cur[s] = best + sc; back[k * S + s] = bs;
+        }
+        const tmp = prev; prev = cur; cur = tmp;
+      }
+      let bestS = reach;
+      for (let s = 0; s < S; s += 1) if (prev[s]! > prev[bestS]!) bestS = s;
+      const offs = new Array<number>(M);
+      for (let k = M - 1; k >= 0; k -= 1) { offs[k] = bestS - reach; if (k > 0) bestS = back[k * S + bestS]!; }
+      for (let k = 0; k < M; k += 1) {
+        const i = idxs[k]!, p = origPts[i]!, nm = nms[i]!, o = medianOf(offs.slice(Math.max(0, k - 2), k + 3));
+        if (o !== 0) {
+          pts[i] = { x: Math.max(0, Math.min(image.width - 1, p.x + nm.x * o)), y: Math.max(0, Math.min(image.height - 1, p.y + nm.y * o)) };
+          moved[i] = 1;
+        }
+      }
+    }
+    for (let i = 1; i < n - 1; i += 1) {
+      if (!moved[i]) continue;
+      let e = i; while (e + 1 < n - 1 && moved[e + 1]) e += 1;
+      const s0 = Math.max(0, i - 2), s1 = Math.min(n - 1, e + 2), smoothed = calmLine(pts.slice(s0, s1 + 1), false, 2);
+      for (let k = 1; k < smoothed.length - 1; k += 1) pts[s0 + k] = smoothed[k]!;
+      i = e;
+    }
+    recomputeCum();
+    const paramToDist = ([lo, t]: readonly [number, number]) => cum[lo]! + (cum[Math.min(n - 1, lo + 1)]! - cum[lo]!) * t;
+    gapsNow = gapParams.map(([p0, p1, lg]): RawGap => [paramToDist(p0), paramToDist(p1), lg]);
+    longRanges = longParams.map(([p0, p1]): [number, number] => [paramToDist(p0), paramToDist(p1)]);
+  }
+  const total = cum[n - 1]!;
+  const hitAt = (dist: number, strictPol: boolean) => {
     const tgt = Math.max(0, Math.min(total, dist)); let lo = 0, hi = n - 1;
     while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
     const t = cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0, x = pts[lo]!.x + (pts[hi]!.x - pts[lo]!.x) * t, y = pts[lo]!.y + (pts[hi]!.y - pts[lo]!.y) * t;
@@ -314,7 +443,7 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
       const cx = x + nx * o, cy = y + ny * o, pr = probeLine(image, cx, cy, nx, ny, side);
       if (!pr.ok) continue;
       const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
-      if ((pr.c >= minC && cd <= maxCD) || (pr.one >= minC && cd <= Math.max(18, medC * 0.38))) return true;
+      if ((pr.c >= minC && cd <= maxCD && (!strictPol || polTwo(pr.dlL, pr.dlR))) || (pr.one >= minC && cd <= oneCD && (!strictPol || polOne(pr.dlL, pr.dlR)))) return true;
       if (cd <= ownTol) {
         const sL = fullLab(image, cx - nx * span, cy - ny * span), sR = fullLab(image, cx + nx * span, cy + ny * span);
         if (sL[3] && sR[3]
@@ -324,13 +453,25 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
     }
     return false;
   };
-  return mergeGaps(mergeGaps(rawGaps, total).map(([g0, g1]): [number, number] => {
-    const lo = Math.max(0, g0 - margin), hi = Math.min(total, g1 + margin), cnt = Math.max(2, Math.floor((hi - lo) / 2) + 1), pres = Uint8Array.from({ length: cnt }, (_, k) => (hitAt(lo + k * 2) ? 1 : 0));
+  const isLongRange = (g0: number, g1: number) => longRanges.some(([a, b]) => g0 <= b + 6 && g1 >= a - 6);
+  return mergeGaps(mergeGaps(gapsNow.map(([a, b]): [number, number] => [a, b]), total).flatMap(([g0, g1]): [number, number][] => {
+    const isLong = isLongRange(g0, g1);
+    const lo = Math.max(0, g0 - margin), hi = Math.min(total, g1 + margin), cnt = Math.max(2, Math.floor((hi - lo) / 2) + 1), pres = Uint8Array.from({ length: cnt }, (_, k) => (hitAt(lo + k * 2, isLong) ? 1 : 0));
+    if (isLong) {
+      const runs: [number, number][] = [];
+      for (let k = 0; k < cnt; k += 1) {
+        if (pres[k]) continue;
+        const s = k; while (k + 1 < cnt && !pres[k + 1]) k += 1;
+        const a = Math.max(0, lo + s * 2 - 1), b = Math.min(total, lo + k * 2 + 1);
+        if (b >= g0 - 4 && a <= g1 + 4) runs.push([a, b]);
+      }
+      return runs;
+    }
     let f = -1, l = -1; const m = Math.floor((0.5 * (g0 + g1) - lo) / 2);
     for (let k = Math.max(0, m); k >= 0; k -= 1) { if (!pres[k]) f = k; else if (f >= 0) break; }
     for (let k = Math.max(0, m); k < cnt; k += 1) { if (!pres[k]) l = k; else if (l >= 0) break; }
     if (f < 0 || l < 0) for (let k = 0; k < cnt; k += 1) if (lo + k * 2 >= g0 - 4 && lo + k * 2 <= g1 + 4 && !pres[k]) { if (f < 0) f = k; l = k; }
-    return f >= 0 && l >= f ? [Math.max(0, lo + f * 2 - 1), Math.min(total, lo + l * 2 + 1)] : [0, 0];
+    return f >= 0 && l >= f ? [[Math.max(0, lo + f * 2 - 1), Math.min(total, lo + l * 2 + 1)]] : [];
   }), total).filter(([a, b]) => b - a >= minGap);
 }
 
@@ -342,7 +483,7 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   const { points: pts, refinedLen, prepended } = refineAndExtend(image, fullRough, estW, shrink), length = polyLen(pts);
   if (length < minLen) return null;
 
-  const sGap = workLen > 0 ? refinedLen / workLen : shrink, rawGaps: [number, number][] = seg.gaps.map(([a, b]) => [a * sGap + prepended, b * sGap + prepended]);
+  const sGap = workLen > 0 ? refinedLen / workLen : shrink, rawGaps: RawGap[] = seg.gaps.map(([a, b, lg]) => [a * sGap + prepended, b * sGap + prepended, lg]);
   const totGap = rawGaps.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
   if (rawGaps.length >= 5 || (rawGaps.length >= 4 && totGap > length * 0.14) || totGap > length * 0.32) return null;
 
@@ -486,10 +627,11 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   if (rigid) score -= bEnds === 0 ? 0.2 : bEnds === 1 && medW >= 10 && aspect < 24 ? 0.35 : bEnds === 1 && aspect < 38 ? 0.1 : 0;
   score = clamp01(score); if (score < 0.18) return null;
 
-  const outPts = calmLine(evenPoints(pts, Math.max(6, Math.min(24, length / 90)), false), false, 2), outLen = polyLen(outPts), rw = Math.round(medW * 10) / 10;
-  const gaps = rawGaps.length > 0 ? refineGaps(image, outPts, rawGaps.map(([a, b]) => [a * (outLen / length), b * (outLen / length)]), medW, medC, mean) : [];
-  const lumD = mean[0] - (bgLs.length > 0 ? medianOf(bgLs) : mean[0]);
-  return { find: { id: `cable-${index}`, points: outPts, widths: outPts.map(() => rw), width: rw, length: Math.round(outLen), score, ...(gaps.length > 0 ? { gaps } : {}) }, angle, mid: outPts[outPts.length >> 1]!, straight, bEnds, medC, pol: Math.abs(lumD) >= medC * 0.35 ? (lumD < 0 ? -1 : 1) : 0, mean };
+  const lumD = mean[0] - (bgLs.length > 0 ? medianOf(bgLs) : mean[0]), pol: -1 | 0 | 1 = Math.abs(lumD) >= medC * 0.35 ? (lumD < 0 ? -1 : 1) : 0;
+  const outPts = calmLine(evenPoints(pts, Math.max(6, Math.min(24, length / 90)), false), false, 2), rw = Math.round(medW * 10) / 10, scale = polyLen(outPts) / length;
+  const gaps = rawGaps.length > 0 ? refineGaps(image, outPts, rawGaps.map(([a, b, lg]): RawGap => [a * scale, b * scale, lg]), medW, medC, mean, shrink, pol) : [];
+  const outLen = polyLen(outPts);
+  return { find: { id: `cable-${index}`, points: outPts, widths: outPts.map(() => rw), width: rw, length: Math.round(outLen), score, ...(gaps.length > 0 ? { gaps } : {}) }, angle, mid: outPts[outPts.length >> 1]!, straight, bEnds, medC, pol, mean };
 }
 
 export function findCables(image: CableImage): CableSearch {
