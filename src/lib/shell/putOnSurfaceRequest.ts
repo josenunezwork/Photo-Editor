@@ -8,7 +8,6 @@ import type { Layer } from '@/model/Layer';
 export interface PutOnSurfaceRequest { readonly documentId: string; readonly layerId: string }
 
 let request: PutOnSurfaceRequest | null = null;
-let open = false;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -16,8 +15,6 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /** Small startup bridge between Layer ▸ Put on a Surface and its on-demand sheet and worker. */
 export function requestPutOnSurface(next: PutOnSurfaceRequest | null): void { request = next; notify(); }
 export const usePutOnSurfaceRequest = (): PutOnSurfaceRequest | null => useSyncExternalStore(subscribe, () => request);
-export function publishPutOnSurfaceOpen(next: boolean): void { if (open !== next) { open = next; notify(); } }
-export const usePutOnSurfaceOpen = (): boolean => useSyncExternalStore(subscribe, () => open);
 
 /** Why the selected layer cannot be placed on a surface, or undefined when it can. */
 export function putOnSurfaceRefusal(document: Document | null, layer: Layer | null): string | undefined {

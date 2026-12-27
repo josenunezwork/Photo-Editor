@@ -423,4 +423,40 @@ describe('FilterDialog', () => {
     expect(field().value).toBe('45');
     expect(screen.getByRole('button', { name: 'Reset' }).getAttribute('aria-disabled')).toBe('true');
   });
+
+  it('shows the technical name small when the plain heading differs from it, and omits it when identical', () => {
+    render(
+      <TooltipProvider>
+        <FilterDialog
+          label="Retinex (MSRCR)"
+          method="retinexImage"
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onValuesChange={vi.fn()}
+          open
+          title="Even Out Light"
+          values={WHOLE_LAYER_FILTER_PARAMS.retinexImage.defaults}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('heading', { name: 'Even Out Light' })).toBeTruthy();
+    expect(screen.getByTestId('filter-technical-name').textContent).toBe('Retinex (MSRCR)');
+    cleanup();
+
+    render(
+      <TooltipProvider>
+        <FilterDialog
+          label="Surface Blur"
+          method="surfaceBlur"
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onValuesChange={vi.fn()}
+          open
+          title="Surface Blur"
+          values={WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByTestId('filter-technical-name')).toBeNull();
+  });
 });

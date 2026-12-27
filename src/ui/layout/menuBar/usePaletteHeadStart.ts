@@ -9,8 +9,9 @@ import { takeWordsForSearch } from '@/lib/shell/searchFromMenu';
 export function usePaletteHeadStart(open: boolean): () => string {
   const typed = useRef('');
   useLayoutEffect(() => {
-    if (!open) return;
-    typed.current = takeWordsForSearch();
+    if (!open) { typed.current = ''; return; }
+    const kept = takeWordsForSearch();
+    if (kept) typed.current = kept + typed.current;
     const keep = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       // The search itself, or the notice that it could not load. The wait has a Close of its own, reached with Tab.
@@ -24,5 +25,9 @@ export function usePaletteHeadStart(open: boolean): () => string {
     window.addEventListener('keydown', keep, true);
     return () => window.removeEventListener('keydown', keep, true);
   }, [open]);
-  return useCallback(() => typed.current.trimStart(), []);
+  return useCallback(() => {
+    const kept = takeWordsForSearch();
+    if (kept) typed.current = kept + typed.current;
+    return typed.current.trimStart();
+  }, []);
 }

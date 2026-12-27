@@ -1,4 +1,6 @@
 /** Round-surface (cylinder) detection: mask silhouette + rim/shading fit, and edge-based fit for glossy/metallic vessels. */
+import { solveLinearSystem } from '@/lib/linearSystem';
+
 import { clamp, CYLINDER_MAX_WRAP_THETA, linearLuma, SRGB8_TO_LINEAR, type RgbaBuffer, type SurfaceCylinder, type SurfaceEdgeGrid, type SurfaceMaskBox, type SurfacePoint } from './surfaceMath';
 
 export function fitLinearOls(xs: readonly number[], ys: readonly number[]): { readonly a: number; readonly b: number } | null {
@@ -13,16 +15,11 @@ export function fitLinearOls(xs: readonly number[], ys: readonly number[]): { re
 }
 
 function fit3Normal(vals: readonly number[], f1: readonly number[], f2: readonly number[]) {
-  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r = [0, 0, 0];
-  for (let i = 0; i < vals.length; i += 1) { const row = [1, f1[i]!, f2[i]!]; for (let p = 0; p < 3; p += 1) { r[p]! += row[p]! * vals[i]!; for (let q = 0; q < 3; q += 1) m[p]![q]! += row[p]! * row[q]!; } }
-  for (let col = 0; col < 3; col += 1) {
-    let piv = col;
-    for (let row = col + 1; row < 3; row += 1) if (Math.abs(m[row]![col]!) > Math.abs(m[piv]![col]!)) piv = row;
-    if (Math.abs(m[piv]![col]!) < 1e-12) return null;
-    [m[col], m[piv]] = [m[piv]!, m[col]!]; [r[col], r[piv]] = [r[piv]!, r[col]!];
-    for (let row = 0; row < 3; row += 1) if (row !== col) { const f = m[row]![col]! / m[col]![col]!; for (let q = 0; q < 3; q += 1) m[row]![q]! -= f * m[col]![q]!; r[row]! -= f * r[col]!; }
-  }
-  const c = [r[0]! / m[0]![0]!, r[1]! / m[1]![1]!, r[2]! / m[2]![2]!] as const;
+  const m = new Float64Array(9), r = new Float64Array(3);
+  for (let i = 0; i < vals.length; i += 1) { const row = [1, f1[i]!, f2[i]!]; for (let p = 0; p < 3; p += 1) { r[p]! += row[p]! * vals[i]!; for (let q = 0; q < 3; q += 1) m[p * 3 + q]! += row[p]! * row[q]!; } }
+  const solved = solveLinearSystem(m, r, 3);
+  if (!solved) return null;
+  const c = [solved[0]!, solved[1]!, solved[2]!] as const;
   return { c, sse: vals.reduce((s, v, i) => s + (v - c[0] - c[1] * f1[i]! - c[2] * f2[i]!) ** 2, 0) };
 }
 

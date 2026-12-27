@@ -40,10 +40,27 @@ export function isHubMenuCommandTitle(group: string, title: string): boolean {
 
 /**
  * The rows one menu shows on the Hub: its allowlisted rows (Help keeps its separators; elsewhere a separator
- * is not allowlisted and drops), then in File and Edit one separator after the hub's own actions.
+ * is not allowlisted and drops), then in File and Edit one separator after the hub's own actions. Submenus keep only
+ * their allowlisted children and unwrap when only one child remains (e.g. Brand Kits on the Hub).
  */
-export function hubMenuRows<T extends { readonly label: string }>(group: string, items: readonly T[], titleOf: (item: T) => string, separator: T): T[] {
-  const rows = items.filter(item => isHubMenuCommandTitle(group, titleOf(item)));
+export function hubMenuRows<T extends { readonly label: string; readonly children?: readonly T[] }>(
+  group: string,
+  items: readonly T[],
+  titleOf: (item: T) => string,
+  separator: T,
+): T[] {
+  const rows: T[] = [];
+  for (const item of items) {
+    if (isHubMenuCommandTitle(group, titleOf(item))) {
+      rows.push(item);
+      continue;
+    }
+    if (item.children?.length) {
+      const kept = item.children.filter((child) => isHubMenuCommandTitle(group, titleOf(child)));
+      if (kept.length === 1) rows.push(kept[0]!);
+      else if (kept.length > 1) rows.push({ ...item, children: kept });
+    }
+  }
   const entries = group === 'File' ? HUB_FILE_ENTRY_COMMAND_TITLES : group === 'Edit' ? HUB_EDIT_ENTRY_COMMAND_TITLES : null;
   if (!entries) return rows;
   const entryCount = rows.findIndex(item => !entries.includes(titleOf(item)));

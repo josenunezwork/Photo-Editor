@@ -65,7 +65,8 @@ function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map
     const seats = new Map(SYSTEM_MENU_LAYOUT[menu].flatMap((group, at) => group.map((name, seat) => [name, { at, seat }] as const)));
     const placed = [] as { readonly at: number; readonly seat: number; readonly row: Row }[];
     for (const command of commands) {
-      if (command.group !== menu || !command.menuPath || SYSTEM_MENU_OMITS.has(command.id)) continue;
+      const visualMenu = command.menuPath?.split(' › ')[0];
+      if (visualMenu !== menu || !command.menuPath || SYSTEM_MENU_OMITS.has(command.id)) continue;
       if (menu === 'Edit' && EDIT_COMMANDS.some(id => id === command.id)) continue;
       // The shell's own Close Photo stands on this row: none is sent while no photo is on screen, and Cmd+W is then the window's.
       if (command.id === 'editor.file.close-document' && !command.enabled) continue;
