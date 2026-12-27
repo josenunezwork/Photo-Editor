@@ -102,3 +102,10 @@ export function fitBlur(widths: readonly (number | null)[]): PhotoBlur | null {
   if (blur.kind === 'disk') return blur.radius >= LEAST_RADIUS && blur.radius < WIDEST - 0.15 ? { ...blur, radius: Math.min(MOST_RADIUS, blur.radius) } : null;
   return blur.length >= LEAST_LENGTH ? { ...blur, length: Math.min(MOST_LENGTH, blur.length) } : null;
 }
+
+/**
+ * Whether the steepest step in the photo is as low as this disk would leave it (`sharpness`, its share of a whole edge). A
+ * good photo of candles and soft cloth has few edges, and wide ones; its one crisp rim says that nothing blurred it.
+ */
+export const blurFitsSharpness = (blur: PhotoBlur, sharpness: number | null): boolean => blur.kind === 'smear'
+  || sharpness !== null && sharpness * Math.hypot(OWN_WIDTH, DISK_WIDTH * blur.radius) < 1.2;

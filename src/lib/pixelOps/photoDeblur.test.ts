@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeWidths, fitBlur } from '@/lib/photoBlurReading';
+import { blurFitsSharpness, edgeWidths, fitBlur } from '@/lib/photoBlurReading';
 import { photoDeblurHalo, type PhotoBlur } from '@/lib/photoBlurShape';
 import { photoDeblur } from './photoDeblur';
 import type { RgbaImage } from './rgbaImage';
@@ -51,6 +51,11 @@ describe('undoing a blur', () => {
       expect(furthest(band, whole.data.slice(62 * SIZE * 4, 82 * SIZE * 4))).toBeLessThanOrEqual(1);
       expect(furthest(photoDeblur(soft, options, true).data, whole.data)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('does not believe in a blur that one crisp edge contradicts', () => {
+    expect(blurFitsSharpness({ kind: 'disk', radius: 2.2 }, 0.52)).toBe(false);
+    expect(blurFitsSharpness({ kind: 'disk', radius: 1.5 }, 0.38)).toBe(true);
   });
 
   it('leaves hidden pixels and transparency as they were', () => {
