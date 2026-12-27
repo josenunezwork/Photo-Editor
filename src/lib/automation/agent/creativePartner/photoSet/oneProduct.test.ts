@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { ConsistencyPhoto } from './consistencyFindings';
 import type { SetCropOperation } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { matchSet, type SetMatch } from './consistencyMatch';
@@ -41,6 +42,12 @@ describe('photos of one product', () => {
   it('changes the light where the product shows the same tint', () => {
     expect(found.p5!.operations[0]).toMatchObject({ kind: 'temperature' });
     expect(found.p5!.operations.some(({ kind }) => kind === 'crop')).toBe(false);
+  });
+  it('plans nothing the editor refuses to keep, and leaves a photo past its limits alone', () => {
+    const { p7: faint, ...rest } = changes({}, {}, {}, {}, { contrast: 0.78 }, { contrast: 0.9 }, { contrast: 1.15 }, { contrast: 0.5 });
+    expect(faint).toBeUndefined();
+    expect(Object.keys(rest)).toEqual(['p4', 'p5', 'p6']);
+    for (const { operations } of Object.values(rest)) for (const operation of operations) expect(mapCreativeAssignmentTreatmentV1(operation, 'x')).not.toBeNull();
   });
   it('brings contrast back, and turns a leaning product upright', () => {
     expect(found.p6!.operations.find(({ kind }) => kind === 'brightness-contrast')).toBeDefined();

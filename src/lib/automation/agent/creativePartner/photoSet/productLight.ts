@@ -70,7 +70,8 @@ const knobsOf = (operations: readonly CreativeAssignmentOperationValueV1[]): Kno
   return knobs;
 };
 function operationsOf(knobs: Knobs): CreativeAssignmentOperationValueV1[] {
-  const [temperaturePermille, tintPermille, exposureMilliEv, brightnessPermille, contrastPermille, saturationPermille] = knobs.map(value => Math.round(value * 1000)) as [number, number, number, number, number, number];
+  // The editor takes no negative zero, and rounding makes one.
+  const [temperaturePermille, tintPermille, exposureMilliEv, brightnessPermille, contrastPermille, saturationPermille] = knobs.map(value => Math.round(value * 1000) || 0) as [number, number, number, number, number, number];
   return [
     ...(Math.max(Math.abs(temperaturePermille), Math.abs(tintPermille)) >= 6 ? [{ kind: 'temperature', temperaturePermille, tintPermille } as const] : []),
     ...(Math.abs(exposureMilliEv) >= 20 ? [{ kind: 'exposure', exposureMilliEv } as const] : []),
@@ -103,6 +104,8 @@ function fit(measure: (knobs: Knobs) => number[], free: readonly number[], start
   return knobs;
 }
 
+const atLimit = (knobs: Knobs) => knobs.some((value, k) => Math.abs(value) >= LIMITS[k]! - 1e-6);
+
 /** Below this a person sees no difference between two photos of one product. */
 const ALIKE = 1.6;
 /** What a further kind of change must win, so that a plainer reading is kept where both fit. Another light and another paper at once is the rarest. */
@@ -116,6 +119,8 @@ export interface ProductLight {
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   /** The paper is another one: it is to be brought to the set's color by itself. */
   readonly paper: boolean;
+  /** The change that fits lies past what is changed here, so the photo is left as it is: no guess cut off at the limit. */
+  readonly beyond: boolean;
 }
 
 /**
@@ -126,10 +131,10 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   const goal = wanted.tones.map(labOf), paper = { own: own.paper, wanted: labOf(wanted.paper) };
   const off = (knobs: Knobs) => size(gaps(own.tones, goal, null, knobs)), offWithPaper = (knobs: Knobs) => size(gaps(own.tones, goal, paper, knobs));
   const asIs = off(NONE), asPaper = byPaper.length ? off(knobsOf(byPaper)) : Infinity;
-  if (!paperDiffers && asIs <= ALIKE) return { operations: [], paper: false };
+  if (!paperDiffers && asIs <= ALIKE) return { operations: [], paper: false, beyond: false };
   type Reading = ProductLight & { readonly cost: number; readonly off: number };
-  const readings: Reading[] = [{ operations: [], paper: paperDiffers, cost: asIs, off: asIs }];
-  if (byPaper.length) readings.push({ operations: byPaper, paper: false, cost: asPaper, off: asPaper });
+  const readings: Reading[] = [{ operations: [], paper: paperDiffers, beyond: false, cost: asIs, off: asIs }];
+  if (byPaper.length) readings.push({ operations: byPaper, paper: false, beyond: false, cost: asPaper, off: asPaper });
   if (Math.min(asIs, asPaper) > ALIKE) {
     if (paperDiffers) {
       // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
@@ -137,15 +142,15 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
       // What the camera cut off is missing now: such a paper comes out too dark in this light, never too bright.
       const cutOff = (knobs: Knobs) => relit(own.paper, knobs).every((value, c) => own.paper[c]! < CUT_OFF || value < wanted.paper[c]! + 6) && Math.max(...own.paper) >= CUT_OFF;
       const light = fit(knobs => [...gaps(own.tones, goal, null, knobs), ...lacks(knobs)], [0, 1, 2], NONE);
-      readings.push({ operations: operationsOf(light), paper: true, cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (cutOff(light) ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
+      readings.push({ operations: operationsOf(light), paper: true, beyond: atLimit(light), cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (cutOff(light) ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
     }
     for (const start of [NONE, knobsOf(byPaper)]) {
       const all = fit(knobs => gaps(own.tones, goal, paper, knobs), [0, 1, 2, 3, 4, 5], start);
-      readings.push({ operations: operationsOf(all), paper: false, cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
+      readings.push({ operations: operationsOf(all), paper: false, beyond: atLimit(all), cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
     }
   }
   const best = readings.reduce((a, b) => b.cost < a.cost ? b : a);
-  return best.off <= NO_FIT ? { operations: best.operations, paper: best.paper } : null;
+  return best.off <= NO_FIT ? best : null;
 }
 
 /** The tones after `operations`, as the editor would show them. */

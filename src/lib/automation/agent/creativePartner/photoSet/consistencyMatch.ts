@@ -60,7 +60,7 @@ function frameLike({ width, height, framing: own }: ConsistencyMeasurement, { fi
   const scale = own.fill / fill, shape = aspect ?? width / height;
   let w = width * scale, h = height * scale;
   if (w / h > shape) h = w / shape; else w = h * shape;
-  const left = Math.round(own.x * width - place.x * w), top = Math.round(own.y * height - place.y * h);
+  const left = Math.round(own.x * width - place.x * w) || 0, top = Math.round(own.y * height - place.y * h) || 0;
   return { kind: 'crop', leftPixels: left, topPixels: top, rightPixels: width - left - Math.round(w), bottomPixels: height - top - Math.round(h), aspectWidth: 0, aspectHeight: 0 };
 }
 
@@ -136,6 +136,8 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
       const near = folder || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       const read = one?.fits.has(refId) && wants.has('light') ? productLight({ tones: one.tones.get(refId)!, paper: own }, { tones: one.wanted, paper: backdrop }, byPaper(photo), differs) : null;
       const other = found === 'background' && !near;
+      // A photo whose light is out of reach is left whole: its paper alone would make it look right and be wrong.
+      if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
       if (read) {
         operations = read.operations;
         if (read.paper || sloped) paper = { to: beforeOperations(backdrop, operations), wholePhoto: false };
@@ -158,7 +160,7 @@ export function matchSet(photos: readonly ConsistencyPhoto[], target: Consistenc
     if (!moved && !paper && !turn) return { operations, fill: null, unable };
     const frame: SetCropOperation = {
       ...moved ?? { kind: 'crop', leftPixels: 0, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 },
-      ...(paper || turn ? { redraw: { paper: paper && paper.to.map(Math.round) as [number, number, number], wholePhoto: paper?.wholePhoto ?? false, turnMillidegrees: Math.round(turn * 1000), aboutX: photo.framing?.x ?? 0.5, aboutY: photo.framing?.y ?? 0.5 } } : {}),
+      ...(paper || turn ? { redraw: { paper: paper && paper.to.map(Math.round) as [number, number, number], wholePhoto: paper?.wholePhoto ?? false, turnMillidegrees: Math.round(turn * 1000) || 0, aboutX: photo.framing?.x ?? 0.5, aboutY: photo.framing?.y ?? 0.5 } } : {}),
     };
     return { operations: [frame, ...operations], fill: null, unable };
   };
