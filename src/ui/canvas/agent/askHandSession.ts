@@ -21,8 +21,8 @@ export interface AskHandStrokes {
   readonly mark: object;
   /** The strokes before the last change can come back. */
   readonly earlier: boolean;
-  /** How these strokes reached the photo: a new try, Undo stepping back, or Redo / Bring Back. */
-  readonly origin: 'new' | 'back' | 'redo';
+  /** How these strokes reached the photo: a new try, the same ones filled anew with the fill model, Undo stepping back, or Redo / Bring Back. */
+  readonly origin: 'new' | 'filled' | 'back' | 'redo';
   /** What the person asked for so far: it goes along with every further press. */
   readonly wish: string;
   /** Light was evened out, which can leave a trace. */
@@ -314,31 +314,34 @@ export function openAskHand(copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & 
       stopFill();
       const controller = new AbortController();
       fillTask = controller;
+      // A slider may move meanwhile: the strokes are still the same ones.
+      const goesOn = (): boolean => fillTask === controller && !controller.signal.aborted && samePhoto() && on?.id === start.id && showing === at;
       const client = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient').then((m) => m.promptSegmentationClient()).catch(() => null);
-      if (!client || fillTask !== controller || controller.signal.aborted || !open || !samePhoto()) return 'cancelled';
+      if (!client || !goesOn()) return 'cancelled';
       const prepared = await client.prepareFill({ signal: controller.signal, onProgress });
-      if (fillTask !== controller || controller.signal.aborted || !open || !samePhoto()) return 'cancelled';
+      if (!goesOn()) return 'cancelled';
       if (!prepared.ok) {
         fillTask = null;
         if (prepared.reason === 'cancelled') return 'cancelled';
         return prepared.reason === 'offline' ? 'offline' : 'failed';
       }
-      if (on !== start || showing !== at) { fillTask = null; return 'cancelled'; }
       const played = await draw(async () => {
-        if (fillTask !== controller || controller.signal.aborted || !open || !samePhoto() || on !== start || showing !== at) return null;
+        if (!goesOn()) return null;
         named = start.draft.strokes;
         const result = await canvas.play(start.draft.strokes.input, controller.signal);
-        if (!open || !samePhoto() || on !== start || showing !== at) return null;
-        if ('wrong' in result || !result.shown) { await canvas.restore({ ...start.canvas, strengths: start.draft.strengths }); return null; }
-        return result;
+        if (goesOn() && !('wrong' in result) && result.shown) return result;
+        // Cancelled at the last moment, or it came to nothing: the strokes as they were.
+        if (open && samePhoto() && on?.id === start.id && showing === at) await canvas.restore({ ...start.canvas, strengths: on.draft.strengths });
+        return null;
       });
-      if (fillTask === controller) fillTask = null;
-      if (!played || !open || !samePhoto() || on !== start || showing !== at) return 'cancelled';
+      const live = on;
+      if (!played || !live || !goesOn()) { if (fillTask === controller) fillTask = null; return 'cancelled'; }
+      fillTask = null;
       const pixels = canvas.capture();
       if (!pixels) return 'cancelled';
-      const shares = start.draft.strengths;
-      earlier = start;
-      arrived({ id: {}, draft: { ...start.draft, reports: played.reports, strengths: shares }, rows: handRows(start.draft.strokes, played.reports), canvas: pixels, fillModelMissing: false }, 'new');
+      const shares = live.draft.strengths;
+      earlier = live;
+      arrived({ id: {}, draft: { ...start.draft, reports: played.reports, strengths: shares }, rows: handRows(start.draft.strokes, played.reports), canvas: pixels, fillModelMissing: false }, 'filled');
       if (shares.some((share) => share !== 1)) void strengths(shares);
       return 'done';
     },

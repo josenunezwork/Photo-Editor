@@ -45,19 +45,21 @@ const SOFT = 4;
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const light = (r: number, g: number, b: number): number => r * 0.2126 + g * 0.7152 + b * 0.0722;
 
-/** Mean over a square of a 0..1 plane. */
+/** Mean over a square of a 0..1 plane, running sums along the rows and then down all columns at once. */
 function blurred(plane: Float32Array, w: number, h: number, radius: number): Float32Array {
-  const pass = (from: Float32Array, lines: number, length: number, line: number, step: number): Float32Array => {
-    const to = new Float32Array(from.length), n = 2 * radius + 1;
-    for (let l = 0; l < lines; l += 1) {
-      const at = (i: number) => from[l * line + Math.min(length - 1, Math.max(0, i)) * step]!;
-      let sum = 0;
-      for (let i = -radius; i <= radius; i += 1) sum += at(i);
-      for (let i = 0; i < length; i += 1) { to[l * line + i * step] = sum / n; sum += at(i + radius + 1) - at(i - radius); }
-    }
-    return to;
-  };
-  return pass(pass(plane, h, w, w, 1), w, h, 1, w);
+  const across = new Float32Array(plane.length), out = new Float32Array(plane.length), sums = new Float64Array(w), n = 2 * radius + 1;
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w, end = row + w - 1;
+    let sum = plane[row]! * radius;
+    for (let i = 0; i <= radius; i += 1) sum += plane[Math.min(end, row + i)]!;
+    for (let p = row; p <= end; p += 1) { across[p] = sum / n; sum += plane[Math.min(end, p + radius + 1)]! - plane[Math.max(row, p - radius)]!; }
+  }
+  for (let i = -radius; i <= radius; i += 1) { const row = Math.min(h - 1, Math.max(0, i)) * w; for (let x = 0; x < w; x += 1) sums[x]! += across[row + x]!; }
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w, next = Math.min(h - 1, y + radius + 1) * w, last = Math.max(0, y - radius) * w;
+    for (let x = 0; x < w; x += 1) { out[row + x] = sums[x]! / n; sums[x]! += across[next + x]! - across[last + x]!; }
+  }
+  return out;
 }
 
 /**
@@ -99,17 +101,20 @@ export function takeLeftovers({ width, height, data }: TextureFillImage, roles: 
     for (let c = 0; c < 3; c += 1) calm[q * 3 + c]! /= count;
   }
   /** How much of the ground's light is left, `ELSE` where it is not ground; `other` marks what is not the ground at all. */
-  const share = new Float32Array(n).fill(ELSE), others: number[] = [], other = new Uint8Array(n), bright = (q: number): number => light(calm[q * 3]!, calm[q * 3 + 1]!, calm[q * 3 + 2]!);
+  const share = new Float32Array(n).fill(ELSE), others: number[] = [], other = new Uint8Array(n), bright = Float32Array.from({ length: n }, (_, q) => light(calm[q * 3]!, calm[q * 3 + 1]!, calm[q * 3 + 2]!));
+  // Light and place in one number: sorted by light without asking back for each pair.
+  const out = new Float64Array(beyond + 1), PLACES = 2 ** 24;
   for (const q of order) {
     if (hole[q] || !known[q]) continue;
-    const x = q % w, y = (q / w) | 0, from = root[q]!, dx = (x - from % w) / far[q]!, dy = (y - ((from / w) | 0)) / far[q]!, out: number[] = [];
+    let count = 0;
+    const x = q % w, y = (q / w) | 0, from = root[q]!, dx = (x - from % w) / far[q]!, dy = (y - ((from / w) | 0)) / far[q]!;
     for (let s = 3; s <= beyond - far[q]!; s += 1) {
       const u = Math.round(x + dx * s), v = Math.round(y + dy * s), cell = v * w + u;
       if (u < 0 || v < 0 || u >= w || v >= h) break;
-      if (!hole[cell] && known[cell]) out.push(cell);
+      if (!hole[cell] && known[cell]) out[count++] = Math.round(bright[cell]! * 1e6) * PLACES + cell;
     }
-    if (out.length < 4) continue;
-    const ground = out.sort((a, b) => bright(a) - bright(b))[Math.floor(out.length * LIT)]!, left = bright(q) / Math.max(1e-4, bright(ground));
+    if (count < 4) continue;
+    const ground = out.subarray(0, count).sort()[Math.floor(count * LIT)]! % PLACES, left = bright[q]! / Math.max(1e-4, bright[ground]!);
     let isGround = true, differs = false;
     for (let c = 0; c < 3; c += 1) {
       const own = calm[q * 3 + c]!, lit = calm[ground * 3 + c]!;
@@ -173,19 +178,23 @@ export function takeLeftovers({ width, height, data }: TextureFillImage, roles: 
     if (!ends && (touches || cells.length <= SPECK)) for (const q of cells) goes[q] = 1;
   }
 
-  const cellOf = (x: number, y: number): number => ((y / f) | 0) * w + ((x / f) | 0);
-  const ring = Math.max(1, Math.round(FRINGE * fine)), soft = Math.max(1, Math.round(SOFT * fine / 2)), all = new Float32Array(width * height);
-  for (let p = 0; p < all.length; p += 1) if (roles[p] === FILL_HOLE) all[p] = 1;
-  const wide = blurred(all, width, height, ring).map((v) => (v > 1e-4 ? 1 : 0)), stays = new Uint8Array(width * height);
-  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
-    const q = cellOf(x, y);
-    if (goes[q]) wide[p] = 1; else if (!wide[p] && behind[q] && share[q] === ELSE) stays[p] = 1;
+  // Pixel by pixel only around what goes: on a large photo that is a small part of what is read.
+  const ring = Math.max(1, Math.round(FRINGE * fine)), soft = Math.max(1, Math.round(SOFT * fine / 2)), margin = ring + 2 * soft + 1;
+  let { x0, y0, x1, y1 } = box;
+  for (const q of order) if (goes[q]) { const x = q % w * f, y = ((q / w) | 0) * f; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + f); y1 = Math.max(y1, y + f); }
+  x0 = Math.max(0, x0 - margin); y0 = Math.max(0, y0 - margin); x1 = Math.min(width, x1 + margin); y1 = Math.min(height, y1 + margin);
+  const across = x1 - x0, down = y1 - y0, own = new Float32Array(across * down), stays = new Uint8Array(across * down);
+  for (let y = 0, i = 0; y < down; y += 1) for (let x = 0, p = (y + y0) * width + x0; x < across; x += 1, i += 1, p += 1) if (roles[p] === FILL_HOLE) own[i] = 1;
+  const wide = blurred(own, across, down, ring);
+  for (let y = 0, i = 0; y < down; y += 1) for (let x = 0, row = (((y + y0) / f) | 0) * w; x < across; x += 1, i += 1) {
+    const q = row + (((x + x0) / f) | 0), near = wide[i]! > 1e-4;
+    if (!near && !goes[q] && behind[q] && share[q] === ELSE) stays[i] = 1;
+    wide[i] = near || goes[q] ? 1 : 0;
   }
-  const shown = blurred(blurred(wide, width, height, soft), width, height, soft);
-  for (let p = 0; p < roles.length; p += 1) {
+  const faded = blurred(blurred(wide, across, down, soft), across, down, soft), shown = new Float32Array(width * height);
+  for (let y = 0, i = 0; y < down; y += 1) for (let x = 0, p = (y + y0) * width + x0; x < across; x += 1, i += 1, p += 1) {
     if (roles[p] === FILL_HOLE) shown[p] = 1;
-    else if (roles[p] !== FILL_KNOWN || stays[p] || shown[p]! < 0.004) shown[p] = 0;
-    else roles[p] = FILL_HOLE;
+    else if (roles[p] === FILL_KNOWN && !stays[i] && faded[i]! >= 0.004) { shown[p] = faded[i]!; roles[p] = FILL_HOLE; }
   }
   return shown;
 }

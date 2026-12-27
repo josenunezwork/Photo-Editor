@@ -57,9 +57,9 @@ export const ASK_HAND_COPY = Object.freeze({
   /** Said instead where light was evened out: a wide soft shadow on a smooth wall does not always go without a trace. */
   faint: 'A soft shadow can leave a trace. Say what to change.',
   /** One short line under strokes when a large heal ran without the on-device fill model. */
-  fillModelAsk: (megabytes: number) => `A one-time ${megabytes} MB download fills this better. Your photo stays on this device.`,
-  fillModelDownloading: 'Downloading',
-  fillModelStarting: 'Starting…',
+  fillModelAsk: (megabytes: number) => `A one-time ${megabytes} MB download can fill this better. Your photo stays on this device.`,
+  fillModelDownloading: (percent: number) => `Downloading ${percent}%`,
+  fillModelStarting: 'Filling again…',
   fillModelCancel: 'Cancel',
   /** What became of words that only moved the sliders, and of a change that was taken back. */
   turnedDown: 'Turned it down.',

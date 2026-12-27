@@ -98,7 +98,8 @@ const sharesOf = (rows: readonly AskHandRow[]): readonly number[] => {
  * no pixels and sends nothing itself: the session behind it loads with the first card.
  */
 export function createAskHand(hostNow: () => AskHandHost) {
-  let view = NOTHING, session: AskHandSession | null = null, parked: AskHandParked | null = null, keeping = false, fillModelReady = false;
+  let view = NOTHING, session: AskHandSession | null = null, parked: AskHandParked | null = null, keeping = false, fillModelSettled = false;
+  /* `fillModelSettled`: the download is here or was turned down, so this visit does not ask again. */
   /** The active async Send load press; cleared by stop, newTurn, discard, leave, lost, enter and undo. */
   let loading: object | null = null, entering = 0;
   /** The turns whose strokes are on the photo, or were until Discard; the one among them that made the last change; and what all of them asked for. */
@@ -136,7 +137,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
     const { turn, show } = view;
     if (!turn) return;
     wish = asked;
-    const fillModel: AskHandFillModel | null = fillModelMissing && !fillModelReady ? { stage: 'ask' } : null;
+    const fillModel: AskHandFillModel | null = fillModelMissing && !fillModelSettled ? { stage: 'ask' } : null;
     const shown = rows.map(({ say, strokes, whole }): AskHandRow => {
       const share = Math.max(...strokes.map((n) => shares[n] ?? 1));
       return { say, strokes, whole, amount: share > 0 ? Math.round(share * 100) : 100, on: share > 0, places: strokes.flatMap((n) => places[n] ?? []) };
@@ -157,7 +158,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
       if (show === 'away') { patch([...turns, turn], { discarded: false }); patch(turns, { unkept: true }); }
       return;
     }
-    if (view.again) changed = null; else if (view.rows && !turns.includes(turn)) changed = turn;
+    if (view.again || origin === 'filled') changed = null; else if (view.rows && !turns.includes(turn)) changed = turn;
     set({ show: 'strokes', rows: shown, mark, earlier, again: false, evened, fillModel, note: null, lit: null, before: false });
     turns = turns.includes(turn) ? turns : [...turns, turn];
     patch([turn], { reply: `${askHandName(shown)}.`, replyDrafted: true, unkept: true });
@@ -348,17 +349,18 @@ export function createAskHand(hostNow: () => AskHandHost) {
       const outcome = await from.downloadFillModel((progress) => {
         if (session === from && now().fillModel?.stage === 'downloading') set({ fillModel: { stage: 'downloading', progress } });
       }).catch(() => 'failed' as const);
-      if (session !== from || now().fillModel?.stage !== 'downloading') return;
-      if (outcome === 'done') { fillModelReady = true; set({ fillModel: null }); }
-      else if (outcome === 'offline') set({ fillModel: { stage: 'offline' } });
-      else if (outcome === 'failed') set({ fillModel: { stage: 'failed' } });
-      else set({ fillModel: null });
+      if (outcome === 'done') fillModelSettled = true;
+      // Only a download that came through counts as a yes for later ones.
+      else if (outcome !== 'cancelled' && !fillModelSettled) fillModelYes.withdraw();
+      if (session === from && now().fillModel?.stage === 'downloading') set({ fillModel: outcome === 'offline' || outcome === 'failed' ? { stage: outcome } : null });
     },
     /** Not Now or Cancel on the fill-model download question: withdraws yes, stops any download, leaves strokes as they are. */
     dismissFillModel(): void {
+      if (!view.fillModel) return;
       fillModelYes.withdraw();
+      fillModelSettled = true;
       session?.cancelFillModel();
-      if (view.fillModel) set({ fillModel: null });
+      set({ fillModel: null });
     },
     /** The same wish once more, from these strokes: a card again, because it is another press. */
     again(): void {

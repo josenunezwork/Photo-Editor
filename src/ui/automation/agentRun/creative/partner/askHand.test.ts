@@ -369,15 +369,17 @@ describe('Ask works by hand', () => {
     expect(fillModelYes.allowed()).toBe(false);
     expect(mockPrepareFill).not.toHaveBeenCalled();
 
-    // Not Now withdraws yes, clears the line, and keeps the strokes on the photo.
+    // Not Now clears the line for this visit and keeps the strokes on the photo.
     hand.dismissFillModel();
     expect(hand.getView().fillModel).toBeNull();
     expect(hand.getView().rows).toHaveLength(1);
     expect(fillModelYes.allowed()).toBe(false);
 
-    // Next turn asks again; clicking Download records yes, downloads, and replays locally with zero extra AI calls.
-    hand.discard();
-    service.mockClear();
+  });
+
+  it('fills the same strokes anew after Download, and Undo takes only that back', async () => {
+    mockModelMissing = true;
+    const hand = createAskHand(() => host);
     answers = [() => strokes(20), () => ({ action: 'good' })];
     hand.start('remove the mug', 'openai');
     await hand.send();
@@ -394,5 +396,21 @@ describe('Ask works by hand', () => {
     expect(service).toHaveBeenCalledTimes(providerCallsBefore);
     expect(hand.getView().fillModel).toBeNull();
     expect(hand.getView().earlier).toBe(true);
+    hand.undo();
+    expect(hand.getView()).toMatchObject({ show: 'strokes', fillModel: null, note: null });
+    hand.dismissFillModel();
+    expect(fillModelYes.allowed()).toBe(true);
+  });
+
+  it('takes the yes back when the download does not come through', async () => {
+    mockModelMissing = true;
+    const hand = createAskHand(() => host);
+    answers = [() => strokes(20), () => ({ action: 'good' })];
+    hand.start('remove the mug', 'openai');
+    await hand.send();
+    mockPrepareFill = vi.fn(async () => ({ ok: false, reason: 'offline' }) as never);
+    await hand.downloadFillModel();
+    expect(hand.getView().fillModel).toEqual({ stage: 'offline' });
+    expect(fillModelYes.allowed()).toBe(false);
   });
 });
