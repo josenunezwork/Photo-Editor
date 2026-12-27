@@ -382,6 +382,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
     'src/tools/paint/healAlong.ts',
+    'src/tools/paint/healPieces.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
     'src/tools/paint/healStain.ts',
