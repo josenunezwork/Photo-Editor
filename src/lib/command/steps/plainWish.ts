@@ -158,18 +158,21 @@ const RANGES: Partial<Readonly<Record<Quality, string>>> = { green: 'greens', bl
 function sayChange({ quality, up }: Change, { size, percent, stops }: Amount, isWhole: boolean): string {
   const sign = up ? '+' : '-', figured = IN_FIGURES[quality];
   if (stops && (quality === 'light' || quality === 'shadows')) return `exposure ${sign}${stops} stops`;
-  if (percent && figured) return percent === 100 && quality === 'light' ? `exposure ${sign}1 stops` : `${figured} ${sign}${percent}%`;
+  if (percent && figured && (up || quality !== 'sharp')) return percent === 100 && quality === 'light' ? `exposure ${sign}1 stops` : `${figured} ${sign}${percent}%`;
+  // "Less saturated" and "less contrast" alone steer a draft by a hair; as a first wish they have to show.
+  if (!up && !isWhole && (quality === 'saturation' || quality === 'contrast')) return `${figured} -${size === 'small' ? 10 : size === 'large' ? 40 : 20}%`;
   if (percent && RANGES[quality]) return `saturation ${sign}${percent}%`;
   const range = isWhole ? RANGES[quality] : undefined;
   if (range) return `${size === 'small' ? 'a little ' : ''}${up ? 'richer' : 'less'} ${range}`;
-  return `${size === 'small' ? 'a little ' : size === 'large' ? 'much ' : ''}${ADJECTIVES[quality][up ? 0 : 1]}`;
+  // Red is a range of colors, which has no larger step.
+  return `${size === 'small' ? 'a little ' : size === 'large' && quality !== 'red' ? 'much ' : ''}${ADJECTIVES[quality][up ? 0 : 1]}`;
 }
 
 const DETERMINER = "(?:the|that|this|those|these|his|her|its|their|my|our|him|them|it|everything|[a-z]+'s)";
 const WHOLE = /^(?:the |my )?(?:whole|entire) house$|^(?:(?:the|this|that|my|our) )?(?:(?:whole|entire|overall) )?(?:room|space|photo|picture|pic|image|photograph|poster|shot|thing(?:'s)?|scene|page|paper|slide|scan|document|writing|handwriting|pencil|lot|colors?|light|lighting)$|^(?:everything|it all|all of it)$/u;
 const POINTS_BACK = /^(?:it|that|this|them|those|these|him|her|there|that first|(?:(?:just |only )?(?:that|this|those|these|the)) (?:(?:one|little|whole|same|dark|bright) )*(?:one|spots?|corner|part|area|bits?|patch|strip|edge|light|leg|side|place|glow))$/u;
 /** Where the thing ends and what is to happen with it begins. */
-const NP_END = new RegExp(`\\s+(?:${SMALL_STEP}|look(?:s|ing)?|more|less|much|way|really|almost|nearly|bright(?:er)|lighter|darker|warmer|cooler|sharper|softer|clearer|blurry|paler|greener|bluer|pop|stand out|dimmer|(?:twice|half) as|toward|see-through|go away|showing|out(?! (?:there|of|in|at))|off|up(?! (?:in|at|by|near|on))|down(?! (?:at|in|on|under|near|by the))|back(?! (?:row|wall|side|of|leg|part|door|garden|yard))|by (?:about|around|like|maybe|\\d|half|a )|about|around(?= (?:a |\\d))|like|maybe|roughly|until|so|where|which|who|that|and|than|please|only|just|itself|as|enough|to be|a (?:normal|lot|good|whole|third|quarter|few|couple)|\\d)(?:\\s.*)?$|\\s+(?:is|are)\\s.*$`, 'u');
+const NP_END = new RegExp(`\\s+(?:${SMALL_STEP}|look(?:s|ing)?|more|less|much|way|really|almost|nearly|bright(?:er)|lighter|darker|warmer|cooler|sharper|softer|clearer|crisper|livelier|richer|punchier|blurry|paler|greener|bluer|pop|stand out|dimmer|(?:twice|half) as|toward|see-through|go away|showing|out(?! (?:there|of|in|at))|off|up(?! (?:in|at|by|near|on))|down(?! (?:at|in|on|under|near|by the))|back(?! (?:row|wall|side|of|leg|part|door|garden|yard))|by (?:about|around|roughly|like|maybe|\\d|half|a )|about|around(?= (?:a |\\d))|like|maybe|roughly|until|so|where|which|who|that|and|than|please|only|just|itself|as|enough|to be|a (?:normal|lot|good|whole|third|quarter|few|couple)|\\d)(?:\\s.*)?$|\\s+(?:is|are)\\s.*$`, 'u');
 const PLACED = /\b(?:on|in|at|near|by|under|behind|over|around|along|across|above|below|beside|next to|toward|towards|between)\s+(?:the|that|this|his|her|its|their|my|both)\b/u;
 const SPOT_OF_ITS_OWN = /\b(?:only |just )?(?:where|near|under|behind|on|in|at|around|along|by|over|above|below) (?:the |his |her |its |their |my )?[^,]*$/u;
 
@@ -202,9 +205,18 @@ const COULD_USE = /^(the |his |her |my |its |their )?([a-z]+(?: [a-z]+)?) (?:cou
 const asWish = (wish: string, part: string): string => (COULD_USE.test(wish) ? wish.replace(COULD_USE, (_, the: string | undefined, thing: string) => `give ${the ?? 'the '}${thing} `) : /^(?:\w+ )?(?:can|could|would|may)\b/u.test(part)
   ? wish.replace(/^((?:it|that|this|those|these|them|they|(?:the|that|his|her|my|its) [a-z' ]{2,40}?)) (?:be made|be|look|get|go|come out) (?=(?:(?:an?|just|much|way|slightly|not) (?:\w+ ){0,3})?(?:less|more|so|as|\w+er)\b)/u, 'make $1 ') : wish);
 
+/** "Brighten the face, left side only", "make the faces brighter, the left one is too dark": the place comes after the wish. */
+const SAID_AFTER = /^(?:(?:but|just|only) )*(?:(?:on|in|at) )?(?:the |her |his |its )?((?:very |far )?(?:left|right|top|bottom|upper|lower|middle)(?: (?:left|right))?)(?: hand)?(?: (side|half|part|corner|edge|third|one))?(?: (?:only|please|(?:is|looks?) (?:way )?too \w+))*$/u;
+function narrowed(place: string | null, part: string): string | null {
+  const [, side, piece] = SAID_AFTER.exec(part) ?? [];
+  if (!side) return place;
+  if (place && piece === 'one') return `the ${side} ${place.replace(/^(?:the|my|our|her|his|their) /u, '')}`;
+  return `the ${side} ${piece === 'one' ? 'side' : piece ?? 'side'}${place ? ` of ${place}` : ''}`;
+}
+
 /** The thing a remark is about: "the snow on the left side is way too white". */
 function subjectOf(part: string): string | null {
-  const said = part.replace(LEAD, '').replace(/^there(?:'s| is| are|s) (?:an?|this|some) (?=\w)/u, 'the ');
+  const said = part.replace(LEAD, '').replace(/^there(?:'s| is| are|s) (?:an?|this|some) (?=\w)/u, 'the ').replace(/^(?!(?:it|that|this|what|everything|top|bottom|left|right|up|down|over) )(?=[a-z]+ (?:on|in|at|by|near) the (?:\w+ ){1,2}(?:is|are|looks?) )/u, 'the ');
   if (/^the (?:[a-z-]+ ){1,3}(?:on|in|at|by|under|near|around|along|across|over) (?:the|his|her|my|its|their) /u.test(said) && said !== part.replace(LEAD, '')) return tidyPlace(said);
   if (/^(?:it|that|this|they|there|he|she|what|here|i|we|you)(?:'s| (?:is|was|are|looks?))\b|^(?:i|you|we) /u.test(said)) return null;
   const found = new RegExp(`^(${DETERMINER} .+?|(?:up|down|over)? ?(?:in |at |by |on |near )?(?:the )?(?:very |far )?(?:top|bottom|left|right|upper|lower|middle|corner).*?)(?:(?:'s(?= (?:way|too|so|really|very|a|kind|not|sitting|coming|looking|gone|blown|all|just|pretty|basically|dark|bright|blurry|pale|gray|dull|blue|yellow|orange|washed|lost|hard)\\b)|\\s+(?:is|are|looks?|seems?|feels?|gets?|has|was|were|goes|comes))\\s+(.*))?$`, 'u').exec(said);
@@ -218,15 +230,17 @@ function subjectOf(part: string): string | null {
   return tidyPlace(spot ? `${name} ${spot}` : name);
 }
 
+/** "The whole thing's sharpness", "the van's color": the thing is before it. */
+const OF_IT = /(?<=[a-z])'s (?:own )?(?:sharpness|brightness|contrast|saturation|warmth|colors?|color strength|light)$/u;
 /** The thing a wish is about, by its own words; `*` for the whole photo, `''` when none is named and null when it only points back. */
 function objectOf(part: string): string | null {
   const cut = part.replace(GUARD_INSIDE, '').replace(/\b(?:just|only)\b/gu, ' ').replace(/\s+/gu, ' ');
   const after = cut.replace(new RegExp(`^${VERB}(?: up(?! (?:in|at|by|near|top))| down(?! (?:in|at|by|near))| back| off)?\\s*`, 'u'), '').replace(/^(it|that|this|them) off\b/u, '$1');
   const start = new RegExp(`(?:^|\\s)(${DETERMINER}(?:\\s.*)?)$`, 'u').exec(after)?.[1];
   const first = new RegExp(`\\b${DETERMINER}\\b.*$`, 'u').exec(after)?.[0] ?? start ?? '';
-  let name = first.replace(NP_END, '').trim();
+  let name = first.replace(NP_END, '').replace(OF_IT, '').trim();
   // "The brightness on grandpa's face": the thing stands behind the quality.
-  const quality = /^(?:the |some of the |some )?(?:brightness|contrast|saturation|warmth|sharpness|shadows?|color|colors|light|glow|glare|darkness|shadow detail|blues?|oranges?|yellows?|reds?|greens?)(?=$| (?:on|of|in|at|from|around|for)\b)/u.exec(name)?.[0];
+  const quality = /^(?:the |some of the |some )?(?:brightness|contrast|saturation|warmth|sharpness|shadows?|color|colors|light|glow|glare|darkness|shadow detail|blues?|oranges?|yellows?|reds?|greens?|(?:blue|orange|yellow|green|red|brown) (?:tint|cast|tone|tinge))(?=$| (?:on|of|in|at|from|around|for)\b)/u.exec(name)?.[0];
   if (quality !== undefined && !/^(?:the )?(?:glow|glare|shadow)\b/u.test(name) || !name) {
     const behind = /\b(?:on|of|in|at|under|from|around|for)\s+((?:the|that|this|those|these|his|her|its|their|my|both|[a-z]+'s)\b.*)$/u.exec(after.slice(Math.max(0, after.indexOf(name) + (quality?.length ?? 0))))?.[1]?.replace(NP_END, '').trim();
     name = behind ?? '';
@@ -281,6 +295,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     const grown = /^(?:make|enlarge|shrink) ((?:the|my) (?:headline|logo|title|text)(?: text)?)\b.*\b(bigger|larger|smaller)\b/u.exec(wish);
     if (grown && parts.length > 1) { jobs.push({ change: { quality: 'light', up: true }, place: null, amount: { percent: 100 }, say: `make ${grown[1]!.replace(' text', '')} ${grown[2]}` }); continue; }
     if (!REQUEST.test(BARE.test(wish) ? `make it ${wish}` : wish)) {
+      if (before && !before.say && SAID_AFTER.test(part)) { before.place = narrowed(before.place, part); continue; }
       // "Like just a tiny bit" after a wish says how much; anything else says what is wrong, or names the thing.
       if (before && !/\b(?:is|are|looks?|i|want|enough)\b/u.test(part.replace(/^i'd say\b/u, ''))) before.amount = joined(before.amount, amount);
       else if (!before) {
@@ -368,17 +383,19 @@ const FINDS_PEOPLE = /^(?:a little )?(?:brighter|darker|warmer)$/u;
 const IS_ADJECTIVE = /(?:brighter|darker|warmer|cooler|sharper|softer)$/u;
 
 /** Ask finds a face or hair by itself, but not which one, nor a part of it: there the person marks it. */
-const ONE_OF_SEVERAL = /\b(?:far|left|right|nearest|closest|ends?|tips?|roots|part|side|edges?) (?:of|side|end|edge|corner)\b|\b(?:ends|tips|roots|part|edges?) of\b|\b(?:far|the) (?:left|right)\b/u;
+const ONE_OF_SEVERAL = /\b(?:far|left|right|nearest|closest|ends?|tips?|roots|part|side|edges?) (?:of|side|end|edge|corner)\b|\b(?:ends|tips|roots|part|edges?) of\b|\b(?:far|the) (?:left|right|upper|lower|top|bottom|middle)\b/u;
 /** One job as a sentence Ask's readers take; `readPlacedWish` takes it apart again. "A darker sky" is a range of colors to them, and a gray sky has none. */
 export const sayJob = ({ say, place }: PlainJob): string => (place === null ? say : PEOPLE.test(place) && FINDS_PEOPLE.test(say) ? `make the people ${say}` : IS_ADJECTIVE.test(say) && !/\bsky\b/u.test(place) && !ONE_OF_SEVERAL.test(place) ? `make ${place} ${say}` : `${say} at: ${place}`);
 export function readPlacedWish(sentence: string): PlainJob | null {
   const found = ON_A_PLACE.exec(sentence.trim());
   if (!found) return null;
   const place = (found[1] ?? found[4]!).replace(/ (?:slightly|just|really|even|somewhat|way|a (?:bit|touch|tad))$/u, '');
-  return WHOLE.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
+  return WHOLE.test(place) || /\b(?:mask|selection|layers?)\b/u.test(place) || /^(?:it|that|this|them)$/u.test(place) ? null : { say: found[2] ?? found[3]!, place };
 }
 
 const SIDE_OF_PHOTO = /^(?:the )?(?:(?:very|far) )?(?:(?:top|bottom|upper|lower|left|right|middle|center)[- ]?(?:hand )?)+(?:half|third|quarter|side|corner|edge|part|area)?(?: (?:of|in) (?:the|this|my) (?:photo|picture|image))?$/u;
+/** Every change is for a thing the person has to mark; half of the photo a command selects by itself. */
+export const needsBrush = (sentence: string): boolean => sentence.split(', ').every(part => { const placed = readPlacedWish(part); return !!placed?.place && !SIDE_OF_PHOTO.test(placed.place); });
 /** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them. */
 export const isWrapped = (message: string): boolean => { const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
 

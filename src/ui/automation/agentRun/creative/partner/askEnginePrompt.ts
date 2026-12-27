@@ -18,7 +18,7 @@ import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
-import { readPlacedWish, sayPlainly } from '@/lib/command/steps/plainWish';
+import { needsBrush, readPlacedWish, sayPlainly } from '@/lib/command/steps/plainWish';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
@@ -180,7 +180,8 @@ export interface AskToolOffer {
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
-  // A wish for one place is answered with the brush; a button beside it goes by the person's own words.
+  // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
+  if (!last && !drafted && needsBrush(plain ?? message)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
   if (plain && !plain.split(', ').some(readPlacedWish)) {
     // "A little less" steers the last command; "rotate 1.5 degrees to the left" is said in full and starts anew.
     const steers = last !== null && /^(?:undo that|the other way|(?:a little |much )?(?:less|more)|half as much)$/u.test(plain);
