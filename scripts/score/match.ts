@@ -5,7 +5,7 @@
  *   npx vite-node scripts/score/match.ts -- --url http://127.0.0.1:5173/      every set, first the table, last one line of JSON
  *   … --half work | count      one half; look at the pictures of the work half only
  *   … --only <text>            sets whose kind matches this pattern; --sets 3,14 names them by number
- *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"
+ *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"; several with / between them
  *   … --out <folder>           writes each set as pictures (was, harmed, now) and `sets.json`; --read <folder> prints that table again
  *   … --pages 4                windows side by side; --browser <address> uses a browser that already runs
  * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
@@ -21,7 +21,7 @@ import { KINDS, matchCases, type Case } from './matchSets';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out'), numbers = option('--sets')?.split(',').map(Number);
-const road = option('--road') ?? 'make them all look the same';
+const roads = (option('--road') ?? 'make them all look the same').split('/').map(one => one.trim());
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const EDGE = 400;
 
@@ -35,7 +35,7 @@ window.__score = {
   async open({ scene, edge }) {
     const built = await buildSet({ scene, folder: '/__photos', edge }), driver = window.__gimpshopDriver;
     const { projectId } = await driver.seed.project({ name: 'Set', files: built.map(one => one.file) });
-    await driver.goto('project', { projectId, ask: 'open' });
+    for (let left = 4; ; left -= 1) try { await driver.goto('project', { projectId, ask: 'open' }); break; } catch (error) { if (!left) throw error; }
     return { projectId, built: built.map(({ was, harmed, product }) => ({ was, harmed, product })) };
   },
   versions: id => project(id).documents.map(ref => ref.source.tileDocumentId).join(' '),
@@ -84,7 +84,7 @@ async function keepDrafts(page: Page, id: string): Promise<string | null> {
 const reply = async (page: Page) => (await page.locator('[data-ask-reply="true"], [data-ask-question="true"]').allInnerTexts()).join(' / ').replace(/\s+/gu, ' ');
 
 /** The ways a person can take. Each ends with the photos kept, or says why not. */
-async function mend(page: Page, id: string): Promise<Went> {
+async function mend(page: Page, id: string, road: string): Promise<Went> {
   const menu = async (name: RegExp) => { await page.getByRole('button', { name: 'Project options' }).click(); await page.getByRole('menuitem', { name }).click(); };
   if (road === 'shop') {
     await menu(/^Make Shop-Ready/u);
@@ -117,13 +117,13 @@ async function mend(page: Page, id: string): Promise<Went> {
   return { presses: why ? 1 : 2, said: [why, await reply(page)].filter(Boolean).join(': ') };
 }
 
-interface Result { readonly index: number; readonly case: Case; readonly before: Unlike; readonly after: Unlike; readonly photos: readonly (Apart | null)[]; readonly changed: readonly boolean[]; readonly strangerMoved: number; readonly went: Went; readonly seconds: number }
+interface Result { readonly road: string; readonly index: number; readonly case: Case; readonly before: Unlike; readonly after: Unlike; readonly photos: readonly (Apart | null)[]; readonly changed: readonly boolean[]; readonly strangerMoved: number; readonly went: Went; readonly seconds: number }
 
-async function runCase(page: Page, one: Case, index: number): Promise<Result> {
+async function runCase(page: Page, one: Case, index: number, road: string): Promise<Result> {
   const { projectId, built } = await page.evaluate(o => window.__score!.open(o), { scene: one.scene, edge: EDGE });
   await page.waitForTimeout(600);
   const first = (await page.evaluate(id => window.__score!.versions(id), projectId)).split(' '), started = Date.now();
-  const went = await mend(page, projectId), seconds = (Date.now() - started) / 1000;
+  const went = await mend(page, projectId, road), seconds = (Date.now() - started) / 1000;
   const last = (await page.evaluate(id => window.__score!.versions(id), projectId)).split(' ');
   const now = await page.evaluate(o => window.__score!.read(o), { id: projectId, edge: EDGE });
   const compare = (reads: readonly Read[]) => built.map((b, i) => b.product === null ? null : apart(picture(b.was), new Uint8Array(Buffer.from(b.product, 'base64')), picture(reads[i]!)));
@@ -147,9 +147,9 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
       }));
       return canvas.toDataURL('image/jpeg', 0.92).split(',')[1]!;
     }, { rows: [built.map(b => b.was), built.map(b => b.harmed), now] });
-    writeFileSync(join(out, `${String(index).padStart(2, '0')}.jpg`), Buffer.from(strip, 'base64'));
+    writeFileSync(join(out, `${String(index).padStart(2, '0')}${roads.length > 1 ? `-${road.replace(/\W+/gu, '-')}` : ''}.jpg`), Buffer.from(strip, 'base64'));
   }
-  return { index, case: one, before: set(harmed), after: set(mended), photos: mended, changed: first.map((v, i) => v !== last[i]), strangerMoved, went, seconds };
+  return { road, index, case: one, before: set(harmed), after: set(mended), photos: mended, changed: first.map((v, i) => v !== last[i]), strangerMoved, went, seconds };
 }
 
 type Mark = 'right' | 'wrong' | 'stopped';
@@ -163,7 +163,8 @@ function judge(r: Result): { mark: Mark; why: string[] } {
   return { mark: why.length ? 'wrong' : 'right', why };
 }
 
-function report(results: readonly Result[]): void {
+function report(all: readonly Result[]): void { for (const road of new Set(all.map(r => r.road))) reportRoad(road, all.filter(r => r.road === road)); }
+function reportRoad(road: string, results: readonly Result[]): void {
   const marked = results.map(r => ({ ...r, ...judge(r) }));
   const n = (v: number, digits = 1) => v.toFixed(digits).padStart(5);
   for (const r of marked) {
@@ -184,20 +185,24 @@ function report(results: readonly Result[]): void {
 async function main(): Promise<void> {
   const earlier = option('--read');
   if (earlier) { report(earlier.split(',').flatMap(folder => JSON.parse(readFileSync(join(folder, 'sets.json'), 'utf8')) as Result[]).sort((a, b) => a.index - b.index)); return; }
-  const waiting = matchCases().map((one, index) => ({ one, index })).filter(({ one, index }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(one.kind)) && (!numbers || numbers.includes(index)));
+  const waiting = matchCases().flatMap((one, index) => roads.map(road => ({ one, index, road }))).filter(({ one, index }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(one.kind)) && (!numbers || numbers.includes(index)));
   // The large sets first, so that none of them runs alone at the end.
   waiting.sort((a, b) => b.one.scene.width - a.one.scene.width);
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser'), origin = new URL(url).origin, results: Result[] = [];
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
-  // One library for all windows; every set is a project of its own in it. The first window fills the cache for the others.
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
-  await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
-  await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
-  let firstReady: Promise<unknown> | null = null;
+  // Every window has a library of its own: in a shared one, adding photos in one window holds up the others.
+  const openContext = async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
+    await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
+    await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
+    return context;
+  };
   const work = async () => {
+      const context = await openContext();
       const openPage = async () => {
         const page = await context.newPage();
+        page.setDefaultTimeout(120_000);
         await page.goto(url, { waitUntil: 'commit' });
         await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 240_000 });
         await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
@@ -205,19 +210,19 @@ async function main(): Promise<void> {
         await page.waitForFunction(() => window.__score !== undefined);
         return page;
       };
-      const first = firstReady; let page: Page;
-      if (first) { await first; page = await openPage(); } else { const opening = openPage(); firstReady = opening; page = await opening; }
+      let page = await openPage();
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        try { results.push(await runCase(page, next.one, next.index)); }
+        try { results.push(await runCase(page, next.one, next.index, next.road)); }
         catch (error) {
-          console.error(`${next.index.toString()} ${next.one.kind}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
+          console.error(`${next.index.toString()} ${next.one.kind} (${next.road}): ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
           if (out) await page.screenshot({ path: join(out, `${next.index.toString()}-stuck.png`) }).catch(() => undefined);
           await page.close(); page = await openPage();
         }
       }
+      await context.close();
   };
   try { await Promise.all(Array.from({ length: Math.min(waiting.length, Number(option('--pages') ?? 4)) }, work)); }
-  finally { await context.close(); if (!running) await browser.close(); }
+  finally { if (!running) await browser.close(); }
   results.sort((a, b) => a.index - b.index);
   if (out) writeFileSync(join(out, 'sets.json'), JSON.stringify(results));
   report(results);
