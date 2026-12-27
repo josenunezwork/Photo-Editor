@@ -1,5 +1,6 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
 import {
+  BLOOD_BLOTCH, BLOOD_BLUSH, BLOOD_FAIR, BLOOD_FLOOR, BLOOD_GIVES_BACK, BLOOD_LEAN, BLOOD_PIGMENT, BLOOD_STAYS, BLOOD_TANNED,
   SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LEAST_YELLOW, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_PIGMENT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN,
 } from '@/engine/ops/smoothSkin';
 import { areaCoverageGLSL } from './areaCoverage';
@@ -28,6 +29,14 @@ vec3 sk_oklab(vec3 lms) {
 float sk_red(vec3 lab) { return lab.y - max(lab.z, ${f(SMOOTH_SKIN_LEAST_YELLOW)} * lab.x); }
 /** The lightness with pigment taken out of it. */
 float sk_clear(vec3 lab) { return dot(lab, vec3(1.0, ${f(SMOOTH_SKIN_PIGMENT[0])}, ${f(SMOOTH_SKIN_PIGMENT[1])})); }
+`;
+
+const blood = `
+/** How much light blood has swallowed: the same for any pigment and any shade. */
+float sk_blood(vec3 c) {
+  vec3 l = log(max(c, vec3(0.0)) + ${f(BLOOD_FLOOR)});
+  return clamp(l.r - l.g - ${f(BLOOD_PIGMENT)} * (l.g - l.b), -1.0, 1.5);
+}
 `;
 
 /** Lightness without pigment, its square, and redness; alpha stays, so the blur that follows averages opaque pixels only. */
@@ -62,6 +71,29 @@ void main() {
   outColor = vec4(tone, 0.0, base.a * areaCoverage() * exp(-${f(SMOOTH_SKIN_TONE_LEAN)} * tone.x));
 }`;
 
+/** The newer rule: the skin's own blood index, weighted by the skin and leaning to the less red. Kept within the range a half float holds well. */
+export const smoothSkinBloodPackFragmentShader = `${header}${blood}
+uniform sampler2D uBase;
+${areaCoverageGLSL}
+void main() {
+  vec4 base = texture(uBase, vUv);
+  float index = sk_blood(base.rgb);
+  // How deep the skin's pigment is: it takes blue more than green, and light as a whole. That tells fair skin from dark skin under a blue sky.
+  vec2 l = log(max(base.gb, vec2(0.0)) + ${f(BLOOD_FLOOR)});
+  outColor = vec4(index, 0.85 * l.x - l.y, 0.0, base.a * areaCoverage() * exp(-${f(BLOOD_LEAN)} * (index + 1.0)));
+}`;
+
+/** The coefficients with the index of the spot's surroundings and that of the skin, in place of redness and tone. */
+export const smoothSkinBloodJoinFragmentShader = `${header}${blood}
+uniform sampler2D uCoefficients;
+uniform sampler2D uTone;
+uniform sampler2D uSoft;
+void main() {
+  vec2 own = texture(uTone, vUv).rg;
+  float blush = ${f(BLOOD_BLUSH)} * (1.0 - smoothstep(${f(BLOOD_FAIR)}, ${f(BLOOD_TANNED)}, own.y));
+  outColor = vec4(texture(uCoefficients, vUv).rg, sk_blood(texture(uSoft, vUv).rgb), own.x + blush);
+}`;
+
 /** The coefficients with the skin's own tone beside them, so that one stored picture serves a drag of Smoothing. */
 export const smoothSkinToneJoinFragmentShader = `${header}
 uniform sampler2D uCoefficients;
@@ -77,7 +109,7 @@ void main() {
 }`;
 
 /** Moves the pixel by what its slightly blurred self lies away from the base, so its own fine detail comes along whole. */
-export const smoothSkinFragmentShader = `${header}
+const smoothing = (hasBlood: boolean): string => `${header}${hasBlood ? blood : ''}
 uniform sampler2D uBase;
 uniform sampler2D uFine;
 uniform sampler2D uCoefficients;
@@ -96,11 +128,11 @@ void main() {
   float limit = light > 0.0 ? ${f(SMOOTH_SKIN_DARK_LIMIT)} : ${f(SMOOTH_SKIN_LIGHT_LIMIT)};
   float past = light / limit;
   light *= uAmount / (1.0 + past * past * past * past);
-  // Only what is redder moves: a freckle is less red than the flush round it and stays brown.
+${hasBlood ? '  float red = 0.0;' : `  // Only what is redder moves: a freckle is less red than the flush round it and stays brown.
   float red = (1.0 - c.r) * min(c.b - redness, 0.0) * uAmount;
   // The lesser of the pixel's own excess and its surroundings': skin beside a lip is not drained for the lip's sake.
   float over = min(redness + red - c.a * (fine.x + light), c.b - c.a * even);
-  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);
+  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);`}
   vec3 lms = sk_lms(base.rgb);
   // Taking shade away scales a colour, taking shine away takes white out of it. So neither turns skin gray.
   vec3 moved = lms * (max(light, 0.0) / max(sk_oklab(lms).x, 0.02)) + min(light, 0.0) + red * vec3(0.3963377774, -0.1055613458, -0.0894841775);
@@ -110,5 +142,13 @@ void main() {
     dot(dc, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
     dot(dc, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
     dot(dc, vec3(-0.0041960863, -0.7034186147, 1.7076147010)));
+${hasBlood ? `  // The lesser of the pixel's own excess and, somewhat more freely, its surroundings': the skin beside a lip stays.
+  float excess = max(min(sk_blood(texture(uFine, vUv).rgb) - c.a, 0.12 + 1.4 * max(c.b - c.a, 0.0)), 0.0);
+  excess *= uHasTone * (1.0 - c.r) * smoothstep(${f(BLOOD_STAYS)}, ${f(BLOOD_BLOTCH)}, excess) * (1.0 - pow(1.0 - uAmount, 1.8));
+  o.gb *= exp(excess * vec2(${f(BLOOD_GIVES_BACK[0])}, ${f(BLOOD_GIVES_BACK[1])}));` : ''}
   outColor = vec4(clamp(o, min(base.rgb, vec3(0.0)), max(base.rgb, vec3(1.0))), base.a);
 }`;
+
+export const smoothSkinFragmentShader = smoothing(false);
+/** The newer rule for redness; everything else is as above. */
+export const smoothSkinBloodFragmentShader = smoothing(true);
