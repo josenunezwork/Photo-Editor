@@ -3,7 +3,7 @@ import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLoca
 import type { ConsistencyMeasurement, ConsistencyTint } from '@/lib/library/projectConsistencyStore';
 import { paperOfPhoto } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { readProduct } from './productOutline';
+import { outlineBox, readProduct } from './productOutline';
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 type Rgb = readonly [number, number, number];
@@ -174,9 +174,8 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   const cropped = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, litBackdrop));
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
   const cut = alpha && wholeProductBounds(alpha, lit);
-  const box = (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
-
-  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE;
+  const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE, standing = smooth && !cropped ? readProduct(paper, data) : null;
+  const box = (standing && outlineBox(paper!)) ?? (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];
   let sum = 0, visible = 0, productPixels = 0;
@@ -207,6 +206,6 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
     } : null,
     cropped,
     sharpness: edgeSteepness(fine),
-    smooth, product: smooth && !cropped ? readProduct(paper, data) : null,
+    smooth, product: standing,
   };
 }

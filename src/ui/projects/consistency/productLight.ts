@@ -58,8 +58,8 @@ function operationsOf(knobs: Knobs): CreativeAssignmentOperationValueV1[] {
   ];
 }
 
-/** How far the tones are from the wanted ones, in CIELAB steps; the darkest and lightest count half, as clipping and glints sit there. */
-const WEIGHTS = [0.5, 1, 1, 1, 1, 0.5];
+/** How far the tones are from the wanted ones, in CIELAB steps; the darkest and lightest count a little less, as clipping and glints sit there. */
+const WEIGHTS = [0.8, 1, 1, 1, 1, 0.8];
 function gaps(own: readonly Rgb[], wanted: readonly Triple[], paper: { own: Rgb; wanted: Triple } | null, knobs: Knobs): number[] {
   const out = own.flatMap((color, k) => { const lab = labOf(relit(color, knobs)), w = WEIGHTS[k] ?? 1; return lab.map((value, c) => (value - wanted[k]![c]!) * w); });
   if (paper) out.push(...labOf(relit(paper.own, knobs)).map((value, c) => (value - paper.wanted[c]!) * 2));
@@ -84,8 +84,10 @@ function fit(measure: (knobs: Knobs) => number[], free: readonly number[], start
 
 /** Below this a person sees no difference between two photos of one product. */
 const ALIKE = 1.6;
-/** What a further kind of change must win, so that a plainer reading is kept where both fit. */
-const LIGHT_PAPER_COST = 1.2, CONTRAST_COST = 2.2;
+/** What a further kind of change must win, so that a plainer reading is kept where both fit. Another light and another paper at once is the rarest. */
+const LIGHT_PAPER_COST = 3.5, CONTRAST_COST = 1.5;
+/** A paper this bright was cut off by the camera: it shows less of the light's color than the product does. */
+const CUT_OFF = 252, CUT_OFF_COST = 1.2;
 /** A fit no better than this is no fit: the photo is not simply the other one in another light. */
 const NO_FIT = 9;
 
@@ -108,8 +110,12 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   const readings: Reading[] = [{ operations: [], paper: paperDiffers, cost: asIs, off: asIs }];
   if (byPaper.length) readings.push({ operations: byPaper, paper: false, cost: asPaper, off: asPaper });
   if (Math.min(asIs, asPaper) > ALIKE) {
-    const light = fit(knobs => gaps(own.tones, goal, null, knobs), [0, 1, 2], NONE);
-    readings.push({ operations: operationsOf(light), paper: true, cost: off(light) + LIGHT_PAPER_COST, off: off(light) });
+    if (paperDiffers) {
+      // Paper is lit before the light is changed, and nothing is lit past white: what it would then lack counts as well.
+      const lacks = (knobs: Knobs) => { const most = relit([255, 255, 255], knobs); return labOf(wanted.paper.map((value, c) => Math.min(value, most[c]!)) as Triple).map((value, c) => (value - paper.wanted[c]!) * 2); };
+      const light = fit(knobs => [...gaps(own.tones, goal, null, knobs), ...lacks(knobs)], [0, 1, 2], NONE);
+      readings.push({ operations: operationsOf(light), paper: true, cost: size([...gaps(own.tones, goal, null, light), ...lacks(light)]) + (Math.max(...own.paper) >= CUT_OFF ? CUT_OFF_COST : LIGHT_PAPER_COST), off: off(light) });
+    }
     for (const start of [NONE, knobsOf(byPaper)]) {
       const all = fit(knobs => gaps(own.tones, goal, paper, knobs), [0, 1, 2, 3, 4, 5], start);
       readings.push({ operations: operationsOf(all), paper: false, cost: offWithPaper(all) + CONTRAST_COST, off: offWithPaper(all) });
@@ -117,6 +123,24 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   }
   const best = readings.reduce((a, b) => b.cost < a.cost ? b : a);
   return best.off <= NO_FIT ? { operations: best.operations, paper: best.paper } : null;
+}
+
+/** The tones after `operations`, as the editor would show them. */
+export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };
+
+/**
+ * The look most of the photos agree on. Each offers its product as it is and as it is once its paper is brought to the
+ * set's; whichever of the two is nearer counts, so neither a dark photo nor another paper pulls the answer its way.
+ */
+export function agreedTones(offers: readonly (readonly (readonly Rgb[])[])[]): readonly Rgb[] {
+  const labs = offers.map(offer => offer.map(tones => tones.map(labOf)));
+  const apart = (a: readonly Triple[], b: readonly Triple[]) => size(a.flatMap((lab, k) => lab.map((value, c) => (value - b[k]![c]!) * (WEIGHTS[k] ?? 1))));
+  let best = offers[0]![0]!, least = Infinity;
+  labs.forEach((offer, i) => offer.forEach((own, k) => {
+    const sum = labs.reduce((all, other) => all + Math.min(8, ...other.map(tones => apart(own, tones))), 0);
+    if (sum < least - 1e-6) { least = sum; best = offers[i]![k]!; }
+  }));
+  return best;
 }
 
 /** The color a paper must have before `operations`, so that it has the color `wanted` after them. */

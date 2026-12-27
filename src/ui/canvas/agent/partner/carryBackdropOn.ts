@@ -22,7 +22,9 @@ function edgeLine(rgba: Uint8Array, start: number, along: number, inward: number
  */
 export function carryBackdropOn(rgba: Uint8Array, { width, height }: Size, frame: Frame): Uint8Array {
   const out = new Uint8Array(frame.width * frame.height * 4), short = Math.min(width, height);
-  const depth = Math.max(1, Math.round(short * 0.006)), reach = Math.max(1, Math.round(short * 0.02)), fade = Math.max(1, short * 0.14);
+  const depth = Math.max(1, Math.round(short * 0.006)), reach = Math.max(1, Math.round(short * 0.02));
+  // Where the frame ends sooner, the shadow has faded out by then.
+  const margin = Math.max(-frame.x, -frame.y, frame.x + frame.width - width, frame.y + frame.height - height), fade = Math.max(1, Math.min(short * 0.14, Math.max(short * 0.05, margin * 0.8)));
   const top = edgeLine(rgba, 0, 1, width, width, depth, reach), bottom = edgeLine(rgba, (height - 1) * width, 1, -width, width, depth, reach);
   const left = edgeLine(rgba, 0, width, 1, height, depth, reach), right = edgeLine(rgba, width - 1, width, -1, height, depth, reach);
   const middle = [0, 1, 2].map(c => {

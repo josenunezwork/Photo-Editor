@@ -7,14 +7,14 @@ export const TONE_BINS = 6;
 const RAY = 2 * Math.PI / OUTLINE_RAYS;
 
 /** Reads the product standing on the paper, or null when there is too little of it, or it runs out of the frame. */
-export function readProduct({ product, width, height }: PhotoPaper, data: Uint8Array): ConsistencyProduct | null {
+export function readProduct({ product, outline, width, height }: PhotoPaper, data: Uint8Array): ConsistencyProduct | null {
   let count = 0, sumX = 0, sumY = 0, atEdge = 0;
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (product[i]) { count += 1; sumX += x + 0.5; sumY += y + 0.5; if (!x || !y || x === width - 1 || y === height - 1) atEdge += 1; }
   if (count < width * height * 0.01 || atEdge > (width + height) * 0.02) return null;
   const midX = sumX / count, midY = sumY / count, far = new Float64Array(OUTLINE_RAYS);
   const shows = (x: number, y: number) => {
     const u = x - 0.5, v = y - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
-    const at = (px: number, py: number) => px < 0 || py < 0 || px >= width || py >= height ? 0 : product[py * width + px]!;
+    const at = (px: number, py: number) => px < 0 || py < 0 || px >= width || py >= height ? 0 : outline[py * width + px]!;
     return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
   };
   const longest = Math.hypot(width, height);
@@ -46,6 +46,14 @@ export function readProduct({ product, width, height }: PhotoPaper, data: Uint8A
   return { tones, outline: Uint8Array.from(far, reach => Math.round(reach / most * 255)), reach: most / Math.max(width, height), x: midX / width, y: midY / height };
 }
 const lumaByte = (data: Uint8Array, p: number) => Math.round(0.2126 * data[p]! + 0.7152 * data[p + 1]! + 0.0722 * data[p + 2]!);
+
+/** The box round the outline, for the size and the place of the product; a stray pixel or two do not widen it. */
+export function outlineBox({ outline, width, height }: PhotoPaper): { x: number; y: number; width: number; height: number } | null {
+  const across = new Uint32Array(width), down = new Uint32Array(height);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (outline[i]) { across[x]! += 1; down[y]! += 1; }
+  const x = across.findIndex(count => count > 2), y = down.findIndex(count => count > 2);
+  return x < 0 || y < 0 ? null : { x, y, width: across.findLastIndex(count => count > 2) - x + 1, height: down.findLastIndex(count => count > 2) - y + 1 };
+}
 
 export interface OutlineFit {
   /** How far the outlines are from each other, as a share of the product's size. */

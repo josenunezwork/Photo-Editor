@@ -13,6 +13,8 @@ export interface PhotoPaper {
   readonly surface: BackdropSurface;
   /** 1 where the photo shows something other than paper or a shadow on it. */
   readonly product: Uint8Array;
+  /** `product`, and the sharp edges that belong to it where it is as pale as the paper: a white sole, a white cup. */
+  readonly outline: Uint8Array;
 }
 
 /** A shadow is the paper with less light: relative to the paper its color stays gray. Past these it is something else. */
@@ -53,22 +55,45 @@ function wholePieces(mask: Uint8Array, width: number, height: number): void {
   }
 }
 
+/** The light change from pixel to pixel, as a share of the paper's light, that a soft shadow does not reach. */
+const SHARP = 0.05;
+/** Darker edges than this are a contact shadow's; the product's own dark parts are found by their color. */
+const PALE = Math.sqrt(0.7);
+
+/** The product with every sharp edge that hangs together with it; edges are followed over gaps of a pixel. */
+function withSharpEdges(data: Uint8Array, product: Uint8Array, surface: BackdropSurface, width: number, height: number): Uint8Array {
+  const level = new Float32Array(product.length), out = Uint8Array.from(product), stack: number[] = [], sharp = new Uint8Array(product.length);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) level[i] = Math.sqrt(Math.max(0, against(data, i * 4, surface.at(x, y, 0), surface.at(x, y, 1), surface.at(x, y, 2)).level));
+  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const i = y * width + x; if (Math.hypot(level[i + 1]! - level[i - 1]!, level[i + width]! - level[i - width]!) > SHARP && level[i]! > PALE) sharp[i] = 1; }
+  for (let i = 0; i < product.length; i += 1) if (product[i]) stack.push(i);
+  while (stack.length) {
+    const at = stack.pop()!, x = at % width, y = (at - x) / width;
+    for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+      const nx = x + dx, ny = y + dy, next = ny * width + nx;
+      if (nx >= 0 && ny >= 0 && nx < width && ny < height && sharp[next] && !out[next]) { out[next] = 1; stack.push(next); }
+    }
+  }
+  return out;
+}
+
 /** The paper of a photo already reduced to a few hundred pixels, or null where there is no one smooth, light paper. */
 export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoPaper | null {
   const product = new Uint8Array(width * height), [r, g, b] = [LINEAR[Math.round(edge[0])]!, LINEAR[Math.round(edge[1])]!, LINEAR[Math.round(edge[2])]!];
   // First against the edge's one color, loosely, as light may fall off over the paper; then against the fitted surface.
   for (let i = 0; i < product.length; i += 1) { const { level, tint } = against(data, i * 4, r, g, b); product[i] = tint > 0.16 || level > 1.9 || level < 0.35 ? 1 : 0; }
+  // Paper too bright for the camera in one channel throws a shadow of another color than its own.
+  const otherTint = Math.max(...edge) >= 250 && Math.min(...edge) < 243 ? 0.18 : OTHER_TINT;
   let surface = fitBackdrop(width, height, data, product);
   if (!surface) return null;
   for (let pass = 0; pass < 2; pass += 1) {
     for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
       const { level, tint } = against(data, i * 4, surface.at(x, y, 0), surface.at(x, y, 1), surface.at(x, y, 2));
-      product[i] = tint > OTHER_TINT || level > OTHER_LIGHTER || level < OTHER_DARKER ? 1 : 0;
+      product[i] = tint > otherTint || level > OTHER_LIGHTER || level < OTHER_DARKER ? 1 : 0;
     }
     wholePieces(product, width, height);
     if (!pass) { const again = fitBackdrop(width, height, data, product); if (!again) return null; surface = again; }
   }
-  return { width, height, surface, product };
+  return { width, height, surface, product, outline: withSharpEdges(data, product, surface, width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
