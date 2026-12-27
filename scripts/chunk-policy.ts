@@ -188,7 +188,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   // The choices a window offers, which the values of its command name too: neither brings the other along.
   'menu-rare-command-choices': [
-    'src/lib/document/canvasWindowChoices.ts',
     'src/lib/repairChoices.ts',
     'src/lib/shell/screenshotChoices.ts',
     'src/lib/sky/skyMoods.ts',

@@ -5,7 +5,10 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { addedLightEditRefusalReason, lightToEdit } from '@/lib/shell/addLightState';
 import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
+import { normalizeAddedLamp } from '@/model/AddedLight';
 import { activeLayerOf, createId } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
@@ -131,9 +134,8 @@ async function changeSky({ renderer, signal, source, values }: Job): Promise<Mad
 }
 
 async function addLight({ renderer, signal, source, values }: Job): Promise<Made> {
-  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }, { addedLightEditRefusalReason, lightToEdit }, { normalizeAddedLamp }, { nextTransientRenderRevision }] = await Promise.all([
+  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }] = await Promise.all([
     import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'),
-    import('@/lib/shell/addLightState'), import('@/model/AddedLight'), import('@/lib/layer/layerBlendPreview'),
   ]);
   const group = lightToEdit(source), lights = group ? lightsInGroup(source, group) : [], at = (values.light as number) - 1;
   if (group) refuseWith(addedLightEditRefusalReason(source, group) ?? null, ADD_LIGHT_COPY);
