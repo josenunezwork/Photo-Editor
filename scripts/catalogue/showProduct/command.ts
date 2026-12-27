@@ -23,7 +23,8 @@ const SWITCHES = ['--back', '--finish', '--keep', '--undo', '--person'], VALUES 
 function shares(text: string, count: number, flag: string): number[] {
   const values = text.split(',').map(part => part.trim() === '' ? NaN : Number(part));
   if (values.length !== count || values.some(value => !(value >= 0 && value <= 100))) throw new Error(`${flag} takes ${count} numbers from 0 to 100, percent of the photo's width and height.`);
-  return values.map(value => value / 100);
+  // Programs also write shares of one. Nobody means a place within the first percent of both sides.
+  return values.every(value => value <= 1) ? values : values.map(value => value / 100);
 }
 export function readGesture(flag: string, text: string): ShowGesture {
   if (flag === '--number') {

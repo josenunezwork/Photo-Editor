@@ -52,8 +52,9 @@ A photo that npm run method -- run holds for its outline can be shown to the too
 does in the app. The same rule holds: only if the owner asked you. npm run method -- show
 --out RUN lists them. Add --photo PATH --pictures DIR, look at numbered.jpg and name the frame
 that holds the whole product with --number N, or give --box in percent. Look at the draft; correct it
-at most twice with --add or --remove. --finish makes the picture. Then look afresh: is anything of the
-product missing, is anything left that is not the product? Say what you see with --keep. When in doubt
+at most twice with --add or --remove. --finish makes the picture. Then look afresh, best twice and
+in new words: is anything of the product missing, is anything left that is not the product, is the
+edge clean all the way round? Say what you see with --keep. When in doubt
 use --leave "WHY": a photo left to the person costs a minute, a wrong one costs their trust.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}
 

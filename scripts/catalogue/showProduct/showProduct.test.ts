@@ -57,7 +57,8 @@ it('writes nothing into the run before the keep, keeps under a name and never as
 
 it('refuses a photo with a person in it', async () => {
   const { root, out } = await heldRun();
-  await expect(openShow({ out, source: 'a.png', pictures: join(root, 'look'), find, seesPerson: async () => true })).rejects.toThrow('person');
+  await expect(openShow({ out, source: 'a.png', pictures: join(root, 'look'), find, seesPerson: async () => true })).rejects.toThrow('sees a person');
+  await expect(openShow({ out, source: 'a.png', pictures: join(root, 'look'), find, seesPerson: async () => null })).rejects.toThrow('could not check');
 });
 
 it('leaves the photo to a person unless both answers are "nothing"', () => {
@@ -66,4 +67,5 @@ it('leaves the photo to a person unless both answers are "nothing"', () => {
   expect(doubtOf('the lid', 'nothing')).toContain('the lid');
   expect(() => readGesture('--box', '60,10,20,90')).toThrow('LEFT,TOP,RIGHT,BOTTOM');
   expect(readGesture('--add', '50,20')).toEqual({ kind: 'add', at: { x: 0.5, y: 0.2 } });
+  expect(readGesture('--box', '0.08,0.02,0.94,0.9')).toEqual({ kind: 'box', box: { left: 0.08, top: 0.02, right: 0.94, bottom: 0.9 } });
 });

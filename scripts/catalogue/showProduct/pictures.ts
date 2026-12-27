@@ -96,11 +96,15 @@ export function draftPicture(photo: ShownPhoto, mask: Uint8Array, leftOut: Uint8
       .concat(Array.from({ length: Math.max(0, 8 - 2 * places.length) }, () => ({ title: '', picture: blank(1, 1, PAPER) })))] : [])]);
 }
 
-/** The finished picture beside its photo, and the cut-out on gray, where what is pale and left over shows. */
+/** The finished picture beside its photo, the cut-out on gray, where what is pale and left over shows, and the finished picture in four enlarged quarters. */
 export function finishedPicture(photo: ShownPhoto, mask: Uint8Array, finished: ShownPhoto): Uint8Array {
   const box = boxOf(mask, photo), each = Math.floor((WIDE - GAP) / 3) - GAP, [r, g, b] = finished.rgba;
   // Its product fills the panel, with whatever else stands on the ground; the ground is the color of the first corner.
   const things = Uint8Array.from({ length: finished.width * finished.height }, (_, i) => Math.abs(finished.rgba[i * 4]! - r!) + Math.abs(finished.rgba[i * 4 + 1]! - g!) + Math.abs(finished.rgba[i * 4 + 2]! - b!) > 12 ? 255 : 0);
   const close = things.some(Boolean) ? cut(finished, boxOf(things, finished), 0.05) : finished;
-  return sheet([[{ title: 'THE PHOTO', picture: sized(cut(photo, box, 0.25), each, 760) }, { title: 'THE FINISHED PICTURE', picture: sized(close, each, 760) }, { title: 'ITS PRODUCT ON GRAY', picture: sized(cut(on(photo, mask, GRAY), box, 0.05), each, 760) }]]);
+  const quarter = Math.floor((WIDE - GAP) / 4) - GAP;
+  const quarters = [['TOP LEFT', 0, 0], ['TOP RIGHT', 0.5, 0], ['BOTTOM LEFT', 0, 0.5], ['BOTTOM RIGHT', 0.5, 0.5]] as const;
+  return sheet([[{ title: 'THE PHOTO', picture: sized(cut(photo, box, 0.25), each, 760) }, { title: 'THE FINISHED PICTURE', picture: sized(close, each, 760) }, { title: 'ITS PRODUCT ON GRAY', picture: sized(cut(on(photo, mask, GRAY), box, 0.05), each, 760) }],
+    // A fault of a few pixels does not show in the whole product, least of all in a tall one.
+    quarters.map(([title, left, top]) => ({ title, picture: sized(cut(close, { left, top, right: left + 0.5, bottom: top + 0.5 }, 0.02), quarter, 520) }))]);
 }

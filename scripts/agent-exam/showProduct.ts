@@ -12,8 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { doubtOf, readGesture } from '../catalogue/showProduct/command';
-import { leavePhoto, openShow, photosToShow, type ShowGesture } from '../catalogue/showProduct/session';
-import { personFinder } from '../catalogue/reviewPack/people';
+import { leavePhoto, openShow, photosToShow, type ShowGesture, personCheck } from '../catalogue/showProduct/session';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 
 const option = (name: string, otherwise = ''): string => { const at = process.argv.indexOf(name); return at < 0 ? otherwise : process.argv[at + 1]!; };
@@ -31,11 +30,16 @@ const checkDraft = (product: string, places: string, hold: string | null) => `A 
 Compare part by part: is every part of the product bright? Is anything bright that is not the product (table, shadow, wall, a prop, a hand)?
 If it is right, or only a hair's breadth of the edge is off, answer {"right": true}. Else name ONE correction, the most important. ${PERCENT}
 {"right": false, "add": "A" or [x, y]} for a missing part, {"right": false, "remove": "A" or [x, y]} for something that does not belong, {"right": false, "box": [left, top, right, bottom]} to find the product again, or {"right": false, "leave": "why no correction helps"}.`;
-const LAST = `Left: a photo from a shop. Middle: the picture made from it for the shop, the product alone on white. Right: the same product on gray, where pale leftovers show.
+/** The two last looks, put differently. One look alone passed the same flawed picture one time and refused it the next. */
+const LAST = `Above, left: a photo from a shop. Middle: the picture made from it for the shop, the product alone on white. Right: the same product on gray, where pale leftovers show. Below: the finished picture in four enlarged quarters.
 Point at anything of the product that is missing: a part, a corner, a bite out of an edge, a strap, a foot, a hole that should be filled.
 Point at anything left that is not the product: a piece of table, cloth, wall or shadow with a hard edge, a prop, a finger, a rim of old background.
-A soft gray shadow under the product is meant to be there. Look along the whole edge before you answer.
+A soft gray shadow under the product is meant to be there, and a speck or line as thin as a thread is no fault. Look along the whole edge before you answer.
 {"product": "what it is", "missing": "nothing" or "what and where", "left_over": "nothing" or "what and where"}`;
+const ROUND_THE_EDGE = `Above, left: a photo from a shop. Middle and right: a cut-out made from it, on white and on gray. Below: the cut-out on white in four enlarged quarters.
+You are the last person who sees it before customers do. Go round the outline of the product once, clockwise, in the enlarged quarters, and compare each stretch with the photo. Is every edge as straight, round and clean as in the photo, or is it ragged, chewed, stepped or smeared somewhere? Do dark or pale lumps of the old background stick to it, or show through between its parts? Look through glass, clear plastic, handles and gaps: is the old room, dark or colored, still in there where white should shine through? Is anything cut away?
+A soft gray shadow under the product, an edge that is a little soft, and a speck as thin as a thread are fine.
+{"stretches": "one short sentence", "fault": null or "the worst fault and where"}`;
 
 let calls = 0;
 /** One question with one picture, without tools and without the settings of this computer. */
@@ -99,8 +103,8 @@ async function sit(source: string) {
       if (seen.right === true && !doubt) {
         const { picture, held } = await session.finish();
         if (!picture) { await end('left', `The checks held it: ${held.join('; ')}`); return; }
-        const last = await asked(picture, LAST);
-        doubt = doubtOf(text(last.missing) || 'no answer', text(last.left_over) || 'no answer');
+        const [last, edge] = await Promise.all([asked(picture, LAST), asked(picture, ROUND_THE_EDGE)]);
+        doubt = doubtOf(text(last.missing) || 'no answer', text(last.left_over) || 'no answer') ?? (text(edge.stretches) ? text(edge.fault) || null : 'The last look gave no answer.');
         if (!doubt) { await inTurn(() => session.keep(REVIEWER, 'The exam was started by the owner of this computer.')); await end('kept', null); return; }
         if (!left) { await end('left', doubt); return; }
         // The same draft once more, now with the doubt; it takes no correction away.
@@ -118,9 +122,10 @@ async function sit(source: string) {
 mkdirSync(join(out, 'pictures'), { recursive: true });
 const known = join(out, 'people.json'), people: Record<string, boolean> = existsSync(known) ? JSON.parse(readFileSync(known, 'utf8')) as Record<string, boolean> : {};
 if (process.argv.includes('--people')) {
-  const { run: opened, photos } = await photosToShow(run), sees = personFinder(opened);
-  for (const photo of photos) if (people[photo.source] === undefined) { people[photo.source] = await sees(photo); writeFileSync(known, JSON.stringify(people)); }
-  await sees.close().catch(() => undefined); finder.close(); process.exit(0);
+  const { run: opened, photos } = await photosToShow(run), check = await personCheck(opened);
+  // A photo the check could not read stays open: ask again when the computer is less busy.
+  for (const photo of photos) if (people[photo.source] === undefined) { const seen = await check.sees(photo); if (seen === null) console.log(`${photo.source}: not checked`); else { people[photo.source] = seen; writeFileSync(known, JSON.stringify(people)); } }
+  await check.close(); finder.close(); process.exit(0);
 }
 if (!existsSync(known)) { console.error('Run it with --people first.'); process.exit(2); }
 const { photos } = await photosToShow(run), done = new Set(readdirSync(out)), queue = photos.map(({ source }) => source).filter((source, i) => i % parts === part && people[source] !== undefined && (!only || only.split(',').includes(source)) && !done.has(`${source.replace(/\W+/gu, '-')}.json`) && !existsSync(join(out, 'pictures', source.replace(/\W+/gu, '-'))));

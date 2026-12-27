@@ -17,7 +17,8 @@ import { runMethodFiles, type MethodRunRow } from '../methodRun';
 import { executeMethodWork } from '../methodWorker';
 import { decodeSourceSrgbOrRaw } from '../rawSource';
 import { ACCEPTED_BY, countsText, readRounds, reviewCounts, reviewerId, roundsRecord, standingAnswers, type Reviewer, type ReviewRound } from '../reviewPack/accepted';
-import { lookOf, personFinder } from '../reviewPack/people';
+import { decisiveReading, openReleasePersonReader } from '../releasePersonCheck';
+import { lookOf } from '../reviewPack/people';
 import { lockedRun, openReviewRun, type ReviewPhoto, type ReviewRun } from '../reviewPack/runs';
 import { AGENTS_MAY_ACCEPT } from '../reviewPack/trust';
 import { directory, inside, json, outputPath } from '../storage';
@@ -58,9 +59,17 @@ export async function photosToShow(out: string): Promise<{ run: ReviewRun; photo
 
 const readState = (dir: string) => readFile(join(dir, STATE), 'utf8').then(text => JSON.parse(text) as State, error => { if (missing(error)) return null; throw error; });
 const PERSON_SEEN = 'The device sees a person in this photo, so it stays with a person.';
+const NOT_CHECKED = 'This device could not check the photo for a person just now, so nothing is shown. Try again when the computer is less busy.';
+/** The release's own person check. Null where it could not say: no reason to show the photo, and none to claim a person. */
+export async function personCheck(run: ReviewRun) {
+  const reader = openReleasePersonReader('/', await lookOf(run));
+  return { sees: async (photo: ReviewPhoto): Promise<boolean | null> => { const reading = await reader.read(photo.original); return decisiveReading(reading) ? reading.verdict === 'person' : null; },
+    // An answer stands even if the reader does not end cleanly.
+    close: () => reader.close().catch(() => undefined) };
+}
 
 /** One held photo, its outline and the pictures to look at, in a folder outside the run. The run itself changes only with `keep` and `leave`. */
-export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject; readonly seesPerson?: (photo: ReviewPhoto) => Promise<boolean> }) {
+export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject; readonly seesPerson?: (photo: ReviewPhoto) => Promise<boolean | null> }) {
   const { run, photos } = await photosToShow(options.out), photo = photos.find(({ source }) => source === options.source);
   if (!photo) throw new Error(run.photos.some(({ source }) => source === options.source) ? `${options.source} is not held for its outline, so showing the product answers nothing.` : `This run has no photo ${options.source}.`);
   const dir = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.pictures))));
@@ -85,9 +94,10 @@ export async function openShow(options: { readonly out: string; readonly source:
     const mask = async (file: string) => new Uint8Array(gunzipSync(await readFile(join(dir, file))));
     const last = () => state!.steps.at(-1) ?? null;
     if (!state) {
-      const own = options.seesPerson ? null : personFinder(run);
-      // The answer stands even if the finder does not end cleanly.
-      try { if (await (options.seesPerson ?? own!)(photo)) throw new Error(PERSON_SEEN); } finally { await own?.close().catch(() => undefined); }
+      const own = options.seesPerson ? null : await personCheck(run);
+      let person: boolean | null;
+      try { person = await (options.seesPerson ?? own!.sees)(photo); } finally { await own?.close(); }
+      if (person !== false) throw new Error(person ? PERSON_SEEN : NOT_CHECKED);
       await mkdir(dir, { recursive: true });
       const boxes = await placesToName(copy, find);
       await writeFile(join(dir, 'numbered.jpg'), numberedPicture(copy, boxes.map((box, i) => ({ name: String(i + 1), box }))));
