@@ -154,6 +154,7 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const all: Part = { left: 0, top: 0, width: w, height: h }, name = `ring-${(rings += 1).toString()}`;
   const photoHere = { name, width: w, height: h, readAt: (edge: number) => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) };
   const least = LEAST * tight.width * tight.height / (wide.width * wide.height), parts: { readonly outline: ObjectOutline; readonly place: { readonly x: number; readonly y: number }; readonly area: number }[] = [];
+  const partHas = ({ alpha, height: rows, width: columns }: ObjectOutline, u: number, v: number): boolean => alpha[Math.floor(v * rows / h) * columns + Math.floor(u * columns / w)]! > 0;
   /** How far an answer reaches across the ring, how much of the look it takes, and how much of it lies in the ring. */
   const measure = ({ alpha, height: rows, width: columns }: ObjectOutline) => {
     let area = 0, inside = 0, l = columns, r = -1, t = rows, b = -1;
@@ -165,17 +166,26 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     });
     return { area, inside, fills: (r - l) * wide.width >= tight.width * FILLS * columns && (b - t) * wide.height >= tight.height * FILLS * rows };
   };
+  /** With what color and edge have in its holes: the pancakes on the plate. */
+  const withWhatLiesIn = (outer: ObjectOutline): ObjectOutline => {
+    const { alpha, height: rows, width: columns } = outer, n = rows * columns, outside = new Uint8Array(n), from: number[] = [];
+    alpha.forEach((v, i) => { if (!v && (i < columns || i >= n - columns || i % columns === 0 || i % columns === columns - 1)) { outside[i] = 1; from.push(i); } });
+    for (const i of from) for (const j of [i % columns ? i - 1 : i, (i + 1) % columns ? i + 1 : i, i - columns, i + columns]) if (j >= 0 && j < n && !alpha[j] && !outside[j]) { outside[j] = 1; from.push(j); }
+    return { ...outer, alpha: alpha.map((v, i) => v || (!outside[i] && ownHere![Math.floor((Math.floor(i / columns) + 0.5) * h / rows) * w + Math.floor((i % columns + 0.5) * w / columns)]) ? 255 : 0) };
+  };
   const together = (all: readonly ObjectOutline[]): ObjectOutline => ({ ...all[0]!, alpha: all[0]!.alpha.map((v, i) => all.reduce((most, { alpha }) => Math.max(most, alpha[i]!), v)) });
   let outline: ObjectOutline | null = null;
-  for (const place of places) {
+  for (let k = 0; k < places.length || (k === places.length && ownHere && fills(own)); k += 1) {
+    // Last, where nothing told so far has what color and edge have of a thing that reaches across the ring: the plate under a stack of pancakes.
+    const place = places[k] ?? deepestIn(ownHere!.map((on, i) => on && !parts.some(({ outline: part }) => partHas(part, i % w + 0.5, Math.floor(i / w) + 0.5)) ? on : 0), w, h)[0];
     // A place in a part that is known already would only bring the same answer.
-    if (parts.some(({ outline: { alpha, height: rows, width: columns } }) => alpha[Math.floor(place.y * rows / h) * columns + Math.floor(place.x * columns / w)])) continue;
+    if (!place || parts.some(({ outline: part }) => partHas(part, place.x, place.y))) continue;
     const told = await outlineByFinder(photoHere, place, signal).catch(() => null);
     signal.throwIfAborted();
     if (!told) continue;
     const { area, fills: reaches, inside } = measure(told);
     if (area <= least * told.alpha.length || inside < area * INSIDE) continue;
-    if (reaches) { parts.length = 0; parts.push({ outline: told, place, area }); break; }
+    if (reaches) { parts.length = 0; parts.push({ outline: k < places.length ? told : withWhatLiesIn(told), place, area }); break; }
     parts.push({ outline: told, place, area });
   }
   parts.sort((a, b) => b.area - a.area);
