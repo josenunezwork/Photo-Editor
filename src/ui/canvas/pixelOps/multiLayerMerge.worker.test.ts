@@ -275,4 +275,25 @@ describe('multiLayerMerge.worker', () => {
     });
     expect(posted[0]!.transfer).toEqual([]);
   });
+
+  it('admits 9 and 12 shots for less-noise and rejects 3 or 13 shots', async () => {
+    deliver(makeRequest('less-noise', syntheticFrames(8, 8, 9), identity({ requestId: 30 })));
+    deliver(makeRequest('less-noise', syntheticFrames(8, 8, 12), identity({ requestId: 31 })));
+    await waitForPosted(2);
+
+    deliver(makeRequest('less-noise', syntheticFrames(8, 8, 3), identity({ requestId: 32 })));
+    deliver(makeRequest('less-noise', syntheticFrames(8, 8, 13), identity({ requestId: 33 })));
+    await waitForPosted(4);
+
+    expect(posted.map((entry) => ({
+      id: (entry.message.identity as MultiLayerMergeJobIdentity).requestId,
+      kind: entry.message.kind,
+      reason: entry.message.reason,
+    }))).toEqual([
+      { id: 30, kind: 'ok', reason: undefined },
+      { id: 31, kind: 'ok', reason: undefined },
+      { id: 32, kind: 'failed', reason: 'bad-request' },
+      { id: 33, kind: 'failed', reason: 'bad-request' },
+    ]);
+  });
 });

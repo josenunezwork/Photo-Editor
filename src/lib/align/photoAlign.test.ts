@@ -289,5 +289,17 @@ describe('src/lib/align photo alignment', () => {
     expect(rev3.memoryBlockedByKind['take-people-away']).toBe(false);
     expect(rev3.memoryBlockedByKind['exposure-fusion']).toBe(true);
     expect(rev3.memoryBlockedByKind['focus-stack']).toBe(true);
+
+    // At 24 MP x 12: Less Noise fits within both per-photo (512 MB) and working-set (1.5 GB) limits.
+    const layers12 = Array.from({ length: 12 }, (_, i) =>
+      createRasterLayer({ id: `n-${i}`, name: `Night ${i + 1}`, width: 6000, height: 4000 }));
+    const doc12 = createDocument({ name: '24MP x 12', width: 6000, height: 4000, layers: layers12, activeLayerId: 'n-0' });
+    const ids12 = layers12.map((l) => l.id);
+    const rev12 = buildLayerPhotographicMergeReview(doc12, ids12, new Set(ids12));
+    expect(rev12.reason).toBeNull();
+    expect(rev12.frameBytes).toBe(6000 * 4000 * 4);
+    expect(rev12.frameBytes).toBeLessThanOrEqual(rev12.inputLimit);
+    expect(rev12.workingBytesByKind['less-noise']).toBeLessThanOrEqual(rev12.workingLimit);
+    expect(rev12.memoryBlockedByKind['less-noise']).toBe(false);
   });
 });

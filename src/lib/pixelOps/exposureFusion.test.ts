@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { pickMiddleExposureIndex } from '@/lib/align/photoAlign';
+
 import {
   FUSION_WEIGHT_EPSILON,
   FUSION_WELL_EXPOSED_SIGMA,
   exposureFusionWeights,
   fuseExposures,
+  selectMiddleExposureIndex,
 } from './exposureFusion';
 import { MergeInputError } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
@@ -170,5 +173,105 @@ describe('fuseExposures', () => {
     expect(() => fuseExposures([LONG_EXPOSURE])).toThrow(MergeInputError);
     expect(() => fuseExposures(Array.from({ length: 9 }, () => FLAT_MID))).toThrow(MergeInputError);
     expect(() => fuseExposures(Array.from({ length: 8 }, () => FLAT_MID))).not.toThrow();
+  });
+
+  it('keeps unclipped highlights natural and rejects moving ghosts in a 3-exposure bracket', () => {
+    const w = 96;
+    const h = 64;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    const renderBracket = (evGain: number, moverX: number | null): RgbaImage => makeImage((x, y) => {
+      // Top band: bright unclipped sky (lin ~0.58); middle/bottom: shaded room + midtone wall (lin ~0.04..0.16).
+      let r = y < 22 ? 0.56 : y < 44 ? 0.14 + (x / w) * 0.04 : 0.045;
+      let g = y < 22 ? 0.60 : y < 44 ? 0.13 + (y / h) * 0.02 : 0.040;
+      let b = y < 22 ? 0.68 : y < 44 ? 0.12 : 0.036;
+      if (moverX !== null && x >= moverX && x < moverX + 14 && y >= 24 && y < 42) {
+        r = 0.85; g = 0.06; b = 0.05;
+      }
+      return [linToSrgb(r * evGain), linToSrgb(g * evGain), linToSrgb(b * evGain), 255];
+    }, w, h);
+
+    // -2 EV (mover shifted right), 0 EV (mover at x=20), +2 EV (mover shifted left).
+    const dark = renderBracket(0.25, 56);
+    const mid = renderBracket(1.0, 20);
+    const bright = renderBracket(4.0, 76);
+    const out = fuseExposures([dark, mid, bright]);
+
+    // Unclipped sky stays bright (not pulled down to muddy gray).
+    const [skyR, skyG, skyB] = sampleRgb(out, 48, 10);
+    expect(skyB).toBeGreaterThan(190);
+    expect(skyG).toBeGreaterThan(175);
+    expect(skyR).toBeGreaterThan(165);
+
+    // Where the red mover only appeared in -2 EV (x=63, y=33) or +2 EV (x=82, y=33),
+    // the result matches the midtone wall with no red ghost.
+    const [ghostLowR, ghostLowG] = sampleRgb(out, 63, 33);
+    const [ghostHighR, ghostHighG] = sampleRgb(out, 82, 33);
+    expect(ghostLowR - ghostLowG).toBeLessThan(28);
+    expect(ghostHighR - ghostHighG).toBeLessThan(28);
+  });
+
+  it('normalizes 2-shot exposure brackets to the midpoint exposure and matches alignment reference order', () => {
+    const w = 64;
+    const h = 48;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // True midtone scene (lin ~0.23 -> sRGB ~132) shot at -1 EV (~95) and +1 EV (~181).
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      const base = 0.21 + ((x / w) * 0.04) + ((y / h) * 0.02);
+      return [linToSrgb(base * gain), linToSrgb(base * 0.96 * gain), linToSrgb(base * 0.92 * gain), 255];
+    }, w, h);
+    const dark = render(0.5);
+    const bright = render(2.0);
+
+    // Alignment and fusion must agree on the darker highlight-safe anchor regardless of stack order.
+    expect(pickMiddleExposureIndex([dark, bright])).toBe(0);
+    expect(selectMiddleExposureIndex([dark, bright])).toBe(0);
+    expect(pickMiddleExposureIndex([bright, dark])).toBe(1);
+    expect(selectMiddleExposureIndex([bright, dark])).toBe(1);
+
+    const fused = fuseExposures([dark, bright]);
+    const [r, g, b] = sampleRgb(fused, 32, 24);
+    const trueMid = render(1.0);
+    const [tr, tg, tb] = sampleRgb(trueMid, 32, 24);
+    expect(Math.abs(r - tr)).toBeLessThanOrEqual(8);
+    expect(Math.abs(g - tg)).toBeLessThanOrEqual(8);
+    expect(Math.abs(b - tb)).toBeLessThanOrEqual(8);
+  });
+
+  it('keeps clipped bright sky white when a dark mover in -2 EV is ghost-rejected', () => {
+    const w = 96;
+    const h = 64;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    const render = (evGain: number, hasDarkSkyMover: boolean): RgbaImage => makeImage((x, y) => {
+      // Top half: very bright sky (lin = 3.5 -> clipped 255 in 0 EV & +2 EV, ~241 in -2 EV).
+      // Bottom half: midtone ground so bracket gain ratios measure cleanly.
+      let r = y < 32 ? 3.5 : 0.14 + (x / w) * 0.04;
+      let g = y < 32 ? 3.5 : 0.13 + (y / h) * 0.02;
+      let b = y < 32 ? 3.5 : 0.12;
+      if (hasDarkSkyMover && x >= 36 && x < 60 && y >= 8 && y < 24) {
+        r = 0.08; g = 0.06; b = 0.05;
+      }
+      return [linToSrgb(r * evGain), linToSrgb(g * evGain), linToSrgb(b * evGain), 255];
+    }, w, h);
+
+    const out = fuseExposures([render(0.25, true), render(1.0, false), render(4.0, false)]);
+    const [cleanSkyR] = sampleRgb(out, 12, 16);
+    const [moverSpotR, moverSpotG, moverSpotB] = sampleRgb(out, 48, 16);
+    expect(cleanSkyR).toBeGreaterThanOrEqual(250);
+    // Clipped fallback must sit at the white highlight ceiling, never compressed into a gray cutout.
+    expect(moverSpotR).toBeGreaterThanOrEqual(250);
+    expect(moverSpotG).toBeGreaterThanOrEqual(250);
+    expect(moverSpotB).toBeGreaterThanOrEqual(250);
   });
 });

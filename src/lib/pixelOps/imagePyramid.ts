@@ -436,6 +436,29 @@ export function laplacian3x3(plane: FloatPlane): FloatPlane {
   return { width, height, data: out };
 }
 
+/** 3×3 morphological maximum filter (replicate-edge), preserving the input typed array kind. */
+export function maxFilter3x3<T extends Float32Array | Uint8Array>(src: T, width: number, height: number): T {
+  const dst = (src instanceof Float32Array ? new Float32Array(width * height) : new Uint8Array(width * height)) as T;
+  for (let y = 0; y < height; y += 1) {
+    const y0 = y > 0 ? y - 1 : 0;
+    const y1 = y + 1 < height ? y + 1 : height - 1;
+    for (let x = 0; x < width; x += 1) {
+      const x0 = x > 0 ? x - 1 : 0;
+      const x1 = x + 1 < width ? x + 1 : width - 1;
+      let mx = 0;
+      for (let yy = y0; yy <= y1; yy += 1) {
+        const row = yy * width;
+        for (let xx = x0; xx <= x1; xx += 1) {
+          const v = src[row + xx]!;
+          if (v > mx) mx = v;
+        }
+      }
+      dst[y * width + x] = mx;
+    }
+  }
+  return dst;
+}
+
 /** Rec. 709 luma of the gamma-domain sRGB bytes, scaled to `0..1` (GIMP_ALGORITHMS.md §8.0). */
 export function lumaPlane(image: RgbaImage): FloatPlane {
   const { width, height, data } = image;
@@ -606,11 +629,11 @@ export const MERGE_MAX_INPUTS = 8;
  * Input contract shared by both merges (GIMP_ALGORITHMS.md §8.0): 2–8 images, all exactly
  * the same size, all non-empty. Alignment is assumed and never checked — see §8.5.
  */
-export function assertMergeInputs(images: readonly RgbaImage[]): void {
-  if (images.length < MERGE_MIN_INPUTS || images.length > MERGE_MAX_INPUTS) {
+export function assertMergeInputs(images: readonly RgbaImage[], maxInputs = MERGE_MAX_INPUTS): void {
+  if (images.length < MERGE_MIN_INPUTS || images.length > maxInputs) {
     throw new MergeInputError(
       'A multi-image merge needs between ' + MERGE_MIN_INPUTS.toString()
-      + ' and ' + countNoun(MERGE_MAX_INPUTS, 'image') + '; got ' + images.length.toString() + '.',
+      + ' and ' + countNoun(maxInputs, 'image') + '; got ' + images.length.toString() + '.',
     );
   }
 
