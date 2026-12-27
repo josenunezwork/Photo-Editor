@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
-import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, useEditorNoticeSeat } from '@/ui/layout/EditorNoticeSeat';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 /** Unmodified, these would move or delete the layer behind the surface. */
@@ -108,7 +108,7 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
       for (const type of POINTER_EVENTS) node?.removeEventListener(type, pointer);
     };
   }, []);
-  const workspace = document.getElementById('canvas-workspace'), seat = useEditorNoticeSeat();
+  const workspace = document.getElementById('canvas-workspace');
   if (!workspace) return null;
   // First in the notices' own seat: whatever is said meanwhile comes to lie below it, never on it.
   const words = hint ? <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel pl-3 pr-1'} data-photo-pick-words="true" style={{ order: -1, pointerEvents: 'none' }}>
@@ -124,5 +124,5 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
     onKeyDown={event => {
       if (busy?.() || (PHOTO_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); }
     }}
-  />, workspace)}{words && seat ? createPortal(words, seat) : null}</>;
+  />, workspace)}{words && <EditorNotice>{words}</EditorNotice>}</>;
 }
