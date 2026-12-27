@@ -354,6 +354,14 @@ async function learnFromPair({ actions, signal, values }: Job): Promise<Made> {
   return { found: learned.nodes.length, note: [...learned.nodes.map((node) => `${stepName(node)}: ${stepValues(node)}.`), ...notExplained(learned)].join(' ') };
 }
 
+async function recoverDetail({ actions, signal, values }: Job): Promise<Made> {
+  const { runRecoverDetailCommand } = await import('@/ui/canvas/recover-detail-lazy/recoverDetailRun');
+  const outcome = await runRecoverDetailCommand(values.strength as number, signal, actions.showToast);
+  if (outcome.kind === 'nothing') throw new NothingFound(outcome.reason);
+  if (outcome.kind === 'refused') throw new Refusal(outcome.reason);
+  return { found: 1 };
+}
+
 const RUN = {
   'add-light': addLight,
   'background-blur': blurBackground,
@@ -362,6 +370,7 @@ const RUN = {
   'match-color': matchColor,
   'photo-map': photoMap,
   'quiet-a-thing': quietThing,
+  'recover-detail': recoverDetail,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
   'select-parts': selectParts,

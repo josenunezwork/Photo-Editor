@@ -154,6 +154,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Filter', id: 'editor.filter.pixelize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Pixelize' },
   { group: 'Filter', id: 'editor.filter.polar-coordinates', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Polar Coordinates' },
   { group: 'Filter', id: 'editor.filter.radial-blur', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Radial Blur' },
+  { group: 'Filter', id: 'editor.filter.recover-detail', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Recover Detail' },
   { group: 'Filter', id: 'editor.filter.repeat-last-filter', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Repeat Last Filter' },
   { group: 'Filter', id: 'editor.filter.rgb-noise', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'RGB Noise' },
   { group: 'Filter', id: 'editor.filter.ripple', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Ripple' },

@@ -10,6 +10,7 @@ import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { hasPhotoLayer, NO_PHOTO_LAYER_REASON, requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
+import { requestRepeatRecoverDetail, type FoundBlur } from '@/lib/shell/recoverDetailState';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
@@ -34,7 +35,15 @@ interface LastAppliedPhotoActionV1 {
   readonly params: EditorCommandParameters;
 }
 
-export type LastAppliedFilterV1 = LastAppliedEffectV1 | LastAppliedPhotoActionV1;
+/** The last Recover Detail apply: carries the blur it was made with so repeating it gives the same result again. */
+interface LastAppliedRecoverDetailV1 {
+  readonly kind: 'recover-detail';
+  readonly label: string;
+  readonly found: FoundBlur;
+  readonly strength: number;
+}
+
+export type LastAppliedFilterV1 = LastAppliedEffectV1 | LastAppliedPhotoActionV1 | LastAppliedRecoverDetailV1;
 
 /** The canvas actions Repeat needs, structurally, so this file does not import the canvas. */
 export type RepeatFilterCanvasActions = Readonly<{ showToast?: (message: string, tone: 'info') => void }> | null | undefined;
@@ -83,7 +92,9 @@ function changedFilter(before: Document | null, after: Document | null): Adjustm
 }
 
 function filterKey(filter: LastAppliedFilterV1): string {
-  return filter.kind === 'effect' ? 'effect:' + filter.type : 'photo-action:' + filter.method;
+  if (filter.kind === 'effect') return 'effect:' + filter.type;
+  if (filter.kind === 'recover-detail') return 'recover-detail';
+  return 'photo-action:' + filter.method;
 }
 
 function remember(filter: LastAppliedFilterV1): void {
@@ -105,6 +116,16 @@ function record(node: AdjustmentNode): void {
 /** Call once a filter dialog's Apply has changed the photo; a cancelled or refused run is not what Repeat repeats. */
 export function recordAppliedPhotoAction(method: string, label: string, params: EditorCommandParameters): void {
   remember({ kind: 'photo-action', method, label, params: Object.freeze({ ...params }) });
+}
+
+/** Call once Recover Detail has changed the photo; carries the blur it was made with so repeating gives the same result. */
+export function recordAppliedRecoverDetail(found: FoundBlur, strength: number): void {
+  remember({
+    kind: 'recover-detail',
+    label: 'Recover Detail',
+    found,
+    strength,
+  });
 }
 
 /**
@@ -153,7 +174,7 @@ export function repeatLastFilterBlockReason(
 ): string | null {
   const layer = activeLayerOf(state.document);
   if (!state.document) return 'Open or create a document first';
-  if (filter?.kind === 'photo-action') {
+  if (filter?.kind === 'photo-action' || filter?.kind === 'recover-detail') {
     // The canvas itself refuses a live text, vector or smart-object layer, with the words that say what to do.
     return layer?.type === 'raster' && !layer.locked ? null : REPEAT_LAST_FILTER_COPY.noPhotoLayer;
   }
@@ -181,6 +202,9 @@ export function repeatLastFilter(actions?: RepeatFilterCanvasActions, filter: La
   if (blocked) {
     showToast?.(blocked, 'info');
     return false;
+  }
+  if (filter.kind === 'recover-detail') {
+    return requestRepeatRecoverDetail({ found: filter.found, strength: filter.strength });
   }
   if (filter.kind === 'photo-action') {
     const run = (actions as Readonly<Record<string, unknown>> | null | undefined)?.[filter.method] as PhotoActionRunner | undefined;

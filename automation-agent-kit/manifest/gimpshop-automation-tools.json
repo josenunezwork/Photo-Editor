@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T21:58:54.022Z",
+  "generatedAt": "2026-12-27T22:56:26.794Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14516,6 +14516,15 @@
             "min": 0,
             "name": "groundHeight",
             "optional": true
+          }
+        ],
+        "editor.filter.recover-detail": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 130,
+            "min": 0,
+            "name": "strength"
           }
         ],
         "editor.image.sky": [

@@ -3,7 +3,7 @@
  * large, or of the wrong kind, draws rims and echo lines beside strong edges and leaves a photo worse than it was.
  */
 import { readBlur, readPhotoSharpness, type BlurReading } from '@/lib/photoBlurReading';
-import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
+import { photoBlurReach, type BlurToUndo, type PhotoBlur } from '@/lib/photoBlurShape';
 import { hasEvenGrain } from '@/lib/photoNoise';
 import { cleanGrain, photoDeblur } from './photoDeblur';
 import type { RgbaImage } from './rgbaImage';
@@ -47,9 +47,6 @@ function look(parts: readonly RgbaImage[], blur: PhotoBlur, amount: number): { p
   const steps = Math.max(1, past.length * 2);
   return { past: past[Math.floor(past.length * 0.98)] ?? 0, even: roots / steps / Math.max(1e-6, squares / steps) ** 0.4 };
 }
-
-/** How a photo's blur is to be undone. `heldBack`: by less than was read. */
-export type BlurToUndo = Readonly<{ blur: PhotoBlur; amount: number; heldBack: boolean }>;
 
 /**
  * A photo that was mended once and saved keeps a little softness that reads like a small blur. Undoing that as well leaves it

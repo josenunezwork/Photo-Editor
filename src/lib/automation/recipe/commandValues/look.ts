@@ -30,6 +30,7 @@ export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommand
   // `ground`: `found` is where the thing stands by the app's own look, `none` is everything equally soft, `height` takes
   // `groundHeight`, in percent of the photo's height above its lower edge.
   'editor.filter.background-blur': [percent('blur', 1), choice('ground', ['found', 'none', 'height']), { ...percent('groundHeight'), optional: true }],
+  'editor.filter.recover-detail': [whole('strength', 0, 130)],
   'editor.image.sky': [choice('mood', SKY_MOOD_OPTIONS.map(({ id }) => id)), percent('strength'), percent('landLight')],
   // Gives every part of the photo a number, and says of each where it is, how large, of what color, how light and sharp.
   'editor.select.photo-map': [

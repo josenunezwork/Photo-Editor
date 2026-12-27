@@ -17,6 +17,7 @@ import { useLearnFromPairDialog } from '@/lib/shell/learnFromPairState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useQuietThingDialog } from '@/lib/shell/quietThingState';
+import { registerRecoverDetailRepeat, useRecoverDetailRequests } from '@/lib/shell/recoverDetailState';
 import { usePutOnSurfaceRequest } from '@/lib/shell/putOnSurfaceRequest';
 import { useColorOldPhotoDialog } from '@/lib/shell/colorOldPhotoState';
 import { useScreenshotStudio } from '@/lib/shell/screenshotState';
@@ -57,6 +58,7 @@ const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui
 const LearnFromPair = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/learn-from-pair-lazy/LearnFromPairDialog')).LearnFromPairDialog }), 'Learn From a Pair', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 6 });
 const TouchUpPortrait =retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
 const BackgroundBlur = retryableSurface(async () => ({ default: (await import('@/ui/canvas/background-blur-lazy/BackgroundBlur')).BackgroundBlur }), 'Background Blur', 'corner', false);
+const RecoverDetail = retryableSurface(async () => ({ default: (await import('@/ui/canvas/recover-detail-lazy/RecoverDetailDialog')).RecoverDetailDialog }), 'Recover Detail', 'corner', false);
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
@@ -125,10 +127,13 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest(), onSurface = usePutOnSurfaceRequest(), moves = useMoveThing((state) => state.documentId);
   const backgroundBlur = useBackgroundBlurRequests((state) => state.requests > 0);
+  const recoverDetail = useRecoverDetailRequests((state) => state.requests > 0 || state.repeating !== null);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
     () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error'))); }), []);
+  useEffect(() => registerRecoverDetailRepeat((step) => { void countAsWork(import('@/ui/canvas/recover-detail-lazy/recoverDetailRun').then((module) => module.repeatRecoverDetail(step),
+    () => shopReadyPort()?.notify('Recover Detail did not load. Check your connection, then try again.', 'error'))); }), []);
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
@@ -138,6 +143,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {moves ? <Suspense fallback={null}><MoveThing documentId={moves} key={moves} /></Suspense> : null}
       {WINDOWS.map(([useAsked, Window], at) => <WhenAsked key={at} useAsked={useAsked} Window={Window} />)}
       {backgroundBlur ? <Suspense fallback={null}><BackgroundBlur /></Suspense> : null}
+      {recoverDetail ? <Suspense fallback={null}><RecoverDetail /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );

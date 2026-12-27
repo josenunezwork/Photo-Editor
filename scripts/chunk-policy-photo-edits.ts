@@ -199,6 +199,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
+  'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
@@ -404,6 +406,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/background-blur-lazy/backgroundBlurCopy.ts',
     'src/ui/canvas/background-blur-lazy/blurOnPhoto.ts',
     'src/ui/canvas/background-blur-lazy/whatStaysSharp.ts',
+  ],
+  // Filter ▸ Sharp and Soft ▸ Recover Detail: its window, and what puts the result on the photo.
+  'menu-rare-recover-detail': [
+    'src/ui/canvas/recover-detail-lazy/RecoverDetailDialog.tsx',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailCopy.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailRun.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailSession.ts',
+    'src/ui/canvas/recover-detail-lazy/recoverDetailStrength.ts',
   ],
   // Layer ▸ Put on a Surface: its window, the corners on the photo, cylinder math, and the host of its worker.
   'menu-rare-put-on-surface': [
