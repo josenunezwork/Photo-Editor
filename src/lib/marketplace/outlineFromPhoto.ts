@@ -653,6 +653,8 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false, answered));
   if (seen) mended = firmUp(small, mended, judged.read);
+  // The person's own edge stays where they were asked about it.
+  if (answered) mended = mended.map((v, i) => answered(i % w, Math.floor(i / w)) ? smallAlpha[i]! : v);
   const left = judged.holds;
   const held = left.tookIn > HOLDS || judged.bare > BARE || !places && before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   /** Each doubtful pixel that is left, on the photo, with its part of what holds a photo (1: enough by itself). */

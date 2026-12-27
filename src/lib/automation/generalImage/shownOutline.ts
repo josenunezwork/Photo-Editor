@@ -1,7 +1,7 @@
 import { assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
-import { withoutScraps } from './shownOutlineTidy';
+import { hangingPieces, withoutScraps } from './shownOutlineTidy';
 import { thingUnderClick } from '@/lib/selection/thingUnderClick';
 
 /**
@@ -226,6 +226,9 @@ export async function outlineAfterTouch(photo: ShownPhoto, mask: Uint8Array, x: 
     // A piece that stands apart goes whole, unless it is the product itself.
     const piece = pieceAt(mask, photo, px, py)!, many = piece.reduce((sum, v) => sum + Number(v > 0), 0);
     if (many < size * 0.5) return mask.map((v, i) => piece[i] ? 0 : v);
+    // So does a small part that hangs on by a narrow place.
+    const hangs = hangingPieces(photo, mask).pieces.find(({ pixels }) => pixels.includes(py * width + px));
+    if (hangs) { const next = mask.slice(); for (const i of hangs.pixels) next[i] = 0; return next; }
   }
   let part = await partUnderTouch(photo, x, y, find, away ? MOST_AWAY * size / (width * height) : MOST_OF_PHOTO, signal);
   if (!part) return null;
