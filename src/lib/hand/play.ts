@@ -63,6 +63,9 @@ export const rounded = (value: number, digits = 2): number => Number(value.toFix
 const playExact = async ({ photo, stroke: { exact, amount, path }, ports, signal }: HandTask): Promise<HandAnswer> =>
   await ports.exact?.({ ...exact!, photo, amount }, signal) ?? { say: 'This tool did not run: use strokes.', patch: null, path };
 
+/** The numbers that are lengths. */
+const LENGTHS: ReadonlySet<string> = new Set(['moved', 'width', 'thingWide', 'thingHigh']);
+
 const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
   heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect, exact: playExact,
 };
@@ -106,7 +109,9 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
     const ignored = ignoredStrokeFields(stroke, { spotFound, lineFound });
     const baseSay = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did === OUTSIDE ? outsideStroke(index) : did;
     const report: HandReport = {
-      tool: stroke.tool, done: patch !== null, say: baseSay + formatIgnoredFieldsNote(ignored), path, numbers,
+      tool: stroke.tool, done: patch !== null, say: baseSay + formatIgnoredFieldsNote(ignored), path,
+      // Lengths come back in the pixels the program counts in.
+      numbers: stroke.unit < stroke.scale ? Object.fromEntries(Object.entries(numbers).map(([name, v]) => [name, LENGTHS.has(name) ? rounded(v * stroke.scale / stroke.unit, 1) : v])) : numbers,
       ...(ignored.length ? { ignored: ignored.map((item) => item.field) } : {}),
     };
     const work = { patch, report };
