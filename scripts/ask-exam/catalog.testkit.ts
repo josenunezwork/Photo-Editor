@@ -46,6 +46,8 @@ export async function readExamCommands(): Promise<readonly PaletteCommand[]> {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   flushSync(() => root.render(createElement(CanvasActionsProvider, null, createElement(EditorCommandRegistryProvider, null,
     createElement(TooltipProvider, null, createElement(MenuBar), createElement(Reader))))));
+  // The photo menus load after the first render, and the menu bar registers nothing until they are there.
+  for (let tries = 0; tries < 200 && read!().length === 0; tries += 1) await new Promise(resolve => setTimeout(resolve, 50));
   const commands = [...read!()];
   if (commands.length < 400) throw new Error(`The menu bar registered only ${commands.length} commands.`);
   return commands;

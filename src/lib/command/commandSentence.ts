@@ -1,7 +1,8 @@
 import { COMMAND_PHRASES, commandAliasKeywords, commandAliasTitle } from './commandAliases';
 import type { PaletteCommand } from './commandPaletteCore';
-import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { normalizeMindGerundV1, stripConversationalEdgesV1, stripRequestReason } from './requestNormalizer';
 import { PHOTO_REGIONS } from './searchWords';
+import { readSpokenShape } from './spokenNumbers';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
 
 /**
@@ -33,11 +34,8 @@ const SAID_LONGER: readonly (readonly [RegExp, string])[] = [
   [/\b(\d+) ?(?:by|x|×|to|\/) ?(\d+)\b/gu, '$1:$2'],
   [/\b(rotate|turn|flip)\b(.*?)\b(?:to the )?right\b/gu, '$1$2 cw'], [/\b(rotate|turn|flip)\b(.*?)\b(?:to the )?left\b/gu, '$1$2 ccw'],
 ];
-const ASKING = new RegExp('^(?:(?:hello|hi|hey|dear \\w+|excuse me|sorry[^,]*|thank you|thanks)[\\s,!.]+(?:and |but )?|(?:would|could|can|will) (?:you|we)(?: be so (?:kind|good) as to| please| kindly| maybe| perhaps| possibly| help me(?: to)?)? '
-  + "|(?:i was|i am|i'm) (?:wondering|hoping) if you could |(?:do you think|would it be possible|is it possible|is there a way)(?: that| for)? ?(?:you could|to) |(?:i would|i'd) be (?:grateful|happy|glad) if you could "
-  + "|(?:please )?(?:be so (?:good|kind) as to|help me(?: to)?|kindly|let me|allow me to) |(?:if|when) [^,]+, |(?:i would|i'd) (?:really )?like (?:you )?to |i (?:want|need) (?:you )?to )", 'u');
-/** Why a person wants it says nothing about what is wanted. */
-const REASON = /[\s,]+(?:so (?:that|i|it|we|they)|because|since|as i|in case|for (?:my|our|the|a) (?:blog|shop|store|website|site|friend|mother|sister|brother|boss|post|album)|for a moment|for later|right now)\b.*$/u;
+/** Openings only a button may read past: elsewhere "thanks, that looks great" keeps a picture and "if the sky is gray, …" is a condition. */
+const ASKING = /^(?:(?:thank you|thanks)[\s,!.]+(?:and |but )?|(?:please )?let me |(?:if|when) [^,]+, |help me(?: to)? )/u;
 const REFUSES = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|stop|without|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */
 const ONE_MORE = /\b(?:another|new|better|different|second|next)(?: (?:one|picture|image|photo|shot|try))?$/u;
@@ -157,7 +155,7 @@ const UNHEARD = 2.5;
 export function readCommandSentence(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
-  plain = plain.replace(REASON, '');
+  plain = readSpokenShape(normalizeMindGerundV1(stripRequestReason(plain)));
   if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
   const { names, namesWith, known, all: everyWord, titled, weightOf, vocabulary } = commandWords(commands);
   const isKnown = (word: string) => SAME_WORD.has(word) || everyWord.has(word);
