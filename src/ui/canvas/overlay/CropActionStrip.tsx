@@ -431,7 +431,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 ) : null}
               </div> : null}
               <div className="flex shrink-0 items-center gap-1">
-                <Tooltip content={moreOpen ? null : cropActionStripCopy.moreHint} side="bottom">
+                <Tooltip content={moreOpen ? null : cropActionStripCopy.more} side="bottom">
                   <Popover.Trigger asChild>
                     <button aria-label={cropActionStripCopy.more} className={BUTTON_ICON} type="button">
                       <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
