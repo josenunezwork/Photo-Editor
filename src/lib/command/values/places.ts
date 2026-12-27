@@ -49,7 +49,7 @@ export function readPlace(text: string): Place | null {
   if (!toward) return null;
   const side = plainSide(toward[1] ?? toward[2]!);
   const [x, w] = along(side === 'top' || side === 'bottom' ? '' : side, 1 / 3, ['left', 'right']), [y, h] = along(side === 'left' || side === 'right' ? '' : side, 1 / 3, ['top', 'bottom']);
-  return { name: side, said: toward[0], box: { x, y, w, h }, anchor: side as Anchor, isPart: /\b(?:edge|side|part|area)\b/u.test(toward[0]) };
+  return { name: / side$/u.test(toward[0]) && side !== 'center' ? `${side} side` : side, said: toward[0], box: { x, y, w, h }, anchor: side as Anchor, isPart: /\b(?:edge|side|part|area)\b/u.test(toward[0]) };
 }
 
 /** Whole pixels of the photo, never empty. */

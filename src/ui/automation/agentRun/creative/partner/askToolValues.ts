@@ -6,9 +6,11 @@ import { readSaidWords } from '@/lib/command/values/spokenWords';
 import { startValuesOf } from '@/lib/command/values/startValues';
 import { readCommandValues, type AskedExport, type CommandValues, type PhotoSize } from '@/lib/command/commandValues';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { loadLastExportPreset, QUICK_EXPORT_PRESETS, requestExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { WHOLE_LAYER_FILTER_COMMAND_IDS } from '@/lib/wholeLayerFilterParams';
 import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { useCropSession } from '@/tools/cropSession';
 import { rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
 import { filterStartValues, markGrowth } from '@/ui/dialogs/filterPatternSize';
@@ -74,6 +76,9 @@ export function runWithValues(command: PaletteCommand, values: CommandValues | n
   }
   if (values.window) handOverAskedValues(document.id, values.window);
   if (values.export) requestExportPreset(document.id, exportPreset(values.export, document.id));
+  if (values.zoom) return zoomViewportAtCenter(useEditorStore.getState, values.zoom);
+  if (values.tool?.color) useEditorStore.getState().setForegroundColor(values.tool.color);
+  if (values.tool?.size) useEditorStore.getState().updateToolOptions({ brushSize: values.tool.size });
   if (values.cropRatio) useCropSession.setState({ custom: true, flipped: false, width: values.cropRatio[0], height: values.cropRatio[1] });
   if (values.turn === undefined) return command.run();
   useCropSession.setState({ turnTo: values.turn * Math.PI / 180 });

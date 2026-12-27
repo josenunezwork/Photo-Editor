@@ -4,7 +4,7 @@ import { stripConversationalEdgesV1 } from './requestNormalizer';
 import type { AskedValues } from './askedValues';
 import type { PaletteCommand } from './commandPaletteCore';
 import { readLayerCommandId } from './layerNames';
-import { commandForAmounts } from './values/figureCommands';
+import { commandForAmounts, CUT_OFF } from './values/figureCommands';
 import { pixelsOf, readPlace, type Place } from './values/places';
 import { readSaidWords } from './values/spokenWords';
 import { amountsInFigures } from './values/spokenFigures';
@@ -30,6 +30,10 @@ export interface CommandValues {
   readonly export?: AskedExport;
   /** Clockwise. */
   readonly turn?: number;
+  /** 2 is 200%. */
+  readonly zoom?: number;
+  /** What a tool is taken up with. */
+  readonly tool?: Readonly<{ size?: number; color?: string }>;
   readonly cropRatio?: readonly [number, number];
   /** Only the parameters that were said; the caller adds the rest as the command's window would start with them. */
   readonly parameters?: Readonly<Record<string, number | string | boolean>>;
@@ -51,7 +55,6 @@ const FORMATS: Readonly<Record<string, ExportFormat>> = { jpg: 'jpeg', jpeg: 'jp
 const FORMAT = new RegExp(`\\b(${Object.keys(FORMATS).join('|')})\\b`, 'u');
 const FORMAT_NAMES: Readonly<Record<ExportFormat, string>> = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', avif: 'AVIF', tiff: 'TIFF', bmp: 'BMP', pdf: 'PDF' };
 const WITH_QUALITY: ReadonlySet<string> = new Set(['jpeg', 'webp', 'avif']);
-const COLOR = /\b(white|black|gr[ae]y|red|orange|yellow|green|blue|purple|pink|brown)\b/u;
 const PRESET_RATIOS: Readonly<Record<string, string>> = { '1:1': 'square', '4:3': '4-3', '4:5': '4-5', '3:2': '3-2', '18:13': '18-13', '16:9': '16-9', '9:16': '9-16' };
 const SELECTION_KINDS = { 'editor.select.feather': 'feather', 'editor.select.grow': 'grow', 'editor.select.shrink': 'shrink', 'editor.select.border': 'border' } as const;
 
@@ -131,16 +134,16 @@ function imageSize(text: string, photo: PhotoSize, commands: readonly PaletteCom
 }
 
 function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
-  const color = COLOR.exec(text)?.[1];
-  const white = color === 'white';
-  // The window fills with white, or with the background color.
-  const colorNote = color && !white ? { note: `For ${color}, set it as the background color first.` } : {};
-  const whole: CommandValues = { said: white ? { color: 'white' } : {}, ...colorNote };
-  const filled = white ? ', white' : '';
-  const result = (size: { width: number; height: number } | null, margin: number | null, unit: Unit, figures: Record<string, number>, label: string): CommandValues => {
+  const color = readColor(text), white = color?.said === 'white';
+  const named = color ? /^[0-9a-f]{6}$/u.test(color.said) ? color.hex : color.said : null;
+  const filled = named ? `, ${named}` : '';
+  // The window fills with white or with the background color, evenly; another color or a single side is done at once.
+  const result = (size: { width: number; height: number } | null, margin: number | null, unit: Unit, figures: Record<string, number>, label: string, anchor: string | null = null): CommandValues => {
     const all = size ?? { width: photo.width + 2 * (margin ?? 0), height: photo.height + 2 * (margin ?? 0) };
     if (!fits(all.width) || !fits(all.height)) return { said: {}, note: TOO_LARGE };
-    return { ...whole, said: { ...figures, ...whole.said }, label: label + filled, window: { window: 'canvas-size', size, margin, unit, white } };
+    const atOnce = anchor !== null || color !== null && !white;
+    return { said: { ...figures, ...(margin ? { pixels: margin } : {}), ...(color ? { color: color.said } : {}) }, label: label + filled,
+      ...(atOnce ? { parameters: { ...all, anchor: anchor ?? 'center', fill: color ? 'color' : 'transparent', color: color?.hex ?? '#ffffff' } } : { window: { window: 'canvas-size', size, margin, unit, white } }) };
   };
   const pair = pairOf(text);
   if (pair) {
@@ -159,15 +162,21 @@ function canvasSize(text: string, photo: PhotoSize): CommandValues | null {
     const side = wide ? 'width' : 'height', px = pixels(length, photo[side], photo.dpi);
     return result({ width: photo.width, height: photo.height, [side]: px }, null, length.unit, { [side]: px }, `${said(length)} ${wide ? 'wide' : 'high'}`);
   }
-  const around = length ?? read(LENGTH, text);
-  if (around && /\b(?:top|bottom|left|right|above|below)\b/u.test(text)) return { ...whole, note: `Set ${said(around)} there.` };
+  const bare = border && !length ? /\b(\d+(?:\.\d+)?)\b/u.exec(text)?.[1] : undefined;
+  const around = length ?? read(LENGTH, text) ?? (bare ? lengthOf(bare, undefined) : null);
+  const side = around ? /\b(top|above|bottom|below|under|left|right)\b/u.exec(text)?.[1]?.replace('above', 'top').replace(/below|under/u, 'bottom') : undefined;
+  if (around && side) {
+    const upright = side === 'top' || side === 'bottom', extra = pixels(around, upright ? photo.height : photo.width, photo.dpi), size = { width: photo.width + (upright ? 0 : extra), height: photo.height + (upright ? extra : 0) };
+    // The photo stays at the other side, so the new space is where it was asked for.
+    return result(size, null, around.unit, upright ? { height: size.height } : { width: size.width }, `${said(around)} ${upright ? 'at the' : 'on the'} ${side}`, { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[side]!);
+  }
   if (around) {
     // The window reads a percent margin of the longer side.
     const margin = pixels(around, Math.max(photo.width, photo.height), photo.dpi);
     return result(null, margin, around.unit, { width: photo.width + 2 * margin, height: photo.height + 2 * margin }, `${said(around)} on every side`);
   }
   if (white) return { said: { color: 'white' }, label: 'white', note: 'Set how wide it is there.', window: { window: 'canvas-size', size: null, margin: 0, unit: 'px', white } };
-  return color ? whole : null;
+  return color ? { said: { color: color.said }, note: 'Say how wide, or set it there.' } : null;
 }
 
 function exportAs(text: string, photo: PhotoSize): CommandValues | null {
@@ -196,8 +205,31 @@ function exportAs(text: string, photo: PhotoSize): CommandValues | null {
   };
 }
 
+function guide(text: string, photo: PhotoSize): CommandValues | null {
+  const found = read(LENGTH, text) ?? (/\b\d+(?:\.\d+)?\b/u.test(text) ? lengthOf(/\b\d+(?:\.\d+)?\b/u.exec(text)![0], undefined) : null);
+  if (!found) return null;
+  const lies = /\bhorizontal|from the (?:top|bottom)\b/u.test(text), side = lies ? photo.height : photo.width, from = pixels(found, side, photo.dpi), position = /\bfrom the (?:bottom|right)\b/u.test(text) ? side - from : from;
+  if (position < 0 || position > side) return { said: {}, note: `The photo is ${shown(side)} px ${lies ? 'high' : 'wide'}.` };
+  return { said: { [found.unit === '%' ? 'percent' : 'pixels']: found.value }, parameters: { direction: lies ? 'horizontal' : 'vertical', position }, label: `${said(found)} from the ${lies ? 'top' : 'left'}` };
+}
+
+/** "A red brush, 20 pixels": the tool as it is taken up. */
+function takenUp(id: string, text: string): CommandValues | null {
+  const color = readColor(text), found = /^tool:(?:brush|pencil)$/u.test(id) ? /\b(\d+(?:\.\d+)?)(?! ?(?:%|°))/u.exec(text) : null, size = found ? Number(found[1]) : undefined, fits = size !== undefined && size >= 1 && size <= 1000;
+  if (!color && !fits) return null;
+  return { said: { ...(fits ? { radius: size } : {}), ...(color ? { color: color.said } : {}) }, tool: { ...(fits ? { size } : {}), ...(color ? { color: color.hex } : {}) },
+    label: `(${[color && (/^[0-9a-f]{6}$/u.test(color.said) ? color.hex : color.said), fits && `${shown(size)} px`].filter(Boolean).join(', ')})` };
+}
+
 /** The half or the corner itself for a selection; for a cut, everything but it. */
 function partOfPhoto(id: string, text: string, photo: PhotoSize): CommandValues | null {
+  const strip = id === 'editor.image.crop-to-box' ? CUT_OFF.exec(text) : null;
+  if (strip) {
+    const side = strip[3]!, across = side === 'left' || side === 'right', whole = across ? photo.width : photo.height, cut = pixels(lengthOf(strip[1]!, strip[2]), whole, photo.dpi);
+    if (cut < 1 || cut >= whole) return { said: {}, note: 'That would leave nothing of the photo.' };
+    return { said: { [strip[2] === '%' ? 'percent' : 'pixels']: Number(strip[1]), area: side }, label: `(${said(lengthOf(strip[1]!, strip[2]))} off the ${side})`,
+      parameters: { x: side === 'left' ? cut : 0, y: side === 'top' ? cut : 0, width: photo.width - (across ? cut : 0), height: photo.height - (across ? 0 : cut) } };
+  }
   const place = readPlace(text);
   if (!place?.isPart) return null;
   const part = pixelsOf(place, photo), label = placeName(place);
@@ -220,7 +252,7 @@ function straighten(text: string): CommandValues | null {
 
 /** "opacity 40" and "60% transparent" are the same place on one scale. */
 function layerOpacity(text: string): CommandValues | null {
-  const found = /(\d+(?:\.\d+)?) ?(?:%|percent)?/u.exec(text), said = found ? Number(found[1]) : /\bhalf\b/u.test(text) ? 50 : NaN;
+  const found = /\b(\d+(?:\.\d+)?)(?![\d.]* ?(?:px|pixels?|°|deg))/u.exec(text), said = found ? Number(found[1]) : /\bhalf\b/u.test(text) ? 50 : NaN;
   if (Number.isNaN(said)) return null;
   const percent = Math.round(/\b(?:transparen(?:t|cy)|see[- ]through)\b/u.test(text) ? 100 - said : said);
   if (percent < 0 || percent > 100) return { said: {}, note: 'Opacity goes from 0 to 100%.' };
@@ -254,7 +286,7 @@ export function readCommandValues(command: PaletteCommand, sentence: string, pho
   if (id === 'editor.file.export-as') return exportAs(text, photo);
   if (id === 'tool-options:crop:straighten') return straighten(text);
   if (id.startsWith('tool-options:crop:') || id === 'tool:crop') {
-    const pair = pairOf(text) ?? pairOf(text.replace(':', ' by '));
+    const pair = pairOf(text) ?? pairOf(text.replace(':', ' by ').replace(/(\d) to (?=\d)/u, '$1 by '));
     if (!pair) { const note = leftover(text, command.title); return note ? { said: {}, note } : null; }
     const [across, down] = pair, wants = cropFor(commands, across.value, down.value);
     if (!wants || !across.value || !down.value) return null;
@@ -268,12 +300,15 @@ export function readCommandValues(command: PaletteCommand, sentence: string, pho
   }
   const kind = Object.hasOwn(SELECTION_KINDS, id) ? SELECTION_KINDS[id as keyof typeof SELECTION_KINDS] : null;
   if (kind) {
-    const found = /(\d+(?:\.\d+)?)(?! ?(?:%|percent))/u.exec(text), radius = found ? Number(found[1]) : NaN;
-    if (!found) return null;
+    const found = /\b(\d+(?:\.\d+)?)(?![\d.]* ?(?:%|°|deg))/u.exec(text), radius = found ? Number(found[1]) : NaN;
+    if (!found) { const note = leftover(text, command.title); return note ? { said: {}, note } : null; }
     if (radius < 1 || radius > 1024) return { said: {}, note: 'It goes from 1 to 1,024 px.' };
     return { said: { radius }, window: { window: 'selection', kind, radius }, label: `${shown(radius)} px` };
   }
   if (id === 'editor.select.rectangle' || id === 'editor.image.crop-to-box') return partOfPhoto(id, text, photo);
+  if (id === 'editor.view.new-guide') return guide(text, photo);
+  if (/^editor\.view\.zoom-/u.test(id)) { const share = PERCENT.exec(text); return share && Number(share[1]) >= 2 && Number(share[1]) <= 6400 ? { said: { percent: Number(share[1]) }, zoom: Number(share[1]) / 100, label: `to ${shown(Number(share[1]))}%` } : null; }
+  if (/^tool:(?:brush|pencil|shape)$|^tool-options:arrow$/u.test(id)) return takenUp(id, text);
   if (id === 'editor.layer.set-opacity') return layerOpacity(text);
   if (id === 'editor.layer.turn-layer') return layerAngle(text);
   return fromTable(command, sentence, text, photo, commands, table);
@@ -288,13 +323,14 @@ function selectionOf(commands: readonly PaletteCommand[], place: Place, photo: P
   const found = commands.find(({ id }) => id === 'editor.select.rectangle');
   return found ? { beside: { ...found, title: `Select the ${placeName(place)}` }, besideValues: { said: { area: place.name }, parameters: { ...pixelsOf(place, photo), mode: 'replace' } } } : null;
 }
-const placeName = ({ name }: Place): string => (/ (?:half|third|quarter)$/u.test(name) ? name : name.includes(' ') ? `${name} corner`.replace(/^(center .+|.+ center) corner$/u, '$1') : name === 'center' ? name : `${name} edge`);
+const placeName = ({ name }: Place): string => (/ (?:half|third|quarter)$/u.test(name) ? name : / side$/u.test(name) ? name : name.includes(' ') ? `${name} corner`.replace(/^(center .+|.+ center) corner$/u, '$1') : name === 'center' ? name : `${name} edge`);
 
 /** The values of the command's own table, the place beside it, and in a note whatever it leaves out. */
 function fromTable(command: PaletteCommand, sentence: string, text: string, photo: PhotoSize, commands: readonly PaletteCommand[], { specs, start = {}, staysInSelection }: CommandTable): CommandValues | null {
   const { parameters, said: figures, labels, limits, rest, place } = readTableValues(specs, start, command.title, text, readSaidWords(sentence, command.title));
   const needed = NEEDED[readLayerCommandId(command.id).commandId], isComplete = labels.length > 0 && (needed === undefined || needed in parameters);
-  const part = place?.isPart && EDITS.test(command.id) ? place : null;
+  // "To the right" is the way something moves, no part of the photo.
+  const part = place && (place.isPart || /^(?:in|at|on|along|across) /u.test(place.said)) && EDITS.test(command.id) ? place : null;
   const selects = part && staysInSelection ? selectionOf(commands, part, photo) : null;
   const only = EDITS.test(command.id) && !part ? ONLY.exec(text)?.[1] : undefined;
   const leftOut = part && !selects ? part.said : only && !/\b(?:photo|picture|image)$/u.test(only) ? `only ${only}` : null;
@@ -310,7 +346,7 @@ const SIZE_WORDS = new RegExp(`^${RESIZE}(?:a )?(?:(?:width|height) (?:of |to )?
 const CANVAS_WORDS = new RegExp(`^(?:set|make|change|resize|extend) the canvas (?:size )?(?:to )?(?:${PAIR.source}|${NUMBER} ?${UNIT}?(?: (?:wide|high|tall|wider|taller|higher)))$`
   + `|^(?:add|leave|put) (?:a )?${NUMBER} ?${UNIT}? (?:of )?(?:(?:white|empty|blank|extra) )?(?:space|margins?|borders?|padding|room)(?: (?:on|at|to) (?:every|each|all) (?:sides?|edges?)| (?:all )?around(?: ${WHOLE.trim()})?)?$`
   + '|^(?:add|put) (?:a )?(?:white )?(?:frame|border) (?:of white )?around (?:the|my|this) (?:photo|image|picture)$', 'u');
-const RATIO_WORDS = new RegExp(`^(?:(?:crop|cut|make) ${WHOLE}(?:to |in )?)?(?:a )?(\\d{1,2}) ?(?:by|x|×|:) ?(\\d{1,2})(?: ratio| format)?$`, 'u');
+const RATIO_WORDS = new RegExp(`^(?:(?:crop|cut|make) ${WHOLE}(?:to |in(?:to)? )?(?:(?:the |a )?(?:format|ratio|shape)(?: of)? )?)?(?:a )?(\\d{1,2}) ?(?:by|x|×|:|to) ?(\\d{1,2})(?: ratio| format)?$`, 'u');
 const CROP_SIZE_WORDS = new RegExp(`^crop ${WHOLE}to ${PAIR.source}$`, 'u');
 const TURN_WORDS = new RegExp(`^(?:rotate|turn|tilt|straighten|level) ${WHOLE}(?:by )?${TURN.source}(?: (?:to the )?(?:left|right|clockwise|counter-?clockwise|anti-?clockwise|cw|ccw))?$`, 'u');
 const SELECTION_WORDS: readonly (readonly [RegExp, string])[] = [

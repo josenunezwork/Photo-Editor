@@ -2,9 +2,10 @@ import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { saysOnlyAnAmount } from '@/lib/command/values/spokenFigures';
 
 /** Pairs that name one look, not two changes. */
-const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal)\b/giu;
+const ONE_LOOK = /\b(?:black (?:and|&) white|salt (?:and|&) pepper|teal (?:and|&) orange|orange (?:and|&) teal|\w+ and an? (?:half|quarter))\b/giu;
 const JOINERS = /\s*(?:[,;]|\s(?:with|and|plus|then|also)\s)\s*/u;
 const FILLER = /^(?:a|an|the|some|it|this|that|too|also|please|make it|add|give it)$/u;
 const MAX_PARTS = 4;
@@ -28,6 +29,9 @@ export function askRequestParts(words: string): readonly string[] | null {
   return parts.length < 2 ? null : parts;
 }
 
+/** "Unsharp mask 120%, radius 1.5" is one wish, and so is "export webp quality 82, 1600 wide". */
+const isPartOfWishBefore = (before: string, piece: string): boolean => saysOnlyAnAmount(piece) || /^(?:save|export|download)\b/u.test(before) && /^\d[\d,.]*k? ?(?:px |pixels? )?(?:wide|high|tall|across)$/u.test(piece);
+
 const JOB_JOINERS = /\s*(?:[,;]\s+|[.!?]\s+|\s(?:and|then|plus|also|after that)\s)(?:(?:and|then|also|plus|after that)\s+)*/iu;
 const OBJECT = /\b(?:it|them|the copy)\b/u;
 const STARTS_WITH_A_THING = /^(?:the|a|an|my|our|its|some|all)\b/u;
@@ -48,7 +52,8 @@ const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|m
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
   const pieces = stripConversationalEdgesV1(message).replace(ONE_LOOK, look => look.replaceAll(' ', '\u0001')).split(JOB_JOINERS)
-    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece));
+    .map(piece => stripConversationalEdgesV1(piece.replaceAll('\u0001', ' '))).filter(piece => piece.length > 0 && !FILLER.test(piece))
+    .reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
   if (pieces.length < 2 || pieces.length > MAX_PARTS || pieces.some(piece => CONDITION.test(piece))) return null;
   const jobs: AskJob[] = [], missed: string[] = [];
   let verb: string | null = null, thing: string | null = null;

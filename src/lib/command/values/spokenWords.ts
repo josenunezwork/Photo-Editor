@@ -1,3 +1,5 @@
+import { withoutUnitSlips } from './spokenFigures';
+
 /** The words somebody wants written, or the name they give, in their own spelling: `write "Summer Sale" at the top`. */
 
 export interface SaidWords {
@@ -18,10 +20,13 @@ const NAMED = /\b(?:rename\s+(?:it|(?:the|this|my)\s+(?:.+?\s+)?(?:layer|group))
 const ADDRESS = /\b(?:https?:\/\/\S+|(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|[\w.+-]+@[\w-]+\.\w+)/iu;
 const BADGE = /\bbadge\s+(?:with\s+|for\s+)?(.+?)\s*[.!]?$/iu;
 
+/** "At the botom" still ends the words; the words themselves keep their spelling. */
+const withoutSlips = (text: string): string => text.replace(/(?<=\b(?:at|in|on|to) the )\p{L}+(?: \p{L}+)?$/iu, place => withoutUnitSlips(place));
+
 const EDGES = /^["“”'‘’\s]+|["“”'‘’\s.,]+$/gu;
 
 export function readSaidWords(sentence: string, title: string): SaidWords {
-  const plain = sentence.replace(/\s+/gu, ' ').trim(), found = (text: string | undefined): SaidWords => {
+  const plain = withoutSlips(sentence.replace(/\s+/gu, ' ').trim()), found = (text: string | undefined): SaidWords => {
     const words = text?.replace(EDGES, '');
     if (!words) return { around: plain.toLowerCase() };
     const at = plain.indexOf(words);
@@ -29,7 +34,7 @@ export function readSaidWords(sentence: string, title: string): SaidWords {
   };
   const quoted = QUOTED.exec(plain);
   if (quoted) return found(quoted[1] ?? quoted[2]);
-  if (/\b(?:rename|new)\b.*\b(?:layer|group)\b/iu.test(title)) return found(NAMED.exec(plain)?.[1]);
+  if (/^rename\b|\bnew (?:layer|group)\b/iu.test(title)) return found(NAMED.exec(plain)?.[1]);
   if (/\bcode\b/iu.test(title)) return found(ADDRESS.exec(plain)?.[0]);
   if (/\bbadge\b/iu.test(title)) return found(SAYING.exec(plain)?.[1] ?? BADGE.exec(plain)?.[1]);
   if (!/\b(?:text|words)\b/iu.test(title)) return found(undefined);

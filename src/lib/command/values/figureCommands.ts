@@ -32,6 +32,9 @@ const RULES: readonly Rule[] = [
   { needs: [SHARE, /\bcontrast\b/u], words: 'contrast', id: 'editor.image.brightness-contrast' },
   { needs: [SHARE, /\b(?:warm|cool|cold)/u], words: 'warm|warmer|warmth|cool|cooler|cold|colder', id: 'editor.image.color-temperature' },
   { needs: [SHARE, /\b(?:shadows|highlights)\b/u], words: `shadows|highlights|lift|${LIGHT}`, id: 'editor.image.shadows-highlights' },
+  { needs: [/\d% (?:as|smaller|bigger|larger|(?:of )?(?:the|its) (?:original )?size|size)\b/u], words: 'size|big|large|smaller|bigger|larger|resize|scale|shrink|enlarge|original|high|wide|tall', id: 'editor.image.image-size' },
+  { needs: [/\d/u, /\bskin\b/u, /\b(?:soft|smooth)/u], words: 'skin|soft|soften|smooth|softer|smoother|strength', id: 'editor.filter.smooth-skin' },
+  { needs: [/\bdither/u, /\d+ colors\b/u], words: 'dither|dithered|dithering|colors', id: 'editor.image.dither-floyd-steinberg' },
   { needs: [SHARE, /\bvignette\b/u], words: 'vignette|stronger|weaker|softer|good|deal|strong', id: 'editor.filter.vignette' },
   { needs: [/\d ?(?:px|pixels?)/u, /\bblur/u], words: 'blur|blurred|blurry|blurrier', id: 'editor.filter.gaussian-blur' },
 ];
@@ -42,10 +45,16 @@ const ON_A_PART: readonly (readonly [RegExp, string, string])[] = [
   [/\bpixel(?:ate|ize)/u, 'pixelate|pixelize', 'editor.filter.pixelize'], [/\bsharp/u, 'sharpen|sharper', 'editor.filter.sharpen'],
 ];
 
+/** "Crop 10% off the top". */
+export const CUT_OFF = /\b(?:crop|cut|trim)\b.*?\b(\d+(?:\.\d+)?) ?(%|px|pixels?) (?:off|away|from) (?:of |from )?(?:the )?(top|bottom|left|right)\b/u;
+
 /** `text`: the sentence with its amounts in figures; `sentence`: as it was typed. */
 export function commandForAmounts(commands: readonly PaletteCommand[], text: string, sentence: string): PaletteCommand | null {
   const command = (id: string) => commands.find(entry => entry.id === id) ?? null;
   if (saysWordsToWrite(sentence) && !/\b(?:change|replace|edit|rename|correct|remove|delete|badge|code|layer (?:called|named)|copy|size)\b/iu.test(sentence) && /^\W*(?:.{0,60}\b)?(?:write|wite|put|add|type|place|insert)\b|\btext\b.*\b(?:says|saying)\b/iu.test(sentence)) return command('editor.layer.add-text-layer');
+  if (/^(?:please )?(?:rename (?:it|(?:the|this|my) layer) (?:to|as) |(?:call|name) (?:it|(?:the|this|my) layer) )/iu.test(sentence.trim())) return command('editor.layer.rename-layer');
+  const zoom = /^zoom (?:(?:in|out) )?(?:to |at )?(\d+(?:\.\d+)?)%$/u.exec(text);
+  if (zoom) return command(zoom[1] === '100' ? 'editor.view.actual-size' : Number(zoom[1]) > 100 ? 'editor.view.zoom-in' : 'editor.view.zoom-out');
   const turned = /(-?\d+(?:\.\d+)?) ?(?:°|degrees?\b|deg\b)/u.exec(text);
   if (turned && /\b(?:turn|rotate|tilt|straighten|level|left|right|clockwise)/u.test(text) && says(text, 'rotate|rotated|tilt|tilted|straighten|level|horizon|clockwise|counterclockwise|anticlockwise|counter|anti|cw|ccw')) {
     const degrees = Math.abs(Number(turned[1])), left = Number(turned[1]) < 0 || /\b(?:left|ccw|counter-?clockwise|anti-?clockwise)\b/u.test(text);
@@ -54,8 +63,9 @@ export function commandForAmounts(commands: readonly PaletteCommand[], text: str
   const rule = RULES.find(({ needs, words }) => needs.every(need => need.test(text)) && says(text, words));
   if (rule) return command(rule.id);
   if (/^(?:put |add |give |make )?(?:(?:it|the (?:photo|picture|image)) )?(?:an? )?(?:[a-z]+ ){1,2}(?:frame|border|edge|margin)\b/u.test(text) && /\d/u.test(text) && readColor(text) && !SELECTION.test(text) && says(text.replace(/\b[a-z]+ (?=frame|border|edge|margin)/u, ''), 'frame|border|edge|margin|wide|thick|every|each|all|sides|dark|light')) return command('editor.image.canvas-size');
+  if (CUT_OFF.test(text) && says(text, 'crop|cut|trim|off|away|from|top|bottom')) return command('editor.image.crop-to-box');
   const place = readPlace(text);
-  if (!place?.isPart) return null;
+  if (!place || !place.isPart && !/^(?:in|at|on|along|across) /u.test(place.said)) return null;
   const rest = without(text, place.said);
   if (/^select\b/u.test(rest) && says(rest, 'select')) return command('editor.select.rectangle');
   if (/ (?:half|third|quarter)$/u.test(place.name) && /\b(?:crop|cut|trim)\b.*\b(?:off|away)\b/u.test(rest) && says(rest, 'crop|cut|trim|off|away')) return command('editor.image.crop-to-box');

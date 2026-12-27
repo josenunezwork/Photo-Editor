@@ -29,14 +29,14 @@ interface Figure { readonly value: number; readonly sign: string; readonly unit:
 const COUNTS = /^(?:levels|colors|segments|tiles|iterations|edgePoints|detail)$/u;
 const LENGTHS = /(?:radius|size|spacing|width|feather|sigma|stdDev|distance|margin)/iu;
 /** Fine points of an effect: taken only when their own word is said. */
-const FINE_POINTS = /^(?:threshold|high|low|midpoint|roundness|feather|overlap|offset.*|ratio.*|center.*|pos.*|x|y|noise|blackLevel|size|phase|zoom|edge|balance|holdness|rgbShift|rgbOffset|wavelength|lineSize|lineWidth|elevation|coverage|iterations|patchRadius|searchRadius|tensorRadius|smoothRadius|groundHeight|detail|jitter|landLight|tint|lightness)$/u;
+const FINE_POINTS = /^(?:threshold|high|midpoint|roundness|feather|overlap|offset.*|ratio.*|center.*|pos.*|x|y|noise|blackLevel|size|phase|zoom|edge|balance|holdness|rgbShift|rgbOffset|wavelength|lineSize|lineWidth|elevation|coverage|iterations|patchRadius|searchRadius|tensorRadius|smoothRadius|groundHeight|detail|jitter|landLight|tint|lightness|seed|epsilon|compactness|anisotropy|rangeSigma|phi|k|clipLimit|beta|clip|.+Distance|brighten|.Shift|ca(?:Red|Blue)|red|yellow|green|cyan|blue|magenta|black|[rgb][rgb]|cyanRed|magentaGreen|yellowBlue)$/u;
 const WORDS: Readonly<Record<string, string>> = {
   brightness: 'bright(?:ness|er|en)?|light(?:er|en)?|dark(?:er|en)?', temperature: 'temperature|warm(?:th|er)?|cool(?:er)?|cold(?:er)?', saturation: 'saturat(?:ion|ed)|desaturated?|colou?rs?|colorful', shadows: 'shadows?|dark parts?',
   highlights: 'highlights?|bright parts?', stdDev: 'radius|blur', radius: 'radius|size|width', amount: 'amount|strength|intensity', scale: 'amount|strength', intensity: 'intensity|amount|strength', density: 'density|strength', omega: 'strength|amount',
   strength: 'strength|opacity|effect', opacity: 'opacity|strength|effect', segments: 'segments?|sides?|slices?|mirrors?', levels: 'levels?|steps?|tones?', cellSize: 'size|dots?|triangles?|cells?', dotSize: 'size|dots?', size: 'size|big|blocks?|tiles?',
-  regionSize: 'size|tiles?|pieces?', targetSize: 'wide|width|pixels? wide', distance: 'distance|length|long', blur: 'blur|softness', angle: 'angle|direction', exposure: 'exposure|stops?|ev', hue: 'hue',
+  regionSize: 'size|tiles?|pieces?', targetSize: 'wide|width|pixels? wide', distance: 'distance|length|long', blur: 'blur|softness', angle: 'angle|direction', exposure: 'exposure|stops?|ev', hue: 'hue', low: 'low|threshold',
 };
-const LESS = /\b(?:less|down|lower(?:ed)?|reduced?|decreased?|darker|darken|cooler|colder|cool|desaturate|weaker|drop(?:ped)?|pull|fewer)\b/u;
+const LESS = /\b(?:less|down|lower(?:ed)?|reduced?|decreased?|darker|darken|dark(?! (?:parts?|areas?|tones?)\b)|cooler|colder|cool|desaturate|weaker|drop(?:ped)?|pull|fewer)\b/u;
 const COMPARES = /\b(?:more|less|brighten|lighten|darken|(?:bright|light|dark|warm|cool|cold)er|increase|raise|boost|reduce|lower|warm|cool)\b/u;
 const SIZES: readonly (readonly [RegExp, 'little' | 'much'])[] = [[/\b(?:a (?:little|tiny)? ?(?:touch|bit|hint|tad|little|whisper)|slight(?:ly)?|subtle|light(?:ly)?|gentle|gently|barely)\b/u, 'little'], [/\b(?:way|much|a lot|lots|very|strong(?:ly)?|heavy|heavily|far)\b/u, 'much']];
 const FIGURE = /(?<![\w#.:])([-+]?)(\d+(?:\.\d+)?) ?(%|px\b|pixels?\b|°|degrees?\b|deg\b|stops?\b|ev\b|cm\b|mm\b|inch(?:es)?\b)?(?![\w:]|\.\d)/gu;
@@ -46,7 +46,9 @@ const NAMED: Readonly<Record<string, string>> = { white: '#ffffff', black: '#000
 
 export const shownFigure = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 const unitOf = (unit: string | undefined): string => (!unit ? '' : unit.startsWith('p') ? 'px' : /^(?:°|deg)/u.test(unit) ? '°' : /^(?:stop|ev)/u.test(unit) ? 'stops' : unit);
-const spoken = (name: string): string => name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase();
+/** The names in the code that no person says. */
+const SPOKEN: Readonly<Record<string, string>> = { scale: 'amount', stdDev: 'radius', stdDevX: 'radius', omega: 'strength', low: 'threshold', targetSize: 'width', cellSize: 'size', dotSize: 'size', regionSize: 'size', sizeX: 'size', radiusX: 'radius', amountX: 'amount' };
+const spoken = (name: string): string => SPOKEN[name] ?? name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase();
 
 function kindOf({ name, about = '', unit, max = 0, min = 0 }: Spec): Kind {
   if (unit === 'px') return 'length';
@@ -55,22 +57,29 @@ function kindOf({ name, about = '', unit, max = 0, min = 0 }: Spec): Kind {
   if (/180 degrees/u.test(about)) return 'half-turn';
   if (/^0 is black|0 is black, 1 is white/u.test(about)) return 'level';
   if (COUNTS.test(name)) return 'count';
-  if (/percent/u.test(about) || max === 1) return 'share';
-  if (max === 100 && !/^(?:radius|kappa|h|rangeSigma|beta)$/u.test(name)) return 'hundred';
+  if (/percent|share of/u.test(about) || max === 1) return 'share';
   if (LENGTHS.test(name)) return 'length';
+  if (max === 100 && !/^(?:kappa|rangeSigma|beta)$/u.test(name)) return 'hundred';
   return /^(?:amount|scale|strength|intensity|omega)$/u.test(name) && max <= 3 && min >= -3 ? 'share' : 'number';
 }
 
 /** The values of a table that a figure may mean. An X and a Y of the same thing are one: "blur 8 px" is even. */
 function slotsOf(specs: readonly Spec[], title: string): readonly Slot[] {
   const numbers = specs.filter(({ kind }) => kind === 'number'), last = numbers.at(-1);
-  return numbers.flatMap(spec => {
+  const channels = ['red', 'green', 'blue'].map(name => numbers.find(spec => spec.name === name));
+  // Noise is set for the three channels at once; the weights of Black & White are three different things.
+  const isEven = channels.every(spec => spec !== undefined && spec.default === channels[0]!.default);
+  const slots = numbers.flatMap((spec): Slot[] => {
+    if (isEven && channels.includes(spec)) return spec !== channels[0] ? [] : [{ names: ['red', 'green', 'blue'], spec, kind: kindOf(spec), words: /\b(?:amount|strength|noise)\b/u, overall: false, primary: true }];
     const stem = /^(.{3,})X$/u.exec(spec.name)?.[1], twin = stem && numbers.find(({ name }) => name === `${stem}Y`);
     if (/^.{3,}Y$/u.test(spec.name) && numbers.some(({ name }) => name === `${spec.name.slice(0, -1)}X`)) return [];
-    const name = stem && twin ? stem : spec.name, overall = spec === last && /full strength/u.test(spec.about ?? '');
+    const name = stem && twin ? stem : spec.name, kind = kindOf(spec), overall = spec === last && /full strength/u.test(spec.about ?? '');
     const words = new RegExp(`\\b(?:${WORDS[name] ?? spoken(name)})\\b`, 'u');
-    return [{ names: twin ? [spec.name, twin.name] : [spec.name], spec, kind: kindOf(spec), words, overall, primary: !overall && (!FINE_POINTS.test(name) || new RegExp(`\\b${name}\\b`, 'iu').test(title)) }];
+    return [{ names: twin ? [spec.name, twin.name] : [spec.name], spec, kind, words, overall, primary: !overall && !(kind === 'share' && LENGTHS.test(name)) && (!FINE_POINTS.test(name) || new RegExp(`\\b${name}\\b`, 'iu').test(title)) }];
   });
+  // Pixelate is known by the size of its blocks alone.
+  const first = slots.find(({ kind, overall }) => !overall && (kind === 'length' || kind === 'level'));
+  return first && !slots.some(({ primary }) => primary) ? slots.map(slot => (slot === first ? { ...slot, primary: true } : slot)) : slots;
 }
 
 function figuresOf(text: string): Figure[] {
@@ -101,7 +110,7 @@ function valueIn({ kind, spec, words }: Slot, { value, unit }: Figure): number |
 const SAID_AS: Readonly<Record<Kind, string>> = { share: 'percent', hundred: 'percent', length: 'radius', angle: 'degrees', 'half-turn': 'degrees', stops: 'stops', level: 'count', count: 'count', number: 'count' };
 const suffix = (kind: Kind, unit: string, spec: Spec): string => (kind === 'length' ? ' px' : kind === 'angle' || kind === 'half-turn' ? '°' : kind === 'stops' ? ' stops' : kind === 'count' ? ` ${spoken(spec.name)}` : unit === '%' || kind === 'share' ? '%' : '');
 /** The scale as a person sees it. */
-const onScale = (kind: Kind, value: number): number => (kind === 'share' ? value * 100 : kind === 'half-turn' ? value * 180 : kind === 'level' ? Math.round(value * 255) : value);
+const onScale = (kind: Kind, value: number): number => (kind === 'share' ? value * 100 : kind === 'half-turn' ? Math.round(value * 1800) / 10 : kind === 'level' ? Math.round(value * 255) : value);
 
 export function readColor(text: string): Readonly<{ hex: string; said: string }> | null {
   const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/u.exec(text)?.[1];
@@ -146,33 +155,33 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
       if (own === null && !times) return [];
       const after = figure.after.trim().split(' ').slice(0, 2).join(' ');
       const isNamed = slot.words.test(figure.before) || slot.words.test(after);
-      if (slot.overall && !(figure.unit === '%' && (!main || startOf(main) !== 0))) return [];
+      if (slot.overall && !((figure.unit === '%' || figure.value > 1 && isNamed) && (!main || startOf(main) !== 0))) return [];
       if (!slot.primary && !slot.overall && !isNamed) return [];
       const inTitle = [...name.matchAll(/[a-z]+/gu)].some(([word]) => slot.words.test(word));
       const exact = figure.unit === (slot.kind === 'length' ? 'px' : /angle|half-turn/u.test(slot.kind) ? '°' : slot.kind === 'stops' ? 'stops' : slot.kind === 'share' || slot.kind === 'hundred' ? '%' : '');
-      return [{ slot, own, score: (isNamed && !slot.overall ? 4 : 0) + (inTitle ? 1 : 0) + (exact ? 2 : 0) - (slot.overall ? 3 : 0) }];
+      return [{ slot, own, score: (isNamed && !slot.overall ? 4 : 0) + (inTitle ? 1 : 0) + (exact ? 2 : 0) + (slot === main ? 0.5 : 0) - (slot.overall ? 3 : 0) }];
     }).sort((a, b) => b.score - a.score);
     let isTaken = false, limit = '';
     for (const { slot, own } of rated) {
       const { kind, spec, names } = slot, { min = -Infinity, max = Infinity } = spec, begun = startOf(slot);
-      const isLess = figure.sign === '-' || figure.sign !== '+' && LESS.test(figure.clause);
+      const isLess = figure.sign === '-' || figure.sign !== '+' && (kind === 'angle' ? /\b(?:left|ccw|counter-?clockwise|anti-?clockwise)\b/u : LESS).test(figure.clause);
       // A vignette starts below zero, because dark edges are what the word means; "vignette 30" stays on that side.
       const way = min < 0 && (isLess || figure.sign === '' && begun < 0) ? -1 : 1;
       const value = times ? begun * figure.value / 100 : own! * way;
       if (times && begun === 0) continue;
       const tidy = Math.round(value * 10_000) / 10_000;
       if (tidy < min || tidy > max || spec.integer && !Number.isInteger(tidy)) {
-        limit ||= Number.isInteger(tidy) || tidy < min || tidy > max ? `${spoken(names.length > 1 ? names[0]!.slice(0, -1) : names[0]!).replace('std dev', 'radius').replace(/^./u, first => first.toUpperCase())} goes from ${shownFigure(onScale(kind, min))} to ${shownFigure(onScale(kind, max))}${kind === 'count' ? '' : suffix(kind, figure.unit, spec)}.` : '';
+        limit ||= Number.isInteger(tidy) || tidy < min || tidy > max ? `${spoken(names[0]!).replace(/^./u, first => first.toUpperCase())} goes from ${shownFigure(onScale(kind, min))} to ${shownFigure(onScale(kind, max))}${kind === 'count' ? '' : suffix(kind, figure.unit, spec)}.` : '';
         continue;
       }
       names.forEach(key => { parameters[key] = tidy; });
       const shown = onScale(kind, tidy), isBelow = begun < 0 && shown < 0;
-      const as = slot.words.test('blur') || kind === 'length' ? 'radius' : SAID_AS[kind];
-      const isOnlyOne = slots.filter(one => one.primary).length < 2 || slot === main && !slot.words.test(figure.clause);
-      const label = `${isOnlyOne || slot.overall || kind === 'count' || kind === 'angle' ? '' : `${spoken(names[0]!)} `}${shown > 0 && begun === 0 && min < 0 ? '+' : ''}${shownFigure(isBelow ? -shown : shown).replace('-', '−')}${suffix(kind, figure.unit, spec)}`;
+      const as = slot.words.test('blur') || kind === 'length' ? 'radius' : kind === 'level' && figure.unit === '%' ? 'percent' : SAID_AS[kind];
+      const isOnlyOne = names.length === 3 || spoken(names[0]!) === name || slots.filter(one => one.primary).length < 2 || slot === main && !slot.words.test(figure.clause);
+      const label = `${slot.overall ? 'strength ' : isOnlyOne || kind === 'count' || kind === 'angle' ? '' : `${spoken(names[0]!)} `}${shown > 0 && begun === 0 && min < 0 && kind !== 'angle' ? '+' : ''}${shownFigure(kind === 'level' && figure.unit === '%' ? figure.value : isBelow ? -shown : shown).replace('-', '−')}${suffix(kind, figure.unit, spec)}`;
       labels.push(label);
       const key = as in said ? spoken(names[0]!) : kind === 'length' && spec.name === 'targetSize' ? 'width' : as;
-      said[key] = isBelow ? -shown : Math.round(shown * 1000) / 1000;
+      said[key] = as === 'percent' && kind === 'level' ? figure.value : isBelow ? -shown : Math.round(shown * 1000) / 1000;
       isTaken = true;
       break;
     }
@@ -185,7 +194,7 @@ export function readTableValues(specs: readonly Spec[], start: Start, title: str
   const full = end && labels.length === 0 ? slots.find(slot => slot.primary && slot.words.test(text)) ?? main : undefined;
   if (full && (full.kind === 'share' || full.kind === 'hundred')) {
     const { min = 0, max = 1 } = full.spec, value = startOf(full) < 0 ? min : end![1] === 'down' ? min : max;
-    if (value !== 0) { parameters[full.names[0]!] = value; said.percent = onScale(full.kind, value); labels.push(`${shownFigure(Math.abs(onScale(full.kind, value)) * (startOf(full) < 0 ? 1 : Math.sign(value))).replace('-', '−')}%`); }
+    if (value !== 0) { parameters[full.names[0]!] = value; said.percent = onScale(full.kind, value); labels.push(`${slots.filter(one => one.primary).length < 2 || full.names.length === 3 || spoken(full.names[0]!) === name ? '' : `${spoken(full.names[0]!)} `}${shownFigure(Math.abs(onScale(full.kind, value)) * (startOf(full) < 0 ? 1 : Math.sign(value))).replace('-', '−')}%`); }
   }
 
   // "Way more contrast" names no figure. The button shows one all the same, so the person sees what a press will do.

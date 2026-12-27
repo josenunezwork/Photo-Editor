@@ -28,6 +28,10 @@ function isUnitSlip(typed: string, unit: string): boolean {
   return rest(1, 1) || rest(1, 0) || rest(0, 1) || typed[at] === unit[at + 1] && typed[at + 1] === unit[at] && rest(2, 2);
 }
 
+const PLACE_WORDS = ['bottom', 'corner', 'middle', 'center', 'right'];
+/** The names of units and places without a slip of the finger. */
+export const withoutUnitSlips = (text: string): string => text.replace(/[a-z]{5,}/gu, word => (UNIT_WORDS.includes(word) || PLACE_WORDS.includes(word) ? word : [...UNIT_WORDS, ...PLACE_WORDS].find(unit => isUnitSlip(word, unit)) ?? word));
+
 /** "One thousand two hundred" is 1200. A bare "one" may be a thing ("the left one"), so it counts only before a unit. */
 function digitsForWords(text: string): string {
   const words = text.replace(new RegExp(`\\b(${TENS.join('|')})-(${ONES.slice(1, 10).join('|')})\\b`, 'gu'), '$1 $2').split(' ');
@@ -57,11 +61,17 @@ function digitsForWords(text: string): string {
   return out.join(' ');
 }
 
+const ONLY_AN_AMOUNT = new Set('a|an|about|at|around|roughly|to|by|of|with|in|on|the|and|not|no|more|than|or|so|maybe|perhaps|only|radius|amount|strength|intensity|angle|opacity|size|quality|please|px|pixel|pixels|degree|degrees|stop|stops|cm|mm|inch|inches|as|strong|kb|mb|max|most'.split('|'));
+/** A piece that only says how much ("radius 1.5", "forty percent perhaps") belongs to the wish before it; "1200 wide" may be a wish of its own. */
+export function saysOnlyAnAmount(piece: string): boolean {
+  const text = amountsInFigures(piece);
+  return /\d/u.test(text) && !/\d ?[x×:] ?\d/u.test(text) && (text.match(/[a-z]+/gu) ?? []).every(word => ONLY_AN_AMOUNT.has(word));
+}
+
 /** The sentence, in small letters, with every amount in figures. */
 export function amountsInFigures(sentence: string): string {
   let text = sentence.toLowerCase().replace(/["“”][^"“”]*["“”]/gu, ' ').replace(/[−–](?=\d)/gu, '-').replace(/½/gu, ' half').replace(/⅓/gu, ' third').replace(/¼/gu, ' quarter').replace(/colour/gu, 'color').replace(/\s+/gu, ' ').trim();
-  text = text.replace(/[a-z]{5,}/gu, word => UNIT_WORDS.find(unit => isUnitSlip(word, unit) && !UNIT_WORDS.includes(word)) ?? word);
-  text = digitsForWords(text)
+  text = digitsForWords(withoutUnitSlips(text))
     .replace(/(\d),(?=\d{3}(?!\d))/gu, '$1').replace(/(\d),(?=\d{1,2}(?![\d,]))/gu, '$1.').replace(/\b(\d{1,2})\.(\d{3})(?= ?(?:px|pixels?))/gu, '$1$2')
     .replace(/\b(\d+(?:\.\d+)?)k(?= (?:px|pixels?|wide|high|tall|across))/gu, (_m, thousands: string) => short(Number(thousands) * 1000))
     .replace(/(\d) ?(?:percent|per cent|pct)\b/gu, '$1%').replace(/(\d) %/gu, '$1%')

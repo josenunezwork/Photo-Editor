@@ -8,6 +8,7 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
   const shorter = Math.min(photo.width, photo.height);
   switch (id) {
     case 'editor.filter.background-blur': return { blur: 50, ground: 'found', groundHeight: 0 };
+    case 'editor.image.rotate-by-angle': return { corners: 'crop' };
     case 'editor.select.replace-background': return { background: 'color', color: '#ffffff' };
     case 'editor.edit.fill': return { with: 'color', color: '#000000', blend: 'normal', opacity: 100, preserveTransparency: false, onNewLayer: false };
     case 'editor.layer.rename-layer': return { layer: 0 };
@@ -25,6 +26,6 @@ export function startValuesOf(id: string, photo: Readonly<{ width: number; heigh
 }
 /** A command that needs these said, or its window has to ask for them. */
 export const NEEDED: Readonly<Record<string, string>> = {
-  'editor.filter.background-blur': 'blur', 'editor.select.replace-background': 'color', 'editor.edit.fill': 'color', 'editor.layer.rename-layer': 'name', 'editor.layer.new-layer': 'name', 'editor.layer.new-group': 'name',
+  'editor.filter.background-blur': 'blur', 'editor.image.rotate-by-angle': 'degrees', 'editor.select.replace-background': 'color', 'editor.edit.fill': 'color', 'editor.layer.rename-layer': 'name', 'editor.layer.new-layer': 'name', 'editor.layer.new-group': 'name',
   'editor.layer.change-text': 'text', 'editor.layer.add-text-layer': 'words', 'editor.layer.add-badge': 'words', 'editor.layer.add-qr-code': 'content',
 };

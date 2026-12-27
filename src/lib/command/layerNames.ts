@@ -17,7 +17,7 @@ const VERB = /^(?:can you |could you |would you |please |i(?:'d| would) like (?:
 /** An effect is said first and its layer last: "put an outline around the headline". */
 const EFFECT_ON = /^(?:put|add|give|apply) (?:an? |some )?(.+?) (?:around|on|to|behind|under) (?:the|my|our) (.+)$/u;
 /** What may follow the name. Any other word belongs to the name, so "the logo mug" is no layer called Logo. */
-const AFTER_NAME = /^(?:$|(?:to|in|into|on|onto|at|above|below|behind|beneath|under|over|against|by|next|near|up|down|left|right|top|bottom|upper|lower|upside|horizontally|vertically|sideways|exactly|all|clockwise|counterclockwise|bigger|smaller|larger|invisible|visible|look|an?|as|away|halfway|one|twice|half|double|\d+)\b)/u;
+const AFTER_NAME = /^(?:$|(?:to|in|into|on|onto|at|above|below|behind|beneath|under|over|against|by|next|near|up|down|left|right|top|bottom|upper|lower|upside|horizontally|vertically|sideways|exactly|all|clockwise|counterclockwise|bigger|smaller|larger|invisible|visible|look|an?|as|away|halfway|one|twice|half|double|(?:an? )?quarter|\d+)\b)/u;
 /** A photo has these itself; only "the photo layer" is a layer. */
 const OF_THE_PHOTO = /^(?:photo|image|picture|background|foreground|canvas|page|subject|group|mask|selection|guides?|layers?|it|this|that|everything|all)$/u;
 const TEXT_WORDS = /^(?:text|words|lettering|letters)$/u;
@@ -122,6 +122,7 @@ function readAction(page: LayerPage, layer: Layer, { verb, rest, sentence }: Men
     const vertical = /\b(?:upside|vertically|top to bottom)\b/u.test(rest);
     return { id: `editor.layer.flip-layer-${vertical ? 'vertical' : 'horizontal'}`, title: name => `Flip ${name} ${vertical ? 'top to bottom' : 'left to right'}` };
   }
+  if (/^(?:rotate|turn)$/u.test(verb) && /\d ?(?:°|degrees?\b|deg\b)/u.test(rest) && !/\b(?:90|180) /u.test(rest)) return { id: 'editor.layer.turn-layer', title: name => `Turn ${name}` };
   if (verb === 'rotate' || verb === 'turn' && !/^(?:in)?to (?!the )/u.test(rest)) {
     if (/\bupside\b/u.test(rest) || !/\b90\b|clockwise|^to the (?:left|right)$|^(?:left|right)$/u.test(rest)) return { id: 'editor.edit.free-transform', title: name => `Turn ${name} by hand` };
     const left = /\bleft\b|counterclockwise/u.test(rest);
