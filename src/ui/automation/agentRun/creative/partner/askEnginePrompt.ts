@@ -17,6 +17,8 @@ import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
+import { sayPlainly } from '@/lib/command/steps/plainWish';
 import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
 import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
@@ -177,6 +179,12 @@ export interface AskToolOffer {
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
+  if (plain && plain !== message) { const offer = readOffer(commands, [plain], plain, drafted, last); if (offer.commands.length > 0) return offer; }
+  return readOffer(commands, left, message, drafted, last);
+}
+
+function readOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
   const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);

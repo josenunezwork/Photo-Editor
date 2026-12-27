@@ -1,3 +1,4 @@
+import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
 import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish, readPhotoComplaint, readPhotoStatement } from './namedProblems';
 import { measuredEnhancement } from './measuredEnhancement';
@@ -1748,7 +1749,15 @@ function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
+/** A change asked for at a place Ask cannot find is never made to the whole photo: the person marks the place first. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
+  const items = parseClauseAnywhere(wording, request, singleClause, siblingAddsGrain);
+  if (request.attempt.origin !== 'local' || request.scope.kind !== 'whole-photo' || request.hasMarkedTarget === true || !readPlacedWish(wording)
+    || items.some(item => item.operation?.kind === 'color-range' || item.support === 'needs-target')) return items;
+  return one({ operation: null, scope: request.scope, support: 'needs-target' });
+}
+
+function parseClauseAnywhere(wording: string, request: ProgramInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
     const comparative = singleClause ? steerComparativeDraft(wording, request) : null;
     if (comparative) return one(comparative);
@@ -2708,11 +2717,13 @@ const PROBE_SOURCE_V1: CreativeAssignmentSourceV1 = Object.freeze({
  * Pure check for whether `wording` compiles to at least one executable regional operation once a
  * region is marked, so Ask invites a one-gesture drag only when the draft will immediately serve it.
  */
-export function canDraftCreativeAssignmentInRegionV1(
-  wording: string,
-  source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1,
-): boolean {
-  if (typeof wording !== 'string' || wording.trim().length === 0 || wording.length > 2000) return false;
+export function canDraftCreativeAssignmentInRegionV1(wording: string, source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1): boolean {
+  return draftedInMarkedAreaV1(wording, source).length > 0;
+}
+
+/** What `wording` drafts once an area is marked for it; empty when a part of it cannot be drafted there. */
+export function draftedInMarkedAreaV1(wording: string, source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1): CreativeAssignmentGraphV1['operations'] {
+  if (typeof wording !== 'string' || wording.trim().length === 0 || wording.length > 2000) return [];
   const width = Number.isSafeInteger(source.width) && source.width > 0 ? source.width : PROBE_SOURCE_V1.width;
   const height = Number.isSafeInteger(source.height) && source.height > 0 ? source.height : PROBE_SOURCE_V1.height;
   const probeSource: CreativeAssignmentSourceV1 = {
@@ -2774,10 +2785,8 @@ export function canDraftCreativeAssignmentInRegionV1(
     // This synthetic ticket stays in the probe. Actual drafts must bind their own source and mask.
     subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined,
   });
-  return result.code === 'interpreted'
-    && result.graph.operations.length > 0
-    && result.brief.clauses.length > 0
-    && result.brief.clauses.every(clause => clause.support === 'executable');
+  return result.code === 'interpreted' && result.brief.clauses.length > 0
+    && result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph.operations : [];
 }
 
 function wholePhotoCrop(program: CreativeAssignmentLayerProgramV1) {
@@ -2811,6 +2820,11 @@ function writeProgramInterpretation(input: InterpretInput, route: 'local' | 'mod
 }
 
 export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+  // The marked area is the place the words name, so only the change is left to read.
+  if ((input.hasMarkedTarget === true || input.scope?.kind === 'region') && typeof input.text === 'string') {
+    const jobs = input.text.split(', ').map(readPlacedWish);
+    if (jobs.every(job => job !== null)) return writeProgramInterpretation({ ...input, text: jobs.map(job => job.say).join(', ') }, 'local');
+  }
   return writeProgramInterpretation(input, 'local');
 }
 

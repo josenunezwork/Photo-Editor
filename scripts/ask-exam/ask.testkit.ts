@@ -7,7 +7,7 @@ import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartne
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentFollowUpV1, draftedInMarkedAreaV1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentChangeToUndoV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -21,7 +21,7 @@ export type Values = Readonly<Record<string, string | number>>;
 /** One change Ask would draft: the commands that make the same change, and the values it would carry. */
 export type Step = Readonly<{ does: readonly string[]; values: Values }>;
 /** `offers`: the commands Ask would show as buttons, by their catalog ids; none of them runs before the person presses it. */
-export type Outcome = Readonly<{ steps: readonly Step[]; offers: readonly string[]; /** The values on each button, in the same order. */ offered: readonly Values[]; asks: boolean }>;
+export type Outcome = Readonly<{ steps: readonly Step[]; offers: readonly string[]; /** The values on each button, in the same order. */ offered: readonly Values[]; /** What Ask would draft at a place it first lets the person draw. */ draws: readonly Step[]; asks: boolean }>;
 
 type Interpretation = Extract<ReturnType<typeof interpretCreativeAssignmentLocallyV1>, { code: 'interpreted' }>;
 type Conversation = NonNullable<Parameters<typeof interpretCreativeAssignmentLocallyV1>[0]['conversation']>;
@@ -51,8 +51,20 @@ function valuesOn(command: PaletteCommand, words: string, commands: readonly Pal
 }
 const step = (does: readonly string[], values: Values = {}): Step => ({ does: does.map(id => `editor.${id}`), values });
 
-function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string): Step {
-  const values: Record<string, string | number> = area ? { area } : {};
+/** `goes` and `size`: which way a change turns the first amount it moves, and how far beside one plain step of it ("brighter"). */
+function strengthOf(operation: CreativeAssignmentOperationValueV1, before?: CreativeAssignmentOperationValueV1): Values {
+  const at = (from: object, field: string) => Number((from as Readonly<Record<string, unknown>>)[field] ?? 0);
+  const start = before ?? CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1[operation.kind];
+  const field = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].find(one => at(operation, one) !== at(start, one));
+  if (!field) return {};
+  const by = at(operation, field) - at(start, field);
+  const plain = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).flatMap(({ steps }) => steps).find(([kind, name]) => kind === operation.kind && name === field)?.[2];
+  const share = plain ? Math.abs(by / plain) : 1;
+  return { goes: by > 0 ? 'up' : 'down', size: share <= 0.7 ? 'small' : share >= 1.4 ? 'large' : 'normal' };
+}
+
+function stepOf(operation: CreativeAssignmentOperationValueV1, area?: string, before?: CreativeAssignmentOperationValueV1): Step {
+  const values: Record<string, string | number> = { ...(area ? { area } : {}), ...strengthOf(operation, before) };
   let does = SAME_AS[operation.kind];
   if (operation.kind === 'crop') {
     const ratio = operation.aspectWidth / operation.aspectHeight;
@@ -89,7 +101,7 @@ function interpret(text: string, before: Interpretation | null, conversation: Co
   return result.code === 'interpreted' ? result : null;
 }
 
-function readDevice(text: string, before: Interpretation | null, first: string | null): { steps: Step[]; unmet: string[]; asks: boolean } | null {
+function readDevice(text: string, before: Interpretation | null, first: string | null): { steps: Step[]; unmet: string[]; draws?: Step[]; asks: boolean } | null {
   const resize = readLocalResizeRequest(text);
   const size = resize && localResizeDimensions(resize, EXAM_PHOTO);
   if (size) return { steps: [step(['image.image-size'], { ...size, ...(resize.kind === 'scale' ? { percent: resize.factor * 100 } : {}) })], unmet: [], asks: false };
@@ -107,7 +119,8 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   const changed = result.graph.operations.filter(operation => old.get(operation.instanceId) !== JSON.stringify(operation));
   const gone = before?.graph.operations.filter(operation => !result.graph.operations.some(kept => kept.instanceId === operation.instanceId)) ?? [];
   const takesBack = before !== null && (['undo', 'first', 'reset'].includes(creativeAssignmentFollowUpV1(text)?.kind ?? '') || namesCreativeAssignmentChangeToUndoV1(text) || gone.length > 0);
-  let steps = changed.map(operation => stepOf(operation));
+  const was = new Map(before?.graph.operations.map(operation => [operation.instanceId, operation]));
+  let steps = changed.map(operation => stepOf(operation, undefined, was.get(operation.instanceId)));
   if (takesBack) steps = [step(['edit.undo', 'edit.step-backward', ...[...gone, ...changed].flatMap(operation => SAME_AS[operation.kind])])];
   else if (named && steps.length > 0) {
     const look = named.kind === 'look' ? [`preset.look.${named.look.id}`] : RECIPES[named.label] ?? [];
@@ -117,24 +130,28 @@ function readDevice(text: string, before: Interpretation | null, first: string |
   // The session measures the photo's tilt; without it the words alone say what Ask will draft.
   const straightens = open.filter(clause => readStraightenIntentV1(clause.wording) !== null);
   steps.push(...straightens.map(() => step(['tool-options.crop.straighten'])));
+  // The app lets the person brush the place for these.
+  const drawn = open.filter(clause => clause.support === 'needs-target' && draftedInMarkedAreaV1(clause.wording).length > 0);
   const unmet = open.filter(clause => !straightens.includes(clause));
-  return { steps, unmet: unmet.map(clause => clause.wording), asks: unmet.some(clause => clause.support === 'needs-clarification' || clause.support === 'needs-target') };
+  const draws = drawn.flatMap(clause => draftedInMarkedAreaV1(clause.wording).map(operation => stepOf(operation)));
+  return { steps, draws, unmet: unmet.map(clause => clause.wording), asks: unmet.some(clause => clause.support === 'needs-clarification' || clause.support === 'needs-target') };
 }
 
 export function askOutcome(commands: readonly PaletteCommand[], text: string, after?: string): Outcome {
-  if (isNonPhotoRequest(text)) return { steps: [], offers: [], offered: [], asks: false };
+  if (isNonPhotoRequest(text)) return { steps: [], offers: [], offered: [], draws: [], asks: false };
   // The runtime says out in full what only points back at the sentence before.
   const pressedFirst = after === undefined || readDevice(after, null, null)?.steps.length ? null : readAskToolOffer(commands, [after], after, false, null);
   const typed = text, words = pressedFirst?.commands[0] && pressedFirst.words.get(pressedFirst.commands[0].id);
   text = resolveAskBackReferenceV1(text, after === undefined ? [] : [words ?? after]);
   const before = after === undefined ? null : interpret(after, null, null);
   const device = readDevice(text, before, after ?? null) ?? { steps: [], unmet: [text], asks: true };
+  const draws = device.draws ?? [];
   const menuCommand = (id: string) => commands.find(command => command.id === readLayerCommandId(id).commandId)!;
   const answer = (offer: AskToolOffer, asks: boolean): Outcome => {
     const offered = new Map(offer.commands.map(command => [editorCommandDescriptor(menuCommand(command.id)).id, valuesOn(command, offer.words.get(command.id) ?? text, commands)] as const));
-    return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], asks };
+    return { steps: device.steps, offers: [...offered.keys()], offered: [...offered.values()], draws, asks };
   };
-  const nothing: Outcome = { steps: [], offers: [], offered: [], asks: false };
+  const nothing: Outcome = { steps: [], offers: [], offered: [], draws: [], asks: false };
   // The sentence before was answered with a button: the person pressed the first one.
   const first = pressedFirst;
   const pressed = first?.commands[0], ran = pressed && menuCommand(pressed.id);
@@ -146,5 +163,5 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   const wordings = device.unmet.length > 0 && imageEngineFallbackKind(text) && !drafted ? [text] : device.unmet;
   const offer = readAskToolOffer(commands, wordings, text, drafted, last);
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
-  return parts && !offer.complete ? { ...nothing, steps: device.steps, asks: device.asks } : answer(offer, device.asks);
+  return parts && !offer.complete ? { ...nothing, steps: device.steps, draws, asks: device.asks } : answer(offer, device.asks);
 }
