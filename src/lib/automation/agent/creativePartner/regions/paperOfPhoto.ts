@@ -274,7 +274,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   const [r, g] = clear[0]!.length < 40 ? [0, 0] : clear.map(middle) as [number, number], off = new Float32Array(silhouette.length);
   for (let i = 0; i < off.length; i += 1) if (silhouette[i]) { color(i); off[i] = Math.hypot(red - r, green - g, red - r + green - g) * Math.min(1, level[i]! * 3); }
   let near = SHADOW_NEAR;
-  const like = (i: number, lightest = SHADOW_LEVEL) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near;
+  const like = (i: number, lightest = SHADOW_LEVEL, loose = 1) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near * loose;
   const rest: number[] = [];
   for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
   if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
@@ -293,21 +293,23 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
     else widened(silhouette.map(on => on ? 0 : 1), 1, width, height).forEach((on, i) => { if (on) enter(i); });
     rim = next;
   }
+  // Noise would cut it into crumbs, so a piece holds together through what is a little further off, where most of it is sure, or where it runs out softly along a long rim as only a shadow does.
   // Its steep parts cut it into pieces: first the dark ones, then what runs out as softly right beside them.
   for (let pass = 0; pass < 3; pass += 1) {
     const beside = widened(out, 5, width, height), found: number[][] = [];
-    for (const list of regions(i => i > low && !out[i] && like(i, pass ? 1.03 : SHADOW_LEVEL) && !sharp[i], every, width, silhouette.length)) {
-      let rim = 0, soft = 0, dark = 0, touching = 0;
+    for (const list of regions(i => i > low && !out[i] && like(i, pass ? 1.03 : SHADOW_LEVEL, 1.7) && !sharp[i], every, width, silhouette.length)) {
+      let rim = 0, soft = 0, dark = 0, touching = 0, sure = 0;
       for (const at of list) {
         if (level[at]! < SHADOW_DARK) dark += 1;
         if (beside[at]) touching += 1;
+        if (off[at]! < near) sure += 1;
         const x = at % width;
-        for (const by of [x > 3 ? -1 : 0, x < width - 4 ? 1 : 0, -width, width]) if (by && (silhouette[at + by] !== 1 || out[at + by] || way[at + by] && !like(at + by))) {
+        for (const by of [x > 3 ? -1 : 0, x < width - 4 ? 1 : 0, -width, width]) if (by && (silhouette[at + by] !== 1 || out[at + by] || way[at + by] && !like(at + by, SHADOW_LEVEL, 1.7))) {
           rim += 1; if (!sharp[at + by]) soft += 1;
           break;
         }
       }
-      if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.15 : 0.3) && soft > rim * SHADOW_SOFT) found.push(list);
+      if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.1 : 0.3) && soft > rim * SHADOW_SOFT && sure > list.length * (rim * rim > list.length * 5 ? 0.15 : 0.5)) found.push(list);
     }
     if (!pass && !found.length) return out;
     for (const list of found) for (const at of list) out[at] = 1;
@@ -404,9 +406,11 @@ export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoP
       for (const apart of regions(i => own.has(i) && !thick[i], list, width, product.length)) if (apart.length > list.length * 0.2 && isBarePaper(apart, level, tint)) for (const at of regrown(apart, GAP, edges, width)) product[at] = 0;
     }
   }
+  // The shadow's own rim is no edge of the product.
+  const fringe = widened(shadow, 4, width, height);
   // The product as the paper's color tells it apart, with the pale edges that hang on it; a faint one past the band is its shadow's.
   const apart = product.map((on, i) => on && (tint[i]! > otherTint || level[i]! < OTHER_DARKER || level[i]! > 1.1 || level[i]! > PALE && !sharp[i]) ? 1 : 0);
-  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && !shadow[i] && level[i]! > PALE && (strong || band[i] === 1), width, height) };
+  return { width, height, surface, product, silhouette, band, outline: joined(apart, i => edges[i] === 1 && (!fringe[i] || silhouette[i] === 1) && level[i]! > PALE && (strong || band[i] === 1), width, height) };
 }
 
 /** `product` widened (+) or narrowed (-) by whole pixels, as shares of 0 to 1 that run over one pixel. */
