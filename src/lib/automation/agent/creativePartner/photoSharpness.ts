@@ -8,7 +8,7 @@ const LEAST_EDGES = 60;
 /** From here up a photo is sharp where it is meant to be; from there down all of it is soft. */
 const SHARP = 0.56, SOFT = 0.48;
 /** Ask's step for a soft photo, and the one a sharp photo takes without rims, wiry hair and rough skin. */
-const SOFT_PERMILLE = 900, SHARP_PERMILLE = 300;
+const SOFT_PERMILLE = 900, SHARP_PERMILLE = 200;
 
 /**
  * How sharp the sharpest things in the photo are: the share of a whole edge that its steepest pixel step makes, read from

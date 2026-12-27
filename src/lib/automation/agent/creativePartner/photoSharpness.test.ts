@@ -24,7 +24,7 @@ const amount = (words: string, read: () => number | null, before = asked()) => {
 
 it('sharpens a soft photo as before and a sharp one only a little', () => {
   expect(amount('make it sharp', () => readPhotoSharpness([bars(6)]))).toBe(900);
-  expect(amount('make it sharp', () => readPhotoSharpness([bars(1)]))).toBe(300);
+  expect(amount('make it sharp', () => readPhotoSharpness([bars(1)]))).toBe(200);
   expect(amount('make it sharp', () => readPhotoSharpness([{ ...bars(1), data: new Uint8ClampedArray(128 * 64 * 4) }]))).toBe(900);
 });
 
