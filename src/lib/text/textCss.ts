@@ -295,19 +295,27 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
   // A uniform line keeps its single flat tspan; only a mixed line nests
   // per-fragment tspans, which inherit everything they do not override.
   const handoff = handoffLines(text, layout);
-  const tspans = handoff.map(({ source, line }, index) => {
+  let previousTop = 0;
+  const tspans = handoff.flatMap(({ source, line }, index) => {
+    const lineRightToLeft = line?.rightToLeft ?? firstRightToLeft;
+    const lineAlign = paragraphed && line ? line.align : text.align;
+    const anchor = (paragraphed || (lineRightToLeft && lineAlign === 'justify')) && line ? line.anchorX : layout.anchorX;
+    const lineAnchor = svgTextAnchor(lineAlign, lineRightToLeft);
+    // Drop the trailing wrap separator on RTL lines: under `xml:space="preserve"`
+    // and `direction="rtl"`, that space sits at the left edge and shifts left/center lines right.
+    const uniformContent = line?.rightToLeft ? text.content.slice(line.start, line.paintEnd) : source;
+    // Under `hasRtl` without inter-tspan whitespace, an empty `<tspan>` ignores its
+    // `dy` and collapses blank lines; omit it and accumulate `dy` into the next line.
+    if (hasRtl && (!line || line.uniform) && uniformContent === '') return [];
     // With paragraph spacing the stack no longer advances by a constant, so the
     // vertical step is read off the measured layout instead of assumed — and
     // the x anchor comes from the line, which is where a first-line indent is.
     // Runs alone also break the constant: a line holding a larger run is taller,
     // so any painted line after the first steps by its measured top too.
-    const step = line && (paragraphed || index > 0)
-      ? cssNumber(line.top - (index === 0 ? 0 : handoff[index - 1]?.line?.top ?? 0)) + 'px'
+    const step = line && (paragraphed || index > 0 || (hasRtl && line.top > 0))
+      ? cssNumber(line.top - (index === 0 ? 0 : previousTop)) + 'px'
       : index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px';
-    const lineRightToLeft = line?.rightToLeft ?? firstRightToLeft;
-    const lineAlign = paragraphed && line ? line.align : text.align;
-    const anchor = (paragraphed || (lineRightToLeft && lineAlign === 'justify')) && line ? line.anchorX : layout.anchorX;
-    const lineAnchor = svgTextAnchor(lineAlign, lineRightToLeft);
+    if (line) previousTop = line.top;
     // An inline `<tspan>` whose direction differs from `<text>` needs
     // `unicode-bidi="isolate"` so SVG/Blink starts a new bidi direction for it.
     const directionAttribute = lineRightToLeft !== firstRightToLeft
@@ -315,18 +323,13 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
       : '';
     const anchorAttribute = lineAnchor !== textAnchor ? ' text-anchor="' + lineAnchor + '"' : '';
     const open = (hasRtl ? '' : '    ') + '<tspan x="' + cssNumber(anchor) + '" dy="' + step + '"' + directionAttribute + anchorAttribute + '>';
-    if (!line || line.uniform) {
-      // Drop the trailing wrap separator on RTL lines: under `xml:space="preserve"`
-      // and `direction="rtl"`, that space sits at the left edge and shifts left/center lines right.
-      const content = line?.rightToLeft ? text.content.slice(line.start, line.paintEnd) : source;
-      return open + escapeHtmlText(content) + '</tspan>';
-    }
+    if (!line || line.uniform) return [open + escapeHtmlText(uniformContent) + '</tspan>'];
     const body = line.fragments.map((fragment) => {
       const overrides = svgFragmentAttributes(fragmentStyleOverrides(text, fragment));
       return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragmentSource(text, fragment)) + '</tspan>' : escapeHtmlText(fragmentSource(text, fragment));
     }).join('');
     const tail = line.rightToLeft ? '' : text.content.slice(line.paintEnd, line.end);
-    return open + body + escapeHtmlText(tail) + '</tspan>';
+    return [open + body + escapeHtmlText(tail) + '</tspan>'];
   });
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';

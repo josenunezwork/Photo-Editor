@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { normalizeTextRuns, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
 import { resolveTextEditingLayout } from './textEditing';
+import { textWrappedAtEdge } from './textBoxGrowth';
 import { canvasTextAlign, paintText, paragraphRunsRightToLeft, renderTextToPixels } from './text';
 
 it('renders with the default canvas width without assigning invalid percentage stretch', () => {
@@ -304,5 +305,19 @@ describe('right-to-left paragraphs', () => {
       { value: 'שלום ', direction: 'rtl', align: 'left' },
       { value: 'עולם', direction: 'rtl', align: 'left' },
     ]);
+  });
+
+  it('wraps justified right-to-left point text leftward from its click anchor instead of jumping right', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    try {
+      const wrapped = textWrappedAtEdge(
+        { ...base, content: 'מבצע 20% הנחה (היום בלבד). שלום, עולם!', align: 'justify', fontSize: 20, x: 300, y: 40 },
+        { left: 20, top: 20, right: 580, bottom: 400 },
+      );
+      expect(wrapped.boxWidth).toBe(280);
+      expect(wrapped.x).toBe(20);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

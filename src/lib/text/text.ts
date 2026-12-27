@@ -868,7 +868,7 @@ function paragraphSpacingTotal(
  */
 function lineAnchor(text: TextContent, align: TextAlign, indent: number, width: number, rightToLeft = false): { anchorX: number; left: number } {
   const box = text.boxWidth && Number.isFinite(text.boxWidth) && text.boxWidth > 0 ? text.boxWidth : undefined;
-  const effectiveAlign = align === 'justify' && rightToLeft ? 'right' : align;
+  const effectiveAlign = canvasTextAlign(align, rightToLeft);
   const left = effectiveAlign === 'center'
     ? (box === undefined ? text.x - width / 2 : text.x + box / 2 - width / 2)
     : effectiveAlign === 'right'
@@ -943,12 +943,6 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   const firstOfParagraph = (index: number): boolean => index === 0 || spans[index - 1]!.paragraph !== spans[index]!.paragraph;
   const lastOfParagraph = (index: number): boolean => index === spans.length - 1 || spans[index + 1]!.paragraph !== spans[index]!.paragraph;
 
-  const mirrorLine = (line: MutableLine): MutableLine => ({
-    ...line,
-    fragments: line.fragments.map((fragment) => ({ ...fragment, x: line.width - fragment.x - fragment.width })),
-    caretStops: line.caretStops.map((stop) => ({ ...stop, x: line.width - stop.x })),
-  });
-
   const measured = spans.map((span, index) => {
     const paragraph = spacingFor(span.paragraph);
     const rightToLeft = paragraphRtl[span.paragraph] ?? false;
@@ -959,40 +953,35 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     const gaps = paragraph.align === 'justify' && boxWidth !== undefined && !lastOfParagraph(index)
       ? justifyGapEnds(content, span)
       : [];
-    const line = buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier, gaps);
-
-    if (gaps.length === 0) {
-      return { line: rightToLeft ? mirrorLine(line) : line, paragraph: paragraph.align, indent, justified: false, rightToLeft };
-    }
-
-    const available = Math.max(1, boxWidth! - indent);
+    let line = buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier, gaps);
+    const available = gaps.length > 0 ? Math.max(1, boxWidth! - indent) : 0;
     const slack = available - line.width;
+    // A line that already fills (or overflows) the measure cannot be stretched backwards.
+    const justified = gaps.length > 0 && slack > 0;
 
-    if (slack <= 0) {
-      // The line already fills (or overflows) the measure; there is nothing to
-      // distribute, and stretching backwards is not justification.
-      return { line: rightToLeft ? mirrorLine(line) : line, paragraph: paragraph.align, indent, justified: false, rightToLeft };
+    if (justified) {
+      const extra = slack / gaps.length;
+      line = {
+        ...line,
+        fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + extra * gapsPassed(gaps, fragment.start) })),
+        caretStops: line.caretStops.map((stop) => ({ ...stop, x: stop.x + extra * gapsPassed(gaps, stop.offset) })),
+        // The line now measures the full available width, because that is what
+        // it now is. Reporting the natural width here would let alignment,
+        // selection rects and the overflow check all read a line that is no
+        // longer on the canvas.
+        width: available,
+      };
     }
 
-    const extra = slack / gaps.length;
-    const justifiedLine: MutableLine = {
-      ...line,
-      fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + extra * gapsPassed(gaps, fragment.start) })),
-      caretStops: line.caretStops.map((stop) => ({ ...stop, x: stop.x + extra * gapsPassed(gaps, stop.offset) })),
-      // The line now measures the full available width, because that is what
-      // it now is. Reporting the natural width here would let alignment,
-      // selection rects and the overflow check all read a line that is no
-      // longer on the canvas.
-      width: available,
-    };
+    if (rightToLeft) {
+      line = {
+        ...line,
+        fragments: line.fragments.map((fragment) => ({ ...fragment, x: line.width - fragment.x - fragment.width })),
+        caretStops: line.caretStops.map((stop) => ({ ...stop, x: line.width - stop.x })),
+      };
+    }
 
-    return {
-      line: rightToLeft ? mirrorLine(justifiedLine) : justifiedLine,
-      paragraph: paragraph.align,
-      indent,
-      justified: true,
-      rightToLeft,
-    };
+    return { line, paragraph: paragraph.align, indent, justified, rightToLeft };
   });
 
   // A stack whose lines all advance by the document line height AND carries no

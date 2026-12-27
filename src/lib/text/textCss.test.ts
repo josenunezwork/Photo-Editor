@@ -48,6 +48,11 @@ describe('copied text markup', () => {
     expect(justifiedRtlSvg).toContain('x="420"');
     expect(justifiedRtlSvg).toContain('direction="rtl" text-anchor="start"');
 
+    // Blank lines inside RTL SVG handoff accumulate dy into the next non-empty line rather than collapsing.
+    const blankLineRtlSvg = textLayerSvg({ ...rtlLeft, fontSize: 20, lineHeight: 1.25, letterSpacing: 0, x: 20, y: 10, content: 'שלום, עולם!\n\nעוד שורה!' }, 'Hero', 300, 140);
+    expect(blankLineRtlSvg).toContain('<tspan x="20" dy="0">שלום, עולם!</tspan><tspan x="20" dy="50px">עוד שורה!</tspan>');
+    expect(blankLineRtlSvg).not.toContain('></tspan>');
+
     // Mixed-direction paragraphs emit `<p>` elements with per-paragraph `direction`; uniform RTL stays a flat `<div>`.
     expect(textLayerHtml(rtlLeft, 'Hero')).toBe('<div class="hero">שלום, עולם!</div>');
     expect(textLayerHtml({ ...text, align: 'left', content: 'Summer sale! 20%\nשלום, עולם!' }, 'Hero'))

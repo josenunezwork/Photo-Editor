@@ -1,4 +1,5 @@
 import { isTextBendActive, type Layer, type TextContent } from '@/model/Layer';
+import { canvasTextAlign, paragraphRunsRightToLeft } from './text';
 import { measureTextEditingLayout, textFrameBox } from './textFrame';
 
 /** The height a box needs for all of its words at its width, or null when it cannot be measured. */
@@ -57,8 +58,8 @@ export interface TextEdges { readonly left: number; readonly top: number; readon
 export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefined): TextContent {
   if (!edges || text.boxWidth !== undefined || !text.content || isTextBendActive(text.bend)) return text;
   const { x } = text;
-  // A justified line hangs from its left end until it has a box to fill.
-  const align = text.align === 'justify' ? 'left' : text.align;
+  // A justified line hangs from its reading-start edge (left for LTR, right for RTL) until it has a box to fill.
+  const align = canvasTextAlign(text.align, paragraphRunsRightToLeft(text.content));
   const toRight = edges.right - x, toLeft = x - edges.left, all = edges.right - edges.left;
   const room = align === 'left' ? toRight : align === 'right' ? toLeft : 2 * Math.min(toLeft, toRight);
   try {
