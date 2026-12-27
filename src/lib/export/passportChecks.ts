@@ -275,6 +275,11 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       text: fault ?? 'Plain, even background',
     });
 
+    // Biometric shadow-behind-head and face-lighting rules do not apply to job-application photos.
+    if (rule.id === 'application') {
+      return checks;
+    }
+
     // 4. Shadow behind head check: compare each side's halo directly outside the head against the open wall
     // further out on that same side, and skip when the outer background itself is patterned/uneven (e.g. foliage or scenery)
     // so neither smooth wall falloff nor busy backgrounds trigger a false head-shadow warning.
@@ -377,6 +382,9 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
   }
 
   // 5. Face lighting & side-to-side balance check (relative ratio so dark and fair skin tones are judged equally).
+  if (rule.id === 'application') {
+    return checks;
+  }
   const faceTopY = Math.max(0, Math.floor((framing.topLineFrac + (framing.chinLineFrac - framing.topLineFrac) * 0.22) * gridH));
   const faceBotY = Math.min(gridH - 1, Math.ceil((framing.chinLineFrac - (framing.chinLineFrac - framing.topLineFrac) * 0.08) * gridH));
   const headHalfW = Math.max(4, Math.round((framing.chinLineFrac - framing.topLineFrac) * gridH * 0.34));
