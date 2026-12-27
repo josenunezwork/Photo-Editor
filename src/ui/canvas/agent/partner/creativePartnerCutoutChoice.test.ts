@@ -84,6 +84,23 @@ describe('cleanObjectFinderMask and product-cutout helpers', () => {
     expect(cleaned[40 * w + 40]).toBe(255);
   });
 
+  it('solidifies soft interior dips deep inside foreground while preserving open holes and edge softness', () => {
+    const w = 128, h = 128;
+    const rgba = new Uint8Array(w * h * 4).fill(220);
+    const alpha = rectMask(w, h, 20, 20, 108, 108, 255);
+    // Soft interior dip (e.g. bright highlight on woven basket) deep inside foreground
+    alpha[64 * w + 64] = 175;
+    // Open handle hole must stay 0
+    for (let y = 34; y < 50; y += 1) for (let x = 34; x < 50; x += 1) alpha[y * w + x] = 0;
+    // Soft pixel right on the outer edge (distance 1 from background) stays soft
+    alpha[20 * w + 64] = 175;
+
+    const cleaned = cleanObjectFinderMask(alpha, w, h, rgba);
+    expect(cleaned[64 * w + 64]).toBe(255);
+    expect(cleaned[42 * w + 42]).toBe(0);
+    expect(cleaned[20 * w + 64]).toBe(175);
+  });
+
   it('opens a textured backdrop inside a dark ring when color and texture match the exterior', () => {
     const w = 160, h = 160;
     const rgba = new Uint8Array(w * h * 4);

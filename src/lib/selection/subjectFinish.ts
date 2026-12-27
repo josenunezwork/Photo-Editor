@@ -129,8 +129,7 @@ export async function finishFoundSubject(
     if (alpha?.length === width * height) result = { alpha, unsure: found?.unsure ?? true };
   }
   // First of all, so that what was taken for a person is seen to be headphones, and fur is not taken along with a jar.
-  // Object-finder masks already saw the whole object and opened trapped rings, so skip classical hue replacement.
-  const hue = result === found && !found?.fromObjectFinder ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
+  const hue = result === found ? findSubjectByHue(small) : null, told = hue && (found ? productByHue(hue, found.alpha, width, height, found.person === true) : hue.seed);
   if (hue && told) {
     const inTheDark = outlineLiesInTheDark(told, hue.width, hue.height, small);
     const alpha = inTheDark ? enlarged(fitDarkOutline(told, hue.width, hue.height, small), small.width, small.height, width, height) : await atFullSize(told, hue.width, hue.height, FAINT_EDGE);

@@ -212,6 +212,7 @@ export function cleanObjectFinderMask(
     dropDistantTinySpecks(out, width, height);
     clearDistantFaintGray(out, width, height);
   }
+  solidifyDeepInterior(out, width, height);
   return out;
 }
 
@@ -501,5 +502,32 @@ function clearDistantFaintGray(alpha: Uint8Array, width: number, height: number)
     const d2 = dist2[i]!;
     if (d2 >= radius2) alpha[i] = 0;
     else if (d2 > half2) alpha[i] = Math.round(a * Math.max(0, 1 - (Math.sqrt(d2) - half) / span));
+  }
+}
+
+/**
+ * Brings soft interior dips (>= 128, far from any background or opening pixel < 128) cleanly to 255 while keeping
+ * the soft-edge collar untouched, so full-size GPU edge refinement never erodes interior highlights into holes.
+ */
+function solidifyDeepInterior(alpha: Uint8Array, width: number, height: number): void {
+  const n = width * height;
+  const bgSites = new Uint8Array(n);
+  let hasBg = false;
+  for (let i = 0; i < n; i += 1) {
+    if (alpha[i]! < 128) { bgSites[i] = 1; hasBg = true; }
+  }
+  if (!hasBg) return;
+  const radius = Math.max(4, Math.round(Math.min(width, height) * 0.01));
+  const dist2 = squaredDistanceTransformInto(bgSites, width, height, new Int32Array(n));
+  const half = Math.max(1, radius >> 1);
+  const half2 = half * half;
+  const radius2 = radius * radius;
+  const span = Math.max(1, radius - half);
+  for (let i = 0; i < n; i += 1) {
+    const a = alpha[i]!;
+    if (a < 128 || a === 255) continue;
+    const d2 = dist2[i]!;
+    if (d2 >= radius2) alpha[i] = 255;
+    else if (d2 > half2) alpha[i] = Math.min(255, Math.round(a + (255 - a) * Math.min(1, (Math.sqrt(d2) - half) / span)));
   }
 }

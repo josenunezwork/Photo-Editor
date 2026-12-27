@@ -39,6 +39,20 @@ const MODELS = {
   },
 } as const;
 
+const cardClass = (over: HTMLElement | undefined, extra = '') =>
+  `border border-border bg-panel px-3 py-2 ${extra}` + (over ? 'absolute left-1/2 top-8 z-[17] w-max max-w-[92%] -translate-x-1/2 rounded shadow-lg' : 'max-w-full');
+
+// Native: the canvas around listens natively, and a press on Download is no press on the photo.
+function useStopCanvasPointerDown(ref: { readonly current: HTMLDivElement | null }, active: boolean): void {
+  useEffect(() => {
+    const node = ref.current;
+    if (!active || !node) return;
+    const keep = (event: Event) => { event.stopPropagation(); };
+    node.addEventListener('pointerdown', keep);
+    return () => { node.removeEventListener('pointerdown', keep); };
+  }, [active, ref]);
+}
+
 /** The one question before a small model's download, and how the download goes, over the photo it is for. */
 export function ModelQuestionCard({ model, onDownload, onStop, over, progress = { loaded: 0, total: 0 }, stage }: ModelQuestion) {
   if (model === 'subject') {
@@ -54,15 +68,7 @@ function SubjectObjectModelQuestionCard({ onDownload, onStop, over }: Pick<Model
   const card = useRef<HTMLDivElement | null>(null);
   const seat = useEditorNoticeSeat(), place = over ?? seat;
   const visible = Boolean(place) && (ask.state === 'ask' || ask.state === 'downloading' || ask.state === 'failed');
-
-  useEffect(() => {
-    const node = card.current;
-    if (!visible || !node) return;
-    // Native: the canvas around listens natively, and a press on Download is no press on the photo.
-    const keep = (event: Event) => { event.stopPropagation(); };
-    node.addEventListener('pointerdown', keep);
-    return () => { node.removeEventListener('pointerdown', keep); };
-  }, [visible]);
+  useStopCanvasPointerDown(card, visible);
 
   const ready = ask.state === 'on-device' || ask.state === 'allowed';
   useEffect(() => {
@@ -98,7 +104,7 @@ function SubjectObjectModelQuestionCard({ onDownload, onStop, over }: Pick<Model
   };
   return createPortal(<div
     aria-label="Stronger finder" data-menu-cutout-finder="true" onClickCapture={dropSecondPress} ref={card} role="group"
-    className={`border border-border bg-panel px-3 py-2 ${ASK_MODEL_LINE_ROOM} ` + (over ? 'absolute left-1/2 top-8 z-[17] w-max max-w-[92%] -translate-x-1/2 rounded shadow-lg' : 'max-w-full')}
+    className={cardClass(over, `${ASK_MODEL_LINE_ROOM} `)}
     style={over ? undefined : { height: 'auto', order: -1 }}
   >
     <ObjectModelAsk
@@ -115,15 +121,9 @@ function InlineModelQuestionCard({ model, onDownload, onStop, over, progress = {
   const words = MODELS[model];
   const here = progress.total > 0 && progress.loaded >= progress.total;
   const card = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const node = card.current;
-    // Native: the canvas around listens natively, and a press on Download is no press on the photo.
-    const keep = (event: Event) => { event.stopPropagation(); };
-    node?.addEventListener('pointerdown', keep);
-    return () => { node?.removeEventListener('pointerdown', keep); };
-  }, []);
   // First in the notices' own seat, so that none of them lies on it; over a dialog it hangs there by itself.
   const seat = useEditorNoticeSeat(), place = over ?? seat;
+  useStopCanvasPointerDown(card, Boolean(place));
   if (!place) return null;
   const stop = () => { words.no(); onStop(); };
   const ask: ObjectModelAskModel = {
@@ -134,7 +134,7 @@ function InlineModelQuestionCard({ model, onDownload, onStop, over, progress = {
   };
   return createPortal(<div
     aria-label={words.label} ref={card} role="group"
-    className={'border border-border bg-panel px-3 py-2 ' + (over ? 'absolute left-1/2 top-8 z-[17] w-max max-w-[92%] -translate-x-1/2 rounded shadow-lg' : 'max-w-full')}
+    className={cardClass(over)}
     style={over ? undefined : { height: 'auto', order: -1 }}
   >
     {stage === 'downloading' ? <div className="flex min-h-7 items-center gap-3 text-[12px] leading-4 text-primary">

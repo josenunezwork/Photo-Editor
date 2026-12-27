@@ -17,6 +17,14 @@ import type { Document } from '@/model/Document';
 let activeSource: Document | null = null;
 let cardShowing = false;
 
+function closeMenuCard(decline = false, clearSeat = true): void {
+  cardShowing = false;
+  activeSource = null;
+  if (decline) declineCutoutFinderPromptThisVisit();
+  else releaseCutoutFinderPrompt('menu');
+  if (clearSeat) askForModel(null);
+}
+
 /** Shows the one-time download question for a menu cut-out and calls `onReadyRerun` once if the person downloads it. */
 export function offerMenuCutoutFinderQuestion(sourceDoc: Document, onReadyRerun: () => void): boolean {
   if (objectModelAllowed() || !claimCutoutFinderPrompt('menu')) return false;
@@ -25,24 +33,9 @@ export function offerMenuCutoutFinderQuestion(sourceDoc: Document, onReadyRerun:
   askForModel({
     model: 'subject',
     stage: 'ask',
-    onDownload: () => {
-      cardShowing = false;
-      activeSource = null;
-      releaseCutoutFinderPrompt('menu');
-      askForModel(null);
-      onReadyRerun();
-    },
-    onStop: () => {
-      cardShowing = false;
-      activeSource = null;
-      declineCutoutFinderPromptThisVisit();
-      askForModel(null);
-    },
-    onReplaced: () => {
-      cardShowing = false;
-      activeSource = null;
-      releaseCutoutFinderPrompt('menu');
-    },
+    onDownload: () => { closeMenuCard(); onReadyRerun(); },
+    onStop: () => { closeMenuCard(true); },
+    onReplaced: () => { closeMenuCard(false, false); },
   });
   return true;
 }
@@ -50,30 +43,19 @@ export function offerMenuCutoutFinderQuestion(sourceDoc: Document, onReadyRerun:
 /** Dismisses an unanswered (or failed) menu prompt when the review/dialog closes, while letting an active download keep showing progress. */
 export function dismissUnansweredMenuCutoutFinderQuestion(): void {
   if (!cardShowing || currentObjectModelDownload() !== null) return;
-  cardShowing = false;
-  activeSource = null;
-  releaseCutoutFinderPrompt('menu');
-  askForModel(null);
+  closeMenuCard();
 }
 
 /** Clears an unanswered or failed menu prompt when the document changes or switches photos, while letting an active download keep showing progress. */
 export function dismissMenuCutoutFinderQuestionOnPhotoChange(nextDoc: Document | null): void {
-  if (!cardShowing || activeSource === null) return;
-  if (nextDoc === activeSource) return;
-  if (currentObjectModelDownload() !== null) return;
-  cardShowing = false;
-  activeSource = null;
-  releaseCutoutFinderPrompt('menu');
-  askForModel(null);
+  if (!cardShowing || activeSource === null || nextDoc === activeSource || currentObjectModelDownload() !== null) return;
+  closeMenuCard();
 }
 
 /** Dismisses the menu question cleanly on unmount if it is still up. */
 export function clearMenuCutoutFinderQuestion(): void {
   if (!cardShowing) return;
-  cardShowing = false;
-  activeSource = null;
-  releaseCutoutFinderPrompt('menu');
-  askForModel(null);
+  closeMenuCard();
 }
 
 export function resetMenuCutoutFinderQuestionForTests(): void {

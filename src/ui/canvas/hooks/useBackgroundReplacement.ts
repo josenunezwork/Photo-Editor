@@ -115,6 +115,11 @@ export function useBackgroundReplacement({
 
   const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
     { canClear = true, color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'canClear' | 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
+    // Returning from Mend Cut-Out with manual strokes supersedes any in-flight Download auto-rerun so hand edits are never wiped.
+    if (mended?.canUndo) {
+      cancelPendingFinderRef.current?.();
+      cancelPendingFinderRef.current = null;
+    }
     const present = () => {
       const { document: live, resourceBridge: bridge } = useEditorStore.getState();
       if (live !== source || !bridge) return;
