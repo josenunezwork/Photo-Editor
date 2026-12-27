@@ -11,7 +11,7 @@ import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt } from './photoSheet';
 export interface PhotoPress {
   /** The pointer moves over the canvas without a press, or it has left the canvas. `at` is null beside the photo. */
   readonly onHover: (at: Point | null, isHere: boolean) => void;
-  readonly onDown: (at: Point) => void;
+  readonly onDown: (at: Point, keys: { readonly shift: boolean; readonly alt: boolean }) => void;
   /** `isDrag` is false until the press has gone further than a click does. The point may lie beside the photo. */
   readonly onMove: (at: Point, isDrag: boolean) => void;
   readonly onUp: (isDrag: boolean) => void;
@@ -68,7 +68,7 @@ export function usePhotoPress(surface: RefObject<HTMLElement | null>, press: Pho
       const at = photoPointAt(event.clientX, event.clientY);
       if (held || !at || event.button !== 0 || !event.isPrimary) return;
       held = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, isDrag: false };
-      live.current.onDown(at);
+      live.current.onDown(at, { shift: event.shiftKey, alt: event.altKey });
     };
     const move = (event: PointerEvent) => {
       if (!held) {

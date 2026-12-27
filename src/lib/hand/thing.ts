@@ -1,6 +1,7 @@
 import type { HandStroke, HandTool } from './contract';
 import { withHair } from './hair';
 import { LINEAR, type HandPatch } from './patch';
+import type { HandPorts } from './play';
 import { rimOf, type HandRim } from './rim';
 import { cornersOf, cropped, fadeOver, rectAround, type HandCover, type HandRect } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
@@ -14,7 +15,7 @@ const LEAST_OUTLINE = 40;
 const BEYOND = 40;
 
 /** The closed outlines of a shape, around it and around its holes, the shape always on the same side of the way. */
-function outlinesOf({ rect: { x: left, y: top, w, h }, data }: HandCover, photo: HandPhoto): HandPoint[][] {
+export function outlinesOf({ rect: { x: left, y: top, w, h }, data }: HandCover, photo: HandPhoto): HandPoint[][] {
   const x0 = left > 0 ? 0 : -BEYOND, y0 = top > 0 ? 0 : -BEYOND, x1 = left + w < photo.width ? w : w + BEYOND, y1 = top + h < photo.height ? h : h + BEYOND, wide = x1 - x0 + 1, next = new Int32Array(2 * wide * (y1 - y0 + 1)).fill(-1);
   const at = (x: number, y: number) => (x < x0 || y < y0 || x >= x1 || y >= y1 ? 0 : data[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]!);
   // Between four neighboring pixels the outline crosses from one side to another. Sides are numbered: above a pixel's middle 2i, left of it 2i + 1.
@@ -78,14 +79,24 @@ function joined(thing: HandThing, margin: number, scale: number, photo: HandPhot
  * A thing as the app's object finder outlined it, ready to work on: along all its outlines, holes too, every pixel gets
  * its exact share, or the whole fades out over `soft` pixels. With `hair` its rim is read strand by strand that far.
  */
-export function coverOfThing(photo: HandPhoto, thing: HandThing, soft: number, scale: number, hair = 0): { readonly line: readonly HandPoint[]; readonly cover: HandCover | null; readonly mix: HandRim['mix'] } {
+export async function coverOfThing(
+  photo: HandPhoto,
+  thing: HandThing,
+  soft: number,
+  scale: number,
+  hair = 0,
+  ports?: HandPorts,
+  signal?: AbortSignal,
+): Promise<{ readonly line: readonly HandPoint[]; readonly cover: HandCover | null; readonly mix: HandRim['mix']; readonly hasRim: HandRim['has'] | null }> {
   const cover = joined(thing, Math.ceil(Math.max(8 * Math.max(1, scale), soft + 2)), scale, photo), none = () => null;
-  if (!cover) return { line: [], cover, mix: none };
+  if (!cover) return { line: [], cover, mix: none, hasRim: null };
   const long = (line: readonly HandPoint[]) => line.reduce((sum, p, i) => { const q = line[(i || line.length) - 1]!; return sum + Math.hypot(p.x - q.x, p.y - q.y); }, 0);
   const outlines = outlinesOf(cover, photo).map((line) => ({ line: calmed(line, scale), long: long(line) })).filter((one) => one.long >= LEAST_OUTLINE * scale).sort((a, b) => b.long - a.long), line = outlines[0]?.line ?? [];
-  if (soft > 3 * Math.max(1, scale)) return { line, cover: { rect: cover.rect, data: fadeOver(cover.data, cover.rect.w, cover.rect.h, soft) }, mix: none };
-  if (hair && outlines.length) return { line, cover: withHair(photo, cover, outlines.map((one) => one.line), hair), mix: none };
-  return outlines.length ? { line, ...rimOf(photo, outlines.map((one) => one.line), cover, scale) } : { line, cover, mix: none };
+  if (soft > 3 * Math.max(1, scale)) return { line, cover: { rect: cover.rect, data: fadeOver(cover.data, cover.rect.w, cover.rect.h, soft) }, mix: none, hasRim: null };
+  if (hair && outlines.length) return { line, cover: await withHair(photo, cover, outlines.map((one) => one.line), hair, ports?.hair, signal), mix: none, hasRim: null };
+  if (!outlines.length) return { line, cover, mix: none, hasRim: null };
+  const rim = rimOf(photo, outlines.map((one) => one.line), cover, scale);
+  return { line, cover: rim.cover, mix: rim.mix, hasRim: rim.has };
 }
 
 /** The same thing with all of its blurred rim, for taking it off. */
@@ -106,16 +117,16 @@ function anew(tool: HandTool, was: Rgb, became: Rgb): ((own: Rgb) => Rgb) | null
 }
 
 /** What a stroke changed, kept on the things it names, or, where it names none, on all that lies beside those that stay as they are. */
-export function confined(photo: HandPhoto, { rect, data }: HandPatch, { on, off }: HandThing, { tool, hair, scale }: HandStroke): HandPatch | null {
+export async function confined(photo: HandPhoto, { rect, data }: HandPatch, { on, off }: HandThing, { tool, hair, scale }: HandStroke, ports?: HandPorts, signal?: AbortSignal): Promise<HandPatch | null> {
   const near = rectAround(cornersOf(rect), Math.max(SEEN_AROUND, hair * 4), photo)!, here = (covers: readonly HandCover[]) => covers.flatMap((cover) => cropped(cover, near) ?? []), beside = !on.length;
-  const { cover, mix } = coverOfThing(photo, beside ? { on: here(off), off: [] } : { on: here(on), off: here(off) }, 0, scale, hair), kept = data.slice(), colors = LINEAR;
+  const { cover, mix, hasRim } = await coverOfThing(photo, beside ? { on: here(off), off: [] } : { on: here(on), off: here(off) }, 0, scale, hair, ports, signal), kept = data.slice(), colors = LINEAR;
   let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     const i = (y * rect.w + x) * 4, u = x + rect.x - (cover?.rect.x ?? 0), v = y + rect.y - (cover?.rect.y ?? 0);
     if (!data[i + 3]) continue;
     const at = cover && u >= 0 && v >= 0 && u < cover.rect.w && v < cover.rect.h ? v * cover.rect.w + u : -1, there = at < 0 ? 0 : cover!.data[at]!, part = beside ? 1 - there : there;
     let shared: Rgb | null = null;
-    if (part > 0.004 && part < 0.996) {
+    if (part > 0.004 && part < 0.996 && hasRim?.(at)) {
       const p = ((y + rect.y) * photo.width + x + rect.x) * 4, linear = (of: ArrayLike<number>, k: number): Rgb => [colors[of[k]!]!, colors[of[k + 1]!]!, colors[of[k + 2]!]!], change = anew(tool, linear(photo.data, p), linear(data, i));
       shared = change && mix(at, change, data[i + 3]! / 255, beside);
     }

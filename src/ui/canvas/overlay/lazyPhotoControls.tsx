@@ -3,10 +3,11 @@
  * load with the editor's bars and panels: once the Hub is idle, or as soon as someone points at a photo. Once loaded they
  * draw in the same frame as their host, as if imported.
  */
-import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
+import { Suspense, useEffect, useRef, type ComponentProps, type ComponentType } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
+import { usePaintByNumbersDialog } from '@/lib/shell/paintByNumbersState';
 import { useLineUpPhotosDialog } from '@/lib/shell/lineUpPhotosState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
@@ -16,6 +17,7 @@ import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useQuietThingDialog } from '@/lib/shell/quietThingState';
 import { usePutOnSurfaceRequest } from '@/lib/shell/putOnSurfaceRequest';
+import { useColorOldPhotoDialog } from '@/lib/shell/colorOldPhotoState';
 import { useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
@@ -42,9 +44,11 @@ const MoveThing = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/canvas/clean-page-lazy/CleanPageDialog')).CleanPageDialog }), 'Clean Up a Page', 'dialog', { widthClass: 'w-[min(1040px,calc(100vw-24px))]', rows: 6 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
+const PaintByNumbers = retryableSurface(async () => ({ default: (await import('@/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog')).PaintByNumbersDialog }), 'Paint by Numbers', 'dialog', { rows: 5 });
 const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/canvas/screenshot-lazy/ScreenshotDialog')).ScreenshotDialog }), 'Screenshot', 'dialog', { rows: 5 });
 const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
+const ColorOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog')).ColorOldPhotoDialog }), 'Color an Old Photo', 'dialog', { rows: 5 });
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
 const QuietThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/quiet-thing-lazy/QuietThingDialog')).QuietThingDialog }), 'Quiet a Thing', 'dialog', { rows: 4 });
 const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 5 });
@@ -92,21 +96,31 @@ function useSizeWatch(): void {
   }, [linked]);
 }
 
+/** Windows that load when they are first asked for, and then stay to keep their state. */
+const WINDOWS = [
+  [useAnotherSizeDialog, AnotherSize],
+  [useCleanPageDialog, CleanPage],
+  [useAddLightDialog, AddLight],
+  [usePaintByNumbersDialog, PaintByNumbers],
+  [useScreenshotStudio, Screenshot],
+  [useLineUpPhotosDialog, LineUpPhotos],
+  [useRestoreOldPhotoDialog, RestoreOldPhoto],
+  [useColorOldPhotoDialog, ColorOldPhoto],
+  [useSkyMoodDialog, SkyMood],
+  [useQuietThingDialog, QuietThing],
+  [useTurnIntoShapesDialog, TurnIntoShapes],
+  [useChooseByEyeDialog, ChooseByEye],
+  [useTouchUpPortraitDialog, TouchUpPortrait],
+] as const;
+
+function WhenAsked({ useAsked, Window }: { readonly useAsked: (of: (state: { readonly asked: boolean }) => boolean) => boolean; readonly Window: ComponentType }) {
+  return useAsked((state) => state.asked) ? <Suspense fallback={null}><Window /></Suspense> : null;
+}
+
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest(), onSurface = usePutOnSurfaceRequest(), moves = useMoveThing((state) => state.documentId);
-  const anotherSize = useAnotherSizeDialog((state) => state.asked);
-  const cleanPage = useCleanPageDialog((state) => state.asked);
-  const addLight = useAddLightDialog((state) => state.asked);
-  const screenshot = useScreenshotStudio((state) => state.asked);
-  const lineUpPhotos = useLineUpPhotosDialog((state) => state.asked);
-  const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
-  const skyMood = useSkyMoodDialog((state) => state.asked);
-  const quietThing = useQuietThingDialog((state) => state.asked);
-  const turnIntoShapes = useTurnIntoShapesDialog((state) => state.asked);
-  const chooseByEye = useChooseByEyeDialog((state) => state.asked);
-  const touchUpPortrait = useTouchUpPortraitDialog((state) => state.asked);
   const backgroundBlur = useBackgroundBlurRequests((state) => state.requests > 0);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
@@ -119,17 +133,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
       {onSurface ? <Suspense fallback={null}><PutOnSurface key={onSurface.layerId} request={onSurface} /></Suspense> : null}
       {moves ? <Suspense fallback={null}><MoveThing documentId={moves} key={moves} /></Suspense> : null}
-      {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
-      {cleanPage ? <Suspense fallback={null}><CleanPage /></Suspense> : null}
-      {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
-      {screenshot ? <Suspense fallback={null}><Screenshot /></Suspense> : null}
-      {lineUpPhotos ? <Suspense fallback={null}><LineUpPhotos /></Suspense> : null}
-      {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
-      {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
-      {quietThing ? <Suspense fallback={null}><QuietThing /></Suspense> : null}
-      {turnIntoShapes ? <Suspense fallback={null}><TurnIntoShapes /></Suspense> : null}
-      {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}
-      {touchUpPortrait ? <Suspense fallback={null}><TouchUpPortrait /></Suspense> : null}
+      {WINDOWS.map(([useAsked, Window], at) => <WhenAsked key={at} useAsked={useAsked} Window={Window} />)}
       {backgroundBlur ? <Suspense fallback={null}><BackgroundBlur /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>

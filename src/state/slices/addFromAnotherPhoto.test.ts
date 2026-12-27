@@ -31,7 +31,7 @@ async function place(gain: number, shadowX: number, ink: number): Promise<PlaceF
       data: Float32Array.from({ length: 24 }, (_, at) => ((Math.floor(at / 3) >> (at % 3)) & 1) * gain),
     }),
     blur: 1.5, grain: null,
-    shadow: { at: { x: shadowX, y: 200, w: 60, h: 20 }, data: new Uint8Array(6 * 2 * 4).fill(ink), width: 6, height: 2, opacity: 0.9 },
+    shadow: { at: { x: shadowX, y: 200, w: 60, h: 20 }, data: new Uint8Array(6 * 2 * 4).fill(ink), width: 6, height: 2 },
   };
 }
 
@@ -50,8 +50,8 @@ describe('a thing from another photo', () => {
     const [, shadow, thing] = layers();
     expect(thing).toMatchObject({ id: dog.id, name: 'Dog', maskProperties: { feather: 1.5 } });
     expect(thing!.effects.map(({ type }) => type)).toEqual(['gaussian-blur', '3d-lut']);
-    expect(shadow).toMatchObject({ offset: { x: 110, y: 200 }, size: { w: 60, h: 20 }, opacity: 0.9 });
-    // Both are chosen, so they move as one.
+    expect(shadow).toMatchObject({ offset: { x: 110, y: 200 }, size: { w: 60, h: 20 }, opacity: 1 });
+    // Both are chosen, so they move as one, and equally strong, so the Layers panel shows one opacity for them.
     expect(editor().selectedLayerIds).toEqual([shadow!.id, thing!.id]);
 
     editor().undo();

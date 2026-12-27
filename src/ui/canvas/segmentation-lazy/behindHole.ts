@@ -95,10 +95,17 @@ export class BehindHole {
     return next;
   }
 
-  private async lookNow(view: Uint8Array, { signal, onProgress, mayDownload }: BehindHoleOptions): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
-    // The people model is part of the app: that it runs here on the graphics card says the other will, before anything is downloaded.
-    if ((await this.people.initialize(signal)).backend !== 'webgpu') throw new PromptSegmentationUnavailableError('cpu-only');
-    if (somebodyAtEdge(view, await this.people.classScores(halved(view), signal))) return null;
+  /** Downloads (with `mayDownload`) and compiles the fill model on WebGPU without reading a photo. */
+  prepare(options: BehindHoleOptions): Promise<void> {
+    const next = this.last.then(async () => {
+      if ((await this.people.initialize(options.signal)).backend !== 'webgpu') throw new PromptSegmentationUnavailableError('cpu-only');
+      await this.ensureReady(options);
+    });
+    this.last = next.catch(() => undefined);
+    return next;
+  }
+
+  private async ensureReady({ signal, onProgress, mayDownload }: BehindHoleOptions): Promise<{ readonly module: LiteRt; readonly model: Model }> {
     if (!this.ready) {
       const { fill: file } = await loadModelFiles({ fill: FILL_MODEL_FILE }, { signal, onProgress, mayDownload });
       this.ready = (async () => {
@@ -107,7 +114,15 @@ export class BehindHole {
       })();
       this.ready.catch(() => { this.ready = null; });
     }
-    const { module, model } = await this.ready;
+    return this.ready;
+  }
+
+  private async lookNow(view: Uint8Array, options: BehindHoleOptions): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+    const { signal } = options;
+    // The people model is part of the app: that it runs here on the graphics card says the other will, before anything is downloaded.
+    if ((await this.people.initialize(signal)).backend !== 'webgpu') throw new PromptSegmentationUnavailableError('cpu-only');
+    if (somebodyAtEdge(view, await this.people.classScores(halved(view), signal))) return null;
+    const { module, model } = await this.ensureReady(options);
     signal.throwIfAborted();
     const tensor = new module.Tensor(fillModelInput(view), [1, 4, VIEW_SIZE, VIEW_SIZE]);
     const outputs = await model.run(tensor).finally(() => { tensor.delete(); });

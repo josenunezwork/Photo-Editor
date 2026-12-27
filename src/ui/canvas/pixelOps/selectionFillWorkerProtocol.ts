@@ -1,6 +1,14 @@
 /** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
 export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing';
 
+/** Below this alpha a pixel's colour says little, so it is not copied from unless nothing more solid is around. */
+export const SOLID_ALPHA = 250;
+
+/** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
+export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
+  return kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
+}
+
 export interface SelectionFillWorkerRequest {
   readonly kind: SelectionFillKind;
   readonly width: number;

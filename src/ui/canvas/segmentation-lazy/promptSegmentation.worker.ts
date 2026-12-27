@@ -87,6 +87,10 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       post({ id, kind: 'behind-hole', picture }, picture ? [picture.buffer] : []);
       return;
     }
+    case 'prepare-fill':
+      await (behindHole ??= new BehindHole(peopleFor(request.wasmUrl))).prepare({ signal, onProgress, mayDownload: request.download === true });
+      post({ id, kind: 'ready' });
+      return;
     case 'release':
       await runtime?.release();
       post({ id, kind: 'ready' });
