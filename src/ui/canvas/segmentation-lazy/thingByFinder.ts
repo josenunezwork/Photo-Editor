@@ -24,11 +24,13 @@ export interface PhotoForFinder {
   readAt(edge: number): Promise<Pixels | null>;
 }
 
-let last: { readonly compositor: Compositor; readonly witness: NonNullable<ReturnType<Compositor['captureCompositeReadbackWitness']>>; readonly name: string } | null = null;
+let last: { readonly compositor: Compositor; readonly witness: NonNullable<ReturnType<Compositor['captureCompositeReadbackWitness']>>; readonly name: string } | null = null, looks = 0;
 /** The name of a photo as it looks now. A selection makes a new revision of the document but leaves its pixels, and so keeps the name. The first one is that of Ask's Point. */
 export function nameForFinder(compositor: Compositor, photo: Document): string {
   if (last?.compositor === compositor && compositor.compositeReadbackWitnessMatches(last.witness, photo)) return last.name;
-  const witness = compositor.captureCompositeReadbackWitness(photo), name = `${photo.id}:${photo.revision}:${ASK_OBJECT_SELECTOR_EDGE}`;
+  const witness = compositor.captureCompositeReadbackWitness(photo), first = `${photo.id}:${photo.revision}:${ASK_OBJECT_SELECTOR_EDGE}`;
+  // Drawn anew without a new revision, as while a large photo still arrives: what was read before is not this look of it.
+  const name = witness && last?.name.startsWith(first) ? `${first}:${(looks += 1).toString()}` : first;
   last = witness && { compositor, witness, name };
   return name;
 }
@@ -40,10 +42,18 @@ const frameOf = async ({ readAt }: PhotoForFinder, edge: number): Promise<Prompt
 /** The person's yes comes first: without it the finder is not here, and asking its worker would only cost time. */
 const isHere = async (): Promise<boolean> => promptObjectModelAllowed() && !askObjectSelectorDeclined() && await promptSegmentationClient().isCached();
 
-/** Asks the finder about a photo it has read. It holds one at a time, and Ask may have given it another since: then it reads this one again. */
+/** Answers that say nothing about the photo: it is not held, or the finder broke off and starts anew when it is asked again. */
+const NO_ANSWER: readonly string[] = ['not-encoded', 'failed', 'offline'];
+/** Asks the finder about a photo it has read. It holds one at a time, and Ask may give it another at any moment: then it reads this one again. */
 async function askHeld<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(photo: PhotoForFinder, ask: () => Promise<T>): Promise<T> {
-  const answer = await ask(), frame = !answer.ok && answer.reason === 'not-encoded' ? await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE) : null;
-  return frame && (await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false })).ok ? ask() : answer;
+  let answer = await ask();
+  for (let again = 0; again < 2 && !answer.ok && NO_ANSWER.includes(answer.reason); again += 1) {
+    const frame = await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE);
+    if (!frame) break;
+    await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false });
+    answer = await ask();
+  }
+  return answer;
 }
 
 /** Cells along each side of the grid on which the finder is asked what lies beyond a thing's ends, and whether it holds the photo. */
@@ -68,7 +78,7 @@ async function addEnds(photo: PhotoForFinder, alpha: Uint8Array, width: number, 
     return { area, l, r, t, b };
   };
   const thing = boxOf(on), pieceAt = async (point: { readonly x: number; readonly y: number }, output: { readonly width: number; readonly height: number }) => {
-    const told = signal.aborted ? null : await promptSegmentationClient().decode({ sampleKey: photo.name, mode: 'stroke', points: [{ x: point.x * output.width / ENDS, y: point.y * output.height / ENDS }], output, signal });
+    const told = signal.aborted ? null : await askHeld(photo, () => promptSegmentationClient().decode({ sampleKey: photo.name, mode: 'stroke', points: [{ x: point.x * output.width / ENDS, y: point.y * output.height / ENDS }], output, signal }));
     return told?.ok ? told.value.alpha : null;
   };
   for (const end of clickContactSeeds(Float32Array.from(on, v => v - 0.5), { x: at.x * ENDS / width, y: at.y * ENDS / height }, ENDS, ENDS)) {
