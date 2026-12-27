@@ -107,6 +107,7 @@ import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY, projectLookStateWord } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { goThroughProjectShopReady } from './projectGoThrough';
 import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
@@ -4120,7 +4121,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
       {shopReady?.projectId === project.id ? <Suspense fallback={null}>
-        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} notify={actions?.showToast} onClose={() => setShopReady(null)} />
+        <ProjectShopReadyDialog project={project} refIds={shopReady.refIds} notify={actions?.showToast} onClose={() => setShopReady(null)} onGoThrough={(ref, all) => goThroughProjectShopReady(project, ref, all, handleOpenDocument).then(opened => { if (opened) setShopReady(null); return opened; })} />
       </Suspense> : null}
       {consistencyOpen && consistencyCheck ? <Suspense fallback={null}>
         <ConsistencyDialog project={project} selectedIds={consistencyCheck.selectedIds} askAvailable={__AGENT_RUNS__}

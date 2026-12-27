@@ -4,6 +4,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { sortDocuments } from '@/ui/projects/browserModel';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
+import { goThroughAfter, matchingGoThrough } from '@/ui/projects/projectGoThrough';
 import { lastShownOrder } from '@/ui/projects/projectShownOrder';
 
 /**
@@ -17,7 +18,7 @@ export function nextProjectPhoto(project: LibraryProject, refId: string): Librar
   if (![...unsaved].some(id => id !== refId)) return photoAfter(project, refId);
   const last = lastShownOrder(project.id);
   const shown = last?.createdAt === project.createdAt ? last.shown.map(ref => ref.id) : [];
-  const order = [...new Set([...shown, ...sortDocuments(project.documents, readProjectGridView(project.id).sort).map(ref => ref.id)])];
+  const order = [...new Set([...(matchingGoThrough(project)?.refIds ?? []), ...shown, ...sortDocuments(project.documents, readProjectGridView(project.id).sort).map(ref => ref.id)])];
   const at = order.indexOf(refId);
   const next = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(id => unsaved.has(id));
   return project.documents.find(ref => ref.id === next && ref.source.kind !== 'placeholder') ?? photoAfter(project, refId);
@@ -25,6 +26,11 @@ export function nextProjectPhoto(project: LibraryProject, refId: string): Librar
 
 /** The photo after `refId`, or null on the last one. A reject the grid shows is a stop like any other. */
 function photoAfter(project: LibraryProject, refId: string): LibraryDocumentRef | null {
+  const goingThrough = matchingGoThrough(project);
+  if (goingThrough) {
+    const next = goThroughAfter(project, goingThrough, refId);
+    if (next !== undefined) return next;
+  }
   const sorted = sortDocuments(project.documents, readProjectGridView(project.id).sort);
   const openable = (order: readonly LibraryDocumentRef[]) => order.filter(ref => ref.source.kind !== 'placeholder' || ref.id === refId);
   const after = (order: readonly LibraryDocumentRef[]) => {

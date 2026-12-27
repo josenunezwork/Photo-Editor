@@ -80,8 +80,9 @@ again in this or another project. A look can also be saved to a file and
 ### Make a whole project shop-ready
 
 **Project options ▸ Make Shop-Ready** puts every product on a white square at the same size, with a soft shadow. It
-starts at once and shows each photo as it is done. **Undo All** puts everything back. A photo with a doubtful cut-out, or
-with layers of its own, stays as it was and is listed.
+starts at once, leaves out photos you have already edited, and shows each photo as it is done. **Undo All** puts
+everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
+listed photo to open it ready to mend and step through the rest with **Save & Next Photo**.
 
 ![Eight products in a project, each on a white square at the same size](../screenshots/shop-ready.webp)
 
