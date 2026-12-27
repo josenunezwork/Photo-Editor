@@ -150,6 +150,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
+  // 2026-12-26: Move a Thing builds its shadow mask, fill inputs and cut-out layers here (~10.0 kB esbuild gzip-9).
+  'worker-lazy/liftThing.worker': 14 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/inFrontEdge.worker': 5 * KB,
   'worker-lazy/quietThingMask.worker': 5 * KB,

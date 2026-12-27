@@ -3,11 +3,8 @@ import { linearLuma709, srgbToLinear } from '@/lib/color/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { enlargeMask, ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
-import type { OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 import type { CutThing } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
-/** Long side of the picture a shadow is looked for in. */
-const LOOK_EDGE = 1024;
 /** Of its pixels: over how many a shadow's edge goes over into the ground. */
 export const FAINT = 14;
 /** Of its pixels: over how many the grain is evened out, how wide a gap in a shadow is closed, and how far it is followed on plain ground. */
@@ -35,8 +32,12 @@ export interface MayBeShadow { readonly mask: Uint8Array; readonly width: number
 export interface Cells { readonly columns: number; readonly rows: number; readonly w: number; readonly h: number }
 
 /** What is darker than the ground round the thing and touches it: its shadow, or something else that is dark. */
-export function darkBeside(photo: OtherPhoto, cut: CutThing, photoWidth: number): MayBeShadow | null {
-  const source = photo.read(LOOK_EDGE), { data, height, width } = source, zoom = photoWidth / width;
+export function darkBesideIn(
+  source: { readonly data: Uint8Array | Uint8ClampedArray; readonly width: number; readonly height: number },
+  cut: CutThing,
+  photoWidth: number,
+): MayBeShadow | null {
+  const { data, height, width } = source, zoom = photoWidth / width;
   const core = new Uint8Array(width * height).map((_, i) => {
     const column = i % width, x = Math.floor((column + 0.5) * zoom) - cut.at.x, y = Math.floor(((i - column) / width + 0.5) * zoom) - cut.at.y;
     return x >= 0 && y >= 0 && x < cut.width && y < cut.height && cut.mask[y * cut.width + x]! >= 0.5 ? 255 : 0;
@@ -72,11 +73,11 @@ export function shadePlace(mask: Uint8Array, { columns, h, rows, w }: Cells): Fl
 
 /**
  * The shadow in `dark`: where the photo is the ground that was drawn there, only darker; a dark sofa behind the thing is
- * drawn as dark as it is. `dark`, `thing` and `mask` are in cells. `strength` is the share of the light that is taken from
- * each pixel, and `all` tells whether `dark` was all shadow. Null when there is none.
+ * drawn as dark as it is. `dark`, `thing`, `mask` and `strength` are in cells, where `strength` is the share of the light
+ * taken from each cell. Null when there is none.
  */
-export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array, drawn: Uint8Array, cells: Cells): { mask: Uint8Array; strength: Float32Array; all: boolean } | null {
-  const { columns, h, rows, w } = cells, photo = lightOf(before, cells), ground = lightOf(drawn, cells);
+export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array, drawn: Uint8Array, cells: Cells): { mask: Uint8Array; strength: Float32Array } | null {
+  const { columns, rows } = cells, photo = lightOf(before, cells), ground = lightOf(drawn, cells);
   const smooth = (plane: Float32Array) => ensureFeatheredAreaMask(plane, columns, rows, { featherRadiusPx: SOFT });
   // Read beside the thing, and so carried on under its edge from there.
   const light = (data: Float32Array) => smooth(Float32Array.from(thing, (on, i) => (on ? 0 : linearLuma709(data[i * 3]!, data[i * 3 + 1]!, data[i * 3 + 2]!))));
@@ -98,5 +99,5 @@ export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array
   });
   if (!sure.some(Boolean)) return null;
   const whole = Uint8Array.from(labels, (label) => Number(label > 0 && sure[label - 1]!)), mask = dark.includes(ON) ? dilate(whole, columns, rows, FAINT) : whole, edge = smooth(Float32Array.from(mask));
-  return { mask, strength: enlargeMask(left.map((share, i) => Math.max(0, 1 - share) * edge[i]!), columns, rows, w, h), all: dark.every((on, i) => !on || mask[i]! > 0) };
+  return { mask, strength: left.map((share, i) => Math.max(0, 1 - share) * edge[i]!) };
 }
