@@ -105,7 +105,7 @@ export function summarizeBatchExportOutput(
       outcomes[output.outcome] += 1;
       known += 1;
       const longEdge = Math.max(width, height);
-      if (target !== null && longEdge < target) {
+      if (!settings.canvas && target !== null && longEdge < target) {
         smaller += 1;
         largestEnlargeFactor = Math.max(largestEnlargeFactor, target / longEdge);
       }

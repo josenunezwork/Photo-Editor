@@ -56,6 +56,10 @@ describe('enlargeToSquare planning and settings', () => {
     expect(unknown.smaller).toBe(0);
     expect(unknown.unknown).toBe(3);
     expect(batchExportOutputHelp(unknown, COPY.squareEnlargeHelp)).toContain('enlarges smaller photos');
+
+    const withCanvas = summarizeBatchExportOutput(refs, { ...enlargeSquare2000, canvas: { width: 2000, height: 2000 } }, { originalsUnknown: false });
+    expect(withCanvas.smaller).toBe(0);
+    expect(withCanvas.enlargeToSquare).toBe(false);
   });
 
   it('normalizes enlargeToSquare strictly and carries it through presets, second size, and quick export', () => {

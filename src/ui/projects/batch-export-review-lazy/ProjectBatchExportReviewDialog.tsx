@@ -712,7 +712,7 @@ export function ProjectBatchExportReviewDialog({
   [activeDocuments, draft, usesSavedAppearance]);
   // Two square sizes carry enlargeToSquare to both folders, so the toggle summarizes the larger square.
   const enlargeSummary = useMemo(() => {
-    if (draft.longEdgePreset !== 'square' || !outputSummary) return null;
+    if (draft.canvas || draft.longEdgePreset !== 'square' || !outputSummary) return null;
     if (!twoSizes || secondEdge === null || outputSummary.target === null || secondEdge <= outputSummary.target) {
       return outputSummary;
     }
@@ -1493,7 +1493,7 @@ export function ProjectBatchExportReviewDialog({
               type="button"
             >
               {draft.enlargeToSquare
-                ? COPY.enlargeSquare.keepSize(enlargeSummary.unknown > 0 ? 0 : enlargeSummary.smaller)
+                ? COPY.enlargeSquare.keepSize(enlargeSummary.unknown > 0 ? enlargeSummary.total : enlargeSummary.smaller)
                 : COPY.enlargeSquare.enlarge(enlargeSummary.smaller)}
             </button>
           </div>
