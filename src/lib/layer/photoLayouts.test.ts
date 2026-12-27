@@ -12,7 +12,7 @@ const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 describe('collage layouts', () => {
-  it('offers four or more layouts for every count from two to nine', () => {
+  it('offers four or more layouts for every count from two to twenty', () => {
     for (let count = LAYOUT_LEAST; count <= LAYOUT_MOST; count += 1) expect(layoutsForCount(count).length).toBeGreaterThanOrEqual(4);
   });
 

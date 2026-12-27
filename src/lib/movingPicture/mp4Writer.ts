@@ -15,6 +15,20 @@ export interface Mp4Sample {
   readonly isKey: boolean;
 }
 
+export interface Mp4AudioSample {
+  readonly data: Uint8Array;
+  readonly durationTicks: number;
+}
+
+export interface Mp4AudioTrack {
+  readonly sampleRate: number;
+  readonly channelCount: number;
+  /** Raw ISO 14496-3 AudioSpecificConfig bytes (2 bytes for AAC-LC). */
+  readonly audioSpecificConfig: Uint8Array;
+  readonly samples: readonly Mp4AudioSample[];
+  readonly bitrate?: number;
+}
+
 export interface Mp4WriteOptions {
   readonly width: number;
   readonly height: number;
@@ -22,6 +36,8 @@ export interface Mp4WriteOptions {
   readonly samples: readonly Mp4Sample[];
   readonly avcC: Uint8Array;
   readonly colorSpace: Mp4ColorSpace;
+  /** Optional AAC audio track muxed alongside the video track. */
+  readonly audio?: Mp4AudioTrack | null;
   /** Optional UTF-8 XMP metadata packet (written as a standard top-level Adobe XMP `uuid` box). */
   readonly xmpPacket?: string | null;
 }
@@ -187,9 +203,116 @@ function buildColr(colorSpace: Mp4ColorSpace): Uint8Array {
   ]);
 }
 
-function buildMoov(options: Mp4WriteOptions, chunkOffset: number): Uint8Array {
-  const { width, height, timescale, samples, avcC, colorSpace } = options;
-  const totalDuration = samples.reduce((sum, sample) => sum + Math.max(1, Math.round(sample.durationTicks)), 0);
+function buildAudioStts(samples: readonly Mp4AudioSample[]): Uint8Array {
+  const runs: Array<{ count: number; delta: number }> = [];
+  for (const sample of samples) {
+    const delta = Math.max(1, Math.round(sample.durationTicks));
+    const prev = runs[runs.length - 1];
+    if (prev && prev.delta === delta) prev.count += 1;
+    else runs.push({ count: 1, delta });
+  }
+  const parts: Uint8Array[] = [u32(runs.length)];
+  for (const run of runs) parts.push(u32(run.count), u32(run.delta));
+  return fullBox('stts', 0, 0, parts);
+}
+
+function buildAudioStsz(samples: readonly Mp4AudioSample[]): Uint8Array {
+  const parts: Uint8Array[] = [u32(0), u32(samples.length)];
+  for (const sample of samples) parts.push(u32(sample.data.byteLength));
+  return fullBox('stsz', 0, 0, parts);
+}
+
+function descriptor(tag: number, payload: Uint8Array): Uint8Array {
+  const len = payload.byteLength;
+  const header = len < 128
+    ? new Uint8Array([tag, len])
+    : new Uint8Array([tag, 0x80 | ((len >>> 7) & 0x7f), len & 0x7f]);
+  return concatenateBytes([header, payload]);
+}
+
+function buildAudioTrack(audio: Mp4AudioTrack, movieTimescale: number, chunkOffset: number): {
+  readonly trak: Uint8Array;
+  readonly movieDuration: number;
+} {
+  const mediaDuration = audio.samples.reduce((sum, s) => sum + Math.max(1, Math.round(s.durationTicks)), 0);
+  const movieDuration = Math.max(1, Math.round((mediaDuration / audio.sampleRate) * movieTimescale));
+  const bitrate = audio.bitrate ?? 128_000;
+
+  const tkhd = fullBox('tkhd', 0, 0x000003, [
+    u32(0), u32(0),
+    u32(2), // track_ID
+    u32(0),
+    u32(movieDuration),
+    new Uint8Array(8),
+    u16(0), u16(0),
+    u16(0x0100), // volume 1.0 (audio)
+    u16(0),
+    IDENTITY_MATRIX,
+    u32(0), u32(0),
+  ]);
+
+  const mdhd = fullBox('mdhd', 0, 0, [
+    u32(0), u32(0),
+    u32(audio.sampleRate),
+    u32(mediaDuration),
+    u16(0x55c4), // 'und'
+    u16(0),
+  ]);
+
+  const hdlr = fullBox('hdlr', 0, 0, [
+    u32(0),
+    ascii('soun'),
+    new Uint8Array(12),
+    ascii('SoundHandler\0'),
+  ]);
+
+  const smhd = fullBox('smhd', 0, 0, [new Uint8Array(4)]);
+  const dref = fullBox('dref', 0, 0, [u32(1), fullBox('url ', 0, 1, [])]);
+  const dinf = box('dinf', [dref]);
+
+  // MPEG-4 ES_Descriptor (0x03) -> DecoderConfigDescriptor (0x04) -> DecSpecificInfo (0x05, AAC ASC) + SLConfig (0x06).
+  const decSpecific = descriptor(0x05, audio.audioSpecificConfig);
+  const decConfig = descriptor(0x04, concatenateBytes([
+    new Uint8Array([0x40, 0x15, 0x00, 0x18, 0x00]),
+    u32(Math.max(bitrate * 2, 192_000)),
+    u32(bitrate),
+    decSpecific,
+  ]));
+  const slConfig = descriptor(0x06, new Uint8Array([0x02]));
+  const esDesc = descriptor(0x03, concatenateBytes([u16(2), new Uint8Array([0x00]), decConfig, slConfig]));
+  const esds = fullBox('esds', 0, 0, [esDesc]);
+
+  const mp4a = box('mp4a', [
+    new Uint8Array(6), // reserved
+    u16(1), // data_reference_index
+    new Uint8Array(8), // reserved
+    u16(audio.channelCount),
+    u16(16), // sampleSize
+    u16(0), // pre_defined
+    u16(0), // reserved
+    u32(((audio.sampleRate & 0xffff) << 16) >>> 0),
+    esds,
+  ]);
+
+  const stsd = fullBox('stsd', 0, 0, [u32(1), mp4a]);
+  const stts = buildAudioStts(audio.samples);
+  const stsc = fullBox('stsc', 0, 0, [u32(1), u32(1), u32(audio.samples.length), u32(1)]);
+  const stsz = buildAudioStsz(audio.samples);
+  const stco = fullBox('stco', 0, 0, [u32(1), u32(chunkOffset)]);
+
+  const stbl = box('stbl', [stsd, stts, stsc, stsz, stco]);
+  const minf = box('minf', [smhd, dinf, stbl]);
+  const mdia = box('mdia', [mdhd, hdlr, minf]);
+  return { trak: box('trak', [tkhd, mdia]), movieDuration };
+}
+
+function buildMoov(options: Mp4WriteOptions, videoChunkOffset: number, audioChunkOffset: number): Uint8Array {
+  const { width, height, timescale, samples, avcC, colorSpace, audio } = options;
+  const videoDuration = samples.reduce((sum, sample) => sum + Math.max(1, Math.round(sample.durationTicks)), 0);
+  const builtAudio = audio && audio.samples.length > 0
+    ? buildAudioTrack(audio, timescale, audioChunkOffset)
+    : null;
+  const totalDuration = builtAudio ? Math.max(videoDuration, builtAudio.movieDuration) : videoDuration;
 
   const mvhd = fullBox('mvhd', 0, 0, [
     u32(0), // creation_time
@@ -201,7 +324,7 @@ function buildMoov(options: Mp4WriteOptions, chunkOffset: number): Uint8Array {
     new Uint8Array(10), // reserved
     IDENTITY_MATRIX,
     new Uint8Array(24), // pre_defined
-    u32(2), // next_track_ID
+    u32(builtAudio ? 3 : 2), // next_track_ID
   ]);
 
   const tkhd = fullBox('tkhd', 0, 0x000003, [
@@ -209,7 +332,7 @@ function buildMoov(options: Mp4WriteOptions, chunkOffset: number): Uint8Array {
     u32(0), // modification_time
     u32(1), // track_ID
     u32(0), // reserved
-    u32(totalDuration),
+    u32(videoDuration),
     new Uint8Array(8), // reserved
     u16(0), // layer
     u16(0), // alternate_group
@@ -224,7 +347,7 @@ function buildMoov(options: Mp4WriteOptions, chunkOffset: number): Uint8Array {
     u32(0),
     u32(0),
     u32(timescale),
-    u32(totalDuration),
+    u32(videoDuration),
     u16(0x55c4), // language 'und'
     u16(0),
   ]);
@@ -264,21 +387,21 @@ function buildMoov(options: Mp4WriteOptions, chunkOffset: number): Uint8Array {
   const stss = buildStss(samples);
   const stsc = fullBox('stsc', 0, 0, [u32(1), u32(1), u32(samples.length), u32(1)]);
   const stsz = buildStsz(samples);
-  const stco = fullBox('stco', 0, 0, [u32(1), u32(chunkOffset)]);
+  const stco = fullBox('stco', 0, 0, [u32(1), u32(videoChunkOffset)]);
 
   const stbl = box('stbl', ctts ? [stsd, stts, ctts, stss, stsc, stsz, stco] : [stsd, stts, stss, stsc, stsz, stco]);
   const minf = box('minf', [vmhd, dinf, stbl]);
   const mdia = box('mdia', [mdhd, hdlr, minf]);
   const trakParts: Uint8Array[] = [tkhd];
-  if (mediaTimeShift > 0) trakParts.push(buildEdts(totalDuration, mediaTimeShift));
+  if (mediaTimeShift > 0) trakParts.push(buildEdts(videoDuration, mediaTimeShift));
   trakParts.push(mdia);
   const trak = box('trak', trakParts);
-  return box('moov', [mvhd, trak]);
+  return box('moov', builtAudio ? [mvhd, trak, builtAudio.trak] : [mvhd, trak]);
 }
 
 /**
- * Muxes H.264 AVCC samples into a fast-start ISO BMFF MP4 (`ftyp` + `moov` +
- * optional top-level Adobe XMP `uuid` + `mdat`).
+ * Muxes H.264 AVCC samples (and optional AAC-LC audio samples) into a fast-start
+ * ISO BMFF MP4 (`ftyp` + `moov` + optional top-level Adobe XMP `uuid` + `mdat`).
  */
 export function writeMp4File(options: Mp4WriteOptions): Uint8Array {
   if (options.samples.length === 0) {
@@ -301,12 +424,17 @@ export function writeMp4File(options: Mp4WriteOptions): Uint8Array {
     ? box('uuid', [MP4_XMP_UUID, textEncoder.encode(options.xmpPacket)])
     : null;
 
-  // Compute exact moov length first so stco points straight at mdat's first payload byte.
-  const moovSize = buildMoov(options, 0).byteLength;
-  const mdatPayloadOffset = ftyp.byteLength + moovSize + (xmpBox?.byteLength ?? 0) + 8;
-  const moov = buildMoov(options, mdatPayloadOffset);
+  const videoPayloadSize = options.samples.reduce((sum, sample) => sum + sample.data.byteLength, 0);
+  const audioSamples = options.audio?.samples ?? [];
+  const audioPayloadSize = audioSamples.reduce((sum, sample) => sum + sample.data.byteLength, 0);
 
-  const mdatPayloadSize = options.samples.reduce((sum, sample) => sum + sample.data.byteLength, 0);
+  // Compute exact moov length first so stco points straight at each track's payload inside mdat.
+  const moovSize = buildMoov(options, 0, 0).byteLength;
+  const videoPayloadOffset = ftyp.byteLength + moovSize + (xmpBox?.byteLength ?? 0) + 8;
+  const audioPayloadOffset = videoPayloadOffset + videoPayloadSize;
+  const moov = buildMoov(options, videoPayloadOffset, audioPayloadOffset);
+
+  const mdatPayloadSize = videoPayloadSize + audioPayloadSize;
   const mdatHeader = new Uint8Array(8);
   new DataView(mdatHeader.buffer).setUint32(0, (8 + mdatPayloadSize) >>> 0, false);
   mdatHeader.set(ascii('mdat'), 4);
@@ -315,5 +443,6 @@ export function writeMp4File(options: Mp4WriteOptions): Uint8Array {
   if (xmpBox) parts.push(xmpBox);
   parts.push(mdatHeader);
   for (const sample of options.samples) parts.push(sample.data);
+  for (const sample of audioSamples) parts.push(sample.data);
   return concatenateBytes(parts);
 }

@@ -113,6 +113,34 @@ export interface ForeignImageDetails {
 
 export type ForeignImageDecodeReply = { png: File; width: number; height: number } | (DecodedImagePayload & { foreign: ForeignImageDetails });
 
+/**
+ * Decodes and resizes a photo for a collage inside the decode worker, covering JPEG, PNG, WebP,
+ * AVIF, TIFF, HEIC and Camera RAW without PNG round-trips on the page thread.
+ */
+export interface CollageDecodeRequest {
+  readonly collage: 'thumb' | 'preview' | 'fit';
+  readonly file: File;
+  readonly frame?: { readonly w: number; readonly h: number };
+  readonly exactSize?: { readonly w: number; readonly h: number };
+  readonly maxEdge?: number;
+  readonly maxTextureSize?: number;
+}
+
+export interface CollageDecodeMeta {
+  readonly width: number;
+  readonly height: number;
+  readonly originalWidth: number;
+  readonly originalHeight: number;
+}
+
+export type CollageDecodeReply =
+  | (CollageDecodeMeta & { readonly thumb: Blob | null })
+  | (CollageDecodeMeta & DecodedImagePayload);
+
+export interface CollageDecodedResult extends CollageDecodeMeta {
+  readonly surface: DecodedImageSurface;
+}
+
 export type ImageWorkerDecoder = (request: ImageDecodeRequest) => Promise<DecodedImageSurface | null>;
 
 /**
@@ -154,7 +182,7 @@ async function sourceMegapixels(request: { file: File; width: number; height: nu
 
 interface DecodeExchange {
   /** Null when this context has no worker to decode in. */
-  post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined): Promise<Reply | null>;
+  post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined): Promise<Reply | null>;
   dispose(): void;
 }
 
@@ -205,7 +233,7 @@ function startDecodeWorker() {
 function createDecodeExchange(): DecodeExchange {
   let decoder: ReturnType<typeof startDecodeWorker> | undefined;
   return {
-    async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
+    async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
       if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
       const stallMs = decodeStallTimeoutMs(megapixels);
       const { worker: active, hold, holdFor } = decoder ??= startDecodeWorker();
@@ -295,6 +323,40 @@ export async function decodeForeignImageInWorker(request: ForeignImageDecodeRequ
 function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
   if (!bytes || !(bytes.buffer instanceof ArrayBuffer)) return null;
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : null;
+}
+
+/** Reuses one decode worker for sequential collage decodes (thumbs, previews, and frame-sized photos). */
+export function createCollageDecodeSession(): {
+  decode: (request: CollageDecodeRequest) => Promise<CollageDecodedResult | null>;
+  thumb: (file: File, maxEdge?: number) => Promise<(CollageDecodeMeta & { readonly thumb: Blob | null }) | null>;
+  dispose: () => void;
+} {
+  const exchange = createDecodeExchange();
+  const megapixelsOf = async (file: File) => {
+    const probed = await probeImageDimensionsFast(file);
+    return probed ? (probed.width * probed.height) / 1e6 : file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6;
+  };
+  return {
+    async decode(request) {
+      if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+      return exchange.post(request, await megapixelsOf(request.file), (data) => {
+        if (!hasSurface(data) || !('originalWidth' in data) || !('originalHeight' in data) || !('width' in data) || !('height' in data)) return undefined;
+        const meta = data as unknown as CollageDecodeMeta;
+        return {
+          width: meta.width, height: meta.height,
+          originalWidth: meta.originalWidth, originalHeight: meta.originalHeight,
+          surface: unpackDecodedImageSurface(data),
+        };
+      });
+    },
+    async thumb(file, maxEdge) {
+      if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+      return exchange.post({ collage: 'thumb', file, ...(maxEdge ? { maxEdge } : {}) }, await megapixelsOf(file), (data) => {
+        return 'thumb' in data && 'originalWidth' in data ? data as CollageDecodeMeta & { readonly thumb: Blob | null } : undefined;
+      });
+    },
+    dispose: exchange.dispose,
+  };
 }
 
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */

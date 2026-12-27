@@ -264,6 +264,7 @@ import { useProjectDocumentSelection, type ProjectSelectionExport } from './useP
 import { ProjectShownActionsBar } from './ProjectShownActionsBar';
 import { ProjectFooterLine } from './ProjectFooterLine';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { useProjectFilmEntry } from './useProjectHasSavedFilm';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
@@ -3442,7 +3443,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       } else setMethodsOpen({ reviewJobId: null });
     }
   };
-  openLooksDialogRef.current = openLooksDialog;
+  openLooksDialogRef.current = openLooksDialog; const projectFilm = useProjectFilmEntry(project, captureSelectedDocuments, () => archiveExportTriggerRef.current, working || ingestBusy);
   const refusedAddFolder: ProjectOptionsAction = {
     key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
@@ -3497,7 +3498,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'check-consistency', label: PROJECT_DETAIL_COPY.checkConsistency, dataAttribute: 'data-project-check-consistency',
       detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setConsistencyCheck({ projectId: project.id, selectedIds: [...selection.ids] }); },
-    },
+    }, projectFilm.menuAction,
   ], [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -4891,7 +4892,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onCheckConsistency={() => {
           rememberDialogOpener(selectionTriggerRef.current);
           setConsistencyCheck({ projectId: project.id, selectedIds: captureSelectedDocuments().map(ref => ref.id) });
-        }}
+        }} onMakeFilm={projectFilm.openForPhotos}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

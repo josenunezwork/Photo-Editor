@@ -26,6 +26,7 @@ export function CombineGroupPickStage(props: {
   readonly onToggleOpen: (photo: ChosenPhoto) => void;
   readonly openPhotos: readonly ChosenPhoto[];
   readonly photos: readonly ChosenPhoto[];
+  readonly submitRef?: RefObject<HTMLButtonElement>;
 }) {
   return <MultiPhotoPickStage {...props} copy={COPY} maxPhotos={MAX_SHOTS} minPhotos={MIN_SHOTS} shape="square" />;
 }

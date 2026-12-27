@@ -294,6 +294,8 @@ export interface PassportFramingResult {
   readonly topMarginMm: number;
   /** Distance from chin line to bottom edge of photo, in mm. */
   readonly bottomMarginMm: number;
+  /** The zoom this crop was made with, held within the bounds below. */
+  readonly zoom: number;
   /** Usable zoom slider bounds around the auto-fit scale so every slider movement changes the crop. */
   readonly minZoom: number;
   readonly maxZoom: number;
@@ -496,6 +498,7 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
     headMm,
     topMarginMm,
     bottomMarginMm,
+    zoom,
     minZoom,
     maxZoom,
     panLimits,
