@@ -40,7 +40,7 @@ draft already does is counted in it, so nothing is lifted, darkened or stretched
 | --- | --- | --- |
 | "Why is it so gray?", "why does she look so dark?" | Changes nothing. Says what the measurement shows, with one button for the change | `whyQuestion.ts` |
 | "It is faded", "it has yellowed", "remove the scratches", "crop it out of the album page" | Offers **Restore Old Photo** | `oldPhotoRequest.ts` |
-| A fault with a name: "too dark", "too bright", "washed out", "foggy", "too yellow", "one side is in shade" | The measured cure of that one fault ([ADR draft u5-colorfix](draft-u5-colorfix.md)) | `namedProblems.ts` |
+| A fault with a name: "too dark", "too bright", "washed out", "foggy", "too yellow", "one side is in shade" | The measured cure of that one fault ([ADR draft u5-colorfix](2146-ask-mends-haze-faded-color-lamp-light-cut-off-light-and.md)) | `namedProblems.ts` |
 | No name for the fault: "fix this", "enhance", "clean it up", "something is off", "make it nicer" | The rule above | `vagueAskReading.ts` |
 | "Whiten it", "tidy the background" | The backdrop, or the question which part | `vagueAskReading.ts` |
 | A look or an effect: "make it faded", "matte look", "soft glow, about 30 percent" | That look. A named amount is the amount set; for a look of several steps it is the share of every step | `spokenAmount.ts` |
