@@ -643,6 +643,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
+  { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/guards.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/document/documentTabs.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/project/projectFileKinds.ts' },

@@ -41,7 +41,7 @@ moods.
 | Background | "white background", "light gray background", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
-You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
+Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
 
 ## Change one thing in the photo
 
