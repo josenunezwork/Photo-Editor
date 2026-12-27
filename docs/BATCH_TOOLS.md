@@ -17,6 +17,7 @@ For product photos in a project on the screen, with no commands, see [Projects](
 | --- | --- | --- |
 | A folder of product photos as they were taken | Each product cut out, on white, one size and margin; doubtful ones held for you. [More](manual/catalogue.md) | `catalogue:release` |
 | Photos already on a plain backdrop | One shape and size, the product centered, the photo's own backdrop kept | `catalogue:one-shape` |
+| Photos with a shop logo in the corner | The shared corner logo removed on plain corners, everything else untouched (photos without it copied byte for byte) | `catalogue:unmark` |
 | Photos and a look I want on all of them | The look on every photo, as PNG and as an editable file. [More](manual/saved-look-cli.md) | `method` |
 | Photos of one product that do not match | A report of what differs, then corrected copies. [More](manual/catalogue-consistency.md) | `catalogue:consistency`, `catalogue:fix` |
 | Photos that are too dark or have a color cast | Light and color corrected within limits you set | `catalogue:tone` |

@@ -135,6 +135,11 @@ export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
   return profile;
 }
 
+/** Tone noise in the middle tones, as a variance of Y, from which grain is plain to see: about three and a half steps of 255. */
+const GRAINY = 14 ** 2;
+/** Whether a photo is so grainy that a small patch cannot tell weave from noise any more. Fine texture alone stays below. */
+export const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
+
 /** A profile as the one scalar a filter request may carry. */
 export function encodeNoiseProfile(profile: NoiseProfile): string {
   return Array.from(profile, value => value.toFixed(3)).join(',');

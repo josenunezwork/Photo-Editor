@@ -915,6 +915,7 @@ describe('AskComposer quiet box', () => {
   });
 
   it('refuses Enter-keeps with words, while composing, on repeat, while checking, with Before shown, and inside the arrival guard', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const cases: ReadonlyArray<readonly [string, Partial<AskComposerProps> & { readonly initial?: string }, Record<string, unknown>?]> = [
       ['words', { initial: 'warmer' }],
       ['repeat', {}, { repeat: true }],

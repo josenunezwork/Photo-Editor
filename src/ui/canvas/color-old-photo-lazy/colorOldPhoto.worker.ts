@@ -1,11 +1,13 @@
 import { coverUnder } from '@/lib/colorOldPhoto/coverUnder';
 import { hexToLinearRgb, inspectOldPaperTone } from '@/lib/colorOldPhoto/materialSwatches';
+import { hasFinderFading, prepareFinderPhoto } from '@/lib/colorOldPhoto/prepareFinderPhoto';
 import { renderThingPreviews } from '@/lib/colorOldPhoto/previewTiles';
-import { combineCovers, coverIoU, scaleCoverToPhoto, segmentClickedThing, type ClickedThingHints } from '@/lib/colorOldPhoto/segmentClickedThing';
+import { combineCovers, connectedCoverAt, coverIoU, scaleCoverToPhoto, segmentClickedThing, type ClickedThingHints } from '@/lib/colorOldPhoto/segmentClickedThing';
 import { quietRestTone, renderNaturalTintPatch, renderRestOfPhotoPatch } from '@/lib/hand/naturalTint';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandCover } from '@/lib/hand/shape';
 import type { HandPhoto } from '@/lib/hand/snapPath';
+import type { Fading } from '@/lib/restoreOldPhoto/findFading';
 
 import type { ColorOldPhotoWorkerRequest, ColorOldPhotoWorkerResponse } from './colorOldPhotoProtocol';
 
@@ -16,6 +18,8 @@ const scope = self as unknown as {
 
 let workRaw: HandPhoto | null = null;
 let workNeutral: HandPhoto | null = null;
+let workFinder: HandPhoto | null = null;
+let workFading: Fading | undefined;
 let hints: ClickedThingHints = {};
 let paperRemoved = false;
 let hasColor = false;
@@ -54,12 +58,30 @@ scope.onmessage = ({ data: req }) => {
 
     if (req.kind === 'init') {
       workRaw = { width: req.width, height: req.height, data: new Uint8ClampedArray(req.pixels) };
+      workFinder = null;
       const inspected = inspectOldPaperTone(workRaw);
       workNeutral = inspected.neutral;
+      workFading = inspected.fading;
       hasColor = inspected.hasColor;
       paperRemoved = inspected.hasPaperTone && !hasColor;
       hints = { person: req.person, sky: req.sky };
-      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: inspected.hasPaperTone, hasColor });
+      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: inspected.hasPaperTone, hasColor, hasSureFading: hasFinderFading(inspected.fading) });
+      return;
+    }
+
+    if (req.kind === 'prepare-finder') {
+      if (!workRaw) {
+        scope.postMessage({ id: req.id, kind: 'prepared-finder', pixels: null });
+        return;
+      }
+      const prepared = prepareFinderPhoto(workRaw, workFading);
+      workFinder = prepared.changed ? prepared.photo : null;
+      if (prepared.changed) {
+        const copy = new Uint8ClampedArray(prepared.photo.data);
+        scope.postMessage({ id: req.id, kind: 'prepared-finder', pixels: copy.buffer }, [copy.buffer]);
+      } else {
+        scope.postMessage({ id: req.id, kind: 'prepared-finder', pixels: null });
+      }
       return;
     }
 
@@ -76,34 +98,53 @@ scope.onmessage = ({ data: req }) => {
     }
 
     if (req.kind === 'segment') {
-      const seg = segmentClickedThing(photo, req.point, { ...hints, found: req.found, wantsMore: req.wantsMore, isAdded: req.combine !== 'replace' });
+      const segPhoto = workFinder ?? photo;
+      let wantsMore = req.wantsMore;
+      let seg = segmentClickedThing(segPhoto, req.point, {
+        ...hints,
+        found: req.found,
+        wantsMore: wantsMore && !req.baseCover,
+        isAdded: req.combine !== 'replace',
+      });
+      if (req.combine === 'replace' && wantsMore && req.baseCover) {
+        // Click inside the active cover expands it unless the clicked thing is a distinct smaller object inside the same
+        // connected piece (not merely one Shift-added disjoint piece of a composite cover like Water or Skin).
+        const localBase = connectedCoverAt(req.baseCover, req.point) ?? req.baseCover;
+        const overlap = seg ? Math.max(coverIoU(seg.cover, req.baseCover), coverIoU(seg.cover, localBase)) : 1;
+        if (seg && seg.isSure && overlap < 1 / 3) {
+          wantsMore = false;
+        } else {
+          seg = segmentClickedThing(segPhoto, req.point, { ...hints, found: req.found, wantsMore: true, isAdded: false });
+        }
+      }
       if (!seg) {
         scope.postMessage({
-          id: req.id, kind: 'segmented', matchedExistingId: null, isSure: false, cover: null,
+          id: req.id, kind: 'segmented', matchedExistingId: null, isSure: false, cover: null, expanded: false,
           guess: 'wool', suggestions: ['wool', 'wood', 'leaves', 'denim'], swatchIndex: 0, previews: [],
         });
         return;
       }
-      if (req.combine === 'replace' && !req.wantsMore) {
+      if (req.combine === 'replace' && !wantsMore) {
         for (const existing of req.existingCovers) {
           if (coverIoU(seg.cover, existing.cover) >= 0.72) {
             scope.postMessage({
-              id: req.id, kind: 'segmented', matchedExistingId: existing.id, isSure: true, cover: null,
+              id: req.id, kind: 'segmented', matchedExistingId: existing.id, isSure: true, cover: null, expanded: false,
               guess: seg.guess, suggestions: seg.suggestions, swatchIndex: seg.swatchIndex, previews: [],
             });
             return;
           }
         }
       }
-      const cover = req.baseCover && req.combine !== 'replace'
-        ? combineCovers(req.baseCover, seg.cover, req.combine)
+      const cover = req.baseCover && (req.combine !== 'replace' || wantsMore)
+        ? combineCovers(req.baseCover, seg.cover, req.combine === 'subtract' ? 'subtract' : 'add')
         : seg.cover;
-      const previews = cover ? renderThingPreviews(workNeutral ?? photo, cover, req.material ?? seg.guess) : [];
+      const previewMaterial = req.combine !== 'replace' || wantsMore ? (req.material ?? seg.guess) : seg.guess;
+      const previews = cover ? renderThingPreviews(workNeutral ?? photo, cover, previewMaterial) : [];
       const transfers: Transferable[] = [];
       if (cover) transfers.push(cover.data.buffer as ArrayBuffer);
       for (const tile of previews) transfers.push(tile.data.buffer as ArrayBuffer);
       scope.postMessage({
-        id: req.id, kind: 'segmented', matchedExistingId: null, isSure: seg.isSure, cover,
+        id: req.id, kind: 'segmented', matchedExistingId: null, isSure: seg.isSure, cover, expanded: wantsMore,
         guess: seg.guess, suggestions: seg.suggestions, swatchIndex: seg.swatchIndex, previews,
       }, transfers);
       return;

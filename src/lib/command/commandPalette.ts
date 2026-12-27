@@ -872,10 +872,11 @@ export const COMMAND_PALETTE_AGENT_OFFER_TITLE = 'Plan this with the agent…';
 export const COMMAND_PALETTE_AGENT_OFFER_GROUP = 'Agent Run';
 
 /**
- * The outcome-sentence heuristic. A query is a candidate goal only when it has
- * at least two words AND the top-ranked result is not an exact or prefix title
- * match — someone typing "gaussian bl" is reaching for Gaussian Blur…, not
- * describing an outcome. Returns the trimmed goal text, or `null`.
+ * The outcome-sentence heuristic. A query is a candidate goal when it has at
+ * least two words, or a single unmatched word with at least three letters, AND
+ * the top-ranked result is not an exact or prefix title match — someone typing
+ * "gaussian bl" is reaching for Gaussian Blur…, not describing an outcome.
+ * Returns the trimmed goal text, or `null`.
  *
  * Purely syntactic and deliberately cheap (a few string ops per keystroke);
  * the real capability verdict runs debounced and lazily in the UI layer.
@@ -886,7 +887,7 @@ export function commandPaletteAgentOfferCandidateGoal(
 ): string | null {
   const goal = query.trim();
 
-  if (goal.length === 0 || goal.split(/\s+/).length < 2) {
+  if (goal.length === 0 || (goal.split(/\s+/).length < 2 && (matches.length > 0 || (goal.match(/\p{L}/gu)?.length ?? 0) < 3))) {
     return null;
   }
 

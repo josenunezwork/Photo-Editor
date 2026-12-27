@@ -24,14 +24,20 @@ export async function openDamaged({ photo, one, seed }: { photo: string; one: Ca
   // At most this much is compared: the middle of the first tile, the same pixels in every version.
   const w = Math.min(1600, tileWidth), h = Math.min(1600, tileHeight), left = (tileWidth - w) >> 1, top = (tileHeight - h) >> 1;
   const was = tile.pen.getImageData(left, top, w, h);
-  const hurt = damagePixels(tile.pen.getImageData(0, 0, tileWidth, tileHeight), one.damage, seed);
-  tile.pen.putImageData(new ImageData(hurt.data as Uint8ClampedArray<ArrayBuffer>, tileWidth, tileHeight), 0, 0);
+  const plain = tile.pen.getImageData(0, 0, tileWidth, tileHeight), { smear } = one.damage;
+  const damagedTile = (damage: Case['damage']) => {
+    const hurt = damagePixels(plain, damage, seed), copy = sheet(tileWidth, tileHeight);
+    copy.pen.putImageData(new ImageData(hurt.data as Uint8ClampedArray<ArrayBuffer>, tileWidth, tileHeight), 0, 0);
+    return copy.canvas;
+  };
+  // A hand moves the whole photo one way. A mirrored tile turns its smear around, so it is smeared the other way before.
+  const upright = damagedTile(one.damage), mirrored = smear && one.large ? damagedTile({ ...one.damage, smear: { ...smear, degrees: -smear.degrees } }) : upright;
   const [width, height] = !one.large ? [tileWidth, tileHeight] : tileWidth >= tileHeight ? [6000, 4000] : [4000, 6000];
   let full = sheet(width, height);
   for (let y = 0; y * tileHeight < height; y += 1) {
     for (let x = 0; x * tileWidth < width; x += 1) {
       full.pen.setTransform(x % 2 ? -1 : 1, 0, 0, y % 2 ? -1 : 1, (x + x % 2) * tileWidth, (y + y % 2) * tileHeight);
-      full.pen.drawImage(tile.canvas, 0, 0);
+      full.pen.drawImage((x + y) % 2 ? mirrored : upright, 0, 0);
     }
   }
   full.pen.resetTransform();

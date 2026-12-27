@@ -22,8 +22,15 @@ const useOrder = create<readonly ProjectChange[]>(() => []);
 const useTakenBack = create<readonly ProjectChange[]>(() => []);
 const turns = new Map<string, Promise<void>>();
 const undone = new WeakSet<ProjectChange>();
+const retireListeners = new Set<(change: ProjectChange) => void>();
 /** Projects (id to `createdAt`) whose oldest changes were dropped since the person was last told. */
 const shortened = new Map<string, number>();
+
+/** Subscribes to changes retired (undone or discarded) so UI state tied to a change clears with Cmd+Z. */
+export function subscribeProjectChangeRetired(listener: (change: ProjectChange) => void): () => void {
+  retireListeners.add(listener);
+  return () => { retireListeners.delete(listener); };
+}
 
 /**
  * Runs one project's recorded writes and undos one at a time, in the order they were asked for. An undo therefore
@@ -113,8 +120,10 @@ function record(change: ProjectChange): void {
 }
 
 export function retireProjectChange(change: ProjectChange): void {
+  const fresh = !undone.has(change);
   undone.add(change);
   useOrder.setState(order => order.filter(entry => entry !== change), true);
+  if (fresh) for (const listener of retireListeners) listener(change);
 }
 
 /** `retireProjectChange` for a change taken back whole: Redo can make it again. One the person left behind is not kept. */

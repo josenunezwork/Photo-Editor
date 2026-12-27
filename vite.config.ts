@@ -549,7 +549,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/thingCloser', 'selection/personEdge', 'selection/hairBand'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/thingFromTwoLooks', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` as const })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -647,6 +647,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
+  // Ask's set and the consistency check both load this chunk already.
+  { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/ui/projects/photoNameList.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/guards.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/document/documentTabs.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/project/projectFileKinds.ts' },
@@ -1416,11 +1418,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Saved looks and local mark removal share the detector without loading the marketplace dialog. It sits with the
   // Method engine in project-method-engine (see the methodLocalRunner pins), which Ask's image task already loads.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
-  // Three leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
+  // Leaves the Method runner reads; on the marketplace/ prefix they made the Method engine and
   // marketplace-batch import each other (a static cycle) and kept the batch dialog in the image task's closure.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/wordsAndPictures.ts' },
   // The patch is loaded for a draft. The broader Ask pin would load its pixel helpers when Ask opens.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/agent/creativePartner/markRemovalPatch.ts' },
   // Shared cutout and fill math has worker-safe identities above; batch UI keeps its own first-use boundary.
@@ -1459,6 +1463,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/thingOrPerson.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/ProjectEngineStatusLazy.tsx' },
@@ -1561,6 +1566,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/median.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/nlm.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDeblur.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDenoise.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },

@@ -119,6 +119,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
                 skipped: true,
                 checked: false,
                 note: action.reasonNote ?? COPY.noteSkippedManual,
+                keepNote: undefined,
               };
             }),
           );
@@ -327,7 +328,9 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         // "undo that" next takes these words back from every photo they apply to and that is still in the set.
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: reached.map(tile => tile.ordinal) };
         const failedOrdinals = reached.filter(isAwaitingRetry).map(tile => tile.ordinal);
-        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}), reachedIds);
+        const changed = await syncAll((internal, _effective, item) => (
+          item.noChange ? { checked: true, note: words } : item.keepNote ? { note: draftNote(internal) } : {}
+        ), reachedIds);
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         const updatedOrdinals = [...new Set([...changed.map(tile => tile.ordinal), ...failedOrdinals])]
           .sort((a, b) => a - b);
@@ -464,7 +467,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
           internal.revision += 1;
           undoneOrdinals.push(live.ordinal);
           commitTiles(current => current.map(item =>
-            item.id === tile.id && !isTileFrozen(tile.id) ? { ...item, skipped: true, checked: false, note: COPY.noteUndone } : item));
+            item.id === tile.id && !isTileFrozen(tile.id) ? { ...item, skipped: true, checked: false, note: COPY.noteUndone, keepNote: undefined } : item));
         }
         // A photo the words reach without a draft to render now (a failed preview's Retry, a product choice) has its
         // words taken back through the log alone; it counts as undone, the same photos setWordsReach logged them on.

@@ -4,9 +4,9 @@ import { isRepaired, type OldPhoto, type RestoreImage, type RestoreSettings } fr
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 
-/** The layers a person asked for, as strong as asked. Laying a print straight has no half way. */
+/** The layers a person asked for, as strong as asked. Straightening and filling a tear have no half way. */
 export const layersInUse = (layers: readonly RestoreLayer[], settings: RestoreSettings) => layers.filter(({ id }) => isRepaired(settings, id))
-  .map(({ id, layer }) => ({ id, layer: { ...layer, opacity: id === 'angle' ? 1 : settings.strength[id] } }));
+  .map(({ id, layer }) => ({ id, layer: { ...layer, opacity: id === 'angle' || id === 'torn' ? 1 : settings.strength[id] } }));
 
 /** The small pictures of the window, drawn by the editor's own renderer on a canvas nobody sees: what they show is what Keep makes. */
 export interface RestorePreview {
@@ -29,7 +29,7 @@ export function createRestorePreview(old: OldPhoto): RestorePreview {
   const base = createRasterLayer({ name: '', width, height });
   upload(base.id, photo);
   const pictures: Partial<Record<PixelRepairId, RepairPicture>> = {};
-  for (const id of ['angle', 'dust', 'lines'] as const) {
+  for (const id of ['angle', 'dust', 'lines', 'faintLines', 'torn'] as const) {
     const picture = old.small[id];
     if (!picture) continue;
     upload(id, picture);

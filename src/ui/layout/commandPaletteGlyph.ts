@@ -5,6 +5,7 @@ import { COMMAND_GLYPHS } from '@/ui/icons/glyphs/commandGlyphs';
 import { QUICK_ADJUSTMENT_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
 import { FillCanvas, SmartObject, StampVisible } from '@/ui/icons/glyphs/extra-slim-layers';
 import { Blur } from '@/ui/icons/glyphs/extra-slim-options';
+import { Coolness, Warmth } from '@/ui/icons/glyphs/quickEdit';
 import { TransformBox } from '@/ui/icons/toolIcons';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { toolIcons } from './Toolbar';
@@ -18,6 +19,15 @@ const SEARCH_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.levels': QUICK_ADJUSTMENT_GLYPHS.levels,
   'editor.image.curves': QUICK_ADJUSTMENT_GLYPHS.curves,
   'editor.image.exposure': g.Lighten,
+  'editor.image.make-it-brighter': g.Lighten,
+  'editor.image.make-it-darker': g.Shadows,
+  'editor.image.make-it-warmer': Warmth,
+  'editor.image.make-it-cooler': Coolness,
+  'editor.image.more-color': g.Saturate,
+  'editor.image.less-color': g.Desaturate,
+  'editor.image.more-contrast': QUICK_ADJUSTMENT_GLYPHS['brightness-contrast'],
+  'editor.image.make-it-sharper': g.Sharpen,
+  'editor.image.make-it-softer': Blur,
   'editor.image.shadows-highlights': g.Shadows,
   'editor.image.hue-saturation': g.Saturate,
   'editor.image.vibrance': g.Saturate,

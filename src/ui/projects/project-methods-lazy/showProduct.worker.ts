@@ -1,5 +1,6 @@
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
-import { outlineAfterTouch, outlineInBox, outlineOfPhoto, type FindObject, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
+import { outlineAfterTouch, outlineInBox, outlineOfPhoto, withThingAt, type FindObject, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
+import { thingsLeftOut, type ThingsLeftOut } from '@/lib/automation/generalImage/thingsLeftOut';
 import { lookCloser, type CloserLook } from '@/lib/automation/project/jobs/shownOutlinePlaces';
 import type { ShowProductReply, ShowProductTask } from './showProductSession';
 
@@ -27,7 +28,8 @@ const find: FindObject = async piece => {
 async function outline(task: Extract<ShowProductTask, { kind: 'whole' | 'box' | 'touch' }>, finder: FindObject | null, signal: AbortSignal): Promise<Uint8Array | null> {
   if (task.kind === 'whole') return finder ? outlineOfPhoto(photo!, finder) : null;
   if (task.kind === 'box') return outlineInBox(photo!, task.box, finder, signal);
-  return outlineAfterTouch(photo!, task.mask, task.x, task.y, finder, task.box, signal);
+  const added = task.leftOut && withThingAt(photo!, task.mask, task.leftOut, task.x, task.y);
+  return added || outlineAfterTouch(photo!, task.mask, task.x, task.y, finder, task.box, signal);
 }
 
 scope.onmessage = async ({ data }) => {
@@ -61,5 +63,10 @@ scope.onmessage = async ({ data }) => {
       return outline(data, null, signal);
     });
   } catch { /* No answer reads as nothing found. */ }
-  if (!signal.aborted) scope.postMessage({ kind: 'outline', id: data.id, mask }, mask ? [mask.buffer as ArrayBuffer] : []);
+  if (signal.aborted) return;
+  scope.postMessage({ kind: 'outline', id: data.id, mask });
+  const box = data.kind === 'whole' ? null : data.box;
+  let things: ThingsLeftOut | null = null;
+  if (mask && box && data.finder) things = await thingsLeftOut(photo!, box, mask, find, signal).catch(() => null);
+  if (!signal.aborted) scope.postMessage({ kind: 'left-out', id: data.id, things });
 };

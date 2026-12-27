@@ -4,6 +4,8 @@ export const cropActionStripCopy = {
   customHeight: 'Custom aspect height',
   straighten: 'Straighten',
   straightenField: 'Straighten angle in degrees',
+  vertical: 'Vertical',
+  verticalHint: 'Tilt leaning walls or buildings upright. Double-click to reset.',
   resetAngle: 'Double-click to reset to 0°',
   auto: 'Auto',
   autoHint: 'Level the photo by a horizon or upright lines, or frame a scanned print by its edges',
@@ -18,13 +20,16 @@ export const cropActionStripCopy = {
   autoUnsure: 'Not sure what is level in this photo.',
   autoLevel: 'This photo already looks level.',
   autoProposed: 'Angle proposed on this device. Check the photo before applying.',
+  /** Ends in the Reset vertical button. Keeps the phrase scripts/score/level.ts reads for Auto proposals. */
+  autoUpright: 'Angle proposed on this device. Leaning lines set upright.',
   /** Ends in the Draw Horizon button. */
   autoFailed: 'Could not read this photo.',
   /** Ends in the Whole Photo button. */
   autoFramed: 'Framed by the edges of the print. Check its corners.',
   wholePhoto: 'Whole Photo',
+  resetUpright: 'Reset vertical',
   /** Spoken after a line that ends in a button, by the button. */
-  autoOffer: { horizon: 'Draw Horizon can set the angle.', whole: 'Whole Photo opens the frame again.' },
+  autoOffer: { horizon: 'Draw Horizon can set the angle.', whole: 'Whole Photo opens the frame again.', upright: 'Reset vertical sets vertical back to 0°.' },
   preview: 'Crop preview',
   idleLabel: 'Crop settings',
   idle: 'Drag on the photo to draw a crop, or choose a ratio above.',

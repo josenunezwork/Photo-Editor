@@ -5,6 +5,7 @@ import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_CUT_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
 import * as encode from '@/lib/export/exportFormats';
+import * as taskTurns from './taskTurn';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -65,4 +66,40 @@ it('says nothing was cut when the clipboard is blocked or fails', async () => {
   write.mockRejectedValueOnce(new Error('too big'));
   await expect(cut()).resolves.toEqual({ copied: false, message: CLIPBOARD_CUT_COPY.notCopied, tone: 'error' });
   expect(lastCopiedRegion()).toBeNull();
+});
+
+it('aborts a multi-strip cut before PNG encoding when the photo changes mid-copy', async () => {
+  const width = 1024;
+  const height = 512;
+  const bigLayer = createRasterLayer({ id: 'big', name: 'Big', width, height });
+  const mask = new Float32Array(width * height).fill(1);
+  const bigDoc = {
+    ...createDocument({ id: 'big-doc', name: 'Big', width, height, layers: [bigLayer], activeLayerId: 'big' }),
+    selection: createSelectionFromMask(width, height, mask),
+  };
+  const bigPixels = new Uint8Array(width * height * 4).fill(255);
+  const encodeSpy = vi.spyOn(encode, 'encodePixelsToBlob');
+  let clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => {
+    clock += 12;
+    return clock;
+  });
+  let current = true;
+  let pauses = 0;
+  vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
+    pauses += 1;
+    if (pauses === 2) current = false;
+  });
+
+  const read = vi.fn(async () => ({ width, height, data: bigPixels }));
+  const result = await copyLayerPixelsForCut({
+    compositor: { readLayerPixelsSrgbAsync: read, readLayerRegionPixelsSrgbAsync: read } as never,
+    document: bigDoc,
+    layer: bigLayer,
+    stillCurrent: () => current,
+  });
+  expect(result).toEqual({ copied: false, message: CLIPBOARD_CUT_COPY.changedBefore, tone: 'info' });
+  expect(pauses).toBe(2);
+  expect(encodeSpy).not.toHaveBeenCalled();
+  expect(held).toHaveLength(0);
 });

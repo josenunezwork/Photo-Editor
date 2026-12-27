@@ -104,6 +104,7 @@ describe('reviewed non-agent on-demand roots', () => {
       'segmentation-worker-math',
       'objectSegmentation.worker',
       'promptSegmentation.worker',
+      'largeFill.worker',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
@@ -770,6 +771,7 @@ const METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/plainPaper.ts',
 ];
 
 const MODES = ['standalone', 'hosted', 'agentic'] as const;

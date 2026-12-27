@@ -32,9 +32,13 @@ interface CropActionStripProps {
   onApply: (rect: RectShape) => boolean;
   onCancel: () => boolean;
   angle?: number;
+  tip?: number;
   constrain?: boolean;
   drawing?: boolean;
   onAngleChange?: (angle: number) => void;
+  onTipChange?: (tip: number) => void;
+  /** Clears both Straighten angle and any vertical perspective (`tip`). */
+  onResetAngles?: () => void;
   onConstrainChange?: (constrain: boolean) => void;
   /** The straighten slider was picked up or let go. */
   onTurning?: (turning: boolean) => void;
@@ -42,10 +46,10 @@ interface CropActionStripProps {
   /** Brings back pixels cropped outside the canvas; omitted when nothing lies outside. */
   onRevealAll?: () => void;
   /**
-   * `framed`: the box now lies round a scanned print. `unsure`: the photo's lines do not settle it, and the angle was
-   * left alone. Null: the crop changed meanwhile.
+   * `framed`: the box now lies round a scanned print. `upright`: vertical perspective was also set. `unsure`: the
+   * photo's lines do not settle it, and the angle was left alone. Null: the crop changed meanwhile.
    */
-  onAuto?: () => Promise<'framed' | 'turned' | 'level' | 'unsure' | null>;
+  onAuto?: () => Promise<'framed' | 'turned' | 'upright' | 'level' | 'unsure' | null>;
   /** The box goes round the whole photo again; the angle stays. */
   onWholePhoto?: () => void;
   /** The tool is picked and there is no box yet: nothing shows, and the completion handle refuses. */
@@ -132,7 +136,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onRevealAll, onAuto, onWholePhoto, idle = false,
+  angle = 0, tip = 0, constrain = true, drawing = false, onAngleChange, onTipChange, onResetAngles, onConstrainChange, onTurning, onDrawHorizon, onRevealAll, onAuto, onWholePhoto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -152,8 +156,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const statusId = useId();
   const [analysing, setAnalysing] = useState(false);
   const [autoMessage, setAutoMessage] = useState('');
-  // The button Auto's line ends in: the surer way where it left the angle alone, or the way back where it framed a print.
-  const [autoOffer, setAutoOffer] = useState<'horizon' | 'whole' | null>(null);
+  // The button Auto's line ends in: the surer way where it left the angle alone, or the way back where it framed a print or tipped verticals.
+  const [autoOffer, setAutoOffer] = useState<'horizon' | 'whole' | 'upright' | null>(null);
   // The Auto line describes one proposal for one crop: anything that replaces
   // the angle or ends the crop drops it, and a result still in flight then lands nowhere.
   const autoRunRef = useRef(0);
@@ -249,7 +253,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
 
   const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
   // What Auto said is about the angle it left, or the frame it drew. A hand on the photo changes those too.
-  const proposed = autoOffer === 'whole' ? [angle, rect.x, rect.y, rect.w, rect.h].join() : String(angle);
+  const proposed = autoOffer === 'whole' ? [angle, tip, rect.x, rect.y, rect.w, rect.h].join() : `${angle}:${tip}`;
   const spokenOf = useRef<string | null>(null);
   useEffect(() => {
     if (!autoMessage || spokenOf.current === null) spokenOf.current = autoMessage ? proposed : null;
@@ -259,8 +263,16 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     clearAutoMessage();
     onAngleChange?.(next);
   };
+  const changeTip = (next: number) => {
+    clearAutoMessage();
+    onTipChange?.(next);
+  };
   const resetAngle = () => {
-    if (angle !== 0) changeAngle(0);
+    if (angle !== 0 || tip !== 0) {
+      clearAutoMessage();
+      if (onResetAngles) onResetAngles();
+      else onAngleChange?.(0);
+    }
   };
   const drawHorizon = () => {
     setMoreOpen(false);
@@ -291,7 +303,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   }, [moreOpen]);
 
   // Applying the whole, unturned photo would change nothing.
-  const untouched = rect.x === 0 && rect.y === 0 && rect.w === documentSize.width && rect.h === documentSize.height && angle === 0;
+  const untouched = rect.x === 0 && rect.y === 0 && rect.w === documentSize.width && rect.h === documentSize.height && angle === 0 && tip === 0;
 
   const problem = finishFields ? cropActionStripCopy.finishFields : refusal;
   // What happened, or the step under way, shows beside the bar. The standing hint is only spoken: the status bar shows one.
@@ -385,6 +397,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               {onAngleChange ? <div className={'flex shrink-0 items-center gap-1 [&_[data-scrub-label]]:hidden [@container(min-width:45.5rem)]:[&_[data-scrub-label]]:inline ' + (onRevealAll ? '[&>label]:gap-1' : '[@container(min-width:45.5rem)]:gap-1.5')}>
                 <CropAngleInput
                   angle={angle}
+                  hasTip={tip !== 0}
                   onAngle={changeAngle}
                   onClamp={(typed, kept) => setClampNote(clampNoticeText(cropActionStripCopy.straighten, typed, kept, '°'))}
                   onEnter={(settled) => { if (settled) applyPreview(true); else setFrameSet(true); }}
@@ -417,6 +430,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                     void onAuto().then(result => {
                       if (result === 'unsure') report(cropActionStripCopy.autoUnsure, 'horizon');
                       else if (result === 'framed') report(cropActionStripCopy.autoFramed, 'whole');
+                      else if (result === 'upright') report(cropActionStripCopy.autoUpright, 'upright');
                       else report(result === 'turned' ? cropActionStripCopy.autoProposed : result === 'level' ? cropActionStripCopy.autoLevel : '');
                     }).catch(() => report(pixelFailureReason(cropActionStripCopy.autoFailed, 'other'), 'horizon')).finally(() => setAnalysing(false));
                   }} type="button">{cropActionStripCopy.auto}</button>
@@ -431,9 +445,9 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 ) : null}
               </div> : null}
               <div className="flex shrink-0 items-center gap-1">
-                <Tooltip content={moreOpen ? null : cropActionStripCopy.more} side="bottom">
+                <Tooltip content={moreOpen ? null : tip !== 0 ? `${cropActionStripCopy.more} (${cropActionStripCopy.vertical} ${rotationAngleText(tip)})` : cropActionStripCopy.more} side="bottom">
                   <Popover.Trigger asChild>
-                    <button aria-label={cropActionStripCopy.more} className={BUTTON_ICON} type="button">
+                    <button aria-label={cropActionStripCopy.more} className={BUTTON_ICON + (tip !== 0 && !moreOpen ? ' bg-accent-surface-strong text-primary' : '')} type="button">
                       <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
                     </button>
                   </Popover.Trigger>
@@ -451,10 +465,11 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 </Tooltip>
               </div>
             </div>
-            {note && !moreOpen ? <div className={'floating-material flex max-w-[min(100%,440px)] animate-slide-up-fade items-center gap-2 px-2.5 py-1.5 text-[11px] leading-4 ring-1 ring-inset ring-border motion-reduce:animate-none ' + (offering ? 'pointer-events-auto !py-1 !pr-1 ' : '') + noteTone} data-crop-bar="note">
+            {note && !moreOpen ? <div className={'floating-material flex max-w-[min(100%,480px)] animate-slide-up-fade items-center gap-2 px-2.5 py-1.5 text-[11px] leading-4 ring-1 ring-inset ring-border motion-reduce:animate-none ' + (offering ? 'pointer-events-auto !py-1 !pr-1 ' : '') + noteTone} data-crop-bar="note">
               <p aria-hidden="true">{note}</p>
               {offering === 'horizon' ? <button className={BUTTON_CHIP} onClick={drawHorizon} type="button"><DrawHorizon size={14} />{cropActionStripCopy.draw}</button> : null}
               {offering === 'whole' ? <button className={BUTTON_CHIP} onClick={onWholePhoto} type="button">{cropActionStripCopy.wholePhoto}</button> : null}
+              {offering === 'upright' ? <button className={BUTTON_CHIP} onClick={() => changeTip(0)} type="button">{cropActionStripCopy.resetUpright}</button> : null}
             </div> : null}
           </div>
           {/* Not portalled: Crop's Enter and Escape, and the rules that keep the box open, look for the strip around the focus. */}
@@ -499,6 +514,22 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               <div className={'flex flex-col gap-1 ' + IN_NARROW_MORE}>
                 <span aria-hidden="true" className="text-[11px] text-secondary">{cropActionStripCopy.straighten}</span>
                 <StraightenSlider angle={angle} className="w-full" onAngle={changeAngle} onReset={resetAngle} onStartStep={startStep} onTurning={onTurning} />
+              </div>
+            ) : null}
+            {onTipChange ? (
+              <div className="flex flex-col gap-1">
+                <div className="flex items-baseline justify-between text-[11px] text-secondary">
+                  <span aria-hidden="true">{cropActionStripCopy.vertical}</span>
+                  <span aria-hidden="true" className="tabular-nums text-primary">{rotationAngleText(tip)}</span>
+                </div>
+                <div
+                  onLostPointerCapture={() => onTurning?.(false)}
+                  onPointerCancelCapture={() => onTurning?.(false)}
+                  onPointerDownCapture={() => { startStep(); onTurning?.(true); }}
+                  onPointerUpCapture={() => onTurning?.(false)}
+                >
+                  <Slider defaultValue={0} label={cropActionStripCopy.vertical} max={24} min={-24} onChange={value => changeTip(value * Math.PI / 180)} onThumbDoubleClick={() => { if (tip !== 0) changeTip(0); }} origin={0} step={0.1} tooltip={cropActionStripCopy.verticalHint} value={tip * 180 / Math.PI} valueText={rotationAngleText(tip)} />
+                </div>
               </div>
             ) : null}
             {onAngleChange ? <div className={IN_TINY_MORE}><HorizonButton className="!w-full" drawing={drawing} onClick={drawHorizon} /></div> : null}

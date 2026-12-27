@@ -22,10 +22,6 @@ import type {
   AskSetTileRenderInput,
   AskSetTileRenderOutput,
 } from './askSetWorkerOps';
-import type {
-  AskObjectCutoutResolveInput,
-  AskObjectCutoutResolveResult,
-} from './creativePartnerCutoutChoice';
 
 export interface AskPrepPhotoStatisticsRequest {
   readonly id: number;
@@ -97,12 +93,6 @@ export interface AskPrepSetTileRenderRequest {
   readonly payload: AskSetTileRenderInput;
 }
 
-export interface AskPrepResolveObjectCutoutRequest {
-  readonly id: number;
-  readonly kind: 'resolve-ask-object-cutout';
-  readonly payload: AskObjectCutoutResolveInput;
-}
-
 export type AskPreparationWorkerRequest =
   | AskPrepPhotoStatisticsRequest
   | AskPrepSha256Request
@@ -112,7 +102,6 @@ export type AskPreparationWorkerRequest =
   | AskPrepPersonPieceRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest
-  | AskPrepResolveObjectCutoutRequest
   | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>
   | Readonly<{ id: number; kind: 'set-frame'; rgba: Uint8Array; size: Readonly<{ width: number; height: number }>; frame: AskSetFrame }>;
 
@@ -181,13 +170,6 @@ export interface AskPrepSetTileRenderResponse {
   readonly result: AskSetTileRenderOutput;
 }
 
-export interface AskPrepResolveObjectCutoutResponse {
-  readonly id: number;
-  readonly ok: true;
-  readonly kind: 'resolve-ask-object-cutout';
-  readonly result: AskObjectCutoutResolveResult;
-}
-
 export interface AskPrepErrorResponse {
   readonly id: number;
   readonly ok: false;
@@ -203,7 +185,6 @@ export type AskPreparationWorkerResponse =
   | Readonly<{ id: number; ok: true; kind: 'person-piece'; pieces: PersonPieces }>
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
-  | AskPrepResolveObjectCutoutResponse
   | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
   | Readonly<{ id: number; ok: true; kind: 'set-frame'; cut: ReturnType<typeof cutAskSetFrame> }>
   | AskPrepErrorResponse;
@@ -500,19 +481,6 @@ export async function executeAskPreparationRequest(
           kind: 'set-tile-render',
           result,
         },
-        transfer,
-      };
-    }
-
-    if (request.kind === 'resolve-ask-object-cutout') {
-      const [{ resolveAskObjectCutout }, { objectModelDecisiveness }] = await Promise.all([
-        import('./creativePartnerCutoutChoice'),
-        import('@/lib/segmentation/localObjectSubject'),
-      ]);
-      const result = resolveAskObjectCutout(request.payload, objectModelDecisiveness);
-      const transfer: Transferable[] = result.alpha?.buffer instanceof ArrayBuffer ? [result.alpha.buffer] : [];
-      return {
-        response: { id: request.id, ok: true, kind: 'resolve-ask-object-cutout', result },
         transfer,
       };
     }

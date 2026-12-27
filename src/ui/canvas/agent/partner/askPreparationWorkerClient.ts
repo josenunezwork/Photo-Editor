@@ -14,7 +14,6 @@ import {
   type AskPrepPhotoStatisticsResponse,
   type AskPrepRecolorRequest,
   type AskPrepRecolorResult,
-  type AskPrepResolveObjectCutoutResponse,
   type AskPrepSetTileAnalyzeResponse,
   type AskPrepSetTileRenderResponse,
   type AskPrepSha256Response,
@@ -27,10 +26,6 @@ import type {
   AskSetTileRenderInput,
   AskSetTileRenderOutput,
 } from './askSetWorkerOps';
-import type {
-  AskObjectCutoutResolveInput,
-  AskObjectCutoutResolveResult,
-} from './creativePartnerCutoutChoice';
 
 export interface AskPreparationWorkerLike {
   onmessage: ((event: MessageEvent<AskPreparationWorkerResponse>) => void) | null;
@@ -562,33 +557,6 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       const response = await callWorker(id => ({ request: { id, kind: 'set-frame', rgba, size, frame }, transfer: whole ? [whole] : undefined }));
       if (response && !response.ok) throw new Error(response.error);
       return response?.ok && response.kind === 'set-frame' ? response.cut : null;
-    },
-
-    async resolveAskObjectCutout(
-      payload: AskObjectCutoutResolveInput,
-      signal?: AbortSignal,
-    ): Promise<AskObjectCutoutResolveResult | null> {
-      if (signal?.aborted) return null;
-      const canTransfer = payload.finderAlpha.buffer instanceof ArrayBuffer
-        && payload.finderAlpha.byteOffset === 0
-        && payload.finderAlpha.byteLength === payload.finderAlpha.buffer.byteLength;
-      const response = await callWorker(
-        id => ({
-          request: { id, kind: 'resolve-ask-object-cutout', payload },
-          transfer: canTransfer ? [payload.finderAlpha.buffer] : undefined,
-        }),
-        signal,
-      );
-      if (response) {
-        if (!response.ok || response.kind !== 'resolve-ask-object-cutout') return null;
-        return (response as AskPrepResolveObjectCutoutResponse).result;
-      }
-      if (signal?.aborted || payload.finderAlpha.length === 0) return null;
-      const ok = await yieldToAskInput(signal, { background: true });
-      if (!ok) return null;
-      const fallback = await executeAskPreparationRequest({ id: 0, kind: 'resolve-ask-object-cutout', payload });
-      if (!fallback.response.ok || fallback.response.kind !== 'resolve-ask-object-cutout') return null;
-      return fallback.response.result;
     },
 
     dispose(): void {

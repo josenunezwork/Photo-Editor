@@ -375,17 +375,25 @@ it('offers reconnection from the recovered receipt and retains the possible char
 });
 
 it('keeps a run active during a busy lookup and automatically recovers the finished receipt', async () => {
-  const spend = { calls: 2, actualMicros: 12_345, unsettledMicros: 0 };
-  mocks.receipt.mockResolvedValueOnce({ active: true, spend })
-    .mockRejectedValueOnce(new GeneralImageWorkerHttpError(429, 'busy'))
-    .mockResolvedValueOnce({ active: false, spend });
-  render(<Receipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
-  expect(await screen.findByText(COPY.engineFinishing)).toBeTruthy();
-  await waitFor(() => expect(mocks.receipt).toHaveBeenCalledTimes(2));
-  expect(screen.getByText(COPY.engineFinishing)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
-  expect(await screen.findByText(COPY.engineSpend(spend))).toBeTruthy();
-  expect(mocks.receipt).toHaveBeenCalledTimes(3);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const spend = { calls: 2, actualMicros: 12_345, unsettledMicros: 0 };
+    mocks.receipt.mockResolvedValueOnce({ active: true, spend })
+      .mockRejectedValueOnce(new GeneralImageWorkerHttpError(429, 'busy'))
+      .mockResolvedValueOnce({ active: false, spend });
+    render(<Receipt run={{ runId: crypto.randomUUID(), calls: 2, spend: null }} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText(COPY.engineFinishing)).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(mocks.receipt).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(COPY.engineFinishing)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.engineReceiptRetry })).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(screen.getByText(COPY.engineSpend(spend))).toBeTruthy();
+    expect(mocks.receipt).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('distinguishes an unrecorded paid call from possible preview sharing for token counting', async () => {
