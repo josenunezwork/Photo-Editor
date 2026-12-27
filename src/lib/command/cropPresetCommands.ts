@@ -1,6 +1,6 @@
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
-import { useCropSession } from '@/tools/cropSession';
+import { isCropDrawHorizonActive, setCropDrawHorizonActive, useCropSession } from '@/tools/cropSession';
 import { CROP_PRESETS, STRAIGHTEN_TOOL_COMMAND_TITLE } from '@/tools/cropPresets';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { PaletteCommand } from './commandPaletteCore';
@@ -13,21 +13,51 @@ type StartPreview = (source: 'canvas' | 'selection', opener?: HTMLElement, refit
 export function selectCropPreset(preset: CropAspectRatioPreset, start: StartPreview | undefined, opener?: HTMLElement): boolean {
   const state = useEditorStore.getState();
   if (!state.document || !start) return false;
+  const previousSession = useCropSession.getState();
+  const previousDrawHorizon = isCropDrawHorizonActive();
+  const previousTool = state.activeTool;
+  const previousRatio = state.toolOptions.cropAspectRatio;
   // The ratio chosen is the ratio given: a Flip left over from the last one would make 9:16 landscape.
   useCropSession.setState({ custom: false, flipped: false });
+  setCropDrawHorizonActive(false);
   state.updateToolOptions({ cropAspectRatio: preset });
   state.setActiveTool('crop');
-  return start('canvas', opener, true);
+  if (!start('canvas', opener, true)) {
+    useCropSession.setState({ custom: previousSession.custom, flipped: previousSession.flipped, turnTo: previousSession.turnTo });
+    setCropDrawHorizonActive(previousDrawHorizon);
+    state.updateToolOptions({ cropAspectRatio: previousRatio });
+    state.setActiveTool(previousTool);
+    return false;
+  }
+  return true;
 }
 
 export function selectStraightenTool(start: StartPreview | undefined, opener?: HTMLElement): boolean {
   const state = useEditorStore.getState();
   if (!state.document || !start) return false;
+  const previousSession = useCropSession.getState();
+  const previousDrawHorizon = isCropDrawHorizonActive();
+  const previousTool = state.activeTool;
+  const previousRatio = state.toolOptions.cropAspectRatio;
+  const drawHorizon = previousSession.turnTo === null;
   useCropSession.setState({ custom: false, flipped: false, constrain: true });
+  setCropDrawHorizonActive(drawHorizon);
   state.updateToolOptions({ cropAspectRatio: 'original' });
   state.setActiveTool('crop');
   // An angle that was said leaves no horizon to draw.
-  return start('canvas', opener, true, useCropSession.getState().turnTo === null);
+  if (!start('canvas', opener, true, drawHorizon)) {
+    useCropSession.setState({
+      custom: previousSession.custom,
+      flipped: previousSession.flipped,
+      constrain: previousSession.constrain,
+      turnTo: previousSession.turnTo,
+    });
+    setCropDrawHorizonActive(previousDrawHorizon);
+    state.updateToolOptions({ cropAspectRatio: previousRatio });
+    state.setActiveTool(previousTool);
+    return false;
+  }
+  return true;
 }
 
 /** Answer to a program that invokes one of the crop preview tool options: the frame only previews until applied. */

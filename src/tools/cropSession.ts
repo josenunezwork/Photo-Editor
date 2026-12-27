@@ -13,6 +13,11 @@ export const useCropSession = create<{
   turnTo: number | null;
 }>(() => ({ custom: false, width: 3, height: 2, flipped: false, constrain: true, overlay: 'thirds', turnTo: null }));
 
+/** True while Crop's Straighten horizon-drawing mode is active; kept outside `useCropSession` so toggling never wakes Canvas subscribers. */
+let cropDrawHorizonActive = false;
+export function isCropDrawHorizonActive(): boolean { return cropDrawHorizonActive; }
+export function setCropDrawHorizonActive(active: boolean): void { cropDrawHorizonActive = active; }
+
 export function sessionCropRatio(preset: CropAspectRatioPreset, document: { width: number; height: number } | null): number | null {
   const session = useCropSession.getState();
   const ratio = session.custom ? session.width / session.height : cropAspectRatioValue(preset, document);

@@ -12,13 +12,14 @@ import { normalizeMindGerundV1, stripPoliteOpening } from '@/lib/command/request
 import { joinSpokenStops, readSpokenAmounts } from '@/lib/command/spokenNumbers';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './regions/subjectNouns';
+import { rewriteLookSentenceV1 } from './askLookSentence';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
 /** A whole-clause rewrite still matches with a trailing "please" or question mark: readers strip them only after repairing. */
 const POLITE_START = String.raw`(?:(?:can|could|would) you )?(?:(?:please|maybe) )*`;
 const POLITE_END = String.raw`(?=,?\s*(?:for me)?,?\s*(?:please|pls|thanks|thank you)?\s*[.!?]?$)`;
-const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
+const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don['’]?t|do not|never|i (?:don['’]?t|do not) want)\b/iu;
 /** Known foreground subjects that map "blur everything except …" to background blur; never background, sky, sides, faces, or unknown parts. */
 const BG_BLUR_SUBJECT = `(?:it|them|him|her|me|us|(?:(?:the|this|that|my|our|her|his|their|a|an) )?(?:main subject|foreground|object|model|woman|man|girl|boy|child|kid|baby|couple|${SUBJECT_PERSON_NOUN_SOURCE}|${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}))`;
 const BG_BLUR_DEGREE = '(?:(?:(a bit|a little|slightly)|(so|really|very|way|super|a lot|much)) )?';
@@ -122,8 +123,8 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],
   [/\b(?:sunset|golden hour) (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
   [/\b(?:a )?warm sepia\b/giu, 'sepia'],
-  // "Turn this into black and white" / "turn it into sepia": "into" is not in the tone filler list.
-  [/\bturn (it|this|that|(?:the|this|that|my) (?:photo|image|picture)) into (?=(?:black and white|b ?& ?w|b\/w|bw|monochrome|grayscale|greyscale|sepia|noir|vintage|retro|pastel|cinematic|moody)\b)/giu, 'make $1 '],
+  // "Turn it into / change it to / I want it as a <look> picture/photo/image" for every look "make it …" drafts.
+  [/[\s\S]+/u, rewriteLookSentenceV1],
   // Looks the device has but cannot draft: the reply names the Look to choose.
   [lookOf('oil painting|painting|painted|watercolou?r'), 'oil painting'],
   [lookOf('cartoon|comic|cartoony'), 'comic book'],

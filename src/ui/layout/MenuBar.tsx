@@ -23,7 +23,7 @@ import { useViewAndStatusCommands } from '@/ui/layout/menuBar/useViewAndStatusCo
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
-import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { editorCommandAutomationMeta, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -72,6 +72,7 @@ import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
+import { commandWithValues } from '@/ui/layout/menuBar/commandWithValues';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
@@ -1163,18 +1164,10 @@ export function MenuBar() {
    * parameter gets the headless run. The zero-argument shape is what the menu,
    * the palette, and every other `run-editor-command` call still take.
    */
-  const colorRangeCommand = useCallback((parameters?: unknown) => {
-    // The menu primitive hands `onSelect` a DOM Event and the command palette
-    // calls `run()` with nothing, so an argument alone proves nothing. Only the
-    // frozen, prototype-less record minted by `parseEditorCommandParameters`
-    // takes the headless path; everything else opens the dialog, as today.
-    if (!isEditorCommandParameters(parameters)) {
-      openColorRangeDialog();
-      return undefined;
-    }
-
-    return runColorRangeWithParameters(parameters);
-  }, [openColorRangeDialog, runColorRangeWithParameters]);
+  const colorRangeCommand = useMemo(
+    () => commandWithValues(() => { openColorRangeDialog(); }, runColorRangeWithParameters),
+    [openColorRangeDialog, runColorRangeWithParameters],
+  );
 
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
     actions?.openSelectionRefinement(kind);
@@ -2179,13 +2172,13 @@ export function MenuBar() {
         ...command,
         ...(command.id === 'editor.edit.undo' ? { title: documentUndoLabel ? 'Undo ' + documentUndoLabel : 'Undo' } : {}),
         ...(canUndo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to undo' }),
-        run: () => { if (!openTextEditRefusesUndo()) undo('press'); },
+        run: () => useEditorStore.getState().stepHistoryForAutomation('undo', () => !openTextEditRefusesUndo()),
       };
       if (command.id === 'editor.edit.redo' || command.id === 'editor.edit.step-forward') return {
         ...command,
         ...(command.id === 'editor.edit.redo' ? { title: documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
         ...(canRedo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to redo' }),
-        run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
+        run: () => useEditorStore.getState().stepHistoryForAutomation('redo', () => !openTextEditRefusesUndo()),
       };
       // Automation awaits the whole selection in one call; only manual entry points offer a choice.
       // A program says from which photo to which, so nothing has to be copied first.
@@ -2193,7 +2186,7 @@ export function MenuBar() {
       if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

@@ -1,4 +1,5 @@
-import { type EditorCommandParameters, type EditorCommandRefusalCodeV1, isEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { type EditorCommandParameters, type EditorCommandRefusalCodeV1 } from '@/lib/automation/recipe/editorCommands';
+import { commandWithValues } from '@/ui/layout/menuBar/commandWithValues';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { rasterizeRectangle, type Selection, type SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -120,11 +121,9 @@ export function runSelectRectangle(parameters: EditorCommandParameters): unknown
 
 /** A person gets the Rectangular Marquee tool; a program with values gets the rectangle selection in one History step. */
 export function selectRectangleCommand(): (parameters?: unknown) => unknown {
-  return (parameters) => {
-    if (isEditorCommandParameters(parameters)) return runSelectRectangle(parameters);
+  return commandWithValues(() => {
     const state = useEditorStore.getState();
     state.updateToolOptions({ marqueeShape: 'rectangle' });
     state.setActiveTool('marquee');
-    return undefined;
-  };
+  }, runSelectRectangle);
 }

@@ -255,6 +255,7 @@ import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { historyStepTaken, isMemoryRefusal, type HistoryRoom } from './memoryLimitNotice';
 import { pixelFailureReason } from './graphicsMemoryNotice';
 import { createMemoryRefusalNotices } from './memoryRefusalNotices';
+import { createHistoryReplayQueue } from './historyReplayQueue';
 import { createLayerCropReplay } from './layerCropReplay';
 import { createLayerSelectionCapture } from './layerSelectionCapture';
 import { createSourceLayerPixels } from './sourceLayerPixels';
@@ -1084,6 +1085,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
    * Callers can refuse while another edit is pending, including after a checkpoint loads.
    */
   undoExpectedCommand: (expectedCommand: Command, options?: { readonly refusePendingEdits?: boolean }) => ExpectedCommandUndoOutcome;
+  /** Steps Undo/Redo like a press, returning a Promise only while awaiting a spilled load or an active history load queue. */
+  stepHistoryForAutomation: (direction: 'undo' | 'redo', beforeReplay?: () => boolean) => void | Promise<void>;
   redo: (request?: HistoryRequest) => void;
   /**
    * Returns 'loading' when steps on the path are still on disk: the cursor has not moved, and the jump
@@ -2994,79 +2997,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return isCurrent;
   };
 
-  // Undo and Redo presses and History jumps made while the step they need is still loading from disk (a returning
-  // tab's history was spilled when the tab was left) wait here and then run in the order they were made. Without
-  // the queue each new request superseded the last, so several presses during one load collapsed into one step.
-  // Only presses join a waiting queue (see HistoryRequest): code that checked the top step expects its undo or
-  // redo to act on that step now, not after steps it never saw.
-  type QueuedHistoryStep = 'undo' | 'redo' | { readonly jumpTo: number; readonly whenLoaded?: () => void };
-  interface QueuedHistorySteps { readonly steps: QueuedHistoryStep[]; readonly isCurrent: () => boolean }
-  let queuedHistorySteps: QueuedHistorySteps | null = null;
-
-  const queueBehindLoadingHistoryStep = (step: QueuedHistoryStep): boolean => {
-    const queue = queuedHistorySteps;
-    // An edit, document change or newer load since the queue began makes it stale; that request runs as usual.
-    if (!queue?.isCurrent()) return false;
-    queue.steps.push(step);
-    return true;
-  };
-
-  const waitForSpilledHistorySteps = (step: QueuedHistoryStep, commands: readonly Command[]): void => {
-    const steps: QueuedHistoryStep[] = [step];
-    let queue: QueuedHistorySteps | null = null;
-    const isCurrent = scheduleSpilledReplayContinuation(
-      commands,
-      (releaseUnreplayed) => {
-        if (queue === null || queuedHistorySteps !== queue) {
-          releaseUnreplayed();
-          reportDroppedJumps(steps);
-          return;
-        }
-        queuedHistorySteps = null;
-        runQueuedHistorySteps(steps);
-      },
-      () => {
-        if (queuedHistorySteps === queue) queuedHistorySteps = null;
-        reportDroppedJumps(steps);
-      },
-    );
-    queue = { steps, isCurrent };
-    queuedHistorySteps = queue;
-  };
-
-  // A caller told 'loading' is owed one call however the wait ends; a throwing caller must not strand the rest.
-  const reportDroppedJumps = (steps: readonly QueuedHistoryStep[]): void => {
-    for (const step of steps) {
-      if (typeof step === 'object') try { step.whenLoaded?.(); } catch { /* The caller's own failure. */ }
-    }
-  };
-
-  const runQueuedHistorySteps = (steps: readonly QueuedHistoryStep[]): void => {
-    for (let index = 0; index < steps.length; index += 1) {
-      const step = steps[index]!;
-      if (step === 'undo' || step === 'redo') {
-        if (!historyStepTaken(() => { get()[step](); })) {
-          reportDroppedJumps(steps.slice(index + 1));
-          return;
-        }
-      } else {
-        let outcome: 'ran' | 'loading' | 'threw' = 'threw';
-        try {
-          // Still waiting on a load of its own: that wait now owes the caller its call.
-          outcome = get().jumpToHistory(step.jumpTo, step.whenLoaded);
-        } finally {
-          if (outcome === 'ran') reportDroppedJumps([step]);
-          else if (outcome === 'threw') reportDroppedJumps(steps.slice(index));
-        }
-      }
-      const next = queuedHistorySteps;
-      if (next !== null) {
-        // That step is now waiting on a load of its own; the rest of the queue waits behind it.
-        next.steps.push(...steps.slice(index + 1));
-        return;
-      }
-    }
-  };
+  const historyReplayQueue = createHistoryReplayQueue({
+    getHistory: () => get().history,
+    step: (direction, request) => { get()[direction](request); },
+    jumpToHistory: (entryIndex, whenLoaded) => get().jumpToHistory(entryIndex, whenLoaded),
+    scheduleSpilledReplayContinuation,
+  });
 
   const historyContainsFollowUp = (
     current: HistoryState,
@@ -6184,7 +6120,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
       if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
       if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return;
-      if (request === 'press' && queueBehindLoadingHistoryStep('undo')) return;
+      if (request === 'press' && historyReplayQueue.queueBehindLoading('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const documentBefore = get().document;
@@ -6201,7 +6137,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (result.command.spill?.needsHydration()) {
-        waitForSpilledHistorySteps('undo', [result.command]);
+        historyReplayQueue.waitForSpilled('undo', [result.command]);
         return;
       }
 
@@ -6221,6 +6157,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       keepViewAfterReplay(result.command, result.history, documentBefore);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
+    stepHistoryForAutomation: (direction, beforeReplay) => historyReplayQueue.stepForAutomation(direction, beforeReplay),
     redo: (request) => {
       const replay = request === 'press' ? undefined : request;
       assertHistoryTransactionIdle();
@@ -6229,7 +6166,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentMutationAllowed(replay?.token);
       if (get().effectDraft || get().opacityDraft || activeMaskPropertiesDraft) return;
       sanitizeTombstonedHistory();
-      if (request === 'press' && queueBehindLoadingHistoryStep('redo')) return;
+      if (request === 'press' && historyReplayQueue.queueBehindLoading('redo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const documentBefore = get().document;
@@ -6243,7 +6180,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (result.command.spill?.needsHydration()) {
-        waitForSpilledHistorySteps('redo', [result.command]);
+        historyReplayQueue.waitForSpilled('redo', [result.command]);
         return;
       }
 
@@ -6408,7 +6345,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // person still sees listed, so the jump waits for them to finish or cancel it.
       if (targetUndoLength < get().history.undoStack.length && settlingDraftClearsRedo(get())) return 'ran';
       // A jump names where History ends up, so presses still waiting on a load before it no longer matter.
-      queuedHistorySteps = null;
+      historyReplayQueue.clear();
       // Load every step on the path before moving at all. Stepping as far as the first step still on
       // disk and waiting there left the photo on a state the person never chose for the length of the load.
       {
@@ -6418,7 +6355,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           : redoStack.slice(Math.max(0, redoStack.length - (targetUndoLength - undoStack.length)));
         const needed = path.filter((entry) => entry.spill?.needsHydration());
         if (needed.length > 0 && !get().effectDraft && !get().opacityDraft && !activeMaskPropertiesDraft) {
-          waitForSpilledHistorySteps({ jumpTo: entryIndex, whenLoaded }, needed);
+          historyReplayQueue.waitForSpilled({ jumpTo: entryIndex, whenLoaded }, needed);
           return 'loading';
         }
       }
@@ -6435,7 +6372,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentUndo
             .slice(targetUndoLength)
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: entryIndex, whenLoaded }, needed);
+          historyReplayQueue.waitForSpilled({ jumpTo: entryIndex, whenLoaded }, needed);
           return 'loading';
         }
         const before = get().history;
@@ -6454,7 +6391,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const needed = currentRedo
             .slice(Math.max(0, currentRedo.length - remainingRedo))
             .filter((entry) => entry.spill?.needsHydration());
-          waitForSpilledHistorySteps({ jumpTo: get().history.undoStack.length + remainingRedo - 1, whenLoaded }, needed);
+          historyReplayQueue.waitForSpilled({ jumpTo: get().history.undoStack.length + remainingRedo - 1, whenLoaded }, needed);
           return 'loading';
         }
         const before = get().history;

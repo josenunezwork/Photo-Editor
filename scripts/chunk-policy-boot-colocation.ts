@@ -160,6 +160,7 @@ export const EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS = Object.freeze([
   'src/state/effectDraft.ts',
   'src/state/effectStateHelpers.ts',
   'src/state/history.ts',
+  'src/state/historyReplayQueue.ts',
   'src/state/graphicsMemoryNotice.ts',
   'src/state/layerOpacityDraft.ts',
   'src/state/layerSelectionCapture.ts',
