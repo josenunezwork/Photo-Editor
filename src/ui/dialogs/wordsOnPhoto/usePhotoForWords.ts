@@ -69,32 +69,34 @@ async function findSubjectAndFaces(
   };
 }
 
-/** A small copy of the photo as soon as there is one, then what words need to know about it. Null until it is known. */
+/** A small copy of the photo for `seeSample`, then what words need to know about it for `see`: at once by its calm places, and again when people and things are found. */
+export async function readPhotoForWords(
+  document: Document, signal: AbortSignal, see: (reading: PhotoForWords) => void, seeSample?: (sample: ScopeSourceData | null) => void,
+): Promise<void> {
+  const photo = await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(SAMPLE_EDGE, signal).catch(() => null) ?? null;
+  if (signal.aborted) return;
+  seeSample?.(photo);
+  if (!photo) { see({ calm: null, inks: [] }); return; }
+  const inks = inksFromPhoto(await pictureMainColors({ ...photo, data: new Uint8ClampedArray(photo.data) }).catch(() => []));
+  if (signal.aborted) return;
+  const taken = document.layers.filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
+  const calm = readCalmMap(photo, document, taken);
+  // Show words immediately from the calm map so there is no blank wait, then refine once when subject/face findings arrive.
+  see({ calm, inks });
+  const findings = await findSubjectAndFaces(photo, document, signal).catch(() => null);
+  if (!signal.aborted && findings && (findings.faceMask || (findings.faces && findings.faces.length > 0) || findings.person || (!calm.isCutout && findings.subject))) {
+    see({ calm: withFindings(calm, findings), inks });
+  }
+}
+
+/** What `readPhotoForWords` finds, null until it is known. */
 export function usePhotoForWords(document: Document, open: boolean): { readonly reading: PhotoForWords | null; readonly sample: ScopeSourceData | null } {
   const [sample, setSample] = useState<ScopeSourceData | null>(null);
   const [reading, setReading] = useState<PhotoForWords | null>(null);
   useEffect(() => {
     if (!open) return undefined;
     const controller = new AbortController();
-    const { signal } = controller;
-    const read = async () => {
-      const photo = await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(SAMPLE_EDGE, signal).catch(() => null) ?? null;
-      if (signal.aborted) return;
-      setSample(photo);
-      if (!photo) { setReading({ calm: null, inks: [] }); return; }
-      const inks = inksFromPhoto(await pictureMainColors({ ...photo, data: new Uint8ClampedArray(photo.data) }).catch(() => []));
-      if (signal.aborted) return;
-      const taken = document.layers.filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
-      const calm = readCalmMap(photo, document, taken);
-      const show = (findings: PhotoFindings | null) => { if (!signal.aborted) setReading({ calm: findings ? withFindings(calm, findings) : calm, inks }); };
-      // Show words immediately from the calm map so there is no blank wait, then refine once when subject/face findings arrive.
-      show(null);
-      const findings = await findSubjectAndFaces(photo, document, signal).catch(() => null);
-      if (findings && (findings.faceMask || (findings.faces && findings.faces.length > 0) || findings.person || (!calm.isCutout && findings.subject))) {
-        show(findings);
-      }
-    };
-    void read();
+    void readPhotoForWords(document, controller.signal, setReading, setSample);
     return () => { controller.abort(); };
   }, [document, open]);
   return { reading, sample };

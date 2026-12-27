@@ -1,4 +1,5 @@
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import type { Document } from '@/model/Document';
 import { invertSelection, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { doubtNeedsMending, type CutoutDoubt, type CutoutMend } from '@/tools/paint/cutoutMend';
@@ -33,10 +34,16 @@ export function showWhatStaysSharp(from: Omit<StaysSharp, 'selection'> & { reado
   });
 }
 
+/** What stays sharp by the photo's selection, or null when nothing is selected. */
+export function sharpSelection(document: Document | null): Selection | null {
+  const selection = document?.selection;
+  return !selection?.bounds ? null : isBackground(selection) ? invertSelection(selection, selection.width, selection.height) : selection;
+}
+
 /** What is selected, or else the thing the app finds; where it cannot tell, a person shows it. Null when that was stopped, which has then been said. */
 export async function findWhatStaysSharp(): Promise<StaysSharp | null> {
-  const selection = useEditorStore.getState().document?.selection;
-  if (selection?.bounds) return { selection: isBackground(selection) ? invertSelection(selection, selection.width, selection.height) : selection, doubt: null, mend: null };
+  const selection = sharpSelection(useEditorStore.getState().document);
+  if (selection) return { selection, doubt: null, mend: null };
   const found = await shopReadyPort()?.find();
   if (!found) return null;
   return found.selection && !doubtNeedsMending(found.doubt) ? { selection: found.selection, doubt: found.doubt, mend: null } : showWhatStaysSharp({ ...found, mend: null });

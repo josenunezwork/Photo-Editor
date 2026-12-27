@@ -2,27 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Layers } from 'lucide-react';
 
 import {
-  fitManualAlignment, IDENTITY_HOMOGRAPHY, maxCornerDisplacement, warpRgbaHomography,
+  fitManualAlignment, IDENTITY_HOMOGRAPHY,
   type ManualPointPair,
 } from '@/lib/align/photoAlign';
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
-import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
-import { invertHomography, type Homography } from '@/lib/homography';
+import type { Homography } from '@/lib/homography';
 import { buildLineUpDocumentPlan } from '@/lib/layer/lineUpDocumentPlan';
-import { createMatchColorCube } from '@/lib/matchColor';
 import { multiLayerMergeInputs } from '@/lib/multiLayerMerge';
-import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
-import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
   isLineUpLayerLocked, useLineUpPhotosDialog,
 } from '@/lib/shell/lineUpPhotosState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
-import { createId, type Layer } from '@/model/Layer';
-import { createLutAsset, type LutAsset } from '@/model/LutAsset';
+import { createId } from '@/model/Layer';
+import type { LutAsset } from '@/model/LutAsset';
 import {
-  flushPendingRasterCommit, normalizeLayerOperationIds, useEditorStore, type DocumentCommitWitness,
+  flushPendingRasterCommit, normalizeLayerOperationIds, useEditorStore,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -39,55 +35,10 @@ import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { chooseDefaultLineUpBaseId, closeLineUpPhotos } from './lineUpBase';
+import {
+  commitLineUp, downsampleRgba, lineUpSummary, matchColorLutsFor, readLayerPixels, sortAlignments, toBitmap, type CapturedLayer, type SessionData,
+} from './lineUpPhotosJob';
 import { ManualPointsStage } from './ManualPointsStage';
-
-interface CapturedLayer { readonly id: string; readonly name: string; readonly locked: boolean; readonly small: RgbaImage }
-interface SessionData { readonly source: Document; readonly layers: readonly CapturedLayer[] }
-
-function downsampleRgba(src: RgbaImage, maxEdge: number): RgbaImage {
-  const long = Math.max(src.width, src.height);
-  if (long <= maxEdge) return { width: src.width, height: src.height, data: new Uint8ClampedArray(src.data) };
-  const s = maxEdge / long, outW = Math.max(8, Math.round(src.width * s)), outH = Math.max(8, Math.round(src.height * s));
-  const out = new Uint8ClampedArray(outW * outH * 4), sx = src.width / outW, sy = src.height / outH;
-  for (let y = 0; y < outH; y += 1) {
-    const sRow = Math.min(src.height - 1, Math.floor((y + 0.5) * sy)) * src.width;
-    for (let x = 0; x < outW; x += 1) {
-      const sp = (sRow + Math.min(src.width - 1, Math.floor((x + 0.5) * sx))) * 4, dp = (y * outW + x) * 4;
-      out[dp] = src.data[sp]!; out[dp + 1] = src.data[sp + 1]!; out[dp + 2] = src.data[sp + 2]!; out[dp + 3] = src.data[sp + 3]!;
-    }
-  }
-  return { width: outW, height: outH, data: out };
-}
-
-async function toBitmap(img: RgbaImage): Promise<ImageBitmap | null> {
-  if (typeof createImageBitmap !== 'function' || typeof ImageData !== 'function') return null;
-  try {
-    const s = downsampleRgba(img, 2048);
-    return await createImageBitmap(new ImageData(new Uint8ClampedArray(s.data), s.width, s.height));
-  } catch { return null; }
-}
-
-async function readLayerPixels(doc: Document, layer: Layer, revOffset: number, signal: AbortSignal): Promise<RgbaImage | null> {
-  const comp = shopReadyPort()?.renderer() ?? null;
-  if (!comp || comp.isContextLost() || signal.aborted) return null;
-  const iso: Document = { ...doc, layers: [{ ...layer, parentId: null, clipToBelow: false }], activeLayerId: layer.id, selection: null, revision: doc.revision + revOffset };
-  const read = doc.width * doc.height >= 4_000_000 && typeof comp.readCompositePixelsSrgbAsync === 'function'
-    ? await readPixelOnlyDocumentOutput('flatten', iso, (t) => comp.readCompositePixelsSrgbAsync(t, signal))
-    : readPixelOnlyDocumentOutput('flatten', iso, (t) => comp.readCompositePixelsSrgb(t));
-  if (!read || signal.aborted) return null;
-  return { width: read.width, height: read.height, data: new Uint8ClampedArray(read.data.buffer, read.data.byteOffset, read.data.length) };
-}
-
-async function buildOverlapLut(baseSmall: RgbaImage, movSmall: RgbaImage, backFullH: Homography, docW: number, docH: number, baseName: string): Promise<LutAsset | null> {
-  const refS = downsampleRgba(baseSmall, 320), movS = downsampleRgba(movSmall, 320);
-  const sx = docW / refS.width, sy = docH / refS.height, ix = refS.width / docW, iy = refS.height / docH;
-  const smallH: Homography = [backFullH[0] * ix * sx, backFullH[1] * ix * sy, backFullH[2] * ix, backFullH[3] * iy * sx, backFullH[4] * iy * sy, backFullH[5] * iy, backFullH[6] * sx, backFullH[7] * sy, backFullH[8]];
-  const warped = warpRgbaHomography(movS, refS.width, refS.height, smallH);
-  const rD = new Uint8ClampedArray(refS.data), mD = new Uint8ClampedArray(warped.data);
-  let shared = 0;
-  for (let i = 3; i < rD.length; i += 4) { if (rD[i]! > 128 && mD[i]! > 128) shared += 1; else { rD[i] = 0; mD[i] = 0; } }
-  return shared >= 64 ? await createLutAsset(createId(MATCH_COLOR_LUT_ID), createMatchColorCube({ width: refS.width, height: refS.height, data: mD }, { width: refS.width, height: refS.height, data: rD }, matchColorLutTitle(baseName))) : null;
-}
 
 const nextFrame = () => new Promise<void>((r) => (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
@@ -143,16 +94,7 @@ function LineUpPhotosSheet() {
   useEffect(() => { if (session && liveDocId !== session.source.id) handleClose(); }, [handleClose, liveDocId, session]);
 
   const applyOutcomes = useCallback((layers: readonly CapturedLayer[], refId: string, outcomes: readonly AlignedLayerOutcome[], docW: number, docH: number) => {
-    const nextH = new Map<string, Homography>(), nextId = new Set<string>(), failed: string[] = [];
-    for (const o of outcomes) {
-      const l = layers[o.layerIndex];
-      if (!l || l.id === refId || l.locked) continue;
-      if (o.aligned) {
-        const isId = o.isIdentity || maxCornerDisplacement(o.forwardH, docW, docH) < 0.35;
-        nextH.set(l.id, isId ? IDENTITY_HOMOGRAPHY : o.forwardH);
-        if (isId) nextId.add(l.id);
-      } else failed.push(l.id);
-    }
+    const { failed, homographies: nextH, identityIds: nextId } = sortAlignments(layers, refId, outcomes, docW, docH);
     setHomographies(nextH); setIdentityIds(nextId); setUnalignedIds(failed);
     setBusy(false); setProgress(null); setShowProg(false);
     if (failed.length > 0 && nextH.size === 0) setManualLayerId(failed[0]!);
@@ -241,14 +183,7 @@ function LineUpPhotosSheet() {
     if (!session || !matchColor || homographies.size === 0) { setMatchColorLuts(new Map()); return undefined; }
     let dead = false;
     void (async () => {
-      const base = session.layers.find((l) => l.id === baseId), out = new Map<string, LutAsset>();
-      if (!base) return;
-      for (const [id, fwd] of homographies) {
-        const mov = id !== baseId ? session.layers.find((l) => l.id === id) : undefined;
-        const back = mov && !mov.locked ? invertHomography(fwd) : null;
-        if (!mov || !back) continue;
-        try { const a = await buildOverlapLut(base.small, mov.small, back, session.source.width, session.source.height, base.name); if (!dead && a) out.set(id, a); } catch { /* skip */ }
-      }
+      const out = await matchColorLutsFor(session, baseId, homographies);
       if (!dead) setMatchColorLuts(out);
     })();
     return () => { dead = true; };
@@ -315,23 +250,9 @@ function LineUpPhotosSheet() {
     const live = useEditorStore.getState();
     if (live.document !== session.source) { setError('The photo changed while Line Up Photos was open. Close and try again.'); return; }
     setKeeping(true); clearPreview();
-    let witness: DocumentCommitWitness | null = null;
-    if (plan.hasMaskCropResources && plan.croppedInCommit && plan.sharedCrop && live.resourceBridge?.executeManualDocumentGeometry) {
-      const ids = new Set(session.layers.map((l) => l.id));
-      const aligned = new Map(plan.commitDocument.layers.map((l) => [l.id, l]));
-      const res = await live.resourceBridge.executeManualDocumentGeometry(
-        { kind: 'crop', ...plan.sharedCrop },
-        (rawAfter) => ({ ...rawAfter, layers: rawAfter.layers.map((l) => (ids.has(l.id) ? (aligned.get(l.id) ?? l) : l)) }),
-        'Line Up Photos',
-      );
-      witness = (res as DocumentCommitWitness | undefined) ?? null;
-    } else {
-      witness = live.commitDocumentChange('Line Up Photos', session.source, plan.commitDocument);
-      if (witness && plan.croppedInCommit) actions?.fitToWindow?.();
-    }
+    const witness = await commitLineUp(session, plan, actions?.fitToWindow);
     if (witness) {
-      const parts = [plan.croppedInCommit ? 'cropped to shared area' : '', matchColor && matchColorLuts.size > 0 ? 'matched light and color' : ''].filter(Boolean);
-      const summary = `Lined up ${countNoun(plan.movedLayerCount, 'photo')}${parts.length ? ` and ${parts.join(', ')}` : ''}.`;
+      const summary = lineUpSummary(plan, matchColor && matchColorLuts.size > 0);
       showDocumentEditSuccess(actions?.showToast ?? (() => undefined), summary, witness);
       cleanup(); closeLineUpPhotos(); return;
     }

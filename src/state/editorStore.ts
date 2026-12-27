@@ -195,6 +195,7 @@ import {
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
+import { codeLayerNameAfterEdit } from '@/model/VectorCode';
 import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
@@ -1140,8 +1141,9 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   applyAutoColor: () => void;
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
-  flipDocument: (axis: 'horizontal' | 'vertical') => void;
-  rotateDocument: (clockwise: boolean | 'half') => void;
+  /** Gives back the running work, so that a program that asked for it can wait for the turned photo. */
+  flipDocument: (axis: 'horizontal' | 'vertical') => unknown;
+  rotateDocument: (clockwise: boolean | 'half') => unknown;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   /** A person choosing a preset: it takes the place of the styles the last preset added. Recipes use `applyLayerStylePreset`, which only adds. */
@@ -1189,8 +1191,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
-  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
-  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. `name` stands as it is, else `baseName` gets a number. */
+  addVectorLayer: (content: VectorContent, baseName: string, label: string, name?: string) => boolean;
   /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
   addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
@@ -4211,7 +4213,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }): boolean => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }, name?: string): boolean => {
     const before = get().document;
 
     if (!before) {
@@ -4219,7 +4221,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const whole = createRasterLayer({
-      name: layerName(before, baseName),
+      name: name ?? layerName(before, baseName),
       width: before.width,
       height: before.height,
       parentId: placement ? placement.below.parentId : parentForNewLayer(before),
@@ -7146,12 +7148,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
+      return geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
     },
     rotateDocument: (clockwise) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
+      return geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     duplicateLayerStyle: (styleId) => {
       flushPendingRasterCommit();
@@ -7725,11 +7727,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => get().addVectorLayer({ shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }] }, 'Path', 'Add path layer'),
-    addVectorLayer: (made, baseName, label) => {
+    addVectorLayer: (made, baseName, label, name) => {
       const content = validateVectorContent(made);
       if (!content) return false;
       try {
-        return insertVectorLayer(content, baseName, label);
+        return insertVectorLayer(content, baseName, label, undefined, name);
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;
@@ -7862,7 +7864,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         runDocumentCommand(
           label.trim() || 'Edit vector shape',
           (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
-            current.vector && !current.locked ? growth?.layer ?? { ...current, vector: next } : current
+            current.vector && !current.locked
+              ? { ...(growth?.layer ?? { ...current, vector: next }), name: codeLayerNameAfterEdit(current.name, current.vector.code, next.code) } : current
           )),
           source?.redo,
           source?.undo,
