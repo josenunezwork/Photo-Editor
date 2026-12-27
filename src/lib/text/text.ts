@@ -10,16 +10,27 @@ import {
   type TextCaps,
   type TextContent,
 } from '@/model/Layer';
-import { activeTextBend, paintTextOnBend } from './textBend';
+import { activeTextBend, paintTextOnBend, RTL_LETTER } from './textBend';
 
 /**
  * Canvas 2D has no `justify`. Justification is performed by this module — the
- * slack is distributed into the line's word gaps and the line is then painted
- * left-anchored — so every `ctx.textAlign` assignment goes through here rather
- * than handing the word "justify" to something that will ignore it.
+ * slack is distributed into the line's word gaps and unstretched lines anchor
+ * to their reading-start edge (`left` for LTR, `right` for RTL) — so every
+ * `ctx.textAlign` assignment goes through here rather than handing the word
+ * "justify" to something that will ignore it.
  */
-export function canvasTextAlign(align: TextAlign): CanvasTextAlign {
-  return align === 'justify' ? 'left' : align;
+export function canvasTextAlign(align: TextAlign, rightToLeft = false): 'left' | 'center' | 'right' {
+  return align === 'justify' ? (rightToLeft ? 'right' : 'left') : align;
+}
+
+/**
+ * First-strong direction for one paragraph (the rule of `dir="auto"`): true
+ * when its first letter is Hebrew or Arabic (or another RTL script), skipping
+ * digits, spaces and punctuation. Worked out on demand, never stored.
+ */
+export function paragraphRunsRightToLeft(paragraph: string): boolean {
+  const first = /\p{L}/u.exec(paragraph)?.[0];
+  return first !== undefined && RTL_LETTER.test(first);
 }
 
 /**
@@ -94,7 +105,7 @@ export interface TextEditingLine {
   readonly paintEnd: number;
   readonly text: string;
   readonly caretStops: readonly { readonly offset: number; readonly x: number; readonly affinity: 'upstream' | 'downstream' }[];
-  /** Painted fragments left to right; always at least one, possibly empty. */
+  /** Painted fragments in logical order (ascending `x` on LTR lines, mirrored descending `x` on RTL lines); always at least one, possibly empty. */
   readonly fragments: readonly TextFragment[];
   /** Total painted advance width, tracking included. */
   readonly width: number;
@@ -137,6 +148,8 @@ export interface TextEditingLine {
    * line with no interior gap or no slack, is false.
    */
   readonly justified: boolean;
+  /** True when this line's paragraph runs right to left by its first letter. */
+  readonly rightToLeft: boolean;
 }
 
 export interface TextEditingLayout extends TextLayout {
@@ -665,7 +678,7 @@ function styleDescent(metrics: TextMetrics, style: ResolvedRunStyle): number {
   return Math.max(1, style.fontSize) * 0.2;
 }
 
-type MutableLine = Omit<TextEditingLine, 'top' | 'baseline' | 'paragraph' | 'align' | 'indent' | 'left' | 'anchorX' | 'justified'>;
+type MutableLine = Omit<TextEditingLine, 'top' | 'baseline' | 'paragraph' | 'align' | 'indent' | 'left' | 'anchorX' | 'justified' | 'rightToLeft'>;
 
 /**
  * Cuts style segments at additional source offsets.
@@ -853,16 +866,17 @@ function paragraphSpacingTotal(
  * always been, and `left` as `anchorX - width/2` / `anchorX - width`, which is
  * what the mixed paint path has always computed.
  */
-function lineAnchor(text: TextContent, align: TextAlign, indent: number, width: number): { anchorX: number; left: number } {
+function lineAnchor(text: TextContent, align: TextAlign, indent: number, width: number, rightToLeft = false): { anchorX: number; left: number } {
   const box = text.boxWidth && Number.isFinite(text.boxWidth) && text.boxWidth > 0 ? text.boxWidth : undefined;
-  const left = align === 'center'
+  const effectiveAlign = align === 'justify' && rightToLeft ? 'right' : align;
+  const left = effectiveAlign === 'center'
     ? (box === undefined ? text.x - width / 2 : text.x + box / 2 - width / 2)
-    : align === 'right'
-      ? (box === undefined ? text.x - width : text.x + box - width)
-      // Indent is a left-edge concept, so it only ever moves this branch.
+    : effectiveAlign === 'right'
+      ? (box === undefined ? text.x - indent - width : text.x + box - indent - width)
+      // Indent is a start-edge concept, so it only ever moves the start-anchored branch.
       : text.x + indent;
 
-  return { left, anchorX: align === 'center' ? left + width / 2 : align === 'right' ? left + width : left };
+  return { left, anchorX: effectiveAlign === 'center' ? left + width / 2 : effectiveAlign === 'right' ? left + width : left };
 }
 
 function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: TextStyleApplier | undefined): TextEditingLayout {
@@ -924,12 +938,20 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   const apply = createStyleApplier(applyStyle);
   const painted = plan(effectiveFontSize, 'paint');
   const spans = painted.spans;
+  const paragraphRtl = content.split('\n').map(paragraphRunsRightToLeft);
   const boxWidth = text.boxWidth && Number.isFinite(text.boxWidth) && text.boxWidth > 0 ? text.boxWidth : undefined;
   const firstOfParagraph = (index: number): boolean => index === 0 || spans[index - 1]!.paragraph !== spans[index]!.paragraph;
   const lastOfParagraph = (index: number): boolean => index === spans.length - 1 || spans[index + 1]!.paragraph !== spans[index]!.paragraph;
 
+  const mirrorLine = (line: MutableLine): MutableLine => ({
+    ...line,
+    fragments: line.fragments.map((fragment) => ({ ...fragment, x: line.width - fragment.x - fragment.width })),
+    caretStops: line.caretStops.map((stop) => ({ ...stop, x: line.width - stop.x })),
+  });
+
   const measured = spans.map((span, index) => {
     const paragraph = spacingFor(span.paragraph);
+    const rightToLeft = paragraphRtl[span.paragraph] ?? false;
     const indent = firstOfParagraph(index) ? indentOf(span.paragraph) : 0;
     // A line can only be justified against a finite box, and never as the last
     // line of its paragraph — a justified last line is the ragged-right one
@@ -940,7 +962,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     const line = buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier, gaps);
 
     if (gaps.length === 0) {
-      return { line, paragraph: paragraph.align, indent, justified: false };
+      return { line: rightToLeft ? mirrorLine(line) : line, paragraph: paragraph.align, indent, justified: false, rightToLeft };
     }
 
     const available = Math.max(1, boxWidth! - indent);
@@ -949,25 +971,27 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     if (slack <= 0) {
       // The line already fills (or overflows) the measure; there is nothing to
       // distribute, and stretching backwards is not justification.
-      return { line, paragraph: paragraph.align, indent, justified: false };
+      return { line: rightToLeft ? mirrorLine(line) : line, paragraph: paragraph.align, indent, justified: false, rightToLeft };
     }
 
     const extra = slack / gaps.length;
+    const justifiedLine: MutableLine = {
+      ...line,
+      fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + extra * gapsPassed(gaps, fragment.start) })),
+      caretStops: line.caretStops.map((stop) => ({ ...stop, x: stop.x + extra * gapsPassed(gaps, stop.offset) })),
+      // The line now measures the full available width, because that is what
+      // it now is. Reporting the natural width here would let alignment,
+      // selection rects and the overflow check all read a line that is no
+      // longer on the canvas.
+      width: available,
+    };
 
     return {
-      line: {
-        ...line,
-        fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + extra * gapsPassed(gaps, fragment.start) })),
-        caretStops: line.caretStops.map((stop) => ({ ...stop, x: stop.x + extra * gapsPassed(gaps, stop.offset) })),
-        // The line now measures the full available width, because that is what
-        // it now is. Reporting the natural width here would let alignment,
-        // selection rects and the overflow check all read a line that is no
-        // longer on the canvas.
-        width: available,
-      },
+      line: rightToLeft ? mirrorLine(justifiedLine) : justifiedLine,
       paragraph: paragraph.align,
       indent,
       justified: true,
+      rightToLeft,
     };
   });
 
@@ -981,13 +1005,13 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   const editingLines: TextEditingLine[] = [];
   let top = 0;
 
-  for (const [index, { line, paragraph, indent, justified }] of measured.entries()) {
+  for (const [index, { line, paragraph, indent, justified, rightToLeft }] of measured.entries()) {
     if (firstOfParagraph(index)) {
       top += spacingFor(spans[index]!.paragraph).spaceBefore;
     }
 
     const lineTop = evenStack ? index * lineHeight : top;
-    const { anchorX, left } = lineAnchor(text, paragraph, indent, line.width);
+    const { anchorX, left } = lineAnchor(text, paragraph, indent, line.width, rightToLeft);
     editingLines.push({
       ...line,
       top: lineTop,
@@ -998,6 +1022,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
       anchorX,
       left,
       justified,
+      rightToLeft,
     });
     top = lineTop + line.height;
 
@@ -1175,6 +1200,7 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
   }
 
   for (const line of layout.editingLines.slice(0, layout.maxLines)) {
+    ctx.direction = line.rightToLeft ? 'rtl' : 'ltr';
     if (layout.legacy) {
       // The pre-CS3a path, unchanged: one font, one fill, `textBaseline = 'top'`
       // and the anchor advanced by whole line heights. A layer with no runs and
@@ -1187,8 +1213,9 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
       applyStyle(style);
       ctx.fillStyle = style.color;
       ctx.textBaseline = 'top';
-      ctx.textAlign = canvasTextAlign(line.align);
-      drawTextLine(ctx, line.text, line.anchorX, layout.anchorY + line.top, line.align, style.letterSpacing);
+      const effectiveAlign = canvasTextAlign(line.align, line.rightToLeft);
+      ctx.textAlign = effectiveAlign;
+      drawTextLine(ctx, line.text, line.anchorX, layout.anchorY + line.top, effectiveAlign, style.letterSpacing);
       continue;
     }
 
@@ -1212,6 +1239,7 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
   }
 
   if (boxClips) ctx.restore();
+  ctx.direction = 'ltr';
 
 }
 
@@ -1289,6 +1317,12 @@ function drawFragment(ctx: TextCanvas, value: string, x: number, y: number, lett
     return;
   }
 
+  if (ctx.direction === 'rtl') {
+    // Splitting RTL code points left-to-right reverses word order and breaks Arabic joining.
+    ctx.fillText(value, x, y);
+    return;
+  }
+
   const glyphs = Array.from(value);
   let cursor = x;
 
@@ -1323,6 +1357,12 @@ function drawTextLine(
     tracked.letterSpacing = letterSpacing.toString() + 'px';
     ctx.fillText(line, x, y);
     tracked.letterSpacing = previous;
+    return;
+  }
+
+  if (ctx.direction === 'rtl') {
+    // Splitting RTL code points left-to-right reverses word order and breaks Arabic joining.
+    ctx.fillText(line, x, y);
     return;
   }
 

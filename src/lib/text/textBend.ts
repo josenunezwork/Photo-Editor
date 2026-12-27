@@ -35,8 +35,12 @@ export function activeTextBend({ bend }: Pick<TextContent, 'bend'>): TextBend | 
 
 function lineLength(line: TextBendLine): number {
   if (!line.pieces.length) return 0;
-  const first = line.pieces[0]!, last = line.pieces[line.pieces.length - 1]!;
-  return last.s + last.width / 2 - (first.s - first.width / 2);
+  let min = Infinity, max = -Infinity;
+  for (const { s, width } of line.pieces) {
+    min = Math.min(min, s - width / 2);
+    max = Math.max(max, s + width / 2);
+  }
+  return max - min;
 }
 
 interface SampledPolyline {
@@ -495,7 +499,9 @@ function straightLines(bend: TextBend, layout: TextEditingLayout, { align, x, y 
 export function placeTextBendStops(bend: TextBend, layout: TextEditingLayout, text: HungText): TextBendPlace[][] {
   const { drop, lines, middle, place } = straightLines(bend, layout, text);
   return place(lines.map((line, index) => {
-    const rtl = line.fragments.some((fragment) => textBendPieces(fragment.text).rightToLeft);
+    // Right-to-left lines already arrive with mirrored stops from `text.ts`; only
+    // an RTL word inside an LTR line still needs mirroring here.
+    const rtl = !line.rightToLeft && line.fragments.some((fragment) => textBendPieces(fragment.text).rightToLeft);
     return { drop: drop(index), pieces: line.caretStops.map((stop) => ({ s: line.left + (rtl ? line.width - stop.x : stop.x) - middle, width: 0 })) };
   }));
 }
@@ -547,6 +553,19 @@ export function curvedDecorationSpan(
   return { x: -left, width: left + right };
 }
 
+/** Orders pieces of a non-RTL run inside an RTL line: trailing spaces left, core LTR, leading spaces right. */
+function rtlEdgeSpacesOrder(pieces: readonly string[]): number[] {
+  let lead = 0;
+  while (lead < pieces.length && !pieces[lead]!.trim()) lead += 1;
+  let trail = pieces.length;
+  while (trail > lead && !pieces[trail - 1]!.trim()) trail -= 1;
+  const order: number[] = [];
+  for (let i = trail; i < pieces.length; i += 1) order.push(i);
+  for (let i = lead; i < trail; i += 1) order.push(i);
+  for (let i = 0; i < lead; i += 1) order.push(i);
+  return order;
+}
+
 /**
  * Paints a laid-out text on its bend, one upright piece at a time, through the same font, ink and decoration calls
  * the straight path uses. Each piece keeps its advance after the piece before it, kerning included.
@@ -560,8 +579,8 @@ export function paintTextOnBend(
   decorate: (style: ResolvedRunStyle, x: number, baselineY: number, width: number) => void,
 ): void {
   const { drop, lines, middle, place: placeLines } = straightLines(bend, layout, text);
-  type Piece = { text: string; style: ResolvedRunStyle; s: number; width: number };
-  const laid: Piece[][] = lines.map((line) => line.fragments.flatMap((fragment) => {
+  type Piece = { text: string; style: ResolvedRunStyle; s: number; width: number; rtl: boolean };
+  const laid: Piece[][] = lines.map((line) => (line.rightToLeft ? [...line.fragments].reverse() : line.fragments).flatMap((fragment) => {
     applyStyle(fragment.style);
     const { pieces, rightToLeft } = textBendPieces(fragment.text);
     const spacing = fragment.style.letterSpacing;
@@ -572,10 +591,17 @@ export function paintTextOnBend(
       return ctx.measureText(before + piece).width - (before ? ctx.measureText(before).width : 0) + spacing;
     });
     // A right-to-left run reads from its right end: its first word stands rightmost.
-    const order = rightToLeft ? pieces.map((_piece, index) => pieces.length - 1 - index) : pieces.map((_piece, index) => index);
+    // A non-RTL run inside an RTL line stays LTR (so parentheses and numbers stay upright),
+    // with leading/trailing spaces moved to the RTL edges so word gaps match straight text.
+    const order = rightToLeft
+      ? pieces.map((_piece, index) => pieces.length - 1 - index)
+      : line.rightToLeft
+        ? rtlEdgeSpacesOrder(pieces)
+        : pieces.map((_piece, index) => index);
+    const rtl = line.rightToLeft && rightToLeft;
     let cursor = line.left + fragment.x - middle;
     return order.map((index) => {
-      const piece = { text: pieces[index]!, style: fragment.style, s: cursor + widths[index]! / 2, width: widths[index]! };
+      const piece = { text: pieces[index]!, style: fragment.style, s: cursor + widths[index]! / 2, width: widths[index]!, rtl };
       cursor += widths[index]!;
       return piece;
     });
@@ -590,6 +616,7 @@ export function paintTextOnBend(
     const struck = pieces.map((piece) => ({ width: piece.width, hasBar: piece.style.strikethrough }));
     pieces.forEach((piece, index) => {
       const place = rowPlaces[index]!;
+      ctx.direction = piece.rtl ? 'rtl' : 'ltr';
       applyStyle(piece.style);
       ctx.fillStyle = piece.style.color;
       const ink = piece.width - piece.style.letterSpacing;
@@ -610,16 +637,18 @@ export function paintTextOnBend(
       ctx.restore();
     });
   });
+  ctx.direction = 'ltr';
 }
 
 /** Scripts whose letters join or reorder: these bend whole words, so the joins hold. */
 const JOINED_SCRIPT = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
-const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
+/** Hebrew, Arabic and other strong right-to-left script code points, shared with `text.ts`. */
+export const RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/u;
 
 /** The pieces one run of text bends as: letters, or for joined scripts whole words with their spaces apart. */
 export function textBendPieces(value: string): { readonly pieces: string[]; readonly rightToLeft: boolean } {
   if (JOINED_SCRIPT.test(value)) {
-    return { pieces: value.split(/(\s+)/u).filter((piece) => piece.length > 0), rightToLeft: RIGHT_TO_LEFT.test(value) };
+    return { pieces: value.split(/(\s+)/u).filter((piece) => piece.length > 0), rightToLeft: RTL_LETTER.test(value) };
   }
   const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
   return { pieces: segmenter ? Array.from(segmenter.segment(value), (part) => part.segment) : Array.from(value), rightToLeft: false };
