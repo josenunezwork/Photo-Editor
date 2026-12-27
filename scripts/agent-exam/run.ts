@@ -82,7 +82,7 @@ async function sit(bench: Bench, task: Task): Promise<Result> {
     if (steps.length === 0 && problem) throw new Error(`The program did not start: ${problem}`);
     const after = await desk.see(), wrong = task.check(before, after);
     const mark: Mark = wrong === null ? 'right' : steps.some((step) => step.refused && step.answer.includes('confirmation-required')) ? 'needs a person'
-      : after.doc.revision === before.doc.revision || JSON.stringify(after.doc.layers) + after.doc.width === JSON.stringify(before.doc.layers) + before.doc.width ? 'gave up' : 'wrong';
+      : JSON.stringify([after.doc.undo, after.doc.guides]) === JSON.stringify([before.doc.undo, before.doc.guides]) ? 'gave up' : 'wrong';
     return { id: task.id, kind: task.kind, ask: task.ask, model, mark, wrong, turns, seconds, said: summary || text || problem, steps, history: after.doc.undo };
   } finally { over = true; rmSync(folder, { recursive: true, force: true }); await desk.close(); }
 }

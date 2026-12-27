@@ -1140,8 +1140,9 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   applyAutoColor: () => void;
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
-  flipDocument: (axis: 'horizontal' | 'vertical') => void;
-  rotateDocument: (clockwise: boolean | 'half') => void;
+  /** Gives back the running work, so that a program that asked for it can wait for the turned photo. */
+  flipDocument: (axis: 'horizontal' | 'vertical') => unknown;
+  rotateDocument: (clockwise: boolean | 'half') => unknown;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   /** A person choosing a preset: it takes the place of the styles the last preset added. Recipes use `applyLayerStylePreset`, which only adds. */
@@ -7146,12 +7147,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     flipDocument: (axis) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
+      return geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
     },
     rotateDocument: (clockwise) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
+      return geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     duplicateLayerStyle: (styleId) => {
       flushPendingRasterCommit();

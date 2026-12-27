@@ -23,12 +23,8 @@ import type { DropdownItem } from '@/ui/primitives/Dropdown';
  * Declared at module scope on purpose: a binding inside the component would owe
  * the menu memo a dependency-array entry it does not need.
  */
-function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
-  if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {
-    apply();
-    return;
-  }
-
+function runDocumentGeometryEdit(apply: () => unknown, actions: CanvasActions | null): unknown {
+  if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) return apply();
   actions?.showToast(geometryEditNotReadyMessage, 'refused');
 }
 
