@@ -91,12 +91,20 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
     return both / Math.max(1e-6, power / Math.sqrt(every) * Math.sqrt(Math.max(1e-9, squares - sum * sum / count)));
   };
   const nowLong = Math.max(now.width, now.height), base = nowLong / Math.max(width, height);
-  let best: Pose = { scale: base, x: now.width / 2, y: now.height / 2, turn: 0 }, top = -1;
-  const tryPose = (pose: Pose, every: number) => { const value = score(pose, every); if (value > top) { top = value; best = pose; } };
-  for (let s = 0.55; s < 1.9; s *= 1.06) for (let x = -0.18; x <= 0.181; x += 0.03) for (let y = -0.18; y <= 0.181; y += 0.03) tryPose({ scale: base * s, x: now.width / 2 + x * nowLong, y: now.height / 2 + y * nowLong, turn: 0 }, 7);
-  top = -1; tryPose(best, 1);
-  for (let step = 1; step > 0.03; step *= 0.6) for (let again = 0; again < 2; again += 1) {
-    for (const by of [-1, 1]) { tryPose({ ...best, scale: best.scale * (1 + 0.04 * step * by) }, 1); tryPose({ ...best, x: best.x + 0.02 * nowLong * step * by }, 1); tryPose({ ...best, y: best.y + 0.02 * nowLong * step * by }, 1); tryPose({ ...best, turn: best.turn + 2.5 * step * by }, 1); }
+  // Ribs and stitches lie on each other at many wrong sizes too, so the best few places of the coarse search are all followed to their end.
+  const coarse: { pose: Pose; value: number }[] = [];
+  for (let s = 0.55; s < 1.9; s *= 1.06) for (let x = -0.18; x <= 0.181; x += 0.03) for (let y = -0.18; y <= 0.181; y += 0.03) { const pose = { scale: base * s, x: now.width / 2 + x * nowLong, y: now.height / 2 + y * nowLong, turn: 0 }; coarse.push({ pose, value: score(pose, 7) }); }
+  coarse.sort((one, other) => other.value - one.value);
+  const starts: Pose[] = [];
+  for (const { pose } of coarse) { if (starts.length === 10) break; if (!starts.some(o => Math.abs(Math.log(o.scale / pose.scale)) < 0.07 && Math.hypot(o.x - pose.x, o.y - pose.y) < 0.035 * nowLong)) starts.push(pose); }
+  let best = starts[0]!, top = -1;
+  for (const start of starts) {
+    let own = start, value = score(start, 1);
+    const tryPose = (pose: Pose) => { const next = score(pose, 1); if (next > value) { value = next; own = pose; } };
+    for (let step = 1; step > 0.03; step *= 0.6) for (let again = 0; again < 2; again += 1) for (const by of [-1, 1]) {
+      tryPose({ ...own, scale: own.scale * (1 + 0.04 * step * by) }); tryPose({ ...own, x: own.x + 0.02 * nowLong * step * by }); tryPose({ ...own, y: own.y + 0.02 * nowLong * step * by }); tryPose({ ...own, turn: own.turn + 2.5 * step * by });
+    }
+    if (value > top) { top = value; best = own; }
   }
   // Spots well inside the product.
   const inside: number[] = [], margin = Math.max(2, Math.round(width * 0.008));

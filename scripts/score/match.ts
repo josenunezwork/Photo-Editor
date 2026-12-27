@@ -140,7 +140,7 @@ async function runCase(page: Page, one: Case, index: number, road: string): Prom
   }
   if (out) {
     const strip = await page.evaluate(({ rows }) => {
-      const size = 200, canvas = Object.assign(document.createElement('canvas'), { width: size * 6, height: size * rows.length }), pen = canvas.getContext('2d')!;
+      const size = 400, canvas = Object.assign(document.createElement('canvas'), { width: size * 6, height: size * rows.length }), pen = canvas.getContext('2d')!;
       pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.imageSmoothingQuality = 'high';
       rows.forEach((row, y) => row.forEach((read, x) => {
         const from = Object.assign(document.createElement('canvas'), { width: read.width, height: read.height });
