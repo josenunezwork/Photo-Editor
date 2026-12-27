@@ -941,4 +941,59 @@ describe('REVIEW j-askundo: a Keep that rebases the photo is still a Keep', () =
     expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept);
   });
 });
+
+describe('Ask back-references through the coordinator', () => {
+  it('does not double-apply "only the cooler part" or "undo that but keep the cooler" after a non-destructive Keep', async () => {
+    const f = fixture();
+    await f.say('cooler, and a bit more contrast');
+    expect(f.warmth()).toBe(-480);
+    expect(f.value('brightness-contrast', 'contrastPermille')).toBe(50);
+    f.keep();
+    const keptTemp = f.warmth();
+    const keptContrast = f.value('brightness-contrast', 'contrastPermille');
+    for (const phrase of ['only the cooler part', 'undo that but keep the cooler']) {
+      await f.say(phrase);
+      expect(f.warmth()).toBe(keptTemp);
+      expect(f.value('brightness-contrast', 'contrastPermille')).toBe(keptContrast);
+    }
+  });
+
+  it('keeps the crop, reports undoing the warmth, hides the look slider, and ignores a repeated "only the crop part"', async () => {
+    const f = fixture();
+    await f.say('warmer and crop it square');
+    expect(f.warmth()).toBe(480);
+    expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+    await f.say('undo that but keep the crop');
+    expect(f.warmth() ?? 0).toBe(0);
+    expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('the warming'));
+    expect(f.view().strength).toBeNull();
+    await f.say('only the crop part');
+    expect(f.warmth() ?? 0).toBe(0);
+    expect(f.view().currentDraft?.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+  });
+
+  it('forgets earlier wishes when switching to another photo', async () => {
+    const f = fixture();
+    await f.say('warmer and crop it square');
+    const nextSource = {
+      ...f.view().source!,
+      documentId: 'document-2',
+      revision: f.view().source!.revision + 1,
+      sourceDigest: 'c'.repeat(64),
+    };
+    f.controller.host.notify({ type: 'source-changed', source: nextSource });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: nextSource }).code).toBe('accepted');
+    f.stages.interpret.mockClear();
+    for (const phrase of ['only the crop part', 'now the same for the right side']) {
+      await f.say(phrase);
+      expect(f.view().currentDraft).toBeNull();
+    }
+    await f.say('less blur');
+    expect(f.view().currentDraft?.graph.operations.every(op => op.kind === 'gaussian-blur' && op.stdDevMilliPixels === 0)).toBe(true);
+    expect(f.stages.interpret.mock.calls.map(([request]) => request.text)).toEqual([
+      'only the crop part', 'now the same for the right side', 'less blur',
+    ]);
+  });
+});
 });

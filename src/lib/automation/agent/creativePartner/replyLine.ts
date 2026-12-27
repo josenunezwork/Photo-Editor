@@ -438,25 +438,26 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(repairedInput.text));
   // Subordinate highlight/shadow headroom helpers keep single-intent replies focused on the quality asked for.
   const singleIntentListed = (() => {
-    if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(wording)) return listed;
-    if (changes.some(c => c.kind === 'temperature') && !/\b(?:bright|dark|light|dim|exposure|shadow|highlight)/iu.test(wording)) {
+    const intentWording = wording.replace(/^undo (?:that|this|it) and\s+/iu, '');
+    if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(intentWording)) return listed;
+    if (changes.some(c => c.kind === 'temperature') && !/\b(?:bright|dark|light|dim|exposure|shadow|highlight)/iu.test(intentWording)) {
       const primary = listed.filter(item => item.change.kind === 'temperature');
       if (primary.length > 0) return primary;
     }
-    if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(wording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(wording)) {
+    if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(intentWording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(intentWording)) {
       const primary = listed.filter(item =>
         (item.change.field === 'contrastPermille' && item.change.to > 0)
         || item.change.kind === 'curves'
         || item.change.kind === 'clarity');
       if (primary.length > 0) return primary;
     }
-    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(wording) && !/\b(?:contrast|flat)\b/iu.test(wording)) {
+    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(intentWording) && !/\b(?:contrast|flat)\b/iu.test(intentWording)) {
       const primary = listed.filter(item => !(item.change.field === 'contrastPermille' && Math.abs(item.change.to) <= 15));
       if (primary.length > 0) return primary;
     }
     if (changes.some(c => c.kind === 'vibrance')
       && changes.every(c => c.kind === 'vibrance' || (c.kind === 'brightness-contrast' && c.field === 'brightnessPermille'))
-      && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(wording)) {
+      && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(intentWording)) {
       const primary = listed.filter(item => item.change.kind === 'vibrance');
       if (primary.length > 0) return primary;
     }

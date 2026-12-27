@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { creativeAssignmentGraphFixtureV1 } from './assignmentFixtures';
+import { resolveAskBackReferenceV1 } from './backReference';
+import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+
+type Case = readonly [text: string, earlier: readonly string[], expected: string];
+
+const CASES: readonly Case[] = [
+  // Resolved
+  ['again', ['make it warmer'], 'make it warmer'],
+  ['the other side', ['darken the left side'], 'only the right side'],
+  ['less blur', ['blur the background'], 'less'],
+  ['a bit less blurry', ['blur the background'], 'a bit less'],
+  ['a touch less blur', ['blur the background'], 'a touch less'],
+  ['way more blur', ['blur the background'], 'way more'],
+  ['much less blur', ['less', 'blur the background'], 'much less'],
+  ['a lot more blur', ['a bit less', 'soften the background'], 'a lot more'],
+  ['now the same for the right side', ['darken the left side'], 'darken the right side'],
+  ['now the same for the lower half', ['darken the upper half'], 'darken the lower half'],
+  ['and do the same thing on the top half too', ['brighter on the bottom'], 'brighter on the top'],
+  ['then the same to the bottom part', ['darken the left side'], 'darken the bottom side'],
+  ['and the right side too', ['darken the left side'], 'darken the right side'],
+  ['now the same for the right side', ['only the left side', 'make it warmer'], 'make it warmer on the right side'],
+  ['now the same for the left side', ['only the right side', 'darken the left side'], 'darken the left side'],
+  ['the other side too', ['only the right side', 'darken the left side'], 'darken the left side'],
+  ['now the same for the right side', ['undo that and darken the left side'], 'darken the right side'],
+  ['undo that but keep the crop', ['warmer and crop it square'], 'undo that and crop it square'],
+  ['undo that and keep the crop', ['warmer and crop it square'], 'undo that and crop it square'],
+  ['undo that but keep the square crop', ['warmer and crop it square'], 'undo that and crop it square'],
+  ['undo everything but keep the cropping', ['warmer and crop it square'], 'undo that and crop it square'],
+  ['only the warm part', ['warmer and crop it square'], 'undo that and warmer'],
+  ['undo that but keep the warmth', ['warmer and crop it square'], 'undo that and warmer'],
+  ['only the cooler part', ['cooler, and a bit more contrast'], 'undo that and cooler'],
+  ['only the cool part', ['cooler, and a bit more contrast'], 'undo that and cooler'],
+  ['just the contrast part', ['cooler, and a bit more contrast'], 'undo that and a bit more contrast'],
+  ['keep only the cropped part', ['warmer and crop it square'], 'undo that and crop it square'],
+  ['only the black and white part', ['black and white and crop it square'], 'undo that and black and white'],
+  ['only the warmer part', ['warmer and more contrast, not the background'], 'undo that and warmer, not the background'],
+  // Unchanged
+  ['less blur', ['make it warmer'], 'less blur'],
+  ['less blur', ['make it warmer', 'blur the background'], 'less blur'],
+  ['less blur', [], 'less blur'],
+  ['now the same for the right side', ['make it warmer'], 'now the same for the right side'],
+  ['now the same for the right side', [], 'now the same for the right side'],
+  ['now the same for the top', ['darken the left side and brighten the right side'], 'now the same for the top'],
+  ['the other side', ['darken the left side and brighten the right side'], 'the other side'],
+  ['and the right side too', ['make it warmer'], 'and the right side too'],
+  ['only the left side', ['make it warmer'], 'only the left side'],
+  ['only the left part', ['darken the left side and make it warmer'], 'only the left part'],
+  ['keep only the product', ['brighten the product and make it warmer'], 'keep only the product'],
+  ['keep only the mug', ['brighten the mug and make it warmer'], 'keep only the mug'],
+  ['crop the right side', ['darken the left side'], 'crop the right side'],
+  ['darken the right side too', ['darken the left side'], 'darken the right side too'],
+  ['undo that but keep the crop', ['crop it square'], 'undo that but keep the crop'],
+  ['only the more part', ['more contrast and more vibrance'], 'only the more part'],
+  ['only the crop part', ['undo that and crop it square'], 'only the crop part'],
+  ['only the warmer part', ['warmer and more contrast, but keep the label'], 'only the warmer part'],
+];
+
+describe('resolveAskBackReferenceV1', () => {
+  it.each(CASES)('%s', (text, earlier, expected) => {
+    expect(resolveAskBackReferenceV1(text, earlier)).toBe(expected);
+  });
+
+  it('leaves keep-part follow-ups unchanged after Keep (unkeptCount === 0)', () => {
+    expect(resolveAskBackReferenceV1('only the cooler part', ['cooler, and a bit more contrast'], { unkeptCount: 0 }))
+      .toBe('only the cooler part');
+    expect(resolveAskBackReferenceV1('undo that but keep the cooler', ['cooler, and a bit more contrast'], { unkeptCount: 0 }))
+      .toBe('undo that but keep the cooler');
+  });
+
+  it('keeps single-intent shadow-guard helpers out of the reply for "undo that and cooler"', () => {
+    const base = { ...creativeAssignmentGraphFixtureV1(), regions: [] };
+    const before = {
+      ...base,
+      operations: [
+        { kind: 'brightness-contrast' as const, instanceId: 'bc-1', scope: { kind: 'whole-photo' as const }, brightnessPermille: 0, contrastPermille: 30 },
+        { kind: 'temperature' as const, instanceId: 't-1', scope: { kind: 'whole-photo' as const }, temperaturePermille: -200, tintPermille: 0 },
+      ],
+    };
+    const after = {
+      ...base,
+      operations: [
+        { kind: 'brightness-contrast' as const, instanceId: 'bc-1', scope: { kind: 'whole-photo' as const }, brightnessPermille: -8, contrastPermille: -12 },
+        { kind: 'temperature' as const, instanceId: 't-1', scope: { kind: 'whole-photo' as const }, temperaturePermille: -400, tintPermille: 0 },
+      ],
+    };
+    const reply = describeCreativeAssignmentDraftReplyV1({ text: 'undo that and cooler', before, after });
+    expect(reply?.text).toBe('Cooler, −40%');
+  });
+});

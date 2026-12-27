@@ -672,7 +672,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   // ── 5. Assignment run ──────────────────────────────────────────────
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
     if (mode.kind === 'text' && !directGraph && attempt.origin === 'local') {
-      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse());
+      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse(), { unkeptCount: steps.length - keptDepth });
       if (asked !== input.text) input = { ...input, text: asked };
     }
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
