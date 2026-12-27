@@ -6,12 +6,15 @@ const STAIN = /\b(?:stains?|spills?|splotch(?:es)?|blotch(?:es)?|spilled|spilt)\
 const SPOT = /\b(?:spots?|marks?|patch(?:es)?)\b.{0,20}\b(?:on|in|from|off) (?:the|his|her|its|my|our|their|your|this|that)\b/u, NO_SPOT = /\b(?:hot|sun|light|bald|bright|glare) ?spots?\b|\b(?:face|skin|nose|chin|cheeks?|forehead|neck|lens|logo|water ?marks?|corner|photo|picture|image)\b/u;
 const FACE = /\bfaces?\b/u, DARK = /\b(?:dark|shaded?|shadows?|underexposed|lighten|brighten|brighter|lighter|light up)\b/u, NO_FACE = /\b(?:darken|darker|dog|cat|horse|puppy|kitten|bird|animal|clock|watch)\b/u;
 const NO_SHADOW = /\b(?:no|without|missing|lost|lacks?|needs?|add|give|put|cast)\b[^.;!?]{0,40}\bshadow\b|\bfloat(?:s|ing)?\b/u, OTHER_SHADOW = /\b(?:remove|take|get rid|less|no more|drop shadow|inner shadow|text|letters?|logo|layer|eye ?shadow)\b/u;
+/** A place that lost its color, not a whole thing: that has nothing of its own color around it. */
+export const GRAY_PLACE = /\b(?:gr[ae]y|faded|bleached|colou?rless|discolou?red) (?:patch|spot|area|place|mark)\b/u;
 /** Said to have none of it, to keep it or to make one: nothing is to be cleaned. */
 const NOT_WANTED = /\b(?:keep|leave|dont|don['’]t|do not|not|never|without touching|only|except|everything|every photo|all photos)\b/u, MAKES = /^(?:add|draw|paint|put|make|create|place) (?:a|an|some|more)\b/u;
 /** A second sentence that is about the same place: "Take it out.", "The light comes from the left." */
 const SAME = /^(?:(?:please|just|can you|could you) )*(?:(?:remove|clean|erase|fix|get rid of|take|get|wash|brighten|lighten|give|bring|make) (?:it|them|that|this|one|her|him|its?|a)\b(?! (?:warmer|cooler|black|bigger|smaller|blurr?y))|(?:the )?light comes from\b|(?:it|she|he|they) (?:is|are|looks?|seems?|floats?)\b(?!.*\b(?:warm|cool|blurr?y|crooked)\b))/u;
 
 function faultOf(said: string): HandFault | null {
+  if (GRAY_PLACE.test(said) && !MAKES.test(said) && !NO_SPOT.test(said)) return 'lost color';
   if (STAIN.test(said) && !NO_STAIN.test(said) && !MAKES.test(said)) return 'stain';
   if (FACE.test(said) && DARK.test(said) && !NO_FACE.test(said)) return 'dark face';
   if (NO_SHADOW.test(said) && !OTHER_SHADOW.test(said)) return 'missing shadow';

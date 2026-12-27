@@ -32,6 +32,8 @@ export interface HandReport {
   readonly path: readonly HandPoint[];
   /** Lengths are in pixels of the picture the program saw, light in stops. */
   readonly numbers: Readonly<Record<string, number>>;
+  /** What still stands out where it worked, measured in the photo before and after (`lookAgain.ts`). */
+  readonly check?: readonly string[];
   /** Fields supplied on this stroke that did nothing for this tool or shape. */
   readonly ignored?: readonly string[];
 }

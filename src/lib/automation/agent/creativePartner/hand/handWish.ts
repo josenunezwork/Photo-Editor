@@ -82,7 +82,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
     if (!shown) return null;
     const told = reports.map((report, n): HandTold => {
       const rect = rectAround(report.path, plan.strokes[n]!.size, photo), at = rect ? places.findIndex((p) => rect.x < p.x + p.w && rect.x + rect.w > p.x && rect.y < p.y + p.h && rect.y + rect.h > p.y) : -1;
-      return { say: report.say, numbers: report.numbers, place: rect && at >= 0 ? handColors(shown[at * 2]!.look, shown[at * 2 + 1]!.look, rect) : null, strength: strengths?.[n] ?? 1 };
+      return { say: report.say, numbers: report.numbers, check: report.check, place: rect && at >= 0 ? handColors(shown[at * 2]!.look, shown[at * 2 + 1]!.look, rect) : null, strength: strengths?.[n] ?? 1 };
     });
     return { shown, last: { input, said, told } };
   };

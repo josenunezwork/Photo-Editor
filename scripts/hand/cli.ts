@@ -3,7 +3,8 @@ import { basename, extname, join, resolve } from 'node:path';
 import { applyHandStrokeAdjustment, type StoredHandStrokeEntry } from '@/lib/hand/adjustEntry';
 import { HAND_FAULTS, parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
 import { drawPlaces } from '@/lib/hand/drawPlaces';
-import { compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
+import { changedPlaces, compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
+import { lookAgain } from '@/lib/hand/lookAgain';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
 import { strokePicked } from '@/lib/hand/pickPlace';
@@ -23,7 +24,7 @@ const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
   '  guide                                                              instructions and one example per tool',
   '  look PHOTO [--out FILE | --out-dir FOLDER] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
-  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow) and numbers the places',
+  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow, lost color) and numbers the places',
   '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
   '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
 ].join('\n');
@@ -290,6 +291,11 @@ async function replayEntries(
       }));
     },
   });
+  works.forEach((work, i) => {
+    if (!work.report.done || (onlyReportIndex !== undefined ? onlyReportIndex !== i : i < reportFromIndex)) return;
+    const check = lookAgain(photo, now, parsed.plan.strokes[i]!, work);
+    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : 'Nothing stands out. Right place in the sheet? Then you are done.' }));
+  });
   return { now, strokes: parsed.plan.strokes, works, strengths };
 }
 
@@ -305,8 +311,8 @@ async function writeOptionalOutputs(
 ): Promise<Record<string, number>> {
   const written: Record<string, number> = {};
   if (paths.sheetPath) {
-    const crops = riskCrops(photo, now, strokes, works, { limit: 6, cropSize: 192, ...(onlyStrokes ? { onlyStrokes } : {}) });
-    const sheet = composeRiskSheet(crops);
+    const crops = riskCrops(photo, now, strokes, works, { limit: 4, cropSize: 192, ...(onlyStrokes ? { onlyStrokes } : {}) });
+    const sheet = composeRiskSheet(crops, changedPlaces(photo, now, onlyStrokes ? onlyStrokes.map((i) => works[i]!) : works));
     if (sheet) {
       await saveHandImage(paths.sheetPath, sheet.width, sheet.height, sheet.pixels, { quality: 92 });
       written[resolve(paths.sheetPath)] = statSync(paths.sheetPath).size;
