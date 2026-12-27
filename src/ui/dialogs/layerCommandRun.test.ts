@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommandExecution';
-import { parseEditorCommandParameters, type EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
+import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
 import { BADGE_DESIGNS } from '@/lib/badge/badgeDesigns';
 import { LONGEST_WORDS, WORDS_ARRANGEMENTS, WORDS_SIZE } from '@/lib/text/wordsOnPhoto/arrangements';
 import { createDocument } from '@/model/Document';

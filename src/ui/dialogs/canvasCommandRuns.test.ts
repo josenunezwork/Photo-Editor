@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommandExecution';
-import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { noticeIsGathered, operationNotificationPolicy } from '@/lib/platform/notifications';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';

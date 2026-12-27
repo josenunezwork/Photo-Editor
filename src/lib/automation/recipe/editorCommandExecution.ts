@@ -12,11 +12,10 @@ import {
   type EditorCommandRefusalCodeV1,
   type EditorCommandSource,
   type ExecutedEditorCommand,
-  OWN_PROPERTY,
-  parseEditorCommandParameters,
   type PreparedEditorCommandExecution,
   slug,
 } from '@/lib/automation/recipe/editorCommands';
+import { OWN_PROPERTY, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { LAYER_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/layer';
 import { CANVAS_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/canvas';
 import { REPAIR_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/repair';
