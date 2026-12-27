@@ -196,19 +196,10 @@ export function multiLayerMergeActionMeta(
   const maxInputs = multiLayerMergeMaxInputs(kind);
   const bounds = minInputs.toString() + ' to ' + maxInputs.toString();
 
-  if (inputs.length < minInputs) {
+  if (inputs.length < minInputs || inputs.length > maxInputs) {
     return {
       disabled: true,
-      disabledReason: 'Select ' + bounds + ' visible raster layers to merge ('
-        + inputs.length.toString() + ' selected)',
-      label,
-    };
-  }
-
-  if (inputs.length > maxInputs) {
-    return {
-      disabled: true,
-      disabledReason: 'Select ' + bounds + ' visible raster layers to merge ('
+      disabledReason: 'Select ' + bounds + ' visible photo layers ('
         + inputs.length.toString() + ' selected)',
       label,
     };

@@ -4,8 +4,8 @@ import { formatBytes } from '@/lib/document/documentStats';
 export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   title: 'Photographic Merge',
   description: 'Line up the selected shots of one scene and combine them into a new layer.',
-  behavior: 'Each layer is lined up automatically with its mask, opacity, blend mode and effects. Other layers, groups and clipping are left out.',
-  fidelity: 'Shots are lined up automatically before combining, whether taken on a tripod or by hand. The result is an ordinary 8-bit layer.',
+  behavior: 'Each photo is lined up automatically with its mask, opacity, blend mode and effects. Other layers, groups and clipping are left out.',
+  fidelity: 'Works from a tripod or by hand. The result is an ordinary 8-bit layer.',
   complete: 'Every selected layer is listed, including ones hidden by filters or inside closed groups. Each one must be a visible photo layer.',
   operation: 'Merge type',
   kinds: {
@@ -47,10 +47,9 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   parent: (path: string) => 'Placed in: ' + path,
   root: 'Top level',
   sources: 'Source layers stay where they are. The new layer is selected. You can undo it.',
-  memory: (frameBytes: number, totalInputBytes: number, working: number, frameLimit: number, workingLimit: number) =>
-    'Per-photo image memory: ' + formatBytes(frameBytes) + ' (limit ' + formatBytes(frameLimit)
-    + '); ' + formatBytes(totalInputBytes) + ' across selected photos. Estimated working set: '
-    + formatBytes(working) + ' (limit ' + formatBytes(workingLimit) + ').',
+  memory: (frameBytes: number, working: number, frameLimit: number, workingLimit: number) =>
+    'Memory: ' + formatBytes(frameBytes) + ' per photo (limit ' + formatBytes(frameLimit)
+    + '), about ' + formatBytes(working) + ' working set (limit ' + formatBytes(workingLimit) + ').',
   memoryLimit: 'These layers need more memory than a merge can use. Select fewer layers or scale the image down.',
   memoryCaveat: 'This is an estimate. The browser, the photo display, and Undo history also use memory.',
   create: 'Merge',

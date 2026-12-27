@@ -331,7 +331,7 @@ export function pickMiddleExposureIndex(images: readonly RgbaImage[]): number {
   return scores[(scores.length - 1) >> 1]!.index;
 }
 
-/** Noise-subtracted edge sharpness (top-0.5% minus 80th-percentile smoothed interior gradient) so shaken shots score well below sharp ones even under high-ISO noise and small subjects. */
+/** Noise-subtracted edge sharpness (top-1.5% minus median smoothed interior gradient) so shaken shots score well below sharp ones even under high-ISO noise and small subjects. */
 export function frameSharpnessScore(img: RgbaImage, maxLongEdge = 900): number {
   const work = blur5(blur5(rgbaToWorkingGray(img.data, img.width, img.height, maxLongEdge)));
   const { data, width: w, height: h } = work;

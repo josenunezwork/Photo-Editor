@@ -171,7 +171,7 @@ use **File ▸ Replace Contents…**.
 change sits together, with a sliding line to compare them, an optional crop to what they share, optional light and color
 matching, and manual point pairs when too little matches on its own.
 
-**Photographic Merge…**, under **Layer tools** (and in **Layer ▸ Groups & Merge**), lines up photos of the
+**Photographic Merge…**, under **Layer tools** (or the individual commands under **Layer ▸ Groups & Merge**), lines up photos of the
 same view automatically—from a tripod or by hand—and joins them into one layer: **Exposure Fusion** (two to eight shots)
 for a dark, a middle and a bright shot, **Focus Stack** (two to eight shots) for shots sharp in different places,
 **Take People Away** (three to eight shots) to remove what moved, and **Less Noise** (four to twelve shots) to average

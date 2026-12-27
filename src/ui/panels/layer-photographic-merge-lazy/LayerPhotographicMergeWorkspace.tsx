@@ -75,8 +75,8 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const choices: DialogChoice<MultiLayerMergeKind>[] = ALL_KINDS.map((value) => {
     const min = multiLayerMergeMinInputs(value);
     const max = multiLayerMergeMaxInputs(value);
-    const shortOfCount = !review.reason && !review.proposals[value] && review.members.length < min;
-    const overCount = !review.reason && !review.proposals[value] && review.members.length > max;
+    const shortOfCount = review.members.length < min;
+    const overCount = review.members.length > max;
     const memoryBlocked = !review.reason && !shortOfCount && !overCount && review.memoryBlockedByKind[value];
     return {
       value,
@@ -89,7 +89,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             ? COPY.memoryLimit
             : COPY.purposes[value],
       icon: KIND_ICON[value],
-      disabled: !enabled || shortOfCount || overCount || memoryBlocked,
+      disabled: !enabled || Boolean(review.reason) || shortOfCount || overCount || memoryBlocked,
     };
   });
   const kindNotice = !review.reason && !proposal
@@ -182,7 +182,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
               <p>{COPY.complete}</p>
               <p>{COPY.behavior}</p>
               <p>{COPY.fidelity}</p>
-              <p className="tabular-nums">{COPY.memory(review.frameBytes, review.inputBytes, review.workingBytesByKind[kind], review.inputLimit, review.workingLimit)}</p>
+              <p className="tabular-nums">{COPY.memory(review.frameBytes, review.workingBytesByKind[kind], review.inputLimit, review.workingLimit)}</p>
               <p>{COPY.memoryCaveat}</p>
             </div>
           </DialogDetails>

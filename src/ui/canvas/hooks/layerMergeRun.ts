@@ -501,6 +501,8 @@ export async function executeMultiLayerMerge(
                 workerHost.cancel('The photo changed before the merge could finish, so nothing was merged. Try again.');
               }
             });
+            const inputViews = inputs.map((input) => input.data);
+            inputs.length = 0;
             const workerOutcome = await workerHost.run({
               identity,
               kind,
@@ -511,7 +513,7 @@ export async function executeMultiLayerMerge(
                 const pct = Math.max(1, Math.min(99, Math.round(fraction * 100)));
                 updateBusyProgress(`${step} (${pct}%)`);
               },
-              inputs: inputs.map((input) => input.data),
+              inputs: inputViews,
             });
             unsubscribeWorkerWatch();
             unsubscribeWorkerWatch = () => undefined;

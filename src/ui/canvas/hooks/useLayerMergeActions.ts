@@ -653,7 +653,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     if (!summary) {
       showToast(
         multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
-          ?? 'Select 2 to 8 visible raster layers to merge.',
+          ?? 'Select 2 to 8 visible photo layers.',
         'refused',
       );
       return;
