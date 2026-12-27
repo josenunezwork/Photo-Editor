@@ -214,7 +214,7 @@ async function runCatalogueSource(
   fullPhoto?: RgbaImage,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
-    throw new Error('Device-local catalog runner refuses generative sources.');
+    throw new Error('Device-local catalogue runner refuses generative sources.');
   }
   return await runSourceWithContext(source, rgbCrop, alpha, ring, {
     resolveAsset,
