@@ -70,7 +70,7 @@ const turnsOnOrOff = (words: string): 'on' | 'off' | null => (/^(?:hide|disable|
   : /^(?:show|unhide|enable|(?:turn|switch) (?:on\b|.+ on$))/u.test(words) ? 'on' : null);
 
 const byToolId = (commands: readonly PaletteCommand[], wanted: string | null): PaletteCommand[] => (wanted === null ? []
-  : commands.filter(({ id }) => id === wanted || wanted.startsWith('tool:') && id === `tool.${wanted.slice(5)}`));
+  : commands.filter(({ id, automation }) => id === wanted || automation?.id === wanted || wanted.startsWith('tool:') && id === `tool.${wanted.slice(5)}`));
 
 /** The command a whole sentence means beyond doubt, or none. */
 export function sureCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
