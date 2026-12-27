@@ -1,7 +1,7 @@
 /**
  * How well Move a Thing moves an object (and its shade) from Place A to Place B within the same photo, offline and free.
- *   npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/     all 36 cases, table + final JSON line
- *   … --half work | count      one half (only inspect pictures of `work`)
+ *   npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/     all 52 cases, table + final JSON line
+ *   … --half 'work' | 'count' | 'count 2'   one part (only inspect pictures of `work`)
  *   … --only <regex>           cases matching `<photo> <surface> <ground> <light> <mount> <thing> [24mp] [overlap]`
  *   … --cases 0,1,3            specific case indices
  *   … --out <folder>           writes side-by-side pictures and `cases.json`
@@ -15,7 +15,7 @@ import { basename, join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { MOVE_CASES, type MoveCase } from './moveCases';
-import { moveComplaints, type MoveFaults } from './moveMeasure';
+import { moveComplaints, SPLIT_FAULTS, type MoveFaults } from './moveMeasure';
 import type * as MovePage from './movePage';
 import { closePhoto, idle, option, reportMarks, type Mark } from './runInApp';
 
@@ -41,7 +41,7 @@ interface MoveResult {
 }
 
 const caseTag = (one: MoveCase): string =>
-  `${one.photo} ${one.surface} ${one.ground} ${one.light} ${one.mount} ${one.thing}${one.large ? ' 24mp' : ''}${one.overlap ? ' overlap' : ''}${one.scale && one.scale !== 1 ? ` scale${one.scale}` : ''}`;
+  `${one.photo} ${one.surface} ${one.ground} ${one.light} ${one.mount} ${one.thing}${one.large ? ' 24mp' : ''}${one.overlap ? ' overlap' : ''}${one.long ? ' long' : ''}${one.scale && one.scale !== 1 ? ` scale${one.scale}` : ''}`;
 
 async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveResult> {
   const begun = Date.now();
@@ -107,26 +107,28 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
 
   let faults: MoveFaults | null = null;
   if (!stopped) {
+    const lifted = await page.evaluate(() => window.__gimpshopDriver?.openDocument?.()?.layers.some((l) => l.name === 'Moved Thing') ?? false);
+    const putBack = lifted ? await page.evaluate(() => window.__moveScore!.putBackOff()) : 0;
     const moved = await page.evaluate(() => window.__moveScore!.moveThingToB());
     if (!moved.found) {
       stopped = 'timed out waiting for Moved Thing';
       await page.keyboard.press('Escape').catch(() => undefined);
     } else {
       await idle(page, 80);
-      faults = await page.evaluate(() => window.__moveScore!.measureNow());
+      faults = await page.evaluate((off) => window.__moveScore!.measureNow(off), putBack);
     }
   }
 
   if (out) {
     const jpeg = await page.evaluate(() => window.__moveScore!.comparisonPicture());
-    writeFileSync(join(out, `${String(index).padStart(2, '0')}-${one.half}-${one.thing}.jpg`), Buffer.from(jpeg, 'base64'));
+    writeFileSync(join(out, `${String(index).padStart(2, '0')}-${one.half.replace(' ', '')}-${one.thing}.jpg`), Buffer.from(jpeg, 'base64'));
   }
 
   await page.evaluate(() => window.__moveScore!.clearActive());
   await closePhoto(page);
   const seconds = (Date.now() - begun) / 1000;
   const over = faults ? moveComplaints(faults) : [];
-  console.error(`${String(index).padStart(2)} ${stopped ? 'stopped' : over.length ? 'wrong  ' : 'right  '} ${one.half.padEnd(5)} ${one.surface.padEnd(5)} ${one.ground.padEnd(9)} ${one.light.padEnd(5)} ${one.thing.padEnd(5)}${one.large ? ' 24MP' : '     '}${one.overlap ? ' ovlp' : '     '} (${seconds.toFixed(1)}s) ${stopped ?? (over.length ? over.join(',') : 'ok')}`);
+  console.error(`${String(index).padStart(2)} ${stopped ? 'stopped' : over.length ? 'wrong  ' : 'right  '} ${one.half.padEnd(7)} ${one.surface.padEnd(5)} ${one.ground.padEnd(9)} ${one.light.padEnd(5)} ${one.thing.padEnd(5)}${one.large ? ' 24MP' : '     '}${one.overlap ? ' ovlp' : '     '} (${seconds.toFixed(1)}s) ${stopped ?? (over.length ? over.join(',') : 'ok')}`);
   return { index, case: one, stopped, askedFinder, askedFill, faults, seconds };
 }
 
@@ -141,10 +143,10 @@ function report(results: readonly MoveResult[], asked: number): void {
     const m = r.faults;
     const tags = [r.case.large ? '24MP' : '    ', r.case.overlap ? 'ovlp' : '    ', r.case.scale ? `${r.case.scale}x` : '    '].join(' ');
     const metrics = m
-      ? `old${f(m.oldPlace)} scr${f(m.oldScrap)} sm${f(m.oldSeam)} grn${f(m.grain, 2)} | mis${f(m.missing * 100, 1)}% edg${f(m.edge)} | shM${f(m.shadeMiss, 2)} shE${f(m.shadeErr)} pale${f(m.pale)} out${f(m.outside)}`
+      ? `old${f(m.oldPlace)} scr${f(m.oldScrap)} sm${f(m.oldSeam)} grn${f(m.grain, 2)} | mis${f(m.missing * 100, 1)}% edg${f(m.edge)} | shM${f(m.shadeMiss, 2)} shE${f(m.shadeErr)} pale${f(m.pale)} out${f(m.outside)} | back${f(m.putBack, 0)} step${f(m.oldStep)}`
       : (r.stopped ?? 'stopped');
     const flags = [r.askedFinder ? 'noFinder' : '', r.askedFill ? 'noFill' : ''].filter(Boolean).join(',');
-    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.surface.padEnd(5)} ${r.case.ground.padEnd(9)} ${r.case.light.padEnd(5)} ${r.case.thing.padEnd(5)} ${tags} | ${metrics} | ${r.over.join(', ')}${flags ? ` [${flags}]` : ''} (${r.seconds.toFixed(1)}s)`);
+    console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(7)} ${r.case.surface.padEnd(5)} ${r.case.ground.padEnd(9)} ${r.case.light.padEnd(5)} ${r.case.thing.padEnd(5)} ${tags} | ${metrics} | ${r.over.join(', ')}${flags ? ` [${flags}]` : ''} (${r.seconds.toFixed(1)}s)`);
   }
 
   // Breakdown by surface, ground, light, mount, size, overlap.
@@ -169,6 +171,8 @@ function report(results: readonly MoveResult[], asked: number): void {
     console.log(`  ${label.padEnd(16)} total ${String(count(some, 'right')).padStart(2)}/${String(some.length).padEnd(2)}  work ${String(count(w, 'right')).padStart(2)}/${String(w.length).padEnd(2)}  count ${String(count(c, 'right')).padStart(2)}/${String(c.length).padEnd(2)}  (wrong ${count(some, 'wrong')}, stopped ${count(some, 'stopped')})`);
   }
 
+  const before = marked.filter((r) => r.mark !== 'stopped' && r.over.every((key) => SPLIT_FAULTS.includes(key)));
+  console.log(`\nright without the two conditions ${SPLIT_FAULTS.join(', ')}: ${before.length} (${before.map((r) => r.index).join(' ')})`);
   reportMarks('move', marked.map((r) => ({ mark: r.mark, kind: r.case.surface, half: r.case.half })), asked);
 }
 
