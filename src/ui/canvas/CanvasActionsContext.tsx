@@ -459,7 +459,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   revertToSaved?: () => Promise<void>;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
-  readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;
+  readProjectSaveDestination: (tabId?: string) => Readonly<ProjectSaveDestination>;
   readProjectSaveAttempt: () => Readonly<ProjectSaveAttempt> | null;
   exportOpenRaster: LayeredExportAction;
   exportFlattenedOpenRaster: LayeredExportAction;

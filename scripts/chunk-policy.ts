@@ -464,6 +464,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/layout/menuBar/personCommands.ts',
   'src/ui/layout/readyShapeArm.ts',
   'src/ui/projects/savePhotoWhileOpen.ts',
+  'src/ui/projects/saveTogether.ts',
 ] as const;
 
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
