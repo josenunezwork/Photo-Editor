@@ -241,6 +241,13 @@ export class PromptSegmentationClient {
     return reply.kind === 'behind-hole' ? { ok: true, value: reply.picture } : failure(reply);
   }
 
+  /** Downloads (only with `fillModelYes.allowed()`) and compiles the fill model on WebGPU without reading a photo. */
+  async prepareFill(options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void } = {}): Promise<PromptOutcome<void>> {
+    const download = fillModelYes.allowed() ? { download: true as const } : {};
+    const reply = await this.request(id => ({ kind: 'prepare-fill', id, wasmUrl: this.wasmUrl(), ...download }), options);
+    return reply.kind === 'ready' ? { ok: true, value: undefined } : failure(reply);
+  }
+
   /**
    * Point or Brush mark in one call: decodes, and when the photo is not resident encodes `frame()` first. `frame` is
    * called at most once, only when needed.

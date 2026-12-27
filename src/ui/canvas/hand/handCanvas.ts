@@ -37,7 +37,7 @@ export interface HandCanvasPort {
   readonly awaitDisplayed: (ownerToken: string, leaseToken: string) => Promise<boolean>;
 }
 
-export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean };
+export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean; readonly fillModelMissing?: boolean };
 
 /** A draft put aside, so that an earlier and better one can come back without playing it again. */
 export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
@@ -50,6 +50,20 @@ const STEP = 28, LEAST_STEPS = 3, STEPS = 24, SOFT_STEPS = 12, ALL_STEPS = 64;
 const REST = 2;
 /** More than so many bytes of strokes are shown at once: their pieces take as much memory again. */
 const MOST_CUT = 64 * 1024 * 1024;
+
+/** Always prefer chunked async GPU uploads when available so even small `arrive()` pieces never trigger a sync GPU readback stall. */
+const ASYNC_INSTALL_PIXELS = 0;
+/** Large composite reads are split into horizontal strips so Compositor's zero-alpha pass never stalls the main thread > 50 ms. */
+const READ_STRIP_PIXELS = 1_200_000;
+/** Patches larger than this fade in smoothly on their already-installed layer instead of cutting and uploading extra piece textures in `arrive()`. */
+const MOST_PIECE_PIXELS = 1_500_000;
+
+/** Yields one macrotask without `setTimeout`'s 4 ms nesting clamp so strip loops stay fast and never block the page. */
+const yieldTurn = (): Promise<void> => new Promise((resolve) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => resolve();
+  ch.port2.postMessage(0);
+});
 
 /** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number; readonly share?: number }
@@ -100,8 +114,22 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
   };
   const read = async (of: Document, rect: HandRect, signal: AbortSignal): Promise<HandPhoto | null> => {
     try {
-      const data = current() ? (await port.renderer.readCompositeRegionPixelsSrgbAsync(of, rect, signal))?.data : null;
-      return data && current() ? { width: rect.w, height: rect.h, data } : null;
+      if (!current()) return null;
+      if (rect.w * rect.h <= READ_STRIP_PIXELS) {
+        const data = (await port.renderer.readCompositeRegionPixelsSrgbAsync(of, rect, signal))?.data;
+        return data && current() ? { width: rect.w, height: rect.h, data } : null;
+      }
+      const stripH = Math.max(128, Math.floor(READ_STRIP_PIXELS / Math.max(1, rect.w)));
+      const out = new Uint8ClampedArray(rect.w * rect.h * 4);
+      for (let y = 0; y < rect.h; y += stripH) {
+        if (signal.aborted || !current()) return null;
+        const h = Math.min(stripH, rect.h - y);
+        const part = await port.renderer.readCompositeRegionPixelsSrgbAsync(of, { x: rect.x, y: rect.y + y, w: rect.w, h }, signal);
+        if (!part || !current()) return null;
+        out.set(part.data, y * rect.w * 4);
+        if (y + h < rect.h) await yieldTurn();
+      }
+      return { width: rect.w, height: rect.h, data: out };
     } catch { return null; }
   };
   /** A close-up of the photo, or of the draft over it. The whole of a large photo comes from the graphics card already small. */
@@ -121,6 +149,20 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     try {
       for (const { layer, patch } of entries) {
         if (!target?.installLayerPixelsChecked?.(layer, patch.rect.w, patch.rect.h, new Uint8Array(patch.data.buffer, patch.data.byteOffset, patch.data.byteLength))) throw new Error('hand-layer-refused');
+        done.push(layer.id);
+      }
+    } catch (error) { for (const id of done) target?.disposeLayer(id); throw error; }
+  };
+  const installAsync = async (entries: readonly StrokeLayer[], signal?: AbortSignal): Promise<void> => {
+    const target = useEditorStore.getState().resourceBridge, done: string[] = [];
+    try {
+      for (const { layer, patch } of entries) {
+        const bytes = new Uint8Array(patch.data.buffer, patch.data.byteOffset, patch.data.byteLength);
+        const stripRows = Math.max(128, Math.min(384, Math.floor(1_200_000 / Math.max(1, patch.rect.w))));
+        const ok = target?.installLayerPixelsCheckedAsync && patch.rect.w * patch.rect.h > ASYNC_INSTALL_PIXELS
+          ? await target.installLayerPixelsCheckedAsync(layer, patch.rect.w, patch.rect.h, bytes, { signal, stripRows })
+          : target?.installLayerPixelsChecked?.(layer, patch.rect.w, patch.rect.h, bytes) === true;
+        if (!ok) throw new Error('hand-layer-refused');
         done.push(layer.id);
       }
     } catch (error) { for (const id of done) target?.disposeLayer(id); throw error; }
@@ -171,7 +213,10 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
    */
   async function arrive(): Promise<boolean> {
     const mine = held, whole = Math.max(document!.width, document!.height), began = performance.now();
-    const pathOf = ({ index }: StrokeLayer): readonly HandPoint[] => { const { tool, area } = plan!.strokes[index]!, { path } = works[index]!.report; return area || tool === 'push' || path.length < 2 ? [] : path; };
+    const pathOf = ({ index, patch }: StrokeLayer): readonly HandPoint[] => {
+      const { tool, area } = plan!.strokes[index]!, { path } = works[index]!.report;
+      return area || tool === 'push' || path.length < 2 || patch.rect.w * patch.rect.h > MOST_PIECE_PIXELS ? [] : path;
+    };
     const counts = mine.map((stroke) => {
       const path = pathOf(stroke), { w, h } = stroke.patch.rect;
       return Math.min(path.length ? STEPS : SOFT_STEPS, Math.max(LEAST_STEPS, Math.ceil((path.length ? lengthOf(path) : Math.hypot(w, h)) / whole * STEPS * 1.5)));
@@ -184,19 +229,30 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     const pace = STEP * Math.min(1, ALL_STEPS / steps.length), ours = () => held === mine && arriving !== null;
     let at = 0, pieces: Iterator<HandPatch | null, void> | null = null, cut: readonly StrokeLayer[] = [];
     const step = async (upTo: number): Promise<boolean> => {
-      const before = arriving;
-      let on = arriving ?? [];
+      const before = arriving, startedAt = performance.now();
+      let on = arriving ?? [], installedPiece = false;
       for (; at < upTo; at += 1) {
         const next = steps[at];
         if (!next) continue;
         const { stroke, n, count } = next, { index, patch } = stroke, path = pathOf(stroke);
         // The last piece of a line is the stroke itself.
         if (n === count - 1 || !path.length) { on = [...on.filter((piece) => piece.index !== index), { ...stroke, share: (n + 1) / count }]; continue; }
+        // Never queue multiple heavy piece uploads in a single frame: if we already uploaded one and fell behind, finish the rest on the next frame or jump straight to the full stroke once its last step is due.
+        if (installedPiece && performance.now() - startedAt >= 12) break;
+        const endAt = at + (count - 1 - n);
+        if (upTo > endAt) {
+          at = endAt;
+          pieces = null;
+          on = [...on.filter((piece) => piece.index !== index), { ...stroke, share: 1 }];
+          continue;
+        }
         if (n === 0) pieces = piecesOf(patch, path, count);
         const patchOfPiece = pieces?.next().value;
         if (!patchOfPiece) continue;
         const piece = layerOf(patchOfPiece, index);
-        install([piece]);
+        await installAsync([piece]);
+        if (!ours() && before !== null) { dispose([piece]); return false; }
+        installedPiece = true;
         cut = [...cut, piece]; on = [...on, piece];
       }
       if (before && on === before) return true;
@@ -222,7 +278,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     return first;
   }
 
-  async function show(anew = false): Promise<boolean> {
+  async function show(anew = false, signal?: AbortSignal): Promise<boolean> {
     clear();
     const next = works.flatMap(({ patch }, index): StrokeLayer[] => (patch ? [layerOf(patch, index)] : []));
     if (!next.length || !current()) return false;
@@ -231,7 +287,8 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     if (!admitPredictedDocumentByteGrowth({
       beforeDocument: document!, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(withStrokes()), historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: bytes,
     }).admitted) { held = []; return false; }
-    try { install(next); } catch { held = []; return false; }
+    try { await installAsync(next, signal); } catch { held = []; return false; }
+    if (held !== next || !current()) { dispose(next); return false; }
     const still = !anew || selects() || bytes > MOST_CUT || prefersReducedMotionNow() || globalThis.document?.hidden !== false;
     if (await (still ? draw() : arrive())) return true;
     clear();
@@ -247,13 +304,24 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       if ('wrong' in asked) return asked;
       const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
       const played: HandWork[] = asked.plan.strokes.map(({ tool, path }, i) => ({ patch: null, report: { tool, done: false, say: outsideStroke(i), path, numbers: {} } }));
-      for (const { rect: place, indices } of planPlaces(asked.plan, document, things)) {
-        const photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
+      let fillModelMissing = false;
+      const groups = planPlaces(asked.plan, document, things);
+      const readAll: { readonly place: HandRect; readonly indices: readonly number[]; readonly photo: HandPhoto }[] = [];
+      for (const { rect: place, indices } of groups) {
+        const photo = await read(document, place, signal);
         if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
+        readAll.push({ place, indices, photo });
+      }
+      const results = await Promise.all(readAll.map(({ place, indices, photo }) => {
+        const here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
         const own = indices.map((i) => { const thing = things[i]; return thing ? { on: thing.on.map(here), off: thing.off.map(here) } : null; });
-        const done = await ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!));
-        if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+        return ports.play(photo, shifted({ strokes: indices.map((i) => asked.plan.strokes[i]!) }, -place.x, -place.y), own, signal, (k) => onStroke?.(indices[k]!), () => { fillModelMissing = true; });
+      }));
+      if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+      for (let g = 0; g < readAll.length; g += 1) {
+        const done = results[g];
         if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
+        const { place, indices } = readAll[g]!;
         for (const [k, { patch, report }] of done.entries()) {
           const i = indices[k]!;
           played[i] = {
@@ -269,7 +337,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
         return { patch: kept, report: patch && !kept ? { ...report, done: false, say: 'It lies outside the selection, so nothing changed.' } : report };
       });
       strengths = works.map(() => 1);
-      return { reports: works.map((work) => work.report), shown: await show(true) };
+      return { reports: works.map((work) => work.report), shown: await show(true, signal), ...(fillModelMissing ? { fillModelMissing: true } : {}) };
     },
     /** Where each stroke of the draft changed the photo; null for one that did nothing. */
     places: (): readonly (HandRect | null)[] => works.map(({ patch }) => patch?.rect ?? null),
@@ -302,9 +370,12 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
         return current() ? commandPublishedForWitness(useEditorStore.getState().commitDocumentChange(copy.name, document, setDocumentSelection(document, createSelectionFromNormalizedMask(width, height, marks)))) : null;
       }
       const after = withStrokes(), put = (): void => install(entries), drop = (): void => dispose(entries);
-      clear();
+      // Entries are already installed on the GPU; keep them resident while clearing the preview lease and unused layers.
+      const before = lease, keptIds = new Set(entries.map(({ layer }) => layer.id)), dropUnused = held.filter(({ layer }) => !keptIds.has(layer.id));
+      showing = null; lease = null; displayed = false; held = []; arriving = null;
+      if (before) port.preview({ kind: 'clear', ownerToken, leaseToken: before });
+      dispose(dropUnused);
       try {
-        put();
         const witness = current() ? useEditorStore.getState().commitCompletedDocumentResourceCommand(copy.name, document, after, put, drop, undefined, bytesOf(entries)) : null;
         const command = witness && commandPublishedForWitness(witness);
         if (command) return command;

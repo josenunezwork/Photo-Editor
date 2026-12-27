@@ -1,3 +1,4 @@
+import type { HealRect } from './healRect';
 import type { ScratchCover } from './healScratch';
 
 /**
@@ -95,6 +96,39 @@ function cutWhereGroundChanges(ground: Float64Array, length: number, long: numbe
   return [0, ...ends];
 }
 
+/**
+ * Which of every so many points of the way is nearest to a pixel, the first one where two are. The points stand in cells of
+ * 64 pixels: only the cells around the pixel are looked at, and all points where those hold none within a cell's width.
+ */
+function nearestOf(way: readonly Point[], every: number, { x: left, y: top, w, h }: HealRect): (x: number, y: number) => number {
+  const CELL = 6, across = (w >> CELL) + 1, down = (h >> CELL) + 1;
+  const first = new Int32Array(across * down).fill(-1), next = new Int32Array(Math.ceil(way.length / every));
+  const cellOf = (at: number, cells: number): number => Math.min(cells - 1, Math.max(0, at >> CELL));
+  for (let n = next.length - 1; n >= 0; n -= 1) {
+    const point = way[n * every]!, cell = cellOf(point.y - top, down) * across + cellOf(point.x - left, across);
+    next[n] = first[cell]!;
+    first[cell] = n;
+  }
+  const awayFrom = (n: number, x: number, y: number): number => (way[n * every]!.x - x) ** 2 + (way[n * every]!.y - y) ** 2;
+  return (x, y) => {
+    const column = (x - left) >> CELL, row = (y - top) >> CELL, lastColumn = Math.min(across - 1, column + 1), lastRow = Math.min(down - 1, row + 1);
+    let nearest = Infinity, best = 0;
+    for (let v = Math.max(0, row - 1); v <= lastRow; v += 1) for (let u = Math.max(0, column - 1); u <= lastColumn; u += 1) {
+      for (let n = first[v * across + u]!; n >= 0; n = next[n]!) {
+        const away = awayFrom(n, x, y);
+        if (away < nearest || (away === nearest && n < best)) { nearest = away; best = n; }
+      }
+    }
+    if (nearest < (1 << CELL) ** 2) return best * every;
+    nearest = Infinity;
+    for (let n = 0; n < next.length; n += 1) {
+      const away = awayFrom(n, x, y);
+      if (away < nearest) { nearest = away; best = n; }
+    }
+    return best * every;
+  };
+}
+
 /** Where the covered pixels lie along the way, and which piece of it, about `long` each, they belong to. */
 export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: number, photo: Photo): PiecesAlong {
   const { rect } = cover, size = cover.cover.length;
@@ -108,18 +142,13 @@ export function piecesAlong(cover: ScratchCover, way: readonly Point[], long: nu
   const count = Math.max(1, Math.round(length / long));
   const ends = count === 1 ? [0, length] : cutWhereGroundChanges(groundBeside(cover, way, ofPoint, photo), length, long);
   // A point here and there is enough to tell the pieces apart.
-  const every = Math.max(1, Math.floor(way.length / count / 16));
+  const every = Math.max(1, Math.floor(way.length / count / 16)), nearestPoint = nearestOf(way, every, rect);
   let covered = 0;
   for (let i = 0; i < size; i += 1) {
     if (!(cover.cover[i]! > 0)) continue;
     covered += 1;
     if (count === 1) { pieces[i] = 0; continue; }
-    const x = rect.x + i % rect.w, y = rect.y + Math.floor(i / rect.w);
-    let nearest = Infinity, at = 0;
-    for (let k = 0; k < way.length; k += every) {
-      const away = (way[k]!.x - x) ** 2 + (way[k]!.y - y) ** 2;
-      if (away < nearest) { nearest = away; at = k; }
-    }
+    const x = rect.x + i % rect.w, y = rect.y + Math.floor(i / rect.w), at = nearestPoint(x, y);
     const from = way[Math.max(0, at - every)]!, to = way[Math.min(way.length - 1, at + every)]!, far = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     const [tx, ty, dx, dy] = [(to.x - from.x) / far, (to.y - from.y) / far, x - way[at]!.x, y - way[at]!.y];
     const along = ofPoint[at]! + dx * tx + dy * ty;
