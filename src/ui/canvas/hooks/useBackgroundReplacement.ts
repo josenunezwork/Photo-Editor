@@ -38,6 +38,8 @@ interface BackdropReview {
   readonly color: string | null;
   /** The plain color already under the photo, which keeping again must not lay twice. */
   readonly ground: string | null;
+  /** Whether no color at all can be kept: not over a ground that is locked. */
+  readonly canClear: boolean;
 }
 
 interface Ports {
@@ -104,17 +106,26 @@ export function useBackgroundReplacement({
   }, [backdropPreviewRef, dirtyRef]);
 
   const reviewBackdrop = useCallback((source: EditorDocument, target: PhotoMaskTarget, selection: Selection | null,
-    { color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
+    { canClear = true, color = WHITE, doubt = null, ground = null, mend: mended = null }: Partial<Pick<BackdropReview, 'canClear' | 'color' | 'doubt' | 'ground' | 'mend'>> = {}) => {
     const { document: live, resourceBridge: bridge } = useEditorStore.getState();
     if (live !== source || !bridge) return;
-    const review = { source, bridge, target, selection, doubt, mend: mended, color, ground };
+    const review = { source, bridge, target, selection, doubt, mend: mended, color, ground, canClear };
     show(review, color);
     setBackdropReview(review);
   }, [show]);
 
   const previewBackdropColor = useCallback((color: string | null) => {
-    if (backdropReview) show(backdropReview, color);
-  }, [backdropReview, show]);
+    if (!backdropReview) return;
+    show(backdropReview, color);
+    const { selection, source, target } = backdropReview, asked = backdropPreviewRef.current;
+    if (color !== null || selection) return;
+    // Its mask is there already and only the ground goes: that shows once the mask has been read.
+    void import('@/ui/canvas/photoMask').then(({ withoutGround }) => withoutGround(source, target, compositorRef.current)).then((bare) => {
+      if (!bare || backdropPreviewRef.current !== asked) return;
+      backdropPreviewRef.current = { source, spec: { layerId: target.layer.id, target: bare.target, subjectSelection: bare.selection, color } };
+      dirtyRef.current = true;
+    }).catch(() => undefined);
+  }, [backdropPreviewRef, backdropReview, compositorRef, dirtyRef, show]);
 
   const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {
     const { findPhotoMaskTarget, mendInFrame: inFrame } = await import('@/ui/canvas/photoMask');
@@ -145,7 +156,7 @@ export function useBackgroundReplacement({
       const cutOut = findCutOutPhoto(source, compositorRef.current, showToast);
       if (cutOut) {
         const ground = groundUnder(source, cutOut.layer, compositorRef.current);
-        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { color: ground?.color ?? WHITE, ground: ground?.fills ? ground.color : null });
+        reviewBackdrop(source, ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut, null, { canClear: !ground?.layer.locked, color: ground?.color ?? WHITE, ground: ground?.fills ? ground.color : null });
       }
       if (cutOut !== undefined) return;
       if (source.selection?.bounds) accept(source, source.selection, null, null);
@@ -220,11 +231,13 @@ export function useBackgroundReplacement({
   const keepBackdrop = useCallback(async (): Promise<boolean | 'same'> => {
     if (!backdropReview || editIsActive()) return false;
     const { bridge, ground, selection, source, target } = backdropReview;
+    // Nothing lies behind it as it is.
+    if (!selection && !target.ground && backdropPreviewRef.current?.spec.color === null) return true;
     try {
       await target.readyEdges?.();
       // Kept is what shows now: while this waited, another color may have been picked, or the panel closed.
       const shown = backdropPreviewRef.current?.spec;
-      if (shown?.target !== target || editIsActive()) return false;
+      if (!shown || shown.layerId !== target.layer.id || editIsActive()) return false;
       if (shown.color !== null && shown.color.toLowerCase() === ground) return 'same';
       return useEditorStore.getState().replaceLayerBackground(source, bridge, selection, shown.color, target);
     } catch { return false; }
@@ -244,8 +257,8 @@ export function useBackgroundReplacement({
       return found;
     },
     markDirty: () => { dirtyRef.current = true; },
-    mend: ({ accept, action, back, doubt, found, history, mend: mended }) => mend({
-      ...(mended ? { mend: mended } : {}), found, doubt, history, action, back, backdrop: WHITE,
+    mend: ({ accept, action, back, backdrop = WHITE, doubt, found, history, mend: mended }) => mend({
+      ...(mended ? { mend: mended } : {}), found, doubt, history, action, back, backdrop,
       accept: (_source, selection, _doubt, next) => { accept(selection, next); return true; },
     }),
     notify: showToast,

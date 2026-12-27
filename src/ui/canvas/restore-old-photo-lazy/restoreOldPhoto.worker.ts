@@ -11,7 +11,7 @@ const scope = self as unknown as {
 
 /** Everything large in the answer, handed over instead of copied. */
 const buffersOf = ({ straight, dust, lines, stains, small }: OldPhoto): Transferable[] => [...new Set([
-  straight, ...[...dust, ...lines].map(({ data }) => data), ...stains.map(({ cover }) => cover), ...[small.photo, small.angle, small.dust, small.lines].map((picture) => picture?.data),
+  straight, ...[...dust, ...lines].map(({ data }) => data), ...stains.flatMap(({ cover, extra }) => [cover, ...(extra?.map((part) => part.cover) ?? [])]), ...[small.photo, small.angle, small.dust, small.lines].map((picture) => picture?.data),
 ].flatMap((bytes) => (bytes ? [bytes.buffer as ArrayBuffer] : [])))];
 
 scope.onmessage = async ({ data: { width, height, pixels, mayStraighten } }) => {

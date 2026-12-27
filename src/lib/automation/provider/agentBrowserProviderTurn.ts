@@ -218,7 +218,7 @@ function turnDeadlineSignal(
       kind: 'aborted',
       reason: normalizedAbortReason(
         controller.signal.reason,
-        'The browser provider turn was cancelled.',
+        'The browser provider turn was canceled.',
       ),
     }));
   };
@@ -226,7 +226,7 @@ function turnDeadlineSignal(
   const forwardCallerAbort = () => {
     controller.abort(normalizedAbortReason(
       signal?.reason,
-      'The browser provider turn was cancelled.',
+      'The browser provider turn was canceled.',
     ));
   };
   if (signal?.aborted) forwardCallerAbort();

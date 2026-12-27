@@ -1,10 +1,13 @@
+import { selectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import type { Document } from '@/model/Document';
 
 /**
  * The document that frames around layers are measured from: the tried one while a style is only tried, so a frame
- * keeps to the size on screen. A draft with a canvas of its own size is framed elsewhere.
+ * keeps to the size on screen. A draft with a canvas of its own size is framed elsewhere. None while a window works on
+ * the photo or a cut-out is mended: a frame would lie over the very thing one looks at.
  */
 export function documentToFrame(document: Document | null, tried: Document | undefined): Document | null {
+  if (selectionOverlayActive()) return null;
   return document && tried && tried.width === document.width && tried.height === document.height ? tried : document;
 }
 

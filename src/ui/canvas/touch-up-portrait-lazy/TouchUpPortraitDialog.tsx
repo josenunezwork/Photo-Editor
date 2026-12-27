@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
-import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
+import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble, useFocusOnWhatWorks } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
@@ -15,7 +15,7 @@ import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitive
 
 import { PortraitCanvasOverlay } from './PortraitCanvasOverlay';
 import { spotAt, type Spot } from './portraitSpots';
-import { LINE_REACH, tiredEyes } from './portraitTones';
+import { LINE_REACH } from './portraitTones';
 import { readPortrait, type Portrait } from './readPortrait';
 import { createTouchUpLayers, healSpots, pictureOfTones, TOUCH_UPS, type Amounts, type TouchUpId, type TouchUpLayers, type TouchUpPicture } from './touchUpLayers';
 import { TOUCH_UP_PORTRAIT_COPY as COPY } from './touchUpPortraitCopy';
@@ -67,7 +67,7 @@ function TouchUpPortraitSheet() {
   }, []);
   useEffect(() => (portrait ? lay('shine', () => portrait.shine && pictureOfTones(portrait.shine)) : undefined), [lay, portrait]);
   useEffect(() => (portrait ? lay('spots', (signal) => healSpots(portrait.pixels, spots.filter(({ id }) => !leftOut.has(id)), signal)) : undefined), [lay, leftOut, portrait, spots]);
-  useEffect(() => (portrait ? lay('eyes', () => { const shade = tiredEyes(portrait.marks.look, lines); return shade && pictureOfTones(shade); }) : undefined), [lay, lines, portrait]);
+  useEffect(() => (portrait ? lay('eyes', async () => { const shade = await portrait.eyes(lines); return shade && pictureOfTones(shade); }) : undefined), [lay, lines, portrait]);
 
   useEffect(() => {
     if (!laid) return undefined;
@@ -99,16 +99,20 @@ function TouchUpPortraitSheet() {
   // The same lines from the start, so that the window keeps its height when the photo has been read.
   const notes: Record<TouchUpId, string> = { spots: portrait ? COPY.spots(spots.length - leftOut.size) : COPY.looking, shine: !portrait || portrait.shine ? '' : COPY.noShine, eyes: COPY.lines(lines.length) };
 
+  /** Nothing for its slider to do. */
+  const isIdle: Record<TouchUpId, boolean> = { spots: spots.length === leftOut.size, shine: !portrait?.shine, eyes: !lines.length };
+  useFocusOnWhatWorks(portrait !== null || trouble !== null, firstRef);
+
   return <>
-    {isReady ? <PortraitCanvasOverlay leftOut={leftOut} lineReach={LINE_REACH * portrait.marks.look.face * portrait.marks.look.step} onLine={(line) => mark({ lines: [...lines, line] })} onPress={press} spots={spots} /> : null}
+    {isReady ? <PortraitCanvasOverlay leftOut={leftOut} lines={lines} lineReach={LINE_REACH * portrait.marks.look.face * portrait.marks.look.step} onLine={(line) => mark({ lines: [...lines, line] })} onPress={press} spots={spots} /> : null}
     <Dialog
       footer={<PhotoSheetFooter canKeep={canKeep} copy={COPY} onBefore={setShowsBefore} onCancel={closeTouchUpPortrait} onKeep={keep} showsBefore={showsBefore} />}
       icon={UserRound} initialFocusRef={firstRef} onOpenChange={(next) => { if (!next) closeTouchUpPortrait(); }} open overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceClassName="!z-[51]" surfaceStyle={surfaceStyle} surfaceWidthClass="w-[min(372px,calc(100vw-24px))]" title={COPY.title} tone="tool">
       <div aria-busy={!isReady && !trouble} className="flex flex-col gap-4">
-        {TOUCH_UPS.map((id) => <PhotoSheetSlider isOff={!isReady || (id === 'shine' && !portrait.shine)} key={id} label={COPY.names[id]} note={trouble ? '' : notes[id]}
+        {TOUCH_UPS.map((id) => <PhotoSheetSlider isBusy={!portrait && id === 'spots'} isOff={!isReady || isIdle[id]} key={id} label={COPY.names[id]} note={trouble ? '' : notes[id]}
           onChange={(amount) => { setShowsBefore(false); setAmounts({ ...amounts, [id]: amount }); }} onNotice={setNotice} start={START[id]} thumbRef={id === 'spots' ? firstRef : undefined}
-          value={amounts[id]} waiting={isReady ? COPY.noShine : trouble ?? COPY.looking}>
+          value={amounts[id]} waiting={isReady ? notes[id] || COPY.noShine : trouble ?? COPY.looking}>
           {id === 'eyes' && lines.length ? <button className={BUTTON_GHOST} onClick={() => mark({ lines: [] })} type="button">{COPY.clear}</button> : null}
         </PhotoSheetSlider>)}
         <ClampNotice text={heldClampText(notice, Object.fromEntries(TOUCH_UPS.map((id) => [COPY.names[id], amounts[id]])))} />

@@ -66,7 +66,8 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
 import { cancelAskAreaRefinement, startAskAreaRefinement } from './askAreaMarkRefinement';
-import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
+import { askAreaPersonPiece, isAskAreaPersonPiece } from './askAreaPersonPiece';
+import { askAreaPickPoints, isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
@@ -1064,7 +1065,10 @@ export function AskAreaCanvasOverlay({
     let warning = null as AskAreaPickWarning | null;
     const sampleKey = askAreaPickSampleKey(binding);
     const sampleAt = (edge: number) => readAskAreaPhoto(binding, edge, sampleMergedPixels);
-    void (known ?? pickObjectAtPoint)({
+    // Recolor has drawn the mark in to a garment: Shift adds the next garment, not the whole person again.
+    const piece = combine === 'add' && isAskAreaPersonPiece(resolveActiveAskArea(openDocument).featheredMask);
+    const pick = known ?? pickObjectAtPoint;
+    void (piece ? async (options: Parameters<typeof pickObjectAtPoint>[0]) => await askAreaPersonPiece([pt], abort.signal) ?? pick(options) : pick)({
       // Read only when the worker does not already hold this revision's pixels.
       sample: () => readPick(binding),
       // Read only for a zoom window, and only while the photo is still the revision this click was made on.
@@ -1106,13 +1110,15 @@ export function AskAreaCanvasOverlay({
           const existing = combine === 'replace' ? null : resolveActiveAskArea(liveDoc).featheredMask;
           const combined = combineAskAreaMasks(existing, mask, combine);
           if (combined) {
-            noteAskAreaPointPick(combined);
+            const inMark = ({ x, y }: AskAreaPoint) => combined[Math.floor(y) * binding.width + Math.floor(x)]! >= 0.5;
+            const points = [...askAreaPickPoints(existing), ...(combine === 'remove' ? [] : [pt])].filter(inMark);
+            noteAskAreaPointPick(combined, points);
             // The outline is read again up close behind the mark, which is on the photo already. A backdrop keeps its
             // first outline: it is the photo's own edges.
             if (warning === null && isAskAreaModelObject(mask)) startAskAreaRefinement(combined, async (signal) => {
               const refined = await refinePickedObject({ mask, sampleKey, sampleAt, docWidth: binding.width, docHeight: binding.height, mode: 'click', points: [pt], signal });
               const better = refined && !signal.aborted ? combineAskAreaMasks(existing, refined, combine) : null;
-              if (better) refineAskMarkedArea(binding, combined, noteAskAreaPointPick(better));
+              if (better) refineAskMarkedArea(binding, combined, noteAskAreaPointPick(better, points));
             });
             setTrace({ mask: combined, from: pt });
             applyMark(binding, combined);

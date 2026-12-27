@@ -11,7 +11,7 @@ export class CollectionSourceError extends Error {
 }
 export interface CollectionSourceCurrentness { readonly signal?: AbortSignal; readonly isCurrent: () => boolean }
 export function assertCollectionSourceCurrent(options: CollectionSourceCurrentness): void {
-  if (options.signal?.aborted || !options.isCurrent()) throw new DOMException('Image preparation cancelled.', 'AbortError');
+  if (options.signal?.aborted || !options.isCurrent()) throw new DOMException('Image preparation canceled.', 'AbortError');
 }
 /** Decodes straight alpha without colour conversion and without retaining decoded pixels. */
 export async function decodeCollectionSource(file: Blob, options: CollectionSourceCurrentness): Promise<Rgba8Pixels> {

@@ -53,18 +53,18 @@ export function newGround({ height, width }: Document, cutOut: Layer, name: stri
   return { ...createRasterLayer({ name, width: size.w, height: size.h, offset, rotation, sourceSize: pixels, parentId }), ...(quad ? { quad } : {}) };
 }
 
-/** A layer that already has its mask needs a colour to put under it; one without needs a subject the size of the photo. */
+/** A layer that already has its mask needs a colour to put under it, or a ground there to take away; one without needs a subject the size of the photo. */
 export function canReplaceBackground(source: Document, layer: Layer, subject: Selection | null, color: string | null, target?: PhotoMaskTarget): boolean {
   if (!(layer.type === 'raster' || (target && layer.type === 'group')) || layer.locked || layer.clipToBelow) return false;
   if (!(target?.document ?? source).layers.includes(layer) || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
-  if (layer.hasMask) return layer.maskEnabled && color !== null;
+  if (layer.hasMask) return layer.maskEnabled && (color !== null || target?.ground !== undefined);
   return Boolean(subject?.bounds) && subject?.width === source.width && subject.height === source.height;
 }
 
 /** The stack with the photo masked and, for a colour, a filled layer right under it. */
 export function planNewBackground(source: Document, layer: Layer, color: string | null, name: string, target?: PhotoMaskTarget) {
   const base = (target?.document ?? source).layers;
-  const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined).filter((kept) => color === null || kept !== target?.ground);
+  const layers = layersWithPhotoMask(base, layer, color === null ? target?.copiesBelow : undefined).filter((kept) => kept !== target?.ground);
   if (color === null) return { backdrop: null, fill: undefined, layers };
   const backdrop = newGround(source, layer, target?.ground?.name ?? name, target);
   layers.splice(layers.findIndex(({ id }) => id === layer.id), 0, backdrop);

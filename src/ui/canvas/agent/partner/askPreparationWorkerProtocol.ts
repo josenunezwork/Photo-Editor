@@ -9,7 +9,8 @@ import {
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
-import type { SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import type { PersonPaint, SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -73,6 +74,16 @@ export interface AskPrepRecolorRequest {
   readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
   readonly subject: Uint8Array;
   readonly marked: boolean;
+  readonly person?: PersonPaint | null;
+}
+
+/** One garment or the hair of the person in `view`, cut out at the photo's size. */
+export interface AskPrepPersonPieceRequest {
+  readonly id: number;
+  readonly kind: 'person-piece';
+  readonly photo: PeoplePhoto;
+  readonly view: PersonView;
+  readonly wish: PersonWish;
 }
 
 export interface AskPrepSetTileRenderRequest {
@@ -87,6 +98,7 @@ export type AskPreparationWorkerRequest =
   | AskPrepExpandMaskRequest
   | AskPrepDigestMaskRequest
   | AskPrepRecolorRequest
+  | AskPrepPersonPieceRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest
   | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest; markedArea?: Uint8Array | null }>;
@@ -168,6 +180,7 @@ export type AskPreparationWorkerResponse =
   | AskPrepExpandMaskResponse
   | AskPrepDigestMaskResponse
   | AskPrepRecolorResponse
+  | Readonly<{ id: number; ok: true; kind: 'person-piece'; pieces: PersonPieces }>
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
   | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
@@ -312,8 +325,8 @@ export async function executeAskPreparationRequest(
   try {
     if (request.kind === 'prepare-recolor') {
       const { prepareSubjectRecolor } = await import('@/lib/automation/agent/creativePartner/regions/subjectRecolor');
-      const { sample, subject, recolor, marked } = request;
-      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked);
+      const { sample, subject, recolor, marked, person } = request;
+      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked, person ?? null);
       if (!prepared || !checkAlpha8Support(prepared.alpha8)) {
         return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
       }
@@ -326,6 +339,11 @@ export async function executeAskPreparationRequest(
       const transfer: Transferable[] = [flippedFloatMask.buffer];
       if (alpha8.buffer instanceof ArrayBuffer) transfer.push(alpha8.buffer);
       return { response: { id: request.id, ok: true, kind: request.kind, result: { ...prepared, digest, flippedFloatMask } }, transfer };
+    }
+    if (request.kind === 'person-piece') {
+      const { cutPersonPiece } = await import('@/lib/automation/agent/creativePartner/regions/personPieces');
+      const pieces = cutPersonPiece(request.photo, request.view, request.wish);
+      return { response: { id: request.id, ok: true, kind: request.kind, pieces }, transfer: [pieces.piece, pieces.keepOut].flatMap(one => one?.buffer instanceof ArrayBuffer ? [one.buffer] : []) };
     }
     if (request.kind === 'mark-removal') {
       const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');

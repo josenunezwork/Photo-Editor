@@ -57,9 +57,9 @@ filled with; **Transparent** leaves it see-through.
 
 **File ▸ Make from Photos ▸ New from a Design…** starts from a ready-made card, invitation, menu, sale sign, poster or social story across six groups, each in two or three sizes. Drop your own photos into its frames, double-click words to edit them, and swap all its colors at once from the canvas bar or the Color panel (including a set pulled from your photo). Every part stays a live layer.
 
-**File ▸ Make from Photos ▸ Photo Collage…** puts two to nine photos into one picture. Pick one of the layouts drawn with your photos and a shape
+**File ▸ Make from Photos ▸ Photo Collage…** puts two to twenty photos into one picture. Pick one of the layouts drawn with your photos and a shape
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
-color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
+color. Each photo stays its own layer in its own frame, so you can replace or move it later. Swapping a photo into a larger frame or enlarging the collage reads its file again at the larger size when the file is still there. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
 **File ▸ Make from Photos ▸ Photo Mosaic…** builds one large picture out of thirty or more photos from a project or a folder, with square, 3:2 or hexagon tiles, tile clicking to swap any photo, and print export up to 20,000 pixels or as an A2 or A1 PDF.
 

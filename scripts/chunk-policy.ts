@@ -114,7 +114,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-measure': ['src/ui/canvas/measure/MeasureOptionsBar.tsx', 'src/ui/canvas/measure/MeasureOverlay.tsx', 'src/ui/canvas/measure/makeSizeLine.ts', 'src/ui/canvas/measure/measureEdgeSnap.ts', 'src/ui/canvas/measure/measureUnits.ts', 'src/ui/canvas/measure/sizeLineActions.ts', 'src/ui/canvas/measure/sizeLineStyle.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
-  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/canvas/put-behind-lazy/readEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -327,8 +327,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
   'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-designs': ['src/lib/design/designCatalog.ts', 'src/lib/design/designColorSets.ts', 'src/ui/designs/DesignColorStrip.tsx', 'src/ui/designs/DesignDrawing.tsx', 'src/ui/designs/DesignPickerDialog.tsx', 'src/ui/designs/createDesignDocument.ts', 'src/ui/designs/designSamplePhotos.ts'],
+  // Runs in the decode worker, so it stays apart from the collage window, which would bring the whole editor into the worker.
+  'menu-rare-collage-decode': ['src/lib/image/collageDecode.ts', 'src/lib/image/collagePhotoSize.ts'],
   'menu-rare-photo-layout': [
     'src/lib/layer/photoLayouts.ts',
+    'src/ui/canvas/collageLoad.ts',
+    'src/ui/canvas/collagePhotoUpgrade.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
@@ -394,17 +398,42 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
 
-/** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
+/**
+ * Small files that start-up reads and later code reads some of: unpinned, Rollup gives each its own start-up chunk, a request
+ * more and a worse compression. Only leaves belong here (a file that imports editor-core or the entry would close a cycle),
+ * and none that a worker reads: the worker would fetch the whole chunk, and React with it.
+ */
 const START_UP_SHARED_SOURCE_PATHS = [
   'src/automationRuntime/automationJobCoordinatorStore.ts',
+  'src/lib/brandDrawing.ts',
   'src/lib/color/colorContrast.ts',
+  'src/lib/image/sampleFile.ts',
+  'src/lib/layer/layerCopyList.ts',
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/platform/recoverySessionOffer.ts',
   'src/lib/project/layersLeftOut.ts',
+  'src/lib/shell/awayTitlePrefix.ts',
+  'src/lib/shell/canvasDraftPresence.ts',
+  'src/lib/shell/modelQuestion.ts',
   'src/lib/shell/runProgressTitle.ts',
+  'src/lib/shell/shopReadyState.ts',
+  'src/model/sizeLineIdentity.ts',
+  'src/state/historyRecordingStore.ts',
   'src/state/swatchLayers.ts',
+  'src/tools/cropSession.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
+  'src/ui/canvas/editorActionErrorCopy.ts',
+  'src/ui/canvas/hand/steadyOptions.ts',
+  'src/ui/canvas/hooks/fileOpenRefusal.ts',
+  'src/ui/canvas/hooks/graphicsCaughtUp.ts',
+  'src/ui/canvas/selectionRefinementCopy.ts',
+  'src/ui/canvas/toolCanvas.ts',
+  'src/ui/canvas/trimCopy.ts',
+  'src/ui/layout/menuBar/personCommands.ts',
+  'src/ui/layout/readyShapeArm.ts',
+  'src/ui/projects/savePhotoWhileOpen.ts',
 ] as const;
 
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
@@ -598,7 +627,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts', 'src/lib/shell/lineUpPhotosState.ts', 'src/ui/canvas/hand/handCanvasPort.ts', 'src/lib/shell/screenshotState.ts',
-  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
+  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/quietThingState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   ...EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS,

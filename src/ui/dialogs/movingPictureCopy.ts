@@ -1,4 +1,4 @@
-import type { MovingPictureFormat, MovingPictureSize } from '@/lib/movingPicture/movingPicturePlan';
+import type { MovingPictureFormat } from '@/lib/movingPicture/movingPicturePlan';
 
 export const MOVING_PICTURE_COPY = {
   menu: 'Export Moving Picture…',
@@ -22,18 +22,10 @@ export const MOVING_PICTURE_COPY = {
   },
   length: 'Length',
   seconds: (value: number) => `${Number.isInteger(value) ? value.toString() : value.toFixed(1)} s`,
-  size: 'Size',
-  sizes: {
-    photo: 'As photo',
-    square: 'Square',
-    upright: 'Upright',
-  } as Readonly<Record<MovingPictureSize, string>>,
-  format: 'Format',
   formats: {
     mp4: 'MP4',
     gif: 'GIF',
   } as Readonly<Record<MovingPictureFormat, string>>,
-  mp4Unavailable: 'Only GIF is available in this browser.',
   gifNoAiNote: 'GIF has no place for the AI note.',
   preparing: 'Preparing preview…',
   previewLabel: 'Moving picture preview',
@@ -43,8 +35,8 @@ export const MOVING_PICTURE_COPY = {
   focusHint: 'Click or drag to place the focus point',
   cropHint: 'Drag to adjust framing',
   resetFocus: 'Reset point',
-  aboutSize: (size: string) => `About ${size}`,
-  saveLabel: (format: MovingPictureFormat, sizeText: string) => `Save ${format.toUpperCase()} · ${sizeText}`,
+  /** The size is named once the file is made, never guessed. */
+  saveLabel: (format: MovingPictureFormat, sizeText: string | null) => `Save ${format.toUpperCase()}${sizeText ? ` · ${sizeText}` : ''}`,
   workingLabel: (format: MovingPictureFormat, percent: number | null) =>
     percent !== null && percent > 0 && percent < 100
       ? `Making ${format.toUpperCase()} · ${percent.toString()}%`

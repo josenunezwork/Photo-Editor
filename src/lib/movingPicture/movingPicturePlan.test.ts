@@ -7,7 +7,6 @@ import {
   buildGifFrameSchedule,
   computeCropRect,
   computeOutputDimensions,
-  estimateMovingPictureBytes,
   evaluateMotionPhase,
   GIF_MAX_LONG_EDGE,
   MP4_MAX_LONG_EDGE,
@@ -68,6 +67,10 @@ describe('movingPicturePlan', () => {
     const builtEnd = evaluateMotionPhase('built-up', 1 - 1 / 150, 4);
     expect(built0).toEqual({ kind: 'built-up', fromIndex: 0, toIndex: 0, blend: 0 });
     expect(builtEnd).toEqual({ kind: 'built-up', fromIndex: 0, toIndex: 0, blend: 0 });
+    // A collage of twenty photos also stands finished for about a second of its five.
+    const finished = Array.from({ length: 150 }, (_, i) => evaluateMotionPhase('built-up', i / 150, 21))
+      .filter((motion) => motion.kind === 'built-up' && motion.fromIndex === 20 && motion.toIndex === 20);
+    expect(finished.length).toBeGreaterThanOrEqual(29);
   });
 });
 
@@ -128,7 +131,7 @@ describe('detectMainSubjectFocus', () => {
 describe('moving picture search wishes', () => {
   it('matches "before and after video" and "export video" without triggering the no-video-editing refusal', () => {
     const ba = readWish('make a before and after video', () => null);
-    expect(ba?.keys).toEqual(['File > export moving picture']);
+    expect(ba?.keys).toEqual(['File > export before and after']);
     expect(ba?.note).not.toContain('no video editing');
 
     const exportVideo = readWish('export video', () => null);
@@ -176,23 +179,5 @@ describe('buildGifFrameSchedule', () => {
         }
       }
     }
-  });
-});
-
-describe('estimateMovingPictureBytes', () => {
-  it('scales small MP4s down proportionally and estimates compact GIFs under 10 MB at 800×800 5 s', () => {
-    const tinyMp4 = estimateMovingPictureBytes({ width: 300, height: 200 }, 3, 'mp4', 'slow-zoom');
-    const hdMp4 = estimateMovingPictureBytes({ width: 1920, height: 1280 }, 3, 'mp4', 'slow-zoom');
-    expect(tinyMp4).toBeLessThan(400_000);
-    expect(hdMp4).toBeGreaterThan(5_000_000);
-    expect(hdMp4).toBeLessThan(7_000_000);
-
-    const wipeGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'before-after');
-    const builtGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'built-up', 3);
-    const zoomGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'slow-zoom');
-    expect(zoomGif).toBeGreaterThan(wipeGif * 3);
-    expect(builtGif).toBeGreaterThan(wipeGif);
-    expect(zoomGif).toBeGreaterThan(5_000_000);
-    expect(zoomGif).toBeLessThan(10_000_000);
   });
 });

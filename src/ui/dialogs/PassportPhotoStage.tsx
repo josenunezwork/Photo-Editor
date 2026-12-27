@@ -14,6 +14,7 @@ export type PassportStageMode = 'single' | 'sheet';
 
 interface PassportPhotoStageProps {
   readonly mode: PassportStageMode;
+  readonly detecting?: boolean;
   readonly previewUrl: string | null;
   readonly sourceWidth: number;
   readonly sourceHeight: number;
@@ -71,6 +72,7 @@ function photoTransformStyle(
 
 /** Interactive cropped passport preview (with draggable top-of-head & chin lines) and scaled print sheet preview. */
 export function PassportPhotoStage({
+  detecting = false,
   framing,
   mode,
   onCommitLine,
@@ -359,10 +361,10 @@ export function PassportPhotoStage({
       role="group"
       style={{ height: STAGE_HEIGHT }}
     >
-      {/* Left-edge millimetre head-height bracket */}
+      {/* Left-edge millimetre head-height bracket (hidden while initial head detection runs so fallback lines do not jump) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none relative mr-1.5 w-14 shrink-0"
+        className={`pointer-events-none relative mr-1.5 w-14 shrink-0 ${detecting ? 'invisible' : ''}`}
         style={{ height: frameH }}
       >
         <div
@@ -421,8 +423,8 @@ export function PassportPhotoStage({
         </div>
 
         {/* Full-width draggable soft guide lines across the photo */}
-        {renderFrameLine('top', clampedTopPx)}
-        {renderFrameLine('chin', clampedChinPx)}
+        {detecting ? null : renderFrameLine('top', clampedTopPx)}
+        {detecting ? null : renderFrameLine('chin', clampedChinPx)}
       </div>
 
       {/* Right-side keyboard-focusable guide pills, sized to the active labels so the stage stays visually centered */}
@@ -438,8 +440,8 @@ export function PassportPhotoStage({
             </span>
           ))}
         </div>
-        {renderPill('top', topPillY, rule.topLineLabel, shownTopFrac)}
-        {renderPill('chin', chinPillY, COPY.chinLine, shownChinFrac)}
+        {detecting ? null : renderPill('top', topPillY, rule.topLineLabel, shownTopFrac)}
+        {detecting ? null : renderPill('chin', chinPillY, COPY.chinLine, shownChinFrac)}
       </div>
     </div>
   );

@@ -47,7 +47,8 @@ const lookingAt = async (found: SkinFound) => {
   let go = () => {};
   finder.run.mockImplementationOnce(() => new Promise((resolve) => { go = () => { resolve(found); }; }));
   store().addEffectToActiveLayer('smooth-skin');
-  await vi.waitFor(() => { expect(said).toEqual([COPY.finding]); });
+  const asked = finder.run.mock.calls.length;
+  await vi.waitFor(() => { expect(said).toEqual([COPY.finding]); expect(finder.run.mock.calls.length).toBeGreaterThan(asked); });
   return async () => { go(); await running; };
 };
 
@@ -187,7 +188,7 @@ it('cancels finding skin cleanly without adding an effect or showing an error', 
     return new Promise((resolve) => { resolveFind = resolve; });
   });
   store().addEffectToActiveLayer('smooth-skin');
-  await vi.waitFor(() => { expect(cancelAction).toBeDefined(); });
+  await vi.waitFor(() => { expect(cancelAction).toBeDefined(); expect(receivedSignal).toBeDefined(); });
   cancelAction!();
   expect(receivedSignal?.aborted).toBe(true);
   resolveFind(skin(20, 80, 1000));
@@ -211,10 +212,10 @@ it('cancelling a second photo that waits for the first lets it be chosen again a
     .mockImplementationOnce(() => new Promise(() => {}))
     .mockResolvedValueOnce(skin(40, 120, 1000));
   store().addEffectToActiveLayer('smooth-skin');
-  await vi.waitFor(() => { expect(cancels).toHaveLength(1); });
+  await vi.waitFor(() => { expect(cancels).toHaveLength(1); expect(finder.run).toHaveBeenCalledTimes(1); });
   open('second');
   store().addEffectToActiveLayer('smooth-skin');
-  await vi.waitFor(() => { expect(cancels).toHaveLength(2); });
+  await vi.waitFor(() => { expect(cancels).toHaveLength(2); expect(finder.run).toHaveBeenCalledTimes(2); });
   cancels[1]!();
   // Immediately retry on 'second' while 'first' is still running.
   store().addEffectToActiveLayer('smooth-skin');
@@ -234,12 +235,28 @@ it('refuses a live text layer without running skin detection, and Repeat refuses
   finder.run.mockClear();
   const textLayer = { ...createRasterLayer({ id: 'txt', name: 'Words', width: W, height: H }), text: { text: 'Hi' } as never };
   open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
-  expect(repeatLastFilterBlockReason()).toBe(COPY.pickPhoto);
+  expect(repeatLastFilterBlockReason()).toBe(COPY.noPhoto);
   open('locked-doc', { activeLayerId: 'locked', layers: [{ ...createRasterLayer({ id: 'locked', name: 'Photo', width: W, height: H }), locked: true }] });
   expect(repeatLastFilterBlockReason()).toBeNull();
   open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
   said = [];
   await addSmoothSkin();
   expect(finder.run).not.toHaveBeenCalled();
-  expect(said).toEqual([COPY.pickPhoto]);
+  expect(said).toEqual([COPY.noPhoto]);
+});
+
+it('goes on the photo below what lies clear or as a mere tint over it, and makes the photo the chosen layer in the same step', async () => {
+  finder.run.mockResolvedValue(skin(20, 80, 1000));
+  const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+  const beside = createRasterLayer({ id: 'beside', name: 'Beside', width: 10, height: 10, offset: { x: 150, y: 80 } });
+  const tint = createRasterLayer({ id: 'tint', name: 'Shine', width: W, height: H, blendMode: 'multiply' });
+  registerShopReadyPort({ editIsActive: () => false, markDirty: vi.fn(), notify: (message) => { said.push(message); }, find: async () => null, mend: async () => {},
+    renderer: () => ({ readLayerSampleSrgb: () => ({ pixels: { width: W, height: H, data: pixels } }), captureCompositeSampleAsync: async () => ({ width: W, height: H, data: pixels }) }) as never });
+  open('layers', { activeLayerId: 'beside', layers: [photo, beside, tint] });
+  store().addEffectToActiveLayer('smooth-skin');
+  await running;
+  expect(store().document!.layers.map(({ effects }) => effects.length)).toEqual([1, 0, 0]);
+  expect(store().document!.activeLayerId).toBe('photo');
+  store().undo();
+  expect(store().document).toMatchObject({ activeLayerId: 'beside', layers: [{ effects: [] }, {}, {}] });
 });

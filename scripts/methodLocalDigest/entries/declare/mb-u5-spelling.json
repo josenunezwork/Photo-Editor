@@ -1,0 +1,14 @@
+{
+  "lane": "mb-u5-spelling",
+  "files": [
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+    "src/lib/automation/generalImage/catalogueSetSummary.ts",
+    "src/lib/automation/generalImage/roleProgram.ts",
+    "src/lib/automation/generalImage/sceneModelBuilder.ts",
+    "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+    "src/lib/selection/subjectBackgroundFill.ts",
+    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Spelling only: every changed line is the wording of an error, a note, a report line or a log line. No value a Look stores or a pixel is computed from changed; method names, error codes and accepted values keep their spelling."
+}

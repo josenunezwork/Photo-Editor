@@ -245,7 +245,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
   });
 
   const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
-  const { maskRows, hiddenMaskRows, putBehindItem } = layerMaskRows({
+  const { maskRows, hiddenMaskRows, putBehindItem, putOnSurfaceItem } = layerMaskRows({
     actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
     toggleLayerMaskEnabled,
@@ -814,6 +814,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
       { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
       { label: '-' },
+      putOnSurfaceItem,
       {
         label: 'Masks',
         children: [

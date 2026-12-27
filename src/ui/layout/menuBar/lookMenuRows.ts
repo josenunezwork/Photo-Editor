@@ -6,9 +6,10 @@ import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openQuietThing } from '@/lib/shell/quietThingState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
@@ -19,14 +20,10 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
-
-/** Words and drawn shapes, a contact shadow among them, have no photo colors to match. */
-export function hasPhotoColors(layer: Layer): boolean {
-  return layer.type === 'raster' && !layer.text && !layer.vector;
-}
 
 const EFFECT_SHORTCUTS: Partial<Record<AdjustmentOpType, string>> = {
   levels: SHORTCUTS.levels,
@@ -48,6 +45,7 @@ export interface LookMenuRowsContext extends Pick<EditorState,
   canCutPixels: boolean;
   hasDocument: boolean;
   hasMatchColorReference: boolean;
+  hasPhoto: boolean;
   hasRasterBelow: boolean;
   menuEffectPreview: ReturnType<typeof useMenuEffectPreviewBindings>;
   openFilterDialog: (method: string, label: string) => void;
@@ -66,7 +64,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
   const {
     actions, activeLayer, addEffectToActiveLayer, applyAutoColor, applyAutoContrast, applyAutoLevels,
     applyAutoWhiteBalance, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, canCutPixels,
-    hasDocument, hasMatchColorReference, hasRasterBelow, menuEffectPreview, openFilterDialog, paletteDisabledReason,
+    hasDocument, hasMatchColorReference, hasPhoto, hasRasterBelow, menuEffectPreview, openFilterDialog, paletteDisabledReason,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -85,12 +83,12 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
   const effectRow = (type: AdjustmentOpType, originMenu: 'Image' | 'Filter'): DropdownItem => {
     const def = getOpDefinition(type);
     const binding = menuEffectPreview({ type }, def.label, () => addEffectToActiveLayer(type));
-    const needsPhoto = opFindsItsArea(type) && !isPhotoLayer(activeLayer);
+    const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
     const base: DropdownItem = {
       label: def.label,
       shortcut: EFFECT_SHORTCUTS[type],
-      disabled: !canAddEffect || needsPhoto,
-      ...(canAddEffect && needsPhoto && hasDocument ? { disabledReason: SELECT_PHOTO_LAYER_REASON } : {}),
+      disabled: refused,
+      ...(findsPhoto && refused && hasDocument ? { disabledReason: NO_PHOTO_LAYER_REASON } : {}),
       ...binding,
     };
     const item: DropdownItem = def.params.length === 0 ? base : {
@@ -197,6 +195,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         effectRow('selective-color', 'Image'),
         effectRow('channel-mixer', 'Image'),
         sep,
+        fromImage({
+          label: 'Quiet a Thing…',
+          commandId: 'editor.image.quiet-a-thing',
+          sideEffect: 'reversible-edit',
+          opensDialog: true,
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: openQuietThing,
+        }),
         fromImage({
           label: MATCH_COLOR_COPY.menu,
           commandId: 'editor.image.match-color-to-reference',

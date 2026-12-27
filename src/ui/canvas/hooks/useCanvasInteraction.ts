@@ -1,5 +1,6 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
-import { isSteadyEnabled, steadyEdgeKeepActive, useSteadyHost } from '@/ui/canvas/hand/steadyStrokeHost';
+import { isSteadyEnabled, steadyEdgeKeepActive } from '@/ui/canvas/hand/steadyOptions';
+import { useSteadyHost } from '@/ui/canvas/hand/useSteadyHost';
 import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
@@ -134,12 +135,12 @@ import {
   discardUnchangedFullDrawable, documentPixelsOnLayer, extendBrushStroke, forkBrushStroke, fullLayerHistoryBytes,
   healDocumentRect, healLayerIsPlain, healReadableLayer, healRegion, healSampleOffset, healScratchAgain, HealScratchStroke, healSourcePoint,
   HealStrokeDabs, HealStrokePixels, HealStrokeSpacing, HealStrokeTiles, imagePixelsRegion,
-  isSolidWithin, isWithin, joinBrushStroke, liquifySessionMachine, livewireRegion, LivewireWorkerHost, planRegionTileHistoryFromRects,
+  isSolidWithin, isWithin, joinBrushStroke, layerCarriedTo, liquifySessionMachine, livewireRegion, LivewireWorkerHost, planRegionTileHistoryFromRects,
   populateCoalescedDocSamples, preloadHealWasm, readPastEdge, rectOnImage, regionContainsPoint, regionExceedsBudget, regionTileRects,
   selectionClipTexelShift, settleJoinedStroke, smudgeSessionMachine, spotHealAutomaticSearchPlan,
   spotHealLayerIsEligible, spotHealSourceRegionIsOpaque, strokeAxisLocker, strokeCoverageSource, strokeCoverageStore,
   strokeDirtyRect, strokeHasCoverage, strokeSelectionClip, tileRectsNearCoverage, traceLivewirePath,
-  tryScheduleAsyncLayerTileCommit, turnedHealCoverage, uploadHealedRect,
+  transformSnapScene, transformStep, tryScheduleAsyncLayerTileCommit, turnedHealCoverage, uploadHealedRect,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { brushStampOptions } from '@/ui/canvas/pixelOps/brushStampOptions';
 import type { HealDab } from '@/ui/canvas/pixelOps/healStroke';
@@ -284,7 +285,7 @@ import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/photoReadoutText';
 import { alignMoveDrag, moveDragSnaps, moveDragTravel } from './moveAlignment';
 import { keepMoveCopy, showMoveCopy, shownMoveCopy } from './moveCopy';
-import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
+import type { TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { toolPressBlock } from './toolPressBlock';

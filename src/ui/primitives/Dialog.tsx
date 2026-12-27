@@ -207,8 +207,9 @@ function DialogSurface({
           onKeyDownCapture={closeTooltip.wake}
           onPointerMove={closeTooltip.wake}
           onInteractOutside={(event) => {
-            // The opening card lies over the dialog that started the opening; focus moving there must not close it.
-            if (event.target instanceof Element && event.target.closest('[data-opening-wait]')) {
+            // The opening card lies over the dialog that started the opening; focus moving there must not close it. Nor does
+            // a look closer: beside a window that leaves the photo in sight, the zoom bar and the status bar still work.
+            if (event.target instanceof Element && event.target.closest('[data-opening-wait], [data-canvas-bottom-controls], footer[data-document-state]')) {
               event.preventDefault();
               return;
             }

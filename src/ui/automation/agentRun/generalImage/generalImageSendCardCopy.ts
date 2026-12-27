@@ -64,10 +64,10 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
    * scripts/generalImageWorker/sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
    */
   plannerRecipient: (approvedReferenceCount = 0, extra = NONE) =>
-    `Your words, photo size, previews, close-ups, and names, places and colours of things in it${plusReferences(approvedReferenceCount)}.${plusExtra(extra)}`,
+    `Your words, photo size, previews, close-ups, and names, places and colors of things in it${plusReferences(approvedReferenceCount)}.${plusExtra(extra)}`,
   /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
   plannerRecipientWordsOnly: (extra = NONE) =>
-    `Your words, photo size, and names, places and colours of things in it. It does not see the photo.${plusExtra(extra)}`,
+    `Your words, photo size, and names, places and colors of things in it. It does not see the photo.${plusExtra(extra)}`,
   plannerCostLimit: (amount: string) => `Costs up to ${amount}`,
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (approvedReferenceCount = 0) =>
@@ -89,14 +89,14 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
    * card's verb: the card has Send buttons, not Start. Every fact must stay word for word with the setup strings.
    */
   noSharing: 'No image bytes leave this device before you send.',
-  modelSharing: 'Sending sends your prompt, image names/dimensions and the names, places and colours of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  modelSharing: 'Sending sends your prompt, image names/dimensions and the names, places and colors of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   /** Said after `modelSharing` when the open project has Looks that go along (`plannerReceivesImageMethod`). */
   savedLooksSharing: 'The names and descriptions of this project’s saved Looks go to the displayed model provider too, with either Send button.',
   /**
    * Said when a kept edit is close enough by its words (`mayRecallKeptEdit`); whether it also fits the photo is known only
    * after Send. The engine swaps the old edit's own words for fixed ones first (`projectRememberedLayerProgram`).
    */
-  earlierEditsSharing: 'If an edit you kept before is close to this request, its steps and settings, such as brightness and colours, go to the planner too. Your earlier words and photo do not.',
+  earlierEditsSharing: 'If an edit you kept before is close to this request, its steps and settings, such as brightness and colors, go to the planner too. Your earlier words and photo do not.',
   /** Start found something to send that the card had not named (`notShown`). */
   notSentYet: (extra: readonly GeneralImageExtraData[]) => `Nothing was sent yet. This also sends ${joinWords([
     ...(extra.includes('looks') ? ['the names and descriptions of your saved Looks'] : []),

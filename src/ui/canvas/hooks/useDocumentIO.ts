@@ -80,7 +80,6 @@ import {
 import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
-import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
@@ -1154,7 +1153,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const content = await file.arrayBuffer();
-      const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
+      const sourceProvenancePromise = import('@/lib/image/sourceProvenance').then((code) => code.createRasterSourceProvenance(file, 'open', content));
       const project = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const sourceProvenance = await sourceProvenancePromise;

@@ -44,7 +44,7 @@ const HEX = /^#[0-9a-f]{6}$/iu;
  */
 export function parseDesignHexColorV1(value: string): DesignSrgb8V1 {
   if (typeof value !== 'string' || !HEX.test(value)) {
-    throw new TypeError('Design colour must be a #rrggbb hex string.');
+    throw new TypeError('Design color must be a #rrggbb hex string.');
   }
   return Object.freeze({
     r: Number.parseInt(value.slice(1, 3), 16),

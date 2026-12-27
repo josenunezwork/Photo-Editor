@@ -96,7 +96,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, readSelected, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, onMakeFilm, readSelected, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
@@ -105,6 +105,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
   onCheckConsistency?: () => void;
+  onMakeFilm?: (photos: readonly LibraryDocumentRef[]) => void;
   /** The selected photos, in the order the page shows them. */
   readSelected?: () => readonly LibraryDocumentRef[];
   onShopReady?: () => void;
@@ -263,6 +264,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 reason={total === 1 || total > 8 ? COPY.joinPanoramaRange : undefined} refusedBy={noneSelected}
                 onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); joinProjectPhotosIntoPanorama(readSelected()); })}>
                 <RowLabel>{COPY.joinPanorama}</RowLabel>
+              </SelectionMenuRow> : null}
+              {readSelected && onMakeFilm ? <SelectionMenuRow data-project-selection-film="true" disabled={busy}
+                reason={total < 5 || total > 60 ? COPY.makeFilmRange : undefined} refusedBy={noneSelected}
+                onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); onMakeFilm(readSelected()); })}>
+                <RowLabel>{COPY.makeFilm}</RowLabel>
               </SelectionMenuRow> : null}
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onCull())}>
                 <RowLabel>{COPY.cull}</RowLabel>

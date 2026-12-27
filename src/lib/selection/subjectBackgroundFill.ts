@@ -217,7 +217,7 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
 export function parseHexBackgroundColor(hex: string): [number, number, number] {
   const trimmed = hex.trim();
   if (!/^#[0-9a-fA-F]{6}$/u.test(trimmed)) {
-    throw new RangeError(`Expected a 6-digit hex colour (#rrggbb), received ${JSON.stringify(hex)}.`);
+    throw new RangeError(`Expected a 6-digit hex color (#rrggbb), received ${JSON.stringify(hex)}.`);
   }
   return [
     Number.parseInt(trimmed.slice(1, 3), 16),

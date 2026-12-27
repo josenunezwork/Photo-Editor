@@ -37,7 +37,7 @@ export interface OpeningWait {
 
 export class OpeningCancelled extends Error {
   constructor() {
-    super('The person cancelled this opening.');
+    super('The person canceled this opening.');
     this.name = 'AbortError';
   }
 }

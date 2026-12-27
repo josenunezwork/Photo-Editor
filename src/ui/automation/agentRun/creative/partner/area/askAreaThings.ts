@@ -26,6 +26,9 @@ export interface AskAreaPhotoThings {
   readonly list: readonly AskAreaThing[];
 }
 
+/** As many places as the finder's look gives things (photoThings.ts), so the row's height never depends on the photo. */
+export const ASK_AREA_THINGS_MOST = 8;
+
 type ThingMarker = (thing: AskAreaThing, combine: AskLiveClickCombine) => void;
 
 let current: AskAreaPhotoThings | null = null;
@@ -61,13 +64,16 @@ export function useAskAreaThingsExpected(photo: Photo | null): boolean {
 export function getAskAreaThings(): AskAreaPhotoThings | null { return current; }
 
 type Photo = Readonly<{ id: string; revision: number; width: number; height: number }>;
-/** After an edit the things found before it stay until the next look, unless the photo changed its size. */
 const belongs = (things: AskAreaPhotoThings | null, photo: Photo | null) =>
   things !== null && photo !== null && things.documentId === photo.id && things.docWidth === photo.width && things.docHeight === photo.height;
 
-export function useAskAreaThings(photo: Photo | null): AskAreaPhotoThings | null {
+/**
+ * After an edit the things found before it stay until the next look. `lineUp` is false where the photo has another size
+ * since then (a crop): their pictures still show, but their places are not those of the photo.
+ */
+export function useAskAreaThings(photo: Photo | null): Readonly<{ things: AskAreaPhotoThings | null; lineUp: boolean }> {
   const things = useSyncExternalStore(subscribe, getAskAreaThings, () => null);
-  return belongs(things, photo) ? things : null;
+  return { things: things?.documentId === photo?.id ? things : null, lineUp: belongs(things, photo) };
 }
 
 /** The thing whose little picture or whose place on the photo the pointer or focus is on: its outline shows on the photo. */

@@ -71,7 +71,7 @@ export interface SkyMaskResult {
 
 export class SkyMaskCancelledError extends Error {
   constructor() {
-    super('Sky detection was cancelled.');
+    super('Sky detection was canceled.');
     this.name = 'SkyMaskCancelledError';
   }
 }

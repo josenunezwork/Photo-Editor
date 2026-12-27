@@ -52,7 +52,7 @@ export type DeliverySvgDivergenceIdV1 =
 
 export const DELIVERY_SVG_DIVERGENCE_LEGEND_V1: Readonly<Record<DeliverySvgDivergenceIdV1, string>> = Object.freeze({
   'gradient-drawn-as-vector': 'the SVG draws the authored gradient; the raster deliverable shows the solid mean fallback',
-  'stroke-align-centred': 'the authored stroke alignment is not expressible; both artifacts draw a centred stroke',
+  'stroke-align-centred': 'the authored stroke alignment is not expressible; both artifacts draw a centered stroke',
   'stroke-dash-solid': 'the authored dash pattern is not carried by the raster path; the SVG draws it and the raster does not',
   'treatment-omitted': 'a document-wide look treatment cannot be expressed in SVG and is not drawn here',
   'text-not-wrapped': 'the copy is written as one unwrapped line; the raster deliverable wraps it to the element box',

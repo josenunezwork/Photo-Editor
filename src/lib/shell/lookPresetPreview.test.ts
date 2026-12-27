@@ -224,7 +224,7 @@ describe('look preset preview documents', () => {
 
     expect([blendRevision, lookRevision]).toEqual([-2, -3]);
     expect(preview && lookPresetPreviewSummary(preview)).toEqual({
-      nodeCount: 3,
+      nodeCount: preset.nodes.length,
       presetId: 'warm-sunset',
       presetLabel: 'Warm Sunset',
     });
@@ -249,7 +249,7 @@ describe('a look on a photo under adjustment layers', () => {
     expect(stack(sepia)).toEqual(['photo', 'cooler', 'Sepia 2']);
     expect(sepia.activeLayerId).toBe('photo');
     const vivid = wear({ ...sepia, layers: [...sepia.layers, correction('lighter')] }, getPreset('vivid')!);
-    expect(stack(vivid)).toEqual(['photo', 'cooler', 'lighter', 'Vivid 2']);
+    expect(stack(vivid)).toEqual(['photo', 'cooler', 'lighter', 'Vivid ' + getPreset('vivid')!.nodes.length]);
     expect(stack(wear(vivid, null))).toEqual(['photo', 'cooler', 'lighter']);
   });
 

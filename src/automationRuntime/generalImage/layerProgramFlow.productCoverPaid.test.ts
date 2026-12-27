@@ -951,7 +951,7 @@ describe('overlaid lettering on a product, through the Ask flow', () => {
     if (execution) expect(productRetained(scene, execution.raster.data)).toBeGreaterThan(0.95);
     expect(run.outcome.status).toBe('cannot-meet');
     // The stop says why, in the person's terms.
-    expect(run.outcome.status === 'cannot-meet' ? run.outcome.reason : '').toMatch(/too close to the product.s own colour/);
+    expect(run.outcome.status === 'cannot-meet' ? run.outcome.reason : '').toMatch(/too close to the product.s own color/);
   });
 });
 

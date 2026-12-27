@@ -260,6 +260,7 @@ import { createSourceLayerPixels } from './sourceLayerPixels';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
+import { notedStepDocuments, noteStepDocuments, type StepDocuments } from './historyStepDocuments';
 import { publishCanvasPointer } from './canvasPointerStore';
 
 import type {
@@ -1363,6 +1364,11 @@ export function documentStandsAtCommandResult(document: Document, command: Comma
   const witness = completedDocumentCommandWitnesses.get(command);
   return !!witness && (documentMatchesHistoryCheckpoint(document, witness.after)
     || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter));
+}
+
+/** Read-only document snapshots stored for a History command; never mutates editor state. */
+export function historyCommandDocumentSnapshots(command: Command): StepDocuments | null {
+  return completedDocumentCommandWitnesses.get(command) ?? notedStepDocuments(command);
 }
 
 interface CompletedResourceCommandWitness {
@@ -3253,6 +3259,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       billRetainedSelectionMask(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
       recordHistoryCommandDocuments(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      noteStepDocuments(contextualCommand, gestureUndoDocument ?? publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
       retireReplacedSelection(publicationAttempt.sourceDocument, publicationAttempt.publishedDocument, true, [contextualCommand]);
       const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
       const planRef: { value: HistoryPushPlan | null } = { value: null };
@@ -8279,7 +8286,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = backdrop && ground ? createId('replaced-ground') : null;
+      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null;
       const chosen = layer.id === source.activeLayerId;
       // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
       const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;

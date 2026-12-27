@@ -111,7 +111,7 @@ function compositeSoftWipe(
 }
 
 /** Linear-light crossfade between two equal-sized opaque RGBA frames. */
-function compositeLinearCrossfade(
+export function compositeLinearCrossfade(
   from: Uint8ClampedArray,
   to: Uint8ClampedArray,
   blend: number,

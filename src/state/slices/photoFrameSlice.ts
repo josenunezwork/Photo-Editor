@@ -1,5 +1,6 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { opFindsItsArea } from '@/engine/ops/registry';
+import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
 import {
   isLayoutPart, isPhotoFrame, layersInPhotoFrame, newLayoutPartShapeId, newPhotoFrameShapeId, photoFrameBox, photoFrameHolding, photoFramesInOrder,
   photoInFrame, refittedToFrame, type PhotoLayoutPart,
@@ -81,9 +82,22 @@ export const isPlainPhotoFrame = (layer: Layer | null | undefined): layer is Lay
 export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports: PhotoFrameSlicePorts<State>): PhotoFrameSlice {
   const { get, settlePendingStroke, runDocumentCommand, renderVectorLayerPixels, admitDocumentGrowthOrWarn } = ports;
 
-  const shapeLayer = (document: Document, name: string, parentId: string | null, shape: VectorShape): Layer => planNewShapeLayer(
-    createRasterLayer({ name, width: document.width, height: document.height, parentId }),
-    validateVectorContent({ shapes: [shape] })!, get().resourceBridge?.maxTextureSize ?? Infinity);
+  const shapeLayer = (document: Document, name: string, parentId: string | null, shape: VectorShape): Layer => {
+    const content = validateVectorContent({ shapes: [shape] })!;
+    // A plain solid rectangle sits on its exact pixel box so GPU clear fills it directly without a 128 px padded canvas readback.
+    const rect = !shape.stroke.enabled && shape.fill.enabled && !shape.fill.gradient ? roundedRectOf(shape.path) : null;
+    if (rect && rect.radius <= 1e-6 && Number.isInteger(rect.x) && Number.isInteger(rect.y) && Number.isInteger(rect.w) && Number.isInteger(rect.h)
+      && rect.w >= 1 && rect.h >= 1 && rect.w <= (get().resourceBridge?.maxTextureSize ?? Infinity) && rect.h <= (get().resourceBridge?.maxTextureSize ?? Infinity)) {
+      const localPath = rectPathWithRadius({ x: 0, y: 0, w: rect.w, h: rect.h, radius: 0 }, 0);
+      return {
+        ...createRasterLayer({ name, width: rect.w, height: rect.h, offset: { x: rect.x, y: rect.y }, parentId }),
+        vector: validateVectorContent({ shapes: [{ ...shape, path: localPath }] })!,
+      };
+    }
+    return planNewShapeLayer(
+      createRasterLayer({ name, width: document.width, height: document.height, parentId }),
+      content, get().resourceBridge?.maxTextureSize ?? Infinity);
+  };
 
   const newFrame = (document: Document, name: string, parentId: string | null, path: VectorPath): Layer => shapeLayer(document, name, parentId, {
     id: newPhotoFrameShapeId(), path, fill: createVectorFill({ color: FRAME_FILL }), stroke: createVectorStroke(),
@@ -107,11 +121,33 @@ export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports:
     return { ...frame, offset, size, sourceSize, vector };
   };
 
+  /** Linear-light fill when a frame or layout part is a single solid rectangle covering its source box, avoiding a synchronous pixel readback. */
+  const solidRectFill = (layer: Layer): readonly [number, number, number, number] | null => {
+    const vector = layer.vector;
+    if (!vector || vector.code || vector.shapes.length !== 1) return null;
+    const shape = vector.shapes[0]!;
+    if (!shape.fill.enabled || shape.fill.gradient || (shape.stroke.enabled && shape.stroke.width > 0 && shape.stroke.alpha > 0)) return null;
+    const rect = roundedRectOf(shape.path);
+    if (!rect || rect.radius > 1e-6) return null;
+    const { w, h } = layerSourceSize(layer);
+    if (rect.x > 1e-6 || rect.y > 1e-6 || rect.x + rect.w < w - 1e-6 || rect.y + rect.h < h - 1e-6) return null;
+    const srgb = hexToRgba(shape.fill.color);
+    return [srgbToLinearChannel(srgb.r), srgbToLinearChannel(srgb.g), srgbToLinearChannel(srgb.b), shape.fill.alpha];
+  };
+
   /** Puts the layers of `to` on the graphics card where those of `from` were. All or nothing: what was there comes back. */
   const exchange = (from: readonly Layer[], to: readonly Layer[]): void => {
     const bridge = get().resourceBridge;
     if (!bridge) return;
-    const make = (layer: Layer) => { bridge.createLayer(layer); renderVectorLayerPixels(layer); };
+    const make = (layer: Layer) => {
+      const solid = solidRectFill(layer);
+      if (solid) {
+        bridge.createLayer(layer, solid);
+        return;
+      }
+      bridge.createLayer(layer);
+      renderVectorLayerPixels(layer);
+    };
     for (const layer of from) bridge.disposeLayer(layer.id);
     const made: Layer[] = [];
     try {

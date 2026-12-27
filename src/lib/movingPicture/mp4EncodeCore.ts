@@ -1,7 +1,7 @@
 import { createMovingPictureRenderer, type MovingPictureFrameSet } from './frameRenderer';
 import { frameCountFor, MP4_FPS, type FocalPoint, type MovingPictureKind } from './movingPicturePlan';
 import { pickAvcConfig } from './mp4Support';
-import { mapWebCodecsColorSpace, writeMp4File, type Mp4ColorSpace } from './mp4Writer';
+import { mapWebCodecsColorSpace, writeMp4File, type Mp4AudioTrack, type Mp4ColorSpace } from './mp4Writer';
 
 const MP4_TIMESCALE = 90_000;
 const FRAME_TICKS = MP4_TIMESCALE / MP4_FPS;
@@ -10,21 +10,27 @@ const MAX_WAITING_FRAMES = 6;
 
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** Draws every frame, lets the browser's own video encoder compress it, and writes the MP4 file round it. */
-export async function encodeMp4Bytes({ durationSec, focus, height, kind, onProgress, sources, width, xmpPacket }: {
-  readonly kind: MovingPictureKind;
+/** The one MP4 encoder of the app: draws every frame, compresses it with the browser's H.264 encoder and writes the file. */
+export async function encodeMp4Frames({
+  audio, config: wantedConfig, drawFrame, framesPerReport = 4, height, maxWaitingFrames = MAX_WAITING_FRAMES, onProgress, totalFrames, width, xmpPacket,
+}: {
   readonly width: number;
   readonly height: number;
-  readonly durationSec: number;
-  readonly focus: FocalPoint;
-  readonly sources: MovingPictureFrameSet;
+  readonly totalFrames: number;
+  readonly drawFrame: (index: number, drawing: OffscreenCanvasRenderingContext2D) => void | Promise<void>;
+  /** Settings other than the usual ones, already known to work in this browser. */
+  readonly config?: VideoEncoderConfig | null;
+  /** Made after the last frame; null leaves the film silent. */
+  readonly audio?: () => Promise<Mp4AudioTrack | null>;
+  readonly maxWaitingFrames?: number;
+  /** Every so many frames the encoder says how far it is, and lets a message in. */
+  readonly framesPerReport?: number;
   readonly xmpPacket: string | null;
   readonly onProgress: (fraction: number) => void;
 }): Promise<Uint8Array> {
-  const config = await pickAvcConfig(width, height);
+  const config = wantedConfig ?? await pickAvcConfig(width, height);
   if (!config) throw new Error('This browser makes no MP4.');
 
-  const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
   const surface = new OffscreenCanvas(width, height);
   const drawing = surface.getContext('2d');
   if (!drawing) throw new Error('There is no room to draw the frames.');
@@ -51,18 +57,18 @@ export async function encodeMp4Bytes({ durationSec, focus, height, kind, onProgr
     error: (error) => { failure = error; },
   });
 
-  const total = frameCountFor(durationSec, 'mp4');
+  const total = Math.max(2, totalFrames);
   const microseconds = (frame: number) => Math.round((frame * 1_000_000) / MP4_FPS);
   try {
     encoder.configure(config);
     for (let i = 0; i < total; i += 1) {
-      while (!failure && encoder.encodeQueueSize > MAX_WAITING_FRAMES) await pause(4);
+      while (!failure && encoder.encodeQueueSize > maxWaitingFrames) await pause(4);
       if (failure) throw failure;
-      renderer.renderToContext(i / total, drawing);
+      await drawFrame(i, drawing);
       const frame = new VideoFrame(surface, { timestamp: microseconds(i), duration: microseconds(i + 1) - microseconds(i) });
       encoder.encode(frame, { keyFrame: i % (MP4_FPS * 2) === 0 });
       frame.close();
-      if (i % 4 === 3) {
+      if (i % framesPerReport === framesPerReport - 1) {
         onProgress(((i + 1) / total) * 0.92);
         await pause(0);
       }
@@ -71,9 +77,11 @@ export async function encodeMp4Bytes({ durationSec, focus, height, kind, onProgr
     if (failure) throw failure;
   } finally {
     if (encoder.state !== 'closed') encoder.close();
-    renderer.dispose();
+    surface.width = 0;
+    surface.height = 0;
   }
   if (!avcC) throw new Error('The browser gave no headers for the MP4.');
+  const audioTrack = await audio?.() ?? null;
 
   return writeMp4File({
     width,
@@ -84,6 +92,34 @@ export async function encodeMp4Bytes({ durationSec, focus, height, kind, onProgr
     })),
     avcC,
     colorSpace,
+    audio: audioTrack,
     xmpPacket,
   });
+}
+
+/** Draws every frame, lets the browser's own video encoder compress it, and writes the MP4 file round it. */
+export async function encodeMp4Bytes({ durationSec, focus, height, kind, onProgress, sources, width, xmpPacket }: {
+  readonly kind: MovingPictureKind;
+  readonly width: number;
+  readonly height: number;
+  readonly durationSec: number;
+  readonly focus: FocalPoint;
+  readonly sources: MovingPictureFrameSet;
+  readonly xmpPacket: string | null;
+  readonly onProgress: (fraction: number) => void;
+}): Promise<Uint8Array> {
+  const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
+  const totalFrames = frameCountFor(durationSec, 'mp4');
+  try {
+    return await encodeMp4Frames({
+      width,
+      height,
+      totalFrames,
+      drawFrame: (index, drawing) => renderer.renderToContext(index / totalFrames, drawing),
+      xmpPacket,
+      onProgress,
+    });
+  } finally {
+    renderer.dispose();
+  }
 }

@@ -3,6 +3,7 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { putBehindRefusal, requestPutBehind } from '@/lib/shell/putBehindRequest';
+import { putOnSurfaceRefusal, requestPutOnSurface } from '@/lib/shell/putOnSurfaceRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Document } from '@/model/Document';
 import type { MaskFill } from '@/model/EditorValueTypes';
@@ -34,7 +35,7 @@ export interface LayerMaskRowsContext extends Pick<EditorState,
  * Layer > Masks: `maskRows` show in the menu, `hiddenMaskRows` stay registered for the palette and automation.
  * Called inside the menu bar's memo; pass the context as shorthand names only, so lint checks the memo's list.
  */
-export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[]; putBehindItem: DropdownItem } {
+export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: DropdownItem[]; hiddenMaskRows: DropdownItem[]; putBehindItem: DropdownItem; putOnSurfaceItem: DropdownItem } {
   const {
     actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
@@ -169,6 +170,10 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
   const putBehindItem: DropdownItem = { commandId: 'editor.layer.put-behind', label: 'Put Behind…', sideEffect: 'reversible-edit', managesFocusOnClose: true,
     disabled: behindRefusal !== undefined, disabledReason: hasDocument ? behindRefusal : noDocumentReason,
     onSelect: () => document && activeLayer && requestPutBehind({ documentId: document.id, layerId: activeLayer.id }) };
+  const surfaceRefusal = putOnSurfaceRefusal(document, activeLayer);
+  const putOnSurfaceItem: DropdownItem = { commandId: 'editor.layer.put-on-surface', label: 'Put on a Surface…', sideEffect: 'reversible-edit', managesFocusOnClose: true,
+    disabled: surfaceRefusal !== undefined, disabledReason: hasDocument ? surfaceRefusal : noDocumentReason,
+    onSelect: () => document && activeLayer && requestPutOnSurface({ documentId: document.id, layerId: activeLayer.id }) };
   const layerHasMask = activeLayer?.hasMask === true;
   const maskRows: DropdownItem[] = layerHasMask
     ? [
@@ -180,5 +185,5 @@ export function layerMaskRows(context: LayerMaskRowsContext): { maskRows: Dropdo
     ? maskCreateRows
     : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];
 
-  return { maskRows, hiddenMaskRows, putBehindItem };
+  return { maskRows, hiddenMaskRows, putBehindItem, putOnSurfaceItem };
 }

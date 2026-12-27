@@ -101,7 +101,7 @@ import {
   drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout,
   fullLayerHistoryBytes, healReadableLayer, loadCanvasEditing, planRegionTileHistory, rasterizeQuickMaskTint,
   refreshQuickMaskTintRegion, regionTileRects, reopenContextFromSources, restoreContextFromCheckpoint,
-  strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
+  runPlaceDocumentCompositeCopy, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { brushStampOptions } from './pixelOps/brushStampOptions';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
@@ -487,7 +487,6 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 import { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
-import { runPlaceDocumentCompositeCopy } from './runPlaceDocumentCompositeCopy';
 import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
 import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
@@ -5124,7 +5123,7 @@ export function CanvasView() {
   });
 
   const placeDocumentCompositeCopy = useCallback((request: PlaceDocumentCompositeCopyRequest) =>
-    runPlaceDocumentCompositeCopy(request, { compositorRef, documentTabsRef }), [documentTabsRef]);
+    compositorRef.current ? runPlaceDocumentCompositeCopy(request, { compositorRef, documentTabsRef }) : Promise.resolve(Object.freeze({ status: 'stale' as const })), [documentTabsRef]);
 
   const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(
     () => __AGENTIC_PROVIDERS__
@@ -7359,7 +7358,7 @@ export function CanvasView() {
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
-    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, dirtyRef, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
@@ -8780,7 +8779,7 @@ export function CanvasView() {
       <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
-          <BackgroundReplacementDialog startColor={backdropReview.color} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
+          <BackgroundReplacementDialog startColor={backdropReview.color} canClear={backdropReview.canClear} doubt={backdropReview.doubt} mend={mendBackdropCutout} existingMask={backdropReview.target.layer.hasMask} grouped={backdropReview.target.document !== backdropReview.source} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />
         </Suspense>
       )}
       {matchColorReview && (

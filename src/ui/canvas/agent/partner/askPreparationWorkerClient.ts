@@ -1,3 +1,4 @@
+import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -277,14 +278,24 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
   }
 
   return {
+    /** Copies the photo to the worker: the caller goes on to paint it. */
+    async cutPersonPiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, signal: AbortSignal): Promise<PersonPieces | null> {
+      const request = (id: number): AskPreparationWorkerRequest => ({ id, kind: 'person-piece', photo, view, wish });
+      const made = await callWorker(id => ({ request: request(id) }), signal);
+      if (signal.aborted) return null;
+      const response = made ?? (await executeAskPreparationRequest(request(0))).response;
+      return response.ok && response.kind === 'person-piece' ? response.pieces : null;
+    },
+
     async prepareRecolor(
       recolor: AskPrepRecolorRequest['recolor'],
       sample: AskPrepRecolorRequest['sample'],
       subject: Uint8Array,
       signal: AbortSignal,
       marked: boolean,
+      person: AskPrepRecolorRequest['person'] = null,
     ): Promise<AskPrepRecolorResult | null> {
-      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked });
+      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked, person });
       // The caller owns the readback and matte. Transfer both to avoid full-size copies before inference.
       const transfer: Transferable[] = [];
       for (const bytes of [sample.data, subject]) {
