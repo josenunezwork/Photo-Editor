@@ -95,6 +95,7 @@ export function renderThingPreviews(
       scale: 1,
       softEdges: false,
       bounceLight: true,
+      specularRollOff: true,
     });
     if (patch) layPatch(copy, patch);
     return { name: swatch.name, hex: swatch.hex, width: outW, height: outH, data: tileData };

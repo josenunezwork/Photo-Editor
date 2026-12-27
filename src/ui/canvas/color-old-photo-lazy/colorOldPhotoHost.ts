@@ -349,7 +349,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
       if (segSignal.aborted) throw new Error('aborted');
       const point = toWork(docPoint);
       let finder: FinderUse = 'used';
-      const outline = async (mode: 'click' | 'part'): Promise<HandCover | null> => {
+      const outline = async (mode: 'click' | 'part' | 'surface'): Promise<HandCover | null> => {
         if (finder !== 'used') return null;
         const answer = await selectAskObject({
           sampleKey: sampleKey(), read: frame, docWidth: workWidth, docHeight: workHeight, points: [point], mode, signal: segSignal, onProgress: onDownload,
@@ -362,7 +362,9 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
         if (!answer.ok) finder = finderUse(answer.reason);
         return answer.ok ? touched(answer.mask, workWidth, point) : null;
       };
-      const part = await outline('part'), whole = await outline('click');
+      const part = await outline('part'), click = await outline('click');
+      // `click` rejects backdrops covering >65% of the frame (Ask's foreground rule); `surface` runs only when `click` refused the point.
+      const whole = click ?? (finder === 'used' ? await outline('surface') : null);
       const reply = await ask({
         id: nextId++, kind: 'segment', point, found: part || whole ? { part, whole } : null, wantsMore, baseCover, combine, existingCovers, material,
       }, [], segSignal);

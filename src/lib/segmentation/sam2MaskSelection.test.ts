@@ -13,6 +13,7 @@ import {
   resolveClickMask,
   resolveClickPairMask,
   resolveStrokeMask,
+  resolveSurfaceMask,
   selectClickMarkPlane,
   selectClickPairPlane,
   selectClickPlane,
@@ -434,6 +435,35 @@ describe('mask finishing', () => {
     expect(mask.alpha).toHaveLength(800 * 600);
     expect(mask.coverage).toBeCloseTo(0.25, 2);
     expect(resolveClickMask(decode, { x: 10, y: 10 }, 800, 600)).toBeNull();
+  });
+
+  it('admits full-frame walls and backdrops in resolveSurfaceMask without picking low-IoU backdrops or small c0 fragments', () => {
+    // 80% 4-edge studio backdrop: foreground click intentionally refuses it, surface mode keeps it.
+    const wall = decodeOf([[0, 0, 256, 205], null, null], [0.92, 0.2, 0.2]);
+    expect(resolveClickMask(wall, { x: 400, y: 200 }, 800, 600)).toBeNull();
+    const surface = resolveSurfaceMask({ ...wall, point: { x: 400, y: 200 } }, 800, 600)!;
+    expect(surface).not.toBeNull();
+    expect(surface.coverage).toBeCloseTo(0.80, 1);
+
+    // Thin object extending past the 80% surface: `candidateOnSurface` still prefers the foreground object.
+    const onWall = decodeOf([[0, 0, 256, 205], [100, 180, 156, 250], null], [0.90, 0.85, 0.2]);
+    const spoon = resolveSurfaceMask({ ...onWall, point: { x: 400, y: 445 } }, 800, 600)!;
+    expect(spoon.coverage).toBeLessThan(0.10);
+
+    // Low-IoU backdrop in c0 (80%, iou 0.15) with confident foreground object in c1 lying INSIDE c0 (15%, iou 0.94):
+    // must pick c1 (not overwrite a person/object with a low-IoU backdrop).
+    const lowIouBackdrop = decodeOf([[0, 0, 256, 205], [70, 50, 170, 148], null], [0.15, 0.94, 0.1]);
+    const pickedObj = resolveSurfaceMask({ ...lowIouBackdrop, point: { x: 375, y: 230 } }, 800, 600)!;
+    expect(pickedObj.coverage).toBeLessThan(0.20);
+
+    // All candidates below PROMPT_MASK_IOU_FLOOR: refuse rather than accepting a low-IoU backdrop.
+    const weakOnly = decodeOf([[0, 0, 256, 205], null, null], [0.40, 0.20, 0.10]);
+    expect(resolveSurfaceMask({ ...weakOnly, point: { x: 400, y: 200 } }, 800, 600)).toBeNull();
+
+    // Small fragment in c0 (10%, iou 0.55) with full high-IoU wall/grove in c1 (85%, iou 0.94): must pick c1.
+    const fragAndFull = decodeOf([[10, 10, 90, 90], [0, 0, 256, 218], null], [0.55, 0.94, 0.2]);
+    const fullSurface = resolveSurfaceMask({ ...fragAndFull, point: { x: 150, y: 120 } }, 800, 600)!;
+    expect(fullSurface.coverage).toBeGreaterThan(0.80);
   });
 });
 
