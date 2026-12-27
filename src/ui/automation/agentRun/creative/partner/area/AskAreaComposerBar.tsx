@@ -165,8 +165,10 @@ export function AskAreaComposerBar({
   const finderQuestion = useAskAreaFinderQuestion();
   const cutoutFinderPrompt = useSyncExternalStore(subscribeAskCutoutFinderPrompt, readAskCutoutFinderPrompt, () => null);
   const cutoutFinderDownloading = useSyncExternalStore(subscribeAskCutoutFinderPrompt, readAskCutoutFinderDownloading, () => false);
-  const cutoutFinderShown = finderQuestion === 'none' && openDocument !== null && (cutoutFinderDownloading
+  const areaFinderAsking = finderQuestion !== 'none' && finderQuestion !== 'without';
+  const cutoutFinderShown = !areaFinderAsking && openDocument !== null && (cutoutFinderDownloading
     || (cutoutFinderPrompt !== null && cutoutFinderPrompt.documentId === openDocument.id && cutoutFinderPrompt.revision === openDocument.revision));
+  const areaFinderShown = finderQuestion !== 'none' && !(finderQuestion === 'without' && cutoutFinderShown);
   const sendHeld = useAskAreaFinderSendHeld();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
@@ -235,7 +237,7 @@ export function AskAreaComposerBar({
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
       ) : null}
-      {finderQuestion !== 'none' ? (
+      {areaFinderShown ? (
         <Suspense fallback={null}>
           <AskAreaFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
         </Suspense>

@@ -12,6 +12,8 @@ import { objectModelOnDevice, objectModelReady } from '@/ui/projects/away/object
 import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 import type { AskQuickCutoutCandidate } from './creativePartnerCutoutChoice';
 
+export { objectModelReady as isAskObjectFinderReady };
+
 export interface AskObjectFinderPorts {
   readonly computeQuick?: (source: SubjectBackgroundSource, rgba: Uint8Array, documentId: string, signal: AbortSignal) => Promise<SubjectBackgroundCutoutResult | null>;
   readonly isModelAllowed?: () => boolean;

@@ -100,6 +100,29 @@ describe('Ask cut-out object finder consent, warming, shadow and multi-product b
     prep.dispose();
   });
 
+  it('reuses a quickOnly warmup without recomputing when no stronger finder is ready, while still marking it unavailable', async () => {
+    setSavedModelYes(false);
+    const computeQuick = vi.fn(async () => ({ alpha: rectMask(64, 64, 16, 16, 48, 48), method: 'plain-background' as const }));
+    const rgba = new Uint8Array(64 * 64 * 4).fill(230);
+    for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+    const capture = vi.fn(() => rgba);
+    const source = { identity: {}, width: 64, height: 64, revision: 1, sourceTier: 'S0' as const, versionKey: 'warm-reuse-test' };
+
+    const prep = createSubjectBackgroundPreparation({
+      read: () => source,
+      capture,
+      canUpgradeQuickCutout: () => false,
+      cutout: async (cutoutSource, pixels, signal, options) => computeAskSubjectCutout(cutoutSource, pixels, 'doc-reuse', signal, { computeQuick }, options),
+    });
+
+    expect(await prep.getWorking(new AbortController().signal, true)).not.toBeNull();
+    expect(await prep.getWorking(new AbortController().signal, false)).not.toBeNull();
+    expect(computeQuick).toHaveBeenCalledOnce();
+    expect(capture).toHaveBeenCalledOnce();
+    expect(prep.wasFinderUnavailable()).toBe(true);
+    prep.dispose();
+  });
+
   it('skips non-studio contact-shadow fallback on object-finder cutouts so wood floors do not smear onto colored backdrops', async () => {
     const w = 128, h = 128;
     const rgba = new Uint8Array(w * h * 4);

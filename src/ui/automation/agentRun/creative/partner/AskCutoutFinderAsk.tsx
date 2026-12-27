@@ -11,6 +11,8 @@ import {
 } from './askCutoutFinderQuestion';
 
 const QUESTION = (megabytes: number) => `A stronger finder can cut this out on your device. It is a one-time ${megabytes} MB download.`;
+const DOWNLOADING = ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
+  `Downloading the finder (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`;
 
 /**
  * The one-time download question for Ask's cut-out finder, placed in the rail like `AskAreaFinderAsk`.
@@ -73,6 +75,7 @@ export function AskCutoutFinderAsk({ photoKey, onAnswered }: {
       <ObjectModelAsk
         ask={wrapped}
         question={QUESTION}
+        downloading={DOWNLOADING}
         onNotNow={() => {
           declineAskCutoutFinderThisVisit();
           onAnswered();

@@ -42,7 +42,7 @@ moods.
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
 You can put several into one sentence. A mood changes light and color; it does not add a sun or rain. On busy backgrounds,
-Ask can offer a one-time 176 MB on-device finder download so background removal cuts cleanly without sending your photo.
+Ask may offer a one-time 176 MB download so background removal cuts cleanly on your computer without sending your photo.
 
 ## Change one thing in the photo
 

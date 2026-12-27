@@ -136,12 +136,7 @@ function isFinderUsable(finder: AskFinderCutoutCandidate | null): boolean {
   return coverage >= MIN_FINDER_COVERAGE && coverage <= MAX_FINDER_COVERAGE;
 }
 
-/**
- * True when the finder's mask contains two or more separate solid objects of similar size.
- * Used only for singular product cut-out wishes ("cut out the product"), never "remove the background".
- */
-export function hasSimilarSeparateProducts(alpha: Uint8Array, width: number, height: number): boolean {
-  if (width < 4 || height < 4 || alpha.length !== width * height) return false;
+function labelMaskComponents(alpha: Uint8Array, width: number, height: number) {
   const scale = Math.min(1, SPECK_GRID_EDGE / Math.max(width, height));
   const gw = Math.max(1, Math.round(width * scale)), gh = Math.max(1, Math.round(height * scale));
   const binary = new Uint8Array(gw * gh);
@@ -152,7 +147,16 @@ export function hasSimilarSeparateProducts(alpha: Uint8Array, width: number, hei
       if (alpha[sy + sx]! >= 128) binary[y * gw + x] = 1;
     }
   }
-  const { components } = labelComponents(binary, gw, gh, 8);
+  return { gw, gh, components: labelComponents(binary, gw, gh, 8).components };
+}
+
+/**
+ * True when the finder's mask contains two or more separate solid objects of similar size.
+ * Used only for singular product cut-out wishes ("cut out the product"), never "remove the background".
+ */
+export function hasSimilarSeparateProducts(alpha: Uint8Array, width: number, height: number): boolean {
+  if (width < 4 || height < 4 || alpha.length !== width * height) return false;
+  const { gw, gh, components } = labelMaskComponents(alpha, width, height);
   if (components.length < 2) return false;
   const areas = components.map(c => c.pixels).sort((a, b) => b - a);
   const largest = areas[0]!, second = areas[1]!;
@@ -437,17 +441,7 @@ function applyRingOpeningToAlpha(
 
 /** Drops microscopic solid specks (< 0.4% of the largest piece) that sit far from every kept piece. */
 function dropDistantTinySpecks(alpha: Uint8Array, width: number, height: number): void {
-  const scale = Math.min(1, SPECK_GRID_EDGE / Math.max(width, height));
-  const gw = Math.max(1, Math.round(width * scale)), gh = Math.max(1, Math.round(height * scale));
-  const binary = new Uint8Array(gw * gh);
-  for (let y = 0; y < gh; y += 1) {
-    const sy = Math.min(height - 1, Math.floor(((y + 0.5) * height) / gh)) * width;
-    for (let x = 0; x < gw; x += 1) {
-      const sx = Math.min(width - 1, Math.floor(((x + 0.5) * width) / gw));
-      if (alpha[sy + sx]! >= 128) binary[y * gw + x] = 1;
-    }
-  }
-  const { components } = labelComponents(binary, gw, gh, 8);
+  const { gw, gh, components } = labelMaskComponents(alpha, width, height);
   if (components.length <= 1) return;
   let largest = 0;
   for (const comp of components) if (comp.pixels > largest) largest = comp.pixels;

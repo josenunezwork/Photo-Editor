@@ -2505,6 +2505,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         return refined;
       },
       cutout: async (source, rgba, signal, options) => (await import('./creativePartnerObjectFinder')).computeAskSubjectCutout(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, undefined, options),
+      canUpgradeQuickCutout: async () => (await import('./creativePartnerObjectFinder')).isAskObjectFinderReady(),
       lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });

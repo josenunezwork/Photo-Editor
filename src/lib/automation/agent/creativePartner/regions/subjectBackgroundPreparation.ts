@@ -57,6 +57,8 @@ export interface SubjectBackgroundPreparationPorts {
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal, options?: SubjectBackgroundCutoutOptions): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
+  /** True when a prior `quickOnly` warmup can now upgrade with a stronger on-device finder. Defaults to true. */
+  canUpgradeQuickCutout?(): Promise<boolean> | boolean;
   /** The last look at a cut-out that is about to be shown or kept as one; null leaves it as found. Never part of idle preparation. */
   lastLook?(work: WorkingSubjectCutout, pixels: Uint8Array, person: boolean, signal: AbortSignal): Promise<Uint8Array | null>;
 }
@@ -622,6 +624,35 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     });
   }
 
+  /** Runs or reuses preparation, upgrading a `quickOnly` warmup only when the stronger finder is actually ready. */
+  async function ensurePrepared(quickOnly: boolean, signal: AbortSignal): Promise<boolean> {
+    if (disposed || signal.aborted) return false;
+    let effectiveQuickOnly = quickOnly;
+    let markFinderUnavailable = false;
+    if (!quickOnly && ports.canUpgradeQuickCutout) {
+      const current = ports.read();
+      const liveQuick = current !== null && matches(source, current) && status !== 'unavailable' && preparedQuickOnly;
+      const cached = !liveQuick && current?.versionKey !== undefined
+        ? readVersionCache(current.cacheScope ?? instanceScope, current.versionKey)
+        : null;
+      const cachedQuick = Boolean(cached && current && cached.width === current.width && cached.height === current.height && cached.quickOnly);
+      if (liveQuick || cachedQuick) {
+        const canUpgrade = await Promise.resolve(ports.canUpgradeQuickCutout()).catch(() => false);
+        if (disposed || signal.aborted) return false;
+        if (!canUpgrade) { effectiveQuickOnly = true; markFinderUnavailable = true; }
+      }
+    }
+    prepare(effectiveQuickOnly);
+    const held = pending, expected = source;
+    let cancel: () => void = () => undefined;
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
+    try { await Promise.race([held, cancelled]); }
+    finally { signal.removeEventListener('abort', cancel); }
+    if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read())) return false;
+    if (markFinderUnavailable && preparedQuickOnly) finderUnavailable = true;
+    return true;
+  }
+
   /** The cut-out as Ask shows it: after the last look, which only a wish for one pays for. */
   async function getFinished(signal: AbortSignal, quickOnly = false): Promise<WorkingSubjectCutout | null> {
     const work = await preparation.getWorking(signal, quickOnly);
@@ -717,25 +748,12 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return null;
     },
     async getWorking(signal: AbortSignal, quickOnly = false): Promise<WorkingSubjectCutout | null> {
-      if (disposed || signal.aborted) return null;
-      prepare(quickOnly);
-      const held = pending, expected = source;
-      let cancel: () => void = () => undefined;
-      const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
-      try { await Promise.race([held, cancelled]); }
-      finally { signal.removeEventListener('abort', cancel); }
-      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working) return null;
+      if (!await ensurePrepared(quickOnly, signal) || status !== 'ready' || !working) return null;
       return { width: working.width, height: working.height, alpha: working.alpha, guidedByRegion: working.guidedByRegion, byContrast: working.byContrast, sourceAlphaCutout: working.sourceAlphaCutout, fromObjectFinder: working.fromObjectFinder, backgroundFeatureless };
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
-      if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
-      prepare();
-      const held = pending, expected = source;
-      let cancel: () => void = () => undefined;
-      const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
-      try { await Promise.race([held, cancelled]); }
-      finally { signal.removeEventListener('abort', cancel); }
-      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || !source) return null;
+      if (origin !== 'local' || (target !== 'subject' && target !== 'background' && target !== 'face')) return null;
+      if (!await ensurePrepared(false, signal) || !source) return null;
       if (target === 'face') {
         if (!faceGrid) return null;
         const faceMask = upsampleFaceConfidenceGridAlpha8V1(faceGrid, source.width, source.height);
