@@ -290,10 +290,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
  */
 export const SEARCH_ONLY_WISHES: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
   [['File > Passport or ID Photo', 'Filter > Touch Up Portrait'], ['job application', 'photo for job application', 'application photo', 'cv photo', 'resume photo', 'photo for resume']],
-  [['Image > Same in Another Size', 'Filter > Touch Up Portrait'], ['linkedin', 'linkedin photo']],
+  [['Image > Same in Another Size', 'Filter > Touch Up Portrait'], ['linkedin']],
   [['Image > Same in Another Size', 'Tool Options > Crop: 9:16'], ['wallpaper for phone', 'lock screen']],
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill'], ['take someone out', 'take person out', 'remove someone', 'glare on glasses']],
-  [['Filter > Smooth Skin', 'Tools > Healing Brush'], ['look younger', 'younger']],
+  [['Filter > Smooth Skin', 'Tools > Healing Brush'], ['younger']],
   [['Image > Shadows-Highlights', 'Image > Exposure'], ['sun behind', 'sun behind us', 'against light', 'fix flash', 'flash too bright']],
   [['File > Open Recent', 'Window > Project Hub'], ['find photo', 'where is photo', 'get photo back', 'lost photo', 'deleted photo', 'get deleted photo back']],
   [['File > Export Image'], ['save to desktop', 'save on desktop']],

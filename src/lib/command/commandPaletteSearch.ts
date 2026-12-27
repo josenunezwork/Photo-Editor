@@ -13,9 +13,9 @@ import {
   type PaletteMatchClass,
 } from './commandPalette';
 import {
-  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
+  ANY_MENU, CLOSEST, SEARCH_ONLY_WISH_PHRASES, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
 } from './searchWishes';
-import { SEARCH_ONLY_PHRASES, SEARCH_ONLY_WISHES } from './searchWords';
+import { SEARCH_ONLY_PHRASES } from './searchWords';
 
 /**
  * What a person typing in Search Commands gets. Ask ranks its editor tools with `rankPaletteCommands`, so a change
@@ -175,11 +175,10 @@ function buildIndex(commands: readonly PaletteCommand[], displayTitle: DisplayTi
 }
 
 let knownPhraseWords: ReadonlySet<string> | null = null;
-const SEARCH_ONLY_WISH_KEYS = new Set(SEARCH_ONLY_WISHES.flatMap(([, phrases]) => phrases));
 /** Every word of the phrase tables: such a word is no slip ("bluer"), and a slip may be mended to it ("wrinkels"). */
 function phraseWords(): ReadonlySet<string> {
   knownPhraseWords ??= new Set([
-    ...Object.keys(SEARCH_ONLY_PHRASES).filter((phrase) => !SEARCH_ONLY_WISH_KEYS.has(phrase)),
+    ...Object.keys(SEARCH_ONLY_PHRASES).filter((phrase) => !SEARCH_ONLY_WISH_PHRASES.has(phrase)),
     ...Object.values(COMMAND_PHRASES).flat(),
   ].flatMap(wordTexts));
   return knownPhraseWords;

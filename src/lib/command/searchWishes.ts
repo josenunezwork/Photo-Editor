@@ -23,7 +23,7 @@ const SEARCH_PHRASE_KEYS: ReadonlyMap<string, readonly string[]> = new Map(Objec
   [targets].flat().map(searchPhraseKeyOf),
 ]));
 
-const SEARCH_ONLY_WISH_PHRASES = new Set(SEARCH_ONLY_WISHES.flatMap(([, phrases]) => phrases));
+export const SEARCH_ONLY_WISH_PHRASES: ReadonlySet<string> = new Set(SEARCH_ONLY_WISHES.flatMap(([, phrases]) => phrases));
 
 const PHRASES_OF_KEY = new Map<string, { phrase: string; place: number }[]>();
 for (const [phrase, keys] of SEARCH_PHRASE_KEYS) {
