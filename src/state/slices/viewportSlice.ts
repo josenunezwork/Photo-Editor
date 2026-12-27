@@ -47,7 +47,7 @@ export function fitViewport(document: PhotoSize | null, canvasSize: InsetCanvasS
   const explicit = padding !== undefined && Number.isFinite(padding) ? Math.max(0, padding) : null;
   const sideMargin = explicit ?? sideFitMargin(canvasSize.width);
   const leftInset = canvasSize.fitInsets?.left ?? 0;
-  const leftMargin = explicit ?? Math.max(sideMargin, leftInset > 0 ? Math.max(FIT_MARGIN, leftInset) : 0);
+  const leftMargin = explicit ?? (leftInset > 0 ? Math.max(FIT_MARGIN, leftInset) : sideMargin);
   const availableWidth = Math.max(1, canvasSize.width - leftMargin - sideMargin);
   const edges = canvasFitMargins(canvasSize, explicit ?? FIT_MARGIN);
   const availableHeight = Math.max(1, canvasSize.height - edges.top - edges.bottom);
