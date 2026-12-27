@@ -17,6 +17,7 @@
  * of the light by a share, on fair and on dark skin alike, and pigment takes blue by more than green. So red over green,
  * less a part of green over blue, both as logarithms, is the same for any amount of pigment or shade, and only blood lifts
  * it. What a blotch has beyond the skin round it is given back as green and blue, and with it the light a blotch lacks.
+ * On the side of a face that the sky lights the skin is less red by nature, and it is judged by that.
  * Fair skin blushes by nature, and that is its complexion: the less pigment the skin has, the more redness counts as its own.
  */
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -52,6 +53,10 @@ export const BLOOD_LEAN = 1;
 export const BLOOD_STAYS = 0.05, BLOOD_BLOTCH = 0.25;
 /** By how much the index of the fairest skin may lie above its own before it counts, and between which depths of pigment that ends. */
 export const BLOOD_BLUSH = 0.45, BLOOD_FAIR = 0.44, BLOOD_TANNED = 0.53;
+/** By how much the skin's own index falls with the depth of pigment that a blue sky hides, on the side of a face it lights. */
+export const BLOOD_SKY = 0.45;
+/** So much less depth of pigment than round about is no sky yet. */
+export const BLOOD_SKY_FROM = 0.1;
 /** What one step of the index is worth in the logarithms of green and of blue. */
 export const BLOOD_GIVES_BACK = [1.13, 1.29] as const;
 

@@ -1,6 +1,6 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
 import {
-  BLOOD_BLOTCH, BLOOD_BLUSH, BLOOD_FAIR, BLOOD_FLOOR, BLOOD_GIVES_BACK, BLOOD_LEAN, BLOOD_PIGMENT, BLOOD_STAYS, BLOOD_TANNED,
+  BLOOD_BLOTCH, BLOOD_BLUSH, BLOOD_FAIR, BLOOD_FLOOR, BLOOD_GIVES_BACK, BLOOD_LEAN, BLOOD_PIGMENT, BLOOD_SKY, BLOOD_SKY_FROM, BLOOD_STAYS, BLOOD_TANNED,
   SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LEAST_YELLOW, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_PIGMENT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN,
 } from '@/engine/ops/smoothSkin';
 import { areaCoverageGLSL } from './areaCoverage';
@@ -91,7 +91,11 @@ uniform sampler2D uSoft;
 void main() {
   vec2 own = texture(uTone, vUv).rg;
   float blush = ${f(BLOOD_BLUSH)} * (1.0 - smoothstep(${f(BLOOD_FAIR)}, ${f(BLOOD_TANNED)}, own.y));
-  outColor = vec4(texture(uCoefficients, vUv).rg, sk_blood(texture(uSoft, vUv).rgb), own.x + blush);
+  vec3 near = texture(uSoft, vUv).rgb;
+  // Under a blue sky skin shows less of its pigment and is less red by nature, so a blotch there is one from less redness on.
+  vec2 l = log(max(near.gb, vec2(0.0)) + ${f(BLOOD_FLOOR)});
+  float sky = ${f(BLOOD_SKY)} * min(0.85 * l.x - l.y - own.y + ${f(BLOOD_SKY_FROM)}, 0.0);
+  outColor = vec4(texture(uCoefficients, vUv).rg, sk_blood(near), own.x + blush + sky);
 }`;
 
 /** The coefficients with the skin's own tone beside them, so that one stored picture serves a drag of Smoothing. */
