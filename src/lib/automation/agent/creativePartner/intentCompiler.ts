@@ -21,7 +21,7 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { AREA_PIXELATE_RE, areaBlurMilliPixelsV1, areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1 } from './regions/areaWords';
 export { areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './regions/areaWords';
-import { sentencesOfMessage, wishesOfMessage } from './messageSentences';
+import { LEAVES_AS_IT_IS, sentencesOfMessage, wishesOfMessage } from './messageSentences';
 import { splitLookPlacementV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
@@ -2570,7 +2570,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
-    const support = duplicate ? 'needs-clarification' : item.support;
+    // What must stay asks for nothing, so nobody is asked what it means.
+    const support = duplicate ? 'needs-clarification' : item.support === 'needs-clarification' && LEAVES_AS_IT_IS.test(item.wording) ? 'unsupported' : item.support;
     // “Fix” and “remove” can ask the same colour question before the person supplies an area.
     const answersColourQuestion = route === 'local' && autoCorrectionKind(item.wording) === 'colour';
     const previous = clauses.findIndex(clause =>

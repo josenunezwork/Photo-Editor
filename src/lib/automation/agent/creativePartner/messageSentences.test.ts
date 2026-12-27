@@ -25,6 +25,7 @@ describe('a message of several sentences', () => {
     expect(stepsOf('make the background a warm cream color instead of the mint? it clashes with our counters. keep the shoe the same')).toEqual(['make the background cream']);
     expect(stepsOf('I love this mug. Can you brighten the background a bit, like a warmer cream/oatmeal tone instead of this blue-gray?')).toEqual(['make the background cream']);
     expect(stepsOf('Make the shoes a little brighter and whiter. He starts school on Monday.')).toEqual(['Make the shoes a little brighter', 'Make the shoes whiter']);
+    expect(stepsOf('can u make the background a warm blush pink instead of the beige?? keep the stickers the same')).toEqual(['make the background light pink']);
     // No mask finds the wood, so it is asked about, and the whole photo is not darkened in its place.
     expect(stepsOf('make the wood warmer and a little darker. it was shot at night')).toEqual(['make the wood warmer', 'make the wood a little darker']);
   });

@@ -39,7 +39,7 @@ const COLOR_PHRASE = /^(?:make|turn|change) ((?:the |my |our )?(?:background|bac
 function saidPlainly(words: string): readonly [string] | null {
   const color = COLOR_PHRASE.exec(words.replace(COLOR_AS_OUTCOME, 'make the $2 $3'));
   if (color) {
-    const names = color[2]!.replace(/[- ]?(?:colou?r(?:ed)?|tone|shade|one)$/iu, '').split(' ');
+    const names = color[2]!.replace(/\b(?:soft |light |pale )?blush(?: pink)?\b/iu, 'light pink').replace(/\boatmeal\b/iu, 'cream').replace(/[- ]?(?:colou?r(?:ed)?|tone|shade|one)$/iu, '').split(' ');
     const at = names.findIndex((_, i) => !/(?:er|ish)$/iu.test(names[i]!) && resolveBackgroundColourName(names.slice(i).join(' ')));
     if (at >= 0) return [`make ${color[1]!} ${names.slice(at).join(' ')}`];
   }
