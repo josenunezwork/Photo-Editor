@@ -5,6 +5,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import { jpegPlanNeedsOrigin } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 import { BeforePill, COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -127,8 +128,11 @@ function startLoupeSession(ports: LoupeSessionPorts) {
         read = nextRead;
       }
     }
+    const runParams = jpegPlanNeedsOrigin(params.jpegRepair)
+      ? { ...params, jpegOriginX: plan.read.x, jpegOriginY: plan.read.y }
+      : params;
     const outcome = await worker.run({
-      ...loupeKernelInput(plan, read), identity: worker.nextIdentity('photo-action-loupe', method, 0), method, params,
+      ...loupeKernelInput(plan, read), identity: worker.nextIdentity('photo-action-loupe', method, 0), method, params: runParams,
     });
     if (disposed) return true;
     if (outcome.kind !== 'ok') return false;

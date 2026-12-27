@@ -744,10 +744,12 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
       const height = 320;
       const src = new Uint8ClampedArray(width * height * 4);
       for (let y = 0; y < height; y += 1) {
+        const by = y >> 3;
         for (let x = 0; x < width; x += 1) {
+          const bx = x >> 3;
           const i = (y * width + x) * 4;
           const quietBottom = y >= 220;
-          const block = quietBottom ? 0 : (((x >> 3) + (y >> 3)) & 1) * 14;
+          const block = quietBottom ? 0 : ((bx * 7 + by * 11 + ((bx * by + bx) % 5) * 5) % 19);
           const strongEdge = !quietBottom && x >= 72 && x < 88 ? 70 : 0;
           const ring = !quietBottom && (x === 70 || x === 90) ? 9 : 0;
           const chromaBleed = !quietBottom && Math.abs(x - 72) <= 2 ? 32 : 0;
@@ -803,7 +805,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         const kernelInput = loupeKernelInput(plan, read);
         const loupeFiltered = PHOTO_NOISE_FILTER.process(
           { width: kernelInput.width, height: kernelInput.height, data: kernelInput.pixels },
-          loupeParams,
+          { ...loupeParams, jpegOriginX: plan.read.x, jpegOriginY: plan.read.y },
           false,
         );
         const loupeOut = loupeResult(plan, read, loupeFiltered.data, 'whole');

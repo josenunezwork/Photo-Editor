@@ -406,10 +406,14 @@ describe('the photo-noise filter worker entry', () => {
     const height = 64;
     // Clean sharp luma edge with 4:2:0-style chroma bleed but NO 8×8 grid: must bypass JPEG repair completely.
     const cleanChromaBleed = new Uint8ClampedArray(width * height * 4);
-    // Blocked image: uniform 8×8 blocks stepping by 12 across every 8-px seam.
+    // Blocked image: varied non-periodic 8×8 quantized blocks (like real JPEG, not a repeating tile pattern).
     const blocked = new Uint8ClampedArray(width * height * 4);
+    // Flat regular 8×8 checkerboard tile pattern: must be rejected as a regular pattern, not JPEG damage.
+    const regularTiles = new Uint8ClampedArray(width * height * 4);
     for (let y = 0; y < height; y += 1) {
+      const by = y >> 3;
       for (let x = 0; x < width; x += 1) {
+        const bx = x >> 3;
         const i = (y * width + x) * 4;
         const onRight = x >= 31;
         const nearEdge = Math.abs(x - 31) <= 2;
@@ -417,12 +421,18 @@ describe('the photo-noise filter worker entry', () => {
         cleanChromaBleed[i + 1] = nearEdge ? 120 : onRight ? 200 : 65;
         cleanChromaBleed[i + 2] = nearEdge ? 190 : onRight ? 180 : 90;
         cleanChromaBleed[i + 3] = 255;
-        const blk = 100 + (((x >> 3) + (y >> 3)) & 1) * 12;
+        const blk = 96 + ((bx * 7 + by * 11 + ((bx * by + bx) % 5) * 5) % 19);
         blocked[i] = blk; blocked[i + 1] = blk; blocked[i + 2] = blk; blocked[i + 3] = 255;
+        const tile = 100 + (((bx + by) & 1) * 12);
+        regularTiles[i] = tile; regularTiles[i + 1] = tile; regularTiles[i + 2] = tile; regularTiles[i + 3] = 255;
       }
     }
 
     deliver({ kind: 'measure-noise', identity: identity({ requestId: 20 }), width, height, pixels: cleanChromaBleed.slice().buffer });
+    expect(posted.at(-1)!.message.kind).toBe('noise-ok');
+    expect(posted.at(-1)!.message.jpegRepair).toBeUndefined();
+
+    deliver({ kind: 'measure-noise', identity: identity({ requestId: 25 }), width, height, pixels: regularTiles.slice().buffer });
     expect(posted.at(-1)!.message.kind).toBe('noise-ok');
     expect(posted.at(-1)!.message.jpegRepair).toBeUndefined();
 

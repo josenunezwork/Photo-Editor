@@ -1,8 +1,18 @@
 import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
-import { decodeJpegRepairPlan, measurePhotoJpegRepair, repairPhotoJpegBlocks } from '@/lib/pixelOps/photoJpegRepair';
+import {
+  blitRgba,
+  decodeJpegRepairPlan,
+  measurePhotoJpegRepair,
+  repairPhotoJpegBlocks,
+  sliceRgba,
+  type PhotoJpegRepairPlan,
+} from '@/lib/pixelOps/photoJpegRepair';
 import { numberParam } from './wholeLayerFilterParamReaders';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+
+const finiteOrigin = (p: Readonly<Record<string, boolean | number | string>>, k: string): number =>
+  typeof p[k] === 'number' && Number.isInteger(p[k]) && (p[k] as number) >= 0 ? (p[k] as number) : 0;
 
 /**
  * Noise reduction and phase-locked JPEG square repair on the photo's own pixels, for the menu and
@@ -11,25 +21,42 @@ import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
  */
 export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
   process: (img, p) => {
-    const strength = numberParam(p, 'h') / 32;
+    const rawH = numberParam(p, 'h');
+    const strength = rawH / 32;
     const jpegOnly = p.jpegOnly === 1 || p.jpegOnly === true;
+    const jpegMode = p.jpegMode === 1 || p.jpegMode === true;
+    const ox = finiteOrigin(p, 'jpegOriginX');
+    const oy = finiteOrigin(p, 'jpegOriginY');
     let source = img;
+    let plan: PhotoJpegRepairPlan | null = null;
     if (strength > 0 || jpegOnly) {
-      const plan = p.jpegRepair === undefined
-        ? measurePhotoJpegRepair(img)
-        : decodeJpegRepairPlan(p.jpegRepair);
-      if (plan) {
-        source = repairPhotoJpegBlocks(img, plan);
-      }
+      plan = p.jpegRepair === undefined ? measurePhotoJpegRepair(img) : decodeJpegRepairPlan(p.jpegRepair);
+      if (plan && p.jpegSkip !== 1) source = repairPhotoJpegBlocks(img, plan, ox, oy, jpegOnly && rawH === 0 ? 1 : strength);
     }
     if (jpegOnly) return source;
-    return photoDenoise(source, {
-      patchRadius: numberParam(p, 'patchRadius'),
-      searchRadius: numberParam(p, 'searchRadius'),
-      // The dialog's default, 32, means "as much as the noise measured in this photo".
-      strength,
-      noise: typeof p.noise === 'string' ? p.noise : undefined,
-    });
+    // In Ask's JPEG-artifact repair mode, lightly saved photos (strength < 0.95) skip post-deblock
+    // whole-photo noise reduction so pixels outside the squares change by at most two levels.
+    if (jpegMode && (!plan || plan.strength < 0.95)) return source;
+    const patchRadius = numberParam(p, 'patchRadius');
+    const searchRadius = numberParam(p, 'searchRadius');
+    const noise = typeof p.noise === 'string' ? p.noise : undefined;
+    if (jpegMode && plan?.regions) {
+      const rois = plan.regions.filter(r => r.strength >= 0.95);
+      const halo = 2 * (Math.max(1, Math.floor(patchRadius)) + Math.max(1, Math.floor(searchRadius)));
+      let data: Uint8ClampedArray | null = null;
+      for (const { roi } of rois) {
+        const ix0 = Math.max(0, roi.x0 - ox); const iy0 = Math.max(0, roi.y0 - oy);
+        const ix1 = Math.min(source.width, roi.x1 - ox); const iy1 = Math.min(source.height, roi.y1 - oy);
+        if (ix1 <= ix0 || iy1 <= iy0) continue;
+        const wx0 = Math.max(0, ix0 - halo); const wy0 = Math.max(0, iy0 - halo);
+        const sub = sliceRgba(source, wx0, wy0, Math.min(source.width, ix1 + halo) - wx0, Math.min(source.height, iy1 + halo) - wy0);
+        const denoised = photoDenoise(sub, { patchRadius, searchRadius, strength, noise });
+        data ??= new Uint8ClampedArray(source.data);
+        blitRgba(data, source.width, denoised.data, sub.width, ix0, iy0, ix0 - wx0, iy0 - wy0, ix1 - ix0, iy1 - iy0);
+      }
+      return data ? { width: source.width, height: source.height, data } : source;
+    }
+    return photoDenoise(source, { patchRadius, searchRadius, strength, noise });
   },
 };
 

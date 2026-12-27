@@ -52,6 +52,7 @@ import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
 import { askPhotoSharpness } from './photoSharpnessParts';
 import { withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { NO_JPEG_SQUARES_COPY, withMeasuredJpegRepair } from '@/lib/automation/agent/creativePartner/photoJpegCheck';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
 import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
@@ -1697,6 +1698,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (interpreted.code === 'interpreted') {
           const live = bound ?? read();
           if (request.attempt.origin === 'local' && live) interpreted = withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSharpness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer));
+          if (request.attempt.origin === 'local' && adapter) {
+            const checkedJpeg = await withMeasuredJpegRepair(
+              interpreted,
+              interpretGraph,
+              wholeFrame.text,
+              () => adapter.measureJpegRepair ? adapter.measureJpegRepair(signal) : Promise.resolve(null),
+            );
+            if (signal.aborted) return refused('cancelled');
+            if (adapter !== native || !environmentCurrent()) return refused('stale-source');
+            interpreted = checkedJpeg.interpreted;
+            if (checkedJpeg.jpegMode !== null) adapter.setJpegRepairMode?.(checkedJpeg.jpegMode);
+            for (const w of checkedJpeg.skippedWordings) productSteps.skippedReasons.set(w, NO_JPEG_SQUARES_COPY);
+          }
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;

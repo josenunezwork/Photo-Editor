@@ -1,5 +1,5 @@
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
-import { hasJpegRepairClause } from '@/lib/command/commandAliases';
+import { hasJpegRepairClause, isJpegRepairRequest } from '@/lib/command/commandAliases';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
@@ -1053,6 +1053,7 @@ export function describeAlreadySatisfiedReplyV1(text: string, scope?: CreativeAs
   const cropIntent = readCropIntentV1(repaired.text);
   if (cropIntent) return wrap(hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect));
   if (isStraightenRequestV1(repaired.text)) return wrap(hintOf('already-there', copy.alreadyLevel));
+  if (isJpegRepairRequest(repaired.text)) return wrap(hintOf('already-there', 'No JPEG squares found in this photo.'));
   // Only read as already satisfied when the photo still carries the remembered Keep.
   if (readCreativeAssignmentEarlierReferenceV1(repaired.text)?.same) return wrap(hintOf('already-there', copy.alreadyKeptLook));
   switch (creativeAssignmentAlreadySatisfiedKindV1(repaired.text)) {

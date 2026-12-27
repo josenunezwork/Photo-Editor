@@ -205,6 +205,30 @@ export function isJpegRepairParamActive(value: unknown): boolean {
   return typeof value === 'string' && value.length > 0;
 }
 
+/** True when an encoded `jpegRepair` plan carries localized pasted-picture ROI bounds. */
+export function hasLocalizedJpegRoi(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && (value.includes(';') || value.split(',').length === 11);
+}
+
+/** True when bands or loupe crops must forward `(jpegOriginX, jpegOriginY)` for parity (localized ROIs or 16-px grid). */
+export function jpegPlanNeedsOrigin(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0 && (value.includes(';') || value.split(',').length >= 8);
+}
+
+/** Encoded maximum repair strength in (0, 1] from a `jpegRepair` plan string (1 for legacy 6-field plans). */
+export function jpegRepairPlanStrength(value: unknown): number {
+  if (typeof value !== 'string' || value.length === 0) return 0;
+  let best = 0;
+  for (const chunk of value.split(';')) {
+    const parts = chunk.split(',');
+    if (parts.length < 7) { best = 1; continue; }
+    const parsed = Number(parts[6]);
+    const s = Number.isFinite(parsed) && parsed > 0 ? Math.min(1, parsed) : 1;
+    if (s > best) best = s;
+  }
+  return best;
+}
+
 /** Which filter worker script owns a method: `'noise'` for full-size photo noise/JPEG repair, `'photo'` for light/surface-blur, `'whole'` for the rest. */
 export type WholeLayerFilterWorkerKind = 'whole' | 'photo' | 'noise';
 

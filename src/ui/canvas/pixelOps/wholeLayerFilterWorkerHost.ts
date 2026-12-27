@@ -4,6 +4,7 @@ import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
   isJpegRepairParamActive,
+  jpegPlanNeedsOrigin,
   JPEG_REPAIR_HALO_PX,
   NEWER_KERNELS,
   PHOTO_NOISE_METHOD,
@@ -1015,12 +1016,14 @@ export class WholeLayerFilterWorkerHost {
           readonly transfer: Transferable[];
         }[] = [];
         const slots: ExpectedBandSlot[] = [];
+        const localizedJpeg = input.method === PHOTO_NOISE_METHOD && jpegPlanNeedsOrigin(params.jpegRepair);
         for (let i = 0; i < plannedEntries.length; i += 1) {
           const { band, bandCoverage } = plannedEntries[i]!;
           const pixels = sliceRowBand(source, width, band.srcRowStart, band.srcRowCount);
           const transfer: Transferable[] = [pixels];
           if (bandCoverage?.bytes) transfer.push(bandCoverage.bytes);
           const lock = input.preserveAlpha ? { preserveAlpha: true } : {};
+          const bandParams = localizedJpeg ? { ...params, jpegOriginY: band.srcRowStart } : params;
           const message: WholeLayerFilterBandRequest = bandCoverage
             ? {
                 kind: 'run-band',
@@ -1028,7 +1031,7 @@ export class WholeLayerFilterWorkerHost {
                 stage: stageIndex,
                 bandIndex: i,
                 method: input.method,
-                params,
+                params: bandParams,
                 width,
                 height: band.srcRowCount,
                 trimTop: band.trimTop,
@@ -1043,7 +1046,7 @@ export class WholeLayerFilterWorkerHost {
                 stage: stageIndex,
                 bandIndex: i,
                 method: input.method,
-                params,
+                params: bandParams,
                 width,
                 height: band.srcRowCount,
                 trimTop: band.trimTop,
