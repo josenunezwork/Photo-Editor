@@ -31,7 +31,7 @@ export interface AlongLine {
  * A piece goes on past its end for about the width of the line: there the drift of its light has died away. No further
  * than this share of the next piece, or it goes over the edge that a short one holds and takes the other thing for its ground.
  */
-const LEAST_REACH = 10;
+const LEAST_REACH = 6;
 const MOST_REACH = 0.15;
 /** Pixels over which one piece fades into the other. */
 const FADE = 3;
@@ -44,7 +44,7 @@ const LONGEST = 1.2;
 /** A piece filled second and no longer than this may hold the edge of a thing: the ground on both sides of it is there by then. */
 const EDGE = 0.4;
 /** So much change of the ground within a piece (squared, for one look and channel) is worth one piece more. */
-const WORTH = 30_000;
+const WORTH = 45_000;
 
 /** The color of the ground on both sides of the way, one look after the other, six numbers each. */
 function groundBeside({ rect, cover }: ScratchCover, way: readonly Point[], ofPoint: readonly number[], { width, height, data }: Photo): Float64Array {

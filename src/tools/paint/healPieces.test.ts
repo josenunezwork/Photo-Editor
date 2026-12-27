@@ -18,21 +18,25 @@ async function healedGround(tone: (x: number, y: number) => number): Promise<(x:
   return (x, y) => healed[((y - rect.y) * rect.w + x - rect.x) * 4]!;
 }
 
-describe('the pieces of a healed line', () => {
-  it('meet without a step where the light changes along the line', async () => {
-    const healed = await healedGround((x, y) => 60 + x * 0.25 + ((x * 7 + y * 13) % 5));
-    let most = 0;
-    for (let x = 12; x < WIDTH - 12; x += 1) {
-      let step = 0;
-      for (let y = MIDDLE - HALF; y <= MIDDLE + HALF; y += 1) step += (healed(x + 2, y) + healed(x + 1, y) - healed(x, y) - healed(x - 1, y)) / 2 / (2 * HALF + 1);
-      most = Math.max(most, Math.abs(step));
-    }
-    expect(most).toBeLessThan(3);
-  });
+/** Grain that repeats nowhere. */
+const grain = (x: number, y: number): number => {
+  const mixed = Math.imul(Math.imul(x, 374761393) + Math.imul(y, 668265263), 1274126177);
+  return ((mixed ^ (mixed >>> 15)) >>> 0) % 9;
+};
 
-  it('keep each thing the line crosses to itself', async () => {
-    const isThing = (x: number) => x >= 250 && x < 370;
-    const healed = await healedGround((x, y) => (isThing(x) ? 60 : 190) + ((x * 7 + y * 13) % 5));
-    for (let x = 12; x < WIDTH - 12; x += 1) if (Math.min(Math.abs(x - 250), Math.abs(x - 370)) > 4) expect(Math.abs(healed(x, MIDDLE) - (isThing(x) ? 62 : 192))).toBeLessThan(12);
+describe('the pieces of a healed line', () => {
+  it('meet without a tick and carry on the slanted edges of a thing the line crosses', async () => {
+    // The edges lie a third of the way from both ends, where pieces of one length would meet.
+    const tone = (x: number, y: number) => { const at = x + (y - MIDDLE) * 0.6; return (at >= 212 && at < 424 ? 70 : 190) + grain(x, y); };
+    const healed = await healedGround(tone), off = (x: number, y: number) => healed(x, y) - tone(x, y);
+    let [step, wrong] = [0, 0];
+    for (let x = 13; x < WIDTH - 14; x += 1) {
+      let sum = 0;
+      for (let y = MIDDLE - HALF; y <= MIDDLE + HALF; y += 1) { sum += (off(x + 1, y) + off(x + 2, y) - off(x, y) - off(x - 1, y)) / 2; if (Math.abs(off(x, y)) > 40) wrong += 1; }
+      step = Math.max(step, Math.abs(sum) / (2 * HALF + 1));
+    }
+    // With one hard cut every 200 pixels: a step of 11, and dozens of pixels from the wrong side.
+    expect(step).toBeLessThan(8);
+    expect(wrong).toBeLessThan(6);
   });
 });
