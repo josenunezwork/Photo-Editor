@@ -547,6 +547,11 @@ export function FilterDialog({
             {table.selectionClippable ? 'Changes only the selected part of this layer.' : 'Changes the whole layer, not just the selection.'}
           </p>
         ) : null}
+        {title && label && title.toLowerCase() !== label.toLowerCase() ? (
+          <p className="text-[11px] leading-4 text-muted" data-testid="filter-technical-name">
+            {label}
+          </p>
+        ) : null}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
       </form>
     </Dialog>

@@ -26,6 +26,7 @@ import { PhotoSheetFooter, PhotoSheetSlider, PhotoSheetTrouble } from '@/ui/dial
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 
@@ -971,14 +972,13 @@ function QuietThingSheet() {
                     }
                     key={item.id}
                   >
-                    <button className="focus-ring rounded text-left" disabled={keeping} onClick={() => setActiveId(item.id)} type="button">
+                    <button className="focus-ring rounded text-left" {...busyRefusal(keeping, () => setActiveId(item.id))} type="button">
                       {item.name}
                     </button>
                     <button
                       aria-label={`${COPY.remove} ${item.name}`}
                       className="focus-ring inline-flex h-4 w-4 items-center justify-center rounded text-secondary hover:bg-button-fill hover:text-primary"
-                      disabled={keeping}
-                      onClick={() => handleRemoveItem(item.id)}
+                      {...busyRefusal(keeping, () => handleRemoveItem(item.id))}
                       type="button"
                     >
                       <X aria-hidden="true" className="h-3 w-3" />

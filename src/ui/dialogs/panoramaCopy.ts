@@ -4,7 +4,7 @@ const list = (names: readonly string[]) => names.join(', ');
 
 /** The words of File ▸ Join into a Panorama…. */
 export const PANORAMA_COPY = {
-  title: 'Join into a Panorama',
+  title: 'Panorama',
   pickIntro: 'Two to eight photos taken from one spot, each overlapping the next. Any order will do.',
   dropPrompt: 'Drop photos here',
   choosePhotos: 'Choose Photos…',

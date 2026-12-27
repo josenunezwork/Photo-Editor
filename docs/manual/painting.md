@@ -65,19 +65,19 @@ go, the brown is gone and the picture under it is still there. Wine, tea and ink
 
 ![The Healing Brush halfway along a white scratch in the sky of an old photo: where it has been, the scratch is gone](../screenshots/painting-heal.webp)
 
-**Dust all over.** **Edit ▸ Find Specks…** rings what it finds. The slider goes from few to many; click a ring to leave
+**Dust all over.** **Edit ▸ Retouch & Fix ▸ Find Specks…** rings what it finds. The slider goes from few to many; click a ring to leave
 that speck alone. **Clean Specks** does them all in one step.
 
 ![An old seaside photo with a small ring around every speck, and a bar that offers to clean all of them](../screenshots/painting-specks.webp)
 
-**A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
+**A thing.** Select it with a little room around it and choose **Edit ▸ Retouch & Fix ▸ Content-Aware Fill**. It fills the hole from the
 photo around it, on your computer and for free. A skirting board, the edge of a table or a horizon behind the thing goes
 straight on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
 side is often enough. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
 background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
 do it for you; that uses an online service and can cost money.
 
-**A thing in the wrong place.** Choose **Edit ▸ Move a Thing…** and press it. It comes off the photo with its shadow, the
+**A thing in the wrong place.** Choose **Edit ▸ Retouch & Fix ▸ Move a Thing…** and press it. It comes off the photo with its shadow, the
 place behind it is filled, and you drag it where you want it.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
@@ -89,7 +89,7 @@ On a new layer, set both tools to **All layers**, or they find nothing to copy.
 opened the photo, and everything else you did stays, also after a crop, a turn or a new size. To paint from a later
 moment, click the small brush to the left of its step in [History](history-and-undo.md).
 
-**Red eyes.** Select the eye and choose **Edit ▸ Remove Red-eye**.
+**Red eyes.** Select the eye and choose **Edit ▸ Retouch & Fix ▸ Remove Red-eye**.
 
 ## Fill with color
 
