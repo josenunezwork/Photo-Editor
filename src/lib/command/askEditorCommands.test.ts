@@ -304,7 +304,7 @@ it.each([
   ['feather the mask 20 px so it looks softer', ['editor.layer.mask-feather']],
   ['roate 90 degrees left', ['editor.image.rotate-90-ccw']],
 ])('reads the command out of a whole sentence: %s', (words, ids) => {
-  expect(askEditorCommands(commands, words).map(command => command.id).slice(0, 1)).toEqual(ids);
+  expect(askEditorCommands(commands, words, true).map(command => command.id).slice(0, 1)).toEqual(ids);
 });
 
 it('keeps select the sky on Select > Sky after merging recent tool aliases', () => {
@@ -335,6 +335,7 @@ it.each([
   ['rotate the photo 3 degrees to the left', 'editor.image.rotate-90-ccw'],
   ['send this to my friend as a jpg', 'editor.file.export-as'],
   ['the crop came out nice', 'tool.crop'],
+  ['make a new one', 'editor.file.new'],
 ])('does not hijack “%s” to %s', (words, wrongId) => {
-  expect(askEditorCommands(commands, words).map(command => command.id)).not.toContain(wrongId);
+  expect(askEditorCommands(commands, words, true).map(command => command.id)).not.toContain(wrongId);
 });

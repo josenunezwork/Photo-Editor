@@ -1,6 +1,5 @@
 /** What Ask would do with a sentence on the device, through its own readers in its own order: `AskExperience.tsx`, its host and the runtime. */
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
@@ -11,7 +10,7 @@ import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
-import { answerWithoutAnEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { answerWithoutAnEdit, askToolsFor, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
 import { EXAM_PHOTO } from './catalog.testkit';
 
@@ -117,6 +116,6 @@ export function askOutcome(commands: readonly PaletteCommand[], text: string, af
   if (device.steps.length === 0 && answerWithoutAnEdit(text, null, commands) === 'nothing') return { steps: [], offers: [], asks: false };
   const parts = device.asks && askRequestParts(stripConversationalEdgesV1(text));
   const wordings = device.unmet.length === 0 || parts ? [] : imageEngineFallbackKind(text) && device.steps.length === 0 ? [text] : device.unmet;
-  const offers = wordings.flatMap(words => askEditorCommands(commands, words)).slice(0, 3).map(command => editorCommandDescriptor(command).id);
+  const offers = wordings.flatMap(words => askToolsFor(commands, words, text)).slice(0, 3).map(command => editorCommandDescriptor(command).id);
   return { steps: device.steps, offers: [...new Set(offers)], asks: device.asks };
 }

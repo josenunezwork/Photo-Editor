@@ -38,8 +38,9 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
 /**
  * Exact command names ignore articles; other requests retain Search Commands’ specific offers. Conversational edges
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
+ * `wholeSentence` also looks for a command in the middle of a sentence; `askToolsFor` says when that is allowed.
  */
-export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+export function askEditorCommands(commands: readonly PaletteCommand[], words: string, wholeSentence = false): PaletteCommand[] {
   const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
@@ -64,7 +65,7 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   const offered = matchAskEditorCommands(commands, spoken);
   if (offered.length > 0) return offered;
   const named = withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
-  return named.length > 0 || SECOND_JOB_RE.test(spoken) ? named : readCommandSentence(commands, words);
+  return named.length > 0 || !wholeSentence || SECOND_JOB_RE.test(spoken) ? named : readCommandSentence(commands, words);
 }
 
 /** The menu registers tools as `tool:<name>`; Ask's tool checks also accept `tool.<name>`, so keep both spellings. */

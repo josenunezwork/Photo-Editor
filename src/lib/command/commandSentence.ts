@@ -39,13 +39,15 @@ const ASKING = new RegExp('^(?:(?:hello|hi|hey|dear \\w+|excuse me|sorry[^,]*|th
 /** Why a person wants it says nothing about what is wanted. */
 const REASON = /[\s,]+(?:so (?:that|i|it|we|they)|because|since|as i|in case|for (?:my|our|the|a) (?:blog|shop|store|website|site|friend|mother|sister|brother|boss|post|album)|for a moment|for later|right now)\b.*$/u;
 const REFUSES = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|stop|without|leave|keep)\b/u;
+/** "Make a new one" is about the picture Ask made last. */
+const ONE_MORE = /\b(?:another|new|better|different|second|next)(?: (?:one|picture|image|photo|shot|try))?$/u;
 const FILE_NAME = /_|\.(?:jpe?g|png|webp|heic|gif|tiff?|psd|pdf)\b/u;
 /** Nobody gives an order this way; `asksForNoChange` reads the questions Ask answers. */
 const TELLS = /^(?:i|we|you|he|she|they|it|there|my|what|who|why|when|where|which|how|is|are|was|were|do|does|did|has|have|should)\b|\b(?:is|are|was|were|has|had|came|went|looks|looked|turned|worked)\b/u;
 /** Sending a photo to people or places is no command's job, whatever file the words name. */
 const SENDS = /^(?:send(?! .*\b(?:layers?|back|backwards?|behind)\b)|post|share|mail|email|upload|publish|order|buy|call|tell|play|record|translate|book)\b/u;
 const EMPTY = new Set(('a|an|the|this|that|these|those|my|our|your|his|her|its|it|them|me|i|you|to|of|for|in|on|at|from|with|and|or|by|as|into|onto|over|like|some|so|very|really|bit|little|lot|just|please|now|again|too|also|then|'
-  + 'make|get|do|have|give|want|need|let|look|looks|photo|image|picture|pic|photos|images|pictures|one|thing|around|exactly|nice|nicely|way|using|use|tool|command|apply|here|there|side|part|whole|entire').split('|'));
+  + 'make|get|do|have|give|want|need|let|look|looks|photo|image|picture|pic|photos|images|pictures|shot|another|better|one|thing|around|exactly|nice|nicely|way|using|use|tool|command|apply|here|there|side|part|whole|entire').split('|'));
 /** What a command works on. Said and missing from the command, or the other way round, it is a different command. */
 const WORKS_ON = new Set(['app', 'layer', 'select', 'mask', 'text', 'guide', 'panel', 'group', 'canvas', 'color', 'background']);
 /** Where or which way: left out, it is another command ("left" and "right", "to the front" and "one step forward"). */
@@ -156,7 +158,7 @@ export function readCommandSentence(commands: readonly PaletteCommand[], sentenc
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');
-  if (!plain || REFUSES.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
+  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
   const { names, namesWith, known, all: everyWord, titled, weightOf, vocabulary } = commandWords(commands);
   const isKnown = (word: string) => SAME_WORD.has(word) || everyWord.has(word);
   let slips = 0;
