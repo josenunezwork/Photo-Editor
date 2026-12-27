@@ -218,10 +218,13 @@ export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], option
   const band = bandOf(photo, rough, closed, reach + start), { n, k } = band;
   if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
   const border = borders(band, closed), cost = new Float32Array(n * places);
-  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
+  // The photo's border is no edge of a thing: a line drawn along or beyond it stays there, and says nothing about how sure the rest is.
+  const pin = band.stations.map(({ x, y }) => x <= 1.5 || y <= 1.5 || x >= photo.width - 1.5 || y >= photo.height - 1.5);
+  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = pin[i] ? (p === reach ? 0 : 1 + Math.abs(p - reach)) : 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
   const way = cheapestWay(cost, n, places, 2, STEP, closed), at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
-  const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
-  return { points: calmLine(points, closed, 2), moved, sure: way.reduce((sum, p, i) => sum + border[i * k + start + p]!, 0) / n };
+  const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => (pin[i] ? 0 : between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1))));
+  const inside = pin.reduce((sum, v) => sum + Number(!v), 0);
+  return { points: calmLine(points, closed, 2), moved, sure: inside ? way.reduce((sum, p, i) => sum + (pin[i] ? 0 : border[i * k + start + p]!), 0) / inside : 0 };
 }
 
 /** Takes the one-pixel steps out of a snapped line without rounding its corners by more than about a pixel. */

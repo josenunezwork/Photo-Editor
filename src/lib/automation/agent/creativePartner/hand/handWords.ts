@@ -25,6 +25,8 @@ const COLORS = new RegExp(
   'u',
 );
 const SHADE_ONLY = new RegExp(`^${COLOR_SHADE}$`, 'u');
+/** "Dark green" is a color; the device would hear "dark" and change the light of the photo. */
+const LIT_COLOR = new RegExp(`\\b(?:dark|light|pale|bright|warm|cool|muted)[- ]${COLOR_NAME}\\b`, 'u');
 const NOT_COLOR_THING = /\b(?:colou?rs?|tones?|shadows?|highlights?|midtones?|whites?|blacks?|skin|complexion|balance|grade|grading|cast|tint|hue|light|lighting|scene|look|mood|filter|more|less|brighter|darker|vivid|muted|and)\b|\b(?:in|of|with) $/u;
 /** Extra adjectives for colored spots/specks and skin blemishes that stay with the device's Spot Healing. */
 const SPOT_ADJ = new RegExp(`\\b(?:little|few|bright|lens|water|skin|face|facial|${COLOR_NAME}) `, 'gu');
@@ -65,7 +67,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
         : TAKES_AWAY.test(c) && (THIN.test(c) || SMALL.test(c)) ? false
           : EVENS.test(c) && SHADOW.test(c) && !g ? (LIES.test(c) || place) && !w
             : LIGHTS.test(c) && (ONE_PLACE.test(c) || place) && !w && !TONES.test(c) && !g ? true
-              : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? false : null;
+              : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? LIT_COLOR.test(c) : null;
       if (one !== null) { first = first || one; pen ||= DRAWS.test(c); place = false; }
       else if (asks(c) || ((w || BESIDES.test(c)) && (!REASON.test(raw) || /\b(?:needs?|should|want)\b/u.test(c)))) return null;
       else place = ONE_PLACE.test(c) && !w;

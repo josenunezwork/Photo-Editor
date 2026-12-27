@@ -29,6 +29,20 @@ function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
   return Math.max(0.004, seen.sort((a, b) => a - b)[seen.length >> 1] ?? 0.2);
 }
 
+/** What light becomes on something that is dyed, so that its `middle` becomes that of the color (`asked`); light and dark keep their distance from it. */
+function dyedLight(asked: number, middle: number): (light: number) => number {
+  // Nothing shows on a thing dyed all white: above a light gray, white goes only a part of the way, though never below what the thing has.
+  const ink = asked <= 0.65 || middle >= asked ? asked : Math.max(middle, 0.65 + (asked - 0.65) * 0.35);
+  // On something much darker the folds are drawn together, or its grain would shout; on something much lighter a little of the shine stays.
+  const more = ink / middle, keep = more > 4.5 ? Math.log(4.5) / Math.log(more) : 1, shine = more < 0.2 ? 0.04 : 0;
+  // Folds in the sun would all run into white: from the middle on, light bends so that only what was white becomes white.
+  const rise = keep * more * (1 - middle) / Math.max(1e-4, 1 - ink);
+  return (light) => {
+    const x = (light - middle) / Math.max(1e-4, 1 - middle);
+    return x > 0 && rise > 1 ? ink + (1 - ink) * rise * x / (1 + (rise - 1) * x) : ink * Math.max(keep < 1 ? 0.06 : 0, light / middle) ** keep + shine * light;
+  };
+}
+
 /** How much lighter or darker than the photo under it a drawing is, as a ratio, and whether most of it can be seen. */
 function contrastOf(photo: HandPhoto, { rect, data }: HandPatch): { readonly contrast: number; readonly shows: boolean } {
   const ratios: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 20_000)));
@@ -61,21 +75,20 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   const amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
-  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), moreInk = ownInk / middle;
-  // On something much darker the folds are drawn together, or its grain would shout; on something much lighter a little of the shine stays.
-  const keepPow = moreInk > 4.5 ? Math.log(4.5) / Math.log(moreInk) : 1, shine = moreInk < 0.2 ? 0.04 : 0;
+  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), dyed = dyedLight(ownInk, middle);
+  // Middle gray says "without its color": a bright sky stays bright.
+  const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
   // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
   const covers = marker ? 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16)) : 0;
   const rimChange: ((own: Rgb) => Rgb) | null = !hasRim ? null
-    : tool === 'tint' ? (own) => { const l = lightOf(own[0], own[1], own[2]); return tinted(ownInk * Math.max(keepPow < 1 ? 0.06 : 0, l / middle) ** keepPow + shine * l, cr, cg, cb, ownInk, maxC); }
+    : tool === 'tint' ? (own) => dye(lightOf(own[0], own[1], own[2]))
     : marker ? (own) => [cr * (own[0] + (1 - own[0]) * covers), cg * (own[1] + (1 - own[1]) * covers), cb * (own[2] + (1 - own[2]) * covers)]
     : () => color;
   let tintLut: Uint8Array | null = null;
   if (tool === 'tint') {
     tintLut = new Uint8Array(4097 * 3);
-    const minRatio = keepPow < 1 ? 0.06 : 0;
     for (let k = 0; k <= 4096; k += 1) {
-      const l = k / 4096, ratio = l / middle, t = tinted(ownInk * (ratio > minRatio ? ratio : minRatio) ** keepPow + shine * l, cr, cg, cb, ownInk, maxC);
+      const t = dye(k / 4096);
       tintLut[k * 3] = toByteFast(t[0]); tintLut[k * 3 + 1] = toByteFast(t[1]); tintLut[k * 3 + 2] = toByteFast(t[2]);
     }
   }

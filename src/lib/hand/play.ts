@@ -65,7 +65,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
   readonly onStroke?: (work: HandWork, index: number) => void;
 } = {}): Promise<{ readonly works: readonly HandWork[]; readonly photo: HandPhoto }> {
   let now: HandPhoto = photo, copied = false;
-  const pending: { readonly patch: HandPatch; readonly share: number }[] = [], works: HandWork[] = [];
+  const pending: { readonly patch: HandPatch; readonly share: number; readonly tint: string | null }[] = [], works: HandWork[] = [];
   const flush = (): HandPhoto => {
     if (pending.length) {
       if (!copied) { now = { width: photo.width, height: photo.height, data: photo.data.slice() }; copied = true; }
@@ -84,7 +84,9 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
       continue;
     }
     const found = things[index] ?? null, whole = !stroke.path.length, place = strokeReadRect(stroke, now, found);
-    if (place && pending.some(({ patch }) => rectsOverlap(patch.rect, place))) flush();
+    const tint = stroke.tool === 'tint' ? stroke.color.join() : null;
+    // Overlapping strokes of one tint read the photo from before them, or the overlap would be dyed twice.
+    if (place && pending.some((one) => rectsOverlap(one.patch.rect, place) && (!tint || one.tint !== tint))) flush();
     const { say: did, patch: all, path, numbers = {}, spotFound, lineFound } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : !place ? { say: OUTSIDE, patch: null, path: stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
@@ -96,7 +98,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
       ...(ignored.length ? { ignored: ignored.map((item) => item.field) } : {}),
     };
     const work = { patch, report };
-    if (patch && stroke.tool !== 'select') pending.push({ patch, share });
+    if (patch && stroke.tool !== 'select') pending.push({ patch, share, tint });
     works.push(work);
     onStroke?.(work, index);
   }

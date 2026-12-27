@@ -457,4 +457,41 @@ describe('what a program may ask', () => {
     await playHand(thing, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], thing), spy);
     expect(seen).toEqual([undefined, 1]);
   });
+
+  it('keeps the folds of a sunlit thing under a light tint, the light of a photo under gray, and dyes an overlap once', async () => {
+    // A sunlit patch whose brightness rises smoothly from midtone (130) to bright highlight (235), beside a saturated strip.
+    const lit = picture((x, y) => (y < 100 ? [130 + (x / W) * 105, 130 + (x / W) * 105, 125 + (x / W) * 105] : [220, 140, 80]));
+    const box = [[20, 10], [300, 10], [300, 90], [20, 90]];
+    const { photo: yellow } = await playHand(lit, plan([{ tool: 'tint', color: '#f2ece1', area: true, corners: true, path: box }]), ports);
+    const luma = (p: HandPhoto, x: number, y: number) => { const i = (y * W + x) * 4; return p.data[i]! * 0.2126 + p.data[i + 1]! * 0.7152 + p.data[i + 2]! * 0.0722; };
+    // Mid-highlight (x=220) and peak highlight (x=290) stay distinct rather than both clipping flat to 255.
+    expect(luma(yellow, 290, 50) - luma(yellow, 220, 50)).toBeGreaterThan(4);
+    expect(luma(yellow, 220, 50)).toBeLessThan(252);
+    // Neutral #808080 removes chroma while keeping the original brightness of both bright and colored pixels.
+    const { photo: bw } = await playHand(lit, plan([{ tool: 'tint', color: '#808080', area: true, corners: true, path: [[20, 10], [300, 10], [300, 190], [20, 190]] }]), ports);
+    const px = (p: HandPhoto, x: number, y: number) => Array.from(p.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3));
+    expect(Math.max(...px(bw, 160, 150)) - Math.min(...px(bw, 160, 150))).toBeLessThanOrEqual(2);
+    expect(Math.abs(luma(bw, 260, 50) - luma(lit, 260, 50))).toBeLessThan(6);
+    // Two overlapping tint strokes of the same color produce the same pixel as a single stroke where they overlap.
+    const { photo: once } = await playHand(lit, plan([{ tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [200, 150]] }]), ports);
+    const { photo: twice } = await playHand(lit, plan([
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[80, 150], [160, 150]] },
+      { tool: 'tint', color: '#1c1c1e', size: 28, path: [[120, 150], [200, 150]] },
+    ]), ports);
+    expect(Math.abs(luma(twice, 140, 150) - luma(once, 140, 150))).toBeLessThan(3);
+    // Gray words are gray, not the paper without its color.
+    const { works } = await playHand(picture(() => [250, 250, 250]), plan([{ tool: 'tint', color: '#808080', write: 'Mine', size: 40, path: [[60, 100], [240, 100]] }]), ports);
+    expect(Math.min(...works[0]!.patch!.data.filter((_, i, all) => i % 4 === 0 && all[i + 3]! > 200))).toBeLessThan(150);
+  });
+
+  it('leaves an outline that runs beyond the photo where it is, and still finds the edge inside', () => {
+    // Top half (y < 120) is sky, with a faint interior seam at y=16; border polygon extends to y=-10.
+    const photo = picture((_x, y) => (y < 120 ? (y < 16 ? [180, 200, 230] : [165, 190, 225]) : [70, 65, 60]));
+    const rough = [[-10, -10], [W + 10, -10], [W + 10, 114], [-10, 114]].map(([x, y]) => ({ x: x!, y: y! }));
+    const { points, sure } = snapToEdge(photo, rough, { closed: true, reach: 20 });
+    expect(sure).toBeGreaterThan(0.5);
+    const topPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y < 40), horizonPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y > 80);
+    expect(Math.max(...topPts.map((p) => p.y))).toBeLessThan(0);
+    expect(horizonPts.reduce((s, p) => s + Math.abs(p.y - 120), 0) / horizonPts.length).toBeLessThan(1.5);
+  });
 });
