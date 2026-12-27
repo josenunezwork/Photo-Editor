@@ -80,7 +80,7 @@ async function keepDrafts(page: Page, id: string, heard: string[] = []): Promise
     }
     const now = /waiting for the image engine|No drafts were made[^.]*\.[^.]*\./u.exec(text)?.[0] ?? '';
     if (now !== said) { said = now; quiet = Date.now(); }
-    if (Date.now() - quiet > (said ? 1200 : 9000)) break;
+    if (Date.now() - quiet > (said ? 1200 : 30_000)) break;
   }
   return said || 'no answer';
 }
