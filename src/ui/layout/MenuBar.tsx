@@ -1929,7 +1929,7 @@ export function MenuBar() {
         centerLayer, centerTextLayer, collapseAllGroupsMeta, convertToSmartObject, copyActiveLayerHandoff,
         copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds, deleteLayer, deleteSelectedLayers, document,
         editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
-        fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer,
+        fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer,
         hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
         lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
         mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary, openAddFromAnotherPhoto, openApplyLayerMaskDialog,

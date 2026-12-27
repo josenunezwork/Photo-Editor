@@ -1,5 +1,5 @@
 import { layerContentBounds, type layerContentCorners } from '@/lib/layer/layerContentBounds';
-import { layerContentPosition, layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
+import { layerContentMovedTo, layerContentPosition, layerContentSize, layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
 import { mappedAreaEffects, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { frameShapesOf, stretchedPath, type FrameShape } from '@/lib/vector/rectCorners';
@@ -15,7 +15,7 @@ import { useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { isPlainPhotoFrame } from './slices/photoFrameSlice';
 import { detectUniformTextCornerScale } from './textStateHelpers';
-import { planUniformTextScale } from './textUniformScale';
+import { isSameUniformTextPlan, planUniformTextScale } from './textUniformScale';
 import { canGrowVectorLayer } from './vectorTileChange';
 
 /** How far outside its own layer a redrawn shape may measure before a side would be cut off. */
@@ -127,36 +127,92 @@ export function shapeLayerAtScale(before: Layer, after: Layer, map: LayerSetMap 
   return own && { layer: growth?.layer ?? { ...own, vector }, growth };
 }
 
-/** Draws a scaled shape again in one Undo step. False when it can only be stretched, and nothing was changed. */
-export function redrawScaledShape(before: Layer | null, after: Layer | null, label: string): boolean {
+/** Draws a scaled shape again in one Undo step, optionally shifting its offset to `position` without expanding its texture. */
+export function redrawScaledShape(before: Layer | null, after: Layer | null, label: string, position?: Point | null): boolean {
   const { document, resourceBridge: bridge } = useEditorStore.getState();
   const content = document && before && after && shapeAtScale(before, after, (next) => widerLayer(before, next, document, bridge)?.rect ?? null);
   if (!content || !document) return false;
-  useEditorStore.getState().updateVectorContent(before.id, content, label);
+  let offsetDelta: Point | undefined;
+  if (position) {
+    const withContent: Layer = { ...before, vector: content };
+    const placed = layerContentMovedTo(layerContentMovedTo(withContent, 'x', position.x), 'y', position.y);
+    const dx = placed.offset.x - before.offset.x;
+    const dy = placed.offset.y - before.offset.y;
+    if (Math.abs(dx) >= 1e-9 || Math.abs(dy) >= 1e-9) offsetDelta = { x: dx, y: dy };
+  }
+  useEditorStore.getState().updateVectorContent(before.id, content, label, offsetDelta ? { offsetDelta } : undefined);
   return useEditorStore.getState().document !== document;
+}
+
+type SharpScaleResult = 'applied' | 'unchanged' | 'fallback';
+
+/** Shared sharp-scale path for Transform sizing and placement: keeps text, vector shapes, and photo frames crisp in one Undo step. */
+function applySharpScale(layerId: string, size: Size, position: Point | null, label: string): SharpScaleResult {
+  const store = useEditorStore.getState();
+  const layer = findLayerById(store.document?.layers, layerId);
+  if (!store.document || !layer || layerHasLockedAncestry(store.document, layer) || !(layer.text || layer.vector) || size.w < 1 || size.h < 1) {
+    return 'fallback';
+  }
+  const current = layerContentSize(layer);
+  if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return 'fallback';
+  const sized = layerContentSizedTo(layer, size);
+  const next = position ? layerContentMovedTo(layerContentMovedTo(sized, 'x', position.x), 'y', position.y) : sized;
+  if (next === layer) return 'fallback';
+  if (isPlainPhotoFrame(layer) && store.resizePhotoFrame(layerId, layerContentBounds(next), label)) return 'applied';
+  const text = detectUniformTextCornerScale(layer, layerDocumentCorners(layer) as Corners, layerDocumentCorners(next) as Corners);
+  if (text && Math.abs(text.scale - 1) > 1e-6) {
+    const rendered = Boolean(store.resourceBridge);
+    const targetPosition = layerContentPosition(next);
+    let chosenScale = text.scale;
+    let chosenOffset = keepingTextPlace(layer, text, rendered, targetPosition);
+    let chosenPlan = planUniformTextScale(layer, chosenScale, chosenOffset, rendered);
+    if (chosenPlan) {
+      let chosenWidth = layerContentSize({ ...layer, ...chosenPlan }).w;
+      // Font sizes round to 0.1 px and ink bounds to whole pixels; one refinement pass lands closer to the asked width.
+      if (Math.abs(chosenWidth - size.w) > 0.5 && chosenWidth > 0) {
+        const refinedScale = chosenScale * (size.w / chosenWidth);
+        const refinedOffset = keepingTextPlace(layer, { nextOffset: text.nextOffset, scale: refinedScale }, rendered, targetPosition);
+        const refinedPlan = planUniformTextScale(layer, refinedScale, refinedOffset, rendered);
+        if (refinedPlan) {
+          const refinedWidth = layerContentSize({ ...layer, ...refinedPlan }).w;
+          if (Math.abs(refinedWidth - size.w) < Math.abs(chosenWidth - size.w)) {
+            chosenScale = refinedScale;
+            chosenOffset = refinedOffset;
+            chosenPlan = refinedPlan;
+            chosenWidth = refinedWidth;
+          }
+        }
+      }
+      const beforePosition = layerContentPosition(layer);
+      const samePlace = Math.abs(beforePosition.x - targetPosition.x) < 1e-6 && Math.abs(beforePosition.y - targetPosition.y) < 1e-6;
+      if (isSameUniformTextPlan(layer, chosenPlan) || (samePlace && Math.abs(chosenWidth - size.w) >= Math.abs(current.w - size.w) - 1e-6)) {
+        return 'unchanged';
+      }
+      if (store.scaleTextLayerUniformly(layerId, chosenScale, chosenOffset, undefined, label)) return 'applied';
+    }
+  }
+  // Keep vector translation in layer.offset instead of baking the move into path coordinates, so moving across a large photo never expands sourceSize.
+  return redrawScaledShape(layer, sized, label, position) ? 'applied' : 'fallback';
 }
 
 /** The W, H and Scale fields: words and shapes sized evenly are drawn again and stay sharp, as they do when a corner is dragged. */
 export function sizeLayer(layerId: string, size: Size): void {
-  const store = useEditorStore.getState();
-  const layer = findLayerById(store.document?.layers, layerId);
-  if (store.document && layer && !layerHasLockedAncestry(store.document, layer) && (layer.text || layer.vector) && size.w >= 1 && size.h >= 1) {
-    const next = layerContentSizedTo(layer, size);
-    if (isPlainPhotoFrame(layer) && store.resizePhotoFrame(layerId, layerContentBounds(next), 'Resize layer')) return;
-    const text = next === layer ? null : detectUniformTextCornerScale(layer, layerDocumentCorners(layer) as Corners, layerDocumentCorners(next) as Corners);
-    if (text && Math.abs(text.scale - 1) > 1e-6 && store.scaleTextLayerUniformly(layerId, text.scale,
-      keepingTextPlace(layer, text, Boolean(store.resourceBridge)))) return;
-    if (redrawScaledShape(layer, next, 'Resize layer')) return;
-  }
-  store.setLayerSize(layerId, size);
+  if (applySharpScale(layerId, size, null, 'Resize layer') !== 'fallback') return;
+  useEditorStore.getState().setLayerSize(layerId, size);
+}
+
+/** Places a layer at `(x, y)` and optionally scales it to `size` in one History step, using the same sharp-scale path as `sizeLayer`. */
+export function placeLayer(layerId: string, position: Point, size?: Size): void {
+  if (size && applySharpScale(layerId, size, position, 'Place layer') !== 'fallback') return;
+  useEditorStore.getState().setLayerPlacement(layerId, position, size);
 }
 
 /** Words set again are measured in whole pixels, which can move their edge by one: X and Y stay as the fields show them. */
-function keepingTextPlace(layer: Layer, { nextOffset, scale }: { nextOffset: Point; scale: number }, rendered: boolean): Point {
+function keepingTextPlace(layer: Layer, { nextOffset, scale }: { nextOffset: Point; scale: number }, rendered: boolean, target = layerContentPosition(layer)): Point {
   const plan = planUniformTextScale(layer, scale, nextOffset, rendered);
   if (!plan) return nextOffset;
-  const from = layerContentPosition(layer), to = layerContentPosition({ ...layer, ...plan });
-  return { x: nextOffset.x + from.x - to.x, y: nextOffset.y + from.y - to.y };
+  const to = layerContentPosition({ ...layer, ...plan });
+  return { x: nextOffset.x + target.x - to.x, y: nextOffset.y + target.y - to.y };
 }
 
 type Corners = ReturnType<typeof layerContentCorners>;

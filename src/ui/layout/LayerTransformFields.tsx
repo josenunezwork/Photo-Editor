@@ -3,7 +3,14 @@ import * as Popover from '@radix-ui/react-popover';
 import { FlipHorizontal, FlipVertical, Link2, RotateCcw, RotateCw, Unlink2 } from 'lucide-react';
 
 import { layerContentCorners, layerContentSourceBox } from '@/lib/layer/layerContentBounds';
-import { layerContentPosition, layerContentSize, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
+import {
+  layerContentPosition,
+  layerContentSize,
+  layerWithContentCorners,
+  linkedLayerAxisMin,
+  normalizedDegrees,
+  proportionalLayerSize,
+} from '@/lib/layer/layerContentGeometry';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -28,13 +35,7 @@ const INLINE_SIZE_CLASS = 'flex items-center gap-2 max-[1180px]:gap-1 [&>div]:w-
 /** A refused figure's reason stays in view at the end of a bar that has no room left for it. */
 export const INLINE_NOTE_CLASS = ' sticky right-0 whitespace-nowrap bg-panel-raised px-2';
 
-/** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
-export function normalizedDegrees(degrees: number): number {
-  if (!Number.isFinite(degrees)) return 0;
-  const turned = ((degrees % 360) + 360) % 360;
-  const value = turned > 180 ? turned - 360 : turned;
-  return Math.abs(value) < 1e-9 ? 0 : value;
-}
+export { normalizedDegrees };
 
 /** Another edit is still open, so a typed figure or a turn must wait for it. */
 export function transformEditBlocked(actions: ReturnType<typeof useCanvasActions>): boolean {
@@ -82,11 +83,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     refuse(null, '');
     apply();
   };
-  const axisMin = (axis: 'w' | 'h') => {
-    if (!linked) return 1;
-    const other = axis === 'w' ? 'h' : 'w';
-    return size[other] > 0 ? Math.max(1, size[axis] / size[other]) : 1;
-  };
+  const axisMin = (axis: 'w' | 'h') => (linked ? linkedLayerAxisMin(size, axis) : 1);
   const applySize = (axis: 'w' | 'h', value: number) => {
     const other = axis === 'w' ? 'h' : 'w';
     const min = axisMin(axis);
@@ -94,12 +91,10 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, Math.ceil(min * 10) / 10, 'px'));
       return;
     }
-    // Multiply before dividing and floor at 1 so a value right on axisMin never underflows to 0.9999999999999999.
-    const companion = linked ? Math.max(1, size[other] * value / size[axis]) : size[other];
-    sizeLayer(layer.id, {
-      w: axis === 'w' ? value : companion,
-      h: axis === 'h' ? value : companion,
-    });
+    const nextSize = linked
+      ? proportionalLayerSize(size, axis, value)
+      : { w: axis === 'w' ? value : size[other], h: axis === 'h' ? value : size[other] };
+    if (nextSize) sizeLayer(layer.id, nextSize);
   };
   const setPosition = (axis: 'x' | 'y', value: number) => useEditorStore.getState().setLayerPosition(layer.id, axis, value);
   const setRotation = (degrees: number) => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(degrees) * Math.PI / 180);

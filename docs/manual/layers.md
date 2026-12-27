@@ -79,6 +79,8 @@ the modes without opening the list.
 
 **Legacy**, at the end of the list, holds the older versions that some imported files need.
 
+You can also reach **Set Layer Opacity**, **Set Layer Blend Mode**, **Place Layer** and **Turn Layer** from **Search Commands** and automations.
+
 ## Masks
 
 A mask hides part of a layer without deleting it. White shows, black hides, gray is in between.
