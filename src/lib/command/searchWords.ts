@@ -76,7 +76,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Measure'], ['measure', 'measuring tool', 'ruler', 'ruler tool', 'dimensions', 'add dimensions', 'size line', 'add size', 'how long', 'how wide', 'straighten by line', 'inches', 'centimeters', 'cm', 'mm']],
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
-    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Move a Thing'], [
     'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
   [['Edit > Combine Group Photos'], [
@@ -175,7 +175,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
   [['Image > Clean Up a Page'], [
     'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',
-    'scan document', 'scan page', 'scan receipt', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
+    'scan document', 'scan page', 'scan receipt', 'scan letter', 'receipt', 'letter', 'notes', 'handwriting', 'page', 'pdf',
     'whiteboard', 'flatten page', 'straighten page', 'whiten paper', 'white paper', 'paper shadow', 'desk shadow',
     'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
@@ -282,6 +282,27 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],
   [['Tools > Gradient', 'Image > Gradient Map'], ['rainbow']],
   [['File > Document Info'], ['metadata', 'exif', 'color profile']],
+  [['File > New Collage from Photos', 'File > Place as Layer'], ['put two photos together']],
+];
+
+/**
+ * Everyday Search Commands wishes that Ask must not read as command names (Ask answers them itself or via the engine).
+ */
+export const SEARCH_ONLY_WISHES: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
+  [['File > Passport or ID Photo', 'Filter > Touch Up Portrait'], ['job application', 'photo for job application', 'application photo', 'cv photo', 'resume photo', 'photo for resume']],
+  [['Image > Same in Another Size', 'Filter > Touch Up Portrait'], ['linkedin', 'linkedin photo']],
+  [['Image > Same in Another Size', 'Tool Options > Crop: 9:16'], ['wallpaper for phone', 'lock screen']],
+  [['Tools > Healing Brush', 'Edit > Content-Aware Fill'], ['take someone out', 'take person out', 'remove someone', 'glare on glasses']],
+  [['Filter > Smooth Skin', 'Tools > Healing Brush'], ['look younger', 'younger']],
+  [['Image > Shadows-Highlights', 'Image > Exposure'], ['sun behind', 'sun behind us', 'against light', 'fix flash', 'flash too bright']],
+  [['File > Open Recent', 'Window > Project Hub'], ['find photo', 'where is photo', 'get photo back', 'lost photo', 'deleted photo', 'get deleted photo back']],
+  [['File > Export Image'], ['save to desktop', 'save on desktop']],
+  [['File > Export Image', 'File > Convert Photos'], ['megabytes', 'too many megabytes', 'too big to send']],
+  [['File > Convert Photos'], ['one pdf', 'combine into one pdf', 'pictures to pdf']],
+  [['File > Duplicate Document'], ['make copy', 'copy of photo', 'work on copy']],
+  [['File > New from a Design'], ['certificate', 'christmas letter', 'newsletter']],
+  [['Edit > Combine Group Photos'], ['smile', 'smiling']],
+  [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['turn photo round', 'turn photo around', 'turn picture round', 'turn picture around']],
 ];
 
 const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `There is no ${what} here. Closest:`, nearest, words: words.split('|'), anywhere: true as const });
@@ -303,6 +324,10 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('3D', '3d|3d text', 'Filter > Emboss', 'Layer Effects Presets > Apply Embossed FX'),
   absent('sparkle effect', 'sparkle', 'Filter > Glow', 'Filter > Lens Flare'),
+  { says: 'Photos are sorted, compared and cleared of doubles in their project:', nearest: ['Window > Project Hub'],
+    words: ['find duplicates', 'duplicate photos', 'sort out bad photos', 'bad photos', 'sort photos', 'pick best photos', 'choose best photos', 'delete blurry photos', 'delete bad photos'] },
+  { says: 'There are no photo books here. Closest:', nearest: ['File > New Collage from Photos', 'File > New Calendar', 'File > Print'],
+    words: ['photo book', 'photo album', 'album'] },
 ];
 
 /** The parts of a photo one command selects: a change asked of one of them is that command first, then the change. */
@@ -318,6 +343,7 @@ export const PHOTO_REGIONS: ReadonlyArray<{ readonly select: string; readonly na
  */
 export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
   ...Object.fromEntries(PLAIN_WORDS.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
+  ...Object.fromEntries(SEARCH_ONLY_WISHES.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
   ...Object.fromEntries(NO_COMMAND_FOR.flatMap(({ nearest, words }) => words.map((phrase) => [phrase, nearest]))),
   download: 'File > Export for Web',
   'zoom to fit': 'View > Fit on Screen',
