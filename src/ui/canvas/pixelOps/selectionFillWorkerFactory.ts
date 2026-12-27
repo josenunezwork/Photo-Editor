@@ -4,7 +4,8 @@ import type { Selection } from '@/model/Selection';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 
 import SelectionFillWorker from './selectionFill.worker?worker';
-import { masksHideAll, readSeenUpTo } from './seenPixels';
+import { masksHideAll } from './masksHideAll';
+import { readSeenUpTo } from './seenPixels';
 import { outsideActiveLayer, prepareSelectionFill as prepare, type SelectionFillSource } from './selectionFill';
 import type { SelectionFillKind } from './selectionFillWorkerProtocol';
 

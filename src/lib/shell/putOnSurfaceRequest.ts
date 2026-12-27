@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { NOTHING_BELOW, putBehindRefusal } from '@/lib/shell/putBehindRequest';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
@@ -19,10 +19,6 @@ export const usePutOnSurfaceRequest = (): PutOnSurfaceRequest | null => useSyncE
 /** Why the selected layer cannot be placed on a surface, or undefined when it can. */
 export function putOnSurfaceRefusal(document: Document | null, layer: Layer | null): string | undefined {
   if (!document || !layer || layer.type !== 'raster') return 'Select a picture or text layer first';
-  if (layer.clipToBelow) return 'Release the clipping mask first';
-  if (layerHasLockedAncestry(document, layer)) return 'Unlock the layer first';
-  if (!layerHasVisibleAncestry(document, layer)) return 'Show the layer first';
-  const below = document.layers.slice(0, document.layers.indexOf(layer))
-    .some((other) => other.type !== 'group' && other.type !== 'adjustment' && layerHasVisibleAncestry(document, other));
-  return below ? undefined : 'Place a picture or add text over the photo first';
+  const refusal = putBehindRefusal(document, layer);
+  return refusal === NOTHING_BELOW ? 'Place a picture or add text over the photo first' : refusal;
 }

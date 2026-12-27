@@ -396,6 +396,7 @@ function QuietThingSheet() {
   const clickAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
   const sliderRef = useRef<HTMLSpanElement>(null);
+  const questionSeatRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -645,7 +646,7 @@ function QuietThingSheet() {
       const answer = await lookWithFinder(async (options) => {
         const picked = await thingInPicture(picture, samplePoint, signal, options);
         return { ...picked, found: picked.thing !== null };
-      }, () => { void handlePhotoClick(docPoint); }, signal);
+      }, () => { void handlePhotoClick(docPoint); }, signal, questionSeatRef.current ?? undefined);
 
       if (!answer || signal.aborted) return;
       let thing = answer.thing;
@@ -932,6 +933,8 @@ function QuietThingSheet() {
         tone="tool"
       >
         <div aria-busy={isBusy} className="flex flex-col gap-4" data-quiet-thing-sheet="true">
+          {/* The finder's question sits in the sheet: over the photo this sheet's backdrop would take every press on it. */}
+          <div className="empty:hidden [&>*]:!static [&>*]:!w-full [&>*]:!max-w-none [&>*]:!translate-x-0" ref={questionSeatRef} />
           {statusLine ? (
             <div className="flex items-center justify-between gap-2 text-[12px] leading-4 text-secondary" data-quiet-thing-status="" role="status">
               <p className="flex items-center gap-2">
