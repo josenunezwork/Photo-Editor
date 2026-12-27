@@ -1,4 +1,5 @@
 import { LOOK_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/look';
+import { SELECTION_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/sel';
 import {
   type AutomationEditorCommand,
   type AutomationEditorCommandCatalog,
@@ -312,6 +313,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   ...photoActionCommandParameters(),
   ...LOOK_COMMAND_VALUES,
   ...LAYER_COMMAND_VALUES,
+  ...SELECTION_COMMAND_VALUES,
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.

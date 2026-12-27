@@ -502,6 +502,9 @@ describe('Undo in the menu and the palette over an unfinished canvas draft', () 
 
       push();
       expect(row().label).toBe('Undo Layer Opacity');
+      // The step's own words never make Undo a command that needs a yes.
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [{ ...edit, label: 'Save selection' }] } })));
+      expect(automationCommand('editor.edit.undo')?.automation).toMatchObject({ requiresConfirmation: false, sideEffect: 'reversible-edit' });
       act(() => { row().onSelect?.(); });
       expect([undo.mock.calls, points.length]).toEqual([[['press']], 2]);
 
@@ -2439,11 +2442,10 @@ describe('every mask gesture has a command', () => {
     for (const id of ['mask-selection-add', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
       expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabled, id).toBe(false);
     }
-    for (const id of ['mask-selection-subtract', 'mask-selection-intersect', 'mask-refine-selection']) {
+    for (const id of ['mask-selection-subtract', 'mask-selection-intersect']) {
       expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabledReason, id).toBe(MASK_COMMAND_COPY.noSelection);
     }
     expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
-    expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
   });
 
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {

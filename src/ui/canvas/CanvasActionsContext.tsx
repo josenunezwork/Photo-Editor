@@ -439,8 +439,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
-  /** Opens human selection review only; absent from the automation action interface. */
-  openSelectionRefinement: (kind: RefinementKind) => void;
+  /** Opens the panel for the person's review. With a radius it applies that adjustment at once and answers with a receipt. */
+  openSelectionRefinement: (kind: RefinementKind, radius?: number) => unknown;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
    * A modal can show that reason above the toast stack. `onOutcome` observes
