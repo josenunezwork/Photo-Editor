@@ -30,11 +30,16 @@ export interface PlaceToFill {
   readonly onlyToLook: boolean;
 }
 
+/** The place, filled; `other` is a second fill that looked worse, where there are two. */
+export interface FilledPlace { readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray }
+
 export interface LiftedPart { readonly data: Uint8Array; readonly box: PixelBox }
 
 export interface LiftedThing {
   /** What stood behind the thing, drawn. */
   readonly ground: LiftedPart;
+  /** The same place filled the other way, where there are two. */
+  readonly otherGround: LiftedPart | null;
   /** The thing over its own shadow. */
   readonly thing: LiftedPart;
   /** The surround cannot tell well what stood behind: the photo's edge cuts the thing off, or its place is large. */
@@ -68,7 +73,7 @@ function closelyCut(data: Uint8Array, place: PixelBox): LiftedPart {
 }
 
 /** The part `place` of the photo with what stood behind `hole` (0 to 1 over `place`) drawn in, clear outside it. Null when that cannot be told, or when the photo is see-through there. */
-function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, onlyToLook = false): Generator<PlaceToFill, Uint8Array | null, Uint8ClampedArray | null> {
+function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, onlyToLook = false): Generator<PlaceToFill, { readonly ground: Uint8Array; readonly other: Uint8Array | null } | null, FilledPlace | null> {
   const { h, w } = place, holed = boxOf(w, h, (i) => hole[i]! > LEAST_COVERAGE);
   if (!holed) return null;
   const changed = { ...holed, x: holed.x + place.x, y: holed.y + place.y }, region = widened(changed, selectionFillMargin('texture', changed.w, changed.h), photo);
@@ -85,17 +90,20 @@ function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, 
     if (known > 0) break;
   }
   if (known === 0) return null;
-  const filled = yield { fill: { w: region.w, h: region.h }, pixels, state, onlyToLook };
-  if (!filled) return null;
-  const ground = partOf(photo, place);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const to = y * w + x, share = hole[to]!;
-    if (!share) { ground[to * 4 + 3] = 0; continue; }
-    if (share <= LEAST_COVERAGE) continue;
-    const from = (y + place.y - region.y) * region.w + x + place.x - region.x;
-    for (let c = 0; c < 3; c += 1) ground[to * 4 + c] = Math.round(ground[to * 4 + c]! * (1 - share) + filled[from * 4 + c]! * share);
-  }
-  return ground;
+  const answer = yield { fill: { w: region.w, h: region.h }, pixels, state, onlyToLook };
+  if (!answer) return null;
+  const laid = (filled: Uint8ClampedArray): Uint8Array => {
+    const ground = partOf(photo, place);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const to = y * w + x, share = hole[to]!;
+      if (!share) { ground[to * 4 + 3] = 0; continue; }
+      if (share <= LEAST_COVERAGE) continue;
+      const from = (y + place.y - region.y) * region.w + x + place.x - region.x;
+      for (let c = 0; c < 3; c += 1) ground[to * 4 + c] = Math.round(ground[to * 4 + c]! * (1 - share) + filled[from * 4 + c]! * share);
+    }
+    return ground;
+  };
+  return { ground: laid(answer.pixels), other: answer.other ? laid(answer.other) : null };
 }
 
 /** `place` of the photo and what a fill looks at round it, each `factor` pixels both ways made one; a pixel there is as much hole as the most covered one it stands for. */
@@ -145,7 +153,7 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels
  * Takes `cut` off `photo`: the thing with its shadow, and the place it leaves. The fill has a worker of its own, so each
  * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo. Null when it cannot be done.
  */
-export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing): Generator<PlaceToFill, LiftedThing | null, Uint8ClampedArray | null> {
+export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing): Generator<PlaceToFill, LiftedThing | null, FilledPlace | null> {
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
@@ -174,13 +182,13 @@ export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing):
   const factor = Math.max(1, Math.floor(zoom)), small = dark && factor > 1 ? shrunk(photo, own, place, factor) : { photo, hole: own, place };
   const smallCells: Cells = { columns, rows, w: small.place.w, h: small.place.h };
   const bare = dark && (yield* groundBehind(small.photo, holeWith(small.hole, dark, smallCells), small.place, factor > 1));
-  const shadow = bare && dark && shadowIn(dark, covered, partOf(small.photo, small.place), bare, smallCells);
-  const ground = factor === 1 && shadow?.all ? bare : yield* groundBehind(photo, holeWith(own, shadow && shadow.mask, cells), place);
-  if (!ground) return null;
+  const shadow = bare && dark && shadowIn(dark, covered, partOf(small.photo, small.place), bare.ground, smallCells);
+  const behind = factor === 1 && shadow?.all ? bare : yield* groundBehind(photo, holeWith(own, shadow && shadow.mask, cells), place);
+  if (!behind) return null;
   const seen = boxOf(cut.width, cut.height, (i) => cut.mask[i]! >= 0.5)!, x = seen.x + cut.at.x, y = seen.y + cut.at.y;
   const taken = own.reduce((sum, share) => sum + share, 0);
   return {
-    ground: closelyCut(ground, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow ? enlargeMask(shadow.strength, columns, rows, w, h) : undefined), place),
+    ground: closelyCut(behind.ground, place), otherGround: behind.other && closelyCut(behind.other, place), thing: closelyCut(thingWithShadow(place, photo, cut, shadow ? enlargeMask(shadow.strength, columns, rows, w, h) : undefined), place),
     hardPlace: x === 0 || y === 0 || x + seen.w === width || y + seen.h === height || taken > width * height * LARGE_PLACE,
   };
 }
