@@ -1,9 +1,9 @@
 /** One browser with the built app, and one window of it for each run: opens the photo, prepares it, hands on the tools, reads the result. */
 import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
-import type { Box, Seen } from './measure';
+import { savedFile, withPlace, type Box, type SavedFile, type Seen } from './measure';
 
 export type Preparation =
   | Readonly<{ text: string; name?: string; x: number; y: number; size: number; color?: string }>
@@ -14,7 +14,24 @@ export type Preparation =
 export type ToolCall = Readonly<{ tool: string; input: Record<string, unknown> }>;
 export type ToolAnswer = Readonly<{ text?: string; jpeg?: string; refused?: string }>;
 
+/** What a job of `hardTasks.ts` has on the desk besides the open photo. All are names of files in the photo folder. */
+export type Desktop = Readonly<{
+  folder: string;
+  /** Files the program may lay onto the photo or open. */
+  files?: readonly string[];
+  /** Photos that are open in tabs of their own, after the first. */
+  open?: readonly string[];
+  /** Photos of the one project; none of them is open. */
+  project?: readonly string[];
+  /** The commands to which the person said yes in the job's words. */
+  agreed?: RegExp;
+  /** The photo's file says where it was taken. */
+  place?: boolean;
+}>;
+
 const PHOTO_EDGE = 1024;
+const typeOf = (name: string) => (name.endsWith('.png') ? 'image/png' as const : 'image/jpeg' as const);
+const plainName = (name: string): string => name.toLowerCase().replace(/\.(?:jpe?g|png|webp)$/u, '');
 
 export class Bench {
   private constructor(private readonly browser: Browser, private readonly url: string) {}
@@ -23,20 +40,30 @@ export class Bench {
   }
   close(): Promise<void> { return this.browser.close(); }
 
-  async open(photo: string | { width: number; height: number }, preparations: readonly Preparation[]): Promise<Desk> {
+  async open(photo: string | { width: number; height: number }, preparations: readonly Preparation[], more?: Desktop): Promise<Desk> {
     const context = await this.browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
     // The exam is about what works on this computer: nothing is fetched from anywhere else, and nothing is sent.
     const origin = new URL(this.url).origin;
     await context.route((address) => address.protocol.startsWith('http') && address.origin !== origin, (route) => route.abort());
     const page = await context.newPage();
-    const desk = new Desk(page);
+    const desk = new Desk(page, more);
     try {
       await page.goto(this.url);
       await page.waitForFunction(() => document.documentElement.dataset.gimpshopAutomation === 'ready' && window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 60_000 });
       if (typeof photo === 'string') {
-        await page.evaluate(async ({ name, bytes }) => { await window.__gimpshopDriver!.seed!.openImage({ name, type: 'image/jpeg', bytes }); },
-          { name: basename(photo), bytes: readFileSync(photo).toString('base64') });
+        for (const one of [photo, ...(more?.open ?? []).map((name) => join(more!.folder, name))]) {
+          const file = readFileSync(one);
+          await page.evaluate(async ({ name, bytes }) => { await window.__gimpshopDriver!.seed!.openImage({ name, type: 'image/jpeg', bytes }); },
+            { name: basename(one), bytes: (more?.place ? withPlace(file) : file).toString('base64') });
+          await desk.settle();
+        }
+        if (more?.open?.length) await desk.show(0);
       } else await page.evaluate((size) => window.gimpshopAutomation!.createBlankDocument({ ...size, name: 'Page' }), photo);
+      if (more?.project) {
+        desk.projectId = (await page.evaluate(() => window.gimpshopAutomation!.createProject('Spring'))).id;
+        await page.evaluate((request) => window.gimpshopAutomation!.addPhotosToProject(request), { projectId: desk.projectId,
+          photos: more.project.map((name) => ({ name, dataUrl: `data:${typeOf(name)};base64,${readFileSync(join(more.folder, name)).toString('base64')}` })) });
+      }
       await desk.settle();
       for (const one of preparations) { await desk.prepare(one); await desk.settle(); }
       return desk;
@@ -45,7 +72,25 @@ export class Bench {
 }
 
 export class Desk {
-  constructor(readonly page: Page) {}
+  projectId: string | null = null;
+  private readonly saving: Promise<SavedFile>[] = [];
+  constructor(readonly page: Page, private readonly more?: Desktop) {
+    page.on('download', (download) => { this.saving.push(download.path().then((path) => savedFile(download.suggestedFilename(), readFileSync(path)))); });
+  }
+  /** Every file that left the editor as a download. */
+  saved(): Promise<readonly SavedFile[]> { return Promise.all(this.saving); }
+  private tabs() { return this.page.locator('[data-document-tab-strip] [role="tab"]'); }
+  async show(tab: number): Promise<void> { await this.tabs().nth(tab).click(); await this.settle(); }
+  /** Every open photo by its name, each as often as it is open. */
+  async seeAll(): Promise<ReadonlyMap<string, readonly Seen[]>> {
+    const found = new Map<string, Seen[]>();
+    for (let tab = 0, count = await this.tabs().count(); tab < count; tab += 1) {
+      if (count > 1) await this.show(tab);
+      const seen = await this.see(), name = plainName(seen.doc.name);
+      found.set(name, [...(found.get(name) ?? []), seen]);
+    }
+    return found;
+  }
   close(): Promise<void> { return this.page.context().close(); }
   settle(): Promise<unknown> { return this.page.evaluate(() => window.__gimpshopDriver!.idle!({ quietMs: 300, timeoutMs: 20_000 }).catch(() => null)); }
 
@@ -76,7 +121,17 @@ export class Desk {
   /** The tools of the program under test. All but `look` and `done` hand on to `window.gimpshopAutomation` and to nothing else. */
   async use({ tool, input }: ToolCall): Promise<ToolAnswer> {
     if (tool === 'look') return { jpeg: await this.jpeg() };
-    const answer = await this.page.evaluate(async ({ tool: name, input: given }) => {
+    if (tool === 'open_file') {
+      const name = String(input.file);
+      if (!this.more?.files?.includes(name)) return { refused: `There is no file ${name}. There are: ${this.more?.files?.join(', ') || 'none'}.` };
+      return this.ask('openImageDataUrl', { name, mode: input.as === 'layer' ? 'place' : 'open', dataUrl: `data:${typeOf(name)};base64,${readFileSync(join(this.more.folder, name)).toString('base64')}` });
+    }
+    if (tool === 'project_photos') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('queryProjectDocuments', { projectId: this.projectId });
+    if (tool === 'open_project_photo') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('openProjectDocument', this.projectId, String(input.documentId));
+    // The person's yes stands in the words of the job, or there is none.
+    const confirmed = tool === 'run_command' && input.confirmed === true && (this.more?.agreed?.test(String(input.id)) ?? false);
+    if (tool === 'run_command' && input.confirmed === true && !confirmed) return { refused: 'The person has not said yes to this command. [code: confirmation-required]' };
+    const answer = await this.page.evaluate(async ({ tool: name, input: given, confirmed: agreed }) => {
       const editor = window.gimpshopAutomation!;
       const run = async (request: Parameters<typeof editor.runEditorCommand>[0]) => {
         // The command and the status before it are what the program has just read; left out to keep the answer short.
@@ -87,7 +142,7 @@ export class Desk {
         switch (name) {
           case 'find_commands': return { text: JSON.stringify(editor.listEditorCommands({ query: String(given.query ?? ''), limit: 25 })) };
           case 'read_command': return { text: JSON.stringify(editor.previewEditorCommand({ id: String(given.id) }).command) };
-          case 'run_command': return { text: JSON.stringify(await run({ id: String(given.id), ...(given.parameters === undefined ? {} : { parameters: given.parameters }) })) };
+          case 'run_command': return { text: JSON.stringify(await run({ id: String(given.id), ...(given.parameters === undefined ? {} : { parameters: given.parameters }), ...(agreed ? { confirmed: true } : {}) })) };
           case 'status': return { text: JSON.stringify(editor.getStatus()) };
           case 'undo': return { text: JSON.stringify(await run({ id: 'editor.edit.undo' })) };
           default: return { refused: `There is no tool ${name}.` };
@@ -96,7 +151,17 @@ export class Desk {
         const code = (error as { code?: string }).code;
         return { refused: `${error instanceof Error ? error.message : String(error)}${code ? ` [code: ${code}]` : ''}` };
       }
-    }, { tool, input });
+    }, { tool, input, confirmed });
+    await this.settle();
+    return answer;
+  }
+
+  /** One of the other functions every copy of the app gives a program. */
+  private async ask(name: 'openImageDataUrl' | 'queryProjectDocuments' | 'openProjectDocument', ...given: readonly unknown[]): Promise<ToolAnswer> {
+    const answer = await this.page.evaluate(async ({ name: which, given: values }) => {
+      try { return { text: JSON.stringify(await (window.gimpshopAutomation![which] as (...all: unknown[]) => Promise<unknown>)(...values)) }; }
+      catch (error) { return { refused: error instanceof Error ? error.message : String(error) }; }
+    }, { name, given: [...given] });
     await this.settle();
     return answer;
   }
