@@ -1,7 +1,7 @@
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveClassicalSubject, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
 import { quickOutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
-import { readPaper } from '@/lib/marketplace/plainPaper';
+import { readPaper, standsWithoutModel } from '@/lib/marketplace/plainPaper';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 
@@ -27,6 +27,8 @@ export function assessProjectSampleForLook(
   const classical = prepared ?? deriveClassicalSubject(source, anchorClipped);
   const subject = assessProjectSampleSubject(source, true, anchorClipped, markSet, classical);
   if (subject.subjectRefusal || subject.subjectConfidence === null) return subject;
-  const newGround = parseHexBackgroundColor(background), isOnPaper = !classical.hasAlpha && !anchorClipped && readPaper(classical.working, newGround) !== null;
-  return isOnPaper || quickOutlineAnswer(source, classical, newGround)?.held ? UNASSESSED_PROJECT_SAMPLE : subject;
+  const newGround = parseHexBackgroundColor(background), answer = quickOutlineAnswer(source, classical, newGround), { working } = classical;
+  const paper = answer && !answer.held && !classical.hasAlpha && !anchorClipped ? readPaper(working, newGround) : null;
+  const asksModel = answer?.held || (paper && !standsWithoutModel(paper, resampleAlphaArea(answer!.mask, source.width, source.height, working.width, working.height)));
+  return asksModel ? UNASSESSED_PROJECT_SAMPLE : subject;
 }

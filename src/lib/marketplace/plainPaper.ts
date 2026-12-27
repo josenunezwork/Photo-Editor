@@ -67,6 +67,8 @@ function fit(log: Float32Array, w: number, h: number, places: Int32Array, has: (
 
 export interface PaperReading {
   readonly width: number; readonly height: number;
+  /** Levels between the paper's strongest and weakest color: near 0 for white and gray. */
+  readonly tint: number;
   /** Per point: the light it has if it is paper (1: as much as the paper around it), and how many levels it then lies off. */
   readonly light: Float32Array; readonly off: Float32Array;
 }
@@ -107,7 +109,8 @@ export function readPaper(picture: PixelBuffer, against?: readonly [number, numb
   const all = Int32Array.from({ length: n }, (_, i) => i), some = all.filter((i) => i % 3 === 0);
   const border = all.filter((i) => { const x = i % w, y = Math.floor(i / w); return x < band || y < band || x >= w - band || y >= h - band; });
   const middleOf = (values: number[], share = 0.5) => values.sort((a, b) => a - b)[Math.floor(values.length * share)]!;
-  if (against && !against.some((level, c) => Math.abs(level - middleOf(Array.from(border, (i) => half[i * 4 + c]!))) >= SHOWS)) return null;
+  const color = [0, 1, 2].map((c) => middleOf(Array.from(border, (i) => half[i * 4 + c]!)));
+  if (against && !against.some((level, c) => Math.abs(level - color[c]!) >= SHOWS)) return null;
   const log = lightOf({ width: w, height: h, data: half }), light = new Float32Array(n), off = new Float32Array(n);
   const lit = (i: number, by: number) => off[i]! < PAPER && Math.abs(Math.log(light[i]!)) < by;
   // A shadow or the product may cross the border: what lies off the surface has no say in the next round.
@@ -130,7 +133,7 @@ export function readPaper(picture: PixelBuffer, against?: readonly [number, numb
   }
   measure(log, w, h, surface, null, light, off);
   if (all.reduce((sum, i) => sum + Number(lit(i, 0.06)), 0) < n * LEAST_PAPER) return null;
-  const reading = { width, height, light: new Float32Array(width * height), off: new Float32Array(width * height) };
+  const reading = { width, height, tint: Math.max(...color) - Math.min(...color), light: new Float32Array(width * height), off: new Float32Array(width * height) };
   measure(lightOf(picture), width, height, surface, null, reading.light, reading.off);
   return reading;
 }
@@ -211,6 +214,15 @@ export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array): boolea
   const faults = paperFaults(reading, alpha);
   return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && faults.open <= OPEN;
 }
+
+/** Paper of fewer levels of tint is gray. */
+const GRAY = 16;
+
+/**
+ * Whether a clean outline drawn by color alone is good enough without a model. On tinted paper it is not: a part of the product in
+ * the paper's tint is left out, and nothing here can tell.
+ */
+export const standsWithoutModel = (reading: PaperReading, alpha: Uint8Array): boolean => reading.tint < GRAY && isCleanOnPaper(reading, alpha);
 
 /** How far beside an outline a point that is no paper still belongs to it: a model draws a thin arm too narrow by as much. */
 const BESIDE = 3;

@@ -3,7 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
-import { isCleanOnPaper, readPaper, sureProduct } from '@/lib/marketplace/plainPaper';
+import { isCleanOnPaper, readPaper, standsWithoutModel, sureProduct } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -245,7 +245,11 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
 /** Resolves pixel-bound subject evidence in the same order for samples, jobs and the CLI. */
 export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source,
   options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
-  const { segmenter, getObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
+  const { segmenter, getObjectModel: openObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
+  // The object model looks at a photo once, however many of the routes below ask it: a look takes about 5 s.
+  let opened: Promise<LocalObjectModelPorts> | null = null, seen: Promise<SalientObjectProbability> | null = null;
+  const getObjectModel = openObjectModel && (() => opened ??= Promise.resolve(openObjectModel()).then(model => ({
+    segmentObject: photo => (seen ??= model.segmentObject(photo)), segmentPeople: frame => model.segmentPeople(frame), readBodyShare: model.readBodyShare })));
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
@@ -657,8 +661,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       onPaper: true, closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
     });
     runSignal?.throwIfAborted();
-    if (object) attempts.push(object.attempt);
-    if (object?.status !== 'admitted') return null;
+    // Refused here, the outline goes on to the routes for any ground, which say why in their own words.
+    if (object?.status !== 'admitted' || isPrintOnly(object.alpha)) return null;
+    attempts.push(object.attempt);
     const { confidence } = object, solid = upsampleAlpha8Bilinear(sureProduct(paper, onWorkingGrid(object.alpha)), working.width, working.height, source.width, source.height);
     const alpha = object.alpha.map((value, i) => Math.max(value, solid[i]!));
     // The mend goes by color, as the quick outline does. It may give a part back, but what it would take off is no paper.
@@ -674,7 +679,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   if (initial.alpha && !classicalReason) {
     // Asked only where the object model could draw a closer one.
     let answer = getObjectModel && newGround ? quickOutlineAnswer(cleanSource, classical, newGround) : null;
-    if (answer && paper) {
+    if (answer && paper && (answer.held || !standsWithoutModel(paper, onWorkingGrid(answer.mask)))) {
       const found = await paperOutline();
       if (found) return tryPostSubjectCapability(found);
       if (!isCleanOnPaper(paper, onWorkingGrid(answer.mask))) answer = { ...answer, held: answer.held ?? 'background-residual' };
