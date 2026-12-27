@@ -3695,7 +3695,7 @@ export class Compositor {
     this.invalidate();
   }
 
-  disposeLayerResource(layerId: string): void {
+  disposeLayerResource(layerId: string, forRedo = false): void {
     this.materializeLazyBackupsForSource(layerId);
     this.lazyLayerBackups?.delete(layerId);
     const cachedMask = this.processedMasks?.get(layerId);
@@ -3710,7 +3710,7 @@ export class Compositor {
         this.displayPyramid.invalidateSource(layerTex);
       }
     }
-    this.resources.dispose(layerId);
+    this.resources.dispose(layerId, false, forRedo);
     this.releaseStagingOwnedBy(new Set([layerId]));
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
@@ -8271,7 +8271,7 @@ export class Compositor {
    * Ephemeral backup resources that are not in the cached layer graph keep the
    * composite intact so starting a stroke does not force a full recomposite.
    */
-  private bumpLayerSourceRevision(layerId: string): void {
+  bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.markLayerStale(layerId);

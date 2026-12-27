@@ -76,4 +76,18 @@ describe('A whole-layer edit by exchange', () => {
       r.uploadPixelsToLayer('p', 60, 40, result);
       return [...again, shows(result), holds('before', 'was')];`)).toEqual([true, true, true, true]);
   });
+
+  it('a layer set aside for its Redo comes back as it was, and only the last one is held', async () => {
+    expect(await inPage(`
+      r.copyLayerTexture('p', 'q');
+      const textures = r.resources.allocationStats().textures, held = () => r.resources.allocationStats().textures;
+      r.disposeLayerResource('p', true);
+      const aside = [r.layerResourceAbsent('p'), held() === textures, r.resources.takeBack('q'), r.resources.takeBack('p'), holds('p', 'was'), r.resources.takeBack('p')];
+      r.disposeLayerResource('p', true);
+      r.disposeLayerResource('q', true);
+      const last = [r.resources.takeBack('p'), held() === textures - 1];
+      r.resources.letGoOfSetAside('q');
+      return { aside, last, after: [r.resources.takeBack('q'), held() === textures - 2, gl.getError()] };`))
+      .toEqual({ aside: [true, true, false, true, true, false], last: [false, true], after: [false, true, 0] });
+  });
 });

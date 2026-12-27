@@ -349,6 +349,8 @@ export class ResourceManager {
    * repeat mask edits overwrite one key rather than adding entries.
    */
   private maskGenerations = new Map<string, number>();
+  /** The last layer an Undo took off the photo, whole, for its Redo. One at a time: this never holds more than one photo. */
+  private setAside: { readonly id: string; readonly resource: LayerResources } | null = null;
   private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
@@ -1156,7 +1158,7 @@ export class ResourceManager {
 
   // ── 5. Release and Restore Helpers ─────────────────────────────────────────
 
-  dispose(layerId: string, retainPageOwner = false): void {
+  dispose(layerId: string, retainPageOwner = false, forRedo = false): void {
     if (!retainPageOwner) {
       this.pageSourceRevisions.delete(layerId);
       for (const [documentId, ids] of this.documentPageResources) {
@@ -1177,13 +1179,35 @@ export class ResourceManager {
       return;
     }
 
-    resource.texture.destroy();
+    if (forRedo) {
+      this.letGoOfSetAside();
+      this.setAside = { id: layerId, resource };
+    } else resource.texture.destroy();
     // The stamp outlives the resource on purpose: it is what proves to an
     // already-issued residency witness that this layer's mask was destroyed.
     // See the maskGenerations field for why it is not pruned here.
     if (resource.mask) this.bumpMaskGeneration(layerId);
-    resource.mask?.destroy();
+    if (!forRedo) resource.mask?.destroy();
     this.resources.delete(layerId);
+  }
+
+  /** Puts a layer that was set aside for its Redo back as it was. Nothing could reach it meanwhile, so nothing is asked. */
+  takeBack(layerId: string): boolean {
+    const kept = this.setAside;
+    if (kept?.id !== layerId || this.resources.has(layerId) || this.pagedResources.has(layerId) || this.gl.isContextLost()) return false;
+    this.setAside = null;
+    this.resources.set(layerId, kept.resource);
+    if (kept.resource.mask) this.bumpMaskGeneration(layerId);
+    return true;
+  }
+
+  /** Frees the layer that was set aside; with an id, only when it is that one. */
+  letGoOfSetAside(layerId = this.setAside?.id): void {
+    const kept = this.setAside;
+    if (!kept || kept.id !== layerId) return;
+    this.setAside = null;
+    kept.resource.texture.destroy();
+    kept.resource.mask?.destroy();
   }
 
   /** Counts all unique retained native textures, including non-document history IDs.
@@ -1200,11 +1224,14 @@ export class ResourceManager {
     let sourceBytes = 0, maskBytes = 0;
     for (const resource of this.resources.values()) sourceBytes += count(resource.texture);
     for (const resource of this.resources.values()) maskBytes += count(resource.mask);
+    sourceBytes += count(this.setAside?.resource.texture);
+    maskBytes += count(this.setAside?.resource.mask);
     const selectionBytes = count(this.selection);
     return Object.freeze({ textures: seen.size, sourceBytes, maskBytes, selectionBytes, estimatedTextureBytes: sourceBytes + maskBytes + selectionBytes, unclassifiedTextures });
   }
 
   disposeAll(): void {
+    this.letGoOfSetAside();
     for (const id of this.pagedResources.keys()) this.dispose(id);
     for (const layerId of this.resources.keys()) {
       this.dispose(layerId);
