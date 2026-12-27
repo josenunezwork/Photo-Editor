@@ -16,7 +16,54 @@ import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/mod
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
+
+const STRIP_CHECK_PIXELS = 262_144;
+
+interface FastWordViews {
+  readonly out: Uint32Array;
+  readonly words: Uint32Array;
+}
+
+function alignedWordViews(
+  source: { readonly width: number; readonly height: number; readonly data: Uint8Array },
+  data: Uint8Array,
+): FastWordViews | null {
+  if (source.data.byteOffset % 4 !== 0 || source.data.byteLength < source.width * source.height * 4) return null;
+  return {
+    out: new Uint32Array(data.buffer),
+    words: new Uint32Array(source.data.buffer, source.data.byteOffset, source.width * source.height),
+  };
+}
+
+function selectionRegionInBounds(selection: Selection, region: RectShape): boolean {
+  return Number.isInteger(region.x) && Number.isInteger(region.y)
+    && Number.isInteger(region.w) && Number.isInteger(region.h)
+    && selection.data.length === selection.width * selection.height
+    && region.x >= 0 && region.y >= 0
+    && region.x + region.w <= selection.width && region.y + region.h <= selection.height;
+}
+
+async function runRowSlicesAsync(
+  width: number,
+  height: number,
+  runRows: (startRow: number, endRow: number) => void,
+  shouldContinue?: () => boolean,
+): Promise<boolean> {
+  const rowsPerStep = Math.max(1, Math.floor(STRIP_CHECK_PIXELS / Math.max(1, width)));
+  let sliceStart = performance.now();
+  for (let y = 0; y < height; y += rowsPerStep) {
+    const endRow = Math.min(height, y + rowsPerStep);
+    runRows(y, endRow);
+    if (endRow < height && shouldYieldAskSlice(sliceStart)) {
+      await yieldToAskInput(undefined, { preferMessageChannel: true });
+      if (shouldContinue && !shouldContinue()) return false;
+      sliceStart = performance.now();
+    }
+  }
+  return true;
+}
 
 export function selectedLayerClipboardRegion(layer: Layer, documentSelection: Selection | null): RectShape | null {
   if (documentSelection?.bounds === null) {
@@ -36,27 +83,87 @@ export function selectedLayerClipboardRegion(layer: Layer, documentSelection: Se
 
 }
 
-export function selectedLayerPixelsToClipboardBuffer(
+interface SelectedLayerCopyPlan {
+  readonly direct: ExportPixelBuffer | null;
+  readonly region: RectShape;
+  readonly offset: { readonly x: number; readonly y: number } | null;
+  readonly x0: number;
+  readonly y0: number;
+}
+
+function planSelectedLayerCopy(
   layer: Layer,
   source: ExportPixelBuffer,
   documentSelection: Selection | null,
-  sourceOrigin = { x: 0, y: 0 },
-): ExportPixelBuffer | null {
+  sourceOrigin: { readonly x: number; readonly y: number },
+): SelectedLayerCopyPlan | null {
   const region = selectedLayerClipboardRegion(layer, documentSelection);
   if (!region || region.w < 1 || region.h < 1) return null;
 
   const offset = integerSourceToDocumentOffset(layer);
   const x0 = region.x - (offset?.x ?? 0) - sourceOrigin.x;
   const y0 = region.y - (offset?.y ?? 0) - sourceOrigin.y;
-  if (offset && !documentSelection && source.width === region.w && source.height === region.h
-    && x0 === 0 && y0 === 0) {
-    return source;
+  const direct = offset && !documentSelection && source.width === region.w && source.height === region.h
+    && x0 === 0 && y0 === 0
+    ? source
+    : null;
+  return { direct, region, offset, x0, y0 };
+}
+
+function allocateSelectedLayerCopy(
+  source: ExportPixelBuffer,
+  documentSelection: Selection | null,
+  plan: SelectedLayerCopyPlan,
+): { readonly data: Uint8Array; readonly fast: FastWordViews | null } {
+  const { region, offset, x0, y0 } = plan;
+  const data = new Uint8Array(region.w * region.h * 4);
+  const fast = offset && documentSelection && x0 >= 0 && y0 >= 0
+    && x0 + region.w <= source.width && y0 + region.h <= source.height
+    && selectionRegionInBounds(documentSelection, region)
+    ? alignedWordViews(source, data)
+    : null;
+  return { data, fast };
+}
+
+function copySelectedLayerRows(
+  layer: Layer,
+  source: ExportPixelBuffer,
+  documentSelection: Selection | null,
+  sourceOrigin: { readonly x: number; readonly y: number },
+  plan: SelectedLayerCopyPlan,
+  data: Uint8Array,
+  fast: FastWordViews | null,
+  startRow: number,
+  endRow: number,
+): void {
+  const { region, offset, x0, y0 } = plan;
+  if (fast && documentSelection) {
+    const { out, words } = fast;
+    const src = source.data;
+    const selData = documentSelection.data;
+    const selWidth = documentSelection.width;
+    const srcWidth = source.width;
+    for (let y = startRow; y < endRow; y += 1) {
+      let s = (region.y + y) * selWidth + region.x;
+      let p = (y0 + y) * srcWidth + x0;
+      let t = y * region.w;
+      for (const end = t + region.w; t < end; t += 1, s += 1, p += 1) {
+        const c = selData[s]!;
+        if (c >= 1) {
+          out[t] = words[p]!;
+          continue;
+        }
+        if (c <= 0) continue;
+        out[t] = words[p]!;
+        data[t * 4 + 3] = Math.round(src[p * 4 + 3]! * c);
+      }
+    }
+    return;
   }
 
-  const data = new Uint8Array(region.w * region.h * 4);
   if (offset && documentSelection && x0 >= 0 && y0 >= 0
     && x0 + region.w <= source.width && y0 + region.h <= source.height) {
-    for (let y = 0; y < region.h; y += 1) {
+    for (let y = startRow; y < endRow; y += 1) {
       const sourceOffset = ((y0 + y) * source.width + x0) * 4;
       const rowOffset = y * region.w * 4;
       const selectionOffset = (region.y + y) * documentSelection.width + region.x;
@@ -69,10 +176,10 @@ export function selectedLayerPixelsToClipboardBuffer(
         else data[targetOffset + 3] = Math.round(data[targetOffset + 3]! * coverage);
       }
     }
-    return { width: region.w, height: region.h, data };
+    return;
   }
 
-  for (let y = 0; y < region.h; y += 1) {
+  for (let y = startRow; y < endRow; y += 1) {
     for (let x = 0; x < region.w; x += 1) {
       const docX = region.x + x;
       const docY = region.y + y;
@@ -93,8 +200,50 @@ export function selectedLayerPixelsToClipboardBuffer(
       data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
     }
   }
+}
 
-  return { width: region.w, height: region.h, data };
+export function selectedLayerPixelsToClipboardBuffer(
+  layer: Layer,
+  source: ExportPixelBuffer,
+  documentSelection: Selection | null,
+  sourceOrigin = { x: 0, y: 0 },
+): ExportPixelBuffer | null {
+  const plan = planSelectedLayerCopy(layer, source, documentSelection, sourceOrigin);
+  if (!plan) return null;
+  if (plan.direct) return plan.direct;
+  const { data, fast } = allocateSelectedLayerCopy(source, documentSelection, plan);
+  copySelectedLayerRows(layer, source, documentSelection, sourceOrigin, plan, data, fast, 0, plan.region.h);
+  return { width: plan.region.w, height: plan.region.h, data };
+}
+
+/**
+ * Strip-yielding sibling of {@link selectedLayerPixelsToClipboardBuffer} for Cut on large photos.
+ * When `shouldContinue` returns `false` after a strip pause, stops early and returns `null`.
+ */
+export async function selectedLayerPixelsToClipboardBufferAsync(
+  layer: Layer,
+  source: ExportPixelBuffer,
+  documentSelection: Selection | null,
+  sourceOrigin = { x: 0, y: 0 },
+  shouldContinue?: () => boolean,
+): Promise<ExportPixelBuffer | null> {
+  const plan = planSelectedLayerCopy(layer, source, documentSelection, sourceOrigin);
+  if (!plan) return null;
+  if (plan.direct) return plan.direct;
+  if (plan.region.w * plan.region.h > STRIP_CHECK_PIXELS) {
+    await yieldToAskInput(undefined, { preferMessageChannel: true });
+    if (shouldContinue && !shouldContinue()) return null;
+  }
+  const { data, fast } = allocateSelectedLayerCopy(source, documentSelection, plan);
+  const completed = await runRowSlicesAsync(
+    plan.region.w,
+    plan.region.h,
+    (startRow, endRow) => {
+      copySelectedLayerRows(layer, source, documentSelection, sourceOrigin, plan, data, fast, startRow, endRow);
+    },
+    shouldContinue,
+  );
+  return completed ? { width: plan.region.w, height: plan.region.h, data } : null;
 }
 
 export function withExactExport<T>(compositor: Compositor, fn: () => T): T {
@@ -130,11 +279,56 @@ function scopedExportPixelsInner(compositor: Compositor, document: EditorDocumen
   return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
 }
 
-/** The part of a composite inside `bounds`, its alpha scaled by the selection's coverage. */
-export function selectedCompositePixels(composite: ReadbackPixels, selection: Selection, bounds: RectShape): ReadbackPixels {
+function prepareSelectedComposite(
+  composite: ReadbackPixels,
+  selection: Selection,
+  bounds: RectShape,
+): { readonly data: Uint8Array; readonly fast: FastWordViews | null } {
   const data = new Uint8Array(bounds.w * bounds.h * 4);
+  const fast = selectionRegionInBounds(selection, bounds)
+    && bounds.x + bounds.w <= composite.width && bounds.y + bounds.h <= composite.height
+    ? alignedWordViews(composite, data)
+    : null;
+  return { data, fast };
+}
 
-  for (let y = 0; y < bounds.h; y += 1) {
+function copySelectedCompositeRows(
+  composite: ReadbackPixels,
+  selection: Selection,
+  bounds: RectShape,
+  data: Uint8Array,
+  fast: FastWordViews | null,
+  startRow: number,
+  endRow: number,
+): void {
+  if (fast) {
+    const { out, words } = fast;
+    const src = composite.data;
+    const selData = selection.data;
+    const selWidth = selection.width;
+    const compWidth = composite.width;
+    for (let y = startRow; y < endRow; y += 1) {
+      let s = (bounds.y + y) * selWidth + bounds.x;
+      let p = (bounds.y + y) * compWidth + bounds.x;
+      let t = y * bounds.w;
+      for (const end = t + bounds.w; t < end; t += 1, s += 1, p += 1) {
+        const c = selData[s]!;
+        if (!(c > 0)) continue;
+        const a = src[p * 4 + 3]!;
+        if (c === 1) {
+          if (a !== 0) out[t] = words[p]!;
+          continue;
+        }
+        const alpha = Math.round(a * c);
+        if (alpha === 0) continue;
+        out[t] = words[p]!;
+        data[t * 4 + 3] = alpha;
+      }
+    }
+    return;
+  }
+
+  for (let y = startRow; y < endRow; y += 1) {
     for (let x = 0; x < bounds.w; x += 1) {
       const documentX = bounds.x + x;
       const documentY = bounds.y + y;
@@ -151,7 +345,27 @@ export function selectedCompositePixels(composite: ReadbackPixels, selection: Se
       data[targetOffset + 3] = alpha;
     }
   }
+}
 
+/** The part of a composite inside `bounds`, its alpha scaled by the selection's coverage. */
+export function selectedCompositePixels(composite: ReadbackPixels, selection: Selection, bounds: RectShape): ReadbackPixels {
+  const { data, fast } = prepareSelectedComposite(composite, selection, bounds);
+  copySelectedCompositeRows(composite, selection, bounds, data, fast, 0, bounds.h);
+  return { width: bounds.w, height: bounds.h, data };
+}
+
+/**
+ * Strip-yielding sibling of {@link selectedCompositePixels} for clipboard copy: works in short row
+ * slices so a 48 MP selection copy never stalls the window.
+ */
+export async function selectedCompositePixelsAsync(composite: ReadbackPixels, selection: Selection, bounds: RectShape): Promise<ReadbackPixels> {
+  if (bounds.w * bounds.h > STRIP_CHECK_PIXELS) {
+    await yieldToAskInput(undefined, { preferMessageChannel: true });
+  }
+  const { data, fast } = prepareSelectedComposite(composite, selection, bounds);
+  await runRowSlicesAsync(bounds.w, bounds.h, (startRow, endRow) => {
+    copySelectedCompositeRows(composite, selection, bounds, data, fast, startRow, endRow);
+  });
   return { width: bounds.w, height: bounds.h, data };
 }
 
