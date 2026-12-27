@@ -1438,6 +1438,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/floorShadowMake.ts' },
   // The face confidence grid comes from the same local model pass; Ask's face scoping reads it from here.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/preparedSubjectLook.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   // Save Details opens only from the status-bar save control; StatusBar's load boundary offers Retry.
   { chunk: 'document-close-review', match: 'exact', path: 'src/ui/dialogs/ProjectSaveDetailsDialog.tsx' },
@@ -1788,7 +1789,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' }, { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/layerSubject.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/photoHeadStart.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },

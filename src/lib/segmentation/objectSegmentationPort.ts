@@ -3,7 +3,8 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 
 type Frame = Parameters<LocalObjectModelPorts['segmentPeople']>[0];
 type ModelWork =
-  | { readonly kind: 'object'; readonly input: Float32Array }
+  /** `storedOnly`: answered by the model stored on this device or not at all, whatever the person has allowed. */
+  | { readonly kind: 'object'; readonly input: Float32Array; readonly storedOnly?: boolean }
   | { readonly kind: 'people' | 'body-share'; readonly frame: Frame };
 
 export type ObjectSegmentationRequest = ModelWork & { readonly id: number };
@@ -54,7 +55,7 @@ export class ObjectSegmentationPort {
     });
   }
 
-  model(signal?: AbortSignal): LocalObjectModelPorts {
+  model(signal?: AbortSignal, storedOnly = false): LocalObjectModelPorts {
     const askAboutPeople = (kind: 'people' | 'body-share', working: Frame) => {
       const rgba = working.rgba.slice();
       return this.request({ kind, frame: { ...working, rgba } }, [rgba.buffer], signal);
@@ -63,7 +64,7 @@ export class ObjectSegmentationPort {
       segmentObject: async source => {
         signal?.throwIfAborted();
         const input = preprocessForSalientObject(source.rgba, source.width, source.height);
-        const result = await this.request({ kind: 'object', input }, [input.buffer], signal);
+        const result = await this.request({ kind: 'object', input, ...(storedOnly ? { storedOnly } : {}) }, [input.buffer], signal);
         if (!result || typeof result !== 'object' || !('alpha' in result)) throw new Error('Local object segmentation returned an invalid response.');
         return result;
       },

@@ -44,8 +44,10 @@ export interface SubjectBackgroundCutoutResult {
   readonly quickOnly?: boolean;
 }
 export interface SubjectBackgroundCutoutOptions {
-  /** True for background warming and starter thumbnails, which must never download or run the heavy object finder. */
+  /** True for starter thumbnails, which must never download or run the heavy object finder. */
   readonly quickOnly?: boolean;
+  /** True while a photo is prepared before anybody asks: only a finder stored on this device, and no answer rather than a poorer one. */
+  readonly storedOnly?: boolean;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -778,7 +780,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       }
       return target === 'subject' ? mask.slice() : regionComplementMaskV1(mask);
     },
-    async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
+    /** Without `share` the full-size subject stays with this preparation: a draft in Ask is made from the small one until a person has asked for the full one. */
+    async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal, share = true): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
       const expected = source;
       if (!expected || !matches(expected, ports.read())) return null;
@@ -801,7 +804,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           if (regionMaskIsAdmittedV1(result, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) {
             fullMask = result;
             mask = result;
-            if (expected.versionKey !== undefined) {
+            if (share && expected.versionKey !== undefined) {
               const scope = expected.cacheScope ?? instanceScope;
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
@@ -839,7 +842,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           if (hasInside && hasOutside) {
             fullMask = result;
             mask = result;
-            if (expected.versionKey !== undefined) {
+            if (share && expected.versionKey !== undefined) {
               const scope = expected.cacheScope ?? instanceScope;
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
@@ -857,6 +860,15 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       try { await Promise.race([fullPending, cancelled]); } finally { signal.removeEventListener('abort', cancel); }
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read()) || !fullMask) return null;
       return target === 'subject' ? fullMask.slice() : regionComplementMaskV1(fullMask);
+    },
+    /** Shares a full-size subject that was prepared before anybody asked for it, as `forKeep` does with one it has just made. */
+    shareFull(full: Uint8Array): void {
+      const current = ports.read();
+      if (!current || current.versionKey === undefined || full.length !== current.width * current.height) return;
+      const scope = current.cacheScope ?? instanceScope, cached = readVersionCache(scope, current.versionKey);
+      if (cached?.kind !== 'ready' || cached.fullSubjectMask || cached.width !== current.width || cached.height !== current.height) return;
+      for (const prior of versionCacheByScope.get(scope)?.values() ?? []) releaseExpandedCacheMasks(prior);
+      cached.fullSubjectMask = full;
     },
     async getRefined(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
       await preparation.getWorking(signal);

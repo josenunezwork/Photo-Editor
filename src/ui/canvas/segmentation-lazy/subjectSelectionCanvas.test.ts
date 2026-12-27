@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { hasPreparedLook } from '@/lib/selection/preparedSubjectLook';
+import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -171,148 +173,41 @@ it('never reports successful publication when the document disappears during the
   service.dispose();
 });
 
-it('prepares only a working mask during idle, leaving synchronous full-size shader compilation for invocation', async () => {
-  useEditorStore.getState().newDocument(2001, 1500, 'white');
-  useEditorStore.getState().clearHistory();
-  const before = useEditorStore.getState().document;
-  const warmSubjectCutoutGpuRefiner = vi.fn();
-  const renderer = {
-    getSourceRevision: () => 1,
-    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
-    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
-    warmSubjectCutoutGpuRefiner,
-  } as unknown as Compositor;
-  const service = createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), vi.fn());
-  await service.warmPhoto(new AbortController().signal);
-  expect(warmSubjectCutoutGpuRefiner).not.toHaveBeenCalled();
-  expect(useEditorStore.getState().document).toBe(before);
-  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-  service.dispose();
-});
-
-it('completes idle photo warming once without marking the canvas dirty or self-cancelling on the watch frame', async () => {
-  vi.useFakeTimers();
-  let nextIdle = 0;
-  const idleCallbacks = new Map<number, IdleRequestCallback>();
-  const rafCallbacks: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestIdleCallback', vi.fn((cb: IdleRequestCallback) => { idleCallbacks.set(++nextIdle, cb); return nextIdle; }));
-  vi.stubGlobal('cancelIdleCallback', vi.fn((id: number) => idleCallbacks.delete(id)));
-  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => { rafCallbacks.push(cb); return rafCallbacks.length; }));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+it('prepares each state of a photo once in a quiet moment, unseen, and the press then reads nothing more of it', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   Object.defineProperty(document, 'hidden', { value: false, configurable: true });
   Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true });
-
-  useEditorStore.getState().newDocument(2400, 1600, 'white');
+  useEditorStore.getState().newDocument(300, 200, 'white');
   useEditorStore.getState().clearHistory();
-  let dirty = false;
+  const before = useEditorStore.getState().document, markDirty = vi.fn(), notify = vi.fn();
   const captureCompositeSampleAsync = vi.fn(async () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }));
   const renderer = {
     getSourceRevision: () => 1,
     resources: { getTexture: () => true, getMaskGeneration: () => 0 },
     captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
     captureCompositeSampleAsync,
+    captureCompositeReadbackWitness: () => null,
     warmSubjectCutoutGpuRefiner: vi.fn(),
   } as unknown as Compositor;
-
-  const controller = createCanvasSubjectSelectionController(() => renderer, () => ({
-    editIsActive: () => false,
-    canWarm: () => !dirty,
-    notify: vi.fn(),
-    markDirty: () => { dirty = true; },
-  }));
-
+  const controller = createCanvasSubjectSelectionController(() => renderer, () => ({ editIsActive: () => false, canWarm: () => true, notify, markDirty }));
   try {
-    const runIdlePass = async () => {
-      await vi.advanceTimersByTimeAsync(600);
-      const pending = [...idleCallbacks.values()];
-      idleCallbacks.clear();
-      for (const cb of pending) cb({ didTimeout: false, timeRemaining: () => 30 });
-      await Promise.resolve();
-      await Promise.resolve();
-      const frames = rafCallbacks.splice(0, rafCallbacks.length);
-      for (const frame of frames) frame(16);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    };
-
-    // Pass 1 warms the model; pass 2 warms the photo; pass 3 must do zero additional captures.
-    await runIdlePass();
-    await runIdlePass();
-    await runIdlePass();
-    await runIdlePass();
-
-    expect(dirty).toBe(false);
-    expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    window.dispatchEvent(new Event('pointerdown')); window.dispatchEvent(new Event('pointerup'));
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(captureCompositeSampleAsync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(before!, renderer))).toBe(true); });
+    await vi.advanceTimersByTimeAsync(5000);
+    const reads = captureCompositeSampleAsync.mock.calls.length;
+    expect(markDirty).not.toHaveBeenCalled(); expect(notify).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(controller.select('subject', 'replace', new AbortController().signal)).resolves.toEqual({ status: 'applied' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(reads);
   } finally {
     controller.dispose();
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('warms a small photo once through the async full-size read without a synchronous capture or marking the canvas dirty', async () => {
-  vi.useFakeTimers();
-  let nextIdle = 0;
-  const idleCallbacks = new Map<number, IdleRequestCallback>();
-  const rafCallbacks: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestIdleCallback', vi.fn((cb: IdleRequestCallback) => { idleCallbacks.set(++nextIdle, cb); return nextIdle; }));
-  vi.stubGlobal('cancelIdleCallback', vi.fn((id: number) => idleCallbacks.delete(id)));
-  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => { rafCallbacks.push(cb); return rafCallbacks.length; }));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
-  Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true });
-
-  useEditorStore.getState().newDocument(300, 200, 'white');
-  useEditorStore.getState().clearHistory();
-  let dirty = false;
-  const captureCompositeSample = vi.fn(() => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }));
-  const captureCompositeSampleAsync = vi.fn(async (_document: unknown, maxEdge: number) => (
-    { width: Math.min(300, maxEdge), height: Math.min(200, maxEdge), data: new Uint8Array(240_000).fill(255) }));
-  const renderer = {
-    getSourceRevision: () => 1,
-    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
-    captureCompositeSample,
-    captureCompositeSampleAsync,
-    warmSubjectCutoutGpuRefiner: vi.fn(),
-  } as unknown as Compositor;
-
-  const controller = createCanvasSubjectSelectionController(() => renderer, () => ({
-    editIsActive: () => false,
-    canWarm: () => !dirty,
-    notify: vi.fn(),
-    markDirty: () => { dirty = true; },
-  }));
-
-  try {
-    const runIdlePass = async () => {
-      await vi.advanceTimersByTimeAsync(600);
-      const pending = [...idleCallbacks.values()];
-      idleCallbacks.clear();
-      for (const cb of pending) cb({ didTimeout: false, timeRemaining: () => 30 });
-      await Promise.resolve();
-      await Promise.resolve();
-      const frames = rafCallbacks.splice(0, rafCallbacks.length);
-      for (const frame of frames) frame(16);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    };
-
-    await runIdlePass();
-    await runIdlePass();
-    await runIdlePass();
-    await runIdlePass();
-
-    expect(captureCompositeSample).not.toHaveBeenCalled();
-    expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(1);
-    // Full source size: the small-photo cutout is prepared from exactly the pixels the sync read returned.
-    expect(captureCompositeSampleAsync.mock.calls[0]![1]).toBe(300);
-    expect(dirty).toBe(false);
-  } finally {
-    controller.dispose();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   }
 });
 
