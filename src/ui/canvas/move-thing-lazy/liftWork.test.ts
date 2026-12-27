@@ -141,7 +141,7 @@ it('takes a photo with even ground apart: put back it is the same photo, and of 
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = (y * width + x) * 4, isThing = x >= left && x < left + w && y >= top && y < top + h;
     // Brown like the thing's own color, strong at the foot and still there at the photo's right edge.
-    const along = Math.max(0, x - left) / 87, dark = x < left ? 0 : 0.6 * (1 - along * 0.7) * Math.exp(-(((y - top - h + 5) / (6 + along * 17)) ** 2)), own = grain();
+    const along = Math.max(0, x - left) / 87, dark = x < left ? 0 : 0.6 * (1 - along * 0.7) * Math.exp(-(((y - top - h + 5) / (6 + along * 10)) ** 2)), own = grain();
     [226, 214, 198].forEach((tone, c) => {
       const lit = srgbToLinear((tone - x * 0.09 + y * 0.05 + own) / 255);
       bare[i + c] = Math.round(255 * linearToSrgb(lit));
