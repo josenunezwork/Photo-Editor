@@ -8,7 +8,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { linearToSrgbChannel } from '@/lib/color/color';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { stretchedToneEnds, stretchToneEnds, type ToneCurveOperation } from './toneCurveEnds';
+import { stretchedToneEnds, stretchToneEnds } from '@/lib/color/toneCurveEnds';
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
@@ -62,7 +62,7 @@ function recolorTritoneKnots(target: readonly [number, number, number], referenc
 
 /** Closer together at the dark end, where taking light away bends the curve most. */
 const STRETCHED_STEPS = [0, 0.02, 0.05, 0.1, 0.17, 0.26, 0.37, 0.5, 0.64, 0.8, 1];
-function toneCurvePoints(op: ToneCurveOperation): CurveControlPoint[] {
+function toneCurvePoints(op: Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }>): CurveControlPoint[] {
   const knots = [
     { x: 0, y: clamp01(unit(op.blackPermille)) },
     { x: 0.22, y: clamp01(unit(220 + op.toePermille)) },

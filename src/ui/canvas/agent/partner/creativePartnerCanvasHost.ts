@@ -12,10 +12,8 @@ import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/hos
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
-import { withoutUnheldLook } from './creativePartnerUnheldLook';
-import { sideInShade } from '@/lib/automation/agent/creativePartner/sideShade';
-import { isBrightEnough } from '@/lib/automation/agent/creativePartner/measuredEnhancement';
-import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
+import { alreadyDoneClauses, withoutUnheldLook } from './creativePartnerUnheldLook';
+import { askedForLightItHas, saysOneSideIsDark, sideShadeStep } from './creativePartnerMissingLight';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -799,16 +797,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit), whiteAskedLast };
   };
 
-  /** "One side is too dark": the photo says which side, and how much light it lacks. Said again, that side gets one step more. */
-  const readSideShade = async (request: PhotoStepRequest, signal: AbortSignal): Promise<CreativeAssignmentPlacedStepV1 | null> => {
-    if (request.attempt.origin !== 'local' || request.scope.kind !== 'whole-photo' || readMeasuredWish(request.text) !== 'even'
-      || resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea) return null;
-    const sample = (await photoStatistics.get(signal))?.sample, shade = sample ? sideInShade(sample) : null;
-    if (!shade) return null;
-    const given = request.graph.operations.some(operation => operation.kind === 'exposure' && operation.scope.kind === 'region' && placeOfRegion(operation.scope.regionId) === shade.side);
-    return { text: request.text, placed: { look: given ? 'a bit brighter' : `brighter by ${Math.round(shade.stops * 4) / 4} stops`, wording: request.text, target: shade.side } };
-  };
-
   /**
    * “Darken it, but not the background”: drafts the looks, then moves what this message changed off the part it leaves
    * out. All or nothing: where that part cannot be told apart, nothing is drafted and Ask says so.
@@ -1219,16 +1207,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               const sky = buildSkyMaskAlpha8V1(sampleSnap, wholeSnap, request.attempt.source.width, request.attempt.source.height, invert);
               const alpha8 = withinProtection(sky, request.attempt.source.width, request.attempt.source.height);
               if (!sky) {
-                const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
-                const consolidated = consolidateCreativeAssignmentClausesV1({
-                  clauses: [...request.brief.clauses, {
-                    clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
-                    operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
-                    assessment: 'unattempted', dependsOn: [], conflictsWith: [],
-                  }],
-                  operations: request.graph.operations,
-                  submittedIds: new Set([clauseId]),
-                });
+                const { clauseId, consolidated } = alreadyDoneClauses(request, stepOffset);
                 const brief = parseCreativeAssignmentBriefV1({
                   ...request.brief,
                   clauses: consolidated,
@@ -1307,16 +1286,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (!fitWholeProduct && subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
             && request.attempt.source.width === request.attempt.source.height
             && !/\d\s*%/u.test(request.text)) {
-            const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
-            const consolidated = consolidateCreativeAssignmentClausesV1({
-              clauses: [...request.brief.clauses, {
-                clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
-                operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
-                assessment: 'unattempted', dependsOn: [], conflictsWith: [],
-              }],
-              operations: request.graph.operations,
-              submittedIds: new Set([clauseId]),
-            });
+            const { clauseId, consolidated } = alreadyDoneClauses(request, stepOffset);
             const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidated });
             return brief
               ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -1741,10 +1711,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
         if (step) interpreted = withStepIdsV1(interpreted, step);
         // Not for a part the person named: that may lie in shade in a bright photo.
-        if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && readMeasuredWish(request.text) === 'light') {
-          const seen = withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph);
-          if (seen && isBrightEnough(seen)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
-        }
+        if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && askedForLightItHas(request.text,
+          sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
         if (interpreted.code === 'interpreted') {
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
@@ -1856,7 +1824,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        const shade = await readSideShade(request, signal);
+        const shade = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea
+          ? sideShadeStep(request.text, (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
         if (signal.aborted) return refused('cancelled');
         interpreted = shade ? await interpretPlacedSteps(request, signal, briefWhite, [shade])
           : await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));

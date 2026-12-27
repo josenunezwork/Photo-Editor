@@ -54,6 +54,10 @@ function clampPermille(value: number, min = -1000, max = 1000): number {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+/** Past 0 the ends of a curve stretch the photo (`toneCurveEnds.ts`). A fold only bends a curve, so it never starts that. */
+const foldedBlack = (black: number, more: number): number => clampPermille(black + more, Math.min(0, black));
+const foldedWhite = (white: number, more: number): number => clampPermille(white + more, -1000, Math.max(0, white));
+
 /**
  * Folds compatible carried tonal/detail adjustments into existing slots on the same scope
  * when a multi-turn draft needs room inside the eight-operation native graph ceiling.
@@ -177,11 +181,11 @@ export function foldCompatibleCarriedOperationsV1(
         const shift = exp.exposureMilliEv * 0.24;
         const merged: CreativeAssignmentOperationV1 = {
           ...cu,
-          blackPermille: clampPermille(cu.blackPermille + shift * 0.2),
+          blackPermille: foldedBlack(cu.blackPermille, shift * 0.2),
           toePermille: clampPermille(cu.toePermille + shift * 0.65),
           midPermille: clampPermille(cu.midPermille + shift),
           shoulderPermille: clampPermille(cu.shoulderPermille + shift * 0.65),
-          whitePermille: clampPermille(cu.whitePermille + shift * 0.25),
+          whitePermille: foldedWhite(cu.whitePermille, shift * 0.25),
         };
         operations[cuIndex] = merged;
         operations.splice(i, 1);
@@ -209,11 +213,11 @@ export function foldCompatibleCarriedOperationsV1(
         const c = bc.contrastPermille;
         const merged: CreativeAssignmentOperationV1 = {
           ...cu,
-          blackPermille: clampPermille(cu.blackPermille + b * 0.2 - c * 0.08),
+          blackPermille: foldedBlack(cu.blackPermille, b * 0.2 - c * 0.08),
           toePermille: clampPermille(cu.toePermille + b * 0.5 - c * 0.38),
           midPermille: clampPermille(cu.midPermille + b * 0.8),
           shoulderPermille: clampPermille(cu.shoulderPermille + b * 0.5 + c * 0.38),
-          whitePermille: clampPermille(cu.whitePermille + b * 0.2 + c * 0.08),
+          whitePermille: foldedWhite(cu.whitePermille, b * 0.2 + c * 0.08),
         };
         operations[cuIndex] = merged;
         operations.splice(i, 1);
@@ -239,10 +243,10 @@ export function foldCompatibleCarriedOperationsV1(
       if (cu.kind === 'curves') {
         const merged: CreativeAssignmentOperationV1 = {
           ...cu,
-          blackPermille: clampPermille(cu.blackPermille + sh.shadowsPermille * 0.18),
+          blackPermille: foldedBlack(cu.blackPermille, sh.shadowsPermille * 0.18),
           toePermille: clampPermille(cu.toePermille + sh.shadowsPermille * 0.48),
           shoulderPermille: clampPermille(cu.shoulderPermille + sh.highlightsPermille * 0.48),
-          whitePermille: clampPermille(cu.whitePermille + sh.highlightsPermille * 0.2),
+          whitePermille: foldedWhite(cu.whitePermille, sh.highlightsPermille * 0.2),
         };
         operations[cuIndex] = merged;
         operations.splice(i, 1);

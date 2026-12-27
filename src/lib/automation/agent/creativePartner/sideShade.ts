@@ -8,7 +8,8 @@ const GAP = 0.06, BAND = 0.03;
 const SAME_STEP = 0.35;
 /** The bands still hold a little of the soft edge, which hides about this much. */
 const SOFT_EDGE_STOPS = 0.25;
-const LEAST_STOPS = 0.5, MOST_STOPS = 2.25;
+/** Below this the step may as well be the things themselves; a wrong side made brighter is worse than shadows lifted a little. */
+const LEAST_STOPS = 1.05, MOST_STOPS = 2.25;
 
 /**
  * Which side of the photo lies in shade and how much of the light is missing there, in stops. Things differ from row to row,
@@ -31,5 +32,5 @@ export function sideInShade({ data, width, height }: Readonly<{ data: ArrayLike<
     if (agreed > most) { most = agreed; step = middle; }
   }
   const stops = Math.abs(step) + SOFT_EDGE_STOPS;
-  return stops < LEAST_STOPS + SOFT_EDGE_STOPS ? null : { side: step > 0 ? 'left' : 'right', stops: Math.min(MOST_STOPS, stops) };
+  return stops < LEAST_STOPS ? null : { side: step > 0 ? 'left' : 'right', stops: Math.min(MOST_STOPS, stops) };
 }

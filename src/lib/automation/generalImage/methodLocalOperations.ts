@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { stretchedToneEnds, stretchToneEnds } from '@/lib/automation/agent/creativePartner/toneCurveEnds';
+import { stretchedToneEnds, stretchToneEnds } from '@/lib/color/toneCurveEnds';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
 function clamp01(value: number): number { return value <= 0 ? 0 : value >= 1 ? 1 : value; }
