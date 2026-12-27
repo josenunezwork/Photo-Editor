@@ -2012,6 +2012,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // (`lookPhotoAdaptationLoader`); these leaves import types only, so Ask
   // reaching them never pulls editor code back the other way.
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/shell/lookPhotoAdaptation.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/effect/formerLooks.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },

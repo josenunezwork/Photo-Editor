@@ -19,7 +19,7 @@ it('leaves a Look put on before the Looks were set anew as it was, and still kno
     const saved = createDocument({ name: 'Saved', width: 2, height: 2, layers: [{ ...createRasterLayer({ id: 'photo', name: 'Photo', width: 2, height: 2 }), effects }] });
     const reopened = parseEffects(JSON.parse(JSON.stringify(effects)));
     expect(reopened.map(({ opacity, params, type }) => ({ opacity, params, type }))).toEqual(effects.map(({ opacity, params, type }) => ({ opacity, params, type })));
-    expect(recogniseLook({ ...saved, layers: [{ ...saved.layers[0]!, effects: reopened }] }, 'photo', [getPreset(former.id)!], () => photo)).toBe(true);
+    expect(recogniseLook({ ...saved, layers: [{ ...saved.layers[0]!, effects: reopened }] }, 'photo', [getPreset(former.id)!], () => photo, FORMER_LOOKS)).toBe(true);
     expect(lookOnLayer(reopened)?.preset).toBe(former);
   }
 });
