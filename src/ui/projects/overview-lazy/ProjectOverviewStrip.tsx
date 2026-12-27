@@ -119,7 +119,7 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
     }
   };
 
-  return <section aria-label={COPY.region} className="mt-2 flex h-9 min-w-0 items-center gap-0.5 text-[12px] text-primary" data-project-overview="true">
+  return <section aria-label={COPY.region} className="mt-2 flex h-9 w-full min-w-0 items-center gap-0.5 text-[12px] text-primary [container-type:inline-size]" data-project-overview="true">
     <StageButton label={COPY.added} meaning={COPY.meaning.added} count={overview.added} pressed={shown === 'added'} onPress={() => onShow('added')} />
     {PROJECT_STAGES.map(stage => <span key={stage} className="inline-flex shrink-0 items-center gap-0.5">
       <ChevronRight aria-hidden="true" className="size-3 text-muted" />
@@ -158,8 +158,8 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
         <span className="text-secondary">{COPY.todo}</span>
       </button>
     </Tooltip> : null}
-    {progress ? <span className="ml-2 flex shrink-0 items-center gap-2 pr-1" data-project-overview-progress="true">
-      <span className="hidden w-24 min-[1100px]:block" aria-hidden="true"><ProjectStageBar parts={projectStageParts(ids)} /></span>
+    {progress ? <span className="ml-2 hidden shrink-0 items-center gap-2 pr-1 [@container(min-width:680px)]:flex" data-project-overview-progress="true">
+      <span className="hidden w-24 [@container(min-width:780px)]:block" aria-hidden="true"><ProjectStageBar parts={projectStageParts(ids)} /></span>
       <span className="numeric text-secondary">{PROJECT_OVERVIEW_COPY.progress(progress.done, progress.of)}</span>
     </span> : null}
   </section>;
