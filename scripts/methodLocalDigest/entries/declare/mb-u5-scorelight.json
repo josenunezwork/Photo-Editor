@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-scorelight",
+  "files": [
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the admitted range of one field grew: tint on the device from -250..250 to -1000..1000 permille. Every Look saved before holds a tint inside the old range, parses to the same value and maps to the same effect; no default, field order or canonical rank changed. The range a model may propose is untouched."
+}
