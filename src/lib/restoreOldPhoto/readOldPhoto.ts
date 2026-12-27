@@ -4,7 +4,7 @@ import { findSpecks, type SpeckFind } from '@/lib/specks/findSpecks';
 import { USUAL_SPECK_AMOUNT, leastSpeckScore } from '@/lib/specks/speckAmount';
 
 import { findFading } from './findFading';
-import { findLines, isDoubtful, LINE, showsScratches, type FoundLine } from './findLines';
+import { findLines, isDoubtful, lengthOf, LINE, showsScratches, THIN, type FoundLine } from './findLines';
 import { findPrint, straighten } from './findPrint';
 import { findSoftness } from './findSoftness';
 import { findStains } from './findStains';
@@ -24,8 +24,11 @@ const DRAWN = 0.8;
 /** What tells dust from the odd speck: this many plain ones. A dusty desk has fifteen of its own. */
 const PLAIN_SPECK = 0.6;
 const DUSTY = { alone: 20, besideDamage: 8, perhaps: 12 } as const;
-/** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of them from a print that is both dusty and scratched. */
+/** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of the light ones from a print that is both dusty and scratched. */
 const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
+
+/** On a print that is dusty, faded, stained or crooked as well, two are enough: wires are seldom on one, and scratches often. */
+const PAIR = { lines: 2, among: 0.8, certainty: 0.2, long: 0.08 } as const;
 
 /** The most faint lines that are offered: what is found beyond them is the pattern of a cloth. */
 const MOST_FAINT = 6;
@@ -62,6 +65,16 @@ const isOnLine = (find: SpeckFind, line: FoundLine): boolean => line.points.some
   return Math.hypot(p.x + (q.x - p.x) * along - find.x, p.y + (q.y - p.y) * along - find.y) <= line.halfWidth * 2 + find.halfWidth;
 });
 
+/** Whether a mark is lighter than what lies right around it: a scratch goes down to the paper, and a thin dark line on a scratched print is as often the joint of a floor. */
+function isLight({ width, data }: RestoreImage, { left, top, width: w, height: h, mask }: SpeckFind): boolean {
+  let on = 0, off = 0, marked = 0;
+  for (let i = 0; i < w * h; i += 1) {
+    const at = ((top + Math.floor(i / w)) * width + left + (i % w)) * 4, light = data[at]! + data[at + 1]! + data[at + 2]!;
+    if (mask[i]) { on += light; marked += 1; } else off += light;
+  }
+  return on * (w * h - marked) > off * marked;
+}
+
 /** The page after a repair, small, and see-through where it is as before. */
 function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
   const data = new Uint8Array(after.data);
@@ -95,27 +108,29 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
 
   const others = [print !== null, hasFaded, stains.length > 0].some(Boolean);
   const isDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaks));
-  const isScratched = speaks || (seen.length > 0 && (others || isDusty));
+  const isPair = all.filter(({ certainty, among, isFold, points }) => !isFold && certainty >= PAIR.certainty && among >= PAIR.among && lengthOf(points) >= PAIR.long * Math.max(look.width, look.height)).length >= PAIR.lines;
+  const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isDusty));
   const isDamaged = others || isDusty || isScratched;
+  // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
+  const hasScratch = (speaks && seen.some(({ isFold }) => !isFold)) || ((others || isDusty) && isPair);
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
-  const taken = seen.filter((line) => !isDamaged || !isDoubtful(line)), found = taken.map(onPage);
-  const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => b.certainty - a.certainty).slice(0, MOST_FAINT).map(onPage) : [];
-  // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
-  const hasScratch = speaks && seen.some(({ isFold }) => !isFold);
+  // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
+  const isTaken = (line: FoundLine): boolean => (line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line)) && !(hasScratch && line.among < LINE.atOdds)) || (hasScratch && line.among >= LINE.among && line.halfWidth <= THIN);
+  const taken = all.filter(isTaken), found = taken.map(onPage);
+  const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
-    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
+    ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch && isLight(page, find) ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
   // Where nothing but the damage speaks for it, colors just off the usual are offered, not changed.
   const colors = hasFaded || !isDamaged ? faded : findFading(look, true);
 
   const smallEdge = Math.max(1, Math.round((Math.max(page.width, page.height) * smallPhoto.width) / width));
   const smallPage = print ? shrink(page, smallEdge) : smallPhoto;
   const dust = mendSpecks(page, cleaned, native, (share) => onProgress(0.4 + 0.12 * share)), withoutDust = dust.length ? shrink(page, smallEdge) : smallPage;
-  // The torn corner comes last, so that no patch of a line holds paper that was made up for it.
-  const last = tornAreas.length ? 0.8 : 1, faintFrom = faint.length ? last - 0.08 : last;
-  const lines = mendLines(page, found, native, (share) => onProgress(0.52 + (faintFrom - 0.52) * share)), withoutLines = lines.length ? shrink(page, smallEdge) : withoutDust;
-  const faintLines = mendLines(page, faint, native, (share) => onProgress(faintFrom + (last - faintFrom) * share)), withoutFaint = faintLines.length ? shrink(page, smallEdge) : withoutLines;
-  const torn = mendTorn(page, tornAreas, native, (share) => onProgress(last + (1 - last) * share));
+  const linesEnd = 1 - (faint.length ? 0.1 : 0) - (tornAreas.length ? 0.2 : 0);
+  const lines = mendLines(page, found, native, (share) => onProgress(0.52 + (linesEnd - 0.52) * share)), withoutLines = lines.length ? shrink(page, smallEdge) : withoutDust;
+  const faintLines = mendLines(page, faint, native, (share) => onProgress(linesEnd + 0.1 * share)), withoutFaint = faintLines.length ? shrink(page, smallEdge) : withoutLines;
+  const torn = mendTorn(page, tornAreas, native, (share) => onProgress(0.8 + 0.2 * share));
 
   const faults: RestoreFault[] = [];
   const add = (id: RestoreFaultId, isSure: boolean, count?: number, marks?: Partial<RestoreMarks>): void => { faults.push({ id, isSure, count, marks: marks && { spots: [], lines: [], ...marks } }); };
