@@ -13,6 +13,9 @@ import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPho
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { withoutUnheldLook } from './creativePartnerUnheldLook';
+import { sideInShade } from '@/lib/automation/agent/creativePartner/sideShade';
+import { isBrightEnough } from '@/lib/automation/agent/creativePartner/measuredEnhancement';
+import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -794,6 +797,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     }
     const present = new Set(brief.clauses.map(clause => clause.clauseId));
     return { code: 'interpreted', graph, brief, submittedClauseIds: [...submitted].filter(id => present.has(id)).slice(0, limit), whiteAskedLast };
+  };
+
+  /** "One side is too dark": the photo says which side, and how much light it lacks. Said again, that side gets one step more. */
+  const readSideShade = async (request: PhotoStepRequest, signal: AbortSignal): Promise<CreativeAssignmentPlacedStepV1 | null> => {
+    if (request.attempt.origin !== 'local' || request.scope.kind !== 'whole-photo' || readMeasuredWish(request.text) !== 'even'
+      || resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea) return null;
+    const sample = (await photoStatistics.get(signal))?.sample, shade = sample ? sideInShade(sample) : null;
+    if (!shade) return null;
+    const given = request.graph.operations.some(operation => operation.kind === 'exposure' && operation.scope.kind === 'region' && placeOfRegion(operation.scope.regionId) === shade.side);
+    return { text: request.text, placed: { look: given ? 'a bit brighter' : `brighter by ${Math.round(shade.stops * 4) / 4} stops`, wording: request.text, target: shade.side } };
   };
 
   /**
@@ -1727,6 +1740,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const keptLooks = request.attempt.origin === 'local' && back !== 'undo' && back !== 'first' && back !== 'reset' && !editWords.some(namesCreativeAssignmentChangeToUndoV1) ? adapter?.readKeptLooks?.() ?? [] : [];
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
         if (step) interpreted = withStepIdsV1(interpreted, step);
+        // Not for a part the person named: that may lie in shade in a bright photo.
+        if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && readMeasuredWish(request.text) === 'light') {
+          const seen = withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, interpretGraph);
+          if (seen && isBrightEnough(seen)) interpreted = withoutUnheldLook(interpreted, request.graph, false);
+        }
         if (interpreted.code === 'interpreted') {
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
@@ -1838,7 +1856,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        interpreted = await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
+        const shade = await readSideShade(request, signal);
+        if (signal.aborted) return refused('cancelled');
+        interpreted = shade ? await interpretPlacedSteps(request, signal, briefWhite, [shade])
+          : await stages.interpretPhotoStep(request, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(request));
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       if (interpreted.code !== 'interpreted') return interpreted;

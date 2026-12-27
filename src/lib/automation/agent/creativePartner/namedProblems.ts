@@ -139,11 +139,14 @@ export function measuredColourCastCorrection(
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded';
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded' | 'even';
 const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has faded)$/u;
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
+/** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
+const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]hand) (?:side|half)(?: (?:of|in) (?:it|the (?:photo|image|picture)))?|half(?: of)? (?:it|the (?:photo|image|picture))|(?:a )?part of (?:it|the (?:photo|image|picture))) (?:is|looks|seems) (?:(?:too|very|so|much too|way too|a bit too|a bit) )?(?:dark|in (?:the )?shade|in (?:the )?shadow)$|^(?:the )?light(?:ing)? is (?:too |very |so )?uneven$|^even out the light(?:ing)?$/u;
 export function readMeasuredWish(text: string): MeasuredWish | null {
   const words = wordsOf(text);
+  if (UNEVEN_RE.test(words)) return 'even';
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';
   if (complaint === 'faded' && !/\bstill\b/u.test(words) || FADED_RE.test(words)) return 'faded';

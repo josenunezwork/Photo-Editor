@@ -4,14 +4,21 @@ import { linear, type PhotoStatistics } from './photoStatistics';
 import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection, safePositiveExposureMilliEv, safeNegativeExposureMilliEv } from './photoCorrection';
 
 const LIGHT_STEP = 350;
+/** How far the shadows come up where one side of a photo lies in shade; more turns them gray before it evens the light. */
+const SHADE_LIFT = 750;
+
+/** Bright all over, down to the thing on a light backdrop: more light would only wash the photo out. */
+export function isBrightEnough(stats: PhotoStatistics): boolean {
+  return !stats.draftExposureMilliEv && stats.highlightChannel >= 0.9
+    && (stats.subjectMedianLuminance ?? stats.medianLuminance) >= 0.5 && (stats.darkFraction ?? 1) < 0.2;
+}
+
 /**
  * "It's too dark": nearly every well lit photo, and every well lit face or thing in one, has something close to white, so the
  * brightest things say how much light is missing. Where they are bright already only the rest is lifted.
  */
 function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const drafted = stats.draftExposureMilliEv ?? 0;
-  // Bright all over, down to the thing on a light backdrop: more would only wash it out.
-  if (drafted === 0 && stats.highlightChannel >= 0.95 && (stats.subjectMedianLuminance ?? stats.medianLuminance) >= 0.5 && (stats.darkFraction ?? 1) < 0.2) return [];
   const missing = Math.round(Math.log2(0.92 / Math.max(0.01, linear(stats.highlightChannel))) * 1000) - drafted;
   if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
   // The draft has given it already, and the person wants more.
@@ -78,6 +85,7 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   if (wish === 'light') return missingLight(stats);
   if (wish === 'dim') return lessLight(stats);
   if (wish === 'faded') return withoutFading(stats);
+  if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
   // Curves and `brightColor` are for whole photos.
   if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
     const veil = veilOf(stats, 0.22);

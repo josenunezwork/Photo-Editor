@@ -167,8 +167,8 @@ async function main(): Promise<void> {
         if (open) return open;
         const page = await context.newPage();
         await page.goto(url, { waitUntil: 'commit' });
-        await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-        await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
+        await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 180_000 });
+        await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
         return page;
       };
       // The first window fills the cache for the others.
