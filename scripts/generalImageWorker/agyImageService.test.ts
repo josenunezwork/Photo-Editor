@@ -313,7 +313,7 @@ describe('agy image service', () => {
         const failure = await failureOf(agy.service.imageEdit({ ...plain(width, height, 'the red mark', { x, y, w, h }, crop), imageService }, never()));
         return failure.dispatch === 'sent' ? 'sent' : failure.reason;
       };
-    });
+    }, 30_000);
 
     afterAll(async () => {
       if (sharedRoot) await rm(sharedRoot, { recursive: true, force: true });

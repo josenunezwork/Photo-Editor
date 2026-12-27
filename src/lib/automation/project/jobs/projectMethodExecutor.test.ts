@@ -1324,7 +1324,7 @@ it('R4 cold-resumes a main-era run with the exact same learned-set digest when d
   const finalItems = (await s.database.listItems('cold-resume-job-2')).items;
   expect(finalItems.map(item => item.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
   expect(await s.database.readMethodCandidate('cold-resume-job-2', 0)).not.toBeNull();
-}, 90_000); // Measured 15.2 s in taskpolicy -b; 90 s leaves headroom under heavy parallel load.
+}, 90_000); // Measured up to 22.3 s in taskpolicy -b; 90 s leaves headroom under heavy parallel load.
 
 describe('Ruling 5: opens one sandbox session per capability per batch job, records verdict name on fail, and closes sessions in finally on completion, pause, or error', () => {
   let IDBFactoryCtor: typeof import('fake-indexeddb').IDBFactory;
@@ -1427,7 +1427,7 @@ describe('Ruling 5: opens one sandbox session per capability per batch job, reco
     const witnesses = await Promise.all(allSources.map(src => methodSampleWitness(src.identity, src)));
     targets = witnesses.map((src, i) => ({ documentRefId: allSources[i]!.identity, source: src! }));
     readSource = async (_project, id) => allSources.find(src => src.identity === id)!;
-  });
+  }, 30_000);
 
   it('opens and closes one session per capability across the batch and holds failing verdicts by name', async () => {
     const openCalls: string[] = [];

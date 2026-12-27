@@ -501,32 +501,27 @@ describe('project method runs', () => {
   it('yields through a message channel while reading each source', async () => {
     const s = await methodJobTestSetup();
     const RealMessageChannel = globalThis.MessageChannel;
-    const yieldedPorts = new Set<MessagePort>();
-    // Count only MessageChannel ports created by the submission; in Vitest threads pool, worker parentPort is also a MessagePort.
-    const TrackedMessageChannel = class extends RealMessageChannel {
+    const postMessage = vi.fn();
+    // Count only MessageChannel posts created by the submission; in Vitest threads pool, worker parentPort is also a MessagePort.
+    vi.stubGlobal('MessageChannel', class extends RealMessageChannel {
       constructor() {
         super();
-        yieldedPorts.add(this.port1);
-        yieldedPorts.add(this.port2);
+        for (const port of [this.port1, this.port2]) {
+          const real = port.postMessage.bind(port);
+          port.postMessage = ((...args: Parameters<MessagePort['postMessage']>) => {
+            postMessage(...args);
+            return real(...args);
+          }) as MessagePort['postMessage'];
+        }
       }
-    };
-    vi.stubGlobal('MessageChannel', TrackedMessageChannel);
-    const ownPosts: unknown[][] = [];
-    const realPost = MessagePort.prototype.postMessage;
-    const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage').mockImplementation(function (this: MessagePort, ...args: Parameters<MessagePort['postMessage']>) {
-      if (yieldedPorts.has(this)) ownPosts.push(args);
-      return realPost.apply(this, args);
     });
     try {
       const ids = s.project.documents.map(photo => photo.id);
       const progress = vi.fn();
       await projectMethodRunSubmission(s.project, s.version, s.proof, ids, s.publication.readSource, progress);
       expect(progress.mock.calls).toEqual(ids.map((_, index) => [index + 1]));
-      expect(ownPosts).toHaveLength(ids.length);
-    } finally {
-      postMessage.mockRestore();
-      vi.unstubAllGlobals();
-    }
+      expect(postMessage).toHaveBeenCalledTimes(ids.length);
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 
