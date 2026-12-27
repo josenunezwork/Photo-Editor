@@ -23,6 +23,8 @@ import {
   layerMoveCarriesLock,
   nearestLayerGroup,
 } from '@/lib/layer/layerTransform';
+import { activeTextBend, isPointOnBentText } from '@/lib/text/textBend';
+import { measureTextEditingLayout } from '@/lib/text/textFrame';
 import { guideSnapTargets, type GuideSnapTarget } from '@/lib/shell/guideSnap';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
@@ -125,12 +127,14 @@ function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolea
   // words into a document-sized mask would stall a large photo.
   const bounds = textSourceInkBounds(layer.text, layerSourceSize(layer));
   const padding = Math.max(4, layer.text.fontSize * 0.15);
+  const bend = activeTextBend(layer.text);
   return Boolean(
     bounds
     && localPoint.x >= bounds.x - padding
     && localPoint.y >= bounds.y - padding
     && localPoint.x <= bounds.x + bounds.w + padding
-    && localPoint.y <= bounds.y + bounds.h + padding,
+    && localPoint.y <= bounds.y + bounds.h + padding
+    && (!bend || isPointOnBentText(bend, measureTextEditingLayout(layer.text), layer.text, localPoint)),
   );
 }
 /** Screen px a press may miss a thin line of paint by. */

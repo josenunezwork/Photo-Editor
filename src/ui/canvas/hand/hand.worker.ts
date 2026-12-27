@@ -1,13 +1,12 @@
-import { lookAt } from '@/lib/hand/look';
 import { playHand, type HandPorts } from '@/lib/hand/play';
 import type { HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
-/** Plays strokes and makes close-ups beside the page, which goes on meanwhile. Fills and hair passes go back to it. */
+/** Plays strokes beside the page, which goes on meanwhile. Fills, natural colors, hair, folds, the app's exact tools and looks at a healed line go back to it: they have workers of their own. */
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<HandWorkerAsk>) => void) | null;
   postMessage: (message: HandWorkerAnswer, transfer?: Transferable[]) => void;
 };
-const waiting = new Map<number, (result: never) => void>();
+const waiting =new Map<number, (result: never) => void>();
 let rpcId = 0;
 
 const ownBuffers = (...views: (ArrayBufferView | null | undefined)[]): Transferable[] => {
@@ -24,24 +23,22 @@ const askHost = <T>(msg: (id: number) => HandWorkerAnswer, views: ArrayBufferVie
 
 const portsFor = (req: number): HandPorts => ({
   fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
+  natural: (photo, cover, options) => { const data = photo.data.slice(); return askHost((id) => ({ kind: 'natural', id, req, photo: { ...photo, data }, cover, options }), [data]); },
   hair: (mask, width, height, photo, strokes) => askHost((id) => ({ kind: 'hair', id, req, mask, width, height, photo, strokes }), [mask, photo.data]),
   fold: (photo, way, radius) => { const pixels = photo.data.slice(); return askHost((id) => ({ kind: 'fold', id, req, pixels, width: photo.width, height: photo.height, way, radius }), [pixels]); },
+  exact: (ask) => { const data = ask.photo.data.slice(); return askHost((id) => ({ kind: 'exact', id, req, ask: { ...ask, photo: { ...ask.photo, data } } }), [data]); },
+  traces: (photo, patch) => askHost((id) => ({ kind: 'judge', id, req, photo, patch }), [photo.data, patch.data]),
 });
 
 scope.onmessage = async ({ data }) => {
-  if (data.kind === 'filled' || data.kind === 'haired' || data.kind === 'folded') {
+  if (data.kind === 'filled' || data.kind === 'colored' || data.kind === 'haired' || data.kind === 'folded' || data.kind === 'exacted' || data.kind === 'judged') {
     const done = waiting.get(data.id) as ((v: unknown) => void) | undefined;
     waiting.delete(data.id);
-    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'haired' ? data.mask : data.fold);
+    done?.(data.kind === 'filled' ? data.pixels : data.kind === 'colored' ? data.patch : data.kind === 'haired' ? data.mask : data.kind === 'folded' ? data.fold : data.kind === 'exacted' ? data.done : data.shows);
     return;
   }
   const { req } = data;
   try {
-    if (data.kind === 'look') {
-      const look = lookAt(data.photo);
-      scope.postMessage({ kind: 'looked', req, look }, [look.pixels.buffer]);
-      return;
-    }
     const { works } = await playHand(data.photo, data.plan, portsFor(req), {
       things: data.things,
       onStroke: (_, index) => scope.postMessage({ kind: 'stroke', req, index }),

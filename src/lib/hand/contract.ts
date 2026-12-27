@@ -1,5 +1,6 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { grown, nearestOn, type PressedPoint } from './shape';
+import { EXACT_NAMES, EXACT_USES, type ExactUse } from './exactUses';
+import { cornersOf, grown, nearestOn, type HandRect, type PressedPoint } from './shape';
 import { HAND_SIGNS, signPath } from './signs';
 import type { HandPoint } from './snapPath';
 import { HANDWRITINGS, missingLetters, writtenPath } from './write';
@@ -9,12 +10,16 @@ import { HANDWRITINGS, missingLetters, writtenPath } from './write';
  * happen there. The app does the fine work: it feels for the exact edge or line, moves the real brush at full size and
  * measures what came of it. The list is closed: whatever is not named here is refused, in words the program can act on.
  */
-export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge', 'select'] as const;
+export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge', 'select', 'exact'] as const;
 export type HandTool = (typeof HAND_TOOLS)[number];
 
 /** What a stroke is drawn with; `fine` is even and clean. */
 export const HAND_PENS = ['fine', 'brush', 'marker', 'chalk'] as const;
 export type HandPen = (typeof HAND_PENS)[number];
+
+/** Real materials for `tint` when coloring a photo naturally: light stays untouched, shadows cool, lights warm. */
+export const HAND_NATURALS = ['skin', 'hair', 'wood', 'leaves', 'grass', 'sky', 'brick', 'denim', 'wool', 'paper', 'metal', 'wall', 'water', 'stone'] as const;
+export type HandNatural = (typeof HAND_NATURALS)[number];
 
 export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000, letters: 80 } as const;
 
@@ -52,6 +57,8 @@ export interface HandStroke {
   /** Lighten and darken: stops, or with `even` the part of what was measured, 1 being all of it. Everything else: 0 to 1. */
   readonly amount: number;
   readonly color: readonly [number, number, number];
+  /** Tint: real material behavior (cool shadows, warm lights, face zones, leaf variation, bounce light; light unchanged). */
+  readonly natural: HandNatural | null;
   /** Lighten and darken: measure across the rim how much light is missing, or too much, and give exactly that back. */
   readonly even: boolean;
   /** Clone: what the first point of the path copies. */
@@ -68,6 +75,8 @@ export interface HandStroke {
   readonly scale: number;
   /** The longer side of the whole photo: how far Blur and Sharpen reach goes by it, also where only a part of it is read. */
   readonly longSide: number;
+  /** One of the app's own tools, which finds its thing by itself: which one, and where on the photo. */
+  readonly exact?: { readonly use: ExactUse; readonly box: HandRect };
   /** Optional fields explicitly supplied by the caller (used to report ignored fields). */
   readonly given?: readonly HandField[];
 }
@@ -76,7 +85,9 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
+/** What a stroke with one of the app's own tools may say: no more than a person sets there. */
+const EXACT_FIELDS: ReadonlySet<string> = new Set(['tool', 'seen', 'use', 'box', 'amount']);
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge', 'select']);
 /** What can lay on a word, a sign or the mark of a pen. */
 const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darken']);
@@ -112,6 +123,21 @@ function reachOf(path: readonly HandPoint[], to: readonly HandPoint[], asked: nu
   return asked ? Math.max(asked, 3 * most) : Math.max(7 * most, 48 * scale);
 }
 
+/** A stroke with one of the app's own tools, or what is wrong with it. */
+function readExactStroke(s: Readonly<Record<string, unknown>>, seen: HandSeen, photo: Size): Omit<HandStroke, 'scale' | 'longSide'> | string {
+  const use = EXACT_NAMES.find((name) => name === s.use), extra = Object.keys(s).find((name) => s[name] !== undefined && !EXACT_FIELDS.has(name));
+  if (!use) return `"use" is one of ${EXACT_NAMES.join(', ')}.`;
+  if (extra) return `"${extra}" is not for exact: it takes "use", "box" and "amount".`;
+  if (s.amount !== undefined && !(EXACT_USES[use].amount && isNumber(s.amount, 0, 1))) return EXACT_USES[use].amount ? '"amount" is 0 (only plain ones) to 1 (faint ones too), 0.5 when not said.' : `"amount" is not for ${use}.`;
+  const b = s.box === undefined ? null : readDenseDataArray(s.box, 4), from = b?.length === 4 ? placed([b[0], b[1]], seen, false) : null;
+  if (s.box !== undefined && (!from || !isNumber(b![2], 1, 65_535) || !isNumber(b![3], 1, 65_535))) return '"box" is [x, y, width, height] in the picture. Without it the whole photo is searched.';
+  const box = from ? { x: from.x, y: from.y, w: b![2] as number * seen.box[2] / seen.size[0], h: b![3] as number * seen.box[3] / seen.size[1] } : { x: 0, y: 0, w: photo.width, h: photo.height };
+  return {
+    tool: 'exact', exact: { use, box }, amount: s.amount === undefined ? 0.5 : s.amount as number, path: cornersOf(box).map((p) => ({ ...p, press: 1 })),
+    pen: 'fine', drawn: null, area: true, thing: [], not: [], hold: 'none', size: 0, soft: 0, hair: 0, color: [0, 0, 0], natural: null, even: false, from: null, to: [], grow: null, taper: [0, 0], corners: true,
+  };
+}
+
 /** A plan as the photo needs it, or a sentence that says what to change. */
 export function readHandPlan(value: unknown, photo: Size): { readonly plan: HandPlan } | { readonly wrong: string } {
   const outer = readExactDataRecord(value, { required: ['strokes'], optional: ['seen'] });
@@ -131,6 +157,13 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const { box, size: shown } = seen, scale = box[2] / shown[0], maxScale = Math.max(scale, box[3] / shown[1]), place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
+    if (tool === 'exact') {
+      const read = readExactStroke(s, seen, photo);
+      if (typeof read === 'string') return wrong(read);
+      strokes.push({ ...read, scale, longSide: Math.max(photo.width, photo.height), given: FIELDS.filter((field) => s[field] !== undefined) });
+      continue;
+    }
+    if (s.use !== undefined || s.box !== undefined) return wrong('"use" and "box" are for exact.');
     const touches = (raw: unknown) => (raw === undefined ? [] : readDenseDataArray(raw, MOST_TOUCHES)?.map(place) ?? [null]), thing = touches(s.thing), not = touches(s.not);
     if (thing.includes(null) || not.includes(null)) return wrong(`"thing" and "not" are lists of up to ${MOST_TOUCHES} points [x, y]: on the thing, and on what stays as it is.`);
     const path = s.path === undefined ? [] : readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place), whole = path?.length === 0 && thing.length > 0;
@@ -172,6 +205,9 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
     if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
+    const natural = s.natural === undefined ? null : HAND_NATURALS.find((name) => name === s.natural);
+    if (s.natural !== undefined && tool !== 'tint') return wrong('"natural" is for tint.');
+    if (s.natural !== undefined && !natural) return wrong(`"natural" is one of ${HAND_NATURALS.join(', ')}.`);
     const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
@@ -187,6 +223,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       hair: s.hair === undefined ? 0 : s.hair as number * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
+      natural: natural ?? null,
       even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale, longSide: Math.max(photo.width, photo.height),
       given: FIELDS.filter((field) => s[field] !== undefined),
     });

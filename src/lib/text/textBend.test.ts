@@ -82,6 +82,11 @@ describe('text bend', () => {
     expect(built).toMatchObject({ position: { x: 100, y: 120 }, fontSize: 26, bend: { flip: true, start: 0.5 } });
     // On a closed line the words stand in the middle of its top.
     expect(buildTextPathBend(squareLoop, { letters: 8, fontSize: 12 }, { w: 800, h: 600 })!.bend.start).toBeCloseTo(0.125);
+    // Also when the line begins there, as an oval does, or at the right end of a flat top.
+    const diamond: VectorPath = { subpaths: [{ closed: true, anchors: [{ x: 200, y: 100 }, { x: 300, y: 200 }, { x: 200, y: 300 }, { x: 100, y: 200 }] }] };
+    expect(buildTextPathBend(diamond, { letters: 8, fontSize: 12 }, { w: 800, h: 600 })!.bend.start).toBeCloseTo(0);
+    const fromTopRight: VectorPath = { subpaths: [{ closed: true, anchors: [{ x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }, { x: 100, y: 100 }] }] };
+    expect(buildTextPathBend(fromTopRight, { letters: 8, fontSize: 12 }, { w: 800, h: 600 })!.bend.start).toBeCloseTo(0.875);
     // Words too large for a short line are made small enough to stand on it.
     expect(buildTextPathBend(reversed, { letters: 8, fontSize: 200 }, { w: 800, h: 600 })!.fontSize).toBeLessThan(60);
 

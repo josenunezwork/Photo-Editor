@@ -1,5 +1,5 @@
 import { coverAlong, type HandCover } from './shape';
-import { bandOf, type HandPhoto, type HandPoint } from './snapPath';
+import { bandOf, calmAlong, type HandPhoto, type HandPoint } from './snapPath';
 
 /** So many rows to both sides of one say what runs along beside the line there, and it is asked every so many rows. */
 const STRETCH = 60, EVERY = 8;
@@ -10,6 +10,9 @@ const EVEN = 0.4;
 /** Light that differs by less than this on the two sides changes across the line as a whole, as around a lamp, and is no trace of it. By more, another thing lies there. */
 const SLOPE = 0.06;
 
+/** Light that changes by more than this over two pixels of the seen picture is an edge of another thing, and so far along the line it is felt. */
+const EDGE = 0.055, NEAR = 12;
+
 /** Endpoints where center-to-side contrast collapses below this share of the line's middle have entered wider hardware. */
 const END_DROP = 0.35, END_MIN_CONTRAST = 0.05;
 
@@ -18,7 +21,13 @@ const END_DROP = 0.35, END_MIN_CONTRAST = 0.05;
  * there, the thin shade it throws or a bit of its own edge. A pole it touches or a leaf it crosses is not part of it: a
  * fill that may not see them cannot carry them on.
  */
-export function coverOfCable(photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): HandCover | null {
+export const coverOfCable = (photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): HandCover | null => coversOfCable(photo, line, wide, scale)?.() ?? null;
+
+/**
+ * The same cover, and wider ones: by `more` pixels on both sides wherever only open ground lies there, a shadow's soft
+ * light and no edge of another thing. Null where that is less than half of the line.
+ */
+export function coversOfCable(photo: HandPhoto, line: readonly HandPoint[], wide: number, scale: number): ((more?: number) => HandCover | null) | null {
   const fine = Math.min(3, Math.max(1, scale)), rim = wide / 2 + 1.25 * fine, start = Math.ceil(rim), room = Math.ceil(Math.max(5 * fine, 1.2 * wide)), gap = Math.ceil(3 * fine), most = start + room;
   const every = Math.max(2, wide / 6), { stations, normals, colors, n, k, middle } = bandOf(photo, line, false, most + gap, every);
   const light = (i: number, o: number) => colors[(i * k + middle + o) * 3]!;
@@ -73,6 +82,23 @@ export function coverOfCable(photo: HandPhoto, line: readonly HandPoint[], wide:
   }
   const kept = stations.slice(s0, s1), keptN = normals.slice(s0, s1), keptL = left.subarray(s0, s1), keptR = right.subarray(s0, s1);
   if (kept.length < 2) return null;
-  const size = keptL.reduce((widest, l, i) => Math.max(widest, l + keptR[i]!), 0);
-  return coverAlong(kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: (keptL[i]! + keptR[i]!) / size }; }), size, 1.5 * fine, photo);
+  return (more = 0) => {
+    const calm = more ? calmAlong(colors, n, k, false) : colors, near = Math.ceil(NEAR * fine / every);
+    let places = 0;
+    const edges = kept.map((_, i) => {
+      let sum = 0;
+      places = 0;
+      for (const [side, reach] of [[-1, keptL], [1, keptR]] as const) for (let o = 2 * fine; o <= more + fine; o += fine) {
+        const at = (j: number, off: number) => calm[(Math.min(n - 1, Math.max(0, s0 + i + j)) * k + middle + side * Math.min(middle, Math.round(reach[i]! + o + off))) * 3]!;
+        places += 1;
+        if (Math.hypot(at(0, fine) - at(0, -fine), (at(1, 0) - at(-1, 0)) * fine / every) > EDGE) sum += 1;
+      }
+      return sum;
+    });
+    // One edge blocks a stretch, single grains do not.
+    const extra = edges.map((_, i) => { const around = edges.slice(Math.max(0, i - near), i + near + 1); return around.reduce((sum, v) => sum + v, 0) * 10 <= around.length * places ? more : 0; });
+    if (more && extra.filter(Boolean).length * 2 < extra.length) return null;
+    const own = extra.map((by, i) => keptL[i]! + keptR[i]! + 2 * by), size = own.reduce((widest, v) => Math.max(widest, v), 0);
+    return coverAlong(kept.map((p, i) => { const off = (keptR[i]! - keptL[i]!) / 2; return { x: p.x + keptN[i]!.x * off, y: p.y + keptN[i]!.y * off, press: own[i]! / size }; }), size, 1.5 * fine, photo);
+  };
 }

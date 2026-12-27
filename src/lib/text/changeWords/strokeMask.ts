@@ -3,6 +3,8 @@ import type { Point } from '@/model/types';
 import type { PixelBox, Quad4, StrokeExtractionResult } from './types';
 
 const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinear(value / 255));
+/** What a line of about six letters near a click is worth when lines are looked for. */
+export const CLEARLY_WORDS = 2;
 /** How soft an edge is that only the pixels themselves soften, as the sigma of a blur. */
 export const PIXEL_SOFTNESS = Math.sqrt(1 / 12);
 
