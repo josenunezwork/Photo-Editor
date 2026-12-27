@@ -117,7 +117,7 @@ import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@
 import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, announceOpenRasterOpened, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
-import { inOpeningTurn, startScreenShows } from './openingTurn';
+import { hasPendingOpeningTurn, inOpeningTurn, showOpenFailure, startScreenShows, tabsAreBusy, untilTabsAreIdle } from './openingTurn';
 import { readDroppedFiles } from './readDroppedFiles';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -271,22 +271,15 @@ export interface DocumentLifecyclePorts {
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
 
-/**
- * A single photo opened from the Hub is shown there at once (`hubOpeningPhotoStore`); multi-file, folder and
- * project opens keep the Hub's status line. Settle with `settleHubPhotoOpen` in a `finally`.
- */
-function beginHubPhotoOpen(files: readonly File[]): object | null {
+/** Shows a single Hub-opened photo immediately and settles it once the open ends. */
+async function withHubPhotoOpen<T>(files: readonly File[], run: () => Promise<T>): Promise<T> {
   const state = useEditorStore.getState();
-  return files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
+  const token = files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
+  try { return await run(); } finally { settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen); }
 }
 
 /** What the person dropped onto. */
 interface DropPlace { readonly hubOpen: boolean; readonly intent: ReturnType<typeof imageImportIntent> }
-
-/** A closed Hub means the editor took over: the stage keeps the picture until its first frame. */
-function settleHubPhotoOpen(token: object | null): void {
-  settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
-}
 
 function publishDocumentTabsBusyToAppFrame(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
@@ -1495,9 +1488,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       afterPublished?: () => void;
       onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
       canDeferPaging?: boolean;
+      openingTurnOwned?: boolean;
     } = {},
   ): Promise<boolean> => {
+    const run = async (): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
+    while (options.openingTurnOwned && tabsAreBusy()) await untilTabsAreIdle();
     if (tabOperationBusyRef.current) {
       showToast('Another photo is still opening.', 'info');
       if (options.failureFeedback) options.failureFeedback.reported = true;
@@ -1517,6 +1513,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       opening?.step('opening');
       // The Web Lock may have queued behind automation. Re-check the local
       // fences only after it is acquired, before taking a source snapshot.
+      while (options.openingTurnOwned && tabsAreBusy()) {
+        await untilTabsAreIdle(opening?.signal);
+        if (opening?.signal.aborted) return false;
+      }
       if (tabOperationBusyRef.current) {
         showToast('Another photo is still opening.', 'info');
         if (options.failureFeedback) options.failureFeedback.reported = true;
@@ -1579,7 +1579,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (documentBefore) {
         capturedSource = captureLiveDocumentTab(previousTabId, capacityOptions);
         if (willPageSource) {
-          keepLoadedId = opening !== null && options.canDeferPaging !== false && compositorRef.current
+          keepLoadedId = opening !== null && options.canDeferPaging !== false && !hasPendingOpeningTurn() && compositorRef.current
             && paging?.canKeepLeavingPhotoLoaded(compositorRef.current, capturedSource, documentTabsRef.current) ? documentBefore.id : undefined;
           await pageSourceForTransition(capturedSource, keepLoadedId !== undefined);
         }
@@ -1685,7 +1685,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           options.origin?.name ? IO_COPY.openNamed(options.origin.name) : IO_COPY.openTab,
           options.origin?.kind === 'opened-file' ? options.origin.name : undefined,
         );
-        if (failureAction) showToast(message, 'error', failureAction);
+        if (options.origin || hasPendingOpeningTurn()) showOpenFailure(showToast, message, failureAction);
+        else if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
       if (options.failureFeedback) Object.assign(options.failureFeedback, { reported: true, reason: noDisplay?.message });
@@ -1723,7 +1724,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         } catch {
           // A lock advertised at capability-check time but rejected at acquisition
           // is a fail-closed condition: never retry the transition unlocked.
-          if (!opening?.signal.aborted) showToast(IO_COPY.openTab, 'error');
+          if (!opening?.signal.aborted) {
+            if (options.origin || hasPendingOpeningTurn()) showOpenFailure(showToast, IO_COPY.openTab);
+            else showToast(IO_COPY.openTab, 'error');
+          }
           if (options.failureFeedback) options.failureFeedback.reported = true;
           opened = false;
         }
@@ -1736,6 +1740,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
+    };
+    const canQueue = !options.openingTurnOwned && !options.executionGateAlreadyOwned && !options.transitionToken
+      && !options.retainBusyOnSuccess && !options.beforePending && !options.onPermanentPublication;
+    return canQueue ? inOpeningTurn(run) : run();
   }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
@@ -1766,6 +1774,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       const reportPlaceResult = async (): Promise<boolean> => {
         if (!executionGateAlreadyOwned) {
+          const targetId = useEditorStore.getState().document?.id;
+          if (options.openingTurnOwned && targetId && fullResolutionBlockReason(targetId) !== null) {
+            await awaitPendingFullResolutionUpgrade(targetId).catch(() => undefined);
+          }
           const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
           if (blocked) {
             showToast(blocked, 'info');
@@ -1812,6 +1824,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken,
         onPermanentPublication: options.onRepairPublication,
         canDeferPaging: options.canDeferPaging,
+        openingTurnOwned: options.openingTurnOwned,
         afterPublished: () => flushOpenPublicationEffects(publicationEffects),
       },
     );
@@ -2164,14 +2177,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [acquireTabBusy, activeDocumentTabIdRef, captureFileLossState, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
 
   /** Offers a copy of what fits. True when the copy opened. */
-  const openWhatFits = useCallback(async (file: File, kind: OversizedKind, refusal: SizeRefusal): Promise<boolean> => {
+  const openWhatFits = useCallback(async (file: File, kind: OversizedKind, refusal: SizeRefusal, openingTurnOwned?: boolean): Promise<boolean> => {
     try {
       const { openOversizedCopy } = await import('./oversizedOpen');
       return await openOversizedCopy(file, kind, refusal, {
-        compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport: restoreSavedViewport, showToast: showInstalledDocumentToast,
+        compositorRef,
+        runAsNewDocumentTab: (title, operation, opts) => runAsNewDocumentTab(title, operation, { ...opts, openingTurnOwned }),
+        setLoadedDocument, setViewport: restoreSavedViewport, showToast: showInstalledDocumentToast,
       });
     } catch (error) {
-      showToast(fileOpenFailure(error, IO_COPY.openTab, file.name), 'error');
+      showOpenFailure(showToast, fileOpenFailure(error, IO_COPY.openTab, file.name));
       return false;
     }
   }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, restoreSavedViewport, showInstalledDocumentToast, showToast]);
@@ -2193,8 +2208,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       canDeferPaging: options.canDeferPaging,
+      openingTurnOwned: options.openingTurnOwned,
     });
-    if (!opened) return refused.size ? openWhatFits(file, 'project', refused.size) : false;
+    if (!opened) return refused.size ? openWhatFits(file, 'project', refused.size, options.openingTurnOwned) : false;
 
     // Bind the exact capability only after this successful transition has
     // published the new tab/session. Never infer it from a name or from an
@@ -2222,9 +2238,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       canDeferPaging: options.canDeferPaging,
+      openingTurnOwned: options.openingTurnOwned,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
-    return refused.size ? openWhatFits(file, 'openraster', refused.size) : opened;
+    return refused.size ? openWhatFits(file, 'openraster', refused.size, options.openingTurnOwned) : opened;
   }, [openImageInDocumentTab, openOpenRaster, openWhatFits, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
@@ -2238,8 +2255,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       canDeferPaging: options.canDeferPaging,
+      openingTurnOwned: options.openingTurnOwned,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
-        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options, layeredTiff); } }
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, { ...options, openingTurnOwned: undefined }, layeredTiff); } }
         : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
@@ -3974,7 +3992,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
-      if (options.goToOpenTab && mode === 'open' && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
+      const runOpen = async (openOptions: BatchOpenFileOptions): Promise<OpenFileResult> => {
+      if (openOptions.goToOpenTab && mode === 'open' && switchDocumentTab && !useDocumentTabsStore.getState().busy) {
         const tabId = await tabShowingFile(file, handle);
         if (tabId) {
           clearHubOpenTransitionFrame();
@@ -4006,7 +4025,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         );
       }
       const refuseLayeredPlace = (): OpenFileResult => {
-        if (options.onOpenFailure) options.onOpenFailure(new LayeredPlaceRefusal(file.name));
+        if (openOptions.onOpenFailure) openOptions.onOpenFailure(new LayeredPlaceRefusal(file.name));
         else {
           showToast(placeLayeredRefusalMessage(file.name), 'error', {
             label: OPEN_IN_TAB_LABEL,
@@ -4017,13 +4036,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       };
       // Not for a batch, which would say it once per file.
       const noteIfAlsoInProject = (opened: boolean): void => {
-        if (!opened || !handle || !projectPhotoOpenersRef.current || !options.goToOpenTab || mode !== 'open' || options.onOpenFailure) return;
+        if (!opened || !handle || !projectPhotoOpenersRef.current || !openOptions.goToOpenTab || mode !== 'open' || openOptions.onOpenFailure) return;
         void import('@/ui/canvas/alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
           ...projectPhotoOpenersRef.current!, canAddDocumentTab: hasDocumentTabCapacity(documentTabsRef.current),
         }))).catch(() => undefined);
       };
       // A project archive shows its own progress.
-      const opening = options.executionGateAlreadyOwned || isProjectArchiveFileCandidate(file) ? null : beginOpening(file.name);
+      const opening = openOptions.executionGateAlreadyOwned || isProjectArchiveFileCandidate(file) ? null : beginOpening(file.name);
       try {
         if (file.size === 0) throw await explainedFailure(file, new Error('The file is empty.'));
 
@@ -4037,32 +4056,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
 
         if (isGimpshopProjectFile(file)) {
-          if (mode === 'place') {
-            return refuseLayeredPlace();
-          }
-
+          if (mode === 'place') return refuseLayeredPlace();
           // Only the exact picker/drop/recent capability passed with this file
           // may become its writable backing file. Filename lookup is unsafe:
           // two folders can both contain `poster.gates`.
-          const opened = await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
+          const opened = await openProjectInDocumentTab(file, { ...openOptions, recentCaptureToken }, handle);
           return createOpenFileResult(opened === true);
         }
 
         if (isOpenRasterFile(file)) {
-          if (mode === 'place') {
-            return refuseLayeredPlace();
-          }
-
-          const opened = await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
+          if (mode === 'place') return refuseLayeredPlace();
+          const opened = await openOpenRasterInDocumentTab(file, { ...openOptions, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
 
         if (isPhotoshopFileCandidate(file)) {
-          if (mode === 'place') {
-            return refuseLayeredPlace();
-          }
-
-          const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
+          if (mode === 'place') return refuseLayeredPlace();
+          const opened = await openPhotoshopInDocumentTab(file, { ...openOptions, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
 
@@ -4073,45 +4083,48 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           const readingLayers = mode === 'open' ? readEditorLayeredTiff(file, readMaxTextureSize) : null;
           const layeredTiff = await (readingLayers && opening ? opening.race(readingLayers) : readingLayers);
           if (layeredTiff) {
-            const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
+            const opened = await openPhotoshopInDocumentTab(file, { ...openOptions, recentCaptureToken }, layeredTiff);
             noteIfAlsoInProject(opened === true);
             return createOpenFileResult(opened === true);
           }
-          const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
+          const opened = await openImageInDocumentTab(file, mode, { ...openOptions, recentCaptureToken });
           noteIfAlsoInProject(opened === true);
           return createOpenFileResult(opened === true);
         }
-        if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
-        else showToast(unsupportedOpenFileMessage(file), 'error');
+        if (openOptions.onOpenFailure) openOptions.onOpenFailure(new UnsupportedOpenFile(file.name));
+        else showOpenFailure(showToast, unsupportedOpenFileMessage(file));
         return createOpenFileResult(false);
       } catch (error) {
         if (opening?.signal.aborted) return createOpenFileResult(false);
-        if (options.onOpenFailure) options.onOpenFailure(error);
-        else if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal);
-        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
+        if (openOptions.onOpenFailure) openOptions.onOpenFailure(error);
+        else if (error instanceof MemoryLimitRefusal) showMemoryLimit(showToast, error.refusal, mode === 'open' ? OPEN_BATCH_NOTICE_POLICY.subject : undefined);
+        else if (mode === 'open') showOpenFailure(showToast, fileOpenFailure(error, IO_COPY.openFile(file.name), file.name));
+        else showToast(fileOpenFailure(error, IO_COPY.placeFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
         opening?.end();
-        if (opening?.signal.aborted) options.onCancelled?.();
+        if (opening?.signal.aborted) openOptions.onCancelled?.();
         // The capture callback, not the presence of a File System Access
         // handle, is the only authority allowed to consume an admission. A
         // no-handle open can otherwise strand a token or suppress A's still
         // active same-name capture after B fails.
         const captureConsumed = recentCaptureToken
           && recentCaptureStatesRef.current.get(recentCaptureToken) === 'consumed';
-        if (recentCaptureToken) pendingHandlesRef.current.delete(recentCaptureToken);
         if (recentCaptureToken) {
+          pendingHandlesRef.current.delete(recentCaptureToken);
           if (!captureConsumed && recentId && recentAdmission) {
             recentCaptureStatesRef.current.delete(recentCaptureToken);
             retireFailedRecentAdmission(
               { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
-              recentId,
-              recentCaptureToken,
-              recentAdmission.previousLatestToken,
+              recentId, recentCaptureToken, recentAdmission.previousLatestToken,
             );
           }
         }
       }
+      };
+      return mode === 'open' && !options.executionGateAlreadyOwned && !options.openingTurnOwned
+        ? inOpeningTurn(() => runOpen({ ...options, openingTurnOwned: true }))
+        : runOpen(options);
   },
     [activeDocumentTabIdRef, activeRecentCaptureTokensRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, readMaxTextureSize, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
@@ -4124,10 +4137,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // summary notice is published here, after the last tab has opened.
   const openFileList = useCallback(async (
     files: File[],
-    options: OpenFileListOptions = {},
+    options: OpenFileListOptions & { readonly openingTurnOwned?: boolean } = {},
     handles: readonly (FileSystemFileHandle | null)[] = [],
     failures: OpenBatchFailure[] = [],
   ): Promise<void> => {
+    const runList = async (): Promise<void> => {
     const openable = files.flatMap((file, index) => {
       if (isOpenableFile(file)) return [{ file, handle: handles[index] ?? null }];
       failures.push({ name: file.name, reason: 'unsupported' });
@@ -4149,18 +4163,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         ...options,
         checkOpenRasterAppearance: false,
         goToOpenTab: true,
+        openingTurnOwned: true,
         canDeferPaging: index === lastTabOpenIndex ? undefined : false,
         onOpenFailure: (error) => {
           if (error instanceof PhotoDisplayRefusal) {
             noDisplay = true;
-            if (!error.told) showToast(error.message, 'error');
+            if (!error.told) showOpenFailure(showToast, error.message);
           } else failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
         },
         onCancelled: () => { cancelled = true; },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
-        await openFileByMode(file, 'open', options, handle ?? undefined);
+        await openFileByMode(file, 'open', { ...options, openingTurnOwned: true }, handle ?? undefined);
         continue;
       }
       // No other photo would open either, and that has been said.
@@ -4186,6 +4201,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (skipped > 0) {
       showToast(openTabLimitMessage(skipped, MAX_DOCUMENT_TABS), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
+    };
+    await (options.openingTurnOwned ? runList() : inOpeningTurn(runList));
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast, tabShowingFile]);
 
   // Every pick here opens in a tab of its own, so a full strip says so before the person hunts for a file.
@@ -4260,21 +4277,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const [first] = picked ?? [];
 
         if (picked && first && picked.length === 1) {
-          const openingPhoto = beginHubPhotoOpen([first.file]);
-          try {
-            await openFileByMode(first.file, 'open', { goToOpenTab: true }, first.handle);
-          } finally {
-            settleHubPhotoOpen(openingPhoto);
-          }
+          await inOpeningTurn(() => withHubPhotoOpen([first.file], () => openFileByMode(first.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, first.handle)));
         } else if (picked && picked.length > 1) {
           if (!picked.some(({ file }) => isOpenableFile(file))) {
-            showToast(nothingOpenableMessage(picked.map(({ file }) => file)), 'error');
+            showOpenFailure(showToast, nothingOpenableMessage(picked.map(({ file }) => file)));
           } else {
             await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
           }
         }
       } catch {
-        showToast(IO_COPY.openPickedFile, 'error');
+        showOpenFailure(showToast, IO_COPY.openPickedFile);
       }
 
       return;
@@ -4299,19 +4311,21 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (!(canOpenFileAgain(entry.name) && await openFileAgain(entry.name))) await openFilePicker();
       return;
     }
-    try {
-      const { readLinkedFileToOpen } = await import('@/lib/library/linkedFileToOpen');
-      const read = await readLinkedFileToOpen(source, entry.name);
-      if (read.kind !== 'file') return;
-      if (read.isLinkedFile && asset?.thumbnail && useEditorStore.getState().hubOpen) {
-        setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
+    await inOpeningTurn(async () => {
+      try {
+        const { readLinkedFileToOpen } = await import('@/lib/library/linkedFileToOpen');
+        const read = await readLinkedFileToOpen(source, entry.name);
+        if (read.kind !== 'file') return;
+        if (read.isLinkedFile && asset?.thumbnail && useEditorStore.getState().hubOpen) {
+          setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
+        }
+        const opened = await openFileByMode(read.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, read.handle);
+        if (!opened.opened) clearHubOpenTransitionFrame();
+      } catch {
+        clearHubOpenTransitionFrame();
+        showOpenFailure(showToast, IO_COPY.openPickedFile);
       }
-      const opened = await openFileByMode(read.file, 'open', { goToOpenTab: true }, read.handle);
-      if (!opened.opened) clearHubOpenTransitionFrame();
-    } catch {
-      clearHubOpenTransitionFrame();
-      showToast(IO_COPY.openPickedFile, 'error');
-    }
+    });
   }, [openFilePicker, openFileByMode, showToast]);
 
   const placeFiles = usePlaceFiles(openFileByMode, showToast);
@@ -4327,6 +4341,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
     { hubOpen: hubOpenAtDrop, intent }: DropPlace,
     intoFrame?: string,
+    openingTurnOwned = false,
   ): Promise<void> => {
     const fillsFrames = intent === 'place' && emptyPhotoFrames(useEditorStore.getState().document).length > 0;
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
@@ -4363,7 +4378,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           else showToast(EMPTY_FOLDER_MESSAGE, 'info');
         } else {
           // Beside a dropped folder, `files` may hold that folder's placeholder: count only the refused files.
-          showToast(nothingOpenableMessage(folderCount === 0 ? files : unsupported.map(({ name }) => ({ name, type: '' }))), 'error');
+          showOpenFailure(showToast, nothingOpenableMessage(folderCount === 0 ? files : unsupported.map(({ name }) => ({ name, type: '' }))));
         }
       }
 
@@ -4383,7 +4398,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && !isPhotoshopFileCandidate(file)
           ? 'place'
           : 'open',
-        { goToOpenTab: true, intoFrame: intoFrame ?? 'next' },
+        { goToOpenTab: true, intoFrame: intoFrame ?? 'next', openingTurnOwned },
         handle ?? undefined,
       );
       return;
@@ -4399,7 +4414,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // notice (see OPEN_BATCH_NOTICE_POLICY), never to the drop-time document.
     if (hasDirectory && openable.length === 1) {
       const { file, handle } = openable[0]!;
-      await openFileList([file], {}, [handle], tabFailures);
+      await openFileList([file], { openingTurnOwned }, [handle], tabFailures);
       return;
     }
     const singleFolderName =
@@ -4444,7 +4459,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       });
       return;
     }
-    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), tabFailures);
+    await openFileList(openable.map((entry) => entry.file), { openingTurnOwned }, openable.map((entry) => entry.handle), tabFailures);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, placeFiles, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.
@@ -4459,15 +4474,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const state = useEditorStore.getState();
     const hubOpen = startScreenShows();
     const place: DropPlace = { hubOpen, intent: openInTab ? 'open' : imageImportIntent({ document: state.document, hubOpen }) };
-    const open = async () => {
-      const openingPhoto = beginHubPhotoOpen(files);
-      try {
-        await routeCanvasDrop(files, handlePromises, place, intoFrame);
-      } finally {
-        settleHubPhotoOpen(openingPhoto);
-      }
-    };
-    await (place.intent === 'open' ? inOpeningTurn(open) : open());
+    await inOpeningTurn(() => withHubPhotoOpen(files, () => routeCanvasDrop(files, handlePromises, place, intoFrame, true)));
   }, [routeCanvasDrop]);
 
   const captureLibrarySnapshot = useCallback(async (
@@ -4521,6 +4528,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       transitionToken?: DocumentTransitionToken;
     } = {},
   ): Promise<OpenLibrarySnapshotResult> => {
+    const runHydrate = async (openingTurnOwned: boolean): Promise<OpenLibrarySnapshotResult> => {
     let header: Awaited<ReturnType<Awaited<ReturnType<typeof loadProjectDocuments>>['loadProjectDocumentSnapshotHeader']>>;
     const opening = tabOptions.executionGateAlreadyOwned ? null : beginOpening(title);
     const cancelled = { opened: false, reason: IO_COPY.openCancelled, failureReported: true } as const;
@@ -4609,7 +4617,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         throw error;
       }
-    }, { ...tabOptions, failureFeedback });
+    }, { ...tabOptions, failureFeedback, openingTurnOwned });
 
     if (opened) return { opened: true, fidelity: header.fidelity };
     if (opening?.signal.aborted) return cancelled;
@@ -4620,6 +4628,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } finally {
       opening?.end();
     }
+    };
+    const canQueue = !tabOptions.executionGateAlreadyOwned && !tabOptions.transitionToken && !tabOptions.retainBusyOnSuccess;
+    return canQueue ? inOpeningTurn(() => runHydrate(true)) : runHydrate(false);
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, showToast, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
@@ -4742,7 +4753,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const openable = files.filter(isOpenableFile);
     const [first] = openable;
     if (!first) {
-      if (files.length > 0) showToast(nothingOpenableMessage(files), 'error');
+      if (files.length > 0) showOpenFailure(showToast, nothingOpenableMessage(files));
       return;
     }
 
@@ -4768,14 +4779,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (files.length === 1) {
-      const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
-      const showFrame = mode === 'place' ? framePlaced() : null;
-      try {
-        await openFileByMode(first, mode, { intoFrame: 'next' });
-        showFrame?.();
-      } finally {
-        settleHubPhotoOpen(openingPhoto);
+      if (mode === 'open') {
+        await inOpeningTurn(() => withHubPhotoOpen(files, () => openFileByMode(first, 'open', { intoFrame: 'next', openingTurnOwned: true })));
+        return;
       }
+      const showFrame = mode === 'place' ? framePlaced() : null;
+      await openFileByMode(first, mode, { intoFrame: 'next' });
+      showFrame?.();
       return;
     }
     // With no document to place into, several files open as tabs, as File > Open would.

@@ -8,7 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { hubOpeningPhotoBox, resetHubOpeningPhotoForTests } from '@/ui/hub/hubOpeningPhotoStore';
 import { LAUNCHED_FILES_COPY, receiveLaunchedFiles, type LaunchedFileActions } from './launchedFiles';
-import { dropWaitsItsTurn, inOpeningTurn } from './openingTurn';
+import { dropWaitsItsTurn, inOpeningTurn, isOpenShortcut } from './openingTurn';
 import { OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES } from './openImportCopy';
 
 /** Holds launches until a consumer is set, as the browser does. */
@@ -66,6 +66,16 @@ describe('photos dropped on the start screen while another opens', () => {
     expect(opened).toEqual(['first', 'second']);
     useEditorStore.setState({ hubOpen: false });
     expect(dropWaitsItsTurn(drop)).toBe(false);
+    // Plain single-image drops, Option+drop, multi-file drops, layered/project files, and folder drops all wait their turn even after Start closes.
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.jpg')] } }))).toBe(true);
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { altKey: true, dataTransfer: { types: ['Files'] } }))).toBe(true);
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'], files: [new File(['a'], 'a.jpg'), new File(['b'], 'b.jpg')] } }))).toBe(true);
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'], files: [new File(['a'], 'poster.psd')] } }))).toBe(true);
+    expect(dropWaitsItsTurn(Object.assign(new Event('drop'), { dataTransfer: { types: ['Files'], files: [], items: [{ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true }) }] } }))).toBe(true);
+    // Cmd+O / Ctrl+O passes the busy fence to open the file picker and queue the next photo.
+    expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', metaKey: true }))).toBe(true);
+    expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true }))).toBe(true);
+    expect(isOpenShortcut(new KeyboardEvent('keydown', { key: 'o', metaKey: true, shiftKey: true }))).toBe(false);
   });
 });
 

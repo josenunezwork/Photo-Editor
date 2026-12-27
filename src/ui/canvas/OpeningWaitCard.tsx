@@ -8,12 +8,12 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { useOpeningWait } from '@/ui/primitives/useOpeningWait';
 
-import { dropWaitsItsTurn } from './hooks/openingTurn';
+import { dropWaitsItsTurn, isOpenShortcut } from './hooks/openingTurn';
 import { OPENING_WAIT_COPY as COPY } from './openingWaitCopy';
 
-/** What the document fence lets through while a photo opens: a press on the card, the Escape that answers it, and the next drop. */
+/** What the document fence lets through while a photo opens: a press on the card, the Escape that answers it, Cmd+O, and the next drop. */
 export function reachesOpeningWaitCard(event: Event): boolean {
-  if (dropWaitsItsTurn(event)) return true;
+  if (dropWaitsItsTurn(event) || isOpenShortcut(event)) return true;
   if (getOpeningWait() === null) return false;
   if (event instanceof KeyboardEvent && event.key === 'Escape') return true;
   return event.target instanceof Element && event.target.closest('[data-opening-wait]') !== null;
