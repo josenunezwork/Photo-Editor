@@ -126,31 +126,18 @@ function CalendarBody({ mode, editCalendarId, formId, choosePhotosRef, initialOp
   const layout = useMemo(() => computeCalendarPageLayout(spec, safeIdx), [safeIdx, spec]);
   const activePhoto = spec.design === 'poster' ? (orderMode === 'manual' ? slots[0] ?? null : slots[0] ?? slots.find((p): p is PoolPhoto => p !== null) ?? null) : (slots[safeIdx] ?? null);
   const datedCount = useMemo(() => pool.filter((p) => typeof p.capturedAt === 'number').length, [pool]);
-  const placedSlots = useMemo(() => (spec.design === 'poster' ? [activePhoto] : slots.slice(0, totalPages)), [activePhoto, slots, spec.design, totalPages]);
-  const uniquePlaced = useMemo(() => {
-    const seen = new Set<string>();
-    const out: PoolPhoto[] = [];
-    for (const p of placedSlots) {
-      if (p && !seen.has(p.key)) { seen.add(p.key); out.push(p); }
-    }
-    return out;
-  }, [placedSlots]);
-  const diskPhotos = useMemo(() => uniquePlaced.filter((p) => Boolean(p.file)).length, [uniquePlaced]);
+  const uniqueSlots = useMemo(() => [...new Map(slots.flatMap((p) => (p ? [[p.key, p] as const] : []))).values()], [slots]);
+  const diskPhotos = useMemo(() => uniqueSlots.filter((p) => Boolean(p.file)).length, [uniqueSlots]);
   const initialSlotKeys = useMemo(() => {
-    if (mode === 'edit') {
-      if (!initialEditSlots) return null;
-      return spec.design === 'poster' ? [initialEditSlots[0] ?? null] : initialEditSlots.slice(0, totalPages);
-    }
-    if (spec.design === 'poster') return [initialOpenPhotos[0]?.key ?? null];
-    return assignPhotosToCalendarSlots(initialOpenPhotos, spec.year, spec.startMonth, 'date-taken')
-      .slice(0, totalPages)
+    if (mode === 'edit') return initialEditSlots;
+    return assignPhotosToCalendarSlots(initialOpenPhotos, spec.year, spec.startMonth, orderMode === 'chosen' ? 'chosen' : 'date-taken')
       .map((p) => p?.key ?? null);
-  }, [initialEditSlots, initialOpenPhotos, mode, spec.design, spec.startMonth, spec.year, totalPages]);
+  }, [initialEditSlots, initialOpenPhotos, mode, orderMode, spec.startMonth, spec.year]);
   const slotsChanged = useMemo(
-    () => Boolean(initialSlotKeys && placedSlots.some((p, i) => (p?.key ?? null) !== (initialSlotKeys[i] ?? null))),
-    [initialSlotKeys, placedSlots],
+    () => Boolean(initialSlotKeys && slots.some((p, i) => (p?.key ?? null) !== (initialSlotKeys[i] ?? null))),
+    [initialSlotKeys, slots],
   );
-  const focusChanged = useMemo(() => uniquePlaced.some((p) => reframedKeys.has(p.key)), [reframedKeys, uniquePlaced]);
+  const focusChanged = useMemo(() => uniqueSlots.some((p) => reframedKeys.has(p.key)), [reframedKeys, uniqueSlots]);
   const specChanged = useMemo(() => Boolean(mode === 'edit' && existing && JSON.stringify(spec) !== JSON.stringify(existing.spec)), [existing, mode, spec]);
 
   useEffect(() => {
@@ -324,7 +311,7 @@ function CalendarBody({ mode, editCalendarId, formId, choosePhotosRef, initialOp
                 <span className="text-[12px] text-secondary">Year</span>
                 <div className="flex items-center gap-1.5">
                   <button aria-label="Previous year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.max(1900, p.year - 1) }))} type="button"><ChevronLeft aria-hidden="true" size={14} /></button>
-                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" inputMode="numeric" max={2199} min={1900} onBlur={() => setYearDraft(spec.year.toString())} onChange={(e) => { const raw = e.target.value; setYearDraft(raw); const v = Number.parseInt(raw, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} type="number" value={yearDraft} />
+                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" data-draft-active={yearDraft !== spec.year.toString() ? 'true' : undefined} inputMode="numeric" max={2199} min={1900} onBlur={() => setYearDraft(spec.year.toString())} onChange={(e) => { const raw = e.target.value; setYearDraft(raw); const v = Number.parseInt(raw, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} onKeyDown={(e) => { if (e.key === 'Escape' && yearDraft !== spec.year.toString()) { e.preventDefault(); e.stopPropagation(); setYearDraft(spec.year.toString()); } }} type="number" value={yearDraft} />
                   <button aria-label="Next year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.min(2199, p.year + 1) }))} type="button"><ChevronRight aria-hidden="true" size={14} /></button>
                 </div>
               </div>
