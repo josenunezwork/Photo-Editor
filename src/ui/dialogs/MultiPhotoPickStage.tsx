@@ -50,7 +50,7 @@ export function PhotoWorkProgress({ beside = false, progress }: {
 function SmallPicture({ photo }: { readonly photo: ChosenPhoto }) {
   const [broken, setBroken] = useState(false);
   return photo.url && !broken ? (
-    <img alt="" className="block h-full w-full object-cover" draggable={false} onError={() => setBroken(true)} src={photo.url} />
+    <img alt="" className="block h-full w-full object-cover" decoding="async" draggable={false} onError={() => setBroken(true)} src={photo.url} />
   ) : (
     <span className="grid h-full w-full place-items-center overflow-hidden px-0.5 text-center text-[11px] leading-tight text-secondary">
       <span className="line-clamp-2 break-words">{shortName(photo.name)}</span>

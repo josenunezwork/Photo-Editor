@@ -478,6 +478,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       for (const path of [
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/segmentation/thingOrPerson.ts',
+        'src/lib/automation/generalImage/methodLocalPaperSubject.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
         'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
@@ -1220,6 +1221,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/localResizeRequest.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-ask-rules'],
@@ -1471,9 +1473,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCloserOutline.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalContactShadow.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalPaperSubject.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPrintedPanel.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-engine', 'agent-image-core'],
@@ -1832,6 +1836,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts': ['agent-leaf', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/namedThing.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/RegionRectangleDraft.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -2755,7 +2760,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 });
 
 it('keeps shared local method pixel helpers in the set worker graph', () => {
-  for (const file of ['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
+  for (const file of ['methodLocalCastShadow', 'methodLocalContactShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
   }
 });

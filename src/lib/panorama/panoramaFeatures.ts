@@ -208,8 +208,10 @@ export function extractPanoramaFeatures(
     const sxy = blur5({ data: ixy, width: w, height: h }).data;
 
     // 2. Brown & Lowe harmonic-mean Harris corner response: det(M) / (tr(M) + eps).
+    // Collect down to a soft floor so low-contrast bokeh/wall/sky shots still retain usable corners
+    // when strong corners (> 1.8e-5) are scarce, while per-cell sorting still picks strong corners first.
     const resp = new Float32Array(w * h);
-    const minResp = 1.8e-5;
+    const minResp = 2.0e-6;
     for (let y = border; y < h - border; y += 1) {
       const row = y * w;
       for (let x = border; x < w - border; x += 1) {
@@ -218,7 +220,7 @@ export function extractPanoramaFeatures(
         const b = syy[idx]!;
         const c = sxy[idx]!;
         const tr = a + b;
-        if (tr < 1e-5) continue;
+        if (tr < 2e-6) continue;
         const r = (a * b - c * c) / (tr + 1e-6);
         if (r > minResp) resp[idx] = r;
       }
@@ -278,24 +280,27 @@ export function extractPanoramaFeatures(
       cellLists.push(kept);
     }
 
-    // Round-robin fill up to `quota`, taking 2 points per round from outer 20% columns so narrow overlaps stay rich.
+    // Round-robin fill up to `quota`: strong corners (>= 1.8e-5) fill first so textured subjects never lose budget
+    // to smooth-wall sensor grain; sparse/plain/bokeh shots then backfill remaining slots from fainter corners.
     const picked: { x: number; y: number; s: number }[] = [];
     const cursor = new Int32Array(cells.length);
-    let progressed = true;
-    while (picked.length < quota && progressed) {
-      progressed = false;
-      for (let cy = 0; cy < gridY && picked.length < quota; cy += 1) {
-        for (let cx = 0; cx < gridX && picked.length < quota; cx += 1) {
-          const ci = cy * gridX + cx;
-          const list = cellLists[ci]!;
-          const isOuterStrip = cx <= 1 || cx >= gridX - 2;
-          const takes = isOuterStrip ? 2 : 1;
-          for (let t = 0; t < takes && picked.length < quota; t += 1) {
-            const idx = cursor[ci]!;
-            if (idx < list.length) {
-              picked.push(list[idx]!);
-              cursor[ci] = idx + 1;
-              progressed = true;
+    for (const minStrength of [1.8e-5, 0]) {
+      let progressed = true;
+      while (picked.length < quota && progressed) {
+        progressed = false;
+        for (let cy = 0; cy < gridY && picked.length < quota; cy += 1) {
+          for (let cx = 0; cx < gridX && picked.length < quota; cx += 1) {
+            const ci = cy * gridX + cx;
+            const list = cellLists[ci]!;
+            const isOuterStrip = cx <= 1 || cx >= gridX - 2;
+            const takes = isOuterStrip ? 2 : 1;
+            for (let t = 0; t < takes && picked.length < quota; t += 1) {
+              const idx = cursor[ci]!;
+              if (idx < list.length && list[idx]!.s >= minStrength) {
+                picked.push(list[idx]!);
+                cursor[ci] = idx + 1;
+                progressed = true;
+              }
             }
           }
         }
@@ -373,7 +378,7 @@ export function extractPanoramaFeatures(
         varSum += d * d;
       }
       const std = Math.sqrt(varSum / DESC_LEN);
-      if (std < 0.004) continue;
+      if (std < 0.0028) continue;
       const invStd = 1 / std;
       // Clamp normalized values to [-2.8, 2.8] and re-normalize to unit L2 norm (SIFT-style nonlinear light invariance).
       let normSq = 0;
@@ -478,31 +483,68 @@ export function fitHomographyDlt(matches: readonly PointMatch[], indices: readon
   ];
 }
 
-/** Rejects folded, inverted, horizon-crossing, or wildly sheared homographies. */
-function isSaneHomography(H: Homography, w1: number, h1: number, w2: number, h2: number): boolean {
-  // Check orientation & local Jacobian determinant at 5 points of image 1.
-  const pts = [
-    { x: w1 * 0.5, y: h1 * 0.5 },
-    { x: w1 * 0.15, y: h1 * 0.15 },
-    { x: w1 * 0.85, y: h1 * 0.15 },
-    { x: w1 * 0.85, y: h1 * 0.85 },
-    { x: w1 * 0.15, y: h1 * 0.85 },
-  ];
+/**
+ * Rejects folded, inverted, horizon-crossing, or wildly sheared homographies.
+ * Evaluates projective depth and Jacobian determinant ONLY on actual overlap/correspondence points
+ * (never on far non-overlapping corners of image 1, which on wide-angle 24-32 mm rotations lie 70-90 deg
+ * off image 2's optical axis and legitimately have large Jacobian stretch or negative w outside image 2).
+ */
+function isSaneHomography(
+  H: Homography,
+  w1: number,
+  h1: number,
+  w2: number,
+  h2: number,
+  samplePts?: readonly PointMatch[],
+): boolean {
   const expectedAreaScale = (w2 * h2) / Math.max(1, w1 * h1);
-  for (const p of pts) {
-    const w = H[6] * p.x + H[7] * p.y + H[8];
-    if (!Number.isFinite(w) || w <= 0.12) return false;
-    const px = (H[0] * p.x + H[1] * p.y + H[2]) / w;
-    const py = (H[3] * p.x + H[4] * p.y + H[5]) / w;
+  const checkPoint = (x: number, y: number, minDet: number, maxDet: number): boolean => {
+    const w = H[6] * x + H[7] * y + H[8];
+    if (!Number.isFinite(w) || w <= 0.1) return false;
+    const px = (H[0] * x + H[1] * y + H[2]) / w;
+    const py = (H[3] * x + H[4] * y + H[5]) / w;
     const j00 = (H[0] - H[6] * px) / w;
     const j01 = (H[1] - H[7] * px) / w;
     const j10 = (H[3] - H[6] * py) / w;
     const j11 = (H[4] - H[7] * py) / w;
     const det = j00 * j11 - j01 * j10;
     const relDet = det / expectedAreaScale;
-    if (!Number.isFinite(relDet) || relDet < 0.2 || relDet > 5.0) return false;
+    return Number.isFinite(relDet) && relDet >= minDet && relDet <= maxDet;
+  };
+
+  if (samplePts && samplePts.length > 0) {
+    // 4-point chirality check: reject twisted / reflected quads before checking inliers.
+    if (samplePts.length === 4) {
+      const [p0, p1, p2, p3] = samplePts as [PointMatch, PointMatch, PointMatch, PointMatch];
+      const cross = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const s1a = cross(p0.x1, p0.y1, p1.x1, p1.y1, p2.x1, p2.y1);
+      const s2a = cross(p0.x2, p0.y2, p1.x2, p1.y2, p2.x2, p2.y2);
+      const s1b = cross(p0.x1, p0.y1, p2.x1, p2.y1, p3.x1, p3.y1);
+      const s2b = cross(p0.x2, p0.y2, p2.x2, p2.y2, p3.x2, p3.y2);
+      if (s1a * s2a <= 0 || s1b * s2b <= 0) return false;
+    }
+    const stride = Math.max(1, Math.floor(samplePts.length / 16));
+    for (let i = 0; i < samplePts.length; i += stride) {
+      if (!checkPoint(samplePts[i]!.x1, samplePts[i]!.y1, 0.12, 8.5)) return false;
+    }
   }
-  return true;
+
+  // Verify every grid point of image 1 that actually projects inside image 2 is well-behaved (no overlap folding).
+  let insideCount = 0;
+  for (let gy = 0; gy < 5; gy += 1) {
+    const y = ((gy + 0.5) / 5) * h1;
+    for (let gx = 0; gx < 5; gx += 1) {
+      const x = ((gx + 0.5) / 5) * w1;
+      const w = H[6] * x + H[7] * y + H[8];
+      if (!Number.isFinite(w) || w <= 0.05) continue;
+      const px = (H[0] * x + H[1] * y + H[2]) / w;
+      const py = (H[3] * x + H[4] * y + H[5]) / w;
+      if (px < 0 || py < 0 || px >= w2 || py >= h2) continue;
+      insideCount += 1;
+      if (!checkPoint(x, y, 0.10, 10.0)) return false;
+    }
+  }
+  return insideCount >= 1;
 }
 
 /** Refines a homography on inliers using Cauchy-weighted Levenberg-Marquardt minimizing forward reprojection error. */
@@ -594,7 +636,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Estimates geometric overlap area fraction and photometric ZNCC for a candidate homography `H: i -> j`. */
+/** Estimates geometric overlap area fraction, raw photometric ZNCC, and vignetting-invariant high-pass ZNCC for `H: i -> j`. */
 function measureOverlapAndZncc(
   grayI: GrayFloatImage,
   grayJ: GrayFloatImage,
@@ -603,7 +645,7 @@ function measureOverlapAndZncc(
   featWidthJ: number,
   featHeightJ: number,
   hIJ: Homography,
-): { readonly overlapFraction: number; readonly zncc: number } {
+): { readonly overlapFraction: number; readonly zncc: number; readonly hpZncc: number } {
   const { data: dI, width: wI, height: hI } = grayI;
   const { data: dJ, width: wJ, height: hJ } = grayJ;
   const sxI = featWidthI / wI;
@@ -611,6 +653,7 @@ function measureOverlapAndZncc(
   const invSxJ = wJ / featWidthJ;
   const invSyJ = hJ / featHeightJ;
   const stride = Math.max(2, Math.floor(Math.max(wI, hI) / 72));
+  const hpStep = 3;
   let totalI = 0;
   let inside = 0;
   let sumI = 0;
@@ -618,6 +661,10 @@ function measureOverlapAndZncc(
   let sumII = 0;
   let sumJJ = 0;
   let sumIJ = 0;
+  let hpCount = 0;
+  let hpII = 0;
+  let hpJJ = 0;
+  let hpIJ = 0;
   for (let y = 1; y < hI - 1; y += stride) {
     const row = y * wI;
     const fy = y * syI;
@@ -626,8 +673,11 @@ function measureOverlapAndZncc(
       const fx = x * sxI;
       const w = hIJ[6] * fx + hIJ[7] * fy + hIJ[8];
       if (w <= 1e-4) continue;
-      const u = ((hIJ[0] * fx + hIJ[1] * fy + hIJ[2]) / w) * invSxJ;
-      const v = ((hIJ[3] * fx + hIJ[4] * fy + hIJ[5]) / w) * invSyJ;
+      const invW = 1 / w;
+      const px = (hIJ[0] * fx + hIJ[1] * fy + hIJ[2]) * invW;
+      const py = (hIJ[3] * fx + hIJ[4] * fy + hIJ[5]) * invW;
+      const u = px * invSxJ;
+      const v = py * invSyJ;
       if (u < 1 || v < 1 || u >= wJ - 2 || v >= hJ - 2) continue;
       inside += 1;
       const vi = dI[row + x]!;
@@ -637,6 +687,29 @@ function measureOverlapAndZncc(
       sumII += vi * vi;
       sumJJ += vj * vj;
       sumIJ += vi * vj;
+      // Local high-pass residual is invariant to opposing corner vignetting ramps on plain walls/skies;
+      // warp image J's stencil through the local Jacobian of hIJ so both stencils cover the same scene footprint.
+      if (x >= hpStep && x < wI - hpStep && y >= hpStep && y < hI - hpStep) {
+        const dux = (hIJ[0] - hIJ[6] * px) * invW * sxI * invSxJ * hpStep;
+        const dvx = (hIJ[3] - hIJ[6] * py) * invW * sxI * invSyJ * hpStep;
+        const duy = (hIJ[1] - hIJ[7] * px) * invW * syI * invSxJ * hpStep;
+        const dvy = (hIJ[4] - hIJ[7] * py) * invW * syI * invSyJ * hpStep;
+        const maxDu = Math.max(Math.abs(dux), Math.abs(duy));
+        const maxDv = Math.max(Math.abs(dvx), Math.abs(dvy));
+        if (u - maxDu >= 1 && u + maxDu < wJ - 2 && v - maxDv >= 1 && v + maxDv < hJ - 2) {
+          const hi = vi - 0.25 * (dI[row + x - hpStep]! + dI[row + x + hpStep]! + dI[(y - hpStep) * wI + x]! + dI[(y + hpStep) * wI + x]!);
+          const hj = vj - 0.25 * (
+            sampleBilinear(dJ, wJ, hJ, u - dux, v - dvx)
+            + sampleBilinear(dJ, wJ, hJ, u + dux, v + dvx)
+            + sampleBilinear(dJ, wJ, hJ, u - duy, v - dvy)
+            + sampleBilinear(dJ, wJ, hJ, u + duy, v + dvy)
+          );
+          hpCount += 1;
+          hpII += hi * hi;
+          hpJJ += hj * hj;
+          hpIJ += hi * hj;
+        }
+      }
     }
   }
   const fracI = totalI > 0 ? inside / totalI : 0;
@@ -673,7 +746,11 @@ function measureOverlapAndZncc(
     const vJ = sumJJ / inside - mJ * mJ;
     if (vI > 1e-5 && vJ > 1e-5) zncc = (sumIJ / inside - mI * mJ) / Math.sqrt(vI * vJ);
   }
-  return { overlapFraction, zncc };
+  let hpZncc = 0;
+  if (hpCount >= 24 && hpII > 1e-5 && hpJJ > 1e-5) {
+    hpZncc = hpIJ / Math.sqrt(hpII * hpJJ);
+  }
+  return { overlapFraction, zncc, hpZncc };
 }
 
 /** Cosine similarity between two coarse image histograms (for honest failure reporting). */
@@ -806,8 +883,9 @@ export function matchFeaturePair(
     }
     if (!ok) continue;
 
+    const samplePts = [tentative[sampleIdx[0]!]!, tentative[sampleIdx[1]!]!, tentative[sampleIdx[2]!]!, tentative[sampleIdx[3]!]!];
     const H = fitHomographyDlt(tentative, sampleIdx);
-    if (!H || !isSaneHomography(H, featI.width, featI.height, featJ.width, featJ.height)) continue;
+    if (!H || !isSaneHomography(H, featI.width, featI.height, featJ.width, featJ.height, samplePts)) continue;
     const Hinv = invertHomography(H);
     if (!Hinv) continue;
 
@@ -864,7 +942,7 @@ export function matchFeaturePair(
   let refinedH = fitHomographyDlt(tentative, bestInlierIdx) ?? bestH;
   const initialInliers = bestInlierIdx.map((idx) => tentative[idx]!);
   refinedH = refineHomographyLm(refinedH, initialInliers);
-  if (!isSaneHomography(refinedH, featI.width, featI.height, featJ.width, featJ.height)) {
+  if (!isSaneHomography(refinedH, featI.width, featI.height, featJ.width, featJ.height, initialInliers)) {
     return { ...empty, rejectReason: 'parallax' };
   }
 
@@ -897,7 +975,7 @@ export function matchFeaturePair(
     }
   }
 
-  const { overlapFraction, zncc } = measureOverlapAndZncc(
+  const { overlapFraction, zncc, hpZncc } = measureOverlapAndZncc(
     grayI,
     grayJ,
     featI.width,
@@ -908,13 +986,14 @@ export function matchFeaturePair(
   );
   const nIn = finalInliers.length;
   const probMin = Math.max(9, 5.5 + 0.18 * overlapTentative);
+  const effectiveZncc = Math.max(zncc, hpZncc);
 
   // A person is told to overlap by a fifth; an eighth still joins well.
-  if (overlapFraction < 0.12) return { ...empty, rejectReason: nIn >= 8 && zncc > 0.25 ? 'too-little-overlap' : 'unrelated' };
+  if (overlapFraction < 0.12) return { ...empty, rejectReason: nIn >= 8 && effectiveZncc > 0.25 ? 'too-little-overlap' : 'unrelated' };
 
   // Reject strong parallax or bogus matches (low photometric correlation + weak inlier consistency).
   const geomValid = nIn >= probMin && medianErrorPx <= threshPx * 0.85;
-  const photoValid = zncc >= 0.35 || (zncc >= 0.18 && nIn >= Math.max(18, probMin * 1.4));
+  const photoValid = effectiveZncc >= 0.35 || (effectiveZncc >= 0.18 && nIn >= Math.max(18, probMin * 1.4));
   const matched = geomValid && photoValid;
 
   let rejectReason: PairwiseMatchResult['rejectReason'] = 'none';

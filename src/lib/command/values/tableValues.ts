@@ -113,10 +113,14 @@ const suffix = (kind: Kind, unit: string, spec: Spec): string => (kind === 'leng
 /** The scale as a person sees it. */
 const onScale = (kind: Kind, value: number): number => (kind === 'share' ? value * 100 : kind === 'half-turn' ? Math.round(value * 1800) / 10 : kind === 'level' ? Math.round(value * 255) : value);
 
+/** "RGB 200 180 90", "200, 180, 90 in rgb" and "240 red 230 green 210 blue"; three figures without such a word may be anything. */
+const MIXED = /\brgb\W{0,3}(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\b|\b(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3}) (?:in |as )?rgb\b|\b(\d{1,3}) red\W+(?:and )?(\d{1,3}) green\W+(?:and )?(\d{1,3}) blue\b/u;
 /** `name` is what a button shows: the person's own word, or their #1a2b3c. */
 export function readColor(text: string): Readonly<{ hex: string; said: string; name: string }> | null {
   const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/u.exec(text)?.[1];
   if (hex) { const full = hex.length === 3 ? [...hex].map(digit => digit + digit).join('') : hex; return { hex: `#${full}`, said: full, name: `#${full}` }; }
+  const mix = MIXED.exec(text)?.slice(1).filter(Boolean).map(Number);
+  if (mix?.length === 3 && mix.every(part => part <= 255)) { const full = mix.map(part => part.toString(16).padStart(2, '0')).join(''); return { hex: `#${full}`, said: full, name: `#${full}` }; }
   const words = text.replace(/gr[ae]y/gu, 'gray').replace(/[- ]colou?red\b/gu, '').match(/[a-z]+/gu) ?? [];
   for (const length of [2, 1]) for (let at = 0; at + length <= words.length; at += 1) {
     const name = words.slice(at, at + length).join(' ');

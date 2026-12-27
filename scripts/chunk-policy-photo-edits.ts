@@ -554,6 +554,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Ask's cut-out object finder one-time download line in Ask's rail.
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
+    'src/ui/automation/agentRun/creative/partner/namedThing.ts',
   ],
   // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
   'menu-rare-auto-lens-correction': [

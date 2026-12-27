@@ -107,3 +107,12 @@ describe('resolveAskBackReferenceV1', () => {
       .toBe('A little less blur on the background (6.4 px).');
   });
 });
+
+describe('words that go back further than one step', () => {
+  it.each(['start over', 'reset', 'undo everything', 'go back to the first one'])('leaves "%s" to Ask, which goes back to what is kept or to the first draft', words => {
+    expect(resolveAskBackReferenceV1(words, ['brighter', 'Make it warmer'], { unkeptCount: 2 })).toBe(words);
+  });
+  it('still reads an everyday take-back as one step', () => {
+    expect(resolveAskBackReferenceV1('no wait, change it back', ['brighter'], { unkeptCount: 1 })).toBe('undo that');
+  });
+});

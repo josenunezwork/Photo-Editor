@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askedValuesFor, clearAskedValues, handOverAskedValues } from './askedValues';
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandForFigures, readCommandValues } from './commandValues';
+import { splitWishes } from './steps/splitWishes';
+import { asTyped, readSaidWords } from './values/spokenWords';
+import { readColor } from './values/tableValues';
 
 const command = (id: string, title: string): PaletteCommand => ({ id, title, group: 'Image', enabled: true, run: () => undefined });
 const size = command('editor.image.image-size', 'Image Size'), canvas = command('editor.image.canvas-size', 'Canvas Size');
@@ -59,6 +62,14 @@ describe('the figures of a sentence', () => {
     expect(commandForFigures(all, 'add 200 pixels of space on every side')).toBe(canvas);
     expect(commandForFigures(all, 'add 3 red apples')).toBeNull();
   });
+});
+
+it('the words for the photo stay the person\'s own, and a color may be three numbers', () => {
+  const message = 'Crop it square and add a caption at the bottom, "June, 1968"', part = splitWishes(message).at(-1)!;
+  expect(readSaidWords(asTyped(part, message), 'Add Text Layer').text).toBe('June, 1968');
+  expect(readSaidWords('write c. 300 BC in a curly font', 'Add Text Layer').text).toBe('c. 300 BC');
+  expect(readColor('make it rgb 200 180 90')?.hex).toBe('#c8b45a');
+  expect(readColor('add 3, 4, 5')).toBeNull();
 });
 
 describe('values handed to a window', () => {

@@ -1,4 +1,13 @@
 [
+  {"say": "Make It Brighter", "kind": "name", "want": {"command": "editor.image.brightness-contrast", "values": {"percent": 35}}, "why": "The button hands Ask these very words: more light, as much as the photo needs."},
+  {"say": "Make It Darker", "kind": "name", "want": {"command": "editor.image.brightness-contrast", "values": {"percent": -35}}, "why": "The button hands Ask these very words: less light."},
+  {"say": "Make It Warmer", "kind": "name", "want": {"command": "editor.image.color-temperature", "values": {"percent": 48}}, "why": "The button hands Ask these very words: a warmer color temperature."},
+  {"say": "Make It Cooler", "kind": "name", "want": {"command": "editor.image.color-temperature", "values": {"percent": -48}}, "why": "The button hands Ask these very words: a cooler color temperature."},
+  {"say": "More Color", "kind": "name", "want": {"command": "editor.image.vibrance", "values": {"percent": 15}}, "why": "The button hands Ask these very words: more vibrance."},
+  {"say": "Less Color", "kind": "name", "want": {"command": "editor.image.vibrance", "values": {"percent": -5}}, "why": "The button hands Ask these very words: less vibrance."},
+  {"say": "More Contrast", "kind": "name", "want": {"command": "editor.image.brightness-contrast", "values": {"percent": 15}}, "why": "The button hands Ask these very words: more contrast."},
+  {"say": "Make It Sharper", "kind": "name", "want": {"command": "editor.filter.sharpen", "values": {"percent": 90}}, "why": "The button hands Ask these very words: a sharpening step."},
+  {"say": "Make It Softer", "kind": "name", "want": {"command": "editor.image.clarity"}, "why": "The button hands Ask these very words: less contrast and less clarity, no blur."},
   {"say": "save this as a jpg", "kind": "everyday", "want": {"command": "editor.file.export-as"}},
   {"say": "download the picture", "kind": "everyday", "want": {"command": "editor.file.export-as"}},
   {"say": "export it for my website", "kind": "everyday", "want": {"command": "editor.file.export-as"}},
