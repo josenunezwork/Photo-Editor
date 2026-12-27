@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { faultIn, withPicked } from '@/lib/automation/agent/creativePartner/hand/handOffer';
+import { readHandPlan } from './contract';
+import { offerPlaces } from './offerPlaces';
+import { middleOf } from './pickPlace';
+
+/** Gray cloth with a soft fold across it, and a brown stain at (260, 140). */
+const photo = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+for (let i = 0; i < 400 * 300; i += 1) {
+  const x = i % 400, y = Math.floor(i / 400), light = 150 + 30 * Math.sin((x + y / 2) / 40) + (i * 7919 % 7), stain = Math.min(1, Math.max(0, (24 - Math.hypot(x - 260, y - 140)) / 3));
+  photo.data.set([light * (1 - 0.22 * stain), light * (1 - 0.32 * stain), light * (1 - 0.45 * stain), 255], i * 4);
+}
+
+describe('places that the app finds and a model picks by number', () => {
+  it('finds the stain and turns its number into a stroke that the brush takes', async () => {
+    const places = await offerPlaces(photo, 'stain', () => Promise.resolve([])), at = places.findIndex((one) => { const { x, y } = middleOf(one.outline, photo); return Math.hypot(x - 260, y - 140) < 6; });
+    expect(at).toBeGreaterThanOrEqual(0);
+    const answer = withPicked({ action: 'strokes', strokes: [{ what: 'stain', pick: at + 1 }] }, { what: 'stain', places }, photo);
+    const read = 'raw' in answer ? readHandPlan({ strokes: (answer.raw as { strokes: unknown }).strokes }, photo) : answer;
+    expect(read).toMatchObject({ plan: { strokes: [{ tool: 'lighten', area: true, even: true }] } });
+    for (const wrong of [{ what: 'stain', pick: 99 }, { what: 'glare', pick: 1 }, { what: 'stain', pick: 1, tool: 'heal' }]) expect(withPicked({ action: 'strokes', strokes: [wrong] }, { what: 'stain', places }, photo)).toHaveProperty('wrong');
+  });
+
+  it('looks for something only when the wish says it plainly', () => {
+    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', 'glare', 'missing shadow', null, null, null]);
+  });
+});

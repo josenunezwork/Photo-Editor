@@ -37,7 +37,7 @@ export interface HandPlanInput { readonly strokes: readonly Readonly<Record<stri
 export interface HandAnswerLine { readonly say: string | null; readonly strokes: readonly number[] }
 
 export type HandAnswer =
-  | { readonly action: 'strokes'; readonly input: HandPlanInput; readonly plan: HandPlan; readonly lines: readonly HandAnswerLine[] }
+  | { readonly action: 'strokes'; readonly input: HandPlanInput; readonly plan: HandPlan; readonly lines: readonly HandAnswerLine[]; readonly said?: readonly unknown[] }
   | { readonly action: 'places'; readonly places: readonly HandRect[] }
   | { readonly action: 'unfit' | 'good' | 'first' | 'second' };
 
@@ -71,8 +71,8 @@ export const HAND_GIVEN = `"tool" is one of ${GIVEN_TOOLS.join(', ')}. A stroke 
 
 export const HAND_ANSWER_TOOL = 'answer_by_hand';
 
-/** The one tool a model answers with, holding only what the step allows. */
-export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
+/** The one tool a model answers with, holding only what the step allows. With `more` fields a stroke may be told by them alone, without a tool. */
+export function handAnswerTool(step: HandStep, more: Readonly<Record<string, object>> | null = null): OpenAiAutomationFunctionTool {
   const actions: readonly string[] = HAND_ACTIONS[step], strokes = actions.includes('strokes'), places = actions.includes('places');
   return {
     type: 'function', name: HAND_ANSWER_TOOL, strict: false,
@@ -83,7 +83,7 @@ export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
         action: { type: 'string', enum: [...actions] },
         ...(strokes ? {
           seen: SEEN,
-          strokes: { type: 'array', minItems: 1, items: STROKE },
+          strokes: { type: 'array', minItems: 1, items: more ? { ...STROKE, required: [], properties: { ...more, ...STROKE.properties } } : STROKE },
           lines: {
             type: 'array',
             items: { type: 'object', additionalProperties: false, required: ['say', 'strokes'], properties: { say: { type: 'string', maxLength: MOST_WORDS }, strokes: { type: 'array', items: { type: 'integer' } } } },

@@ -40,8 +40,11 @@ function fadeRing(region: Uint8Array, w: number, h: number, near: number, far: n
   return out;
 }
 
+const LOG = LINEAR.map((v) => Math.log(v + 0.006));
 /** Seeds that are looked at closely, and the least shift of hue that is a stain. */
-const LOOKS = 60, SEEDS = 120, FAINT = 0.07;
+const LOOKS = 40, SEEDS = 120, FAINT = 0.07;
+/** So many places are followed to their very rim, and so far out, in the measure of the rim found first. */
+const FOLLOWED = 9, WIDER = 1.45;
 
 /**
  * Stains: the same weave in another hue. A fold, a sleeve and a shadow change the light and leave the hue; a stain changes
@@ -49,8 +52,8 @@ const LOOKS = 60, SEEDS = 120, FAINT = 0.07;
  */
 export function findStains(photo: HandPhoto): OfferedPlace[] {
   const { width: w, height: h, data } = photo, long = Math.max(w, h), n = w * h;
-  const log = (c: number) => boxBlurPlane(Float32Array.from({ length: n }, (_, i) => Math.log(LINEAR[data[i * 4 + c]!]! + 0.006)), w, h, 3, 2, true);
-  const [r, g, b] = [log(0), log(1), log(2)], hues = [r.map((v, i) => v - g[i]!), b.map((v, i) => v - g[i]!)], light = g;
+  const log = (c: number) => { const out = new Float32Array(n); for (let i = 0; i < n; i += 1) out[i] = LOG[data[i * 4 + c]!]!; return out; }, calm = (c: number) => boxBlurPlane(log(c), w, h, 3, 2, true);
+  const [r, g, b] = [calm(0), calm(1), calm(2)], hues = [r.map((v, i) => v - g[i]!), b.map((v, i) => v - g[i]!)], light = g;
   const sums = hues.map((p) => sumsOf(p, w, h)), squares = hues.map((p) => sumsOf(p.map((v) => v * v), w, h)), bright = sumsOf(light, w, h), seeds: { x: number; y: number; r: number; score: number; own: number[]; around: number[]; rough: number }[] = [];
   for (const share of [0.018, 0.027, 0.04, 0.058]) {
     const r0 = Math.round(share * long), step = Math.max(2, Math.round(r0 / 4)), inner = Math.round(r0 * 0.5), from = Math.round(r0 * 1.35), to = Math.round(r0 * 1.8);
@@ -71,7 +74,7 @@ export function findStains(photo: HandPhoto): OfferedPlace[] {
   const starts: typeof seeds = [], taken = new Uint8Array(n), found: OfferedPlace[] = [];
   for (const s of seeds) { if (starts.length >= SEEDS) break; if (starts.every((o) => Math.hypot(o.x - s.x, o.y - s.y) > 0.5 * Math.max(o.r, s.r))) starts.push(s); }
   const planes = { width: w, height: h, planes: [hues[0]!.map((v) => 3 * v), hues[1]!.map((v) => 3 * v), light.map((v) => 0.25 * v)] as [Float32Array, Float32Array, Float32Array] }, gap = Math.max(4, long * 0.006);
-  const fine = Float32Array.from({ length: n }, (_, i) => Math.abs(Math.log(LINEAR[data[i * 4 + 1]!]! + 0.006) - light[i]!)), weave = sumsOf(fine, w, h);
+  const fine = log(1).map((v, i) => Math.abs(v - light[i]!)), weave = sumsOf(fine, w, h);
   /** Rates a rim by itself, however it was found: one step of hue all the way around, darker inside, and the same weave on both sides. */
   const add = (rim: readonly HandPoint[]): void => {
     const steps: number[][] = [];
@@ -133,5 +136,21 @@ export function findStains(photo: HandPhoto): OfferedPlace[] {
     const m = place.outline.length, x = place.outline.reduce((q, p) => q + p.x, 0) / m, y = place.outline.reduce((q, p) => q + p.y, 0) / m, r = place.outline.reduce((q, p) => q + Math.hypot(p.x - x, p.y - y), 0) / m;
     if (kept.every((o) => Math.hypot(o.x - x, o.y - y) > 0.6 * Math.max(o.r, r))) kept.push({ place, x, y, r });
   }
-  return kept.map((o) => o.place);
+  return kept.slice(0, FOLLOWED).map(({ place, x, y }) => ({ ...place, outline: follow(place.outline, x, y) }));
+
+  /** A smooth rim cuts off the tips of a stain: in each direction it goes on as long as the hue is nearer to the stain's than to what lies around it, if that ends close by. */
+  function follow(rim: readonly HandPoint[], mx: number, my: number): readonly HandPoint[] {
+    const turns = 72, far = new Float32Array(turns), way = (px: number, py: number) => Math.floor((Math.atan2(py, px) / 2 / Math.PI + 1) * turns + 0.5) % turns;
+    for (let i = 0; i < rim.length; i += 1) for (let k = 0, a = rim[i]!, b = rim[(i + 1) % rim.length]!; k < 8; k += 1) { const px = a.x + (b.x - a.x) * k / 8 - mx, py = a.y + (b.y - a.y) * k / 8 - my, t = way(px, py); far[t] = Math.max(far[t]!, Math.hypot(px, py)); }
+    for (let t = 0; t < 2 * turns; t += 1) far[t % turns] ||= far[(t + turns - 1) % turns]!;
+    const cell = (t: number, r: number) => { const x = Math.floor(mx + r * Math.cos(t / turns * 2 * Math.PI)), y = Math.floor(my + r * Math.sin(t / turns * 2 * Math.PI)); return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x; };
+    const mean = (from: number, to: number) => { let a = 0, b = 0, m = 0; for (let t = 0; t < turns; t += 1) for (let k = from; k < to; k += 0.04) { const i = cell(t, k * far[t]!); if (i >= 0) { a += hues[0]![i]!; b += hues[1]![i]!; m += 1; } } return [a / Math.max(1, m), b / Math.max(1, m)] as const; };
+    const [ox, oy] = mean(1.25, WIDER), [ix, iy] = mean(0.2, 0.8), vx = ix - ox, vy = iy - oy, all = vx * vx + vy * vy;
+    return Array.from({ length: turns }, (_, t) => {
+      let r = far[t]!;
+      for (let i = cell(t, r); r < WIDER * far[t]! && i >= 0 && ((hues[0]![i]! - ox) * vx + (hues[1]![i]! - oy) * vy) / all > 0.4; i = cell(t, r)) r += 1;
+      if (r >= WIDER * far[t]!) r = far[t]!;
+      return { x: mx + r * Math.cos(t / turns * 2 * Math.PI), y: my + r * Math.sin(t / turns * 2 * Math.PI) };
+    });
+  }
 }

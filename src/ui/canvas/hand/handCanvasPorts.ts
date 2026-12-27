@@ -1,9 +1,10 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { HandPlan } from '@/lib/hand/contract';
+import type { HandFault, HandPlan } from '@/lib/hand/contract';
 import { isDarkIdea } from '@/lib/fill/darkIdea';
 import { lookAt, type HandLook } from '@/lib/hand/look';
 import type { MatchedLight } from '@/lib/hand/matchLight';
 import type { HandPatch } from '@/lib/hand/patch';
+import type { OfferedPlace } from '@/lib/hand/placesStain';
 import type { HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
@@ -16,9 +17,10 @@ import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWor
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
+import HandFindWorker from './handFind.worker?worker';
 import HandLightWorker from './handLight.worker?worker';
 import HandLookWorker from './handLook.worker?worker';
-import type { HandLightAsk, HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -252,13 +254,28 @@ async function runNaturalColor({ photo, cover, options }: Extract<HandWorkerAnsw
 /** The shape of a shadow, a stain or a glare, in a worker of its own. Rejects when it stopped or failed. */
 async function runMatch(ask: HandLightAsk, signal: AbortSignal): Promise<MatchedLight | null> {
   signal.throwIfAborted();
-  const worker = new HandLightWorker();
-  return new Promise<MatchedLight | null>((resolve, reject) => {
+  return askOnce<MatchedLight | null>(new HandLightWorker(), ask, [ask.photo.data.buffer as ArrayBuffer], signal);
+}
+
+/** The numbered places for what a wish names, in pixels of the photo; null when none could be looked for, and the wish goes on without. */
+export async function offerHandPlaces(what: HandFault, { seen, pixels }: HandLook, signal: AbortSignal): Promise<readonly OfferedPlace[] | null> {
+  const [width, height] = seen.size, [, , w, h] = seen.box, photo = { width, height, data: pixels };
+  try {
+    const faces = what === 'dark face' ? await (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runFindPrivateFacesWorker({ width, height, rgba: new Uint8Array(pixels) }, width, height, signal) : [];
+    signal.throwIfAborted();
+    const places = await askOnce<readonly OfferedPlace[] | null>(new HandFindWorker(), { photo, what, faces } satisfies HandFindAsk, [], signal);
+    return places && places.map((one) => ({ ...one, soft: one.soft * w / width, outline: one.outline.map((p) => ({ x: p.x * w / width, y: p.y * h / height })) }));
+  } catch { return null; }
+}
+
+/** One question to a worker that then goes. */
+function askOnce<Answer>(worker: Worker, ask: unknown, transfer: Transferable[], signal: AbortSignal): Promise<Answer> {
+  return new Promise<Answer>((resolve, reject) => {
     const stop = (): void => reject(new Error('The light could not be measured.'));
     signal.addEventListener('abort', stop, { once: true });
     worker.onerror = worker.onmessageerror = stop;
-    worker.onmessage = ({ data }: MessageEvent<MatchedLight | null>) => resolve(data);
-    worker.postMessage(ask, [ask.photo.data.buffer as ArrayBuffer]);
+    worker.onmessage = ({ data }: MessageEvent<Answer>) => resolve(data);
+    worker.postMessage(ask, transfer);
   }).finally(() => worker.terminate());
 }
 

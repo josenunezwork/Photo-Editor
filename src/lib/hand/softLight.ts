@@ -93,7 +93,7 @@ function climb(own: Rated, rate: (patch: Patch) => Rated, first: number, last: n
 /** Cells of the grid from the middle of a shade to its rim, and how far beyond it is read, in the same measure. */
 const CELLS = 15, AROUND = 2.3;
 /** How far off an expected size and place may be, as a share of them, and an expected light in stops; and so much calm outweighs one step away from it. */
-const LOOSE_FACE = 0.16, LOOSE_STOPS = 0.6, NOISE = 8;
+const ASIDE = 0.2, LOOSE_FACE = 0.16, LOOSE_STOPS = 0.6, NOISE = 8;
 
 /** Where a shade is expected from something else than its light: the light around it has the last word, as far as it says anything. */
 export function settleShade(photo: HandPhoto, start: Patch, expected: number): Rated {
@@ -108,7 +108,8 @@ export function settleShade(photo: HandPhoto, start: Patch, expected: number): R
     }
     return { patch, score, stops, sure };
   };
-  return climb(rate(start), rate, 0.16, 0.02, 5, (patch) => patch[4] >= 0.12 && patch[4] <= 0.7);
+  // From the expected place and from beside it: a hairline or a jaw may lie in the way of a step at a time.
+  return [[0, 0], [ASIDE, 0], [-ASIDE, 0], [0, ASIDE], [0, -ASIDE]].map(([dx, dy]) => climb(rate([start[0] + dx! * start[2], start[1] + dy! * start[3], start[2], start[3], start[4]]), rate, 0.16, 0.02, 5, (patch) => patch[4] >= 0.12 && patch[4] <= 0.7)).reduce((a, b) => (b.score > a.score ? b : a));
 }
 
 /** The rim of a patch as points. */

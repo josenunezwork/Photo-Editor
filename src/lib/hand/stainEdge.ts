@@ -26,7 +26,7 @@ const BEND = 4;
 /** What each such move costs, against a step that is wrong altogether. */
 const STIFF = 0.05;
 /** The faintest rim that is one, and the least sure one, each as a step in the logarithm of the color. */
-const FAINT = 0.14, SURE = 0.3;
+const FAINT = 0.14, SURE = 0.3, HOPELESS = 0.08;
 
 export function findStainEdge(photo: HuePlanes, at: HandPoint, about: number): StainEdge | null {
   let best: StainEdge | null = null;
@@ -61,15 +61,20 @@ function rimWithin(photo: HuePlanes, at: HandPoint, far: number): StainEdge | nu
     known[t * OUT + r] = 1;
     for (let c = 0; c < 3; c += 1) steps[(t * OUT + r) * 3 + c] = (sums[c]![row + outer]! - sums[c]![row + r + GAP]!) / (outer - r - GAP) - (sums[c]![row + r - GAP]! - sums[c]![row + inner]!) / (r - GAP - inner);
   }
+  // Two starts mostly end in the same line: from where one has been, the other would only walk the same way again.
+  const walked = new Set<string>();
   let best: { readonly line: readonly number[]; readonly sure: number } | null = null;
   for (const start of [0.25, 0.4, 0.6]) {
     let line: number[] = new Array<number>(TURNS).fill(Math.round(start * OUT));
     for (let round = 0; round < 5; round += 1) {
       const looked = look(line, steps, known);
       if (!looked) break;
+      // A line that nothing holds together after two steps does not come together later.
+      if (round > 1 && looked.sure < HOPELESS) break;
       if (round && (!best || looked.sure > best.sure)) best = { line, sure: looked.sure };
       const next = evenest(looked.middle, steps, known);
-      if (next.every((r, t) => r === line[t])) break;
+      if (next.every((r, t) => r === line[t]) || walked.has(next.join())) break;
+      walked.add(next.join());
       line = next;
     }
   }
@@ -81,7 +86,7 @@ function rimWithin(photo: HuePlanes, at: HandPoint, far: number): StainEdge | nu
 function look(line: readonly number[], steps: Float32Array, known: Uint8Array): { readonly middle: readonly number[]; readonly sure: number } | null {
   const list = line.map((r, t) => t * OUT + r).filter((k) => known[k]);
   if (list.length < TURNS * 0.4) return null;
-  const middle = [0, 1, 2].map((c) => middleOfList(list.map((k) => steps[k * 3 + c]!))), size = Math.hypot(...middle), apart = list.map((k) => Math.hypot(...middle.map((m, c) => steps[k * 3 + c]! - m)));
+  const middle = [0, 1, 2].map((c) => middleOfList(list.map((k) => steps[k * 3 + c]!))), size = Math.hypot(...middle), apart = list.map((k) => Math.sqrt((steps[k * 3]! - middle[0]!) ** 2 + (steps[k * 3 + 1]! - middle[1]!) ** 2 + (steps[k * 3 + 2]! - middle[2]!) ** 2));
   // A stain takes light away; what is lighter than its surroundings is none.
   if (size < FAINT || middle[2]! < 0) return { middle, sure: 0 };
   const clear = apart.filter((v) => v < 0.6 * size).length / list.length;
@@ -90,12 +95,12 @@ function look(line: readonly number[], steps: Float32Array, known: Uint8Array): 
 
 /** The closed line around the touch along which the photo comes closest to one step everywhere (Viterbi, once around and a half, so that it closes). */
 function evenest(middle: readonly number[], steps: Float32Array, known: Uint8Array): number[] {
-  const size = Math.hypot(...middle) || 1, rounds = Math.round(TURNS * 1.5), cost = new Float32Array(rounds * OUT).fill(1e6), from = new Int16Array(rounds * OUT);
-  const own = (k: number) => (known[k] ? Math.min(1.5, Math.hypot(steps[k * 3]! - middle[0]!, steps[k * 3 + 1]! - middle[1]!, steps[k * 3 + 2]! - middle[2]!) / size) : 0.9);
+  const [ma, mb, mc] = middle as [number, number, number], size = Math.sqrt(ma * ma + mb * mb + mc * mc) || 1, rounds = Math.round(TURNS * 1.5), cost = new Float32Array(rounds * OUT).fill(1e6), from = new Int16Array(rounds * OUT), own = new Float32Array(TURNS * OUT);
+  for (let k = 0; k < own.length; k += 1) { const a = steps[k * 3]! - ma, b = steps[k * 3 + 1]! - mb, c = steps[k * 3 + 2]! - mc; own[k] = known[k] ? Math.min(1.5, Math.sqrt(a * a + b * b + c * c) / size) : 0.9; }
   for (let n = 0; n < rounds; n += 1) for (let r = GAP + 3; r + GAP + 3 <= OUT; r += 1) {
     let least = n ? Infinity : 0, back = r;
-    if (n) for (let d = -BEND; d <= BEND; d += 1) { const q = r + d; if (q < 0 || q >= OUT) continue; const v = cost[(n - 1) * OUT + q]! + STIFF * d * d; if (v < least) { least = v; back = q; } }
-    cost[n * OUT + r] = least + own((n % TURNS) * OUT + r);
+    if (n) for (let q = Math.max(0, r - BEND), last = Math.min(OUT - 1, r + BEND), row = (n - 1) * OUT; q <= last; q += 1) { const v = cost[row + q]! + STIFF * (q - r) * (q - r); if (v < least) { least = v; back = q; } }
+    cost[n * OUT + r] = least + own[(n % TURNS) * OUT + r]!;
     from[n * OUT + r] = back;
   }
   let r = 0;

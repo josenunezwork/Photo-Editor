@@ -1,5 +1,5 @@
 /**
- * How well does an AI work with the brush? Sixty photos with a damage of our own making and a wish in plain words. Any program
+ * How well does an AI work with the brush? Ninety photos with a damage of our own making and a wish in plain words. Any program
  * that has the command `hand` may be the one that works: it reads `DIR/cases/KEY.jpg` and `KEY.txt` and leaves its finished
  * photo in `DIR/rounds/ROUND/KEY/result.jpg`. The photo as it was is the answer; no model judges. By hand only, all of it offline:
  *
@@ -7,7 +7,7 @@
  *   npx vite-node scripts/score/hand.ts replay DIR ROUND NEW [case ...] plays the strokes of ROUND again with today's brush, free
  *   npx vite-node scripts/score/hand.ts score DIR ROUND [case ...]     one line for each case, the number as the last line
  *
- * Cases named by their half (`work`, `held`) or their beginning (`cable`) are chosen together.
+ * Cases named by their half (`work`, `held`, `new`) or their beginning (`cable`) are chosen together.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
