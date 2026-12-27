@@ -31,6 +31,8 @@ const caseIndices = option('--cases')?.split(',').map(Number);
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 /** On a loaded machine everything takes longer; that must not count as a miss. */
 const patience = Number(option('--patience') ?? 1);
+/** What was there a moment ago may close with the lift; without this the page waits its whole time for it. */
+const GONE_SOON = 2_000;
 const startedAll = Date.now();
 
 interface MoveResult {
@@ -78,14 +80,14 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     const finderCard = page.locator('[aria-label="Object finder"]');
     if (await finderCard.isVisible().catch(() => false)) {
       askedFinder = true;
-      await finderCard.getByRole('button', { name: 'Not Now', exact: true }).click().catch(() => undefined);
+      await finderCard.getByRole('button', { name: 'Not Now', exact: true }).click({ timeout: GONE_SOON }).catch(() => undefined);
       await page.waitForTimeout(60);
       continue;
     }
     const fillCard = page.locator('[aria-label="Better fill"]');
     if (await fillCard.isVisible().catch(() => false)) {
       askedFill = true;
-      await fillCard.getByRole('button', { name: 'Not Now', exact: true }).click().catch(() => undefined);
+      await fillCard.getByRole('button', { name: 'Not Now', exact: true }).click({ timeout: GONE_SOON }).catch(() => undefined);
       await page.waitForTimeout(60);
       continue;
     }
@@ -93,8 +95,8 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     // Check if MoveThing finished with a refusal hint while no download card is asking.
     const surfaceVisible = await surface.isVisible().catch(() => false);
     if (surfaceVisible) {
-      const text = (await surface.innerText().catch(() => '')).replace(/\s+/gu, ' ').trim();
-      if (/Nothing stands out there|could not be taken off/u.test(text)) {
+      const text = (await surface.innerText({ timeout: GONE_SOON }).catch(() => '')).replace(/\s+/gu, ' ').trim();
+      if (/Nothing stands out there|could not be taken off|Only a part of it/u.test(text)) {
         // Double-check a model card didn't just mount on the same frame.
         await page.waitForTimeout(200);
         const cardNow = (await finderCard.isVisible().catch(() => false)) || (await fillCard.isVisible().catch(() => false));
