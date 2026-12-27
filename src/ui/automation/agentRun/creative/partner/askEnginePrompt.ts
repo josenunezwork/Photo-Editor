@@ -81,8 +81,9 @@ export function engineWaitsForAPress(text: string): boolean {
   return namesAColorLast(wish) && !asksForNewPicture(text) && asksForNewPicture(wish);
 }
 
-/** Requests for other kinds of work should never open the image engine. */
+/** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
+  if (surelyMeansACommand(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   // Also read as typed: a greeting that stands alone is an opening with nothing behind it.
@@ -101,7 +102,11 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return (ordersTheAppItself(words) || surelyMeansACommand(words)) && (askEditorCommands(commands, words, true).length > 0 || readAskToolOffer(commands, [words], words, false, null).complete) ? 'tool' : 'nothing';
+  const surely = surelyMeansACommand(words);
+  if (!surely && !ordersTheAppItself(words)) return 'nothing';
+  // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
+  const offer = readAskToolOffer(commands, [words], words, false, null);
+  return offer.complete || surely && offer.commands.length > 0 || askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
 }
 
 /**

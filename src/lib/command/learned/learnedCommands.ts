@@ -25,6 +25,8 @@ export const LIMITS = {
   overrules: 0.65,
   /** A clause that speaks for the whole sentence. */
   clause: 0.45,
+  /** Two clauses name two jobs, and the whole sentence is this sure of one of them. */
+  oneOfThem: 0.75,
   /** Likely enough to stand beside what the tables found. */
   beside: 0.3,
   /** So surely no wish at all that the tables' words were only mentioned. */
@@ -77,7 +79,11 @@ function clearestReading(opened: CommandReader, sentence: string): readonly Comm
   const clear = clauses.filter(({ guesses: [first] }) => first && !isNone(first.id) && first.share >= LIMITS.clause);
   const orders = clear.filter(({ words }) => !TELLS_WHY.test(words));
   const wishes = orders.length > 0 ? orders : clear;
-  if (new Set(wishes.map(({ guesses }) => guesses[0]!.id)).size > 1) return [];
+  if (new Set(wishes.map(({ guesses }) => guesses[0]!.id)).size > 1) {
+    // "The head is too small, the form says 35 mm": the clauses sound like two jobs, but all the words together name one of them.
+    const [first] = whole;
+    return first && !isNone(first.id) && first.share >= LIMITS.oneOfThem && wishes.some(({ guesses }) => guesses[0]!.id === first.id) ? whole : [];
+  }
   return wishes.reduce((best, { guesses }) => isNone(best[0]?.id ?? 'none.') || guesses[0]!.share > best[0]!.share ? guesses : best, whole);
 }
 
