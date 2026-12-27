@@ -35,10 +35,11 @@ import { canvasCommandWithValues } from '@/ui/layout/menuBar/canvasCommandWithVa
 import { stampSelectedRow, transparencyLockRow } from '@/ui/layout/menuBar/handRows';
 import { layerMaskRows } from '@/ui/layout/menuBar/layerMaskRows';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
-import { layerValueCommand } from '@/ui/layout/menuBar/layerValueCommand';
+import { layerPropertyValueRows, layerValueCommand } from '@/ui/layout/menuBar/layerValueCommand';
 import { photoFrameRows } from '@/ui/layout/menuBar/photoFrameRows';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { LAYER_TRANSFORM_COPY } from '@/ui/layout/menuBarCopy';
+import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
@@ -173,6 +174,7 @@ export interface LayerMenuContext extends Pick<EditorState,
   expandAllGroupsMeta: GroupCollapseActionMeta;
   exposureFusionMeta: MultiLayerMergeActionMeta;
   focusStackMeta: MultiLayerMergeActionMeta;
+  goToPanel: ReturnType<typeof usePanelNavigation>;
   takePeopleAwayMeta: MultiLayerMergeActionMeta;
   lessNoiseMeta: MultiLayerMergeActionMeta;
   lineUpPhotosMeta: LineUpPhotosActionMeta;
@@ -220,7 +222,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     convertToSmartObject, copyActiveLayerHandoff, copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds,
     deleteLayer, deleteSelectedLayers, document, editingSmartObjectContents,
     expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds, fitTextLayerToBounds,
-    fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
+    fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
     isolateLayerVisibility, layerBlocks, layerBoundsToSelection, lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection,
     mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     openAddFromAnotherPhoto, openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
@@ -945,6 +947,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       ...(multiSelected ? [...oneLayerRows, groupSingleItem] : [...selectedLayersRows, groupSelectedItem]),
       ...(hasAnyGroup ? [] : groupCollapseRows),
       ...hiddenGroupBlendRows,
+      ...layerPropertyValueRows({ activeLayer, canAlignLayer, goToPanel, hasActiveLayer, hasDocument, heldByGroup, noDocumentReason }),
     ],
   };
 }

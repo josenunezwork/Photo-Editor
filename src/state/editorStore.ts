@@ -117,7 +117,7 @@ import {
 } from './textStateHelpers';
 import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
-import { planUniformTextScale } from './textUniformScale';
+import { isSameUniformTextPlan, planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
   duplicateEffectNode,
@@ -1099,8 +1099,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   dismissDocumentByteAdmissionWarning: () => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
-  /** `options` lets a quick run of opacity keys merge into one History entry (see `setLayerBlendIf`). */
-  setLayerOpacity: (layerId: string, opacity: number, options?: Pick<DocumentMutationOptions, 'coalesceKey'>) => void;
+  /** `options` lets a quick run of opacity keys merge into one History entry (see `setLayerBlendIf`), or target only `layerId`. */
+  setLayerOpacity: (layerId: string, opacity: number, options?: Pick<DocumentMutationOptions, 'coalesceKey'> & { includeSelection?: boolean }) => void;
   beginLayerOpacityChange: (layerId: string) => LayerOpacityBeginResult;
   previewLayerOpacity: (token: LayerOpacityToken, opacity: number) => LayerOpacityResult;
   commitLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
@@ -1173,7 +1173,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
-  scaleTextLayerUniformly: (layerId: string, scale: number, nextOffset: Point, undoDocument?: Document) => boolean;
+  scaleTextLayerUniformly: (layerId: string, scale: number, nextOffset: Point, undoDocument?: Document, label?: string) => boolean;
   /** Commits exact ordered input deltas against the current styled text sidecars. */
   commitTextSplices: (layerId: string, request: TextSpliceCommitRequest) => TextSpliceCommitStatus;
   commitTextRunStyle: (layerId: string, request: TextRunStyleCommitRequest) => TextRunStyleCommitStatus;
@@ -1208,7 +1208,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
     layerId: string,
     content: VectorContent,
     label: string,
-    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'> & { readonly offsetDelta?: Point },
   ) => void;
   rasterizeVectorLayer: (layerId?: string) => void;
   vectorLayerToSelection: (layerId?: string) => void;
@@ -6750,12 +6750,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       const before = get().document;
       if (!before) return;
-      const layerIds = operationLayerIdsForRequestedLayer(
-        before,
-        get().selectedLayerIds,
-        layerId,
-        'property',
-      );
+      const layerIds = operationLayerIdsForRequestedLayer(before, get().selectedLayerIds, layerId, 'property', options?.includeSelection ?? true);
       const after = updateLayerSet(before, layerIds, (layer) => (
         layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
       ));
@@ -7525,7 +7520,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
     },
-    scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument) => {
+    scaleTextLayerUniformly: (layerId, scale, nextOffset, undoDocument, label) => {
       const source = get();
       const sourceDocument = source.document;
       if (!sourceDocument || (undoDocument && undoDocument !== sourceDocument)) {
@@ -7533,7 +7528,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       const layer = findLayerById(sourceDocument.layers, layerId);
       const plan = layer && planUniformTextScale(layer, scale, nextOffset, Boolean(source.resourceBridge));
-      if (!layer || !plan) return false;
+      if (!layer || !plan || isSameUniformTextPlan(layer, plan)) return false;
       const sourceSize = layerSourceSize(layer);
       const { w: nextW, h: nextH } = plan.sourceSize;
 
@@ -7549,7 +7544,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const ran = runTextDocumentCommand(
-        'Free transform',
+        label?.trim() || 'Free transform',
         layerId,
         (document) => updateLayer(document, layerId, (current) => (
           current === layer
@@ -7849,10 +7844,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!previousLayer?.vector) return;
       const bridge = get().resourceBridge;
       const growth = !bridge || canGrowVectorLayer(bridge) ? growShapeLayer(layer, next, document, bridge?.maxTextureSize ?? Infinity) : null;
-      const drawn = growth?.layer.vector ?? next;
+      const shift = requestedOptions?.offsetDelta;
+      const shiftOffset = (target: Layer): Layer => (shift && Number.isFinite(shift.x) && Number.isFinite(shift.y) && (shift.x || shift.y) ? { ...target, offset: { x: target.offset.x + shift.x, y: target.offset.y + shift.y } } : target);
+      const shiftedGrowth = growth && { ...growth, layer: shiftOffset(growth.layer) };
+      const drawn = shiftedGrowth?.layer.vector ?? next;
       let source: ReturnType<typeof vectorSourceHistory.prepare>;
       try {
-        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth,
+        source = vectorSourceHistory.prepare({ layer, previousLayer, next: drawn, growth: shiftedGrowth,
           undoDocument: options?.undoDocument === document ? undefined : options?.undoDocument });
       } catch (error) {
         if (tellGraphicsMemoryRefusal(error, 'edit')) return;
@@ -7865,7 +7863,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           label.trim() || 'Edit vector shape',
           (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
             current.vector && !current.locked
-              ? { ...(growth?.layer ?? { ...current, vector: next }), name: codeLayerNameAfterEdit(current.name, current.vector.code, next.code) } : current
+              ? { ...shiftOffset(growth?.layer ?? { ...current, vector: next }), name: codeLayerNameAfterEdit(current.name, current.vector.code, next.code) } : current
           )),
           source?.redo,
           source?.undo,

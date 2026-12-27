@@ -5,11 +5,14 @@ import { createRasterLayer } from '@/model/Layer';
 import { healAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
+import { repairStroke } from './healScratchRepair';
 import { healScratchAgain, HealScratchStroke, preloadHealScratchRepair } from './healScratchStroke';
 import type { PixelRegionRect } from './regionTileHistory';
 
 const run = vi.hoisted(() => vi.fn());
 vi.mock('./selectionFillWorkerFactory', () => ({ createSelectionFillWorker: vi.fn(), runSelectionFillWorker: run }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('./healScratchStroke', async (original) => ({ ...(await original<object>()), uploadHealedRect: upload }));
 
 const SIZE = { width: 400, height: 400 };
 const DAB = { x: 140, y: 140, w: 121, h: 121 };
@@ -65,6 +68,23 @@ describe('healing a stroke again', () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  it('shows what the worker filled, though the worker takes over all it is given', async () => {
+    run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray<ArrayBuffer>; state: Uint8Array<ArrayBuffer> }) => {
+      // As a real worker does: here nothing is left of either.
+      const pixels = structuredClone(job.pixels, { transfer: [job.pixels.buffer] });
+      structuredClone(job.state, { transfer: [job.state.buffer] });
+      return Promise.resolve({ kind: 'ok', pixels: pixels.map((value, i) => i % 4 === 3 ? value : 200) });
+    });
+    const stroke = click(5_000);
+    const session = {
+      scratch: stroke, document: { selection: null }, options: { brushOpacity: 100 }, pixels: { read }, endpoint: { x: 200.5, y: 200.5 },
+      target: { layer: createRasterLayer({ name: 'Photo', width: 400, height: 400 }), width: 400, height: 400 },
+    } as unknown as HealSession;
+    await repairStroke(session, stroke, {} as Compositor, new AbortController().signal, [], vi.fn());
+    const last = upload.mock.calls.at(-1)! as [unknown, unknown, PixelRegionRect, Uint8Array, Uint8Array];
+    expect(last[4].includes(200)).toBe(true);
+  });
+
   it('goes over a large click only when its source fitted half, and over any click that found none', () => {
     expect(click(5_000).doubtful()).toBe(true);
     expect(click(900).doubtful()).toBe(false);
@@ -116,6 +136,19 @@ describe('healing a stroke again', () => {
     const at = toneIn((await healAlong(stroke, { ...asked, rest: [{ x: 256, y: 248 }] }))!);
     expect([at(200, 200), at(160, 230), at(110, 200)]).toEqual([200, 200, 90]);
     expect(run.mock.calls.map(([, job]) => (job as { kind: string }).kind)).toEqual(['healing']);
+  });
+
+  it('heals the line although the fill takes over the buffers it is given, as a worker does', async () => {
+    const stroke = new HealScratchStroke(20);
+    for (let x = 60; x <= 340; x += 8) stroke.dab({ x, y: 200 }, 5_000);
+    const at = toneIn((await healAlong(stroke, {
+      rest: [{ x: 340, y: 200 }], size: SIZE, read: (part) => paint(part, (_, y) => Math.abs(y - 200) < 3 ? 20 : 90), strengthAt: () => 1, signal: new AbortController().signal,
+      fill: (_, pixels, state) => {
+        const taken = structuredClone({ pixels, state }, { transfer: [pixels.buffer, state.buffer] });
+        return Promise.resolve(taken.pixels.map((value, i) => i % 4 === 3 || taken.state[i >> 2] !== 1 ? value : 90));
+      },
+    }))!);
+    expect([at(100, 200), at(200, 200), at(300, 200)]).toEqual([90, 90, 90]);
   });
 
   it('leaves the blot healed that a stroke along a scratch began on, and gives back the dot that a later dab took', async () => {

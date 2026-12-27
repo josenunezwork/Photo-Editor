@@ -45,7 +45,8 @@ export function repairStroke(
       signal,
       fill: async (region, pixels, state, kind) => {
         const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region, pixels, state }, { signal, idea: 'if-here' }) : null;
+        // The worker takes over what it is given, and `healAlong` still reads the hole when the answer comes.
+        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region, pixels, state: state.slice() }, { signal, idea: 'if-here' }) : null;
         return result?.kind === 'ok' ? result.pixels : null;
       },
     })?.then((result) => {

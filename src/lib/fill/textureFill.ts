@@ -12,7 +12,7 @@
  * Copies come from places lit differently, so the seam against the surround and the seams between copied pieces are
  * evened out by one smooth correction (the healing brush's membrane) that leaves the copied detail alone.
  */
-import { solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
+import { settleByteHealMembrane, solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
 
 import { MARK_CLEAN, MARK_TARGET, type LevelArrays, type TextureFillNative } from './textureFillWasm';
 
@@ -320,9 +320,12 @@ function surroundSources(level: Level): Uint8Array {
   return count >= 24 ? allowed : clean;
 }
 
-/** Puts into the `free` cells the smooth surface that spans the others. */
-export function spanSurface(surface: Float64Array, free: Uint8Array, width: number, height: number, native: TextureFillNative | null | undefined): void {
-  if (!native?.solveMembrane(surface, free, width, height)) solveByteHealMembrane(surface, free, width, height);
+/** Puts into the `free` cells the smooth surface that spans the others, bent by `push` where that is given. */
+export function spanSurface(
+  surface: Float64Array, free: Uint8Array, width: number, height: number, native: TextureFillNative | null | undefined, push?: Float32Array,
+): void {
+  if (native?.solveMembrane(surface, free, width, height, push)) settleByteHealMembrane(surface, free, width, height, push);
+  else solveByteHealMembrane(surface, free, width, height, undefined, push);
 }
 
 /**
@@ -1119,7 +1122,7 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
       for (let c = 0; c < 3; c += 1) membrane[k * 3 + c] = n > 0 ? sum[c]! / n : mean[c]!;
     } else for (let c = 0; c < 3; c += 1) membrane[k * 3 + c] = mean[c]!;
   }
-  if (!native?.solveMembrane(membrane, free, w, h, push)) solveByteHealMembrane(membrane, free, w, h, undefined, push);
+  spanSurface(membrane, free, w, h, native, push);
   for (let y = y0; y <= y1; y += 1) {
     const gy = clamp((y - y0 + 0.5) / shrink - 0.5, 0, h - 1);
     const iy = gy | 0, jy = Math.min(iy + 1, h - 1), fy = gy - iy;

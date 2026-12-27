@@ -1,3 +1,5 @@
+import { BLEND_MODES } from '@/engine/blendModes';
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET } from '@/lib/automation/agent/agentDocumentGraphLimits';
 import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
 import { MAX_AUTOMATION_TEXT_FONT_SIZE, MIN_AUTOMATION_TEXT_FONT_SIZE } from '@/lib/automation/recipe/recipeValidation';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
@@ -29,7 +31,9 @@ const LONGEST_CODE = 300;
 const line = (name: string, maxLength: number, minLength = 1): EditorCommandParamSpec => ({ kind: 'text', maxLength, minLength, multiline: false, name });
 const oneOf = (name: string, options: readonly string[]): EditorCommandParamSpec => ({ kind: 'enum', name, options });
 const whole = (name: string, min: number, max: number): EditorCommandParamSpec => ({ integer: true, kind: 'number', max, min, name });
+const decimal = (name: string, min: number, max: number): EditorCommandParamSpec => ({ integer: false, kind: 'number', max, min, name });
 const color = (name: string): EditorCommandParamSpec => ({ kind: 'color', name });
+const BLEND_MODE_IDS: readonly string[] = Object.freeze(BLEND_MODES.map(({ id }) => id));
 
 /** 0 is the chosen layer; 1 is the top row of the Layers panel with every group open. */
 const LAYER = whole('layer', 0, 100_000);
@@ -53,4 +57,14 @@ export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorComman
   'editor.layer.add-qr-code': [
     oneOf('holds', CODE_HOLDS), line('content', LONGEST_CODE), whole('width', SMALLEST_CODE, 100_000), color('foreground'), color('background'),
   ],
+  'editor.layer.set-opacity': [decimal('percent', 0, 100)],
+  'editor.layer.set-blend-mode': [oneOf('mode', BLEND_MODE_IDS)],
+  // `width: 0` keeps the current size; positive widths keep proportions.
+  'editor.layer.place-layer': [
+    decimal('x', -AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_OFFSET),
+    decimal('y', -AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_OFFSET),
+    decimal('width', 0, AGENT_DOCUMENT_GRAPH_MAX_EDGE),
+  ],
+  // Clockwise from upright, around the layer's middle.
+  'editor.layer.turn-layer': [decimal('degrees', -180, 180)],
 };

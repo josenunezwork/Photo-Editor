@@ -43,6 +43,7 @@ export interface LayerPlacementSlice {
   fillLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   rotateLayerByDegrees: (layerId: string | undefined, degrees: number) => void;
   setLayerSize: (layerId: string, size: Size) => void;
+  setLayerPlacement: (layerId: string, position: Point, size?: Size) => void;
   setLayerCorner: (layerId: string, index: number, point: Point) => void;
   setLayerRotation: (layerId: string, rotation: number) => void;
 }
@@ -230,6 +231,17 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         const current = layerContentSize(layer);
         if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return layer;
         return layerContentSizedTo(layer, size);
+      });
+    },
+    setLayerPlacement: (layerId, position, size) => {
+      if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+      if (size && (!Number.isFinite(size.w) || !Number.isFinite(size.h) || size.w < 1 || size.h < 1)) return;
+      commitTransform('Place layer', layerId, (layer) => {
+        const current = layerContentSize(layer);
+        const sized = size && (Math.abs(current.w - size.w) >= 1e-6 || Math.abs(current.h - size.h) >= 1e-6)
+          ? layerContentSizedTo(layer, size)
+          : layer;
+        return layerContentMovedTo(layerContentMovedTo(sized, 'x', position.x), 'y', position.y);
       });
     },
     setLayerCorner: (layerId, index, point) => {

@@ -1,3 +1,4 @@
+import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import type { Compositor } from '@/engine/Compositor';
 import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import { byteRgbaToHex } from '@/lib/color/color';
@@ -165,7 +166,7 @@ export function groundUnder(document: Document, cutOut: Layer, renderer: Composi
  * A cut-out as if its mask were still to come and its ground were gone: what a transparent background shows before it is
  * kept. Null when the graphics card gave nothing back.
  */
-export async function withoutGround(document: Document, { ground, layer }: PhotoMaskTarget, renderer: Compositor | null): Promise<{ target: PhotoMaskTarget; selection: Selection } | null> {
+async function withoutGround(document: Document, { ground, layer }: PhotoMaskTarget, renderer: Compositor | null): Promise<{ target: PhotoMaskTarget; selection: Selection } | null> {
   const mask = await renderer?.readEffectiveMaskPixelsSrgbAsync(layer);
   if (!mask) return null;
   const { data, height, width } = mask, bare: Layer = { ...layer, hasMask: false };
@@ -174,6 +175,14 @@ export async function withoutGround(document: Document, { ground, layer }: Photo
     target: { layer: bare, document: { ...document, layers: document.layers.map((other) => (other === layer ? bare : other)) }, copiesBelow: ground ? [ground.id] : [] },
     selection: sourceSelectionToDocument(kept, bare, document),
   };
+}
+
+interface ShownBackdrop { source: Document; spec: BackdropReplacementPreviewSpec }
+
+/** Shows a cut-out without its ground once its mask has been read, unless something else than `asked` shows by then. */
+export async function showWithoutGround({ source, target }: { readonly source: Document; readonly target: PhotoMaskTarget }, renderer: Compositor | null, preview: { current: ShownBackdrop | null }, asked: ShownBackdrop | null): Promise<void> {
+  const bare = await withoutGround(source, target, renderer);
+  if (bare && preview.current === asked) preview.current = { source, spec: { layerId: target.layer.id, target: bare.target, subjectSelection: bare.selection, color: null } };
 }
 
 /** Past the photo's frame: more than a kept pixel has, so that no stroke changes it there, and drawn like one that is kept. */

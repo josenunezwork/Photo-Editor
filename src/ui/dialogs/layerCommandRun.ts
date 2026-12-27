@@ -1,7 +1,16 @@
 /** The Layer menu's windows, done without them for a program that gives their values (`commandValues/layer.ts`). */
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE } from '@/lib/automation/agent/agentDocumentGraphLimits';
 import type { EditorCommandParameters, EditorCommandRefusalCodeV1 } from '@/lib/automation/recipe/editorCommands';
 import { CANVAS_ANCHOR_FACTORS } from '@/lib/document/canvasFrame';
 import { textInkBox } from '@/lib/layer/layerContentBounds';
+import {
+  layerContentPosition,
+  layerContentSize,
+  linkedLayerAxisMin,
+  normalizedDegrees,
+  proportionalLayerSize,
+} from '@/lib/layer/layerContentGeometry';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
@@ -9,7 +18,9 @@ import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
 import { createTextContent, findLayerById, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
+import type { BlendMode, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
+import { placeLayer } from '@/state/sharpLayerScale';
 import type { AddBadgeValues } from '@/ui/badges/addBadge';
 import type { AddCodeValues } from '@/ui/dialogs/codes/addCode';
 import type { AddWordsValues } from '@/ui/dialogs/wordsOnPhoto/addWords';
@@ -77,6 +88,79 @@ function addText({ height, width }: Document, { align, color, font, place, size,
   return null;
 }
 
+function lockedTransformRefusal(document: Document, layer: Layer): Refusal {
+  if (layer.locked) return 'This layer is locked. Run Unlock Layer (editor.layer.toggle-layer-lock) first.';
+  if (layerHasLockedAncestry(document, layer)) {
+    return 'This layer is in a locked group. Select the locked parent group first, then run Unlock Layer (editor.layer.toggle-layer-lock).';
+  }
+  return null;
+}
+
+function setOpacity(document: Document, { percent }: { readonly percent: number }): Refusal {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen. Select a layer first.';
+  const nextOpacity = percent / 100;
+  if (Math.abs(layer.opacity - nextOpacity) < 1e-6) return 'The layer is at this opacity already.';
+  useEditorStore.getState().setLayerOpacity(layer.id, nextOpacity, { includeSelection: false });
+  return null;
+}
+
+function setBlendMode(document: Document, { mode }: { readonly mode: BlendMode }): Refusal {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen. Select a layer first.';
+  if (layer.type === 'adjustment') return 'An adjustment layer has no blend mode. Choose a pixel layer or a group.';
+  if (mode === 'pass-through' && layer.type !== 'group') return 'Only a group layer can use pass-through. Choose another blend mode.';
+  if (layer.blendMode === mode) return 'The layer already uses this blend mode.';
+  useEditorStore.getState().setLayerBlendMode(layer.id, mode, false);
+  return null;
+}
+
+function placeChosenLayer(document: Document, { width, x, y }: { readonly width: number; readonly x: number; readonly y: number }): Refusal {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen. Select a layer first.';
+  if (layer.type !== 'raster') return 'Choose a pixel, text or shape layer first.';
+  const locked = lockedTransformRefusal(document, layer);
+  if (locked) return locked;
+  const current = layerContentSize(layer);
+  let nextSize: Size | undefined;
+  if (width > 0) {
+    if (!(current.w > 0) || !(current.h > 0)) return 'This layer has no size to scale.';
+    const scaled = proportionalLayerSize(current, 'w', width);
+    if (!scaled) {
+      const min = linkedLayerAxisMin(current, 'w');
+      return `Width must be at least ${(Math.ceil(min * 10) / 10).toString()} px to keep this layer's shape.`;
+    }
+    if (scaled.h > AGENT_DOCUMENT_GRAPH_MAX_EDGE) {
+      return `That width would make the layer taller than ${AGENT_DOCUMENT_GRAPH_MAX_EDGE.toLocaleString('en-US')} px. Give a smaller width.`;
+    }
+    nextSize = scaled;
+  }
+  const before = layerContentPosition(layer);
+  const sameSize = !nextSize || (Math.abs(current.w - nextSize.w) < 1e-6 && Math.abs(current.h - nextSize.h) < 1e-6);
+  const upright = !layer.quad && Math.abs(layer.rotation) <= 1e-12;
+  const targetX = upright ? Math.round(x) : x;
+  const targetY = upright ? Math.round(y) : y;
+  if (sameSize && Math.abs(before.x - targetX) < 1e-6 && Math.abs(before.y - targetY) < 1e-6) {
+    return 'The layer is at this place and size already.';
+  }
+  placeLayer(layer.id, { x, y }, nextSize);
+  if (useEditorStore.getState().document === document) return 'The layer is at this place and size already.';
+  return null;
+}
+
+function turnChosenLayer(document: Document, { degrees }: { readonly degrees: number }): Refusal {
+  const layer = findLayerById(document.layers, document.activeLayerId);
+  if (!layer) return 'No layer is chosen. Select a layer first.';
+  if (layer.type !== 'raster') return 'Choose a pixel, text or shape layer first.';
+  const locked = lockedTransformRefusal(document, layer);
+  if (locked) return locked;
+  const rotation = normalizedDegrees(degrees) * Math.PI / 180;
+  const current = normalizedDegrees(layer.rotation * 180 / Math.PI) * Math.PI / 180;
+  if (Math.abs(current - rotation) < 1e-6) return 'The layer is at this angle already.';
+  useEditorStore.getState().setLayerRotation(layer.id, rotation);
+  return null;
+}
+
 /** The parser has held every value to its spec, so each command reads them as what they are. */
 type Values<T> = EditorCommandParameters & T;
 
@@ -90,12 +174,17 @@ const RUNS = {
   addLayer: (_: Document, values: EditorCommandParameters): Refusal => { useEditorStore.getState().addLayer({ fill: values.fill as LayerFill, name: values.name as string }); return null; },
   addText: (document: Document, values: EditorCommandParameters) => addText(document, values as Values<AddTextValues>),
   addWords: async (document: Document, values: EditorCommandParameters) => (await import('@/ui/dialogs/wordsOnPhoto/addWords')).addWords(document, values as Values<AddWordsValues>),
+  placeLayer: (document: Document, values: EditorCommandParameters) => placeChosenLayer(document, values as Values<{ width: number; x: number; y: number }>),
   renameLayer: (document: Document, values: EditorCommandParameters) => renameLayer(document, values as Values<{ layer: number; name: string }>),
+  setBlendMode: (document: Document, values: EditorCommandParameters) => setBlendMode(document, values as Values<{ mode: BlendMode }>),
+  setOpacity: (document: Document, values: EditorCommandParameters) => setOpacity(document, values as Values<{ percent: number }>),
+  turnLayer: (document: Document, values: EditorCommandParameters) => turnChosenLayer(document, values as Values<{ degrees: number }>),
   ungroupLayer: (document: Document, values: EditorCommandParameters) => ungroupLayer(document, values as Values<{ layer: number }>),
 } as const;
 
 export type LayerCommandName = keyof typeof RUNS;
 
+const ADD_COMMANDS = new Set<LayerCommandName>(['addBadge', 'addCode', 'addGroup', 'addLayer', 'addText', 'addWords']);
 const refused = (code: EditorCommandRefusalCodeV1, reason: string) => ({ code, reason, status: 'no-op' } as const);
 
 /** `asked` is the photo that was open when the command was given: the parts it needs may have loaded since. */
@@ -106,7 +195,12 @@ export async function runLayerCommand(name: LayerCommandName, asked: Document | 
   if (reason) return refused('run-no-op', reason);
   const after = useEditorStore.getState().document;
   if (!after || after === asked) {
-    return refused('run-empty-result', 'There is no room for another layer on this device: make room first with editor.layer.merge-down or editor.image.flatten-image.');
+    return refused(
+      'run-empty-result',
+      ADD_COMMANDS.has(name)
+        ? 'There is no room for another layer on this device: make room first with editor.layer.merge-down or editor.image.flatten-image.'
+        : 'Nothing on the layer changed.',
+    );
   }
   return { documentRevisionAfter: after.revision, documentRevisionBefore: asked.revision, sideEffect: 'document', status: 'applied' } as const;
 }
