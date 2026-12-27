@@ -860,3 +860,177 @@ the cup is too far left
 the bottle sits too far to the right, bring it in
 the vase is too close to the edge, shift it over
 she stands too far on the side, move her in
+
+# editor.edit.content-aware-fill
+remove this
+remove this one
+delete this
+get rid of it
+get rid of this
+take this out
+this has to go
+i marked it, get rid of it
+hide the solar panels
+hide the satellite dish on the roof
+hide the scaffolding
+hide that pole
+hide the bins behind the fence
+hide the parked cars
+take the lamp out
+can you take the lamp out
+take the chair out
+take that bucket out of there
+the lamp should go
+make the car disappear
+make that sign disappear
+
+# editor.tool.dodgeburn
+put this area in shadow
+put this corner in shadow
+put that side of the room in shadow
+let this spot lie in the shade
+darken just this place a little
+make only this patch darker
+
+# editor.image.add-light
+put the lights on
+turn the lights on
+switch the light on in the room
+let some light fall in from the window
+show sunlight on the wall
+
+# editor.edit.fill
+make this corner green
+make this corner blue
+make this patch red
+make this strip white
+make this blue
+fill this spot with yellow
+color this area gray
+
+# editor.filter.clouds
+fill it with clouds
+fill the page with clouds
+fill the selection with soft clouds
+make a cloud pattern here
+
+# editor.preset.look.portra-soft
+make it look like portra
+i want it like portra film
+the portra look
+soft like portra
+
+# editor.filter.scanlines-crt
+make it look like an old tv screen
+like on an old television
+lines across it like a tube tv
+
+# editor.tool.lasso
+give me the lasso
+could you give me the lasso please
+where is the lasso, i need it for a moment
+
+# editor.tool.heal
+give me the healing tool
+hand me the healing brush
+
+# editor.tool.picker
+give me the color picker
+hand me the pipette
+i need the color picker for a moment
+
+# editor.tool.eraser
+give me an eraser
+hand me the eraser
+
+# editor.tool.brush
+i want to paint
+give me a brush
+let me paint on it
+
+# editor.window.focus-project-panel
+just the project at the side, nothing else
+of the panels i only need the project one
+put the other panels away, i want the project
+
+# editor.window.focus-history-panel
+just my steps at the side, nothing else
+of the panels i only need the history one
+put the other panels away, i want the history
+
+# editor.window.focus-layers-panel
+just the layers at the side, nothing else
+of the panels i only need the layers one
+put the other panels away, i want the layers
+
+# editor.window.focus-color-panel
+just the colors at the side, nothing else
+of the panels i only need the color one
+put the other panels away, i want the colors
+
+# editor.window.toggle-layers-panel
+let me see the layers
+open the layers
+where are the layers
+
+# editor.edit.change-words-in-photo
+change the writing in the photo
+the sign in the picture should say something else
+swap the words on the menu board in the photo
+the text printed on the box is wrong, change it
+there is a wrong word on the poster behind her
+
+# editor.view.toggle-zen-mode
+hide all but the picture
+put everything away except the photo
+
+# editor.layer.toggle-only-this-layer
+hide the other layers for a moment
+only this layer please, hide the rest of them
+i want to see this layer alone
+
+# editor.edit.undo
+put the color back, i liked it better
+please put it back in color
+back to color please, the gray looks dead
+take the grain off again
+the black and white was a bad idea, go back
+undo the crop, too much is gone
+undo the last thing, it made the blue ugly
+no, the one before was better, put it back
+put the hose back, it looks empty now
+bring back what you just took out
+it is worse now, back to how it was a minute ago
+
+# editor.preset.fx.glow-pop
+a bright shine around the letters
+let the title shine all around
+
+# editor.preset.type.text-poster
+big poster letters
+make the title look like it is on a movie poster
+
+# none.follow-up
+no sepia please
+not in black and white
+no frame please
+no blur, thanks
+
+# editor.layer.remove-adjustment
+remove what you added
+take off what you put on it
+remove the change you made to the colors
+
+# none.picture
+put it in space
+put him in space
+let her float in space
+put the car on the moon
+make it look like it is under water
+put the dog on top of a mountain
+fix her hair
+comb her hair
+tidy up his hair
+give him more hair
+her hair should be longer
+put her hair in a bun

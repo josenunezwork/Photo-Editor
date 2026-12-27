@@ -1,6 +1,6 @@
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { findFading, type Fading } from '@/lib/restoreOldPhoto/findFading';
-import { findLines, isDoubtful, LINE, showsScratches, type FoundLine } from '@/lib/restoreOldPhoto/findLines';
+import { findLines, isDoubtful, LINE, showsScratches, THIN, type FoundLine } from '@/lib/restoreOldPhoto/findLines';
 import { hasRim, LEAST_RIM_RING, reachBeside, RIM_RING, WIDE_SCRATCH } from '@/lib/restoreOldPhoto/scratchRim';
 import type { Point } from '@/model/types';
 
@@ -168,9 +168,12 @@ export function prepareFinderPhoto(photo: HandPhoto, knownFading?: Fading): { re
   const fading0 = knownFading ?? findFading({ width: photo.width, height: photo.height, data: rawView }, false);
   const hasSureFading0 = hasFinderFading(fading0);
   const longEdge = Math.max(photo.width, photo.height);
-  const seen = findLines({ width: photo.width, height: photo.height, data: rawView }, LINE.besideDamage);
-  // The gate of Restore Old Photo, so that single cables or thin bright edges on clean photos never trigger.
-  const lines = showsScratches(seen, longEdge) || hasSureFading0 ? seen.filter((line) => !isDoubtful(line)) : [];
+  const all = findLines({ width: photo.width, height: photo.height, data: rawView }, LINE.besideDamage), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
+  // The gate of Restore Old Photo, so that single cables or thin bright edges on clean photos never trigger. Only a print that
+  // is plainly scratched has its faint scratches bridged as well.
+  const isScratched = showsScratches(seen, longEdge);
+  const lines = isScratched || hasSureFading0
+    ? all.filter((line) => (line.certainty >= LINE.besideDamage && !isDoubtful(line)) || (isScratched && line.among >= LINE.among && line.halfWidth <= THIN)) : [];
 
   const bridged = lines.length > 0 ? bridgeScratches(photo, lines) : photo;
   const fading = lines.length > 0

@@ -554,12 +554,18 @@ export function findLines(image: RestoreImage, least = 0.5, withDeep = false): F
  * lines have over `besideDamage` adds up to `together`. Of 28 clean photos, as they are and with grain, none has either.
  * These belong to the weights in `certaintyOf`: whoever fits those anew fits these anew.
  */
-export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35 } as const;
+export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35, among: 0.5, atOdds: 0.15 } as const;
+
+/** So many lines that all look like scratches make a scratched print as well: each alone may be a wire. Of the same clean photos none has them. */
+const SEVERAL = { lines: 3, among: 0.82, long: 0.1 } as const;
+/** Half the width of a thin line. */
+export const THIN = 2;
 
 /** Whether the lines, each at least `besideDamage` certain, tell by themselves that a print is scratched. One alone with smooth edges is a wire. */
 export const showsScratches = (seen: readonly FoundLine[], longEdge: number): boolean =>
   seen.some(({ certainty, points, isFold, isFrayed }) => (isFold || isFrayed) && certainty >= (isFold ? LINE.fold : LINE.alone) && lengthOf(points) >= LINE.long * longEdge)
-  || seen.reduce((sum, { certainty }) => sum + certainty - LINE.besideDamage, 0) >= LINE.together;
+  || seen.reduce((sum, { certainty }) => sum + certainty - LINE.besideDamage, 0) >= LINE.together
+  || seen.filter(({ among, points }) => among >= SEVERAL.among && lengthOf(points) >= SEVERAL.long * longEdge).length >= SEVERAL.lines;
 
 /** A line that is as often a seam or an edge of the photo as damage. A thin one is mended all the same: little is lost if it was none. */
-export const isDoubtful = ({ certainty, halfWidth }: FoundLine): boolean => certainty < LINE.wide && halfWidth > 2;
+export const isDoubtful = ({ certainty, halfWidth }: FoundLine): boolean => certainty < LINE.wide && halfWidth > THIN;

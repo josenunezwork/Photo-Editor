@@ -7,7 +7,7 @@ import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 
 import { finishSubject, runSubjectCutoutWorker, runThingUnderClickWorker } from './subjectCutoutWorkerClient';
-import { outlineByFinder } from './thingByFinder';
+import { closerByFinder, outlineByFinder } from './thingByFinder';
 
 /** Longest side of what is looked at. */
 const LOOK_EDGE = 1500;
@@ -23,6 +23,8 @@ const FILLS = 0.8;
 const WHOLE_EDGE = 40, CLEAR = 0.75;
 /** Where in the ring the object finder is asked, in shares of its width and height, the likeliest first. */
 const ASKED_AT = [[0.5, 0.5], [0.5, 0.25], [0.5, 0.75], [0.25, 0.5], [0.75, 0.5]] as const;
+/** Before those it is asked where what color and edge tell is widest, and once more this far from there, as a share of the look's longer side. */
+const APART = 0.15;
 
 export interface PhotoInRing { readonly rgba: Uint8Array; readonly width: number; readonly height: number; readonly documentId: string }
 interface Part { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
@@ -40,6 +42,20 @@ function readPart({ rgba, width }: Pick<PhotoInRing, 'rgba' | 'width'>, { height
     }
   }
   return { width: w, height: h, data };
+}
+
+/** The two places that lie deepest inside a mask, some way apart: the shade of a lamp and its foot. */
+function deepestIn(mask: Uint8Array, w: number, h: number): { readonly x: number; readonly y: number }[] {
+  const depth = new Uint16Array(w * h), found: { x: number; y: number }[] = [];
+  // Steps to the nearest place outside: counted from the top left, then from the foot on the right.
+  for (let i = 0; i < w * h; i += 1) depth[i] = !mask[i] || i < w || i % w === 0 ? 0 : 1 + Math.min(depth[i - 1]!, depth[i - w]!);
+  for (let i = w * h - 1; i >= 0; i -= 1) if (depth[i]) depth[i] = i >= w * (h - 1) || i % w === w - 1 ? 0 : Math.min(depth[i]!, 1 + depth[i + 1]!, 1 + depth[i + w]!);
+  for (let k = 0; k < 2; k += 1) {
+    let at = -1, most = 0;
+    for (let i = 0; i < w * h; i += 1) if (depth[i]! > most && !found.some(({ x, y }) => Math.hypot(i % w - x, Math.floor(i / w) - y) < Math.max(w, h) * APART)) { at = i; most = depth[i]!; }
+    if (at >= 0) found.push({ x: at % w + 0.5, y: Math.floor(at / w) + 0.5 });
+  }
+  return found;
 }
 
 let rings = 0;
@@ -116,11 +132,12 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   const own = await byColorAndEdge();
   // The object finder behind Ask's Point, where it is on this device. The middle of a ring may be bare wall under the arm of a lamp, so it is asked at more places until its answer reaches across the ring.
   const seen = Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255)), ownHere = own && Uint8Array.from({ length: w * h }, (_, i) => own[at(i % w, Math.floor(i / w))]!);
-  const places = ASKED_AT.map(([across, down]) => ({ x: (left + tight.width * across - wide.left) * w / wide.width, y: (top + tight.height * down - wide.top) * h / wide.height })).filter(place => seen[Math.floor(place.y) * w + Math.floor(place.x)]);
+  const places = [...(ownHere ? deepestIn(ownHere, w, h) : []), ...ASKED_AT.map(([across, down]) => ({ x: (left + tight.width * across - wide.left) * w / wide.width, y: (top + tight.height * down - wide.top) * h / wide.height }))].filter(place => seen[Math.floor(place.y) * w + Math.floor(place.x)]);
   const all: Part = { left: 0, top: 0, width: w, height: h }, name = `ring-${(rings += 1).toString()}`;
-  let outline: ObjectOutline | null = null, most = LEAST * tight.width * tight.height / (wide.width * wide.height);
+  const photoHere = { name, width: w, height: h, readAt: (edge: number) => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) };
+  let outline: ObjectOutline | null = null, asked = places[0], most = LEAST * tight.width * tight.height / (wide.width * wide.height);
   for (const place of places) {
-    const told = await outlineByFinder({ name, width: w, height: h, readAt: edge => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) }, place, signal).catch(() => null);
+    const told = await outlineByFinder(photoHere, place, signal).catch(() => null);
     signal.throwIfAborted();
     if (!told) continue;
     let area = 0, inside = 0, l = told.width, r = -1, t = told.height, b = -1;
@@ -132,15 +149,17 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     });
     const share = area / told.alpha.length;
     if (share <= most || inside < area * INSIDE) continue;
-    most = share; outline = told;
+    most = share; outline = told; asked = place;
     if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
   }
   if (!outline) return own;
   const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
   signal.throwIfAborted();
   if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
-  if (!ownHere) return marked;
-  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere }).catch(() => null);
+  const close = asked && await closerByFinder(photoHere, outline, asked, signal).catch(() => null);
+  signal.throwIfAborted();
+  if (!ownHere && !close) return marked;
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere, ...(close ? { close } : {}) }).catch(() => null);
   signal.throwIfAborted();
   return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }

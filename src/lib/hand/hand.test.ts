@@ -338,6 +338,11 @@ describe('the hand plays strokes', () => {
     const { works: wTall } = await playHand(tallGrad, plan([{ tool: 'level', area: true, corners: true, soft: 14, amount: 0.7, path: [[25, 80], [95, 80], [95, 520], [25, 520]] }], tallGrad), ports);
     expect(wTall[0]!.report.done).toBe(true);
     expect(wTall[0]!.report.numbers.unevenAfter).toBeLessThan(wTall[0]!.report.numbers.unevenBefore!);
+    // High-contrast dark hair/shadow covering over a third of the rim is refused rather than inflating the inlier threshold.
+    const darkHairRim = picture((x, y) => (x < 92 || y < 52 ? [16, 12, 10] : [185, 148, 128]));
+    const { works: wHair, photo: hairKept } = await playHand(darkHairRim, plan([{ tool: 'level', area: true, corners: true, soft: 18, path: box }]), ports);
+    expect(wHair[0]!.report.done).toBe(false);
+    expect(hairKept.data).toEqual(darkHairRim.data);
   });
 
   it('grows a rough outline over a clipped rim and cast shadow while leaving a nearby button and a staying shadow alone', async () => {

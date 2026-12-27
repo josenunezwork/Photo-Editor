@@ -140,6 +140,30 @@ const GRAINY = 14 ** 2;
 /** Whether a photo is so grainy that a small patch cannot tell weave from noise any more. Fine texture alone stays below. */
 export const isGrainyPhoto = (profile: NoiseProfile): boolean => profile[(NOISE_KNOTS - 1) / 2]! > GRAINY;
 
+/** The level of the calmest twentieth of the blocks, in middle tones, from which a photo asks for less grain, and how much more a quarter may hold, both as variances. */
+const FLOOR = 7 ** 2, EVEN = 2.2;
+/**
+ * Whether grain lies over the whole photo. Weave, hair and leaves vary as much as grain does, but no two places alike, while
+ * grain is an even floor under everything. None of twenty good photos passes for grainy, and of the same twenty with grain only
+ * a woven cushion and a nearly black picture do not. `parts` are spread evenly over the photo.
+ */
+export function hasEvenGrain(parts: readonly RgbaImage[]): boolean {
+  const levels: number[] = [], y = new Float64Array(BLOCK_PIXELS);
+  for (const { width, height, data } of parts) for (let top = 0; top + BLOCK <= height; top += BLOCK) for (let left = 0; left + BLOCK <= width; left += BLOCK) {
+    let mean = 0;
+    for (let i = 0; i < BLOCK_PIXELS; i += 1) {
+      const p = ((top + Math.floor(i / BLOCK)) * width + left + (i % BLOCK)) * 4;
+      mean += (y[i] = data[p]! + 2 * data[p + 1]! + data[p + 2]!) / BLOCK_PIXELS;
+    }
+    const level = planeResidual(y), knot = mean / KNOT_STEP;
+    if (knot > 0.5 && knot < NOISE_KNOTS - 1.5 && level > ROUNDING_LUMA / 2) levels.push(level / noiseShape(knot));
+  }
+  if (levels.length < MIN_BLOCKS * 4) return false;
+  levels.sort((a, b) => a - b);
+  const floor = levels[Math.floor(levels.length * FLAT_QUANTILE)]!;
+  return floor > FLOOR && levels[Math.floor(levels.length / 4)]! < EVEN * floor;
+}
+
 /** A profile as the one scalar a filter request may carry. */
 export function encodeNoiseProfile(profile: NoiseProfile): string {
   return Array.from(profile, value => value.toFixed(3)).join(',');

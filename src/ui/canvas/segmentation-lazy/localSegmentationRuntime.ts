@@ -273,9 +273,9 @@ export class LocalSegmentationRuntime {
     });
   }
 
-  /** The raw class scores of one 256 x 256 picture, six per pixel: where a photo shows people (photoPeople.ts). */
-  classScores(rgba: Uint8Array, signal?: AbortSignal): Promise<Float32Array> {
-    return this.withLogits({ binding: { width: 256, height: 256 }, rgba, ...(signal ? { signal } : {}) }, async (logits) => logits.slice());
+  /** The raw class scores, six per point of the model's own 256 x 256, of a picture of that or the given size: where a photo shows people (photoPeople.ts). */
+  classScores(rgba: Uint8Array, signal?: AbortSignal, binding = { width: 256, height: 256 }): Promise<Float32Array> {
+    return this.withLogits({ binding, rgba, ...(signal ? { signal } : {}) }, async (logits) => logits.slice());
   }
 
   /** Idempotent. Active inference finishes its cleanup before the compiled model is released. */

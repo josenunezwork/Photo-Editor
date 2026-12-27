@@ -93,6 +93,7 @@ function interpretDirectWords(
       currentDraft: null,
       scope: { kind: 'whole-photo' },
       text: query,
+      keepsPhotoSizes: true,
       photoStatistics,
       subjectBounds: evidence?.subjectBounds ?? null,
       straightenProposal: evidence?.straighten ?? null,
