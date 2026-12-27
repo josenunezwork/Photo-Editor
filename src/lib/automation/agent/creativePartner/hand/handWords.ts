@@ -33,6 +33,8 @@ const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|inter
 const PUSHES = /^(?:(?:push|nudge|tuck|pull)\b(?!.*\b(?:colou?rs?|tones?|shadows|highlights|midtones|whites|blacks|reds|greens|blues|yellows|brightness|light)\b).+\b(?:in|out|up|down|over|back|straight)\b|stretch\b.+\bto the\b|make the edge of\b.+\bstraight\b|fill the gap in\b|the \b.+\b(?:bulges|is bumpy|is wavy)\b)/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
+/** Drawn with a named pen: the device would only ask what is meant by it. */
+const INK = /\bin (?:[a-z]+ )?(?:marker|pencil|chalk|crayon|ink|pen)\b/u;
 /** A mark on words that are there already. */
 const MARKS = /^(?:circle|underline|cross out)\b/u;
 const BESIDES = /\b(?:enlarge|square|look|film|white balance|colou?r (?:grade|grading|balance)|shadows|highlights)\b/u;
@@ -53,7 +55,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   const said = strip(words);
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
-  let first: boolean | null = null, pen = false, place = false, pushed = false;
+  let first: boolean | null = null, pen = false, place = false, pushed = false, other = false;
   for (const part of said.replace(/"[^"]*"/gu, 'x').split(CUT)) {
     const p = part.split(JOIN);
     for (let i = 1, cur = p[0]!; i <= p.length; i += 2) {
@@ -63,7 +65,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
       cur = next ?? '';
       if (!c || (KEEP.test(h) && !(c !== h && asks(c)))) continue;
       // "The sole's edge is bumpy, smooth it": the second half says the same wish once more.
-      if (pushed && /^(?:smooth|even|straighten|make) (?:it|them)(?: (?:out|even|smooth|straight))?$/u.test(c)) continue;
+      if (pushed && /^(?:smooth|even|straighten|make) (?:it|them)(?: (?:out|even|smooth|straight))?$/u.test(c)) { first = true; continue; }
       if (BY_HAND.test(c)) { first = true; place = false; continue; }
       if (isSpot(c.replace(/^take (?:off|away) /u, 'take out ').replace(SPOT_ADJ, ''))) return null;
       const col = !g && !w ? COLORS.exec(/\b(?:like|want) /iu.test(words) && c.includes(' to be ') ? `make ${c}` : pen ? c.replace(/^make it (?:(?:thin|bold|small) and )?/u, 'make the x ') : c)?.[1] : undefined;
@@ -73,12 +75,17 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
           : EVENS.test(c) && SHADOW.test(c) && !g ? (LIES.test(c) || place) && !w
             : LIGHTS.test(c) && (ONE_PLACE.test(c) || place) && !w && !TONES.test(c) && !g ? true
               : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? false : null;
-      if (one !== null) { first = first || one; pen ||= DRAWS.test(c); pushed = PUSHES.test(c); place = false; }
+      if (one !== null) {
+        const draws = DRAWS.test(c);
+        first = first || one || draws && INK.test(c); pushed = PUSHES.test(c); place = false;
+        pen ||= draws; other ||= !draws && !pushed && !/^make it\b/u.test(c);
+      }
       else if (asks(c) || ((w || BESIDES.test(c)) && (!REASON.test(raw) || /\b(?:needs?|should|want)\b/u.test(c)))) return null;
       else place = ONE_PLACE.test(c) && !w;
     }
   }
-  return first === null ? null : { first };
+  // The device would do its own half of such a wish and forget the drawing.
+  return first === null ? null : { first: first || pen && other };
 }
 
 /** Said while strokes are on the photo, but about the photo as a whole. */

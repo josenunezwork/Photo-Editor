@@ -20,7 +20,10 @@ describe('readHandWork reads the wish apart from limits, reasons, places and sec
       ['Brighten the right side next to the cup, not the whole table.', true],
       ['On the left, brighten the patch under the shelf a little.', true],
       ['Make the shoe deep blue. Next to the lamp, soften the shadow.', true],
-      ['Make the shoe deep blue, and then write hello under it.', false],
+      // Two wishes, one of them drawn: the device would color the shoe and forget the words.
+      ['Make the shoe deep blue, and then write hello under it.', true],
+      ['Make the shoe blue and circle it.', true],
+      ['A check mark on the box in black marker.', true],
       ['Draw a circle around the kettle. Make it thin and white.', false],
       ['Write "hello, save the date" on the card.', false],
       ['Brighten the spoon by hand, leave the mug untouched.', true],
