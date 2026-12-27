@@ -14,16 +14,16 @@ const LOOK = 800;
 const ROOM = 0.06, GROUND_ROOM = 0.2;
 /** Differences from the ground at which a place is looked at, in Lab: a small one finds a flat hole, a large one the whole of a shaded one. */
 const DIFFERENCES = [3, 5, 8, 12, 18, 26];
-/** Median difference a hole may have; one with a sharper rim than the thing's own may lie that much deeper in shade, up to twice. */
+/** Median difference a hole may have, in Lab: paper between drawn lines and a lamp on a dark thing differ a little more. */
 const SAME = 2.6;
-/** The step at a hole's rim, as a share of the one at the thing's own outline. */
-const STEP = 0.5;
+/** The step at a hole's rim, as a share of the one at the thing's own outline, and in Lab: on white before white a gloss has as much of a rim as the thing. */
+const STEP = 0.5, PLAIN = 5;
 /** Share of a hole's rim that must lie in the thing, and of the hole that is not print or a speck. */
 const ENCLOSED = 0.97, UNBROKEN = 0.97;
 /** Between a hole and the outside the thing is no wider than half the hole and this share of the photo's longer side, along so much of its rim: a print or a glint lies far inside, or comes near at one end. */
 const BEHIND = 0.006, BESIDE = 0.2;
-/** Least half width of a hole, as a share of that of a disc as large: the pages of a book between its covers are a strip. */
-const ROUND = 0.35;
+/** Least half width of a hole, as a share of that of a disc as large: the pages of a book between its covers is a strip. And the least in cells: what is narrower is a line in a print. */
+const ROUND = 0.35, NARROW = 3;
 /** From this share of the rectangle round it on, a place is a blank label, a screen or the inside of a frame, which look no different. */
 const PANEL = 0.88;
 /** Smallest hole, as a share of the longer side squared, and the largest, of the thing. */
@@ -37,11 +37,12 @@ const ROOTS = Float32Array.from({ length: 4097 }, (_, k) => (k / 4096 > 0.008856
 const root = (v: number): number => ROOTS[Math.min(4096, Math.round(v * 4096))]!;
 const middle = (values: Float32Array | Float64Array): number => values.sort()[values.length >> 1] ?? 0;
 
+interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 interface Look { readonly w: number; readonly h: number; readonly lab: Float32Array; /** 1 in the thing. */ readonly inside: Uint8Array }
-/** The photo and the thing in cells of `by` pixels, each the mean of its pixels and then of its neighbours. */
-function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h: number): Look {
+/** The photo and the thing within `wide`, in cells of `by` pixels, each the mean of its pixels and then of its neighbours. */
+function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h: number, { x0, x1, y0, y1 }: Box): Look {
   const lab = new Float32Array(w * h * 3), inside = new Uint8Array(w * h), share = 1 / (by * by);
-  for (let v = 0, k = 0; v < h; v += 1) for (let u = 0; u < w; u += 1, k += 1) {
+  for (let v = y0; v < y1; v += 1) for (let u = x0, k = v * w + x0; u < x1; u += 1, k += 1) {
     let r = 0, g = 0, b = 0, held = 0;
     for (let y = 0; y < by; y += 1) for (let x = 0, i = (v * by + y) * width + u * by; x < by; x += 1, i += 1) { r += LINEAR[data[i * 4]!]!; g += LINEAR[data[i * 4 + 1]!]!; b += LINEAR[data[i * 4 + 2]!]!; held += on[i]!; }
     r *= share; g *= share; b *= share;
@@ -50,7 +51,7 @@ function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: number, h
     if (held * 2 * share >= 1) inside[k] = 1;
   }
   const soft = lab.slice();
-  for (let v = 1; v < h - 1; v += 1) for (let o = (v * w + 1) * 3, end = (v * w + w - 1) * 3; o < end; o += 1) soft[o] = lab[o]! / 2 + (lab[o - 3]! + lab[o + 3]! + lab[o - w * 3]! + lab[o + w * 3]!) / 8;
+  for (let v = y0 + 1; v < y1 - 1; v += 1) for (let o = (v * w + x0 + 1) * 3, end = (v * w + x1 - 1) * 3; o < end; o += 1) soft[o] = lab[o]! / 2 + (lab[o - 3]! + lab[o + 3]! + lab[o - w * 3]! + lab[o + w * 3]!) / 8;
   return { w, h, lab: soft, inside };
 }
 
@@ -68,7 +69,16 @@ function solve(rows: Float64Array[]): boolean {
   return true;
 }
 
-interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+/** The thing with every hole filled that it has already: one may be open only in part. */
+function filledIn({ h, inside, w }: Look): Uint8Array {
+  const out = new Uint8Array(w * h), queue: number[] = [];
+  const reach = (i: number): void => { if (!inside[i] && !out[i]) { out[i] = 1; queue.push(i); } };
+  for (let x = 0; x < w; x += 1) { reach(x); reach(w * h - w + x); }
+  for (let y = 0; y < h; y += 1) { reach(y * w); reach(y * w + w - 1); }
+  for (const i of queue) { const x = i % w; if (x) reach(i - 1); if (x < w - 1) reach(i + 1); if (i >= w) reach(i - w); if (i < w * h - w) reach(i + w); }
+  return out.map(v => 1 - v);
+}
+
 /** How far each cell of the thing lies from the ground, in Lab. The ground is read between `box` and `wide`; a place counts less the further off it is, so that something else standing there does not bend it. */
 function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Array | null {
   const every = Math.max(2, Math.floor((wide.x1 - wide.x0) / 90)), at: number[] = [], terms: number[] = [];
@@ -114,7 +124,7 @@ function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Arr
 }
 
 /** What of `among` differs less than `most`, without bridges and specks of two cells. */
-function likeGround(off: Float32Array, among: Int32Array, most: number, w: number): Uint8Array {
+function likeGround(off: Float32Array, among: readonly number[], most: number, w: number): Uint8Array {
   const out = new Uint8Array(off.length);
   for (const i of among) if (off[i]! < most && off[i - 1]! < most && off[i + 1]! < most && off[i - w]! < most && off[i + w]! < most) out[i] = out[i - 1] = out[i + 1] = out[i - w] = out[i + w] = 1;
   return out;
@@ -161,23 +171,25 @@ function ofRectangle(cells: readonly number[], w: number): number {
 /** The holes of the thing in `on` (1 inside) that were left filled. */
 export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[] {
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / LOOK)), w = Math.floor(photo.width / by), h = Math.floor(photo.height / by);
-  const look = lookAt(photo, on, by, w, h), { inside, lab } = look, n = w * h, sides = [-1, 1, -w, w];
-  let left = w, right = -1, top = h, foot = -1, area = 0;
-  for (let i = 0; i < n; i += 1) if (inside[i]) { const x = i % w; area += 1; left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, (i - x) / w); foot = (i - x) / w; }
-  if (!area) return [];
+  const n = w * h, sides = [-1, 1, -w, w];
+  let left = w, right = -1, top = h, foot = -1;
+  for (let y = 0, i = 0; y < photo.height; y += 1) for (let x = 0; x < photo.width; x += 1, i += 1) if (on[i]) { if (x < left * by) left = Math.floor(x / by); if (x >= (right + 1) * by) right = Math.min(w - 1, Math.floor(x / by)); top = Math.min(top, Math.floor(y / by)); foot = Math.min(h - 1, Math.floor(y / by)); }
+  if (right < 0) return [];
   const grown = (share: number, least: number): Box => {
     const dx = Math.max(least, share * (right + 1 - left)), dy = Math.max(least, share * (foot + 1 - top));
     return { x0: Math.max(0, Math.floor(left - dx)), y0: Math.max(0, Math.floor(top - dy)), x1: Math.min(w, Math.ceil(right + 1 + dx)), y1: Math.min(h, Math.ceil(foot + 1 + dy)) };
   };
-  const off = offGround(look, grown(ROOM, 5), grown(ROOM + GROUND_ROOM, 12));
+  const wide = grown(ROOM + GROUND_ROOM, 12), seen = lookAt(photo, on, by, w, h, wide), { inside: held, lab } = seen, inside = filledIn(seen), look = { ...seen, inside }, off = offGround(look, grown(ROOM, 5), wide);
   if (!off) return [];
+  const area = inside.reduce((sum, v) => sum + v, 0);
   const apart = (a: number, b: number): number => Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!);
   const step = (i: number): number => { const u = i % w, v = (i - u) / w; return u < 1 || v < 1 || u >= w - 1 || v >= h - 1 ? 0 : Math.max(apart(i - 1, i + 1), apart(i - w, i + w)); };
   const outline: number[] = [];
   let deep: Float32Array | null = null;
   for (let i = w; i < n - w; i += 1) if (inside[i] && sides.some(side => !inside[i + side])) outline.push(step(i));
   const own = middle(Float32Array.from(outline)), least = Math.max(w, h) ** 2 * LEAST, reach = Math.max(w, h) * BEHIND, found: { readonly cells: number[]; readonly box: Box; readonly sharp: number }[] = [];
-  const among = Int32Array.from({ length: n }, (_, i) => i).filter(i => off[i]! < DIFFERENCES.at(-1)!);
+  const among: number[] = [];
+  for (let i = 0; i < n; i += 1) if (off[i]! < DIFFERENCES.at(-1)!) among.push(i);
   for (const most of DIFFERENCES) {
     const like = likeGround(off, among, most, w);
     for (const start of among) if (like[start]) {
@@ -189,13 +201,14 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
         for (const side of sides) if (like[i + side]) { like[i + side] = 0; cells.push(i + side); }
       }
-      if (cells.length < least || cells.length > area * MOST) continue;
+      if (cells.length < least || cells.length > area * MOST || cells.filter(i => held[i]).length < least) continue;
       const box = { x0, y0, x1, y1 }, { enclosed, filled, rim, round } = rimOf(cells, look, box), sharp = middle(Float32Array.from(rim, step));
-      if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= own * STEP || middle(Float32Array.from(cells, i => off[i]!)) >= SAME * Math.min(2, Math.max(1, sharp / own))) continue;
+      if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= Math.max(PLAIN, own * STEP) || middle(Float32Array.from(cells, i => off[i]!)) >= SAME) continue;
       const half = round(), near = deep ??= depthOf(inside, w, h);
-      if (half >= ROUND * Math.sqrt(cells.length / Math.PI) && rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
+      if (half >= Math.max(NARROW, ROUND * Math.sqrt(cells.length / Math.PI)) && rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
     }
   }
+  // Of places within each other the one with the sharpest rim.
   const taken = new Uint8Array(n);
   return found.sort((a, b) => b.sharp - a.sharp).filter(({ cells }) => { const isNew = !cells.some(i => taken[i]); if (isNew) for (const i of cells) taken[i] = 1; return isNew; }).map(({ box, cells }) => {
     const all: number[] = [];
