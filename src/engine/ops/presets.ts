@@ -1,5 +1,5 @@
 import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
-import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea, SMOOTH_HUE_RANGES_PARAM } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
@@ -249,6 +249,7 @@ export const OP_PRESETS: OpPreset[] = [
           saturation: [0.05, -0.09, -0.05, 0.28, 0.34, 0.34, 0.26],
           lightness: [0, 0, 0, 0, 0, 0, 0],
           overlap: 0.5,
+          [SMOOTH_HUE_RANGES_PARAM]: 1,
         },
       },
       { type: 'clarity', params: { amount: 0.22, radius: 36 } },
@@ -533,6 +534,7 @@ export const OP_PRESETS: OpPreset[] = [
           saturation: [0.06, -0.06, -0.02, 0.26, 0.3, 0.3, 0.24],
           lightness: [0, 0, 0, 0, 0, 0, 0],
           overlap: 0.5,
+          [SMOOTH_HUE_RANGES_PARAM]: 1,
         },
       },
       {
