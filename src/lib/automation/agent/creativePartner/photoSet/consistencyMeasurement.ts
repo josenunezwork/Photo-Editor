@@ -1,19 +1,17 @@
 /** Measures one photo for Check Consistency. Runs in the project worker, on pixels already reduced to screen size. */
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { ConsistencyMeasurement, ConsistencyTint } from '@/lib/library/projectConsistencyStore';
-import { paperOfPhoto } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
+import { middle, paperOfPhoto, quietPatches, SEGMENTS_PER_SIDE } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { outlineBox, readProduct } from './productOutline';
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 type Rgb = readonly [number, number, number];
 
-const SEGMENTS_PER_SIDE = 6;
 /** A backdrop is plain when this share of the frame's edge is quiet and one color. */
 const PLAIN_SHARE = 0.7;
 /** Or when what is not backdrop keeps to one side, as a product cut by the frame does; a floor also shows at two corners. */
 const STRAY_PATCHES = 3;
-const QUIET_DEVIATION = 7;
 /** A studio falloff can be deep, but past this the edge is showing different things. */
 const MAX_PLAIN_RANGE = 0.42;
 
@@ -25,33 +23,9 @@ export function tintOf([r, g, b]: Rgb): ConsistencyTint {
   return { warm: (r - b) / top, green: (g - (r + b) / 2) / top };
 }
 
-function middle(values: number[]): number {
-  values.sort((a, b) => a - b);
-  return values[values.length >> 1] ?? 0;
-}
-
 /** The backdrop read from the frame's edge, or null when the edge shows a room, a table or several things. */
-function readBackdrop({ width, height, data }: Pixels): { rgb: Rgb; uneven: number } | null {
-  const depth = Math.max(2, Math.round(Math.min(width, height) * 0.015));
-  const patches: { rgb: Rgb; side: number }[] = [];
-  const read = (side: number, x0: number, y0: number, x1: number, y1: number) => {
-    const channels: [number[], number[], number[]] = [[], [], []];
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      const p = (y * width + x) * 4;
-      channels[0].push(data[p]!); channels[1].push(data[p + 1]!); channels[2].push(data[p + 2]!);
-    }
-    const rgb = channels.map(middle) as [number, number, number];
-    const quiet = channels.every((values, c) => middle(values.map(value => Math.abs(value - rgb[c]!))) <= QUIET_DEVIATION
-      // An edge crossing the patch leaves both halves quiet around the median; its far tail does not.
-      && values[Math.floor(values.length * 0.94)]! - values[Math.floor(values.length * 0.06)]! <= QUIET_DEVIATION * 4);
-    if (quiet) patches.push({ rgb, side });
-  };
-  for (let i = 0; i < SEGMENTS_PER_SIDE; i++) {
-    const x0 = Math.floor(i * width / SEGMENTS_PER_SIDE), x1 = Math.floor((i + 1) * width / SEGMENTS_PER_SIDE);
-    const y0 = Math.floor(i * height / SEGMENTS_PER_SIDE), y1 = Math.floor((i + 1) * height / SEGMENTS_PER_SIDE);
-    read(0, x0, 0, x1, depth); read(1, x0, height - depth, x1, height);
-    read(2, 0, y0, depth, y1); read(3, width - depth, y0, width, y1);
-  }
+function readBackdrop(photo: Pixels): { rgb: Rgb; uneven: number } | null {
+  const patches = quietPatches(photo);
   if (patches.length < SEGMENTS_PER_SIDE * 2) return null;
   const rgb = [0, 1, 2].map(c => middle(patches.map(patch => patch.rgb[c]!))) as [number, number, number];
   const own = tintOf(rgb), level = luma(...rgb);

@@ -1,4 +1,4 @@
-import { paperOfPhoto, relightPaper } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
+import { middle, paperOfPhoto, quietPatches, relightPaper } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import type { SetMatchRedraw } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
@@ -10,14 +10,10 @@ type Frame = Readonly<{ x: number; y: number; width: number; height: number; red
 /** The size the measurement read the paper at; the same size here finds the same paper. */
 const PAPER_EDGE = 320;
 
-/** The photo's paper color at its edge: the middle of each channel, which a product or a shadow at one side leaves alone. */
-function edgeColor({ width, height, data }: Size & { readonly data: Uint8Array }): [number, number, number] {
-  return [0, 1, 2].map(c => {
-    const values: number[] = [];
-    for (let x = 0; x < width; x += 1) values.push(data[x * 4 + c]!, data[((height - 1) * width + x) * 4 + c]!);
-    for (let y = 0; y < height; y += 1) values.push(data[y * width * 4 + c]!, data[(y * width + width - 1) * 4 + c]!);
-    return values.sort((a, b) => a - b)[values.length >> 1]!;
-  }) as [number, number, number];
+/** The photo's paper color at its edge, read as the measurement read it: any other start can find another paper. */
+function edgeColor(photo: Size & { readonly data: Uint8Array }): [number, number, number] {
+  const patches = quietPatches(photo);
+  return [0, 1, 2].map(c => middle(patches.map(({ rgb }) => rgb[c]!))) as [number, number, number];
 }
 
 /** The photo in a frame, with its paper lit to the set's color and its product turned upright; each pixel is sampled at most once. */

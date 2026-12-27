@@ -249,6 +249,38 @@ function shareOf(silhouette: Uint8Array, { level, tint }: Beside, otherTint: num
   return strong / Math.max(1, inside);
 }
 
+export function middle(values: number[]): number {
+  values.sort((a, b) => a - b);
+  return values[values.length >> 1] ?? 0;
+}
+
+export const SEGMENTS_PER_SIDE = 6;
+const QUIET_DEVIATION = 7;
+/** The color of each stretch of the frame's edge that shows one thing. Their middle is the paper `paperOfPhoto` starts from. */
+export function quietPatches({ width, height, data }: Pixels): { rgb: Rgb; side: number }[] {
+  const depth = Math.max(2, Math.round(Math.min(width, height) * 0.015));
+  const patches: { rgb: Rgb; side: number }[] = [];
+  const read = (side: number, x0: number, y0: number, x1: number, y1: number) => {
+    const channels: [number[], number[], number[]] = [[], [], []];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const p = (y * width + x) * 4;
+      channels[0].push(data[p]!); channels[1].push(data[p + 1]!); channels[2].push(data[p + 2]!);
+    }
+    const rgb = channels.map(middle) as [number, number, number];
+    const quiet = channels.every((values, c) => middle(values.map(value => Math.abs(value - rgb[c]!))) <= QUIET_DEVIATION
+      // An edge crossing the patch leaves both halves quiet around the median; its far tail does not.
+      && values[Math.floor(values.length * 0.94)]! - values[Math.floor(values.length * 0.06)]! <= QUIET_DEVIATION * 4);
+    if (quiet) patches.push({ rgb, side });
+  };
+  for (let i = 0; i < SEGMENTS_PER_SIDE; i++) {
+    const x0 = Math.floor(i * width / SEGMENTS_PER_SIDE), x1 = Math.floor((i + 1) * width / SEGMENTS_PER_SIDE);
+    const y0 = Math.floor(i * height / SEGMENTS_PER_SIDE), y1 = Math.floor((i + 1) * height / SEGMENTS_PER_SIDE);
+    read(0, x0, 0, x1, depth); read(1, x0, height - depth, x1, height);
+    read(2, 0, y0, depth, y1); read(3, width - depth, y0, width, y1);
+  }
+  return patches;
+}
+
 /** The paper of a photo already reduced to a few hundred pixels, or null where there is no one smooth, light paper. */
 export function paperOfPhoto({ width, height, data }: Pixels, edge: Rgb): PhotoPaper | null {
   const loose = new Uint8Array(width * height), [r, g, b] = [LINEAR[Math.round(edge[0])]!, LINEAR[Math.round(edge[1])]!, LINEAR[Math.round(edge[2])]!];
