@@ -1,7 +1,7 @@
 /**
  * How cleanly the app takes things out, on the device and without a picture engine. By hand:
  *
- *   npx vite-node scripts/score/remove.ts [--half work|count] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
+ *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
  *
  * `--large`: as for a person who has downloaded the large fill model; the dev server has to run.
  *
@@ -24,11 +24,11 @@ import { takeOut } from './removeWays.testkit';
 const BAR: { readonly [K in keyof Faults]: number } = { light: 11, scrap: 22, left: 7, broken: 0.34, invented: 0.45, seam: 9, texture: 1, repeated: 0.12 };
 
 /** What a person marks: the thing with all of its shadow that shows, a little wider, by an unsteady hand. */
-function roughMark({ mark, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
+function roughMark({ mark, leftOut, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
   const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, way.length ? radius / 3 : long / 200), margin = (way.length ? radius + 4 : Math.max(6, 0.035 * long)) / f, random = randomFrom(seed + 99);
   const pad = Math.ceil(2 * margin) + 2, w = Math.ceil((box.x1 - box.x0) / f) + 2 * pad, h = Math.ceil((box.y1 - box.y0) / f) + 2 * pad;
   const seen = new Uint8Array(w * h);
-  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (mark[y * width + x]! > 0.07) seen[(Math.floor((y - box.y0) / f) + pad) * w + Math.floor((x - box.x0) / f) + pad] = 1;
+  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (mark[y * width + x]! > 0.07 && !leftOut?.(x, y)) seen[(Math.floor((y - box.y0) / f) + pad) * w + Math.floor((x - box.x0) / f) + pad] = 1;
   const waves = Array.from({ length: 6 }, () => [(random() - 0.5) * 0.12, (random() - 0.5) * 0.12, random() * 6.3] as const), near = new Float32Array(w * h).fill(Infinity), reach = Math.ceil(1.8 * margin);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (seen[y * w + x] && !(seen[y * w + x - 1] && seen[y * w + x + 1] && seen[(y - 1) * w + x] && seen[(y + 1) * w + x])) {
     for (let v = -reach; v <= reach; v += 1) for (let u = -reach; u <= reach; u += 1) { const q = (y + v) * w + x + u; if (q >= 0 && q < near.length && x + u >= 0 && x + u < w) near[q] = Math.min(near[q]!, Math.hypot(u, v)); }
@@ -49,12 +49,19 @@ function roughMark({ mark, box, way, radius, truth: { width, height } }: Scene, 
   return { hole, box: out };
 }
 
+/** What a careless mark can give at best: the ground where it was marked, and outside of it no more than what was left out. */
+function bestOf({ truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array): HandPhoto {
+  const data = truth.data.slice(), off = (photo: HandPhoto, p: number): number => Math.abs(photo.data[p]! - truth.data[p]!) + Math.abs(photo.data[p + 1]! - truth.data[p + 1]!) + Math.abs(photo.data[p + 2]! - truth.data[p + 2]!);
+  for (let p = 0; p < data.length; p += 4) if (!hole[p >> 2]) { const from = off(result, p) <= off(damaged, p) ? result : damaged; for (let c = 0; c < 3; c += 1) data[p + c] = from.data[p + c]!; }
+  return { ...truth, data };
+}
+
 interface Outcome { readonly n: number; readonly one: RemoveCase; readonly verdict: 'right' | 'wrong' | 'stopped'; readonly how: string; readonly faults: Faults | null; readonly over: readonly string[]; readonly ms: number }
 
 async function run(n: number, one: RemoveCase, pictures: string | null): Promise<Outcome> {
   const scene = await sceneOf(one, n), { hole, box } = roughMark(scene, n), start = performance.now();
   const done = await takeOut(one, scene, hole, n);
-  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(scene.truth, done.photo, hole, box);
+  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(one.leaves ? bestOf(scene, done.photo, hole) : scene.truth, done.photo, hole, box);
   const over = faults ? (Object.keys(BAR) as (keyof Faults)[]).filter((key) => Math.abs(faults[key]) > BAR[key]) : [];
   if (pictures) await picture(join(pictures, `${String(n).padStart(2, '0')}.jpg`), scene, done.photo ?? scene.damaged, hole, box);
   return { n, one, verdict: !faults ? 'stopped' : over.length ? 'wrong' : 'right', how: done.how, faults, over, ms };
@@ -77,6 +84,7 @@ async function picture(file: string, { truth, damaged }: Scene, result: HandPhot
   await saveHandImage(file, 3 * pw + 16, ph, out, { quality: 88 });
 }
 
+const VITE_NODE = fileURLToPath(new URL('../../node_modules/.bin/vite-node', import.meta.url)), END = 'end of part';
 const args = process.argv.slice(2), value = (name: string): string | null => { const k = args.indexOf(name); return k < 0 ? null : args[k + 1] ?? null; };
 const only = value('--only')?.split(',').map(Number), half = value('--half'), PARTS = Number(value('--parts') ?? 14), pictures = value('--pictures'), part = value('--part'), port = value('--port');
 if (pictures) mkdirSync(pictures, { recursive: true });
@@ -92,13 +100,20 @@ if (part) {
     const outcome = await run(n, one, pictures).catch((error: unknown): Outcome => ({ n, one, verdict: 'stopped', how: `failed: ${String(error)}`, faults: null, over: [], ms: 0 }));
     console.log(JSON.stringify(outcome));
   }
+  console.log(END);
 } else {
   const large = args.includes('--large') ? await serveLargeFill(value('--url') ?? 'http://127.0.0.1:5173/') : null;
   const outcomes = (await Promise.all(Array.from({ length: PARTS }, (_, k) => new Promise<Outcome[]>((resolve, reject) => {
     let text = '';
-    const child = spawn('npx', ['vite-node', fileURLToPath(import.meta.url), '--', ...args, '--part', String(k), ...(large ? ['--port', String(large.port)] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
-    child.stdout.on('data', (chunk: Buffer) => { text += chunk.toString(); });
-    child.on('close', (code) => { if (code) reject(new Error(`Part ${k} ended with ${code}.`)); else resolve(text.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome)); });
+    const child = spawn(process.execPath, [VITE_NODE, fileURLToPath(import.meta.url), '--', ...args, '--part', String(k), ...(large ? ['--port', String(large.port)] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.on('data', (chunk: Buffer) => {
+      text += chunk.toString();
+      if (!text.trimEnd().endsWith(END)) return;
+      resolve(text.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome));
+      // On a busy computer it takes a minute more to give its memory back.
+      child.kill('SIGKILL');
+    });
+    child.on('close', (code) => { reject(new Error(`Part ${k} ended with ${code}.`)); });
   })))).flat().sort((a, b) => a.n - b.n);
   await large?.close();
   for (const { n, one, verdict, how, faults, over, ms } of outcomes) {

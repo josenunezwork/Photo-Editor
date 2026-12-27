@@ -29,7 +29,7 @@ export type ThingName = keyof typeof THINGS | 'sign';
 
 /** What to put where. `at` is the middle, in shares of the photo; `share` how much of the photo the thing hides. */
 export interface RemoveCase {
-  readonly half: 'work' | 'count';
+  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count';
   readonly photo: string;
   readonly ground: string;
   readonly at: readonly [number, number];
@@ -41,6 +41,8 @@ export interface RemoveCase {
   readonly ask?: string;
   readonly shadow?: boolean;
   readonly large?: boolean;
+  /** What a careless mark leaves out: the shadow, a side of the thing (the handle of a cup), or the rim at its lower right. */
+  readonly leaves?: 'shadow' | 'side' | 'rim';
 }
 
 /** The damaged photo beside the photo as it was, how much of every pixel the thing hides or tints, and the way along a line. */
@@ -48,6 +50,8 @@ export interface Scene {
   readonly truth: HandPhoto;
   readonly damaged: HandPhoto;
   readonly mark: Float32Array;
+  /** Whether a careless mark leaves this place out. */
+  readonly leftOut?: (x: number, y: number) => boolean;
   readonly box: Box;
   readonly way: readonly HandPoint[];
   /** Radius of a brush that covers the damage, for spots and lines. */
@@ -165,7 +169,8 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   // A thing in a dark room is dark too.
   const gain = Math.min(1.2, Math.max(0.3, (light / Math.max(1, seen) / 0.35) ** 0.5));
   const box: Box = { x0: Math.max(0, Math.floor(left - reach)), y0: Math.max(0, Math.floor(top)), x1: Math.min(width, Math.ceil(left + w + reach)), y1: Math.min(height, Math.ceil(top + h + Math.max(4, reach * 0.35))) };
-  const px = new Float32Array(4);
+  const px = new Float32Array(4), solid = (x: number, y: number): boolean => { sample(thing, (x - left) / by, (y - top) / by, 1 / by, px); return px[3]! > 0.5; };
+  const leftOut = (x: number, y: number): boolean => !solid(x, y) || (one.leaves === 'side' ? x > left + 0.84 * w : one.leaves === 'rim' && !solid(x + 0.09 * w, y + 0.09 * w));
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) {
     let dark = 0;
     if (one.shadow) {
@@ -183,7 +188,7 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
     for (let c = 0; c < 3; c += 1) data[p * 4 + c] = toByteFast(LINEAR[truth.data[p * 4 + c]!]! * (1 - dark) * (1 - a) + px[c]! * gain);
     mark[p] = Math.max(a, dark);
   }
-  return { truth, damaged: { width, height, data }, mark, box, way: [], radius: 0 };
+  return { truth, damaged: { width, height, data }, mark, ...(one.leaves ? { leftOut } : {}), box, way: [], radius: 0 };
 }
 
 /** Draws strokes given as points: `paint` says what a pixel becomes at a distance from the line, in shares of its half width. */

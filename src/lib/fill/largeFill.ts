@@ -6,6 +6,7 @@
 import { holesOf } from './contentAwareFill';
 import { smallCopy } from './edgeRays';
 import { VIEW_SIZE, pictureOf, viewOf, type HoleView } from './holeView';
+import { setLeftOverAside } from './leftOver';
 import { addPhotoGrain } from './photoGrain';
 import { FILL_HOLE, FILL_KNOWN, holeDepth, largest, type TextureFillImage } from './textureFill';
 
@@ -63,7 +64,7 @@ function nextView({ width, height }: TextureFillImage, state: Uint8Array, box: {
 export async function fillLarge(image: TextureFillImage, roles: Uint8Array, draw: (view: Uint8ClampedArray<ArrayBuffer>) => Promise<Uint8ClampedArray | null>, onProgress?: (fraction: number) => void): Promise<Uint8ClampedArray | null> {
   const { width, height } = image, whole = holesOf(roles, null, width).get(0);
   if (!whole) return null;
-  const work = { width, height, data: new Uint8ClampedArray(image.data) }, state = roles.slice(), small = smallCopy(image, roles, whole);
+  const work = { width, height, data: new Uint8ClampedArray(image.data) }, state = setLeftOverAside(image, roles, whole).slice(), small = smallCopy(image, roles, whole);
   const walk = Math.max(VIEW_SIZE, WALK * 2 * small.f * largest(holeDepth(small.role, small.w, small.h)));
   let scale = 1, views = 0;
   for (let box = whole; ; views += 1) {
