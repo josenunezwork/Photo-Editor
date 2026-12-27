@@ -366,7 +366,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     },
     /**
      * Prepares the photo in front, the step that saves most first: the thing in it for Select Subject, Replace Background
-     * and Quick Selection, then the finder's look for the first click, then Ask's own last look. Only with models that are
+     * and Quick Selection, then Ask's own last look, then the finder's look for the first click. Only with models that are
      * on this device already.
      */
     async prepare(signal: AbortSignal, turn: () => Promise<void>) {
@@ -384,11 +384,11 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         try { await step(); } finally { warming = false; }
       };
       await quietly(() => selection.lookAhead(signal, turn));
+      await quietly(() => selection.lookAheadForAsk(signal));
       await quietly(async () => {
         const renderer = readRenderer(), { document } = useEditorStore.getState();
         if (renderer && document) await (await import('./thingAtClick')).prepareThingAtClick(renderer, document, () => undefined).catch(() => undefined);
       });
-      await quietly(() => selection.lookAheadForAsk(signal));
     },
   };
 }

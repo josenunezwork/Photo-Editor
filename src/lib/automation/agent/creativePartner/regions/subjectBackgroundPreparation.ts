@@ -710,32 +710,6 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     return finished;
   }
 
-  async function draftBackground(signal: AbortSignal, transparent: boolean, quickOnly: boolean): Promise<BackgroundDraft | null> {
-    const work = await getFinished(signal, quickOnly);
-    const expected = source;
-    const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
-    if (!work || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
-    const { width, height } = work;
-    if (width === expected.width && height === expected.height) {
-      const alpha = await preparation.getReplacementBackground(signal, transparent);
-      return alpha && current() ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
-    }
-    let subject = work.alpha;
-    if (!work.sourceAlphaCutout) {
-      const preview = ports.capturePreviewAsync
-        ? await ports.capturePreviewAsync(expected, signal)
-        : ports.capturePreview?.(expected);
-      if (!current()) return null;
-      const pixels = preview?.width === width && preview.height === height ? preview.data : null;
-      const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
-      if (!current() || least === 'unsure') return null;
-      subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
-      if (shadow && !transparent) groundSubject(subject, shadow);
-    }
-    const alpha = regionComplementMaskV1(subject);
-    return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
-  }
-
   /** `work` at the photo's own size; one that had no last look comes with the prepared refinement. */
   async function atFullSize(work: WorkingSubjectCutout, expected: SubjectBackgroundSource, signal: AbortSignal): Promise<Uint8Array | null> {
     if (work.alpha === working?.alpha) return preparation.forKeep('subject', 'local', signal);
@@ -934,9 +908,35 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return preparation.forKeep(target, 'local', signal);
     },
     async getReplacementBackgroundDraft(signal: AbortSignal, transparent = false, quickOnly = false): Promise<BackgroundDraft | null> {
-      if (quickOnly) return draftBackground(signal, transparent, true);
+      if (quickOnly) return preparation.draftBackground(signal, transparent, true);
       drafts += 1;
-      try { return await draftBackground(signal, transparent, false); } finally { drafts -= 1; }
+      try { return await preparation.draftBackground(signal, transparent, false); } finally { drafts -= 1; }
+    },
+    /** The same, not counted. */
+    async draftBackground(signal: AbortSignal, transparent: boolean, quickOnly: boolean): Promise<BackgroundDraft | null> {
+      const work = await getFinished(signal, quickOnly);
+      const expected = source;
+      const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
+      if (!work || !expected || !current() || preparation.replacementNeedsSubjectConfirmation()) return null;
+      const { width, height } = work;
+      if (width === expected.width && height === expected.height) {
+        const alpha = await preparation.getReplacementBackground(signal, transparent);
+        return alpha && current() ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
+      }
+      let subject = work.alpha;
+      if (!work.sourceAlphaCutout) {
+        const preview = ports.capturePreviewAsync
+          ? await ports.capturePreviewAsync(expected, signal)
+          : ports.capturePreview?.(expected);
+        if (!current()) return null;
+        const pixels = preview?.width === width && preview.height === height ? preview.data : null;
+        const { tightened, shadow, most, least } = await replacementMatteDetails(work, pixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
+        if (!current() || least === 'unsure') return null;
+        subject = keepParts(releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most), least);
+        if (shadow && !transparent) groundSubject(subject, shadow);
+      }
+      const alpha = regionComplementMaskV1(subject);
+      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
     },
     async getReplacementBackground(signal: AbortSignal, transparent = false): Promise<Uint8Array | null> {
       const work = await getFinished(signal);

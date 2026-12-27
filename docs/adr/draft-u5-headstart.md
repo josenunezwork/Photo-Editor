@@ -14,12 +14,13 @@ quick cut-out only, which the press threw away where the object model is on the 
 
 1. **When.** One and a half seconds after the last press, key or wheel, for the photo in front, once for each state of
    it. Never above 40 megapixels, while the page is hidden, while a Save waits, or on a device with 4 GB of memory.
-2. **What.** The full look a press would take, the object finder's reading of the photo, and Ask's own last look at the
-   cut-out, in this order. The press gets byte for byte the answer it would have made itself.
+2. **What.** The full look a press would take, Ask's own last look at the cut-out, and the object finder's reading of the
+   photo, in this order. The press gets byte for byte the answer it would have made itself.
 3. **Only stored models.** The request to the object worker says so, and the worker then refuses to download, also for a
    damaged copy. Where the model is allowed but not here yet, nothing is prepared: the press fetches it and finds more.
 4. **A press takes over.** A tool that wants what is being prepared gets the running work. Any other press lets the
-   running step end and no other begin. Another photo, a change to its pixels or a hidden page throws the work away.
+   running step end and no other begin. Ask waits for a cut-out that is being made, too, and nothing goes on beside its
+   draft. Another photo, a change to its pixels or a hidden page throws the work away.
 5. **Small and unseen.** Full-size masks are packed, three megabytes each at most, for three states, and leave with the
    photo. Nothing is published, said, drawn or written to History.
 6. **A switch.** The work takes seconds of a processor, so Preferences has "Prepare photos while idle", on by default.
