@@ -4,7 +4,10 @@ import { refuseComparableViewPath } from '../catalogue/comparableViews';
 import { startRenderer } from './browser';
 import { dryRunCatalogueTone, preflightCatalogueTone, runCatalogueTone } from './run';
 
-const USAGE = 'Usage: catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere [--comparable-views FILE]] [--dry-run]';
+const USAGE = `Usage: catalogue:tone --input DIR --out NEW_DIR --assume-srgb --cohere [--policy FILE] [--dry-run]
+         evens out the light of a folder: a photo that is off is brought to the others, one that is right is copied as it is
+       catalogue:tone --input DIR --policy FILE --out NEW_DIR --assume-srgb [--cohere --comparable-views FILE] [--dry-run]
+         corrects each photo by the rules of the file`;
 
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
@@ -21,9 +24,9 @@ async function main() {
   }
   const input = values.get('--input'), out = values.get('--out'), policyPath = values.get('--policy');
   const comparableViewsPath = values.get('--comparable-views');
-  if (!input || !out || !policyPath || comparableViewsPath && !flags.has('--cohere')) throw new Error(USAGE);
-  refuseComparableViewPath(await batchInput(refuseComparableViewPath(policyPath)));
-  const policy = parseTonePolicy(JSON.parse((await batchRead(policyPath)).toString('utf8'))); if (!policy) throw new Error('Invalid explicit tone policy');
+  if (!input || !out || !policyPath && (!flags.has('--cohere') || comparableViewsPath) || comparableViewsPath && !flags.has('--cohere')) throw new Error(USAGE);
+  if (policyPath) refuseComparableViewPath(await batchInput(refuseComparableViewPath(policyPath)));
+  const policy = policyPath ? parseTonePolicy(JSON.parse((await batchRead(policyPath)).toString('utf8'))) : undefined; if (policy === null) throw new Error('Invalid explicit tone policy');
   const runOptions = { input, out, policy, cohere: flags.has('--cohere'), assumeSrgb: flags.has('--assume-srgb'), comparableViewsPath };
   if (flags.has('--dry-run')) {
     const plan = await dryRunCatalogueTone(runOptions);
@@ -40,7 +43,7 @@ async function main() {
     process.stderr.write(`Warning: ${checked.unsupported.length} unsupported image file(s) (${extensions}) will fail; catalogue:tone supports PNG and JPEG only.\n`);
   }
   const renderer = await startRenderer();
-  try { const summary = await runCatalogueTone(runOptions, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, held: summary.held, failed: summary.failed, ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}) }) + '\n'); if (summary.failed) process.exitCode = 1; }
+  try { const summary = await runCatalogueTone(runOptions, renderer); process.stdout.write(JSON.stringify({ count: summary.count, succeeded: summary.succeeded, ...('look' in summary ? { look: summary.look } : {}), held: summary.held, failed: summary.failed, ...(summary.photos ? { photos: summary.photos } : {}), ...(summary.comparableViews ? { comparableViews: summary.comparableViews } : {}) }) + '\n'); if (summary.failed) process.exitCode = 1; }
   finally { await renderer.close(); }
 }
 main().catch(error => { process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1; });

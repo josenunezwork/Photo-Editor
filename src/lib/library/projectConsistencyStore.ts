@@ -11,8 +11,8 @@ import {
 } from './projectConsistencyDatabase';
 
 /** Bump when a measurement means something new: older rows are then measured again. */
-export const CONSISTENCY_RULE = 2;
-/** About 12 MB of rows. Past this the oldest measurements go; they are only a cache. */
+export const CONSISTENCY_RULE = 3;
+/** About 30 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
 const MAX_LEFT_ALONE_KINDS = 32;
@@ -22,6 +22,20 @@ export type ConsistencyBackdropKind = 'plain' | 'scene' | 'cutout';
 
 /** Colour without brightness, from sRGB values: how warm (+) or cool (-), how green (+) or pink (-). */
 export interface ConsistencyTint { readonly warm: number; readonly green: number }
+
+/** The product on a plain backdrop, as numbers another photo's product is compared with (`productOutline.ts`). */
+export interface ConsistencyProduct {
+  /** Its colors at 120 spots, three bytes each, by direction from its middle; three zeros where paper shows through. */
+  readonly spots: Uint8Array;
+  /** How far it reaches from its own middle in 120 directions, clockwise from the right, 255 being the farthest. */
+  readonly outline: Uint8Array;
+  /** The color of its brightest places: what shines there is the light itself. */
+  readonly glint: readonly [number, number, number];
+  /** That farthest reach as a share of the photo's longer side, and where the middle is, as shares of the frame. */
+  readonly reach: number;
+  readonly x: number;
+  readonly y: number;
+}
 
 export interface ConsistencyMeasurement {
   readonly width: number;
@@ -43,6 +57,9 @@ export interface ConsistencyMeasurement {
   readonly cropped: boolean;
   /** How steep the crispest edges are, 0 to 1; null with too few edges to say. */
   readonly sharpness: number | null;
+  /** The backdrop is one smooth surface, so its light can be changed in place. */
+  readonly smooth: boolean;
+  readonly product: ConsistencyProduct | null;
 }
 
 export interface ConsistencyPhotoRow {
@@ -68,17 +85,22 @@ const number = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+const bytes = (value: unknown, length: number): value is Uint8Array => value instanceof Uint8Array && value.length === length;
+const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(value) && bytes(value.spots, 360) && bytes(value.outline, 120)
+  && Array.isArray(value.glint) && value.glint.length === 3 && value.glint.every(channel => number(channel, 0, 255))
+  && number(value.reach, 0, 2) && number(value.x, 0, 1) && number(value.y, 0, 1);
+
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
   if (!isRecord(value)) return null;
-  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness } = value;
+  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product } = value;
   if (!number(width, 1, 1e6) || !number(height, 1, 1e6) || (kind !== 'plain' && kind !== 'scene' && kind !== 'cutout')
-    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean'
+    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || (product !== null && !isProduct(product))
     || (uneven !== null && !number(uneven, 0, 1)) || (sharpness !== null && !number(sharpness, 0, 1))) return null;
   if (kind === 'plain' ? !(Array.isArray(backdrop) && backdrop.length === 3 && backdrop.every(channel => number(channel, 0, 255))) : backdrop !== null) return null;
   if (neutral !== null && !(isRecord(neutral) && number(neutral.warm, -1, 1) && number(neutral.green, -1, 1))) return null;
   if (framing !== null && !(isRecord(framing) && number(framing.fill, 0, 1) && number(framing.x, 0, 1) && number(framing.y, 0, 1))) return null;
   return {
-    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness,
+    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product,
     backdrop: backdrop as ConsistencyMeasurement['backdrop'],
     neutral: neutral as ConsistencyTint | null,
     framing: framing as ConsistencyMeasurement['framing'],

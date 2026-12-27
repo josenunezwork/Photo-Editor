@@ -31,8 +31,10 @@ import {
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
 import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
-import { askSetFrame, cutAskSetFrame, framePastPhoto } from './askSetFrame';
+import { askPreparationWorkerClient } from './askPreparationWorkerClient';
+import { askSetFrame, cutAskSetFrame, frameRedraws } from './askSetFrame';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
+import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
 export interface AskSetWorkingCutoutSeed {
@@ -66,12 +68,16 @@ export interface AskSetFullSizeApplyRequest {
   readonly geometrySize?: { readonly width: number; readonly height: number };
 }
 
-/** A photo whose frame reaches past it, drawn whole with its backdrop carried on; null for any other frame. */
-function carriedPhoto(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>) {
+/** A photo a set match redraws: another light on its paper, a small turn, or a frame past its edge. Null for any other frame. */
+async function carriedPhoto(renderer: Compositor, document: Document, request: Pick<AskSetFullSizeApplyRequest, 'operations' | 'geometrySize'>) {
   const frame = askSetFrame(document, request.operations, request.geometrySize);
-  if (!frame || !framePastPhoto(frame, document)) return null;
+  if (!frame || !frameRedraws(frame, document)) return null;
   if (Math.max(frame.width, frame.height) > (renderer.caps?.maxTextureSize ?? Infinity)) throw new Error(ASK_SET_REVIEW_COPY.noteCropRefused);
-  const { width, height, data } = cutAskSetFrame(renderer.readCompositePixelsSrgb(document).data, document, frame);
+  // A large photo takes a second to read and draw, so neither may hold the window.
+  // The reader is loaded first: loaded only during a read, it would read what the window has drawn in the meantime.
+  const pixels = async () => (await renderer.loadAsyncReadback?.() && await renderer.readCompositePixelsSrgbAsync(document) || renderer.readCompositePixelsSrgb(document)).data;
+  const size = { width: document.width, height: document.height };
+  const { width, height, data } = await askPreparationWorkerClient.cutSetFrame(await pixels(), size, frame) ?? cutAskSetFrame(await pixels(), size, frame);
   return { width, height, rgba: data, alpha: null };
 }
 
@@ -322,7 +328,7 @@ export async function applyAskSetFullSizeToActiveDocument(
   const label = request.label.trim() || 'Set edit';
   const reshapes = hasSetGeometry(request.operations);
   if (reshapes && (request.backgroundFill || request.toneAdjustment?.regional)) throw new Error('Unsupported adjustment in set draft.');
-  const carried = reshapes ? carriedPhoto(renderer, before, request) : null;
+  const carried = reshapes ? await carriedPhoto(renderer, before, request) : null;
   if (reshapes && !carried) {
     const framed = frameAskSetDocument(renderer, before, request) ?? before;
     const adjustmentLayer = buildAdjustmentLayerForDocument(framed, label, withoutSetGeometry(request.operations));
@@ -399,7 +405,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     before,
     after,
     () => {
-      renderer.uploadPixelsToLayer(rasterLayer.id, width, height, filledRgba);
+      uploadMergedPixels(renderer, rasterLayer.id, { width, height, data: filledRgba });
       masked.install();
     },
     () => {
@@ -470,7 +476,7 @@ export async function renderAskSetInspectionPair(
       beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
-  const carried = carriedPhoto(renderer, document, request), framed = carried ? null : frameAskSetDocument(renderer, document, request);
+  const carried = await carriedPhoto(renderer, document, request), framed = carried ? null : frameAskSetDocument(renderer, document, request);
   if (carried || framed) {
     // The very photo Keep commits, at full size, with the draft's adjustments over it.
     const cut = carried ? { width: carried.width, height: carried.height, data: carried.rgba } : renderer.readCompositePixelsSrgb(framed!);

@@ -1,6 +1,6 @@
 import type { ConsistencySettings } from '@/lib/library/projectConsistencyStore';
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { ConsistencyKind } from './consistencyFindings';
+import type { ConsistencyKind } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
 
 const photos = (count: number) => countNoun(count, 'photo');
 const products = (count: number) => countNoun(count, 'product');

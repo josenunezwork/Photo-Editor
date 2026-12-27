@@ -173,8 +173,18 @@ example and change it.
 ```
 
 `caps` are the most a photo may change: exposure in thousandths of a stop, the others in thousandths. Write
-`"whiteBalance": "keep-cast"` when a warm or cool tint is meant. Add `--cohere` to match the photos of the folder to each
-other; mixed light and odd ones out are then held.
+`"whiteBalance": "keep-cast"` when a warm or cool tint is meant.
+
+To give a whole folder one light, leave the file out and add `--cohere`:
+
+```sh
+npm run catalogue:tone -- --input photos --out even --assume-srgb --cohere
+```
+
+It compares the photos as the app does in a project. A photo that is too dark, too light or tinted is brought to the
+others; one that is right already is copied byte for byte. The answer names each photo as `corrected` or `copied`, and
+says `look` where you should look once, because it was far off or has no plain background to go by. With a file, its
+`caps` hold here too, and a photo that needed more says so. It takes four photos or more with a plain background.
 
 ### Which part of a photo a crop must keep
 
