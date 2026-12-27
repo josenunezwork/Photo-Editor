@@ -360,6 +360,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
+    'src/ui/dialogs/collageSubject.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
