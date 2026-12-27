@@ -209,6 +209,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
     'src/lib/automation/recipe/chooseLayerHint.ts',
+    'src/lib/automation/recipe/commandValues/adjustments.ts',
     'src/lib/automation/recipe/commandValues/canvas.ts',
     'src/lib/automation/recipe/commandValues/layer.ts',
     'src/lib/automation/recipe/commandValues/look.ts',
@@ -238,6 +239,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/automation/shared/automationMutationExecutor.ts',
     'src/ui/automation/shared/automationProjectCommands.ts',
     'src/ui/automation/shared/librarySummaries.ts',
+    'src/ui/layout/menuBar/adjustmentValueCommandRun.ts',
     'src/ui/layout/menuBar/recipePackText.ts',
   ],
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
@@ -360,6 +362,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
+    'src/ui/dialogs/collageSubject.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
@@ -461,6 +464,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/ui/layout/menuBar/personCommands.ts',
   'src/ui/layout/readyShapeArm.ts',
   'src/ui/projects/savePhotoWhileOpen.ts',
+  'src/ui/projects/saveTogether.ts',
 ] as const;
 
 /** Mend Cut-Out works on what the subject finder found, so it is stored with it and not in every install. */
@@ -1120,7 +1124,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
-  'src/ui/dialogs/lastExportFiles.ts', 'src/ui/dialogs/ExportAllSizes.tsx',
+  'src/ui/dialogs/lastExportFiles.ts', 'src/ui/dialogs/ExportAllSizes.tsx', 'src/ui/dialogs/ExportOpenPhotosButton.tsx',
   'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/ExportPaperRow.tsx',
   'src/ui/dialogs/ExportSizeTabs.tsx',

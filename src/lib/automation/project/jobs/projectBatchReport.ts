@@ -13,7 +13,6 @@ const CANCELLATION_REPORT_NAME = 'Project Batch Cancellation Report';
 const MAX_PROJECT_FIELD_LENGTH = 32;
 const MAX_RECIPE_FIELD_LENGTH = 40;
 const MAX_REASON_LENGTH = 20;
-const MAX_COMPLETION_REASON_LENGTH = 64;
 
 function isCheckpointedProjectJobKind(
   kind: AutomationJobRecord['plan']['kind'],
@@ -26,7 +25,7 @@ function isCheckpointedProjectJobKind(
   );
 }
 
-function projectReportOutputNotice(
+export function projectReportOutputNotice(
   kind: AutomationJobRecord['plan']['kind'],
 ): string {
   if (kind === PROJECT_METHOD_JOB_KIND) return 'Review finished cutouts in the project.';
@@ -35,13 +34,13 @@ function projectReportOutputNotice(
     : 'Outputs are not retained; this record cannot confirm local filesystem persistence.';
 }
 
-function reportTimestamp(time: number): string {
+export function reportTimestamp(time: number): string {
   return Number.isFinite(time) && Math.abs(time) <= 8.64e15
     ? new Date(time).toISOString()
     : 'time unavailable';
 }
 
-function boundedReportField(
+export function boundedReportField(
   value: string,
   maxLength: number,
   fallback: string,
@@ -59,7 +58,7 @@ function boundedReportField(
     : `${normalized.slice(0, maxLength - 1)}…`;
 }
 
-function plannerReportLine(
+export function plannerReportLine(
   provenance: AutomationJobPlannerProvenance | undefined,
   omitFingerprint = false,
 ): string {
@@ -68,7 +67,7 @@ function plannerReportLine(
   return omitFingerprint ? route : `${route} · ${provenance.planFingerprint}`;
 }
 
-function reportIdentity(input: {
+export function reportIdentity(input: {
   projectName: string;
   projectId: string;
   recipeName: string;
@@ -80,7 +79,7 @@ function reportIdentity(input: {
 }
 
 /** Mandatory sections are bounded before assembly, so no durable fact is cut off. */
-function assembleReport(mandatory: readonly string[]): string {
+export function assembleReport(mandatory: readonly string[]): string {
   const required = mandatory.filter(Boolean).join('\n');
   if (required.length > MAX_REPORT_SUMMARY_LENGTH) {
     throw new Error(
@@ -90,7 +89,7 @@ function assembleReport(mandatory: readonly string[]): string {
   return required;
 }
 
-function boundedReasons(
+export function boundedReasons(
   label: string,
   reasons: readonly string[],
   maxReasonLength = MAX_REASON_LENGTH,
@@ -103,72 +102,6 @@ function boundedReasons(
   return bounded.length === 0
     ? ''
     : `${label}: ${bounded.join(' | ')}${reasons.length > bounded.length ? ' | Additional reasons omitted.' : ''}`;
-}
-
-export function projectBatchReportSummary(input: {
-  projectName: string;
-  projectId: string;
-  recipeName: string;
-  processed: number;
-  skipped: number;
-  exports: number;
-  skippedReasons: readonly string[];
-  completedAt: number;
-  plannerProvenance?: AutomationJobPlannerProvenance;
-  omitPlannerFingerprint?: boolean;
-}): string {
-  return renderCompletedReportSummary(input, 'project-batch-v1');
-}
-
-export function checkpointedProjectReportSummary(
-  input: Parameters<typeof projectBatchReportSummary>[0],
-  kind: AutomationJobRecord['plan']['kind'],
-): string {
-  return renderCompletedReportSummary(input, kind);
-}
-
-function renderCompletedReportSummary(
-  input: Parameters<typeof projectBatchReportSummary>[0],
-  kind: AutomationJobRecord['plan']['kind'],
-): string {
-  return assembleReport([
-    ...reportIdentity(input),
-    `Processed: ${input.processed}; skipped: ${input.skipped}; browser download requests initiated: ${input.exports}.`,
-    `Completed: ${reportTimestamp(input.completedAt)}`,
-    plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
-    projectReportOutputNotice(kind),
-    boundedReasons(
-      'Skipped reasons',
-      input.skippedReasons,
-      MAX_COMPLETION_REASON_LENGTH,
-    ),
-  ]);
-}
-
-/**
- * A terminal failure may follow streamed browser downloads. This bounded receipt
- * records only what the coordinator observed before the failure; it deliberately
- * does not infer filesystem persistence or a retry-safe completion state.
- */
-export function projectBatchPartialReportSummary(input: {
-  projectName: string;
-  projectId: string;
-  recipeName: string;
-  processed: number;
-  exports: number;
-  error: string;
-  completedAt: number;
-  plannerProvenance?: AutomationJobPlannerProvenance;
-  omitPlannerFingerprint?: boolean;
-}): string {
-  return assembleReport([
-    ...reportIdentity(input),
-    `Partial outcome: ${input.processed} completed target${input.processed === 1 ? '' : 's'}; skipped: unknown; browser download requests initiated: ${input.exports}.`,
-    `Failed: ${boundedReportField(input.error, 160, 'Failure reason unavailable')}`,
-    `Completed: ${reportTimestamp(input.completedAt)}`,
-    plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
-    'Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.',
-  ]);
 }
 
 /** A cancellation receipt records only durable target boundaries, never inferred outputs. */

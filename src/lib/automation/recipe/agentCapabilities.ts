@@ -140,7 +140,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
   {
     command: 'run-editor-command',
     browserMethod: 'runEditorCommand(request)',
-    description: 'Guard and invoke one live editor command by semantic id. Dialog commands require allowUi unless they declare a parameters schema and every declared parameter is supplied; destructive and external commands always require confirmed.',
+    description: 'Guard and invoke one live editor command by semantic id. Dialog commands require allowUi unless they declare a parameters schema and every declared parameter without a default is supplied; destructive and external commands always require confirmed.',
     input: '{ id, allowUi?, confirmed?, parameters? } after list and preview',
     producesRunReport: false,
     recommendedFor: ['running immediate menu/tool/preset commands', 'opening a reviewed visible dialog for human completion'],

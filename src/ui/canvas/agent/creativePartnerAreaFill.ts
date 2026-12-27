@@ -18,7 +18,7 @@ export async function fillMarkedAreaV1(
   const strength = new Float32Array(width * height);
   for (let i = 0; i < strength.length; i += 1) strength[i] = area[i]! / 255;
   const selection = createSelectionFromNormalizedMask(width, height, strength);
-  const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), photo, selection, 'texture');
+  const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), photo, selection, 'texture', undefined, undefined, { growSoftRim: false });
   if ('skip' in prepared) return null;
   const outcome = await runSelectionFillWorker(createWorker, prepared, { signal, idea: 'ask' });
   if (outcome.kind !== 'ok') return null;

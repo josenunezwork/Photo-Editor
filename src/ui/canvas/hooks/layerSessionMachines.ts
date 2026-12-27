@@ -47,6 +47,9 @@ import {
 } from '@/tools/paint/smudge';
 import { historyBrushPixelsFor, useHistoryBrushStore } from '@/state/historyBrushStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { steadyEdgeKeepActive } from '@/ui/canvas/hand/steadyOptions';
+import type { SteadyStrokeHost } from '@/ui/canvas/hand/steadyStrokeHost';
+import { flushConvolveCumulative, scheduleSteadyConvolveFinish, uploadConvolveCpuRect } from './convolveSteadyFinish';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
@@ -68,8 +71,6 @@ import {
 import {
   cloneFramePixels,
   clonePixelsFromStroke,
-  convolveFramePixels,
-  convolveWholeDrawablePixels,
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
@@ -636,8 +637,10 @@ function flushConvolveSession(
   forceSync = false,
   presentAfter = forceSync,
   compositorRef?: MutableRefObject<Compositor | null>,
+  steadyHost?: SteadyStrokeHost,
 ): void {
   if (isDisplayLost(compositorRef)) return;
+  if (steadyHost?.isConvolveSteadyPending(session)) return;
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
   const flush = session.frameFlush;
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
@@ -647,7 +650,7 @@ function flushConvolveSession(
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
         if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false, compositorRef);
+        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false, compositorRef, steadyHost);
       });
     }
     return;
@@ -700,6 +703,10 @@ function flushConvolveSession(
       }
     }
   }
+  if (steadyHost?.ensureConvolveEdgeKeepCovered(session)) {
+    completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+    return;
+  }
   const rect = gpu?.needsCumulativeFallback
     ? convolveFallbackRect(session, gpu.usedGpu)
     : strokePendingDirtyRect(session.stroke);
@@ -707,18 +714,7 @@ function flushConvolveSession(
   clearPendingStrokeBounds([session.stroke]);
   if (!rect) return;
   if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
-  const full = { x: 0, y: 0, w: target.width, h: target.height };
-  if (session.wholeDrawableRewrite) {
-    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
-    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
-  } else if (applyImageReplaceScoped(target, session.backupId, rect, convolveFramePixels(session, rect, clampedOpacity))) {
-    recordWrittenTiles(session.writtenTiles, session.width, rect);
-  } else {
-    // The region seam refused: rewrite the whole drawable, now and on every later frame.
-    session.wholeDrawableRewrite = true;
-    const pixels = convolveWholeDrawablePixels(session, clampedOpacity);
-    if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
-  }
+  uploadConvolveCpuRect(session, target, rect, applyImageReplaceScoped, clampedOpacity, recordWrittenTiles);
   completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
@@ -1230,7 +1226,11 @@ interface ConvolveBeginPorts {
   readonly mode: EditorState['toolOptions']['blurSharpenMode'];
   readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly rate: number;
+  readonly restoreTarget?: RestoreTargetPort;
   readonly showToast?: ShowNotification;
+  readonly steadyHost?: SteadyStrokeHost;
+  readonly toolOptions?: EditorState['toolOptions'];
+  readonly zoom?: number;
 }
 
 interface ConvolveFramePorts {
@@ -1238,6 +1238,7 @@ interface ConvolveFramePorts {
   readonly brushOptions: () => BrushOptions;
   readonly compositorRef?: MutableRefObject<Compositor | null>;
   readonly document: EditorDocument | null;
+  readonly steadyHost?: SteadyStrokeHost;
 }
 
 interface ConvolveContinuePorts extends ConvolveFramePorts {
@@ -1245,6 +1246,7 @@ interface ConvolveContinuePorts extends ConvolveFramePorts {
 }
 
 export interface ConvolveFinishPorts extends ConvolveFramePorts, LayerSessionSettlementPorts {
+  readonly beginBusyOverlay?: (onCancel: () => void, label?: string) => () => void;
   readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
   readonly planTileHistory: PlanTileHistoryPort;
   readonly showToast: ShowNotification;
@@ -1495,7 +1497,8 @@ export const convolveSessionMachine = createLayerSessionMachine<
     }
     const point = strokeStartPoint(target, docPoint);
     if (!point) return null;
-    const useGpu = canUseGpuConvolve(currentDocument, target);
+    const steadyEdgeKeep = Boolean(ports.rate > 0 && ports.steadyHost && ports.toolOptions && steadyEdgeKeepActive('blurSharpen', ports.toolOptions, false, false));
+    const useGpu = !steadyEdgeKeep && canUseGpuConvolve(currentDocument, target);
     const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
@@ -1537,7 +1540,28 @@ export const convolveSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true, true, ports.compositorRef),
+      apply: () => {
+        if (steadyEdgeKeep && ports.steadyHost && ports.toolOptions && ports.restoreTarget) {
+          ports.steadyHost.beginConvolveStroke({
+            options: ports.toolOptions,
+            compositor,
+            document: currentDocument,
+            target,
+            session,
+            startDocPoint: docPoint,
+            zoom: ports.zoom ?? 1,
+            callbacks: {
+              getSession: () => _sessionRef.current,
+              getTarget,
+              restoreBackup: ports.restoreTarget,
+              flushStroke: (liveTarget, liveSession, opacity, presentAfter) => flushConvolveCumulative(liveSession, liveTarget, ports.applyImageReplaceScoped, opacity ?? (useEditorStore.getState().toolOptions.brushOpacity / 100), recordWrittenTiles, isDisplayLost, ports.compositorRef, presentAfter),
+            },
+          });
+        }
+        if (!ports.steadyHost?.isConvolveSteadyPending(session)) {
+          flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true, true, ports.compositorRef, ports.steadyHost);
+        }
+      },
     };
   },
   motion: {
@@ -1546,11 +1570,12 @@ export const convolveSessionMachine = createLayerSessionMachine<
     applySample: (ports, session, target, sample) => {
       if (isDisplayLost(ports.compositorRef)) return;
       extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
-      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, false, false, ports.compositorRef);
+      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, false, false, ports.compositorRef, ports.steadyHost);
     },
   },
   planFinish: (ports, session, target) => {
     if (isDisplayLost(ports.compositorRef)) {
+      ports.steadyHost?.disposeConvolve();
       session.sourceSnapshot?.dispose();
       session.wholeDrawableRewrite = false;
       ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
@@ -1558,12 +1583,26 @@ export const convolveSessionMachine = createLayerSessionMachine<
     }
     const opacityPercent = ports.brushOptions().opacity;
     if (opacityPercent <= 0) {
+      ports.steadyHost?.disposeConvolve();
       session.sourceSnapshot?.dispose();
       ports.restoreTarget(target, session.backupId);
       ports.showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
       return { kind: 'discard' };
     }
-    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true, true, ports.compositorRef);
+    const steadyTask = ports.steadyHost?.takeConvolveFinishTask(session) ?? null;
+    if (steadyTask) {
+      if (session.frameFlush) session.frameFlush.pendingFrameFlush = false;
+      scheduleSteadyConvolveFinish(ports, session, target, opacityPercent / 100, steadyTask, {
+        isDisplayLost,
+        recordWrittenTiles,
+        convolveWrittenTileRects,
+        tryScheduleConvolveAsyncCommit,
+        discardUnchangedFullDrawable,
+      });
+      return { kind: 'scheduled' };
+    }
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true, true, ports.compositorRef, ports.steadyHost);
+    ports.steadyHost?.disposeConvolve();
     session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';

@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import { openDocumentTabs } from '@/lib/document/documentTabLabels';
 import { planAnotherSize } from '@/lib/document/sameInAnotherSize';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { linkHavingGiven, linkWithNews, newsFor, printMask, type PixelPrints, type SizeNews } from '@/lib/document/sizeNews';
@@ -38,10 +39,7 @@ const LAYER_BYTES = 8, MASK_BYTES = 4;
 export function openSizes(family = useEditorStore.getState().document?.sizeLink?.family): OpenSize[] {
   const { activeTabId, tabs } = useDocumentTabsStore.getState(), shown = useEditorStore.getState().document;
   if (!family) return [];
-  const sizes = tabs.flatMap((tab) => {
-    const isOpen = tab.id === activeTabId, document = isOpen ? shown : tab.session?.document;
-    return document?.sizeLink?.family === family ? [{ tabId: tab.id, title: (tab.displayTitle ?? tab.title).replace(/\.[a-z0-9]{2,8}$/iu, ''), document, isOpen }] : [];
-  });
+  const sizes = openDocumentTabs(tabs, activeTabId, shown).filter(({ document }) => document.sizeLink?.family === family);
   // Beside its poster, "Mill Poster Square" is the Square.
   return sizes.map((size) => { const whole = sizes.find(({ title }) => size.title.startsWith(title + ' ')); return whole ? { ...size, title: size.title.slice(whole.title.length + 1) } : size; });
 }

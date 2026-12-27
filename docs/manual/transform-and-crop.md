@@ -91,7 +91,8 @@ your own proportion. For a passport photo, use **File ▸ Make from Photos ▸ P
 ### Crop presets from Ask or Search Commands
 
 Type `crop to square` or `crop 16:9` in [Ask](ask.md) or in **Search commands** (⌘K). The crop frame opens in that shape,
-in the middle of the photo. Move it and press **Apply**.
+in the middle of the photo. Move it and press **Apply**. **Crop to Shape** and **Crop to Box** in **Search commands** open
+the crop frame too, and scripts can pass a ratio or pixel box directly.
 
 ## More room around the photo
 
