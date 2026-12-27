@@ -1,0 +1,156 @@
+/**
+ * Brings back the detail a small, even blur took: Richardson-Lucy deconvolution (Richardson 1972, Lucy 1974) of the
+ * photo's lightness in linear light, where the lens and the hand did their mixing. Colors follow by ratio.
+ *
+ * Plain Richardson-Lucy turns grain into worms and gives flat walls a crust. Here each step is damped (White 1994): where
+ * the blurred estimate already agrees with the photo to within the photo's own noise, nothing more is changed.
+ */
+import { decodeNoiseProfile, KNOT_STEP, measurePhotoNoise, NOISE_KNOTS, type NoiseProfile } from '@/lib/photoNoise';
+import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
+import type { RgbaImage } from './rgbaImage';
+
+export interface PhotoDeblurOptions {
+  readonly blur: PhotoBlur;
+  /** 1 gives back all that was found, 0 nothing; above 1 it is drawn a little harder. */
+  readonly amount: number;
+  /** The whole photo's noise, from `encodeNoiseProfile`. A band of a photo must be given it. */
+  readonly noise?: string;
+}
+
+/** Keeps the ratios of near-black pixels finite, in linear light. */
+const BLACK = 0.004;
+/** Rounding to whole bytes alone, in steps of 255: less noise than this is not believed. */
+const LEAST_NOISE = 0.6;
+
+const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+const ENCODED_STEPS = 16384;
+const ENCODED = Uint8ClampedArray.from({ length: ENCODED_STEPS + 1 }, (_, i) => { const v = i / ENCODED_STEPS; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
+
+/** A wider blur needs more rounds; more than these bring grain and no detail. */
+const roundsFor = (blur: PhotoBlur): number => Math.round(Math.min(32, blur.kind === 'disk' ? 10 * blur.radius : 6 + 2 * blur.length));
+
+type Spread = readonly Readonly<{ dx: number; dy: number; share: number }>[];
+/** What a point became, as weights per pixel, by how much of each pixel it covers. */
+function spreadOf(blur: PhotoBlur): Spread {
+  const fine = 8, reach = photoBlurReach(blur), cells: { dx: number; dy: number; share: number }[] = [];
+  const turn = blur.kind === 'smear' ? blur.degrees * Math.PI / 180 : 0, along = Math.cos(turn), aside = Math.sin(turn);
+  const covers = (x: number, y: number) => blur.kind === 'disk' ? x * x + y * y <= blur.radius * blur.radius
+    : Math.abs(x * along + y * aside) <= blur.length / 2 && Math.abs(y * along - x * aside) <= 0.5;
+  let total = 0;
+  for (let dy = -reach; dy <= reach; dy += 1) {
+    for (let dx = -reach; dx <= reach; dx += 1) {
+      let inside = 0;
+      for (let a = 0.5; a < fine; a += 1) for (let b = 0.5; b < fine; b += 1) if (covers(dx + a / fine - 0.5, dy + b / fine - 0.5)) inside += 1;
+      if (inside > 0) { cells.push({ dx, dy, share: inside }); total += inside; }
+    }
+  }
+  return cells.map(({ dx, dy, share }) => ({ dx, dy, share: share / total }));
+}
+
+/**
+ * One row of a weighted sum, four pixels at a time; the plain loop below is the same sum, ten times slower.
+ * `f(to, bytes, taps, tapsEnd)`: for each 16 bytes, the sum over taps {address, share} of share * [address + offset].
+ */
+const ROW_SUM = Uint8Array.of(
+  0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+  1, 8, 1, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 0, // type: four i32, nothing back
+  2, 8, 1, 1, 0x61, 1, 0x6d, 2, 0, 1, // import memory "a" "m"
+  3, 2, 1, 0, 7, 5, 1, 1, 0x66, 0, 0, // one function, exported as "f"
+  10, 103, 1, 101, 3, 1, 0x7f, 1, 0x7b, 1, 0x7f, // locals: 4 tap, 5 sum (v128), 6 offset
+  0x03, 0x40, // for each four pixels
+  0xfd, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 5, 0x20, 2, 0x21, 4, // sum = 0, tap = taps
+  0x03, 0x40, // for each tap
+  0x20, 5, 0x20, 4, 0xfd, 9, 2, 4, // its share, four times
+  0x20, 4, 0x28, 2, 0, 0x20, 6, 0x6a, 0xfd, 0, 2, 0, // four pixels at its address + offset
+  0xfd, 0xe6, 1, 0xfd, 0xe4, 1, 0x21, 5, // sum += share * pixels
+  0x20, 4, 0x41, 8, 0x6a, 0x22, 4, 0x20, 3, 0x49, 0x0d, 0, 0x0b, // next tap, up to tapsEnd
+  0x20, 0, 0x20, 6, 0x6a, 0x20, 5, 0xfd, 11, 2, 0, // [to + offset] = sum
+  0x20, 6, 0x41, 16, 0x6a, 0x22, 6, 0x20, 1, 0x49, 0x0d, 0, 0x0b, 0x0b, // next four, up to bytes
+);
+type RowSum = (to: number, bytes: number, taps: number, tapsEnd: number) => void;
+let rowSumModule: WebAssembly.Module | null | undefined;
+function rowSum(memory: WebAssembly.Memory): RowSum | null {
+  if (rowSumModule === undefined) try { rowSumModule = new WebAssembly.Module(ROW_SUM); } catch { rowSumModule = null; }
+  return rowSumModule && new WebAssembly.Instance(rowSumModule, { a: { m: memory } }).exports.f as RowSum;
+}
+
+/** Noise of the lightness in linear light, by the encoded lightness 0..255. */
+function noiseByTone(profile: NoiseProfile): Float32Array {
+  return Float32Array.from({ length: 256 }, (_, tone) => {
+    const at = tone * 4 / KNOT_STEP, low = Math.min(NOISE_KNOTS - 2, Math.floor(at)), t = at - low;
+    const steps = Math.sqrt(profile[low]! * (1 - t) + profile[low + 1]! * t) / 4;
+    const slope = (LINEAR[Math.min(255, tone + 1)]! - LINEAR[Math.max(0, tone - 1)]!) / 2;
+    return Math.max(LEAST_NOISE, steps) * slope;
+  });
+}
+
+/** Sharpens a photo by what softened it. Alpha, and every byte of a fully transparent pixel, come back unchanged. */
+export function photoDeblur(image: RgbaImage, { blur, amount, noise }: PhotoDeblurOptions, plain = false): RgbaImage {
+  const { width, height, data } = image, spread = spreadOf(blur), rounds = roundsFor(blur);
+  const quiet = noiseByTone((noise === undefined ? null : decodeNoiseProfile(noise)) ?? measurePhotoNoise(image));
+  // Planes with a margin that repeats the photo's edge; the row sum may write three cells past a row.
+  const pad = photoBlurReach(blur) + 3, stride = width + 2 * pad, size = stride * (height + 2 * pad), tapsAt = size * 12;
+  const memory = new WebAssembly.Memory({ initial: Math.ceil((tapsAt + spread.length * 8) / 65536) });
+  const [guess, seen, change] = [0, 1, 2].map((i) => new Float32Array(memory.buffer, i * size * 4, size)) as [Float32Array, Float32Array, Float32Array];
+  const tapAddress = new Uint32Array(memory.buffer, tapsAt, spread.length * 2), tapShare = new Float32Array(memory.buffer, tapsAt, spread.length * 2);
+  spread.forEach(({ share }, k) => { tapShare[k * 2 + 1] = share; });
+  const fast = plain ? null : rowSum(memory);
+  const extendEdges = (plane: Float32Array): void => {
+    for (let y = pad; y < pad + height; y += 1) {
+      const row = y * stride;
+      plane.fill(plane[row + pad]!, row, row + pad);
+      plane.fill(plane[row + pad + width - 1]!, row + pad + width, row + stride);
+    }
+    for (let y = 0; y < pad; y += 1) {
+      plane.copyWithin(y * stride, pad * stride, (pad + 1) * stride);
+      plane.copyWithin((pad + height + y) * stride, (pad + height - 1) * stride, (pad + height) * stride);
+    }
+  };
+  const mix = (from: Float32Array, to: Float32Array): void => {
+    extendEdges(from);
+    for (let y = pad; y < pad + height; y += 1) {
+      const at = y * stride + pad;
+      if (fast) {
+        spread.forEach(({ dx, dy }, k) => { tapAddress[k * 2] = from.byteOffset + (at + dy * stride + dx) * 4; });
+        fast(to.byteOffset + at * 4, width * 4, tapsAt, tapsAt + spread.length * 8);
+      } else {
+        to.fill(0, at, at + width);
+        for (const { dx, dy, share } of spread) for (let i = at, j = at + dy * stride + dx; i < at + width; i += 1, j += 1) to[i]! += share * from[j]!;
+      }
+    }
+  };
+  const light = new Float32Array(width * height), certain = new Float32Array(width * height);
+  for (let i = 0; i < light.length; i += 1) {
+    const r = data[i * 4]!, g = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
+    light[i] = 0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]! + BLACK;
+    certain[i] = 1 / quiet[Math.round((r + 2 * g + b) / 4)]!;
+  }
+  const last = light.slice();
+  for (let y = 0; y < height; y += 1) guess.set(light.subarray(y * width, (y + 1) * width), (y + pad) * stride + pad);
+  for (let round = 0; round < rounds; round += 1) {
+    mix(guess, seen);
+    for (let y = 0, i = 0; y < height; y += 1) {
+      for (let p = (y + pad) * stride + pad, end = p + width; p < end; p += 1, i += 1) {
+        const off = light[i]! - seen[p]!, believed = Math.min(1, Math.abs(off) * certain[i]!);
+        seen[p] = 1 + (off / seen[p]!) * believed * believed;
+      }
+    }
+    mix(seen, change);
+    // Each round leaps ahead along the way the last one went (Nesterov's step), so that ten do the work of thirty.
+    const leap = round + 1 < rounds ? round / (round + 3) : 0;
+    for (let y = 0, i = 0; y < height; y += 1) {
+      for (let p = (y + pad) * stride + pad, end = p + width; p < end; p += 1, i += 1) {
+        const next = guess[p]! * change[p]!;
+        guess[p] = Math.max(next * 0.5, next + leap * (next - last[i]!));
+        last[i] = next;
+      }
+    }
+  }
+  const out = new Uint8ClampedArray(data);
+  for (let i = 0; i < light.length; i += 1) {
+    if (data[i * 4 + 3] === 0) continue;
+    const gain = Math.max(0, 1 + amount * ((last[i]! - BLACK) / Math.max(1e-6, light[i]! - BLACK) - 1));
+    for (let c = 0; c < 3; c += 1) out[i * 4 + c] = ENCODED[Math.min(ENCODED_STEPS, Math.round(LINEAR[data[i * 4 + c]!]! * gain * ENCODED_STEPS))]!;
+  }
+  return { width, height, data: out };
+}
