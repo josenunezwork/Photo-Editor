@@ -266,7 +266,7 @@ describe('sixty things a person types into Search Commands', () => {
       ['remove glare', 'Image > Shadows-Highlights'],
       ['backlit', 'Image > Add Light'],
       ['improve bad photos', 'Image > Auto Contrast'],
-      ['brighten bad photos', 'Image > Brightness-Contrast'],
+      ['brighten bad photos', 'Image > Make It Brighter'],
       ['link', 'Image > Update Sizes'],
       ['deleted', 'Layer > Delete Layer'],
       ['make a copy of this layer', 'Layer > Duplicate Layer'],

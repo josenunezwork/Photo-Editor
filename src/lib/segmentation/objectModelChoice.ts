@@ -71,6 +71,13 @@ export function subscribeObjectModelChoice(listener: () => void): () => void {
   };
 }
 
+/** The object finder and the large fill are about 200 MB each: a visit that asked for one leaves the other for the next visit. */
+let largeDownloadAskedFor: 'object-finder' | 'large-fill' | null = null;
+export function claimLargeDownloadQuestion(model: 'object-finder' | 'large-fill'): boolean {
+  largeDownloadAskedFor ??= model;
+  return largeDownloadAskedFor === model;
+}
+
 /** Visit-scoped coordination shared by Ask and editor menus so the 176 MB cutout finder asks at most once per visit and never twice at once. */
 let cutoutFinderDeclinedThisVisit = false;
 let cutoutFinderAskedThisVisit = false;
@@ -81,6 +88,7 @@ export function claimCutoutFinderPrompt(surface: 'ask' | 'menu'): boolean {
   if (cutoutFinderDeclinedThisVisit) return false;
   if (activeCutoutFinderPrompt !== null && activeCutoutFinderPrompt !== surface) return false;
   if (cutoutFinderAskedThisVisit && activeCutoutFinderPrompt !== surface) return false;
+  if (!claimLargeDownloadQuestion('object-finder')) return false;
   cutoutFinderAskedThisVisit = true;
   activeCutoutFinderPrompt = surface;
   return true;
@@ -101,6 +109,7 @@ export function declineCutoutFinderPromptThisVisit(): void {
 }
 
 export function resetCutoutFinderPromptForTests(): void {
+  largeDownloadAskedFor = null;
   cutoutFinderDeclinedThisVisit = false;
   cutoutFinderAskedThisVisit = false;
   activeCutoutFinderPrompt = null;

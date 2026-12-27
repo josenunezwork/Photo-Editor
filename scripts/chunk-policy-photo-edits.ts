@@ -55,8 +55,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
   'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
-  // What a large fill asks the small model on this device, and its question about the download.
-  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
+  // What a large fill asks the models on this device, and the question about their download.
+  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [

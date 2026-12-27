@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { FILL_MODEL_BYTES, fillModelYes } from '@/lib/segmentation/fillModelChoice';
+import { LARGE_FILL_BYTES, largeFillYes } from '@/lib/segmentation/largeFillChoice';
 import { PROMPT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ModelQuestion } from '@/lib/shell/modelQuestion';
 import { OBJECT_FINDER_STARTS } from '@/lib/shell/statusHintText';
@@ -36,6 +37,15 @@ const MODELS = {
     bytes: FILL_MODEL_BYTES,
     yes: fillModelYes.remember,
     no: fillModelYes.withdraw,
+  },
+  'large-fill': {
+    label: 'Better fill',
+    ask: (megabytes: number) => `Fills like this one come out better with a one-time ${megabytes} MB download from Hugging Face. Your photo stays on this device.`,
+    downloading: 'Downloading',
+    starts: 'Starting…',
+    bytes: LARGE_FILL_BYTES,
+    yes: largeFillYes.remember,
+    no: largeFillYes.withdraw,
   },
 } as const;
 
@@ -117,7 +127,7 @@ function SubjectObjectModelQuestionCard({ onDownload, onStop, over }: Pick<Model
   </div>, place);
 }
 
-function InlineModelQuestionCard({ model, onDownload, onStop, over, progress = { loaded: 0, total: 0 }, stage }: Omit<ModelQuestion, 'model'> & { readonly model: 'finder' | 'fill' }) {
+function InlineModelQuestionCard({ model, onDownload, onStop, over, progress = { loaded: 0, total: 0 }, stage }: Omit<ModelQuestion, 'model'> & { readonly model: 'finder' | 'fill' | 'large-fill' }) {
   const words = MODELS[model];
   const here = progress.total > 0 && progress.loaded >= progress.total;
   const card = useRef<HTMLDivElement | null>(null);

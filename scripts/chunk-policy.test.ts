@@ -104,6 +104,7 @@ describe('reviewed non-agent on-demand roots', () => {
       'segmentation-worker-math',
       'objectSegmentation.worker',
       'promptSegmentation.worker',
+      'largeFill.worker',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);

@@ -331,11 +331,13 @@ it('stops an in-flight SAM request and dispatches no further prompts when the jo
   });
   const running = coordinator.runNext();
   const signal = await entered;
+  // On plain paper the object model is asked before SAM; after the cancel nothing more is.
+  const askedBefore = getObjectModel.mock.calls.length;
   expect((await s.database.requestControl('method-job', 'cancel', 'operator')).status).toBe('updated');
   await expect(running).resolves.toMatchObject({ status: 'ran' });
   expect(signal.aborted).toBe(true);
   expect(segment).toHaveBeenCalledOnce();
-  expect(getObjectModel).not.toHaveBeenCalled();
+  expect(getObjectModel).toHaveBeenCalledTimes(askedBefore);
   expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
 });
 

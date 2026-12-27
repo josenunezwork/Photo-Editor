@@ -21,7 +21,8 @@ const askHost = <T>(msg: (id: number) => HandWorkerAnswer, views: ArrayBufferVie
   scope.postMessage(msg(id), ownBuffers(...views));
 });
 
-const portsFor = (req: number): HandPorts => ({
+const portsFor = (req: number, isLarge = false): HandPorts => ({
+  isLarge,
   fill: (pixels, state, width, height, _signal, isThing) => askHost((id) => ({ kind: 'fill', id, req, pixels, state, width, height, isThing }), [pixels, state]),
   natural: (photo, cover, options) => { const data = photo.data.slice(); return askHost((id) => ({ kind: 'natural', id, req, photo: { ...photo, data }, cover, options }), [data]); },
   match: (photo, strokes, options) => { const data = photo.data.slice(); return askHost((id) => ({ kind: 'match', id, req, ask: { photo: { ...photo, data }, strokes, options } }), [data]); },
@@ -41,7 +42,7 @@ scope.onmessage = async ({ data }) => {
   }
   const { req } = data;
   try {
-    const { works } = await playHand(data.photo, data.plan, portsFor(req), {
+    const { works } = await playHand(data.photo, data.plan, portsFor(req, data.isLarge), {
       things: data.things,
       onStroke: (_, index) => scope.postMessage({ kind: 'stroke', req, index }),
     });
