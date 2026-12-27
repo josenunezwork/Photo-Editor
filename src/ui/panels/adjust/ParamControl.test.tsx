@@ -549,4 +549,25 @@ describe('Lens Correction Auto', () => {
     expect(params(secondId).main).toBe(0);
     expect(historySize()).toBe(0);
   });
+
+  it('cancels an in-flight readback on Escape without changing parameters or History', async () => {
+    let seenSignal: AbortSignal | undefined;
+    let resolveRead!: (value: { width: number; height: number; data: Uint8Array } | null) => void;
+    const { params } = mountLens({
+      captureCurveInputAsync: (_l, _n, signal) => {
+        seenSignal = signal;
+        return new Promise(resolve => { resolveRead = resolve; });
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(seenSignal).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Auto' }).getAttribute('aria-busy')).toBe('true');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(seenSignal!.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Auto' }).getAttribute('aria-busy')).toBeNull();
+    await act(async () => { resolveRead(bentSample(-22)); await Promise.resolve(); });
+    expect(params().main).toBe(0);
+    expect(historySize()).toBe(0);
+  });
 });

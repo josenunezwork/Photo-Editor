@@ -192,7 +192,7 @@ function traceCurves(soft: Float32Array, w: number, h: number, axis: 'horizontal
 
     const combined = members.flatMap(p => p.u.map((uu, idx) => ({ u: uu, v: p.v[idx]!, s: p.strength[idx]! }))).sort((a, b) => a.u - b.u);
     const span = combined[combined.length - 1]!.u - combined[0]!.u;
-    if (span < w / 3 || combined.length < Math.max(48, w * 0.22) || combined.length < span * 0.48) continue;
+    if (span < w / 3 || combined.length < Math.max(24, w * 0.22) || combined.length < span * 0.48) continue;
 
     const midU = (combined[0]!.u + combined[combined.length - 1]!.u) / 2;
     let sLeft = 0, nLeft = 0, sRight = 0, nRight = 0, sAll = 0;
@@ -204,6 +204,7 @@ function traceCurves(soft: Float32Array, w: number, h: number, axis: 'horizontal
 
     const q = fitQuadratic(combined.map(pt => pt.u), combined.map(pt => pt.v));
     if (q.rms > 0.72) continue;
+    const qRms = q.rms / Math.hypot(1, q.b);
 
     const sampleCount = Math.min(48, combined.length), points = new Float64Array(sampleCount * 2), radii = new Float64Array(sampleCount);
     let meanCross = 0, negLum = 0, posLum = 0;
@@ -218,12 +219,12 @@ function traceCurves(soft: Float32Array, w: number, h: number, axis: 'horizontal
     const side: -1 | 0 | 1 = crossPos < -0.12 ? -1 : crossPos > 0.12 ? 1 : 0;
     const chord = Math.hypot(points[(sampleCount - 1) * 2]! - points[0]!, points[(sampleCount - 1) * 2 + 1]! - points[1]!);
     const draft: PhotoCurve = {
-      axis, sign: seed.sign, side, crossPos, quadA: q.a, qRms: q.rms, span, chord,
+      axis, sign: seed.sign, side, crossPos, quadA: q.a, qRms, span, chord,
       innerLum: (side < 0 ? posLum : negLum) / sampleCount, outerLum: (side < 0 ? negLum : posLum) / sampleCount,
       points, radii, e0: 0, bow0: 0,
     };
     const e0 = curveError(draft, 0, 0);
-    curves.push({ ...draft, e0, bow0: bowOf(e0, q.rms) });
+    curves.push({ ...draft, e0, bow0: bowOf(e0, qRms) });
   }
   return curves;
 }
@@ -273,13 +274,13 @@ function scoreCurves(curves: readonly PhotoCurve[], k1: number, k2: number, mode
   return den > 0 ? (mode === 'cauchy' ? num / den : Math.sqrt(num / den)) : Number.POSITIVE_INFINITY;
 }
 
-function supportFor(curves: readonly PhotoCurve[], main: number, edge: number, maxErr = 0.65): PhotoCurve[] {
+function supportFor(curves: readonly PhotoCurve[], main: number, edge: number, scale: number, maxErr = 0.65): PhotoCurve[] {
   const k1 = main / 200, k2 = edge / 200;
   if (!isValidWarp(k1, k2)) return [];
   return curves.filter(c => {
-    if (c.side === 0 || c.bow0 < 0.18 || main * c.side * c.quadA <= 0) return false;
+    if (c.side === 0 || c.bow0 < 0.18 * scale || main * c.side * c.quadA <= 0) return false;
     const e = curveError(c, k1, k2), b = bowOf(e, c.qRms);
-    return e <= maxErr && b <= Math.max(0.26, c.bow0 * 0.48) && c.bow0 - b >= 0.12;
+    return e <= maxErr && b <= Math.max(0.26 * scale, c.bow0 * 0.48) && c.bow0 - b >= 0.12 * scale;
   });
 }
 
@@ -292,6 +293,8 @@ function contradictedSpan(curves: readonly PhotoCurve[], main: number, edge: num
 export function proposeAutoLensCorrection(sample: LensCorrectionSample): AutoLensCorrectionProposal | null {
   const { width, height } = sample;
   if (Math.min(width, height) < 64) return null;
+  // Scale pixel-unit bow thresholds on smaller photos (< 512 px) so a 300 px wide photo behaves like a 512 px sample.
+  const scale = Math.max(0.55, Math.min(1, Math.max(width, height) / 512));
   const norm = 4 / (width * width + height * height);
   const soft = blurRows(transpose(blurRows(transpose(luminance(sample), width, height), height, width), height, width), width, height);
   const curves = [
@@ -303,7 +306,7 @@ export function proposeAutoLensCorrection(sample: LensCorrectionSample): AutoLen
   let bestCoarse = 0, bestScore = 0;
   for (let m = -MAX_MAIN; m <= MAX_MAIN; m += 2) {
     if (Math.abs(m) < MIN_MAIN) continue;
-    const supporters = supportFor(curves, m, 0, 0.72);
+    const supporters = supportFor(curves, m, 0, scale, 0.72);
     if (!hasOppositeSides(supporters)) continue;
     let score = 0, span = 0;
     for (const c of supporters) {
@@ -316,21 +319,21 @@ export function proposeAutoLensCorrection(sample: LensCorrectionSample): AutoLen
   }
   if (bestScore <= 0) return null;
 
-  const initial = supportFor(curves, bestCoarse, 0, 0.72);
+  const initial = supportFor(curves, bestCoarse, 0, scale, 0.72);
   const mainOnly = goldenMin(
     Math.max(-MAX_MAIN, bestCoarse - 6), Math.min(MAX_MAIN, bestCoarse + 6),
     m => (isValidWarp(m / 200, 0) ? scoreCurves(initial, m / 200, 0, 'cauchy') : Number.POSITIVE_INFINITY),
   ).x;
   if (Math.abs(mainOnly) < MIN_MAIN) return null;
 
-  const supporters = supportFor(curves, mainOnly, 0);
+  const supporters = supportFor(curves, mainOnly, 0, scale);
   if (!hasOppositeSides(supporters)) return null;
   const supporterSpan = supporters.reduce((sum, c) => sum + c.span, 0);
   if (contradictedSpan(curves, mainOnly, 0) >= supporterSpan * 0.65) return null;
 
   const bowZero = scoreCurves(supporters, 0, 0, 'bow'), bowMain = scoreCurves(supporters, mainOnly / 200, 0, 'bow');
   const rmsMain = scoreCurves(supporters, mainOnly / 200, 0, 'rms');
-  if (!(bowMain <= bowZero * 0.48 && bowZero - bowMain >= 0.16 && rmsMain <= 0.6)) return null;
+  if (!(bowMain <= bowZero * 0.48 && bowZero - bowMain >= 0.16 * scale && rmsMain <= 0.6)) return null;
 
   const pairLoss = (m: number, e: number) =>
     Math.abs(m) <= MAX_MAIN && Math.abs(e) <= MAX_EDGE && m * mainOnly > 0 && (m < 0 ? m + e <= 0 : m + e >= 0) && isValidWarp(m / 200, e / 200)

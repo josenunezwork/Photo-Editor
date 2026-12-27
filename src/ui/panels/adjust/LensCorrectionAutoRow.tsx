@@ -4,6 +4,7 @@ import { MEASURED_LABEL, noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhot
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 import type { ParamGroupGestureFactory } from './ParamControl';
 
@@ -40,6 +41,18 @@ export function LensCorrectionAutoRow({ createGroupGesture, node }: LensCorrecti
 
   useEffect(() => () => { cancelPending(); }, []);
 
+  // Escape cancels an in-flight measurement without touching the sliders or History.
+  useEffect(() => {
+    if (!busy) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      cancelPending();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => { window.removeEventListener('keydown', onKeyDown, true); };
+  }, [busy]);
+
   const runAuto = () => {
     if (!available || !layerId || !bridge || busy) return;
     cancelPending();
@@ -58,36 +71,23 @@ export function LensCorrectionAutoRow({ createGroupGesture, node }: LensCorrecti
             : Promise.resolve(bridge.captureCurveInput?.(layerId, targetNodeId) ?? null),
         ]);
         if (run !== runRef.current || controller?.signal.aborted) return;
-        if (!sample) {
-          setMessage('Could not read this photo.');
-          return;
-        }
+        if (!sample) { setMessage('Could not read this photo.'); return; }
         const proposal = await runAutoLensCorrection(sample, controller?.signal);
         if (run !== runRef.current || controller?.signal.aborted) return;
-        if (!proposal) {
-          setMessage('No bend found.');
-          return;
-        }
+        if (!proposal) { setMessage('No bend found.'); return; }
         const live = useEditorStore.getState().document;
-        const stillThere = live?.layers.some(entry => entry.id === layerId && entry.effects.some(effect => effect.id === targetNodeId));
-        if (!stillThere) return;
+        if (!live?.layers.some(entry => entry.id === layerId && entry.effects.some(effect => effect.id === targetNodeId))) return;
         // Reset optical shift to the geometric center the fit measured around, and zoom out pincushion edges.
         const next = { main: proposal.main, edge: proposal.edge, zoom: proposal.zoom, xShift: 0, yShift: 0 };
         const handle = createGroupGesture();
         if (!handle) return;
-        if (!handle.preview(next)) {
-          handle.cancel();
-          return;
-        }
+        if (!handle.preview(next)) { handle.cancel(); return; }
         handle.commit();
         noteMeasuredOnPhoto(targetNodeId, MEASURED_LABEL.autoLensCorrection, next);
       } catch {
         if (run === runRef.current && !controller?.signal.aborted) setMessage('Could not read this photo.');
       } finally {
-        if (run === runRef.current) {
-          abortRef.current = null;
-          setBusy(false);
-        }
+        if (run === runRef.current) { abortRef.current = null; setBusy(false); }
       }
     })();
   };
@@ -102,7 +102,7 @@ export function LensCorrectionAutoRow({ createGroupGesture, node }: LensCorrecti
           aria-busy={busy || undefined}
           aria-disabled={!available || busy || undefined}
           aria-label="Auto"
-          className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-dim [@media(pointer:coarse)]:h-11"
+          className={`${BUTTON_SECONDARY} !px-2.5 !text-[11px]`}
           data-lens-correction-auto="true"
           onClick={runAuto}
           type="button"

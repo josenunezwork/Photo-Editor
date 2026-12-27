@@ -58,6 +58,14 @@ describe('proposeAutoLensCorrection', () => {
     expect(found!.edge).toBeGreaterThan(8);
   });
 
+  it('measures barrel distortion on a small 300px photo and leaves a straight 300px photo untouched', () => {
+    const small = proposeAutoLensCorrection(renderScene(300, 200, roomFrame(300, 200), { main: -22 }));
+    expect(small).not.toBeNull();
+    expect(small!.main).toBeLessThan(-17);
+    expect(small!.main).toBeGreaterThan(-27);
+    expect(proposeAutoLensCorrection(renderScene(300, 200, roomFrame(300, 200)))).toBeNull();
+  });
+
   it('returns null on a straight photo, round plates, wide ovals, curved vessels and a single edge', () => {
     expect(proposeAutoLensCorrection(renderScene(480, 320, roomFrame(480, 320)))).toBeNull();
     expect(proposeAutoLensCorrection(renderScene(480, 320, (x, y) => (Math.hypot(x - 240, y - 160) < 120 ? 235 : 55)))).toBeNull();
