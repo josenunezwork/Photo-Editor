@@ -1,9 +1,17 @@
-import { useSyncExternalStore } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { clearProjectGoThrough, matchingGoThrough, readGoThrough, readGoThroughVersion, setGoThrough, subscribeGoThrough, watchGoThroughDeparture, type GoThroughOrder } from '@/ui/projects/projectGoThrough';
+import { clearProjectGoThrough, setGoThrough, useProjectGoThroughStore, watchGoThroughDeparture, type GoThroughOrder } from '@/ui/projects/projectGoThrough';
 
 /** Re-renders callers such as AskProjectSave whenever the go-through list advances or ends. */
-export const useProjectGoThroughVersion = (): number => useSyncExternalStore(subscribeGoThrough, readGoThroughVersion);
+export const useProjectGoThroughVersion = (): number => useProjectGoThroughStore(({ version }) => version);
+
+export function matchingGoThrough(project: Pick<LibraryProject, 'id' | 'createdAt'>): GoThroughOrder | null {
+  const { list } = useProjectGoThroughStore.getState();
+  return list && list.projectId === project.id && list.createdAt === project.createdAt ? list : null;
+}
+
+export function isInProjectGoThrough(project: Pick<LibraryProject, 'id' | 'createdAt'>, refId: string): boolean {
+  return Boolean(matchingGoThrough(project)?.refIds.includes(refId));
+}
 
 /** The next photo of the list, null after its last one, undefined for a photo outside it. */
 export function goThroughAfter(project: LibraryProject, active: GoThroughOrder, refId: string): LibraryDocumentRef | null | undefined {
@@ -38,7 +46,7 @@ export function stepProjectGoThrough(
   let clearedVersion = -1;
   if (!remaining.length) {
     clearProjectGoThrough();
-    clearedVersion = readGoThroughVersion();
+    clearedVersion = useProjectGoThroughStore.getState().version;
   } else {
     stepped = {
       ...active,
@@ -52,10 +60,10 @@ export function stepProjectGoThrough(
     inGoThrough,
     settle: (opened: boolean) => {
       if (opened) {
-        if (stepped && readGoThrough() === stepped) setGoThrough({ ...stepped, departingRefId: null });
+        if (stepped && useProjectGoThroughStore.getState().list === stepped) setGoThrough({ ...stepped, departingRefId: null });
         return;
       }
-      if (stepped ? readGoThrough() === stepped : readGoThrough() === null && readGoThroughVersion() === clearedVersion) {
+      if (stepped ? useProjectGoThroughStore.getState().list === stepped : useProjectGoThroughStore.getState().list === null && useProjectGoThroughStore.getState().version === clearedVersion) {
         setGoThrough(previous);
         watchGoThroughDeparture();
       }

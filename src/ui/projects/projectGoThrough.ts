@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -19,26 +20,15 @@ export interface GoThroughOrder {
   /** The photo being left while an async open/switch is in flight, so departure checks do not clear mid-step. */
   readonly departingRefId: string | null;
 }
-let goThrough: GoThroughOrder | null = null;
-let goThroughVersion = 0;
-const goThroughListeners = new Set<() => void>();
+/** `version` counts every change of the list. */
+export const useProjectGoThroughStore = create<{ readonly list: GoThroughOrder | null; readonly version: number }>(() => ({ list: null, version: 0 }));
+const current = (): GoThroughOrder | null => useProjectGoThroughStore.getState().list;
 let stopWatchingGoThrough: (() => void) | null = null;
 let unlinkedCheckTimer: ReturnType<typeof setTimeout> | null = null;
 
-function notifyGoThrough(): void {
-  goThroughVersion += 1;
-  for (const listener of [...goThroughListeners]) listener();
+export function setGoThrough(list: GoThroughOrder | null): void {
+  useProjectGoThroughStore.setState(({ version }) => ({ list, version: version + 1 }));
 }
-
-export function setGoThrough(next: GoThroughOrder | null): void {
-  goThrough = next;
-  notifyGoThrough();
-}
-
-export const subscribeGoThrough = (listener: () => void) => {
-  goThroughListeners.add(listener);
-  return () => { goThroughListeners.delete(listener); };
-};
 
 function cancelUnlinkedCheck(): void {
   if (unlinkedCheckTimer !== null) {
@@ -47,27 +37,23 @@ function cancelUnlinkedCheck(): void {
   }
 }
 
-export const readGoThrough = (): GoThroughOrder | null => goThrough;
-/** Counts every change of the list. */
-export const readGoThroughVersion = (): number => goThroughVersion;
-
 export function clearProjectGoThrough(): void {
-  const had = goThrough !== null;
-  goThrough = null;
+  const had = current() !== null;
   cancelUnlinkedCheck();
   stopWatchingGoThrough?.();
   stopWatchingGoThrough = null;
-  if (had) notifyGoThrough();
+  if (had) setGoThrough(null);
 }
 
 function linkMatchesGoThrough(link: ProjectDocumentLink): boolean {
+  const list = current();
   return Boolean(
-    goThrough
-    && link.projectId === goThrough.projectId
-    && (link.projectCreatedAt === undefined || link.projectCreatedAt === goThrough.createdAt)
-    && (goThrough.refIds.includes(link.refId)
-      || goThrough.detourRefId === link.refId
-      || goThrough.departingRefId === link.refId),
+    list
+    && link.projectId === list.projectId
+    && (link.projectCreatedAt === undefined || link.projectCreatedAt === list.createdAt)
+    && (list.refIds.includes(link.refId)
+      || list.detourRefId === link.refId
+      || list.departingRefId === link.refId),
   );
 }
 
@@ -76,7 +62,7 @@ function scheduleUnlinkedCheck(docId: string): void {
   // Opening the next project photo finishes its tab transition just before linking the document; check on the next turn.
   unlinkedCheckTimer = setTimeout(() => {
     unlinkedCheckTimer = null;
-    if (!goThrough || useDocumentTabsStore.getState().transitioning) return;
+    if (!current() || useDocumentTabsStore.getState().transitioning) return;
     const live = useEditorStore.getState();
     if (live.hubOpen || live.document?.id !== docId) return;
     const latestLink = getProjectDocumentLink(docId);
@@ -85,7 +71,7 @@ function scheduleUnlinkedCheck(docId: string): void {
 }
 
 function checkActiveEditorDocument(): void {
-  if (!goThrough) return;
+  if (!current()) return;
   cancelUnlinkedCheck();
   const state = useEditorStore.getState();
   if (state.hubOpen || !state.document) return;
@@ -101,16 +87,16 @@ export function watchGoThroughDeparture(): void {
   if (stopWatchingGoThrough) return;
   const unsubLinks = useProjectDocumentLinkStore.subscribe(() => {
     const state = useEditorStore.getState();
-    if (!goThrough || state.hubOpen || !state.document) return;
+    if (!current() || state.hubOpen || !state.document) return;
     const link = getProjectDocumentLink(state.document.id);
     if (link && !linkMatchesGoThrough(link)) clearProjectGoThrough();
   });
   const unsubEditor = useEditorStore.subscribe((state, previous) => {
-    if (!goThrough || (state.document === previous.document && state.hubOpen === previous.hubOpen)) return;
+    if (!current() || (state.document === previous.document && state.hubOpen === previous.hubOpen)) return;
     checkActiveEditorDocument();
   });
   const unsubTabs = useDocumentTabsStore.subscribe((state, previous) => {
-    if (!goThrough || state.transitioning === previous.transitioning || state.transitioning) return;
+    if (!current() || state.transitioning === previous.transitioning || state.transitioning) return;
     checkActiveEditorDocument();
   });
   stopWatchingGoThrough = () => {
@@ -118,10 +104,6 @@ export function watchGoThroughDeparture(): void {
     unsubEditor();
     unsubTabs();
   };
-}
-
-export function matchingGoThrough(project: Pick<LibraryProject, 'id' | 'createdAt'>): GoThroughOrder | null {
-  return goThrough && goThrough.projectId === project.id && goThrough.createdAt === project.createdAt ? goThrough : null;
 }
 
 export function rememberProjectGoThrough(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly Pick<LibraryDocumentRef, 'id'>[]): void {
@@ -135,10 +117,6 @@ export function rememberProjectGoThrough(project: Pick<LibraryProject, 'id' | 'c
   watchGoThroughDeparture();
 }
 
-export function isInProjectGoThrough(project: Pick<LibraryProject, 'id' | 'createdAt'>, refId: string): boolean {
-  return Boolean(matchingGoThrough(project)?.refIds.includes(refId));
-}
-
 /** Opens one photo from Make Shop-Ready's left-over list, sets the rest to step through, and starts Make Shop-Ready once open. */
 export async function goThroughProjectShopReady(
   project: LibraryProject,
@@ -150,12 +128,12 @@ export async function goThroughProjectShopReady(
   const editor = useEditorStore.getState();
   const alreadyUnsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty).has(ref.id);
   rememberProjectGoThrough(project, all);
-  const own = goThrough;
+  const own = current();
   let opened = false;
   try {
     opened = await open(ref);
   } finally {
-    if (!opened && goThrough === own) clearProjectGoThrough();
+    if (!opened && current() === own) clearProjectGoThrough();
   }
   // Never auto-run Make Shop-Ready over unsaved edits already open in a tab.
   if (opened && !alreadyUnsaved) requestShopReady();

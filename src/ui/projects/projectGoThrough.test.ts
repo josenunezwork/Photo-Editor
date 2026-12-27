@@ -9,11 +9,10 @@ import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocument
 import {
   clearProjectGoThrough,
   goThroughProjectShopReady,
-  isInProjectGoThrough,
   rememberProjectGoThrough,
 } from './projectGoThrough';
 import { nextProjectPhoto } from '@/ui/automation/agentRun/creative/partner/host/nextProjectPhoto';
-import { finishPhotoInProjectGoThrough, stepProjectGoThrough } from '@/ui/automation/agentRun/creative/partner/host/projectGoThroughSteps';
+import { finishPhotoInProjectGoThrough, isInProjectGoThrough, stepProjectGoThrough } from '@/ui/automation/agentRun/creative/partner/host/projectGoThroughSteps';
 import { rememberProjectShownOrder } from './projectShownOrder';
 
 const shopReadyMock = vi.hoisted(() => ({ requestShopReady: vi.fn() }));

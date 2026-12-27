@@ -13,7 +13,7 @@ export interface ConvolveSourceWindow {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  readonly data: Uint8Array;
+  readonly data: Uint8Array | Uint8ClampedArray;
 }
 
 function isCoverageReader(value: ArrayLike<number> | StrokeCoverageReader): value is StrokeCoverageReader {
@@ -46,7 +46,7 @@ export function convolveKernel(mode: ConvolveMode, rate: number, width: number, 
   return { sigma, gain: mode === 'blur' ? 1 : -0.8 * strength, radius: Math.ceil(sigma * 3) };
 }
 
-/** One side of the normalised gaussian: the weight at each distance from 0 to the radius. */
+/** The normalised gaussian: the weight of each tap from -radius to radius. */
 function kernelWeights({ sigma, radius }: ConvolveKernel): Float64Array {
   const weights = new Float64Array(radius + 1);
   let total = 0;
@@ -55,7 +55,7 @@ function kernelWeights({ sigma, radius }: ConvolveKernel): Float64Array {
     weights[distance] = weight;
     total += distance === 0 ? weight : 2 * weight;
   }
-  return weights.map((weight) => weight / total);
+  return Float64Array.from({ length: radius * 2 + 1 }, (_, tap) => weights[Math.abs(tap - radius)]! / total);
 }
 
 /**
@@ -100,8 +100,7 @@ export function convolveRegion(
 ): Uint8Array {
   const { x: rx, y: ry, w: rw, h: rh } = rect;
   const bytes = rw * rh * 4;
-  const buffer = out && out.length >= bytes ? out : new Uint8Array(bytes);
-  const output = buffer.length === bytes ? buffer : buffer.subarray(0, bytes);
+  const output = (out && out.length >= bytes ? out : new Uint8Array(bytes)).subarray(0, bytes);
   if (rw <= 0 || rh <= 0) return output;
 
   const { gain, radius } = kernel;
@@ -115,17 +114,14 @@ export function convolveRegion(
 
   const src = source.data;
   const srcAt = (x: number, y: number): number => ((y - source.y) * source.width + x - source.x) * 4;
-  const rowBytes = rw * 4;
   for (let row = 0; row < rh; row += 1) {
     const srcStart = srcAt(rx, ry + row);
-    output.set(src.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
+    output.set(src.subarray(srcStart, srcStart + rw * 4), row * rw * 4);
   }
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
-  if (!clampedOpacity || !gain) return output;
 
   const weights = kernelWeights(kernel);
-  const tapCount = radius * 2 + 1;
-  const fullWeights = Float64Array.from({ length: tapCount }, (_, tap) => weights[Math.abs(tap - radius)]!);
+  const tapCount = weights.length;
 
   // Tile large sparse rects into 64 px blocks so uncovered regions skip edgeMask evaluation and horizontal passes.
   const stride = edgeMask ? 5 : 4;
@@ -182,7 +178,7 @@ export function convolveRegion(
             const tx = Math.min(width - 1, Math.max(0, x + t - radius));
             const m = maskWin ? maskWin[maskRow + tx]! : 1;
             const tap = start + tx * 4;
-            const base = fullWeights[t]! * m;
+            const base = weights[t]! * m;
             const weight = base * (src[tap + 3]! / 255);
             r += src[tap]! * weight;
             g += src[tap + 1]! * weight;
@@ -211,7 +207,7 @@ export function convolveRegion(
           let r = 0, g = 0, b = 0, a = 0, mSum = 0;
           for (let t = 0; t < tapCount; t += 1) {
             const tap = ((Math.min(height - 1, Math.max(0, ry + row + t - radius)) - ny0) * bw + col - cx0) * stride;
-            const weight = fullWeights[t]!;
+            const weight = weights[t]!;
             r += across[tap]! * weight;
             g += across[tap + 1]! * weight;
             b += across[tap + 2]! * weight;

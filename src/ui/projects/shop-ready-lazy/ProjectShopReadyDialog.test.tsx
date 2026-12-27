@@ -8,7 +8,8 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ShopReadyCard } from '@/ui/canvas/shop-ready-lazy/ShopReadyCard';
-import { clearProjectGoThrough, isInProjectGoThrough, rememberProjectGoThrough } from '@/ui/projects/projectGoThrough';
+import { isInProjectGoThrough } from '@/ui/automation/agentRun/creative/partner/host/projectGoThroughSteps';
+import { clearProjectGoThrough, rememberProjectGoThrough } from '@/ui/projects/projectGoThrough';
 
 import { ProjectShopReadyDialog, splitShopReadyPhotos } from './ProjectShopReadyDialog';
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
