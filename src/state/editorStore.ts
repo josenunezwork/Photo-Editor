@@ -1190,8 +1190,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
-  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
-  /** `name` is taken as it is; without it the layer is `baseName` and the next free number. */
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. `name` stands as it is, else `baseName` gets a number. */
   addVectorLayer: (content: VectorContent, baseName: string, label: string, name?: string) => boolean;
   /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
   addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
