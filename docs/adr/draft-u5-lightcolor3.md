@@ -22,7 +22,14 @@ damaged on purpose they mended four, and they changed nine of twenty good ones: 
 - The color of the light is read in the lightest things. A channel that is cut off is left out of its own share only.
 - White that runs out of the frame is never judged too bright without the person's word. With it, it stays white: a gray wall
   that was exposed to white cannot be told from paper. That was measured again on soft and hard ends of the white; neither tells.
-- "The mug is too dark" gives that thing the light its own brightest places lack, once. Before it got one step.
+- Without the person's word the light goes up by at most 2.6 stops; a dark gray wall may be meant. A photo that is darker than
+  that gets the rest from "it's too dark".
+- Two faults are mended one after the other, haze first, then the color, then the light, and each is measured on what the
+  earlier ones leave. A lamp's red is not taken for light the photo has. A second fault counts as said of the photo too when
+  it is misspelled ("its to dark and yelow").
+- "The mug is too dark" gives that thing the light its own lighter parts lack, up to 2.2 stops, and a black thing hardly any. A
+  lit rim does not count. On a large photo a chosen part was never measured at all, because the check counted the memory of a
+  full-size copy; now it is read at the points of the small sample. A spot of fewer than 200 such points keeps the fixed step.
 - One side in shade is also believed when little of its edge is clear but that little explains the photo far better than no
   shade does. This helps where a face or a pattern crosses the edge.
 
@@ -32,4 +39,6 @@ never stored or sent. Batches, sets, saved Looks and marked parts keep the old r
 ## Not covered
 
 - Light that is cut off does not come back, and a lamp over skin is not told from warm skin unless the person says so.
+- Haze that has the lamp's color leaves its color in the darks: Ask's curve moves all three channels alike.
+- Words that name no fault do not look for a side in shade, nor for haze over a dark photo.
 - A photo of nothing but one color (green marble, a blue wall) says nothing about its light and stays as it is.

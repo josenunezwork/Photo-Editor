@@ -39,7 +39,7 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(exposure?.kind).toBe('exposure');
     expect(Math.abs((exposure as { exposureMilliEv: number }).exposureMilliEv - 1740)).toBeLessThan(300);
     expect(fix([1.2, 1, 0.55])).toMatchObject([{ kind: 'temperature' }]);
-    expect(fix([0.36, 0.3, 0.165]).map(op => op.kind)).toEqual(['exposure', 'temperature']);
+    expect(fix([0.36, 0.3, 0.165]).map(op => op.kind)).toEqual(['temperature', 'exposure']);
     expect(fix([0.7, 0.7, 0.7], 0.15)[0]).toMatchObject({ kind: 'curves' });
     expect(fix([1, 1, 1])).toEqual([]);
     expect(fix([1.05, 1, 0.85])).toEqual([]);

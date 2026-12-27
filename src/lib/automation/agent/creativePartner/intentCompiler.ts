@@ -781,7 +781,7 @@ function contextualFollowUp(wording: string, request: ProgramInput): Readonly<{ 
 
 // ── 5. Follow-up and Look Resolution ─────────────────────────────────────────
 
-type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>>; /** A cure whose steps follow one another, not a recipe in the native order. */ inTurn?: true }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 const supportAt = (request: ProgramInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
   creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.program, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
@@ -1873,6 +1873,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       corrections = enhancePhoto(request.photoStatistics, correctionKind);
     }
     if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
+    const inTurn = target.kind === 'whole-photo' && request.photoStatistics?.faultEvidence !== undefined && request.photoStatistics.exposureEvidence !== undefined && corrections[0]!.kind === 'temperature';
     return corrections.map(correction => {
       const current = valuesOf(findOperation(request.program, correction.kind, target)) ?? NEUTRAL[correction.kind];
       const values = { ...current };
@@ -1881,7 +1882,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
         values[field] = clampField(request.attempt.origin, correction.kind, field, withMeasured(current[field] ?? 0, delta, request.measuredOnce));
       }
       const operation = operationOf(request.attempt.origin, correction.kind, values);
-      return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported' };
+      return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported', ...(inTurn ? { inTurn } : {}) };
     });
   }
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
@@ -2213,9 +2214,9 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
   const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
-  // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
-  return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
-    ? `it's ${piece}` : piece);
+  // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first, however it is spelled.
+  const complains = (words: string) => readPhotoComplaint(repairAskSpellingV1(words).text) !== null;
+  return pieces.map((piece, index) => index > 0 && complains(pieces[0]!) && !complains(piece) && complains(`it's ${piece}`) ? `it's ${piece}` : piece);
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
@@ -2345,7 +2346,7 @@ function combineClauses(words: readonly string[], request: ProgramInput, allowOv
     const seen = !singleClause && request.photoStatistics ? { ...request, photoStatistics: besideOtherFaults(request.photoStatistics, wording, words) } : request;
     const items = parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), seen, singleClause, siblingAddsGrain);
     // Keep a recipe's own native order inside its step, even when several steps are requested.
-    return [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? ''))
+    return (items.some(item => item.inTurn) ? items : [...items].sort((a, b) => order.indexOf(a.operation?.kind ?? '') - order.indexOf(b.operation?.kind ?? '')))
       .map(item => ({ wording, ...item }));
   });
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
@@ -2678,7 +2679,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     );
   }
   const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined && !undoes(input.text)
-    || (words.length > 1 && operations.length > 1));
+    || (words.length > 1 || parsed.some(item => item.inTurn)) && operations.length > 1);
   if (!ordered) sortOperations({ regions: nextRegions }, operations);
   const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
