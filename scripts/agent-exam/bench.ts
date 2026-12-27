@@ -131,7 +131,7 @@ export class Desk {
       if (!this.more?.files?.includes(name)) return { refused: `There is no file ${name}. There are: ${this.more?.files?.join(', ') || 'none'}.` };
       return this.ask('openImageDataUrl', { name, mode: input.as === 'layer' ? 'place' : 'open', dataUrl: `data:${typeOf(name)};base64,${readFileSync(join(this.more.folder, name)).toString('base64')}` });
     }
-    if (tool === 'project_photos') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('queryProjectDocuments', { projectId: this.projectId });
+    if (tool === 'project_photos') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('listProjectDocuments', { projectId: this.projectId });
     if (tool === 'open_project_photo') return this.projectId === null ? { refused: 'No project belongs to this job.' } : this.ask('openProjectDocument', this.projectId, String(input.documentId));
     // The person's yes stands in the words of the job, or there is none.
     const confirmed = tool === 'run_command' && input.confirmed === true && (this.more?.agreed?.test(String(input.id)) ?? false);
@@ -162,7 +162,7 @@ export class Desk {
   }
 
   /** One of the other functions every copy of the app gives a program. */
-  private async ask(name: 'openImageDataUrl' | 'queryProjectDocuments' | 'openProjectDocument', ...given: readonly unknown[]): Promise<ToolAnswer> {
+  private async ask(name: 'openImageDataUrl' | 'listProjectDocuments' | 'openProjectDocument', ...given: readonly unknown[]): Promise<ToolAnswer> {
     const answer = await this.page.evaluate(async ({ name: which, given: values }) => {
       try { return { text: JSON.stringify(await (window.gimpshopAutomation![which] as (...all: unknown[]) => Promise<unknown>)(...values)) }; }
       catch (error) { return { refused: error instanceof Error ? error.message : String(error) }; }

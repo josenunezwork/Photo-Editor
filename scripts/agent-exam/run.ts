@@ -112,7 +112,7 @@ async function prove(task: Task): Promise<void> {
     if (!solution) { answers.push(`${which}: none`); continue; }
     const desk = await open(bench, task), before = await desk.see(), trouble: string[] = [];
     const projectIds = new Map<string, string>();
-    if (task.desk?.project) for (const one of (JSON.parse((await desk.use({ tool: 'project_photos', input: {} })).text ?? '{}') as { documents?: { id: string; title?: string; name?: string }[] }).documents ?? []) projectIds.set((one.title ?? one.name ?? '').replace(/\.\w+$/u, ''), one.id);
+    if (task.desk?.project) for (const one of (JSON.parse((await desk.use({ tool: 'project_photos', input: {} })).text ?? '{}') as { documents?: { id: string; displayName: string }[] }).documents ?? []) projectIds.set(one.displayName.replace(/\.\w+$/u, ''), one.id);
     const call = async ([id, parameters]: Call) => {
       if (id === 'tab') { await desk.show(Number(parameters)); return; }
       const answer = await desk.use(id === 'file' ? { tool: 'open_file', input: { file: parameters, as: 'layer' } } : id === 'project' ? { tool: 'open_project_photo', input: { documentId: projectIds.get(String(parameters)) } }

@@ -11,7 +11,7 @@ import { shopReadyPort, type ShopReadyPort } from '@/lib/shell/shopReadyState';
 import { normalizeAddedLamp } from '@/model/AddedLight';
 import { activeLayerOf, createId } from '@/model/Layer';
 import type { Document } from '@/model/Document';
-import type { Selection } from '@/model/Selection';
+import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { doubtNeedsMending } from '@/tools/paint/cutoutMend';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -116,6 +116,21 @@ async function blurBackground(job: Job): Promise<Made> {
   await drawn;
   refuseWith(photo.keep(), BACKGROUND_BLUR_COPY);
   return { note };
+}
+
+/** The sky the app finds, selected at once: what a person sees first in the Sky window, before they mend it. */
+async function selectSky({ renderer, signal, source, values }: Job): Promise<Made> {
+  const [{ findSky }, { subjectAlphaSelection }, { SKY_MOOD_COPY }] = await Promise.all([
+    import('@/ui/canvas/sky-lazy/findSky'), import('@/lib/selection/subjectSelection'), import('@/ui/canvas/sky-lazy/skyMoodCopy'),
+  ]);
+  const seen = await renderer.readCompositePixelsSrgbAsync(source, signal);
+  if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
+  const sky = await findSky(seen.data, seen.width, seen.height, { strictness: 0.55, signal });
+  if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
+  const { applySelection, document } = useEditorStore.getState();
+  if (document !== source) throw new Refusal(COPY.changed);
+  applySelection(subjectAlphaSelection(seen.width, seen.height, sky.alpha8), values.mode as SelectionCombineMode, 'Select sky');
+  return { found: 1 };
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
@@ -280,6 +295,7 @@ const RUN = {
   'quiet-a-thing': quietThing,
   'replace-background': replaceBackground,
   screenshot: frameScreenshot,
+  'select-sky': selectSky,
   sky: changeSky,
   'turn-into-shapes': turnIntoShapes,
 } satisfies Record<string, (job: Job) => Promise<Made>>;

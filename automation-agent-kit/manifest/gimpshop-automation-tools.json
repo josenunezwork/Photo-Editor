@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T06:30:33.471Z",
+  "generatedAt": "2026-12-27T06:36:11.700Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -15208,6 +15208,19 @@
               "subtract",
               "intersect"
             ]
+          }
+        ],
+        "editor.select.sky": [
+          {
+            "kind": "enum",
+            "name": "mode",
+            "options": [
+              "replace",
+              "add",
+              "subtract",
+              "intersect"
+            ],
+            "default": "replace"
           }
         ],
         "editor.select.feather": [

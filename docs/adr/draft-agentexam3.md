@@ -1,4 +1,4 @@
-# Draft ADR: a program may save a file with its own settings, and go to another open photo
+# Draft ADR: a program may save a file with its own settings, go to another open photo, and select the sky
 
 Date: 2026-12-26. Status: accepted; decided in the lane `agentexam3` on the owner's order that programs run several steps to the end.
 
@@ -15,6 +15,10 @@ the file, its size and the quality it got.
 
 **Open Documents takes a number** (`editor.window.open-documents`): the place of an open photo in the row of tabs. The status lists
 the open photos by number and name.
+
+**Select Sky takes a mode** (`editor.select.sky`). It selects what the app takes for the sky, as Select Subject does for the subject; the
+window, where a person can mend the outline first, stays as it is. A selection changes no pixel and is one step of Undo. The
+Sky command already used the same finder without a person.
 
 **Unchanged.** Export still needs `confirmed: true`, which only a person's yes allows, and the file goes where every export goes.
 Nothing is overwritten, opened, closed or sent. A photo is brought to the front as by a click on its tab; it is no step in History.
