@@ -5,6 +5,7 @@ import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight, matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
+import { playPush } from './playPush';
 import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, steadied, thinEnds } from './shape';
@@ -27,7 +28,7 @@ function picture(paint: (x: number, y: number, under: number) => readonly number
 }
 const wave = (x: number): number => 100 + 22 * Math.sin(x / 38);
 /** Copies the nearest untouched pixel of the row: enough to see where the hand works. */
-const ports: HandPorts = { natural: async () => null, fill: async (pixels, state, width) => {
+const ports: HandPorts = { natural: async () => null, push: async (photo, stroke, scale) => playPush({ photo, stroke, scale }), fill: async (pixels, state, width) => {
   const out = pixels.slice();
   for (let i = 0; i < state.length; i++) if (state[i] === 1) {
     let d = 1; const row = Math.floor(i / width);
@@ -54,6 +55,36 @@ describe('the hand feels for the exact place', () => {
     const off = points.filter((p) => Math.abs(p.x - 160) < 80).map((p) => Math.min(Math.abs(p.y - 40), Math.abs(p.y - 160))).sort((a, b) => a - b);
     expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(1.5);
     expect(sure).toBeGreaterThan(0.35);
+  });
+  it('skips a faint ridge inside a smooth thing for its real outer border (including at photo borders and vivid hues), while leaving open lines alone', () => {
+    const photo = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 60 && y < 150) return y > 68 && y < 71 ? [102, 138, 174] : [120, 156, 192];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [115, 112, 108] : [245, 244, 240];
+    });
+    const top = Array.from({ length: 13 }, (_, i) => ({ x: 50 + i * 18, y: 69 }));
+    const rough = [...top, { x: 280, y: 105 }, { x: 276, y: 150 }, { x: 160, y: 150 }, { x: 44, y: 150 }, { x: 40, y: 105 }];
+    const closed = snapToEdge(photo, rough, { closed: true, reach: 16 });
+    const topSnapped = closed.points.filter((p) => p.x > 80 && p.x < 240 && p.y < 100);
+    expect(topSnapped.reduce((s, p) => s + Math.abs(p.y - 60), 0) / topSnapped.length).toBeLessThan(1.5);
+    expect(closed.sure).toBeGreaterThan(0.35);
+    const open = snapToEdge(photo, top, { closed: false, reach: 16 });
+    const openMid = open.points.filter((p) => p.x > 80 && p.x < 240);
+    expect(openMid.reduce((s, p) => s + Math.abs(p.y - 60), 0) / openMid.length).toBeGreaterThan(7);
+    // Cropped at the bottom photo border: clamped border pixels must not pollute the outside histogram.
+    const cropped = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 110) return x > 48 && x < 51 ? [102, 138, 174] : [120, 156, 192];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [115, 112, 108] : [245, 244, 240];
+    });
+    const croppedRough = [{ x: 49, y: 110 }, { x: 160, y: 110 }, { x: 280, y: 110 }, { x: 280, y: H - 1 }, { x: 160, y: H - 1 }, { x: 49, y: H - 1 }, ...Array.from({ length: 10 }, (_, i) => ({ x: 49, y: 199 - i * 9 }))];
+    const leftEdge = snapToEdge(cropped, croppedRough, { closed: true, reach: 16 }).points.filter((p) => p.x < 100 && p.y > 125 && p.y < 190);
+    expect(leftEdge.reduce((s, p) => s + Math.abs(p.x - 40), 0) / leftEdge.length).toBeLessThan(1.5);
+    // Vivid green against vivid lime: chroma compression keeps saturated hues past ±0.3 distinct.
+    const vivid = picture((x, y) => {
+      if (x > 40 && x < 280 && y > 60 && y < 150) return y > 68 && y < 71 ? [0, 212, 15] : [0, 238, 15];
+      return (Math.floor(x) + (Math.floor(y / 4) % 2) * 3) % 6 < 3 ? [165, 255, 0] : [40, 145, 0];
+    });
+    const vividTop = snapToEdge(vivid, rough, { closed: true, reach: 16 }).points.filter((p) => p.x > 80 && p.x < 240 && p.y < 100);
+    expect(vividTop.reduce((s, p) => s + Math.abs(p.y - 60), 0) / vividTop.length).toBeLessThan(1.5);
   });
   it('follows a thin line and says how wide it is', () => {
     const photo = picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null));
@@ -302,6 +333,8 @@ describe('the hand moves an edge', () => {
     const { photo: after } = await playHand(photo, plan([{ tool: 'push', area: true, corners: true, path: [[122, 58], [198, 61], [201, 148], [118, 151]], grow: [1.25, 1] }]), ports);
     const across = Array.from({ length: W }, (_, x) => x).filter((x) => at(after, x, 100) < 90), down = Array.from({ length: H }, (_, y) => y).filter((y) => at(after, 160, y) < 90);
     for (const [is, should] of [[across[0]!, 110], [across.at(-1)! + 1, 210], [down[0]!, 60], [down.at(-1)! + 1, 150]] as const) expect(Math.abs(is - should)).toBeLessThanOrEqual(1.5);
+    const outsidePush = await playHand(photo, plan([{ tool: 'push', path: [[400, 50], [440, 50]], to: [[400, 60], [440, 60]] }]), ports);
+    expect(outsidePush.works[0]!.report).toMatchObject({ done: false, say: 'Stroke 1 lies outside the photo.' });
   });
 });
 
