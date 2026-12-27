@@ -117,9 +117,9 @@ function sharedShape(photos: readonly ConsistencyMeasurement[]): { aspect: numbe
   return { aspect: Math.exp(median(best.map(index => logs[index]!))), size: { width, height } };
 }
 
-interface Bands { light: number; tint: number; fill: number; center: number; range: { center: number; reach: number } | null; sharp: number | null; crops: boolean }
+export interface ConsistencyBands { light: number; tint: number; fill: number; center: number; range: { center: number; reach: number } | null; sharp: number | null; crops: boolean }
 
-function measureSet(photos: readonly ConsistencyMeasurement[]): { normals: ConsistencyNormals; bands: Bands } {
+function measureSet(photos: readonly ConsistencyMeasurement[]): { normals: ConsistencyNormals; bands: ConsistencyBands } {
   const backdropKind = photos.length >= MIN_SET_PHOTOS ? sharedKind(photos) : null;
   const scenes = backdropKind === 'scene';
   const own = photos.filter(photo => photo.kind === backdropKind);
@@ -165,7 +165,7 @@ export function hexRgb(hex: string): [number, number, number] {
   return [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
 }
 
-export function consistencyNormals(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target']): { normals: ConsistencyNormals; bands: Bands } {
+export function consistencyNormals(photos: readonly ConsistencyPhoto[], target: ConsistencySettings['target']): { normals: ConsistencyNormals; bands: ConsistencyBands } {
   const set = measureSet(photos.map(photo => photo.measurement));
   if (target.kind === 'photo') {
     const reference = photos.find(photo => photo.refId === target.refId)?.measurement;
@@ -190,7 +190,7 @@ const tintKind = (from: ConsistencyTint, to: ConsistencyTint): ConsistencyKind =
 };
 
 /** One cause for how a photo's backdrop differs: its light, a cast over the whole photo, or the backdrop itself. */
-function backdropFinding(photo: ConsistencyMeasurement, normals: ConsistencyNormals, bands: Bands, chosenColor: boolean): ConsistencyKind | null {
+export function backdropFinding(photo: ConsistencyMeasurement, normals: ConsistencyNormals, bands: ConsistencyBands, chosenColor: boolean): ConsistencyKind | null {
   const { backdrop } = photo, target = normals.backdrop;
   if (!backdrop || !target) return null;
   const tint = tintOf(backdrop), wanted = tintOf(target), level = luminance(backdrop), wantedLevel = luminance(target);
@@ -211,7 +211,7 @@ function backdropFinding(photo: ConsistencyMeasurement, normals: ConsistencyNorm
   return level < wantedLevel ? 'darker' : 'brighter';
 }
 
-function photoFindings(photo: ConsistencyMeasurement, normals: ConsistencyNormals, bands: Bands, chosenColor: boolean): ConsistencyKind[] {
+function photoFindings(photo: ConsistencyMeasurement, normals: ConsistencyNormals, bands: ConsistencyBands, chosenColor: boolean): ConsistencyKind[] {
   const found: ConsistencyKind[] = [];
   if (normals.backdropKind && photo.kind !== normals.backdropKind) {
     if (photo.kind === 'cutout') found.push('cutout');

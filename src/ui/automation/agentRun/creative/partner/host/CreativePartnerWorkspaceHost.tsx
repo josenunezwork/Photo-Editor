@@ -2298,6 +2298,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       void askSet.startSetDraft(intent, reply);
     }).catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
   };
+  /** Measures the photos the scope line names and drafts what each one needs to look like the others. */
+  const startSetToMatch = ({ match, other }: Extract<AskProjectSetWords, { kind: 'match' }>, words: string, reply: AskSetReplyHandler) => {
+    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    if (!photosProject) { if (other) void askSet.startSetDraft(other, reply); else reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
+    const turn = conversation.generation, current = () => mounted.current && conversation.generation === turn;
+    void import('./startSetMatch').then(module => module.startSetMatch({ project: photosProject, refIds: photos.map(photo => photo.id), match, words, other, current,
+      reply: (line, drafted, ...rest) => { if (mounted.current) reply(line, drafted, ...rest); }, onDraft: askSet.repeatKeptFix, onOther: askSet.startSetDraft }))
+      .catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
+  };
   /** Ask's own input: a request carries how the person asked, which only the recorded turn reads. */
   // Ask announces a pick's mark (`onInputMeta`) just before the submit or steer it belongs to; it is read once here.
   const announcedMeta = useRef<AskInputMeta | null>(null);
@@ -2343,6 +2352,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return { code: 'accepted' as const }; }
         const intent = projectWords.request;
         if (projectWords.kind === 'repeat') void askSet.startSetDraft(intent, reply);
+        else if (projectWords.kind === 'match') startSetToMatch(projectWords, input.text, reply);
         else startSetOnPhotosThatLook(projectWords.looks, intent, reply);
         return { code: 'accepted' as const };
       }
