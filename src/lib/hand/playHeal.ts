@@ -68,28 +68,27 @@ function isStain(photo: HandPhoto, way: readonly HandPoint[], radius: number, sc
   return !!findStain({ width, height, data: new Uint8Array(data.buffer) }, way.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), radius / scale);
 }
 
-/** Whether a felt line is an opaque solid object (cable, leash, wire) rather than a translucent stain that lets ground variations through. */
-function isOpaqueLine(photo: HandPhoto, way: readonly HandPoint[], wide: number): boolean {
+/** Whether a felt line hides what lies under it, as a leash does: its own light stays the same where the ground's changes. A stain or a scratch lets the ground through. */
+function hidesGround(photo: HandPhoto, way: readonly HandPoint[], wide: number): boolean {
   const half = Math.ceil(wide * 1.5 + 8), { n, k, middle, colors } = bandOf(photo, way, false, half, Math.max(2, wide / 4));
   if (n < 8) return false;
-  const coreSpan = Math.max(1, Math.floor(wide * 0.25)), gOff = Math.min(half - 1, Math.ceil(wide * 0.8 + 4));
-  const coreL = new Float32Array(n), groundL = new Float32Array(n);
-  let meanD = 0, stepCore = 0, stepGround = 0, sumC = 0, sumG = 0;
+  const core = Math.max(1, Math.floor(wide / 4)), off = Math.min(half - 1, Math.ceil(wide * 0.8 + 4)), at = (i: number, o: number, c: number) => colors[(i * k + middle + o) * 3 + c]!;
+  const own = new Float32Array(n), ground = new Float32Array(n);
+  let apart = 0;
   for (let i = 0; i < n; i += 1) {
-    let cl = 0, ca = 0, cb = 0, cn = 0;
-    for (let o = -coreSpan; o <= coreSpan; o += 1) { const at = (i * k + middle + o) * 3; cl += colors[at]!; ca += colors[at + 1]!; cb += colors[at + 2]!; cn += 1; }
-    cl /= cn; ca /= cn; cb /= cn;
-    const li = (i * k + middle - gOff) * 3, ri = (i * k + middle + gOff) * 3;
-    const gl = (colors[li]! + colors[ri]!) / 2, ga = (colors[li + 1]! + colors[ri + 1]!) / 2, gb = (colors[li + 2]! + colors[ri + 2]!) / 2;
-    coreL[i] = cl; groundL[i] = gl; sumC += cl; sumG += gl;
-    meanD += Math.hypot(cl - gl, ca - ga, cb - gb) / n;
-    if (i > 0) { stepCore += Math.abs(cl - coreL[i - 1]!); stepGround += Math.abs(gl - groundL[i - 1]!); }
+    const diff = [0, 1, 2].map((c) => {
+      let sum = 0;
+      for (let o = -core; o <= core; o += 1) sum += at(i, o, c) / (2 * core + 1);
+      const beside = (at(i, -off, c) + at(i, off, c)) / 2;
+      if (c === 0) { own[i] = sum; ground[i] = beside; }
+      return sum - beside;
+    });
+    apart += Math.hypot(diff[0]!, diff[1]!, diff[2]!) / n;
   }
-  const mc = sumC / n, mg = sumG / n;
-  let cov = 0, vc = 0, vg = 0;
-  for (let i = 0; i < n; i += 1) { const dc = coreL[i]! - mc, dg = groundL[i]! - mg; cov += dc * dg; vc += dc * dc; vg += dg * dg; }
-  const corr = cov / Math.sqrt(Math.max(1e-12, vc * vg)), stdRatio = Math.sqrt(vc / Math.max(1e-12, vg)), roughRatio = stepCore / Math.max(1e-9, stepGround);
-  return (Math.sqrt(vg / n) > 0.015 && corr < 0.5 && (stdRatio < 0.55 || roughRatio < 0.55)) || (meanD > 0.16 && roughRatio < 0.45 && corr < 0.45);
+  const mean = (list: Float32Array) => list.reduce((sum, v) => sum + v / n, 0), a = mean(own), b = mean(ground);
+  let both = 0, ofOwn = 1e-9, ofGround = 1e-9;
+  for (let i = 0; i < n; i += 1) { const u = own[i]! - a, v = ground[i]! - b; both += u * v; ofOwn += u * u; ofGround += v * v; }
+  return apart > 0.1 && Math.sqrt(ofOwn / ofGround) < 0.55 && both / Math.sqrt(ofOwn * ofGround) < 0.45;
 }
 
 /** Pads a cover's bounding box inside the photo so outward dilation never clips at the rect border. */
@@ -105,8 +104,8 @@ function paddedCover({ rect, data }: HandCover, pad: number, photo: HandPhoto): 
 /** The scratch, cable, stain or fold under a rough line, healed by the healing brush; null when none lies there. `wide` is what the line was felt to be, 0 where it was not. */
 async function healLine({ photo, scale, ports, signal }: HandTask, way: readonly HandPoint[], radius: number, wide: number): Promise<HandPatch | null> {
   const result = await healLineAlong({ radius, kept: [], start: null }, way, {
-    // Solid opaque lines (cables, leashes, ropes) never go to translucent stain removal even at medium scales.
-    size: photo, strengthAt: () => 1, signal, solid: wide > 0 && (isOpaqueLine(photo, way, wide) || (scale > 1.6 && !isStain(photo, way, radius, scale))),
+    // A leash taken for a stain only loses its color and stays as a pale band.
+    size: photo, strengthAt: () => 1, signal, solid: wide > 0 && (hidesGround(photo, way, wide) || (scale > 1.6 && !isStain(photo, way, radius, scale))),
     read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
     cover: ({ width, height, data }, line) => { const found = wide > 0 ? coverOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale) : null; return found && { rect: found.rect, cover: found.data }; },
     fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
@@ -151,14 +150,16 @@ function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { rea
   // Walk each direction outward independently so oval drops and crumbs with cast shadows do not leave crescent rims.
   const rawReaches = Array.from({ length: WAYS }, (_, way) => {
     const wayOff = rings.map((ring) => apart(middleColor(ring[way]!), around));
-    const wayLeast = Math.max(least, 1.35 * middle(wayOff.slice(Math.min(rings.length - 1, Math.floor(radius * 2.2)))), 0.06 * corePeak);
+    const wayLeast = Math.max(least, free[way] ? 1.35 * middle(wayOff.slice(Math.min(rings.length - 1, Math.floor(radius * 2.2)))) : 0, 0.06 * corePeak);
     let r = Math.ceil(radius * 0.75);
     while (r < outer && !(wayOff[r]! <= wayLeast && wayOff[r + 1]! <= wayLeast)) r += 1;
     return r;
   });
   const freeReaches = rawReaches.filter((_, way) => free[way]), medFree = freeReaches.length ? middle(freeReaches) : Math.ceil(radius * 1.4);
-  const capped = rawReaches.map((r, way) => (free[way] ? r : Math.min(r, medFree)));
-  const reachByWay = capped.map((r, way) => 0.2 * capped[(way + WAYS - 1) % WAYS]! + 0.6 * r + 0.2 * capped[(way + 1) % WAYS]!);
+  // Another thing may begin before the ground shows again: there a drop is taken to be as long as on its other side.
+  const across = rawReaches.map((_, way) => { const other = (way + WAYS / 2) % WAYS; return free[other] ? rawReaches[other]! : medFree; });
+  const meets = rawReaches.map((r, way) => !free[way] && r > Math.min(outer - 1, 1.5 * across[way]!)), capped = rawReaches.map((r, way) => (meets[way] ? Math.min(r, across[way]!) : r));
+  const reachByWay = capped.map((r, way) => Math.max(r, 0.2 * capped[(way + WAYS - 1) % WAYS]! + 0.6 * r + 0.2 * capped[(way + 1) % WAYS]!));
   const maxReach = Math.max(...reachByWay), fade = 2 * fine, rect = rectAround([spot], maxReach + fade + 1, { width, height });
   if (!rect) return null;
   const coverData = new Float32Array(rect.w * rect.h);
@@ -170,13 +171,13 @@ function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { rea
     coverData[(y - rect.y) * rect.w + x - rect.x] = u * u * (3 - 2 * u);
   }
   const cover: HandCover = { rect, data: coverData };
-  if (free.every(Boolean)) return cover;
-  // Only guard directions flagged as another object so bright crumbs themselves are never carved out of their own mask.
+  if (!meets.includes(true)) return cover;
+  // Only towards that other thing is anything taken back, so that a crumb is never cut out of its own cover.
   const gap = Math.ceil(2 * fine) + 1, other = 40, count = (2 * k + 1) ** 2;
   for (let y = rect.y - gap; y < rect.y + rect.h + gap; y += 1) for (let x = rect.x - gap; x < rect.x + rect.w + gap; x += 1) {
     const dx = x + 0.5 - spot.x, dy = y + 0.5 - spot.y, dist = Math.hypot(dx, dy);
     const way = Math.floor((((Math.atan2(dy, dx) / (2 * Math.PI)) % 1) + 1) % 1 * WAYS) % WAYS;
-    if (free[way] || dist < reachByWay[way]!) continue;
+    if (!meets[way] || dist < reachByWay[way]!) continue;
     const sum: [number, number, number] = [0, 0, 0];
     for (let dy2 = -k; dy2 <= k; dy2 += 1) for (let dx2 = -k; dx2 <= k; dx2 += 1) { const color = read(x + dx2, y + dy2); for (let c = 0; c < 3; c += 1) sum[c]! += color[c]! / count; }
     if (apart(sum, around) <= other) continue;
@@ -214,20 +215,13 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     if (patch === 'too-large') return { say: TOO_LARGE, patch: null, path: [center] };
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], spotFound: Boolean(found), numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((cover?.rect.w ?? 0) / scale, 1) } };
   }
-  // Honor explicit hold:"none" with size by filling the requested strip directly rather than forcing thin-line snap.
-  if (stroke.hold === 'none' && size > 0) {
-    const way = stroke.corners ? path : curveThrough(path, false, 4);
-    const cover = coverAlong(way, size, Math.max(3 * fine, stroke.soft), photo), strip = cover ? await fillUnder(task, cover) : null;
-    if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };
-    return { say: strip ? 'Filled the strip from its surroundings.' : NOTHING, patch: strip, path: way };
-  }
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
   const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE;
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
   const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0);
   if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, lineFound: found, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
-  const cover = coverAlong(way, size, Math.max(3 * fine, stroke.soft), photo), strip = cover ? await fillUnder(task, cover) : null;
+  const cover = coverAlong(way, size, 3, photo), strip = cover ? await fillUnder(task, cover) : null;
   if (strip === 'too-large') return { say: TOO_LARGE, patch: null, path: way };
   return { say: strip ? 'No thin line was found, so the whole strip was filled from its surroundings.' : NOTHING, patch: strip, path: way };
 }

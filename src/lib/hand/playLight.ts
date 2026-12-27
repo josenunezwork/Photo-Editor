@@ -50,7 +50,7 @@ function burntShare(photo: HandPhoto, { rect, data }: HandCover): number {
 }
 
 /** Up to here lightened values rise as asked; above it they lean towards white and never reach it. */
-const KNEE = 0.65;
+const KNEE = 0.75;
 /** `v` (linear) lightened `k` times, its brightest parts rolled off: wool, wax and skin in the light keep their threads and pores. */
 function lifted(v: number, k: number): number {
   if (k <= 1 || v * k <= KNEE || v >= 1) return Math.min(1, v * k);
