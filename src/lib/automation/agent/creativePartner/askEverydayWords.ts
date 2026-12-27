@@ -8,16 +8,16 @@
 // reader repairs its words, so an "and" added here would stay inside one clause.
 // Every rewrite must leave its own output unchanged: readers repair words the splitter has already rewritten.
 
-import { normalizeMindGerundV1, stripPoliteOpening } from '@/lib/command/requestNormalizer';
+import { normalizeMindGerundV1, stripPoliteClosing, stripPoliteLead, stripPoliteOpening } from '@/lib/command/requestNormalizer';
 import { joinSpokenStops, readSpokenAmounts } from '@/lib/command/spokenNumbers';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './regions/subjectNouns';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
-/** A whole-clause rewrite still matches with a trailing "please" or question mark: readers strip them only after repairing. */
+/** Trailing polite words are stripped by `stripPoliteClosing` before rules run; only end punctuation remains. */
 const POLITE_START = String.raw`(?:(?:can|could|would) you )?(?:(?:please|maybe) )*`;
-const POLITE_END = String.raw`(?=,?\s*(?:for me)?,?\s*(?:please|pls|thanks|thank you)?\s*[.!?]?$)`;
+const POLITE_END = String.raw`(?=\s*[.!?]?$)`;
 const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
 /** Known foreground subjects that map "blur everything except …" to background blur; never background, sky, sides, faces, or unknown parts. */
 const BG_BLUR_SUBJECT = `(?:it|them|him|her|me|us|(?:(?:the|this|that|my|our|her|his|their|a|an) )?(?:main subject|foreground|object|model|woman|man|girl|boy|child|kid|baby|couple|${SUBJECT_PERSON_NOUN_SOURCE}|${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}))`;
@@ -143,11 +143,13 @@ const EVERYDAY: readonly Rewrite[] = [
 /** People's wording rewritten into the words the readers know; unchanged when negated or no rewrite applies. */
 export function readEverydayAskWordsV1(text: string): string {
   if (NEGATED_OPENING.test(text)) return text;
-  let words = readSpokenAmounts(normalizeMindGerundV1(stripPoliteOpening(text)));
+  const words = readSpokenAmounts(normalizeMindGerundV1(stripPoliteOpening(text)));
+  const stripped = stripPoliteClosing(stripPoliteLead(words));
+  let rewritten = stripped;
   for (const [pattern, replacement] of EVERYDAY) {
-    words = typeof replacement === 'string' ? words.replace(pattern, replacement) : words.replace(pattern, replacement);
+    rewritten = typeof replacement === 'string' ? rewritten.replace(pattern, replacement) : rewritten.replace(pattern, replacement);
   }
-  return words;
+  return rewritten !== stripped ? rewritten : words;
 }
 
 /** Words of one quality, so "brighter but not too bright" is known as a limit on the same wish. */

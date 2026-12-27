@@ -139,7 +139,7 @@ import { projectAssignmentActivity, projectPausedEngineActivity } from '@/ui/aut
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1535,9 +1535,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const consumeSubmittedKeepUndoWords = (
     input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
     generation: number,
+    keepStrength = false,
   ) => {
     conversation.generation++;
-    conversation.strength = null;
+    if (!keepStrength) conversation.strength = null;
     recordMessage(input.text);
     if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
       publishDraft({ text: '', context: null });
@@ -1993,9 +1994,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (isNonPhotoRequest(input.text)) {
         const generation = initialRequest.captureDraftGeneration();
         retireInitialRequest();
-        consumeSubmittedKeepUndoWords(input, generation);
+        consumeSubmittedKeepUndoWords(input, generation, true);
         setFailure(null);
-        setMessages(current => retainAskReply(current, ASK_COPY.photoEditsOnly, false));
+        setMessages(current => retainAskReply(current, replyWithoutAnEdit(input.text), false));
         return { code: 'accepted' as const };
       }
     }
@@ -2926,7 +2927,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
-    if (isNonPhotoRequest(text) || asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return ASK_COPY.photoEditsOnly;
+    if (isNonPhotoRequest(text) || asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return replyWithoutAnEdit(text);
     const projectWords = projectSetWords(text);
     if (projectWords) return projectWords.request ? null : ASK_SET_REVIEW_COPY.nothingToRepeat;
     const reuse = askPhotoReuseRequest(text);
