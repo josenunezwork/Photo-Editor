@@ -83,7 +83,7 @@ exported picture.
 
 | For | Functions |
 | --- | --- |
-| What is open | `getStatus()`: photo, size, top-down `layers` (up to 100), `activeLayer.adjustments` (newest first), selection, Undo steps; use `editor.layer.choose-layer` (`number`) and `editor.layer.choose-layers` (`from`, `to`) to switch layers without adding History |
+| What is open | `getStatus()`: photo, size, top-down `layers` (up to 100), `activeLayer.adjustments` (newest first; `changes` says whether one works on the whole layer or only on the area that was selected), selection, Undo steps; use `editor.layer.choose-layer` (`number`) and `editor.layer.choose-layers` (`from`, `to`) to switch layers without adding History |
 | Pictures in | `openImageDataUrl({ dataUrl, name, mode })` with a PNG, JPEG or WebP; `mode` is `open` for a new tab or `place` for a layer. `createBlankDocument({ width, height, name })` |
 | Light and color | `correctPhotoTone(policy)`: measures the photo, corrects within the limits you set, and says what it left alone |
 | Recipes | `listRecipes()`, `validateRecipe(recipe)`, `runRecipeById(id, values)`, `runRecipeJson(json, values)`, `runRecipeVariantsById(id, jobs)`, `importRecipeJson(json)`; `values` fills in the recipe's words |
