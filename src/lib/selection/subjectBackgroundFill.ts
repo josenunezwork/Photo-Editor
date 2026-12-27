@@ -8,7 +8,7 @@ import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/res
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { islandsWithin, leaveStitches } from './backdropPatchShapes';
-import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
+import { carryShadeToContact, evenedLuma, keptShadowIsTorn } from './keptShadowTears';
 import { photoStepsBeside } from './photoSteps';
 import { solidSourceAlpha } from './sourceAlphaCoverage';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
@@ -2341,6 +2341,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       shadowLeftOut = true;
       darkening.fill(0);
     }
+    if (seenLuma && !cast && !shadowLeftOut && !input.refractiveTrimap) carryShadeToContact(darkening, seenLuma, outAlpha, distSq, placedLongest, dw, dh, reach ?? fullBox(dw, dh));
     if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
     if (!cast) keptShadowAlpha = new Uint8Array(dn);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false,

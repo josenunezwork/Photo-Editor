@@ -58,3 +58,22 @@ it('gives a reduced draft and the full-size picture one answer about the same sh
     expect(answers, `grain ${grain}`).toEqual([torn, torn]);
   }
 });
+
+it('leaves no light seam where a shadow is too dark or too tinted at the contact to read as shade', () => {
+  const size = 320, rgba = new Uint8Array(size * size * 4), subjectAlpha = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, across = x >= 80 && x < 240, depth = y - 240;
+    if (across && y >= 60 && depth < 0) subjectAlpha[i] = 255;
+    const v = across && depth >= 0 ? Math.round(246 - 70 * Math.max(0, 1 - depth / 40)) : 246;
+    // In the middle of the foot, four rows of light that came through a yellow bottle, as dark as the shade beside them.
+    rgba.set(subjectAlpha[i] ? [40, 40, 45, 255] : x >= 140 && x < 180 && depth >= 0 && depth < 4 ? [170, 160, 70, 255] : [v, v, v, 255], i * 4);
+  }
+  const sweep = estimateStudioSweepField({ width: size, height: size, data: rgba });
+  const frame = frameSubjectOnBackground({ width: size, height: size, rgba, subjectAlpha, sweep, targetSize: { width: size, height: size },
+    targetFill: 180 / 320, shadow: 'keep', filterStudioShadowStrokes: true });
+  // Down from the product's foot, past its own soft edge, the shade only gets lighter.
+  const below = Array.from({ length: 10 }, (_, k) => frame.rgba[((251 + k) * size + 160) * 4]!);
+  expect(frame.shadowLeftOut).toBeUndefined();
+  expect(below[0]).toBeLessThan(235);
+  for (let k = 1; k < below.length; k++) expect(below[k]!).toBeGreaterThanOrEqual(below[k - 1]! - 2);
+});

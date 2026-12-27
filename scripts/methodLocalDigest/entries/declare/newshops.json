@@ -1,0 +1,13 @@
+{
+  "lane": "newshops",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+    "src/lib/segmentation/localObjectSubject.ts",
+    "src/lib/selection/subjectBackgroundFill.ts",
+    "src/lib/selection/keptShadowTears.ts",
+    "src/lib/marketplace/outlineFromPhoto.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A kept shadow now goes on to the product where the photo is too dark or too tinted there to read as shade; a model's outline that is half clear on the product itself is made solid; the smooth-backdrop outline is held when the object model's own outline differs from it by a solid patch; an animal that is wholly a toy or a sculpture is a product, not a live animal."
+}
