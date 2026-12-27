@@ -29,7 +29,7 @@ export type ThingName = keyof typeof THINGS | 'sign';
 
 /** What to put where. `at` is the middle, in shares of the photo; `share` how much of the photo the thing hides. */
 export interface RemoveCase {
-  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count';
+  readonly half: 'work' | 'count' | 'careless-work' | 'careless-count' | 'careless-new';
   readonly photo: string;
   readonly ground: string;
   readonly at: readonly [number, number];

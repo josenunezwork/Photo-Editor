@@ -192,7 +192,7 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing, isLarge: isThing && fillsLarge() };
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing, ...(isThing && fillsLarge() ? { way: 'both' } : {}) };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }

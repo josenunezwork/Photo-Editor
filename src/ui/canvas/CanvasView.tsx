@@ -6108,7 +6108,11 @@ export function CanvasView() {
               [finalId, backupId], fullLayerHistoryBytes(layerSize.w, layerSize.h), isolation,
             );
           }
-          showDocumentEditSuccess(showToast, messages.success, witness);
+          engine.tellOfFill({
+            notify: showToast, message: messages.success, witness, label, documentId: currentDocument.id, layerId: layer.id, width: layerSize.w, height: layerSize.h, rect: result.rect,
+            output: result.output, other: regionUploaded && !nobodyAnswers ? ready.other : null, commit: commitLayerTileCommand, plan: planLayerTileHistory,
+            stage: engine.stageSelectionFillBackup, settle: engine.settleSelectionFillHistory,
+          });
         };
         if (regionUploaded) {
           setCancellableBusyWork((current) => current?.owner === controller ? null : current);

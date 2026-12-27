@@ -128,4 +128,19 @@ export const CASES: readonly RemoveCase[] = [
     watch('dark wood', 'vase', 0.18, 0.75, { share: 0.03, shadow: true, leaves: 'rim' }),
     spoon('wood', 'cup', 0.2, 0.7, { share: 0.05, shadow: true, large: true, leaves: 'side' }),
   ].map((one): RemoveCase => ({ ...one, half: 'careless-count' })),
+  // Written down before the choice between two fills was counted, on photos it was not learned on.
+  ...[
+    on('count', 'blue-candle')('paper', 'cup', 0.2, 0.62, { share: 0.03, shadow: true, leaves: 'shadow' }),
+    on('count', 'candle-amber')('fur', 'bag', 0.25, 0.75, { share: 0.03, shadow: true, leaves: 'rim' }),
+    on('count', 'cat-mug')('paper', 'vase', 0.13, 0.75, { share: 0.03, shadow: true, leaves: 'side' }),
+    on('count', 'cat-vase')('paper', 'cup', 0.25, 0.75, { share: 0.03, shadow: true, large: true, leaves: 'shadow' }),
+    on('count', 'desk-lamp3')('table edge', 'cup', 0.87, 0.8, { share: 0.02, shadow: true, leaves: 'side' }),
+    on('count', 'linen-lamp')('table line', 'bag', 0.15, 0.76, { share: 0.03, shadow: true, leaves: 'shadow' }),
+    on('count', 'navy-backpack')('paper', 'cup', 0.15, 0.75, { share: 0.04, shadow: true, large: true, leaves: 'side' }),
+    on('count', 'portrait-day')('wall', 'vase', 0.2, 0.5, { share: 0.04, leaves: 'rim' }),
+    on('count', 'new-sneaker')('carpet', 'cup', 0.1, 0.6, { share: 0.02, shadow: true, leaves: 'shadow' }),
+    green('wood', 'vase', 0.35, 0.75, { share: 0.03, shadow: true, large: true, leaves: 'rim' }),
+    beach('sand', 'cup', 0.4, 0.87, { share: 0.03, shadow: true, leaves: 'shadow' }),
+    on('count', 'ribbed-vase')('paper', 'flask', 0.18, 0.8, { share: 0.03, shadow: true, leaves: 'side' }),
+  ].map((one): RemoveCase => ({ ...one, half: 'careless-new' })),
 ];
