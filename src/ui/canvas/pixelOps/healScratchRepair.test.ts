@@ -5,11 +5,14 @@ import { createRasterLayer } from '@/model/Layer';
 import { healAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
+import { repairStroke } from './healScratchRepair';
 import { healScratchAgain, HealScratchStroke, preloadHealScratchRepair } from './healScratchStroke';
 import type { PixelRegionRect } from './regionTileHistory';
 
 const run = vi.hoisted(() => vi.fn());
 vi.mock('./selectionFillWorkerFactory', () => ({ createSelectionFillWorker: vi.fn(), runSelectionFillWorker: run }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('./healScratchStroke', async (original) => ({ ...(await original<object>()), uploadHealedRect: upload }));
 
 const SIZE = { width: 400, height: 400 };
 const DAB = { x: 140, y: 140, w: 121, h: 121 };
@@ -63,6 +66,23 @@ describe('healing a stroke again', () => {
     await preloadHealScratchRepair();
     expect(release()).toBeNull();
     expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('shows what the worker filled, though the worker takes over all it is given', async () => {
+    run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray<ArrayBuffer>; state: Uint8Array<ArrayBuffer> }) => {
+      // As a real worker does: here nothing is left of either.
+      const pixels = structuredClone(job.pixels, { transfer: [job.pixels.buffer] });
+      structuredClone(job.state, { transfer: [job.state.buffer] });
+      return Promise.resolve({ kind: 'ok', pixels: pixels.map((value, i) => i % 4 === 3 ? value : 200) });
+    });
+    const stroke = click(5_000);
+    const session = {
+      scratch: stroke, document: { selection: null }, options: { brushOpacity: 100 }, pixels: { read }, endpoint: { x: 200.5, y: 200.5 },
+      target: { layer: createRasterLayer({ name: 'Photo', width: 400, height: 400 }), width: 400, height: 400 },
+    } as unknown as HealSession;
+    await repairStroke(session, stroke, {} as Compositor, new AbortController().signal, [], vi.fn());
+    const last = upload.mock.calls.at(-1)! as [unknown, unknown, PixelRegionRect, Uint8Array, Uint8Array];
+    expect(last[4].includes(200)).toBe(true);
   });
 
   it('goes over a large click only when its source fitted half, and over any click that found none', () => {
