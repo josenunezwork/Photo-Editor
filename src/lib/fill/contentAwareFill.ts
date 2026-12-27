@@ -62,14 +62,23 @@ function apartness(reader: Reader, ends: readonly Ray[]): number {
   return counted === 0 ? Infinity : Math.hypot(...between) / counted / Math.sqrt(changes / Math.max(1, places) / 2 + 1);
 }
 
+/** An end with its curvature so `partsOf` can trace curved surround barriers along the rim. */
+interface PathEnd extends End { readonly curve: number }
+
 /** A line through the hole, the ends from which it goes on outside, the step across it, whether another ground begins there, and whether it leaves the photo. */
-interface Path { readonly strip: Strip; readonly ends: readonly End[]; readonly step: Color; readonly parts: boolean; readonly leaves: boolean }
+interface Path { readonly strip: Strip; readonly ends: readonly PathEnd[]; readonly step: Color; readonly parts: boolean; readonly leaves: boolean }
 
 function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): Path[] {
   const reader = new Reader(small), paths: Path[] = [];
   const { f, x0, y0 } = small;
   const full = ({ x, y }: Point): Point => ({ x: x0 + (x + 0.5) * f - 0.5, y: y0 + (y + 0.5) * f - 0.5 });
-  const endOf = ({ p, d, reach }: Ray): End => ({ p: full(p), d, reach: reach * f });
+  const endOf = ({ p, d, reach, curve }: Ray): PathEnd => ({
+    p: full(p),
+    d,
+    // Tube samples straight along -d; on a curved edge stop before the curve drifts more than ~2 px off the tangent.
+    reach: curve === 0 ? reach * f : Math.min(reach * f, Math.max(14, Math.sqrt((229 * f) / Math.abs(curve)))),
+    curve,
+  });
   const picture = { width: image.width, height: image.height, data: image.data, state };
   for (const walk of outlinesOf(small)) {
     for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, raysAt(reader, walk))) {
@@ -158,9 +167,22 @@ function partsOf(small: SmallCopy, width: number, height: number, paths: readonl
       mark(p.x, p.y, -(p.y - before.y) / size, (p.x - before.x) / size);
       before = p;
     }
-    ends.forEach(({ d }, n) => {
+    ends.forEach(({ d, curve }, n) => {
       const p = strip.at(n);
-      for (let u = 0; mark(p.x - u * d.x, p.y - u * d.y, -d.y, d.x); u += f / 4);
+      if (curve === 0) {
+        for (let u = 0; mark(p.x - u * d.x, p.y - u * d.y, -d.y, d.x); u += f / 4);
+      } else {
+        // Trace outward along the circular arc up to 90 deg, then continue along the tangent so the barrier always exits `small`.
+        const kappa = -(curve * Math.PI) / (180 * f), ox = -d.x, oy = -d.y, arcEnd = Math.PI / (2 * Math.abs(kappa));
+        let lx = p.x, ly = p.y, tx = ox, ty = oy, inside = true;
+        for (let u = 0; u <= arcEnd; u += f / 4) {
+          const a = kappa * u, ca = Math.cos(a), sa = Math.sin(a), ua = sa / kappa, na = (1 - ca) / kappa;
+          lx = p.x + ua * ox - na * oy; ly = p.y + ua * oy + na * ox;
+          tx = ca * ox - sa * oy; ty = ca * oy + sa * ox;
+          if (!mark(lx, ly, ty, -tx)) { inside = false; break; }
+        }
+        if (inside) for (let v = f / 4; mark(lx + v * tx, ly + v * ty, ty, -tx); v += f / 4);
+      }
       // One that stops at another line reaches into it, so that nothing leaks past its end.
       if (ends.length === 1) for (let u = 0; u < 1.5 * f; u += f / 4) mark(before.x + u * d.x, before.y + u * d.y, -d.y, d.x);
     });

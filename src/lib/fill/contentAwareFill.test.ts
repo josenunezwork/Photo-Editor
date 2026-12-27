@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '@/lib/patchMatch';
 
 import { setBarsAside } from './bareBars';
-import { fillContentAware } from './contentAwareFill';
-import { FILL_HOLE, fillTexture, type TextureFillImage } from './textureFill';
+import { carriedThrough } from './carriedEdges';
+import { fillContentAware, holesOf } from './contentAwareFill';
+import { Reader, outlinesOf, raysAt, smallCopy } from './edgeRays';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
 
 type Color = readonly [number, number, number];
 
@@ -102,5 +104,113 @@ describe('Content-Aware Fill', () => {
     expect(middle(0, 180)).toBeGreaterThan(150);
     expect(middle(22, 180)).toBeLessThan(60);
     expect(middle(0, 100)).toBeLessThan(60);
+  });
+
+  it('carries the curved rim of an oval tray across a hole', () => {
+    const W = 460, H = 330, cx = 200, cy = 195, rx = 220, ry = 120, rim = 14;
+    const [x0, y0, x1, y1] = [318, 205, 398, 305] as const;
+    const edge = (x: number, y: number, a: number, b: number): number => {
+      const q = Math.hypot((x - cx) / a, (y - cy) / b);
+      return Math.max(0, Math.min(1, 0.5 - (q - 1) * b));
+    };
+    const image = picture(W, H, 6, (x, y) => {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) return [136, 40, 56];
+      const o = edge(x, y, rx, ry), i = edge(x, y, rx - rim, ry - rim * (ry / rx));
+      const t = (x / W + y / H) / 2;
+      const wall = [217 - 30 * t, 210 - 34 * t, 198 - 38 * t] as const;
+      return [0, 1, 2].map((c) => (wall[c]! * (1 - o) + [92, 58, 37][c]! * o) * (1 - i) + [138, 91, 60][c]! * i) as [number, number, number];
+    });
+    const out = fillContentAware(image, hole(W, H, x0, y0, x1, y1))!;
+    // Along the curved lower-right rim inside the hole, the outer edge stays within 3 pixels of the ellipse.
+    let worst = 0;
+    for (let deg = 30; deg <= 54; deg += 4) {
+      const a = (deg * Math.PI) / 180, tx = cx + rx * Math.cos(a), ty = cy + ry * Math.sin(a);
+      const nx0 = Math.cos(a) / rx, ny0 = Math.sin(a) / ry, nl = Math.hypot(nx0, ny0);
+      const nx = nx0 / nl, ny = ny0 / nl;
+      let best = 24, bestStep = -Infinity;
+      for (let d = -20; d <= 20; d += 0.5) {
+        const at = (u: number): number => { const q = (Math.round(ty + u * ny) * W + Math.round(tx + u * nx)) * 4; return (out[q]! + out[q + 1]! + out[q + 2]!) / 3; };
+        const lo = at(d - 2), hi = at(d + 2);
+        if (hi > 150 && lo < 120 && hi - lo > bestStep) { bestStep = hi - lo; best = d; }
+      }
+      worst = Math.max(worst, Math.abs(best));
+    }
+    expect(worst).toBeLessThan(3);
+  });
+
+  it('carries a curved edge with grain across a hole', () => {
+    const W = 400, H = 310, cx = 140, cy = 285, R = 210;
+    const [x0, y0, x1, y1] = [180, 65, 320, 195] as const;
+    const image = picture(W, H, 16, (x, y) => {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) return [52, 96, 118];
+      const m = Math.max(0, Math.min(1, 0.5 - (Math.hypot(x - cx, y - cy) - R) / 2));
+      return [210 * (1 - m) + 92 * m, 204 * (1 - m) + 60 * m, 194 * (1 - m) + 40 * m];
+    });
+    const out = fillContentAware(image, hole(W, H, x0, y0, x1, y1))!;
+    let worst = 0;
+    for (let deg = -72; deg <= -34; deg += 5) {
+      const a = (deg * Math.PI) / 180, nx = Math.cos(a), ny = Math.sin(a), tx = cx + R * nx, ty = cy + R * ny;
+      let best = 24, bestStep = -Infinity;
+      for (let d = -20; d <= 20; d += 0.5) {
+        const at = (u: number): number => { const q = (Math.round(ty + u * ny) * W + Math.round(tx + u * nx)) * 4; return (out[q]! + out[q + 1]! + out[q + 2]!) / 3; };
+        const lo = at(d - 2), hi = at(d + 2);
+        if (hi > 155 && lo < 125 && hi - lo > bestStep) { bestStep = hi - lo; best = d; }
+      }
+      worst = Math.max(worst, Math.abs(best));
+    }
+    expect(worst).toBeLessThan(3);
+  });
+
+  it('guards curved rims against loose slashes, opposite bends, tight selections, border drift, and healing bar masks', () => {
+    const carried = (image: TextureFillImage, state: Uint8Array) => {
+      const small = smallCopy(image, state, holesOf(state, null, image.width).get(0)!), reader = new Reader(small);
+      return { small, lines: outlinesOf(small).flatMap((walk) => carriedThrough(reader, walk, raysAt(reader, walk))) };
+    };
+    // Double-rimmed bowl with one inner side occluded: outer rim carries, unpaired inner rim does not slash into it.
+    const bowl = picture(440, 360, 6, (x, y) => {
+      const r = Math.hypot(x - 220, y - 310);
+      const o = Math.max(0, Math.min(1, 0.5 - (r - 210)));
+      const i = x > 200 ? Math.max(0, Math.min(1, 0.5 - (r - 182))) : 0;
+      const mix = (w: number, m: number, c: number): number => (w * (1 - o) + m * o) * (1 - i) + c * i;
+      return [mix(215, 92, 150), mix(208, 58, 102), mix(198, 38, 72)];
+    });
+    const bowlLines = carried(bowl, hole(440, 360, 150, 70, 290, 210)).lines;
+    expect(bowlLines.filter((line) => line.to !== null).length).toBe(1);
+    expect(bowlLines.filter((line) => line.to === null).length).toBe(0);
+
+    // Curved ray whose curvature opposes the chord bend must not pair with a straight end.
+    const opposed = picture(320, 260, 0, (x, y) => {
+      const m = Math.max(0, Math.min(1, 0.5 - (y - (x < 120 ? 130 + ((x - 120) ** 2) / 240 : 128))));
+      return [215 * (1 - m) + 80 * m, 210 * (1 - m) + 60 * m, 200 * (1 - m) + 45 * m];
+    });
+    expect(carried(opposed, hole(320, 260, 110, 80, 210, 180)).lines.length).toBe(0);
+
+    // Tight 60-degree curved selection where the chord leaves the hole still carries the rim along its arc.
+    const arc = picture(500, 400, 6, (x, y) => {
+      const m = Math.max(0, Math.min(1, 0.5 - (Math.hypot(x - 250, y - 320) - 180)));
+      return [215 * (1 - m) + 90 * m, 208 * (1 - m) + 60 * m, 198 * (1 - m) + 42 * m];
+    });
+    const tight = new Uint8Array(500 * 400).fill(FILL_KNOWN);
+    for (let y = 0; y < 400; y += 1) for (let x = 0; x < 500; x += 1) {
+      const r = Math.hypot(x - 250, y - 320), deg = (Math.atan2(y - 320, x - 250) * 180) / Math.PI;
+      if (Math.abs(r - 180) <= 18 && deg >= -120 && deg <= -60) tight[y * 500 + x] = FILL_HOLE;
+    }
+    expect(carried(arc, tight).lines.length).toBe(1);
+
+    // Curved rim leaving the photo border does not project straight off-rim, and finds a narrow known strip along the arc.
+    const border = picture(380, 320, 6, (x, y) => {
+      const m = Math.max(0, Math.min(1, 0.5 - (Math.hypot(x - 180, y - 360) - 220)));
+      return [215 * (1 - m) + 90 * m, 208 * (1 - m) + 60 * m, 198 * (1 - m) + 42 * m];
+    });
+    expect(carried(border, hole(380, 320, 260, 100, 380, 300)).lines.length).toBe(0);
+    const strip = carried(border, hole(380, 320, 260, 100, 375, 300));
+    expect(strip.lines.length).toBe(1);
+    expect(Math.abs(strip.small.y0 + strip.lines[0]!.to!.p.y - (360 - Math.sqrt(220 ** 2 - 195 ** 2)))).toBeLessThan(3);
+
+    // Healing bar removal leaves curved rings alone rather than masking along straight tangents.
+    const ring = picture(320, 320, 0, (x, y) => (Math.abs(Math.hypot(x - 160, y - 260) - 180) <= 7 ? [30, 30, 32] : [200, 200, 196]));
+    const ringHole = new Uint8Array(320 * 320).fill(FILL_KNOWN);
+    for (let i = 0; i < ringHole.length; i += 1) if (Math.hypot((i % 320) - 160, Math.floor(i / 320) - 80) < 42) ringHole[i] = FILL_HOLE;
+    expect(setBarsAside(ring, ringHole).includes(FILL_IGNORED)).toBe(false);
   });
 });
