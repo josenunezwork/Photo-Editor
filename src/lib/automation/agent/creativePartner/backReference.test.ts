@@ -199,5 +199,32 @@ describe('resolveAskBackReferenceV1', () => {
     const noiseOut = await withMeasuredJpegRepair(noiseRead, base, 'remove the noise', async () => false);
     expect(noiseOut.interpreted.graph.operations).toEqual([denoiseOp]);
     expect(noiseOut.jpegMode).toBe(false);
+
+    // Plain grain phrasing and compound JPEG + noise requests must clear JPEG-only mode so NLM denoise runs.
+    const grainyRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-1', 'make it less grainy', denoiseOp)] },
+      submittedClauseIds: ['c-1'],
+    };
+    expect((await withMeasuredJpegRepair(grainyRead, base, 'make it less grainy', async () => false)).jpegMode).toBe(false);
+
+    const bothRead = {
+      graph: { ...base, operations: [denoiseOp] },
+      brief: {
+        ...creativeAssignmentBriefFixtureV1(),
+        clauses: [makeClause('c-1', 'remove the jpeg artifacts', denoiseOp), makeClause('c-2', 'remove the noise', denoiseOp)],
+      },
+      submittedClauseIds: ['c-1', 'c-2'],
+    };
+    expect((await withMeasuredJpegRepair(bothRead, base, 'remove the jpeg artifacts and remove the noise', async () => false)).jpegMode).toBe(false);
+
+    // Follow-ups on an open JPEG draft preserve its mode (jpegMode: null).
+    const moreOp = { ...denoiseOp, denoisePermille: 750 };
+    const followRead = {
+      graph: { ...base, operations: [moreOp] },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [makeClause('c-2', 'more', moreOp)] },
+      submittedClauseIds: ['c-2'],
+    };
+    expect((await withMeasuredJpegRepair(followRead, { ...base, operations: [denoiseOp] }, 'more', async () => true)).jpegMode).toBeNull();
   });
 });

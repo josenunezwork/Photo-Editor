@@ -38,7 +38,6 @@ export interface PhotoJpegRepairPlan {
   readonly ringing: number;
   readonly bleedRepair: boolean;
   readonly period: 8 | 16;
-  readonly roi: PhotoJpegRepairRoi | null;
   readonly regions: readonly PhotoJpegRepairRegion[] | null;
 }
 
@@ -81,16 +80,7 @@ type CellGrid = readonly [number, number, number, number, number, number, number
 type RepairSpec = Pick<PhotoJpegRepairPlan, 'phaseX' | 'phaseY' | 'excessX' | 'excessY' | 'strength' | 'ringing' | 'bleedRepair'>;
 
 const lumaAt = (d: Uint8ClampedArray, i: number) => 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
-const r4 = (v: number) => Number(v.toFixed(4));
 const isInt = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
-
-const makePlan = (
-  phaseX: number, phaseY: number, excessX: number, excessY: number, strength: number,
-  ringing: number, bleedRepair: boolean, period: 8 | 16, roi: PhotoJpegRepairRoi | null,
-  regions: readonly PhotoJpegRepairRegion[] | null,
-): PhotoJpegRepairPlan => ({ phaseX, phaseY, excessX, excessY, strength, ringing, bleedRepair, period, roi, regions });
-
-const alloc2 = <T>(fn: () => T): readonly [T, T] => [fn(), fn()];
 
 /** Copies a `w × h` RGBA rectangle from `src` at `(sx, sy)` into `dst` at `(dx, dy)`. */
 export function blitRgba(
@@ -114,9 +104,9 @@ export function sliceRgba(img: RgbaImage, x0: number, y0: number, w: number, h: 
 export function encodeJpegRepairPlan(plan: PhotoJpegRepairPlan | null): string {
   if (!plan) return '';
   const enc = (p: RepairSpec, period: 8 | 16, roi: PhotoJpegRepairRoi | null) =>
-    [p.phaseX, p.phaseY, r4(p.excessX), r4(p.excessY), r4(p.ringing), p.bleedRepair ? 1 : 0, r4(p.strength),
+    [p.phaseX, p.phaseY, +p.excessX.toFixed(4), +p.excessY.toFixed(4), +p.ringing.toFixed(4), p.bleedRepair ? 1 : 0, +p.strength.toFixed(4),
       ...(roi ? [roi.x0, roi.y0, roi.x1, roi.y1] : period === 16 ? [16] : [])].join(',');
-  return plan.regions?.length ? plan.regions.map(r => enc(r, 8, r.roi)).join(';') : enc(plan, plan.period, plan.roi);
+  return plan.regions?.length ? plan.regions.map(r => enc(r, 8, r.roi)).join(';') : enc(plan, plan.period, null);
 }
 
 /** Decodes an encoded plan string, returning `null` for clean (`""` / `0` / `false`) or malformed values. */
@@ -129,28 +119,30 @@ export function decodeJpegRepairPlan(raw: unknown): PhotoJpegRepairPlan | null {
     const n = p.length;
     if (n !== 6 && n !== 7 && n !== 8 && n !== 11) return null;
     const period: 8 | 16 = n === 8 ? 16 : 8;
-    const [px, py, ex, ey, rg, bl] = p as [number, number, number, number, number, number];
-    const st = n >= 7 ? p[6]! : 1;
-    if ((n === 8 && p[7] !== 16) || !isInt(px, 0, period - 1) || !isInt(py, 0, period - 1)
-      || !(ex >= 0 && ex < 1e9 && ey >= 0 && ey < 1e9 && rg >= 0 && rg < 1e9)
-      || (bl !== 0 && bl !== 1) || !(st > 0 && st <= 1)) return null;
-    if (n !== 11) return chunks.length === 1 ? makePlan(px, py, ex, ey, st, rg, bl === 1, period, null, null) : null;
+    const [phaseX, phaseY, excessX, excessY, ringing, bl] = p as [number, number, number, number, number, number];
+    const strength = n >= 7 ? p[6]! : 1;
+    if ((n === 8 && p[7] !== 16) || !isInt(phaseX, 0, period - 1) || !isInt(phaseY, 0, period - 1)
+      || !(excessX >= 0 && excessX < 1e9 && excessY >= 0 && excessY < 1e9 && ringing >= 0 && ringing < 1e9)
+      || (bl !== 0 && bl !== 1) || !(strength > 0 && strength <= 1)) return null;
+    const spec: RepairSpec = { phaseX, phaseY, excessX, excessY, strength, ringing, bleedRepair: bl === 1 };
+    if (n !== 11) return chunks.length === 1 ? { ...spec, period, regions: null } : null;
     const [x0, y0, x1, y1] = p.slice(7) as [number, number, number, number];
     if (!isInt(x0, 0, 1e9) || !isInt(y0, 0, 1e9) || !isInt(x1, x0 + 1, 1e9) || !isInt(y1, y0 + 1, 1e9)) return null;
-    regions.push({ phaseX: px, phaseY: py, excessX: ex, excessY: ey, strength: st, ringing: rg, bleedRepair: bl === 1, roi: { x0, y0, x1, y1 } });
+    regions.push({ ...spec, roi: { x0, y0, x1, y1 } });
   }
   return combineRegions(regions);
 }
 
 function combineRegions(regions: PhotoJpegRepairRegion[]): PhotoJpegRepairPlan | null {
   const f = regions[0];
-  return f ? makePlan(
-    f.phaseX, f.phaseY, f.excessX, f.excessY,
-    Math.max(...regions.map(r => r.strength)),
-    Math.max(...regions.map(r => r.ringing)),
-    regions.some(r => r.bleedRepair),
-    8, f.roi, regions,
-  ) : null;
+  return f ? {
+    ...f,
+    strength: Math.max(...regions.map(r => r.strength)),
+    ringing: Math.max(...regions.map(r => r.ringing)),
+    bleedRepair: regions.some(r => r.bleedRepair),
+    period: 8,
+    regions,
+  } : null;
 }
 
 function toPlanesRegion(img: RgbaImage, x0: number, y0: number, w: number, h: number): Planes {
@@ -226,9 +218,9 @@ function scanGridRegion(
   const cw = Math.max(8, Math.floor(rw / cols) & ~7);
   const ch = Math.max(8, Math.floor(rh / rows) & ~7);
   const total = cols * rows;
-  const cS = alloc2(() => new Float64Array(total * 8));
-  const cN = alloc2(() => new Float64Array(total * 8));
-  const cC = alloc2(() => new Uint32Array(total * 8));
+  const cS = [new Float64Array(total * 8), new Float64Array(total * 8)] as const;
+  const cN = [new Float64Array(total * 8), new Float64Array(total * 8)] as const;
+  const cC = [new Uint32Array(total * 8), new Uint32Array(total * 8)] as const;
   const lumRows = Array.from({ length: 11 }, () => new Float32Array(rw));
   const rs = width * 4;
   const vLum = new Float32Array(11);
@@ -330,18 +322,16 @@ function isRegularPeriodicPattern(
   return false;
 }
 
-function floodCells(cols: number, rows: number, seeds: readonly number[], match: (i: number) => boolean, diag: boolean): number[] {
+function floodCells(cols: number, rows: number, seed: number, match: (i: number) => boolean): number[] {
   const seen = new Uint8Array(cols * rows);
-  const q: number[] = []; const out: number[] = [];
-  for (const s of seeds) { seen[s] = 1; q.push(s); }
+  const q = [seed]; const out: number[] = [];
+  seen[seed] = 1;
   while (q.length) {
     const cur = q.pop()!; out.push(cur);
     const cr = Math.floor(cur / cols); const cc = cur % cols;
     for (let dr = -1; dr <= 1; dr += 1) {
       for (let dc = -1; dc <= 1; dc += 1) {
-        if ((!dr && !dc) || (!diag && dr && dc)) continue;
-        const nr = cr + dr; const nc = cc + dc;
-        const ni = nr * cols + nc;
+        const nr = cr + dr; const nc = cc + dc; const ni = nr * cols + nc;
         if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !seen[ni] && match(ni)) { seen[ni] = 1; q.push(ni); }
       }
     }
@@ -374,20 +364,25 @@ function checkWholeConsensus(
   if (Math.min(wholeH[5], wholeV[5]) < MIN_PEAK_GAP || minNet < minNetFloor || Math.min(wholeH[2], wholeV[2]) < MIN_PHASE_EXCESS) return null;
   if (minRat < MIN_PHASE_RATIO && !(minNet >= MIN_TEXTURED_NET && minRat >= MIN_TEXTURED_RATIO)) return null;
 
-  let quiet = 0; let agree = 0; let cleanSm = 0;
+  let quiet = 0; let agree = 0; let oneAxis = 0; let cleanSm = 0; let cleanCells = 0;
   const nets: number[] = [];
+  const axisOk = (c: AxisStats, pk: number) => c[0] === pk && c[5] >= 0.4 && c[3] >= 0.4 && c[2] >= 0.45 && c[1] >= 1.15;
   for (let i = 0; i < cols * rows; i += 1) {
     const ch = cellsH[i]!; const cv = cellsV[i]!;
     if (!ch[6] || !cv[6]) continue;
     quiet += 1;
-    if (ch[0] === wholeH[0] && cv[0] === wholeV[0] && Math.min(ch[5], cv[5]) >= 0.4
-      && Math.min(ch[3], cv[3]) >= 0.4 && Math.min(ch[2], cv[2]) >= 0.45 && Math.min(ch[1], cv[1]) >= 1.15) {
-      agree += 1; nets.push(Math.min(ch[3], cv[3]));
-    } else if (Math.max(ch[4], cv[4]) < 3 && Math.max(ch[2], cv[2]) < 0.2) {
-      cleanSm += 1;
+    const hOk = axisOk(ch, wholeH[0]); const vOk = axisOk(cv, wholeV[0]);
+    if (hOk && vOk) {
+      agree += 1; oneAxis += 1; nets.push(Math.min(ch[3], cv[3]));
+    } else if (hOk || vOk) {
+      oneAxis += 1;
+    } else if (Math.max(ch[2], cv[2]) < 0.25) {
+      cleanCells += 1;
+      if (Math.max(ch[4], cv[4]) < 3 && Math.max(ch[2], cv[2]) < 0.2) cleanSm += 1;
     }
   }
-  if ((quiet >= 4 && agree <= quiet / 2) || (quiet >= 8 && cleanSm >= quiet * 0.35 && agree < quiet * 0.7)) return null;
+  const studioWhole = quiet >= 4 && cleanCells === 0 && minNet >= 1.5 && minRat >= 1.6 && agree >= Math.max(4, quiet / 4) && oneAxis > quiet * 0.75;
+  if (!studioWhole && ((quiet >= 4 && agree <= quiet / 2) || (quiet >= 8 && cleanSm >= quiet * 0.35 && agree < quiet * 0.7))) return null;
   nets.sort((a, b) => a - b);
   return Math.max(minNet, nets.length ? nets[Math.floor((nets.length - 1) * 0.75)]! : minNet);
 }
@@ -413,7 +408,7 @@ function detectLocalizedPastedRegions(img: RgbaImage, coarse: CellGrid): PhotoJp
   for (let i = 0; i < total; i += 1) {
     const key = keys[i]!;
     if (key < 0) continue;
-    const cells = floodCells(cols, rows, [i], idx => keys[idx] === key, true);
+    const cells = floodCells(cols, rows, i, idx => keys[idx] === key);
     let w = 0;
     for (const idx of cells) { keys[idx] = -1; w += Math.min(cellsH[idx]![3], cellsV[idx]![3]); }
     comps.push([key, cells, w]);
@@ -437,11 +432,13 @@ function detectLocalizedPastedRegions(img: RgbaImage, coarse: CellGrid): PhotoJp
     });
     const thresh = Math.max(0.45, peak * 0.25);
     if (bestI < 0 || peak < thresh) continue;
-    const win = floodCells(bCols, bRows, [bestI], i => sc[i]! >= thresh, true);
+    const win = floodCells(bCols, bRows, bestI, i => sc[i]! >= thresh);
     if (win.length < (cells.length === 1 ? 8 : 4)) continue;
     const [x0r, y0r, x1r, y1r] = gridRect(sub, win);
     const x0 = Math.max(0, x0r & ~7); const y0 = Math.max(0, y0r & ~7);
     const roi: PhotoJpegRepairRoi = { x0, y0, x1: Math.min(img.width, Math.max(x0 + 16, (x1r + 7) & ~7)), y1: Math.min(img.height, Math.max(y0 + 16, (y1r + 7) & ~7)) };
+    const rw = roi.x1 - roi.x0; const rh = roi.y1 - roi.y0;
+    if (rw < 96 || rh < 96 || rw * rh < 16_384) continue;
     if (regions.some(e => e.roi.x0 < roi.x1 && roi.x0 < e.roi.x1 && e.roi.y0 < roi.y1 && roi.y0 < e.roi.y1)) continue;
     if (isRegularPeriodicPattern(img, pX, pY, roi.x0, roi.y0, roi.x1, roi.y1)) continue;
 
@@ -450,6 +447,8 @@ function detectLocalizedPastedRegions(img: RgbaImage, coarse: CellGrid): PhotoJp
     const k = win.length;
     const minNet = Math.min(netH, netV) / k;
     if (minNet < MIN_WHOLE_NET || Math.min(exX, exY) / k < MIN_PHASE_EXCESS) continue;
+    // Skip mild whole-photo same-phase patches (e.g. textured Q85–88 photos) that are not pasted heavy-JPEG inserts.
+    if (coarse[8][0] === pX && coarse[9][0] === pY && Math.min(coarse[8][3], coarse[9][3]) >= 0.5 && minNet < 2.0) continue;
     regions.push(buildRegion(img, pX, pY, exX / k, exY / k, minNet, roi));
   }
   return regions;
@@ -480,7 +479,7 @@ function detectEnlarged2xGrid(img: RgbaImage): PhotoJpegRepairPlan | null {
   if (net === null) return null;
   const phaseX = (gx[8][0] * 2 + xOff) & 15; const phaseY = (gy[9][0] * 2 + yOff) & 15;
   if (isRegularPeriodicPattern(img, phaseX, phaseY, 0, 0, img.width, img.height, 16)) return null;
-  return { ...buildRegion(img, phaseX, phaseY, gx[8][2], gy[9][2], net, { x0: 0, y0: 0, x1: img.width, y1: img.height }), period: 16, roi: null, regions: null };
+  return { ...buildRegion(img, phaseX, phaseY, gx[8][2], gy[9][2], net, { x0: 0, y0: 0, x1: img.width, y1: img.height }), period: 16, regions: null };
 }
 
 function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, cap: number): Uint8Array {
@@ -585,7 +584,7 @@ export function measurePhotoJpegRepair(img: RgbaImage): PhotoJpegRepairPlan | nu
   if (wholeNet !== null) {
     return isRegularPeriodicPattern(img, grid[8][0], grid[9][0], 0, 0, w, h, 8)
       ? null
-      : { ...buildRegion(img, grid[8][0], grid[9][0], grid[8][2], grid[9][2], wholeNet, { x0: 0, y0: 0, x1: w, y1: h }), period: 8, roi: null, regions: null };
+      : { ...buildRegion(img, grid[8][0], grid[9][0], grid[8][2], grid[9][2], wholeNet, { x0: 0, y0: 0, x1: w, y1: h }), period: 8, regions: null };
   }
   const regions = detectLocalizedPastedRegions(img, grid);
   return regions.length ? combineRegions(regions) : detectEnlarged2xGrid(img);
@@ -726,11 +725,11 @@ function repairBoxInto(
 export function repairPhotoJpegBlocks(
   img: RgbaImage, plan: PhotoJpegRepairPlan, originX = 0, originY = 0, userScale = 1,
 ): RgbaImage {
-  if (!plan.regions && !plan.roi && img.width * img.height <= REPAIR_TILE * REPAIR_TILE) {
+  if (!plan.regions && img.width * img.height <= REPAIR_TILE * REPAIR_TILE) {
     return repairTile(img, plan, plan.period, originX, originY, userScale);
   }
   let data: Uint8ClampedArray | null = null;
-  for (const r of plan.regions ?? [{ ...plan, roi: plan.roi ?? { x0: originX, y0: originY, x1: originX + img.width, y1: originY + img.height } }]) {
+  for (const r of plan.regions ?? [{ ...plan, roi: { x0: originX, y0: originY, x1: originX + img.width, y1: originY + img.height } }]) {
     const ix0 = Math.max(0, r.roi.x0 - originX); const iy0 = Math.max(0, r.roi.y0 - originY);
     const ix1 = Math.min(img.width, r.roi.x1 - originX); const iy1 = Math.min(img.height, r.roi.y1 - originY);
     if (ix1 <= ix0 || iy1 <= iy0) continue;

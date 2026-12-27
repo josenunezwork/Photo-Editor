@@ -158,6 +158,19 @@ export function denoiseFilterStrengthHV1(denoisePermille: number): number {
   return Math.max(2, Math.min(64, Math.round((Math.max(0, Math.min(1000, denoisePermille)) / 1000) * 64)));
 }
 
+/** Scales localized pasted-picture ROI bounds from native pixels to draft pixels for fast preview NLM. */
+function scaleJpegPlanRois(encoded: string, sx: number, sy: number, maxW: number, maxH: number): string {
+  return encoded.split(';').map((chunk) => {
+    const p = chunk.split(',');
+    if (p.length !== 11) return chunk;
+    const x0 = Math.max(0, Math.min(maxW - 1, Math.floor(Number(p[7]) * sx)));
+    const y0 = Math.max(0, Math.min(maxH - 1, Math.floor(Number(p[8]) * sy)));
+    const x1 = Math.min(maxW, Math.max(x0 + 1, Math.ceil(Number(p[9]) * sx)));
+    const y1 = Math.min(maxH, Math.max(y0 + 1, Math.ceil(Number(p[10]) * sy)));
+    return [...p.slice(0, 7), x0, y0, x1, y1].join(',');
+  }).join(';');
+}
+
 export type DenoiseNativePreviewRunnerV1 = (input: Readonly<{
   nativePixels: Uint8Array;
   nativeWidth: number;
@@ -167,6 +180,7 @@ export type DenoiseNativePreviewRunnerV1 = (input: Readonly<{
   h: number;
   signal: AbortSignal;
   sourceKey?: string;
+  transferOwned?: boolean;
 }>) => Promise<Readonly<{ pixels: Uint8Array | null; jpegGridDetected: boolean }> | null>;
 
 export function createSessionDenoiseRunnerV1(
@@ -175,12 +189,16 @@ export function createSessionDenoiseRunnerV1(
 ): Readonly<{
   run: DenoiseKernelRunnerV1;
   preparePreview?: DenoiseNativePreviewRunnerV1;
+  peekMeasuredJpeg?: (sourceKey: string) => boolean | null;
+  takePendingNative?: (sourceKey: string) => Readonly<{ width: number; height: number; data: Uint8Array }> | null;
+  clearPendingNative?: () => void;
   measureNative?: (input: Readonly<{
     sourceKey: string;
     nativePixels: Uint8Array;
     nativeWidth: number;
     nativeHeight: number;
     signal: AbortSignal;
+    transferOwned?: boolean;
   }>) => Promise<boolean | null>;
   setJpegRepairMode: (active: boolean) => void;
   hasDetectedJpegGrid: () => boolean | null;
@@ -200,6 +218,12 @@ export function createSessionDenoiseRunnerV1(
     height: number;
     noise: string;
     jpegRepair: string;
+  }> | null = null;
+  let pendingNative: Readonly<{
+    sourceKey: string;
+    width: number;
+    height: number;
+    pixels: Uint8ClampedArray;
   }> | null = null;
 
   const ensureHost = async (): Promise<WholeLayerFilterWorkerHost | null> => {
@@ -245,6 +269,15 @@ export function createSessionDenoiseRunnerV1(
     return { width: outcome.width, height: outcome.height, data: outcome.data };
   };
 
+  const toOwnedClamped = (pixels: Uint8Array, transferOwned: boolean): Uint8ClampedArray => {
+    if (transferOwned && pixels.byteOffset === 0 && pixels.byteLength === pixels.buffer.byteLength) {
+      return new Uint8ClampedArray(pixels.buffer);
+    }
+    const copy = new Uint8ClampedArray(pixels.length);
+    copy.set(pixels);
+    return copy;
+  };
+
   const measureWithHost = async (
     host: WholeLayerFilterWorkerHost,
     sourceKey: string | undefined,
@@ -252,6 +285,7 @@ export function createSessionDenoiseRunnerV1(
     nativeWidth: number,
     nativeHeight: number,
     signal: AbortSignal,
+    transferOwned = false,
   ): Promise<Readonly<{ noise: string; jpegRepair: string; pixels: Uint8ClampedArray }> | null> => {
     if (
       sourceKey
@@ -260,22 +294,22 @@ export function createSessionDenoiseRunnerV1(
       && cachedMeasure.width === nativeWidth
       && cachedMeasure.height === nativeHeight
     ) {
-      const copy = new Uint8ClampedArray(nativePixels.length);
-      copy.set(nativePixels);
-      return { noise: cachedMeasure.noise, jpegRepair: cachedMeasure.jpegRepair, pixels: copy };
+      return {
+        noise: cachedMeasure.noise,
+        jpegRepair: cachedMeasure.jpegRepair,
+        pixels: toOwnedClamped(nativePixels, transferOwned),
+      };
     }
     if (typeof host.measurePhotoDenoise !== 'function') return null;
     if (host.busy) {
       host.cancel('Superseded Ask denoise preview.');
     }
-    const copy = new Uint8ClampedArray(nativePixels.length);
-    copy.set(nativePixels);
     const measured = await host.measurePhotoDenoise(
       {
         identity: host.nextIdentity('ask-denoise-measure', 'base', 0),
         width: nativeWidth,
         height: nativeHeight,
-        pixels: copy,
+        pixels: toOwnedClamped(nativePixels, transferOwned),
       },
       signal,
     );
@@ -298,8 +332,28 @@ export function createSessionDenoiseRunnerV1(
       jpegRepairMode = active;
     },
     hasDetectedJpegGrid: () => lastJpegGridDetected,
-    async measureNative({ sourceKey, nativePixels, nativeWidth, nativeHeight, signal }) {
+    peekMeasuredJpeg(sourceKey) {
+      if (!cachedMeasure || cachedMeasure.sourceKey !== sourceKey) return null;
+      const detected = cachedMeasure.jpegRepair.length > 0;
+      lastJpegGridDetected = detected;
+      return detected;
+    },
+    takePendingNative(sourceKey) {
+      const held = pendingNative;
+      pendingNative = null;
+      if (!held || held.sourceKey !== sourceKey) return null;
+      return {
+        width: held.width,
+        height: held.height,
+        data: new Uint8Array(held.pixels.buffer, held.pixels.byteOffset, held.pixels.byteLength),
+      };
+    },
+    clearPendingNative() {
+      pendingNative = null;
+    },
+    async measureNative({ sourceKey, nativePixels, nativeWidth, nativeHeight, signal, transferOwned }) {
       if (disposed || signal.aborted) return null;
+      pendingNative = null;
       if (
         cachedMeasure
         && cachedMeasure.sourceKey === sourceKey
@@ -308,18 +362,23 @@ export function createSessionDenoiseRunnerV1(
       ) {
         const detected = cachedMeasure.jpegRepair.length > 0;
         lastJpegGridDetected = detected;
+        if (detected) pendingNative = { sourceKey, width: nativeWidth, height: nativeHeight, pixels: toOwnedClamped(nativePixels, Boolean(transferOwned)) };
         return detected;
       }
       const host = await ensureHost();
       if (!host || disposed || signal.aborted) return null;
-      const measured = await measureWithHost(host, sourceKey, nativePixels, nativeWidth, nativeHeight, signal);
-      return measured ? measured.jpegRepair.length > 0 : null;
+      const measured = await measureWithHost(host, sourceKey, nativePixels, nativeWidth, nativeHeight, signal, transferOwned);
+      if (!measured) return null;
+      const detected = measured.jpegRepair.length > 0;
+      // Hold the transferred-back buffer only until the immediately following preview pass consumes it.
+      if (detected) pendingNative = { sourceKey, width: nativeWidth, height: nativeHeight, pixels: measured.pixels };
+      return detected;
     },
-    async preparePreview({ nativePixels, nativeWidth, nativeHeight, targetWidth, targetHeight, h, signal, sourceKey }) {
+    async preparePreview({ nativePixels, nativeWidth, nativeHeight, targetWidth, targetHeight, h, signal, sourceKey, transferOwned }) {
       if (disposed || signal.aborted) return null;
       const host = await ensureHost();
       if (!host || disposed || signal.aborted || typeof host.measurePhotoDenoise !== 'function') return null;
-      const measured = await measureWithHost(host, sourceKey, nativePixels, nativeWidth, nativeHeight, signal);
+      const measured = await measureWithHost(host, sourceKey, nativePixels, nativeWidth, nativeHeight, signal, transferOwned);
       if (!measured || disposed || signal.aborted) return null;
       const jpegGridDetected = measured.jpegRepair.length > 0;
       lastJpegGridDetected = jpegGridDetected;
@@ -344,35 +403,15 @@ export function createSessionDenoiseRunnerV1(
           jpegGridDetected,
         };
       }
-      // Large photo in JPEG-repair mode with a localized pasted picture or mild Q85–92 strength:
-      // run the exact native-grid pass (which skips denoise on mild photos or restricts it to the pasted ROI) and downsample.
+      // Large JPEG-damaged photo: repair on the native grid in workers (scaling with `h`), then downsample to draft size.
       const jpegStrength = jpegRepairPlanStrength(measured.jpegRepair);
-      if (jpegRepairMode && (jpegStrength < 0.95 || hasLocalizedJpegRoi(measured.jpegRepair))) {
-        const repaired = await runOnHost(
-          host,
-          measured.pixels,
-          nativeWidth,
-          nativeHeight,
-          { patchRadius: 2, searchRadius: 5, h, noise: measured.noise, jpegRepair: measured.jpegRepair, jpegMode: 1 },
-          signal,
-          { width: targetWidth, height: targetHeight },
-        );
-        if (!repaired || disposed || signal.aborted) return null;
-        const draftPixels = repaired.width === targetWidth && repaired.height === targetHeight
-          ? repaired.data
-          : resampleBilinear(repaired, targetWidth, targetHeight).data;
-        return {
-          pixels: new Uint8Array(draftPixels.buffer, draftPixels.byteOffset, draftPixels.byteLength),
-          jpegGridDetected: true,
-        };
-      }
-      // Large JPEG-damaged photo: repair on the native 8×8 grid in workers, downsample to draft size, then denoise.
+      const localized = jpegRepairMode && hasLocalizedJpegRoi(measured.jpegRepair);
       const repaired = await runOnHost(
         host,
         measured.pixels,
         nativeWidth,
         nativeHeight,
-        { patchRadius: 2, searchRadius: 5, h: 0, noise: measured.noise, jpegRepair: measured.jpegRepair, jpegOnly: 1 },
+        { patchRadius: 2, searchRadius: 5, h, noise: measured.noise, jpegRepair: measured.jpegRepair, jpegOnly: 1 },
         signal,
         { width: targetWidth, height: targetHeight },
       );
@@ -380,13 +419,29 @@ export function createSessionDenoiseRunnerV1(
       const draftPixels = repaired.width === targetWidth && repaired.height === targetHeight
         ? repaired.data
         : resampleBilinear(repaired, targetWidth, targetHeight).data;
+      if (jpegRepairMode && jpegStrength < 0.95) {
+        return {
+          pixels: new Uint8Array(draftPixels.buffer, draftPixels.byteOffset, draftPixels.byteLength),
+          jpegGridDetected: true,
+        };
+      }
       const denoised = await runOnHost(
         host,
         draftPixels,
         targetWidth,
         targetHeight,
-        // JPEG blocks are already repaired on the native grid; pass empty plan so the downscaled pass skips repair.
-        { patchRadius: 2, searchRadius: 5, h, jpegRepair: '' },
+        localized
+          ? {
+              patchRadius: 2,
+              searchRadius: 5,
+              h,
+              noise: measured.noise,
+              jpegRepair: scaleJpegPlanRois(measured.jpegRepair, targetWidth / nativeWidth, targetHeight / nativeHeight, targetWidth, targetHeight),
+              jpegSkip: 1,
+              jpegMode: 1,
+            }
+          // JPEG blocks are already repaired on the native grid; pass empty plan so the downscaled pass skips repair.
+          : { patchRadius: 2, searchRadius: 5, h, jpegRepair: '' },
         signal,
       );
       if (!denoised) return null;
@@ -425,6 +480,7 @@ export function createSessionDenoiseRunnerV1(
     dispose() {
       disposed = true;
       cachedMeasure = null;
+      pendingNative = null;
       workerHost?.dispose();
       workerHost = null;
     },
@@ -487,9 +543,10 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   signal: AbortSignal;
   runDenoise: DenoiseKernelRunnerV1;
   preparePreview?: DenoiseNativePreviewRunnerV1;
+  takeNativePixels?: (sourceKey: string) => Readonly<{ width: number; height: number; data: Uint8Array }> | null;
   sourceKey?: string;
 }>): Promise<Readonly<{ document: Document; previewLayerId: string }> | null> {
-  const { compiledDocument, sourceDocument, renderer, denoisePermille, signal, runDenoise, preparePreview, sourceKey } = input;
+  const { compiledDocument, sourceDocument, renderer, denoisePermille, signal, runDenoise, preparePreview, takeNativePixels, sourceKey } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
   // The photo layer's own pixels, as Keep reads them. After a kept crop or rotation that layer is larger than the
@@ -510,11 +567,12 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   // Measure (and on JPEG-damaged photos > 1792 px, repair) on the native 8×8 grid before downscaling,
   // because downscaling first destroys the 8×8 block seams and makes the draft disagree with Keep.
   if (preparePreview) {
-    const native = typeof renderer.readLayerPixelsSrgbAsync === 'function'
+    const held = sourceKey ? takeNativePixels?.(sourceKey) ?? null : null;
+    const native = held ?? (typeof renderer.readLayerPixelsSrgbAsync === 'function'
       ? await renderer.readLayerPixelsSrgbAsync(baseLayer, signal)
       : typeof renderer.readLayerPixelsSrgb === 'function'
         ? renderer.readLayerPixelsSrgb(baseLayer)
-        : null;
+        : null);
     if (signal.aborted) return null;
     if (native && native.width > 0 && native.height > 0 && native.data.length === native.width * native.height * 4) {
       const nativeLongEdge = Math.max(native.width, native.height);
@@ -531,6 +589,7 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
         targetHeight: previewHeight,
         h,
         signal,
+        transferOwned: true,
         ...(sourceKey ? { sourceKey } : {}),
       });
       if (signal.aborted) return null;

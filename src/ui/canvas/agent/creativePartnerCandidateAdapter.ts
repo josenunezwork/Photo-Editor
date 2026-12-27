@@ -764,6 +764,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           signal,
           runDenoise: denoiseRunner.run,
           preparePreview: denoiseRunner.preparePreview,
+          takeNativePixels: denoiseRunner.takePendingNative,
           sourceKey: `${source.revision}:${source.sourceDigest}`,
         });
         if (!denoisedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
@@ -1000,6 +1001,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       historyEpoch: source.historyEpoch + 1,
       sourceDigest: keptDigest,
     });
+    denoiseRunner.setJpegRepairMode(false);
+    denoiseRunner.clearPendingNative?.();
     return historyCommand;
   }
 
@@ -1259,7 +1262,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         candidates.set(draft.branchId, c);
         return show(c, signal);
       },
-      dismissPreview() { dropAudition(); return !active || clear(active); },
+      dismissPreview() { dropAudition(); if (!pendingResources) { denoiseRunner.setJpegRepairMode(false); denoiseRunner.clearPendingNative?.(); } return !active || clear(active); },
       async show(attempt, branchId, signal) {
         const c = candidates.get(branchId);
         if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt');
@@ -1659,7 +1662,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     // ── 7. Preview Cleanup ───────────────────────────────────────────────────
 
-    dismissPreview() { dropAudition(); return !active || clear(active); },
+    dismissPreview() { dropAudition(); if (!pendingResources) { denoiseRunner.setJpegRepairMode(false); denoiseRunner.clearPendingNative?.(); } return !active || clear(active); },
     hasDetectedJpegGrid: () => denoiseRunner.hasDetectedJpegGrid(),
     setJpegRepairMode: (activeMode) => denoiseRunner.setJpegRepairMode(activeMode),
     async measureJpegRepair(signal) {
@@ -1667,6 +1670,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const baseLayer = sourceDocument.layers[0];
       if (!baseLayer || baseLayer.type !== 'raster') return null;
       const key = `${source.revision}:${source.sourceDigest}`;
+      const cached = denoiseRunner.peekMeasuredJpeg?.(key);
+      if (cached !== null && cached !== undefined) return cached;
       const nativePixels = typeof renderer.readLayerPixelsSrgbAsync === 'function'
         ? await renderer.readLayerPixelsSrgbAsync(baseLayer, signal)
         : typeof renderer.readLayerPixelsSrgb === 'function'
@@ -1682,6 +1687,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         nativeWidth: nativePixels.width,
         nativeHeight: nativePixels.height,
         signal,
+        transferOwned: true,
       });
     },
     recoveryRequired: () => recovery,

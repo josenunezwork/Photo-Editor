@@ -41,33 +41,31 @@ export async function withMeasuredJpegRepair<
   const executableDenoiseClauses = ownClauses.filter(
     clause => clause.support === 'executable' && clause.operation?.kind === 'denoise',
   );
+  const beforeDenoise = before.operations.find(op => op.kind === 'denoise');
   const jpegClauses = executableDenoiseClauses.filter(clause => isJpegWording(clause.wording));
   const plainNoiseClauses = executableDenoiseClauses.filter(
-    clause => !isJpegWording(clause.wording) && readDenoiseIntentV1(clause.wording) !== null,
+    clause => !isJpegWording(clause.wording)
+      && (!beforeDenoise || readDenoiseIntentV1(clause.wording) !== null || /\b(?:noise|noisy|grain|grainy|de-?noise|de-?grain)\b/iu.test(clause.wording)),
   );
 
-  // Explicit plain noise request ("remove the noise"): leave untouched and clear JPEG-only mode.
-  if (plainNoiseClauses.length > 0 && jpegClauses.length === 0) {
+  // Explicit plain noise request (alone or alongside JPEG cleanup): run normal noise reduction and clear JPEG-only mode.
+  if (plainNoiseClauses.length > 0) {
     return { interpreted: read, jpegMode: false, skippedWordings: [] };
   }
 
   // Only intercept when a JPEG-artifact clause asked to add or raise denoise (not plain noise or follow-ups).
   const askedJpeg = jpegClauses.length > 0 || (executableDenoiseClauses.length > 0 && isJpegWording(words));
-  if (!askedJpeg || plainNoiseClauses.length > 0) {
+  if (!askedJpeg) {
     return { interpreted: read, jpegMode: null, skippedWordings: [] };
   }
 
   const afterDenoise = read.graph.operations.find(op => op.kind === 'denoise');
-  const beforeDenoise = before.operations.find(op => op.kind === 'denoise');
   if (!afterDenoise || (beforeDenoise && afterDenoise.denoisePermille <= beforeDenoise.denoisePermille)) {
     return { interpreted: read, jpegMode: null, skippedWordings: [] };
   }
 
   const detected = await measureDetected();
-  if (detected === null) {
-    return { interpreted: read, jpegMode: true, skippedWordings: [] };
-  }
-  if (detected) {
+  if (detected === null || detected) {
     return { interpreted: read, jpegMode: true, skippedWordings: [] };
   }
 
@@ -108,7 +106,18 @@ export async function withMeasuredJpegRepair<
       graph: nextGraph,
       brief: { ...read.brief, clauses: nextClauses },
     },
-    jpegMode: null,
+    jpegMode: beforeDenoise ? null : false,
     skippedWordings: hasOtherExecutable ? skippedWordings : [],
   };
+}
+
+/** Applies the measured JPEG-repair mode and skipped-clause reasons to the host's active adapter and reply state. */
+export function applyMeasuredJpegOutcome<T>(
+  outcome: MeasuredJpegRepairOutcome<T>,
+  setJpegRepairMode: ((active: boolean) => void) | undefined,
+  skippedReasons: Map<string, string>,
+): T {
+  if (outcome.jpegMode !== null) setJpegRepairMode?.(outcome.jpegMode);
+  for (const w of outcome.skippedWordings) skippedReasons.set(w, NO_JPEG_SQUARES_COPY);
+  return outcome.interpreted;
 }
