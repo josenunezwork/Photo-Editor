@@ -20,7 +20,7 @@ How to work
    The untouched photo and strokes stay in RESULT.hand.json: play on RESULT adds strokes without re-encoding, and --out may name RESULT again. Each stroke prints what was measured; --sheet writes 100% before-beside-after close-ups (RESULT.sheet.jpg). look RESULT --compare (or --draft) shows another box.
 3. Change one stroke without redoing the rest:
    npm --silent run hand -- adjust RESULT --stroke N --strength 0.6 | --off | --redo PART.json
-4. Stop as soon as the close-ups look clean. Three rounds max. Worse? Revert with adjust.
+4. Stop once the close-ups look clean. Three rounds max. Worse? Revert with adjust.
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
