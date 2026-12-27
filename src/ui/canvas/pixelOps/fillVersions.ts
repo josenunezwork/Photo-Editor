@@ -30,7 +30,7 @@ export interface FillVersions {
 export function tellOfFill(fill: FillVersions): void {
   const { notify, message, witness, output, other } = fill;
   if (!other) showDocumentEditSuccess(notify, message, witness);
-  else offerOtherVersion(notify, witness, { message, lay: [() => layFill(fill, output), () => layFill(fill, other)] });
+  else offerOtherVersion(notify, commandPublishedForWitness(witness), { message, lay: [() => layFill(fill, output), () => layFill(fill, other)] });
 }
 
 /** Lays a fill on the layer again as one step. Null, and the layer as it was, when that is no longer possible. */

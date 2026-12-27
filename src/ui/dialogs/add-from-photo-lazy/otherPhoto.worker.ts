@@ -1,7 +1,7 @@
 import { enlargeMask } from '@/lib/selection/areaMaskFeather';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
 import { completeMark } from '@/ui/canvas/move-thing-lazy/completeMark';
-import { liftFrom, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
+import { liftFrom, type FilledPlace, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
 import { edgeFromPhoto, type EdgeToRead } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
 import { settleMark } from './settleMark';
@@ -31,7 +31,7 @@ export type OtherPhotoRequest =
   /** `guessed`: the mark was made without the object finder. */
   | { readonly id: number; readonly kind: 'lift'; readonly mark: Float32Array; readonly guessed: boolean; readonly width: number; readonly height: number }
   /** The answer to a `PlaceToFill`; null when it could not be filled. */
-  | { readonly id: number; readonly kind: 'filled'; readonly pixels: Uint8ClampedArray | null };
+  | { readonly id: number; readonly kind: 'filled'; readonly filled: FilledPlace | null };
 export type OtherPhotoValue = PhotoPixels | CutThing | Float32Array | PlaceToFill | LiftedThing | null;
 export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: OtherPhotoValue });
 
@@ -202,7 +202,7 @@ export async function handleOtherPhotoRequest(
     state.look = { ...look, data: look.data.slice() };
     return look;
   }
-  if (request.kind === 'filled') return state.lift?.next(request.pixels).value ?? null;
+  if (request.kind === 'filled') return state.lift?.next(request.filled).value ?? null;
   const { height, mark, width } = request;
   if (request.kind === 'lift') {
     const { photo } = state, look = state.look ?? draw(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, width, height);
@@ -221,7 +221,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     const { id } = data;
     try {
       const value = await handleOtherPhotoRequest(data);
-      const parts = !value ? [] : value instanceof Float32Array ? [value] : 'fill' in value ? [value.pixels, value.state] : 'ground' in value ? [value.ground.data, value.thing.data] : [value.data, ...('mask' in value ? [value.mask] : [])];
+      const parts = !value ? [] : value instanceof Float32Array ? [value] : 'fill' in value ? [value.pixels, value.state] : 'ground' in value ? [value.ground.data, value.thing.data, ...(value.otherGround ? [value.otherGround.data] : [])] : [value.data, ...('mask' in value ? [value.mask] : [])];
       const buffers = parts.map(({ buffer }) => buffer);
       self.postMessage({ id, value } satisfies OtherPhotoAnswer, { transfer: buffers as ArrayBuffer[] });
     } catch (error) {
