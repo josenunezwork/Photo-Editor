@@ -1,4 +1,5 @@
-import { squaredDistanceTransform } from './morphology';
+import { alphaBoundingBox } from './layout';
+import { labelComponents, squaredDistanceTransform } from './morphology';
 
 interface OutlinePhoto { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 type Rgb = readonly [number, number, number];
@@ -625,6 +626,18 @@ function firmUp(photo: OutlinePhoto, alpha: Uint8Array, { box, faded }: OutlineR
   return out;
 }
 
+/** How far, as a share of the product's longer side, the edge a person showed may move. */
+const BAND = 0.006;
+
+/** `mended` without the changes, piece by piece, that reach farther than the band from the edge of `alpha`. */
+function withinBand(alpha: Uint8Array, mended: Uint8Array, w: number, h: number): Uint8Array {
+  const { labels } = labelComponents(mended.map((v, i) => Number(Math.abs(v - alpha[i]!) >= 128)), w, h, 8), on = alpha.map(v => Number(v >= 128));
+  const box = alphaBoundingBox(on, { width: w, height: h }), most = Math.max(2, Math.max(box?.width ?? 0, box?.height ?? 0) * BAND) ** 2;
+  const toOff = squaredDistanceTransform(on.map(v => 1 - v), w, h), toOn = squaredDistanceTransform(on, w, h), far = new Set<number>();
+  labels.forEach((id, i) => { if (id && (on[i] ? toOff[i]! : toOn[i]!) > most) far.add(id); });
+  return far.size ? mended.map((v, i) => far.has(labels[i]!) ? alpha[i]! : v) : mended;
+}
+
 /**
  * The outline where the photo's own edge runs. Each side of an outline is read by the colours deep on that side near the
  * same spot: a pixel inside that has the old backdrop's colour was taken in with it, a pixel outside that has the
@@ -653,8 +666,11 @@ export function mendOutline(photo: OutlinePhoto, alpha: Uint8Array, background: 
   // Product given back in patches leaves bumps: all but a little of it comes back, or that side of the outline stays as it was.
   if (before.sureOut > 0 && judged.leftOut > before.leftOut * PATCHY) ({ mended, judged } = mendRounds(small, whole, before, background, seen, false, answered));
   if (seen) mended = firmUp(small, mended, judged.read);
-  // The person's own edge stays where they were asked about it.
-  if (answered) mended = mended.map((v, i) => answered(i % w, Math.floor(i / w)) ? smallAlpha[i]! : v);
+  if (places) {
+    // The person's own edge stays where they were asked about it, and a change that reaches farther than a narrow band is not made: it is a doubt.
+    const kept = withinBand(whole, mended, w, h).map((v, i) => answered?.(i % w, Math.floor(i / w)) ? smallAlpha[i]! : v);
+    if (kept.some((v, i) => v !== mended[i])) { mended = kept; judged = judgeOutline(small, mended, background, seen, answered) ?? judged; }
+  }
   const left = judged.holds;
   const held = left.tookIn > HOLDS || judged.bare > BARE || !places && before.sureIn + before.sureOut > FAR_OFF ? 'background-residual' as const : left.sureOut > HOLDS_CUT ? 'edge-disagreement' as const : null;
   /** Each doubtful pixel that is left, on the photo, with its part of what holds a photo (1: enough by itself). */
