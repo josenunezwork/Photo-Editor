@@ -19,16 +19,12 @@ const ASTRAY = 0.15;
 
 export type Spoiling = 'edge' | 'flat' | 'color';
 
-/** Pure white stays white beside what gets darker, in a window as it should: no edge of the stroke's own. */
-const WHITE = -0.06;
-
-/** Light and color that a stroke takes from the surroundings can be held against them; what is drawn, dyed, lit or darkened on purpose cannot. */
+/** Light and color that a stroke takes from the surroundings can be held against them; what is drawn, dyed, lit or darkened on purpose cannot. Burned-in light is judged before it is taken away (`settleGlare.ts`). */
 const evens = ({ tool, even }: HandStroke): boolean => even || tool === 'heal' || tool === 'level';
-const takesGlare = ({ area, keep }: HandStroke): boolean => area && keep === 'white';
 
 /** What a stroke spoiled, or null when its place is no worse for it. */
 export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke): Spoiling | null {
-  if (!evens(stroke) && !takesGlare(stroke)) return null;
+  if (!evens(stroke)) return null;
   const { rect: box } = patch, whole = rectAround([{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }], AROUND * Math.max(box.w, box.h) + 12, photo);
   if (!whole) return null;
   const w = Math.max(6, Math.round(whole.w / Math.max(1, Math.max(whole.w, whole.h) / CELLS))), h = Math.max(6, Math.round(whole.h / Math.max(1, Math.max(whole.w, whole.h) / CELLS))), n = w * h;
@@ -46,7 +42,7 @@ export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke
 
   // From each point halfway through the rim to where the stroke is all there and to where it is gone: the step between them, before and after.
   const slope = boxBlurPlane(share, w, h, 2, 1), REACH = Math.max(w, h) * 0.25;
-  let rim = 0, darker = 0, stepped = 0;
+  let rim = 0, stepped = 0;
   for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
     const i = y * w + x;
     if (share[i]! < 0.35 || share[i]! > 0.65) continue;
@@ -61,21 +57,21 @@ export function spoiledBy(photo: HandPhoto, patch: HandPatch, stroke: HandStroke
       return -1;
     };
     const inner = walk(1, (v) => v > 0.8), outer = walk(-1, (v) => v < 0.08);
-    if (inner < 0 || outer < 0 || (takesGlare(stroke) && was.light[outer]! > WHITE)) continue;
+    if (inner < 0 || outer < 0) continue;
     const before = was.light[inner]! - was.light[outer]!, after = is.light[inner]! - is.light[outer]!;
     rim += 1;
-    if (Math.abs(after) > Math.abs(before) + STEP) { stepped += 1; if (after < 0) darker += 1; }
+    if (Math.abs(after) > Math.abs(before) + STEP) stepped += 1;
   }
   // Where things of several kinds meet at the rim, a healed place may well step against some of them.
   const isOneStuff = middleOfList(ring.map((i) => Math.abs(was.light[i]! - usual[0]))) < 0.4 && middleOfList(ring.map((i) => Math.hypot(was.warm[i]! - usual[1], was.cold[i]! - usual[2]))) < 0.12;
-  if (rim > 20 && (takesGlare(stroke) ? darker : isOneStuff ? stepped : 0) > MUCH_RIM * rim) return 'edge';
+  if (rim > 20 && isOneStuff && stepped > MUCH_RIM * rim) return 'edge';
   const grain = middle(is.rough, core), around = ring.map((i) => was.rough[i]!).sort((a, b) => a - b)[ring.length >> 2]!;
   if (stroke.area && around > NO_GRAIN && grain < FLAT * around && grain < FLAT * middle(was.rough, core)) return 'flat';
   const hue = (c: typeof was) => Math.hypot(middle(c.warm, core) - usual[1], middle(c.cold, core) - usual[2]);
-  return evens(stroke) && isOneStuff && hue(is) > hue(was) + ASTRAY ? 'color' : null;
+  return isOneStuff && hue(is) > hue(was) + ASTRAY ? 'color' : null;
 }
 
 const WHY: Readonly<Record<Spoiling, string>> = { edge: 'left an edge that was not there before', flat: 'took the grain away and left a flat patch', color: 'gave the place a color that nothing around it has' };
 
 /** For the one who planned the stroke: what went wrong, that the photo is as it was, and what can do it instead. */
-export const sayTakenBack = (how: Spoiling, stroke: HandStroke): string => `It ${WHY[how]}, so it was taken back and the photo is as it was. ${takesGlare(stroke) ? 'Outline all of what is too bright once more, or leave it to Ask with the paid card.' : stroke.tool === 'heal' ? 'Content-Aware Fill or Remove can do it, or Ask with the paid card.' : 'Outline it once more, or use Content-Aware Fill, or Ask with the paid card.'}`;
+export const sayTakenBack = (how: Spoiling, stroke: HandStroke): string => `It ${WHY[how]}, so it was taken back and the photo is as it was. ${stroke.tool === 'heal' ? 'Content-Aware Fill or Remove can do it, or Ask with the paid card.' : 'Outline it once more, or use Content-Aware Fill, or Ask with the paid card.'}`;

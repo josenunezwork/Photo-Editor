@@ -4,7 +4,7 @@ import { feelFor, LEAST_SURE } from './feel';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
-import { settleGlare } from './settleGlare';
+import { findGlare } from './settleGlare';
 import { coverAlong, coverInside, fadeOver, thinEnds, type HandCover } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
@@ -115,7 +115,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
 
   // Burned-in light ends where it ends, not at the edge of a thing nor where a rough outline says.
   // Where much of it is pure white, darkening all alike would lay gray paint over a window.
-  const white = stroke.keep === 'white' || (!up && area && !stroke.drawn && !task.thing && isWashedOut(photo, stroke.path)), glare = white && area ? settleGlare(photo, stroke.path, stroke.longSide / 16) : null;
+  const white = stroke.keep === 'white' || (!up && area && !stroke.drawn && !task.thing && isWashedOut(photo, stroke.path)), glare = white && area ? findGlare(photo, stroke.path, stroke.longSide / 16) : null;
   // Darkened where no light burned in, pale walls turn a dirty gray. Around the whole photo there is no rim to go by.
   if (stroke.keep === 'white' && area && !glare && stroke.path.some((p) => p.x > 0 && p.y > 0 && p.x < photo.width && p.y < photo.height)) return { say: 'No burned-in light ends near this outline, so nothing was darkened and the photo is as it was. Outline all that looks too pale once more, out over the border of the photo, or leave it to Ask with the paid card.', patch: null, path: stroke.path };
   if (glare) amount = glare.stops;
@@ -150,5 +150,5 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
   if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   const patch = { rect, data };
   numbers.lighterAfter = rounded(up || white ? lighterThanAround(photo, cover, patch) : numbers.lighterBefore + most);
-  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? `${glare ? ' The outline was moved to where the light ends, and how much of it to take was measured there.' : ''} What was pure white stays white, as it should: do not darken it again.` : ''}${note}`, patch, path: line, numbers };
+  return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${white ? `${glare ? `${glare.isElsewhere ? ' No light ended near your outline, but burned-in light was found under and beside it and taken away there.' : ' The outline was moved to where the light ends.'} How much of it to take was measured.` : ''} What was pure white stays white, as it should: do not darken it again.` : ''}${note}`, patch, path: line, numbers };
 }
