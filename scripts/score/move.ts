@@ -7,6 +7,7 @@
  *   … --out <folder>           writes side-by-side pictures and `cases.json`
  *   … --read <folder>          reprints the table and JSON from an earlier `cases.json` without a browser
  *   … --pages 3                windows side by side
+ *   … --patience 4             waits so many times as long, for a loaded machine
  * Needs a running dev server (`movePage.ts` runs in the page) and demo photos (`GIMPSHOP_FILM_PHOTOS`).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,8 @@ const out = option('--out');
 const readDir = option('--read');
 const caseIndices = option('--cases')?.split(',').map(Number);
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
+/** On a loaded machine everything takes longer; that must not count as a miss. */
+const patience = Number(option('--patience') ?? 1);
 const startedAll = Date.now();
 
 interface MoveResult {
@@ -51,7 +54,7 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
   // Start Move a Thing through the app's own command id.
   await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.edit.move-a-thing' }));
   const surface = page.locator('[aria-label="Move a thing"]');
-  await surface.waitFor({ state: 'visible', timeout: 30_000 });
+  await surface.waitFor({ state: 'visible', timeout: 30_000 * patience });
   // Let openPhotoHere start before clicking.
   await page.waitForTimeout(80);
 
@@ -62,7 +65,7 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
 
   let askedFinder = false, askedFill = false;
   let stopped: string | null = null;
-  const deadline = Date.now() + (one.large ? 150_000 : 75_000);
+  const deadline = Date.now() + (one.large ? 150_000 : 75_000) * patience;
 
   while (Date.now() < deadline) {
     const done = await page.evaluate(() => {
@@ -216,7 +219,7 @@ async function main(): Promise<void> {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });
       await fence(context);
       const page = await context.newPage();
-      page.setDefaultTimeout(90_000);
+      page.setDefaultTimeout(90_000 * patience);
       await page.goto(url, { waitUntil: 'commit' });
       await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 180_000 });
       await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
