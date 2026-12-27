@@ -121,6 +121,11 @@ export function ordersTheAppItself(words: string): boolean {
 
 /** Whether the words name one of the app's own things anywhere: "remove the logo with a mask". No single picture is made from those. */
 export function namesTheAppsOwn(words: string): boolean {
+  return HOLDS_ITS_OWN.test(withoutTheirNames(lower(words)));
+}
+
+/** Whether the whole wish is for one of the app's own things: "give me a brush". */
+export function asksForTheAppsOwn(words: string): boolean {
   const asked = bareRequest(words);
-  return HOLDS_ITS_OWN.test(withoutTheirNames(lower(words))) || ASKS_FOR_THE_APPS_OWN.some(pattern => pattern.test(asked));
+  return ASKS_FOR_THE_APPS_OWN.some(pattern => pattern.test(asked));
 }

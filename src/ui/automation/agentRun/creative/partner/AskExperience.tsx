@@ -94,7 +94,7 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
+import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
 import { useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -673,7 +673,7 @@ export function AskExperience(props: AskExperienceProps) {
   // typing never opens anything.
   const openedEngineFor = useRef(0);
   useEffect(() => {
-    if (subjectBackgroundFailure || hasTools || retouchRequest || !engineReply || engineNeededPlan || sendCount === 0 || openedEngineFor.current === sendCount) return;
+    if (subjectBackgroundFailure || hasTools || retouchRequest || !engineReply || engineNeededPlan || sendCount === 0 || openedEngineFor.current === sendCount || engineWaitsForAPress(engineWords)) return;
     openedEngineFor.current = sendCount;
     (props.onAutoOpenEngine ?? openEngineNow)?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineNeededPlan, engineWords, openEngineNow, props.onAutoOpenEngine, sendCount]);

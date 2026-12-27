@@ -9,7 +9,7 @@ import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/s
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
+import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
@@ -54,6 +54,8 @@ const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colou
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
 const IMAGE_ENGINE_DIRECTIVE = /^(?:use|using) (?:the )?(?:image engine|(?:paid )?image service)(?: to |,\s*)(\S.+)$/u;
 
+const GREETING = /^(?:hello|hi|hey|good (?:morning|afternoon|evening|day))$/u;
+
 export function isExplicitImageEngineRequest(text: string): boolean {
   return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
 }
@@ -64,11 +66,21 @@ export function isGlassRealismEdit(text: string): boolean {
   return /^(?:make|help make) [^.!?]*\b(?:glass|window panes?)\b[^.!?]*\b(?:look|feel) (?:more )?(?:real(?:istic)?|natural|believable|photorealistic)\b/u.test(words);
 }
 
+/**
+ * "Could you make the mug blue": one picture answers "make the mug blue", but the card reads the words as typed and would
+ * open on the longer and dearer planned way. Ask keeps its line and button for these; the card opens by a press.
+ */
+export function engineWaitsForAPress(text: string): boolean {
+  const wish = stripConversationalEdgesV1(text);
+  return namesAColorLast(wish) && !asksForNewPicture(text) && asksForNewPicture(wish);
+}
+
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
-  if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
+  // Also read as typed: a greeting that stands alone is an opening with nothing behind it.
+  if (GREETING.test(words) || GREETING.test(text.trim().toLowerCase().replace(/[\s,.!]+$/u, ''))) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
     && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
   if (!NON_PHOTO_ACTION.test(words) || !DOCUMENT_OR_DATA.test(words)) return false;
@@ -243,6 +255,9 @@ export function askCompoundHandoffs(
     }
     if (start >= 0) end = start + step.length;
   }
+  // The splitter leaves out a closing "thank you very much"; what goes to the engine keeps every word that was typed.
+  const last = groups.at(-1), closing = text.slice(end).trimEnd();
+  if (last && /\p{L}/u.test(closing)) last.wording += closing;
   const pending = groups.filter(group => isUnmet(group.lead));
   const upscale = pending.find(group => parseGeneralImageUpscaleRequest(group.wording) !== null);
   const engineSteps = pending.filter(({ wording }) => imageEngineFallbackKind(wording) !== 'extension'

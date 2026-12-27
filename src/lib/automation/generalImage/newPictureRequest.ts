@@ -1,4 +1,4 @@
-import { asksForNoChange, bareRequest, namesTheAppsOwn } from './noChangeRequest';
+import { asksForNoChange, asksForTheAppsOwn, bareRequest, namesTheAppsOwn } from './noChangeRequest';
 import { isRemovalRequest } from './removalRequest';
 import { readSceneStagingRequest } from './sceneStagingRequest';
 
@@ -62,6 +62,9 @@ export function tunesColorOrLight(words: string): boolean {
   return TUNES.some(pattern => pattern.test(asked)) || TUNED.test(asked) && MORE_OR_LESS.test(asked) && !NAMES_A_COLOR.test(asked);
 }
 
+/** "Make the mug light blue": a color is all that is asked. */
+export const namesAColorLast = (words: string): boolean => new RegExp(`^make .* ${COLOR}$`, 'u').test(plain(words));
+
 /** Work the device or the planner does better and for nothing: size, crop, light and tone, a plain background, lettering, a brand graphic. */
 const NOT_A_NEW_PICTURE = [
   /\b(?:upscale|upsize|enlarge the (?:photo|image|picture)|resize|crop|uncrop|straighten(?! (?:his|her|their|my)\b)|level|deskew|flip|mirror|pixels? wide|megapixels?|dpi)\b/u,
@@ -88,7 +91,7 @@ const NOT_A_NEW_PICTURE = [
 /**
  * Whole wishes that one of the app's own commands answers on this device and for nothing. Each ends where the wish ends, so a
  * second job ("… and remove the man") or a thing of the same name ("the fog machine") still asks for a picture. As with
- * `namesTheAppsOwn`, add only words that a command answers.
+ * `asksForTheAppsOwn`, add only words that a command answers.
  */
 const THE_PHOTO = '(?:it|(?:the|this|my) (?:photo|image|picture))';
 const A_COMMAND_DOES_IT = [
@@ -293,16 +296,21 @@ export function movesAThing(words: string): 'in-photo' | 'to-a-place' | null {
   return said.some(part => GOES_SOMEWHERE.some(pattern => pattern.test(part))) ? 'to-a-place' : said.some(part => MOVES_A_THING.test(part)) ? 'in-photo' : null;
 }
 
-/**
- * Whether the words ask for something only a new picture can show: a thing taken out, put in, replaced, or changed into
- * something else. Only then does the send card offer one direct picture before the planned way.
- */
-export function asksForNewPicture(words: string): boolean {
+/** Whether one picture answers the words once the person has chosen the image engine, also where a command of the app does the job for nothing. */
+export function onePictureAnswers(words: string): boolean {
   if (asksForNoChange(words) || namesTheAppsOwn(words)) return false;
   const asked = plain(words);
   // The planner turns every new scene down, whatever else the words hold, so those come first.
   if (readSceneStagingRequest(bareRequest(words)) && !tunesColorOrLight(words)) return true;
-  if (asked === '' || [...NOT_A_NEW_PICTURE, ...A_COMMAND_DOES_IT].some(pattern => pattern.test(asked))) return false;
+  if (asked === '' || NOT_A_NEW_PICTURE.some(pattern => pattern.test(asked))) return false;
   return takesOut(asked) || [...NEW_PICTURE, ...A_BACKGROUND, ...GOES_SOMEWHERE].some(pattern => pattern.test(asked))
     || (SHOULD_BE.test(asked) || THE_BACKGROUND.test(asked)) && !MORE_OR_LESS.test(asked);
+}
+
+/**
+ * Whether the words ask for something only a new picture can show: a thing taken out, put in, replaced, or changed into
+ * something else. Only for these does Ask go to the image engine by itself.
+ */
+export function asksForNewPicture(words: string): boolean {
+  return onePictureAnswers(words) && !asksForTheAppsOwn(words) && !A_COMMAND_DOES_IT.some(pattern => pattern.test(plain(words)));
 }
