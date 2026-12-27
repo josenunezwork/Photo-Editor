@@ -1,5 +1,6 @@
 export declare const ROLLDOWN_BY_DEFAULT: boolean;
 export declare const ROLLDOWN_DEFAULT_REASON: string;
+export declare const BUILD_HEAP_FLAG: string;
 export declare function viteBin(root: string, name: 'vite' | 'rolldown-vite', exists?: (path: string) => boolean): string | null;
 export declare function chooseBuilder(
   env: Record<string, string | undefined>,

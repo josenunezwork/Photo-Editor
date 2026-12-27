@@ -223,7 +223,8 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     });
   }
 
-  if (!gridL || !gridChroma || !gridAlpha) {
+  // Job-application photos have no official background, shadow, or lighting rules.
+  if (rule.id === 'application' || !gridL || !gridChroma || !gridAlpha) {
     return checks;
   }
 

@@ -7,30 +7,47 @@ import { SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
 import type { SubjectRecolorRequest } from './subjectRecolor';
 
 /**
- * Everyday products Ask may take for the photo's main product when `subjectNouns.ts` does not already serve them.
+ * Everyday things Ask may take for the photo's main product when `subjectNouns.ts` does not already serve them,
+ * grouped by setting plus two-word names whose second word alone means something else.
  * Kept apart from `subjectNouns.ts` on purpose: a word in that list also changes how the intent compiler reads every
  * longer sentence that holds it, which can turn a request the device serves into one that goes to the image engine.
  * This list is read by the whole-sentence forms below and nothing else.
  *
- * Left out: words `SUBJECT_PRODUCT_NOUN_SOURCE` already serves (so main's reader keeps their behaviour everywhere),
- * clothing a person may be wearing, surfaces a product stands on ("table"), words with another meaning in a request
- * ("can", "light"), parts of a product ("cushion"), and plurals, which name several things.
+ * Left out on purpose: words `SUBJECT_PRODUCT_NOUN_SOURCE` already serves (so main's reader keeps their behavior
+ * everywhere), color names ("orange", "peach", "coffee"), words with another meaning in a request ("iron", "can",
+ * "light", "scale", "train"), surfaces and structures things stand or hang on ("table", "floor", "wall", "bed",
+ * "house"), clothing a person may wear, parts or marks on a product ("cap", "hat", "label", "badge", "cushion",
+ * "shelf"), words `spellingRepair.ts` currently rewrites ("couch", "pouch", "stroller", "flower"), and plurals,
+ * which name several things.
  */
 const EVERYDAY_OBJECT = [
+  // Multi-word names stay ahead of single-word prefixes (e.g. "teddy bear" before "teddy") so regex alternation matches the full name.
+  'trash can|watering can|bird feeder|fish tank|washing machine|coffee machine|coffee maker|cutting board|record player|teddy bear',
   'teacup|jug|tumbler|flask|bowl|lantern|clock|pillow',
   'chair|armchair|stool|sofa|bench|package|basket|crate|book|notebook|pen|pencil',
   'phone|laptop|camera|headphones|earbuds|speaker|keyboard|toaster|blender|toy|doll|ball|guitar|bike|bicycle',
   'ring|necklace|bracelet|earrings|perfume|lipstick|soap|sandals|slippers|trainers|wallet|purse|suitcase|umbrella|helmet',
+  'bucket|bin|dustbin|broom|mop|hanger|mirror|blanket|duvet|quilt|towel|mattress|crib|cradle|dresser|wardrobe|bookcase|bookshelf|nightstand|ottoman|footstool|beanbag|highchair|settee|loveseat|recliner|chandelier|sconce|lampshade|candlestick|ladder|toolbox|hammer|screwdriver|wrench|flashlight|heater|radiator|vacuum|fridge|refrigerator|oven|stove|microwave|dishwasher|bathtub|toilet|faucet',
+  'pan|pot|saucepan|wok|casserole|tray|saucer|goblet|pitcher|carafe|decanter|thermos|canister|lunchbox|knife|fork|spoon|ladle|spatula|whisk|grater|corkscrew|napkin|coaster|mixer|juicer',
+  'flowerpot|planter|wheelbarrow|shovel|spade|rake|hose|birdhouse|hammock|deckchair|parasol|grill|barbecue|tent|gnome|fountain|statue|sculpture|bouquet|wreath',
+  'kennel|cage|aquarium|saddle|leash',
+  'cake|cupcake|muffin|pie|loaf|bagel|croissant|donut|doughnut|cookie|pizza|burger|sandwich|salad|apple|banana|pear|avocado|carrot|pineapple|coconut|watermelon|smoothie|cocktail',
+  'tote|satchel|briefcase|duffel|parcel|envelope|gift|keychain|padlock|brooch|bangle|pendant|goggles|dumbbell|kettlebell|racket|skateboard|surfboard|scooter|kayak|dispenser|toothbrush|hairbrush|comb|razor|diffuser|notepad|stapler|scissors|paintbrush|easel|globe|calculator',
+  'smartphone|cellphone|tablet|monitor|computer|printer|router|charger|drone|tripod|projector|television|tv|radio|turntable|microphone|earphones|headset|webcam|smartwatch|joystick',
+  'teddy|puzzle|kite|balloon|robot|dollhouse|pram|frisbee|piano|violin|cello|drum|flute|trumpet|saxophone|ukulele|harp|accordion',
+  'truck|van|bus|motorcycle|motorbike|boat|canoe|trailer|tractor|helicopter|airplane|caravan|wagon|cart',
 ].join('|');
 export const EVERYDAY_OBJECT_WORDS: readonly string[] = EVERYDAY_OBJECT.split('|');
 /** What a thing is made of or for: "the coffee teacup" is still the whole teacup, and "coffee" is not its colour. */
 const KIND = new RegExp('^(?:wood|wooden|metal|steel|leather|ceramic|porcelain|glass|plastic|paper|cardboard|fabric|canvas|wicker|rubber'
-  + '|coffee|tea|water|wine|desk|floor|kitchen|office|garden|travel|storage|gift|toy|teddy)$', 'u');
+  + '|coffee|tea|water|wine|desk|floor|kitchen|office|garden|travel|storage|gift|toy|teddy'
+  + '|frying|trash|watering|rocking|deck|dog|cat|fish|bird|food|ice|cutting|cake|washing|record|picture|yoga)$', 'u');
 const OBJECT = `(?:the|this|that|my|our) (?<words>(?:\\p{L}+ ){0,3})(?<noun>${EVERYDAY_OBJECT})`;
 const AMOUNT = '(?:a little|a bit|slightly)';
 const LOOKS = [
   new RegExp(`^(?<before>brighten|lighten|darken|dim|warm up|warm) ${OBJECT}(?<after>(?: ${AMOUNT})?)$`, 'u'),
   new RegExp(`^(?<before>make) ${OBJECT}(?<after>(?: ${AMOUNT})? (?:brighter|lighter|darker|dimmer|warmer)(?: ${AMOUNT})?)$`, 'u'),
+  new RegExp(`^(?<before>make) ${OBJECT}(?<pop> (?:pop(?: more)?|stand out))$`, 'u'),
 ];
 const RECOLOR = new RegExp(`^(?:make|turn|paint|change|switch|colou?r|recolou?r|repaint) ${OBJECT} (?:(?:to|into) )?(?<colour>.+)$`, 'u');
 
@@ -63,7 +80,7 @@ export function readNamedObjectRequestV1(text: string): NamedObjectRequestV1 | n
   const named = groups.words!.trim().split(' ').filter(word => word && !KIND.test(word)).join(' ');
   const source = !named || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(named) ? null : resolveBackgroundColourName(named)?.rgb ?? null;
   if (named && !source) return null;
-  const wording = look ? `${groups.before} the product${groups.after}`
+  const wording = look ? `${groups.before} the product${groups.pop ? ' pop' : groups.after}`
     // A neutral colour cannot be matched by hue, so it is checked on the photo and left out of the edit's words.
     : `make the ${source && !isNeutral(source) ? `${named} ` : ''}product ${groups.colour}`;
   const requests = readSubjectBackgroundRequest(wording, 'local');

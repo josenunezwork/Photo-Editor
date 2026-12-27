@@ -19,7 +19,7 @@ import { noteSizeUpdate, type StepHolds } from '@/state/parkedTabCommands';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { acquireDocumentResourceVisit, pageInactiveDocument } from '@/ui/canvas/hooks/documentTabPaging';
 
-import { lookAtPicture, movedMask, type PictureInHand } from './anotherSize';
+import { lookAtPicture, movedMask, placementForExistingSize, type PictureInHand } from './anotherSize';
 import { SIZE_NEWS_COPY as COPY } from './copy';
 import { printsOf, readPrints, rememberPrints, sizeInHand } from './pixelPrints';
 import { giftsFor, givesToAll, questionsFor, questionsToShow, type Gift, type SizeTaking } from './sizeQuestions';
@@ -253,7 +253,9 @@ async function update(renderer: Compositor, actions: NoticeActions, answers: Siz
       if (!picture) throw new Error('The picture could not be read.');
       looks.set(from, picture);
       const { boxOf, look: ground, photoGround, startFit } = picture, { fit } = size.sizeLink!;
-      return { boxOf, plan: planAnotherSize(from.hand.document, size, !photoGround ? 'stretch' : fit === 'stretch' ? startFit : fit, boxOf, ground) };
+      const resolvedFit = !photoGround ? 'stretch' : fit === 'stretch' ? startFit : fit;
+      const { keep, subjectX } = placementForExistingSize(picture, from.hand.link, size, resolvedFit);
+      return { boxOf, plan: planAnotherSize(from.hand.document, size, resolvedFit, boxOf, ground, keep, subjectX) };
     };
     // The giver takes its own last, where another size's version was chosen for all: until then it is what the others are given.
     for (const size of [...all.slice(1), giver]) {

@@ -34,17 +34,8 @@ export function objectModelMegabytes(byteLength: number = SALIENT_OBJECT_MODEL_B
 
 /** True only when this browser's model cache holds the pinned model file. Never fetches; false when there is no cache. */
 export async function objectModelOnDevice(): Promise<boolean> {
-  try {
-    if (typeof caches === 'undefined') return false;
-    // Both sit in the segmentation root, the only place that names the model's URL.
-    const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
-      import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
-      import('@/lib/segmentation/salientObjectModel'),
-    ]);
-    return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
-  } catch {
-    return false;
-  }
+  const { isSubjectObjectModelOnDevice } = await import('@/ui/canvas/cutout-finder/subjectObjectFinder');
+  return isSubjectObjectModelOnDevice();
 }
 
 /** Stops the download the person's click started; null once it has ended, or when nobody here clicked. */

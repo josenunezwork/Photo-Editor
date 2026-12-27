@@ -15,7 +15,7 @@ export type ProjectHeadRevertReceipt =
       readonly keptTileDocumentId: string;
       /** The version the Keep archived (the item as it was before the Keep). */
       readonly archivedVersionId: string;
-      readonly beforeThumbnail: string | null;
+      readonly beforeThumbnail?: string | null;
       readonly beforeImportedSnapshot?: LibraryDocumentRef['importedSnapshot'];
     }
   | {
@@ -27,7 +27,7 @@ export type ProjectHeadRevertReceipt =
       readonly keptFidelity?: SnapshotFidelity;
       readonly keptStorageBytes?: number;
       readonly keptRevision: number;
-      readonly beforeThumbnail: string | null;
+      readonly beforeThumbnail?: string | null;
       readonly beforeWidth: number;
       readonly beforeHeight: number;
       readonly beforeLayerCount: number;
@@ -50,7 +50,7 @@ export type ProjectHeadRevertReceipt =
       readonly keptFidelity?: SnapshotFidelity;
       readonly keptStorageBytes?: number;
       readonly keptRevision: number;
-      readonly beforeThumbnail: string | null;
+      readonly beforeThumbnail?: string | null;
       readonly beforeWidth: number;
       readonly beforeHeight: number;
       readonly beforeLayerCount: number;
@@ -75,28 +75,38 @@ export function projectArchiveLookupCount(): number { return archiveLookups; }
 export function projectLinkedRevertCheckCount(): number { return linkedRevertChecks; }
 
 /**
- * Whether a set Keep's Undo may point the photo back at its linked file. A snapshot photo is not read. A linked
- * photo's file is read query-only (never a permission prompt, nothing written) and must be readable, the size Keep
- * read and, when one was recorded, the sha256 of the bytes Keep read. Any other answer (missing, denied, unavailable,
- * changed or a read error) is false, so the caller refuses and the kept version stays the head.
+ * Whether a set Keep's Undo may point the photo back at its linked file, returning the verified File so callers
+ * can reuse it without reading the file twice. A snapshot photo is not read (`file: null`). A linked photo's file
+ * is read query-only (never a permission prompt, nothing written) and must be readable, the size Keep read and,
+ * when one was recorded, the sha256 of the bytes Keep read. Any other answer (missing, denied, unavailable,
+ * changed or a read error) returns `ok: false`, so the caller refuses and the kept version stays the head.
  * Runs before the Library transaction, which cannot await a file read.
  */
-export async function projectRevertLinkHoldsOriginal(receipt: ProjectHeadRevertReceipt): Promise<boolean> {
-  if (receipt.kind === 'version') return true;
+export async function projectRevertLinkVerifiedFile(
+  receipt: ProjectHeadRevertReceipt,
+): Promise<{ readonly ok: true; readonly file: File | null } | { readonly ok: false }> {
+  if (receipt.kind === 'version') return { ok: true, file: null };
   linkedRevertChecks++;
   const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
     : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
   try {
     const { readLinkedFile } = await import('@/lib/library/linkedSource');
     const read = await readLinkedFile(source, { prompt: false });
-    if (!read.ok) return false;
-    if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return false;
-    if (receipt.beforeSourceByteHash === undefined) return receipt.keepReadFailed !== true;
+    if (!read.ok) return { ok: false };
+    if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return { ok: false };
+    if (receipt.beforeSourceByteHash === undefined) {
+      return receipt.keepReadFailed !== true ? { ok: true, file: read.file } : { ok: false };
+    }
     const { sha256Bytes } = await import('@/lib/automation/core/digest');
-    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === receipt.beforeSourceByteHash;
+    const matches = await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === receipt.beforeSourceByteHash;
+    return matches ? { ok: true, file: read.file } : { ok: false };
   } catch {
-    return false;
+    return { ok: false };
   }
+}
+
+export async function projectRevertLinkHoldsOriginal(receipt: ProjectHeadRevertReceipt): Promise<boolean> {
+  return (await projectRevertLinkVerifiedFile(receipt)).ok;
 }
 
 export type ProjectHeadRevertRefusal = 'ref-missing' | 'head-moved' | 'version-missing' | 'version-slots-full';
@@ -168,7 +178,7 @@ export function planProjectHeadRevert(
     ...targetBase,
     source,
     originalHandle: undefined,
-    thumbnail: receipt.beforeThumbnail,
+    thumbnail: receipt.beforeThumbnail !== undefined ? receipt.beforeThumbnail : target.thumbnail,
     width: receipt.beforeWidth,
     height: receipt.beforeHeight,
     layerCount: receipt.beforeLayerCount,

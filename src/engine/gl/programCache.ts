@@ -1,7 +1,7 @@
 import { Program, type ProgramState } from './program';
 
-export const MAX_CACHED_PROGRAMS = 96;
-export const MAX_WARM_PROGRAMS = 48;
+export const MAX_CACHED_PROGRAMS = 128;
+export const MAX_WARM_PROGRAMS = 64;
 
 type Entry = { program: Program; warmed: boolean } | { error: Error; warmed: boolean };
 
@@ -30,6 +30,7 @@ export class ProgramCache {
   warm(key: string, fragment: string): boolean {
     if (this.gl.isContextLost()) return false;
     if (this.entries.has(key)) return true;
+    if (this.entries.size >= MAX_CACHED_PROGRAMS) return false;
     if ([...this.entries.values()].filter(entry => entry.warmed).length >= MAX_WARM_PROGRAMS) return false;
     let entry: Entry;
     try {

@@ -15,10 +15,11 @@ type Scenario = Readonly<{
 async function runFixture(page: Page, scenario: Scenario) {
   return page.evaluate(async input => {
     // Fetch independent module roots together; every case still owns a fresh browser realm.
-    const [docs, layers, engine, store, native, compiler, canonical] = await Promise.all([
+    const [docs, layers, engine, registry, store, native, compiler, canonical] = await Promise.all([
       (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
       (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
       (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+      (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
       (0, eval)('import("/src/state/editorStore.ts")') as Promise<typeof import('@/state/editorStore')>,
       (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as Promise<typeof import('./creativePartnerCandidateAdapter')>,
       (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler')>,
@@ -267,10 +268,10 @@ async function runFixture(page: Page, scenario: Scenario) {
             tint: recipe && recipe !== 'basic' ? 0.03 : 0 }, enabled: true, opacity: 1 },
           ...(recipe && recipe !== 'basic' ? [
             { id: 'oracle-vibrance', type: 'vibrance' as const, params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
-            { id: 'oracle-clarity', type: 'clarity' as const, params: { amount: 0.11, radius: 2 * documentScale, edgeSafe: 1 }, enabled: true, opacity: 1 },
+            { id: 'oracle-clarity', type: 'clarity' as const, params: registry.withNewOpVersionedParams('clarity', { amount: 0.11, radius: 2 * documentScale }), enabled: true, opacity: 1 },
             ...(recipe === 'gaussian' ? [{ id: 'oracle-soften', type: 'gaussian-blur' as const,
               params: { stdDevX: 1.25 * documentScale, stdDevY: 1.25 * documentScale }, enabled: true, opacity: 1 }]
-              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03, edgeSafe: 1 }, enabled: true, opacity: 1 }]),
+              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: registry.withNewOpVersionedParams('sharpen', { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }), enabled: true, opacity: 1 }]),
           ] : []),
         ];
         if (input.tier !== 'S3') model.layers[0].effects.push(...effects);

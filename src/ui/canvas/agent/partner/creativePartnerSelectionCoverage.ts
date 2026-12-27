@@ -1,4 +1,4 @@
-import type { Selection } from '@/model/Selection';
+import { isKnownFullSelection, type Selection } from '@/model/Selection';
 
 /** Whether a selection edits some pixels and protects some; see `selectionCoverageV1`. */
 export type SelectionCoverageV1 = Readonly<{ edited: boolean; protected: boolean }>;
@@ -25,6 +25,7 @@ export function selectionCoverageV1(
   const data = selection.data;
   const length = width * height;
   if (selection.width !== width || selection.height !== height || data.length !== length) return null;
+  if (isKnownFullSelection(selection)) return Object.freeze({ edited: true, protected: false });
   // Edited when the weight rounds to a nonzero 8-bit alpha; NaN counts as edited, as in the per-pixel count.
   const protects = (value: number) => value * 255 < 0.5;
   let edited = false, protectedFound = false;

@@ -3,6 +3,7 @@ import { faultIn, withPicked } from '@/lib/automation/agent/creativePartner/hand
 import { readHandPlan } from './contract';
 import { offerPlaces } from './offerPlaces';
 import { middleOf } from './pickPlace';
+import { findStains } from './placesStain';
 
 /** Gray cloth with a soft fold across it, and a brown stain at (260, 140). */
 const photo = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
@@ -19,6 +20,11 @@ describe('places that the app finds and a model picks by number', () => {
     const read = 'raw' in answer ? readHandPlan({ strokes: (answer.raw as { strokes: unknown }).strokes }, photo) : answer;
     expect(read).toMatchObject({ plan: { strokes: [{ tool: 'lighten', area: true, even: true }] } });
     for (const wrong of [{ what: 'stain', pick: 99 }, { what: 'dark face', pick: 1 }, { what: 'stain', pick: 1, tool: 'heal' }]) expect(withPicked({ action: 'strokes', strokes: [wrong] }, { what: 'stain', places }, photo)).toHaveProperty('wrong');
+  });
+
+  it('finds the stain that a person points at, wherever in it, and nothing on clean cloth', () => {
+    for (const at of [{ x: 260, y: 140 }, { x: 250, y: 151 }]) expect(findStains(photo, at).map((one) => { const { x, y } = middleOf(one.outline, photo); return Math.hypot(x - 260, y - 140) < 6; })).toEqual([true]);
+    expect(findStains(photo, { x: 90, y: 200 }).every((one) => one.score < 0.2)).toBe(true);
   });
 
   it('looks for something only when the wish says it plainly', () => {

@@ -35,6 +35,7 @@ export const RUN_REASONS = {
   'not-cut-out': reason(UNFIT, 'The product could not be separated from its backdrop.'),
   'outline-uncertain': reason(UNFIT, 'It is not certain where the product ends.'),
   'more-than-one-product': reason(UNFIT, 'There is more than one product in the photo.'),
+  'words-and-pictures': reason(UNFIT, 'Words and pictures, not a product photo.'),
   'person-in-photo': reason(UNFIT, 'There is a person or an animal in the photo.'),
   'scene-photo': reason(UNFIT, 'The product is in a room or a busy scene, not on a plain backdrop.'),
   'backdrop-not-plain': reason(UNFIT, 'The backdrop is not plain enough to continue or replace.'),

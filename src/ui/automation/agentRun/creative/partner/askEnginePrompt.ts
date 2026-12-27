@@ -62,7 +62,26 @@ const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colou
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
 const IMAGE_ENGINE_DIRECTIVE = /^(?:use|using) (?:the )?(?:image engine|(?:paid )?image service)(?: to |,\s*)(\S.+)$/u;
 
-const GREETING = /^(?:hello|hi|hey|good (?:morning|afternoon|evening|day))$/u;
+const POLITE_THANKS_OR_PRAISE = /\b(?:thanks?|thank you|thx|cheers|much appreciated|good job|great job|well done|you(?:'re| are) great)\b/u;
+const POLITE_GREETING = /\b(?:hello|hi|hey|good (?:morning|afternoon|evening)|(?<!\bhave a )good day|dear \w+|excuse me)\b/u;
+const POLITE_OTHER = /\b(?:have a (?:nice|good|great) day|bye|goodbye|if (?:it(?:'s| is) )?(?:possible|not too much)|if you (?:can|have|get)|when you (?:have|get)|pardon me|sorry (?:to|for) (?:bother|disturb|trouble|the trouble|bothering|disturbing))\b/u;
+
+function politeOnlyKind(text: string): 'thanks' | 'greeting' | 'other' | null {
+  const raw = text.trim().toLowerCase().replace(/[’‘]/gu, "'");
+  if (!raw || stripConversationalEdgesV1(text) !== '') return null;
+  if (POLITE_THANKS_OR_PRAISE.test(raw)) return 'thanks';
+  if (POLITE_GREETING.test(raw)) return 'greeting';
+  if (POLITE_OTHER.test(raw)) return 'other';
+  return null;
+}
+
+/** Plain answer for a message Ask handles without editing the photo. */
+export function replyWithoutAnEdit(words: string): string {
+  const kind = politeOnlyKind(words);
+  if (kind === 'thanks') return 'You’re welcome. What would you like to change next?';
+  if (kind === 'greeting') return 'Hello. Describe a change, or click the photo.';
+  return ASK_COPY.photoEditsOnly;
+}
 
 export function isExplicitImageEngineRequest(text: string): boolean {
   return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
@@ -87,8 +106,7 @@ export function engineWaitsForAPress(text: string): boolean {
 export function isNonPhotoRequest(text: string): boolean {
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
-  // Also read as typed: a greeting that stands alone is an opening with nothing behind it.
-  if (GREETING.test(words) || GREETING.test(text.trim().toLowerCase().replace(/[\s,.!]+$/u, ''))) return true;
+  if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
     && !isCreativeAssignmentInspectionQuestionV1(words)
     && describeAskQuestionV1(words) === null) return true;

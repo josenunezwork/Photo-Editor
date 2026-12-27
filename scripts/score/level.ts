@@ -177,6 +177,21 @@ async function askFor(page: Page, words: string): Promise<string | null> {
   await page.waitForFunction(had => window.__gimpshopDriver!.openDocument!()!.undo.length > had, before, { timeout: 25_000 });
   return null;
 }
+async function pressLensAuto(page: Page): Promise<string | null> {
+  await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.filter.lens-correction' }));
+  const auto = page.locator('[data-lens-correction-auto="true"]');
+  await auto.waitFor({ timeout: 25_000 });
+  await page.waitForFunction(() => document.querySelector('[data-lens-correction-auto="true"]')?.getAttribute('aria-disabled') !== 'true', undefined, { timeout: 25_000 });
+  const before = await steps(page);
+  await auto.click();
+  const handle = await page.waitForFunction(had => {
+    if (window.__gimpshopDriver!.openDocument!()!.undo.length > had) return { text: null as string | null };
+    const text = document.querySelector('[data-lens-correction-auto-row="true"] [role="status"]')?.textContent ?? '';
+    return /No bend found|Could not read/u.test(text) ? { text } : false;
+  }, before, { timeout: 25_000 });
+  const told = await handle.jsonValue();
+  return told ? told.text : null;
+}
 
 interface Result { readonly case: Case; readonly index: number; readonly answer: string | null; readonly alike: number; readonly stand: Stand | null; readonly kept: number; readonly empty: boolean; readonly corner: number; readonly seconds: number }
 
@@ -209,7 +224,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   }
   const begun = Date.now();
   await openPhoto(page, one.photo, opened.jpeg);
-  const answer = one.road === 'auto' ? await pressAuto(page) : one.road === 'page' ? await cleanPage(page) : await askFor(page, one.road.say);
+  const answer = one.kind === 'bent' ? await pressLensAuto(page) : one.road === 'auto' ? await pressAuto(page) : one.road === 'page' ? await cleanPage(page) : await askFor(page, one.road.say);
   await idle(page);
   const seconds = (Date.now() - begun) / 1000;
   const now = answer === null ? await page.evaluate(edge => window.__gimpshopDriver!.photoPixels!(edge)!, EDGE) : null;

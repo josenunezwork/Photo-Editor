@@ -39,6 +39,8 @@ export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly placedSet?: PlacedSet;
   /** False for non-final files of a multi-file open so earlier tabs page right away instead of double-stalling. */
   readonly canDeferPaging?: boolean;
+  /** Caller already holds the sequential opening turn (`inOpeningTurn`). */
+  readonly openingTurnOwned?: boolean;
 }
 
 /** A project file made from an open picture: its tab is new work with no file behind it, so it opens unsaved and in silence. */
@@ -159,6 +161,7 @@ export interface DocumentIOPorts {
       /** Runs outside the tab transaction after a successful tab publication. */
       afterPublished?: () => void;
       onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
+      openingTurnOwned?: boolean;
     },
   ) => Promise<boolean>;
   /**

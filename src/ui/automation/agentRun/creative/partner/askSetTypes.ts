@@ -119,6 +119,8 @@ export interface AskSetTileView {
   readonly brightnessScore: number;
   readonly colorRangeFractions?: readonly number[];
   readonly note: string;
+  /** Why Keep left this photo unkept; shown on the grid tile and in Keep's reply. */
+  readonly keepNote?: string;
   readonly busyAction: 'keeping' | 'undoing' | 'fixing' | null;
   readonly canUndo: boolean;
   readonly smallerVersionAvailable?: boolean;
@@ -196,6 +198,9 @@ export interface AskSetSessionView {
   readonly storageNotice?: string | null;
   readonly keepingAll: boolean;
   readonly keepProgress: { readonly done: number; readonly total: number } | null;
+  readonly undoingAll?: boolean;
+  readonly undoProgress?: { readonly done: number; readonly total: number } | null;
+  readonly undoAllCount?: number;
   readonly firstPreviewMs: number | null;
   readonly allPreviewsMs: number | null;
   readonly toneReviewLine?: string | null;
@@ -329,6 +334,8 @@ export interface InternalTileData {
    * the newest Keep's photos still kept when that Keep is newer than the newest words in effect.
    */
   keptSeq?: number;
+  /** The Keep All action id that kept this photo; absent for a single-photo Keep. */
+  keepAllActionId?: string;
   defaultNote: string;
 }
 

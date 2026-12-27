@@ -84,6 +84,8 @@ export interface LocalSubjectEvidence {
   readonly borderContact: number;
   /** Admitted piece count for a verified multi-piece `capability-subject-mask` product set (`1..16`). */
   readonly allowedPieces?: number;
+  /** How many things that stand apart a person showed; absent for one. */
+  readonly things?: number;
   /** Person/animal exclusion masks returned by local SAM (`[]` = checked, none found; `undefined` = not checked). */
   readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   /** Detached corner pieces left out of the matte as logo or badge evidence (see `CORNER_MARK_PIECE`); absent when none. */
@@ -495,7 +497,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
     : (clipped || !verifiedPair) && countSubjectMattePieces(counted?.alpha ?? alpha, width, height) > 1 ? 'more-than-one-product' : null;
   const kept = reason ? null : admitted.alpha.slice();
   if (kept && counted) clearSetAsideAtSource(kept, source.width, source.height, counted.aside, width, height);
-  return { alpha: kept, confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact,
+  const things = kept && admitted.route === PERSON_OUTLINE_ROUTE ? consolidateCapabilitySubjectMatte(alpha, width, height).pieces : 1;
+  return { alpha: kept, confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact, ...(things > 1 ? { things } : {}),
     ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}),
     ...(kept && admitted.noiseCleared ? { noiseCleared: admitted.noiseCleared } : {}),
     ...(kept && admitted.platesGivenBack ? { platesGivenBack: true as const } : {}) };
@@ -912,14 +915,14 @@ export function admittedMatteConfidence(measures: SubjectMatteMeasures): number 
 
 /**
  * An outline handed in for one photo, by a person in Review or by an agent on the command line: it is an answer, so it
- * is judged here and never quietly replaced by another route's. A person may show two pieces of one product.
+ * is judged here and never quietly replaced by another route's. A person may show a set of things.
  */
 export function admitSuppliedOutline(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, supplied: Uint8Array,
-  maximumPieces: 1 | 2 = 1): { readonly measures: SubjectMatteMeasures; readonly reason: string | null; readonly confidence: number } {
+  maximumPieces = 1): { readonly measures: SubjectMatteMeasures; readonly reason: string | null; readonly confidence: number } {
   const working = localMethodWorkingSource(source);
   const small = resampleAlphaArea(supplied, source.width, source.height, working.width, working.height);
   const { pieces } = consolidateSubjectMatte(small, working.width, working.height);
-  const { measures, reason } = assessSubjectMatte(working, small, { pieces: pieces === maximumPieces ? 1 : pieces });
+  const { measures, reason } = assessSubjectMatte(working, small, { pieces: pieces > 0 && pieces <= maximumPieces ? 1 : pieces });
   return { measures: { ...measures, pieces }, reason, confidence: admittedMatteConfidence(measures) };
 }
 export { estimateStudioSweepField };

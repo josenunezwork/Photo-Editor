@@ -119,6 +119,9 @@ export const askOnDeviceHasOwnWayV1 = (text: string): boolean => autoCorrectionK
   || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null
   || readWhyQuestionV1(text) !== null || isOldPhotoRequest(stripConversationalEdgesV1(text));
 
+/** What a free tool on this device answers stands before the engine's button, whether an engine is connected or not. */
+export const askFreeToolFirst = (text: string): boolean => isOldPhotoRequest(stripConversationalEdgesV1(text));
+
 /** Words about the subject or its background: when they need an area, one click on the object gives it. */
 export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null
   || readSubjectBackgroundRequest(words, 'local')?.some(request => request.target === 'subject' || request.target === 'background') === true;

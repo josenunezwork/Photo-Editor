@@ -182,6 +182,11 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
+    'words-and-pictures': new Set([
+      projectMethodReasonText(['words-and-pictures']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
     'possible-overlay-text': new Set([
       projectMethodReasonText(['possible-overlay-text']),
       PROJECT_METHODS_COPY.checkFailed,
@@ -445,6 +450,7 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'source-enlargement-required') return 'would-enlarge';
       if (token === 'cropped-at-source-frame') return 'cropped-at-edge';
       if (token === 'more-than-one-product' || token === 'incomplete-pair') return 'multiple-products';
+      if (token === 'words-and-pictures') return 'words-and-pictures';
       if (token === 'person-or-animal') return 'person-or-animal';
       if (token === 'mark-overlap') return 'logo-overlap';
       if (token === 'overlay-text') return 'overlay-text';

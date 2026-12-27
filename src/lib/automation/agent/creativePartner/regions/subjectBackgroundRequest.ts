@@ -183,15 +183,15 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:make ${background} black and white|desaturate ${background}|colou?r pop|keep only ${subject} in colou?r)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }])]);
   }
-  if (new RegExp(`^make ${productSubject} (?:pop|stand out)$`, 'u').test(text)
-    || (options?.studioLightBackground === true && new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(text))) {
+  if (new RegExp(`^make ${productSubject} (?:pop(?: more)?|stand out)$`, 'u').test(text)
+    || (options?.studioLightBackground === true && new RegExp(`^make ${subject} (?:pop(?: more)?|stand out)$`, 'u').test(text))) {
     return Object.freeze([at('subject', [
       { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 160 },
       { kind: 'vibrance', vibrancePermille: 200, saturationPermille: 0 },
       { kind: 'shadows-highlights', shadowsPermille: 240, highlightsPermille: 0 },
     ])]);
   }
-  if (new RegExp(`^make ${subject} (?:pop|stand out)$`, 'u').test(text)) {
+  if (new RegExp(`^make ${subject} (?:pop(?: more)?|stand out)$`, 'u').test(text)) {
     return Object.freeze([
       at('subject', [{ kind: 'exposure', exposureMilliEv: 150 }, { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 },
         { kind: 'vibrance', vibrancePermille: 180, saturationPermille: 0 }]),
