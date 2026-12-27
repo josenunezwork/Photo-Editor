@@ -65,7 +65,7 @@ async function score([round, ...names]: readonly string[]): Promise<void> {
   const count = { of: 0, right: 0, wrong: 0, stopped: 0 };
   for (const [key, one] of chosen(names)) {
     const result = resultIn(placeOf(round!, key)), truth = loadHandImage(truthOf(key)).photo, photo = loadHandImage(photoOf(key)).photo;
-    const { verdict, why, numbers, box } = judge(one.damage.kind, photo, result ? loadHandImage(result).photo : photo, truth);
+    const { verdict, why, numbers, box } = judge(one.damage, photo, result ? loadHandImage(result).photo : photo, truth);
     count.of += 1; count[verdict] += 1;
     console.log(JSON.stringify({ key, half: one.half, verdict, why, ...numbers }));
     const row = picture([photo, result ? loadHandImage(result).photo : photo, truth], box);
