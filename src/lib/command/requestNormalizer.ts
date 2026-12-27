@@ -34,7 +34,7 @@ const endsLeadingFiller = (rest: string, word: string): boolean => {
  * follow it, so a greeting alone stays a greeting. "I think the photo is too yellow" is no opening: it says what is wrong.
  */
 const POLITE_OPENING = new RegExp(`^(?:${[
-  "(?:hello|hi|hey|good (?:morning|afternoon|evening)|excuse me|pardon me|sorry(?: (?:to|for|about) [^,.!]*)?)(?: there| again)?\\s*[,!.]+ (?:and |but |so )?|dear \\w+[,!] ",
+  '(?:hello|hi|hey|good (?:morning|afternoon|evening)|excuse me|pardon me|sorry(?: (?:to|for|about) [^,.!]*)?)(?: there| again)?\\s*[,!.]+ (?:and |but |so )?|dear \\w+[,!] ',
   '(?:would|could|can|will) (?:you|we) (?:be so (?:kind|good) as to|please|kindly|maybe|perhaps|possibly|help me(?: to)?(?= \\S+ (?:the|this|that|my|an?|it)\\b)) ',
   '(?:please )(?:would|could|can|will) you |(?:can|could|may) i please ',
   "(?:i was|i am|i'm) (?:just )?(?:wondering|hoping)(?: if| whether| that)? you (?:could|can|would|might) (?:please )?",
