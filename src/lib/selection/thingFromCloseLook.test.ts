@@ -29,7 +29,9 @@ it('leaves alone what only touches the thing: a wheel behind it', () => {
   expect(thingFromCloseLook(mask(whole), mask(whole), mask(both))).toEqual(mask(whole));
 });
 
-it('opens the hole the close look filled, where color and edge show the ground in it', () => {
+it('opens a large hole the close look filled, where color and edge show the ground in it', () => {
+  const by = 6, wide = W * by;
+  seen = { width: wide, height: H * by, data: Uint8Array.from({ length: wide * H * by * 4 }, (_, k) => { const i = k >> 2; return photo.data[(Math.floor(i / wide / by) * W + Math.floor(i % wide / by)) * 4 + (k & 3)]!; }) };
   const filled = mask((x, y) => cup(x, y) || ear(x, y));
   expect(thingFromCloseLook(filled, filled, mask(whole))).toEqual(mask(whole));
 });

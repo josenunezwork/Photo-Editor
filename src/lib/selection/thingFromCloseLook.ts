@@ -20,8 +20,6 @@ const PLAIN = 0.7;
 const IN_SHADOW = 0.2;
 /** Least of the line round such a place that it must share with the thing: the wheel behind a person hangs on by a few cells. */
 const TOUCHES = 0.1;
-/** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
-const ROUND = 0.3;
 /** A hole all round of at least this share of the thing is one whatever it shows: the wood of a bangle colors the light on the table in its opening. The windows of a paper bag are smaller. */
 const OPENING = 0.06;
 /** A gap of more cells than this reaches further than the ground beside the thing is looked for. */
@@ -95,19 +93,12 @@ export function takeLooks(close: ObjectOutline, drawn: ObjectOutline, own: Objec
     // A hole that neither of the others has, and that does not show the ground, is none.
     add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (outer ? outerStep >= innerStep * BOTH && !mostly(cells, isGround) : !isOpening(cells)));
     add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isShade));
-    // The other way round, a gap that color and edge leave open in what they have of the thing stays open where it shows the ground and has a plain edge: the loop at a shoe's heel.
-    const shows = new Uint8Array(n), rest = now.slice(), anyGround = groundOf(small, isOutside);
-    for (const cells of placesBetween(now, byColor, w, least)) if (!byColor[cells[0]!]) {
-      // The middle of a large one, as in a mug's handle, lies too far from the ground to be held against what is near.
-      const isWhole = cells.length > LARGE && !linesOf(cells, now, byColor, w, step).outer && mostly(cells, anyGround);
-      for (const i of cells) if (isWhole || isGround(i)) shows[i] = 1;
-    }
-    shows.forEach((on, i) => { if (on) rest[i] = 0; });
-    for (const gap of placesBetween(rest, now, w, least)) {
-      const lines = linesOf(gap, rest, now, w, step);
-      let rim = 0, known = 0;
-      for (const i of gap) for (const side of sides) if (rest[i + side]) { rim += 1; known += byColor[i + side]!; }
-      if (!lines.outer && lines.innerStep >= mean * PLAIN && known >= rim * ROUND) for (const i of gap) says[i] = GAP;
+    // The other way round, a large gap that color and edge leave open, as in a mug's handle, stays open where it shows the ground: small ones are found by `openToGround`.
+    const anyGround = groundOf(small, isOutside);
+    for (const cells of placesBetween(now, byColor, w, least)) {
+      if (byColor[cells[0]!] || cells.length <= LARGE || !mostly(cells, anyGround)) continue;
+      const lines = linesOf(cells, now, byColor, w, step);
+      if (!lines.outer && lines.innerStep >= mean * PLAIN) for (const i of cells) says[i] = GAP;
     }
   }
   // A place reaches one cell further than it was seen to: its rim lies between the cells.
