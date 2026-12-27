@@ -2,7 +2,8 @@
   "lane": "mb-u5-colorfix",
   "files": [
     "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
-    "src/lib/automation/generalImage/methodLocalOperations.ts"
+    "src/lib/automation/generalImage/methodLocalOperations.ts",
+    "src/lib/color/toneCurveEnds.ts"
   ],
   "kind": "identity-change",
   "reason": "The ends of Ask's tone curve gained the direction they lacked: black below 0 and white above 0 were clamped to no change and now stretch the photo to a true black and a true white in linear light. A saved Look whose curve holds such an end (only a fold of several steps into one curve wrote them) draws with more contrast than before. Every curve with black at 0 or above and white at 0 or below keeps the same five points."

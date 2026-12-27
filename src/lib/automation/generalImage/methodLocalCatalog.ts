@@ -209,6 +209,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/toneSampling.ts',
   'src/lib/marketplace/types.ts',
   'src/lib/color/color.ts',
+  'src/lib/color/toneCurveEnds.ts',
   'src/lib/mathUtils.ts',
   'src/lib/bytes.ts',
   'src/lib/retainedBufferBytes.ts',
