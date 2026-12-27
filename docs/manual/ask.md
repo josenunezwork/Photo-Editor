@@ -85,6 +85,7 @@ which.
 - "make them all a little warmer" makes a draft of each photo, right in the grid, with a number.
 - "make #2 cooler" and "skip #3" change single ones.
 - Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
+- After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
 
 For something slower, such as a new background, Ask first tries it on three photos and goes on when you say so. One
 request can cover up to 300 photos. Write what should always hold for a project, such as "keep the colors true", under

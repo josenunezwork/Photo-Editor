@@ -116,8 +116,12 @@ export interface AskSetGridPublication {
   readonly preparedCount: number;
   readonly keepingAll: boolean;
   readonly keepProgress: { readonly done: number; readonly total: number } | null;
+  readonly undoingAll?: boolean;
+  readonly undoProgress?: { readonly done: number; readonly total: number } | null;
+  readonly undoAllCount?: number;
   readonly onToggle: (tileId: string, checked: boolean) => void;
   readonly onKeepAll: () => void;
+  readonly onUndoAll?: () => void;
   readonly onDiscard: () => void;
   readonly onStop: () => void;
   /** Try Again on a photo this device could not draft, or that Stop came before. */

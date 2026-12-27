@@ -21,6 +21,8 @@ import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { askSetInstructionsBlockWords } from './askSetInstructions';
 import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY, type UndoAllLeftAlone } from './askSetKeepAllBatch';
+import type { UndoSingleTileResult } from './useAskSetKeepUndo';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetResolvedScope, AskSetUnskipResult } from './askSetTypes';
 import { askSetIntentReshapes, sameWords, isEngineOnlySetIntent } from './askSetTilePure';
@@ -51,7 +53,7 @@ interface AskSetFollowUpsNeeds {
   readonly pendingReferenceRef: MutableRefObject<AskSetCompiledIntent | null>;
   readonly followUpStateRef: MutableRefObject<SetFollowUpConversationState>;
   readonly followUpLogRef: MutableRefObject<SetFollowUpLog>;
-  readonly undoSingleTileInternal: (tileId: string, reviewRevision?: number) => Promise<boolean>;
+  readonly undoSingleTileInternal: (tileId: string, reviewRevision?: number) => Promise<UndoSingleTileResult>;
   readonly syncTileWords: (tileId: string, activeIntent: AskSetCompiledIntent, expectedReviewRevision: number, patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>, signal?: AbortSignal | undefined) => Promise<'stale' | 'updated' | 'unchanged' | 'frozen' | 'failed'>;
   readonly setWordsReach: (tile: AskSetTileView) => boolean;
   readonly scope: AskActiveScope;
@@ -409,6 +411,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if (action.type === 'undo') {
         let refusedNote: string | null = null;
         const undoneOrdinals: number[] = [];
+        const leftAlone: UndoAllLeftAlone[] = [];
+        let stoppedByStorage = false;
         const isFailed = isAwaitingRetry;
         // "undo that" when every photo it named is skipped or gone: nothing is undone and the log is left alone.
         if (action.last && matchedTiles.length === 0) {
@@ -440,10 +444,16 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
           if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
           const live = tilesRef.current.find(item => item.id === tile.id);
           if (live?.status !== 'kept') continue;
-          if (await undoSingleTileInternal(tile.id)) {
+          const outcome = await undoSingleTileInternal(tile.id);
+          if (outcome.undone) {
             undoneOrdinals.push(live.ordinal);
+          } else if (outcome.reason === 'storage-full') {
+            stoppedByStorage = true;
+            refusedNote = outcome.note ?? tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoFailed;
+            break;
           } else {
-            refusedNote = tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
+            leftAlone.push({ name: live.name, reason: outcome.reason });
+            refusedNote = outcome.note ?? tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
           }
         }
         // A photo with no words in effect to take back goes back to its state before the request: it is skipped.
@@ -472,11 +482,29 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         }, wordsChanged, action.last ? undefined : new Set(matchedTiles.map(tile => tile.id)));
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         undoneOrdinals.push(...changed.filter(tile => !skippedAsSent(tile, seq) || matchedTiles.some(item => item.id === tile.id)).map(tile => tile.ordinal));
-        // A refused Undo says so; it never reports a revert that did not happen.
-        if (refusedNote !== null) {
-          replyWith(refusedNote, false);
-        } else if (undoneOrdinals.length > 0 || notUpdated.length > 0) {
-          replyWith(undoneOrdinals.length > 0 ? COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)) : '', undoneOrdinals.length > 0);
+        // A refused Undo says so; when several photos were targeted, name the ones left alone instead of hiding what was undone.
+        const uniqueUndone = [...new Set(undoneOrdinals)].sort((a, b) => a - b);
+        if (stoppedByStorage) {
+          const remainingKept = matchedTiles.filter(tile => tilesRef.current.find(item => item.id === tile.id)?.status === 'kept').length;
+          replyWith(
+            matchedTiles.length > 1
+              ? UNDO_ALL_COPY.replyUndoAllStorageFull(uniqueUndone.length, remainingKept, leftAlone)
+              : refusedNote ?? COPY.noteUndoFailed,
+            uniqueUndone.length > 0,
+          );
+        } else if (leftAlone.length > 0) {
+          if (uniqueUndone.length > 0 || leftAlone.length > 1) {
+            replyWith(UNDO_ALL_COPY.replyUndoneSome(uniqueUndone.length, leftAlone), uniqueUndone.length > 0);
+          } else {
+            replyWith(refusedNote ?? COPY.noteUndoRefused, false);
+          }
+        } else if (uniqueUndone.length > 0 || notUpdated.length > 0) {
+          const line = uniqueUndone.length === 0
+            ? ''
+            : (action.last && uniqueUndone.length > 1) || uniqueUndone.length === tilesRef.current.length
+              ? UNDO_ALL_COPY.replyUndoneAll(uniqueUndone.length)
+              : COPY.replyUndoneTiles(uniqueUndone);
+          replyWith(line, uniqueUndone.length > 0);
         } else if (isEngineOnlySetIntent(intent)) {
           reply?.(COPY.replyNothingToUndo, false);
         }
