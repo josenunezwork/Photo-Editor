@@ -1,5 +1,6 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { PhotoStatistics } from './photoStatistics';
+import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
 
 export type ColourCast = 'blue' | 'yellow' | 'green' | 'magenta' | 'orange' | 'red' | 'neutral';
 const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, '')
@@ -57,7 +58,7 @@ export function readPhotoComplaint(text: string): string | null {
 
 /** Whole requests only: named casts are white balance, while plural colour ranges keep their meaning. */
 export function readColourCastRequest(text: string): ColourCast | null {
-  const words = wordsOf(text);
+  const words = wordsOf(repairAskSpellingV1(text).text);
   if (/^(?:(?:fix|correct|balance) (?:the )?white balance|neutrali[sz]e (?:the )?colou?rs)$/u.test(words)) return 'neutral';
   const removed = /^(?:remove|fix|correct|reduce) (?:the |a |an )?(blue|yellow|green|magenta|orange|red) (?:colou?r )?cast$/u.exec(words);
   if (removed) return removed[1] as ColourCast;
@@ -144,8 +145,13 @@ const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:origi
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 /** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
 const UNEVEN_RE = /^(?:(?:one|the (?:left|right|other)|the (?:left|right)[- ]hand) (?:side|half)(?: (?:of|in) (?:it|the (?:photo|image|picture)))?|half(?: of)? (?:it|the (?:photo|image|picture))|(?:a )?part of (?:it|the (?:photo|image|picture))) (?:is|looks|seems) (?:(?:too|very|so|much too|way too|a bit too|a bit) )?(?:dark|in (?:the )?shade|in (?:the )?shadow)$|^(?:the )?light(?:ing)? is (?:too |very |so )?uneven$|^even out the light(?:ing)?$/u;
+/** The words of the sentences about light on one side and about lost color. Typed wrong they are read as these, but only in such a sentence. */
+const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
+const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word
+  : SENTENCE_WORDS.find(known => boundedEditDistanceV1(word, known, 1) === 1) ?? word);
 export function readMeasuredWish(text: string): MeasuredWish | null {
-  const words = wordsOf(text);
+  const said = wordsOf(repairAskSpellingV1(text).text), guess = mended(said);
+  const words = UNEVEN_RE.test(guess) || FADED_RE.test(guess) ? guess : said;
   if (UNEVEN_RE.test(words)) return 'even';
   const complaint = readPhotoComplaint(words);
   if (complaint && /^(?:flat|dull|washed out|lifeless|grey|gray|drab|hazy|foggy)$/u.test(complaint) || HAZE_RE.test(words)) return 'vitality';

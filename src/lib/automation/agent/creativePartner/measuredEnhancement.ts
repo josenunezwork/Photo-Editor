@@ -36,8 +36,13 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
 /**
  * "It's too bright": where the photo's light is cut off, about three quarters of a stop too much fell on it. That comes off
  * everything that still has its drawing; what is cut off cannot come back, and becomes a soft white rather than a flat gray.
+ * White that is meant as white, a backdrop or a page, stays white: there the light comes off everything else.
  */
 function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+  if (stats.standsOnWhite) {
+    return [stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
+      : { kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -105, shoulderPermille: -90, whitePermille: 0 }];
+  }
   // Curves are for whole photos, and only they have a `brightColor`.
   if (stats.highlightChannel >= 0.99 && stats.brightColor && !stats.draftBendsTones) {
     return [{ kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -110, shoulderPermille: -165, whitePermille: -124 }];

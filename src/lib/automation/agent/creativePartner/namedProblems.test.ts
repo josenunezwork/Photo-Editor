@@ -43,8 +43,19 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(measuredEnhancement({ ...hazy, draftBendsTones: true }, wish).some(op => op.kind === 'curves' && op.blackPermille < 0)).toBe(false);
   });
 
+  it('leaves the white ground white when a photo is too bright, and only softens a cut-off window', () => {
+    const photo = (white: (x: number, y: number) => boolean) => {
+      const data = new Uint8Array(96 * 96 * 4);
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set(white(x, y) ? [255, 255, 255, 255] : [224, 150, 110, 255], (y * 96 + x) * 4);
+      return measuredEnhancement(analysePhotoStatistics(data, undefined, { width: 96, height: 96 })!, 'dim');
+    };
+    expect(photo((x, y) => x < 30 || x > 66 || y < 20 || y > 80)).toMatchObject([{ kind: 'curves', whitePermille: 0 }]);
+    expect(photo((x, y) => x > 60 && y < 40)).toMatchObject([{ kind: 'curves', whitePermille: -124 }]);
+  });
+
   it('finds the side that lies in shade, and none in even light', () => {
-    expect(readMeasuredWish('one side is too dark')).toBe('even');
+    for (const words of ['one side is too dark', 'One side is too drak']) expect(readMeasuredWish(words)).toBe('even');
+    expect(readMeasuredWish('the light side is too dark')).toBeNull();
     expect(sideInShade(roomPhoto([1, 1, 1], { shade: 0.25 }))).toMatchObject({ side: 'left' });
     expect(sideInShade({ width: 96, height: 96, data: new Uint8Array(96 * 96 * 4).fill(150) })).toBeNull();
   });

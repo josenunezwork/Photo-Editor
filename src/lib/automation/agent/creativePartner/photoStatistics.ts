@@ -1,4 +1,5 @@
 import { lightWitnesses } from '@/lib/color/lightWitnesses';
+import { standsOnWhite } from '@/lib/color/whiteGround';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
@@ -27,6 +28,8 @@ export interface PhotoStatistics {
   readonly draftExposureMilliEv?: number;
   /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
   readonly draftBendsTones?: boolean;
+  /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
+  readonly standsOnWhite?: boolean;
   readonly nearWhiteNeutralFraction?: number;
   readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;
@@ -257,6 +260,7 @@ export function analysePhotoStatistics(
     neutralMean: Object.freeze(neutralMean),
     hasCleanNeutralReference,
     ...(hasBorder ? lightColorOf(rgba, dimensions) : {}),
+    ...(hasBorder && standsOnWhite(rgba, dimensions.width, dimensions.height) ? { standsOnWhite: true } : {}),
     ...(conflictingWhiteBalance ? { conflictingWhiteBalance } : {}),
     nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
     borderNeutralFraction: borderTotal > 0 ? borderStrictNeutral / borderTotal : 0,

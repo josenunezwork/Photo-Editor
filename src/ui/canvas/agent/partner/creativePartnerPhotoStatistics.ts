@@ -12,7 +12,7 @@ export function withDraftExposure(stats: PhotoStatistics | null, draft: Creative
   const whole = draft.operations.filter(operation => operation.scope.kind === 'whole-photo');
   const drafted = whole.find(operation => operation.kind === 'exposure');
   return { ...stats, ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
-    ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0)) ? { draftBendsTones: true } : {}) };
+    ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
