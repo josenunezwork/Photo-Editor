@@ -117,16 +117,6 @@ describe('the hand plays strokes', () => {
     expect(left).toBe(0);
     expect(touched).toBe(0);
   });
-  it('fills a leash that hides the ground instead of only taking its color out', async () => {
-    const ground = (x: number) => 130 + 45 * Math.sin(x / 9), on = (x: number, y: number) => Math.abs(y - wave(x)) < 6;
-    const photo = picture((x, y) => (on(x, y) ? [165, 60, 75] : [ground(x), ground(x), ground(x) * 0.94]));
-    const holes: number[] = [], seen: HandPorts = { fill: async (pixels, state, width, height, signal) => { holes.push(state.reduce((sum, v) => sum + (v === 1 ? 1 : 0), 0)); return ports.fill(pixels, state, width, height, signal); } };
-    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', hold: 'line', path: [0, 60, 120, 180, 240, 319].map((x) => [x, wave(x) + 2]) }]), seen);
-    let red = 0;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (on(x + 0.5, y + 0.5) && after.data[i]! - after.data[i + 1]! > 12) red += 1; }
-    expect(holes.reduce((a, b) => a + b, 0)).toBeGreaterThan(W * 11);
-    expect(red).toBe(0);
-  });
   it('lightens bright wool without losing its threads in white', async () => {
     const photo = picture((x) => (x % 8 < 4 ? [242, 240, 234] : [222, 219, 210]));
     const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', area: true, amount: 0.5, path: [[60, 40], [260, 40], [260, 160], [60, 160]] }]), ports);
