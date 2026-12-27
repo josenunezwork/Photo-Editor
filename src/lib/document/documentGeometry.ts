@@ -13,7 +13,7 @@ import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
-import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
+import { isSelectionMaskFinite, materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
@@ -146,7 +146,7 @@ function validDocument(document: Document): boolean {
   const selection = document.selection;
   return selection === null || (selection.width === document.width && selection.height === document.height
     && selection.data.length === selection.width * selection.height
-    && selection.data.every(Number.isFinite));
+    && isSelectionMaskFinite(selection.data));
 }
 
 function sameSize(left: Size, right: Size): boolean {
