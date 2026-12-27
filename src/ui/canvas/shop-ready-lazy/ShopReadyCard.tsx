@@ -5,7 +5,7 @@ import { X, type LucideIcon } from 'lucide-react';
 
 import { requestExportPreset } from '@/lib/export/quickPresets';
 import type { ShopReadyStep } from '@/lib/layer/shopReadyPlan';
-import { publishShopReadyOpen, useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { publishShopReadyOpen, useShopReadyPortReady, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCutoutMending } from '@/ui/canvas/cutoutMendState';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
@@ -43,35 +43,55 @@ function idleReason(step: ShopReadyStep, { facts, shadowFits, switches }: ShopRe
 /** The steps of Make Shop-Ready, each with a switch, for as long as they are the newest change to the photo. */
 export function ShopReadyCard() {
   const requests = useShopReadyRequests();
+  const portReady = useShopReadyPortReady();
   const [view, setView] = useState<ShopReadyView | null>(null);
-  const held = useRef<ShopReadySession | null>(null);
+  const [settled, setSettled] = useState(0);
+  const held = useRef(new Map<string, ShopReadySession>());
   const answered = useRef(0);
+  const latestRequests = useRef(requests);
+  latestRequests.current = requests;
   const busy = useRef(false);
   const mending = useCutoutMending();
-  const [portal] = useState(() => document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
+  const [portal, setPortal] = useState(() => document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
+
+  useEffect(() => {
+    if (!portal) setPortal(document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
+  }, [portal]);
 
   const show = useCallback((session: ShopReadySession | null) => {
-    held.current = session ?? held.current;
+    if (session) {
+      held.current.set(session.documentId, session);
+      if (held.current.size > 32) {
+        const oldest = held.current.keys().next().value;
+        if (oldest) held.current.delete(oldest);
+      }
+    }
     setView(session && { at: 'done', session });
   }, []);
   /** Runs a change of ours without the card taking it for somebody else's. */
   const work = useCallback(async (change: () => Promise<void> | void) => {
     busy.current = true;
-    try { await change(); } finally { busy.current = false; }
+    try { await change(); } finally {
+      busy.current = false;
+      if (latestRequests.current !== answered.current) setSettled((count) => count + 1);
+    }
   }, []);
 
   useEffect(() => {
-    if (requests === answered.current || busy.current) return;
+    if (requests === answered.current || busy.current || !portReady) return;
     answered.current = requests;
-    // Asked for again on the same result: its card comes back.
-    if (held.current?.command && sessionStands(held.current)) { show(held.current); return; }
-    held.current = null;
+    if (useEditorStore.getState().hubOpen) return;
+    // Asked for again on the same result: its card comes back, even after visiting another photo.
+    const documentId = useEditorStore.getState().document?.id;
+    const prior = documentId ? held.current.get(documentId) : undefined;
+    if (prior?.command && sessionStands(prior)) { show(prior); return; }
+    if (documentId) held.current.delete(documentId);
     void work(async () => { show(await makeShopReady(setView)); });
-  }, [requests, show, work]);
+  }, [portReady, requests, settled, show, work]);
 
   const session = view?.at === 'done' ? view.session : null;
   useEffect(() => useEditorStore.subscribe(() => {
-    if (!busy.current && held.current && !sessionStands(held.current)) setView((now) => (now?.at === 'done' ? null : now));
+    if (!busy.current) setView((now) => (now?.at === 'done' && !sessionStands(now.session) ? null : now));
   }), []);
   const shown = view !== null && !mending;
   useEffect(() => { publishShopReadyOpen(shown); return () => publishShopReadyOpen(false); }, [shown]);

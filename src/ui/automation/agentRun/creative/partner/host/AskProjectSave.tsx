@@ -10,14 +10,16 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { canAddDocumentTab } from '@/lib/document/documentTabs';
+import { projectEditorSession, projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY, projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
-import { nextProjectPhoto } from '@/ui/projects/projectShownOrder';
+import { finishPhotoInProjectGoThrough, nextProjectPhoto, stepProjectGoThrough, useProjectGoThroughVersion } from '@/ui/projects/projectShownOrder';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
@@ -46,6 +48,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const savedProjectTabIds = useSavedProjectTabIds();
   useProjectCollectionSaveStore(state => state.epoch);
   useProjectDocumentLinkStore(state => state.epoch);
+  useProjectGoThroughVersion();
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
   const ref = project?.documents.find(item => item.id === link?.refId);
@@ -82,30 +85,56 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
   if (!dirtyInProject && !stale && !notice) return otherwise;
-  const openNextPhoto = async (projectId: string, nextRefId: string) => {
+  const openNextPhoto = async (projectId: string, fromRefId: string, nextRefId: string) => {
     const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
     const latestNext = latestProject?.documents.find(item => item.id === nextRefId);
     if (!latestProject || !latestNext || latestNext.source.kind === 'placeholder') return false;
     const tabsState = useDocumentTabsStore.getState();
-    const existing = projectEditorSession(latestProject.id, latestNext.id, tabsState.tabs, tabsState.activeTabId, useEditorStore.getState().document);
-    if (existing) {
-      await actions.switchDocumentTab(existing.tabId);
-      return true;
-    }
-    const before = useEditorStore.getState().document;
+    const editorState = useEditorStore.getState();
+    const existing = projectEditorSession(latestProject.id, latestNext.id, tabsState.tabs, tabsState.activeTabId, editorState.document);
+    const step = stepProjectGoThrough(latestProject, fromRefId, latestNext.id);
     let opened = false;
-    if (latestNext.source.kind === 'snapshot') {
-      opened = (await actions.openLibrarySnapshotInTab(latestNext.source.tileDocumentId, latestNext.title)).opened;
-    } else {
-      const read = await readLinkedFile(latestNext.source, { prompt: true });
-      if (!read.ok && 'error' in read) throw read.error;
-      if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, linkedFileHandle(latestNext.source))).opened;
+    try {
+      if (existing) {
+        const hasUnsaved = projectUnsavedPhotoIds(latestProject, tabsState.tabs, tabsState.activeTabId, editorState.document, editorState.dirty).has(latestNext.id);
+        await actions.switchDocumentTab(existing.tabId);
+        if (useDocumentTabsStore.getState().activeTabId !== existing.tabId || useEditorStore.getState().document?.id !== existing.document.id) {
+          return false;
+        }
+        opened = true;
+        if (!hasUnsaved && step.inGoThrough) requestShopReady();
+        return true;
+      }
+      const before = editorState.document;
+      if (step.inGoThrough && !canAddDocumentTab(tabsState.tabs) && actions.closeDocumentTab) {
+        const unsaved = projectUnsavedPhotoIds(latestProject, tabsState.tabs, tabsState.activeTabId, before, editorState.dirty);
+        // Project-saved tabs keep `tab.dirty === true` alongside a save receipt; check unsaved work, not `tab.dirty`.
+        const cleanTab = tabsState.tabs.find(tab => {
+          if (tab.id === tabsState.activeTabId || !tab.session?.document || documentTabHasUnsavedWork(tab, [latestProject])) return false;
+          const tabLink = getProjectDocumentLink(tab.session.document.id);
+          return tabLink?.projectId === latestProject.id && !unsaved.has(tabLink.refId);
+        });
+        if (cleanTab) await actions.closeDocumentTab(cleanTab.id);
+      }
+      if (latestNext.source.kind === 'snapshot') {
+        opened = (await actions.openLibrarySnapshotInTab(latestNext.source.tileDocumentId, latestNext.title)).opened;
+      } else {
+        const read = await readLinkedFile(latestNext.source, { prompt: true });
+        if (!read.ok && 'error' in read) throw read.error;
+        if (read.ok) opened = (await actions.openFileByMode(read.file, 'open', undefined, linkedFileHandle(latestNext.source))).opened;
+      }
+      const nextDoc = useEditorStore.getState().document;
+      if (!opened || !nextDoc || nextDoc === before) {
+        opened = false;
+        return false;
+      }
+      rememberProjectDocumentLink(nextDoc.id, projectDocumentLink(latestProject.id, latestNext, nextDoc.revision, latestProject.createdAt));
+      void useLibraryStore.getState().touchProjectOpened(latestProject.id, latestNext.id);
+      if (step.inGoThrough) requestShopReady();
+      return true;
+    } finally {
+      step.settle(opened);
     }
-    const nextDoc = useEditorStore.getState().document;
-    if (!opened || !nextDoc || nextDoc === before) return false;
-    rememberProjectDocumentLink(nextDoc.id, projectDocumentLink(latestProject.id, latestNext, nextDoc.revision, latestProject.createdAt));
-    void useLibraryStore.getState().touchProjectOpened(latestProject.id, latestNext.id);
-    return true;
   };
   const save = async (expectedHead?: ProjectPhotoHead, openNextRefId?: string) => {
     if (running.current) return;
@@ -126,8 +155,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       if (heldRun) recordAskSetHeldFix(project, heldRun, savedRef);
       if (owner.current !== ticket) return;
       if (openNextRefId && !useEditorStore.getState().hubOpen) {
-        const openedNext = await openNextPhoto(project.id, openNextRefId).catch(() => false);
-        if (openedNext) return;
+        if (await openNextPhoto(project.id, ref.id, openNextRefId).catch(() => false)) return;
         if (owner.current === ticket) {
           const title = useLibraryStore.getState().projects.find(item => item.id === project.id)?.documents.find(item => item.id === openNextRefId)?.title ?? '';
           setNextFailed({ refId: openNextRefId, title });
@@ -136,6 +164,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
         }
         return;
       }
+      finishPhotoInProjectGoThrough(project, ref.id, false);
       if (owner.current === ticket) { setNotice(PROJECT_LINKED_COPY.saved); focusStatusAfterSave.current = true; }
     } catch (error) {
       if (owner.current !== ticket) return;
@@ -148,8 +177,7 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
     running.current = true; setBusy(true); setPressed('retry');
     const ticket = owner.current;
     try {
-      const opened = await openNextPhoto(project.id, refId).catch(() => false);
-      if (opened) return;
+      if (await openNextPhoto(project.id, ref.id, refId).catch(() => false)) return;
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };

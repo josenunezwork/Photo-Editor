@@ -48,10 +48,19 @@ const changed = () => { for (const listener of [...listeners]) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 export function registerShopReadyPort(next: ShopReadyPort): () => void {
+  const had = port !== null;
   port = next;
-  return () => { if (port === next) port = null; };
+  if (!had) changed();
+  return () => {
+    if (port === next) {
+      port = null;
+      changed();
+    }
+  };
 }
 export const shopReadyPort = (): ShopReadyPort | null => port;
+/** Whether the canvas has registered its port; lets a request wait when the canvas is only just appearing. */
+export const useShopReadyPortReady = (): boolean => useSyncExternalStore(subscribe, () => port !== null);
 
 export function requestShopReady(): void {
   requests += 1;
