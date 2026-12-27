@@ -1,10 +1,11 @@
 import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
 import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
 import { createSceneLightCube, isCutOut } from '@/lib/sceneLight';
-import { createId } from '@/model/Layer';
+import { createId, type Layer } from '@/model/Layer';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
-import { sampleSeenThroughMask, standsInReference, type MatchColorReference, type MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 
 /** Small samples of the layer and of the reference, as they look before the new adjustment. Null when either cannot be read. */
 export type MatchColorSampler = (
@@ -17,6 +18,38 @@ export interface MatchColorLook {
   /** What is seen of the layer and of the reference: what a mask hides is see-through. */
   targetSample: ColorImage;
   referenceSample: ColorImage;
+}
+
+/** The reference to begin with: the only one, or the photo at the bottom, on which what lies above it was placed. */
+export function firstMatchColorReference({ references, source, target }: MatchColorReview): MatchColorReference | undefined {
+  if (references.length === 1) return references[0];
+  return [...references].reverse().find(reference => reference.kind === 'layer'
+    && source.layers.indexOf(reference.layer) < source.layers.indexOf(target));
+}
+
+/** Whether the layer is a thing placed in the photo it is matched to, and not a photo of its own beside it. */
+function standsInReference({ source, target }: MatchColorReview, reference: MatchColorReference): boolean {
+  return reference.kind === 'layer' && source.layers.indexOf(reference.layer) < source.layers.indexOf(target)
+    && target.size.w * target.size.h < source.width * source.height * 0.8;
+}
+
+/** `image`, a sample of all of `layer`, with what its mask hides see-through. Null when the mask cannot be read. */
+export async function sampleSeenThroughMask(
+  image: ColorImage, layer: Layer, bridge: Pick<LayerResourceBridge, 'readEffectiveMaskPixelsAsync'> | null, signal: AbortSignal,
+): Promise<ColorImage | null> {
+  if (!layer.hasMask || !layer.maskEnabled) return image;
+  const mask = await bridge?.readEffectiveMaskPixelsAsync?.(layer, signal);
+  if (!mask) return null;
+  const { width, height } = image;
+  const data = new Uint8ClampedArray(image.data);
+  for (let y = 0; y < height; y += 1) {
+    const row = Math.min(mask.height - 1, Math.floor(((y + 0.5) * mask.height) / height)) * mask.width;
+    for (let x = 0; x < width; x += 1) {
+      const at = (row + Math.min(mask.width - 1, Math.floor(((x + 0.5) * mask.width) / width))) * 4;
+      data[(y * width + x) * 4 + 3] *= mask.data[at]! / 255;
+    }
+  }
+  return { width, height, data };
 }
 
 /** The editable look that both Match Color commands give a layer. Null when a photo cannot be read or the work was stopped. */

@@ -75,7 +75,8 @@ it.each(['printed', 'plain', 'wood'] as const)('holds the photo, releasing neith
   };
   const method = parseStoredGeneralImageMethodDefinition(await localMethodFixture())!;
   const { evidence, record } = await resolveMethodSubject((method as { artifact: Parameters<typeof resolveMethodSubject>[0] }).artifact, photo(face), { getObjectModel: () => model });
-  expect(model.segmentObject).toHaveBeenCalledOnce();
+  // The plain ground is read as paper: the model looks at the whole photo and once more close up, and no route asks for a third look.
+  expect(model.segmentObject).toHaveBeenCalledTimes(2);
   expect(record.attempts[0]).toMatchObject({ route: LOCAL_OBJECT_ROUTE, reason: 'contradicts-classical-mask' });
   expect(evidence.alpha ?? null).toBeNull();
   expect(evidence.refusalReason).toContain('contradicts-classical-mask');
