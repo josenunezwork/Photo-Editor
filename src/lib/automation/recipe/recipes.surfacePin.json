@@ -12837,7 +12837,7 @@
             ]
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds red, negative cyan",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12846,7 +12846,7 @@
             "name": "cyanRed"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds green, negative magenta",
             "default": 0,
             "integer": false,
             "kind": "number",
@@ -12855,7 +12855,7 @@
             "name": "magentaGreen"
           },
           {
-            "about": "0.25 is 25 percent",
+            "about": "positive adds blue, negative yellow",
             "default": 0,
             "integer": false,
             "kind": "number",

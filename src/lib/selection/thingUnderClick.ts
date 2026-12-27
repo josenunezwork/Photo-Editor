@@ -208,10 +208,9 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
   };
   /** Brings `share` (0 ground, 1 thing) to where every place agrees with its neighbours, the less the stronger the edge between them, and with its own word in `told`. */
   const relax = (told: Float32Array, share: Float32Array): void => {
-    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let gx = 1 + ((gy + half) & 1); gx < w - 1; gx += 2) {
-      const i = gy * w + gx, l = across[i - 1]!, r = across[i]!, u = down[i - w]!, d = down[i]!, word = Math.abs(told[i]!);
-      share[i] = share[i]! + 1.8 * ((l * share[i - 1]! + r * share[i + 1]! + u * share[i - w]! + d * share[i + w]! + (told[i]! > 0 ? word : 0)) / (l + r + u + d + word) - share[i]!);
-    }
+    const weigh = told.map((word, i) => 1.8 / ((across[i - 1] ?? 0) + across[i]! + (down[i - w] ?? 0) + down[i]! + Math.abs(word))), own = told.map(word => Math.max(0, word));
+    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let i = gy * w + 1 + ((gy + half) & 1), end = gy * w + w - 1; i < end; i += 2)
+      share[i] = share[i]! * -0.8 + weigh[i]! * (across[i - 1]! * share[i - 1]! + across[i]! * share[i + 1]! + down[i - w]! * share[i - w]! + down[i]! * share[i + w]! + own[i]!);
   };
   /**
    * The piece joined to `start` that `within` takes, the mean step along its lines to the ground and to the thing, how much

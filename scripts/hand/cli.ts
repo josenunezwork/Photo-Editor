@@ -1,24 +1,29 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { applyHandStrokeAdjustment, type StoredHandStrokeEntry } from '@/lib/hand/adjustEntry';
-import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
+import { HAND_FAULTS, parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
+import { drawPlaces } from '@/lib/hand/drawPlaces';
 import { compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
+import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
+import { strokePicked } from '@/lib/hand/pickPlace';
 import { playHand, type HandWork } from '@/lib/hand/play';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto } from '@/lib/hand/snapPath';
+import { faces } from './faces';
 import { CLI_HAND_GUIDE } from './guide';
 import {
   assertAllowedPath, compositeTransparentPatches, defaultLookPath, defaultSheetPath, defaultSidecarPath,
   loadHandImage, saveHandImage, type HandImageMeta,
 } from './io';
-import { strokeLike } from './likePlace';
+import { strokeLike } from '@/lib/hand/likePlace';
 import { ports } from './ports';
 
 const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
   '  guide                                                              instructions and one example per tool',
   '  look PHOTO [--out FILE | --out-dir FOLDER] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
+  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow) and numbers the places',
   '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
   '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
 ].join('\n');
@@ -49,7 +54,7 @@ interface ParsedArgs {
   readonly atValues: string[];
 }
 
-const VAL_FLAGS = new Set(['--out', '--out-dir', '--box', '--paint', '--stroke', '--strength', '--redo', '--seen']);
+const VAL_FLAGS = new Set(['--out', '--out-dir', '--box', '--paint', '--stroke', '--strength', '--redo', '--seen', '--find']);
 const OPT_FLAGS = new Set(['--sheet', '--draft']);
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 const BOOL_FLAGS = new Set(['--compare', '--off', '--on']);
@@ -395,6 +400,8 @@ async function runLook(
 
   const draftFlag = flags.get('--draft');
   const compare = flags.has('--compare');
+  const findFlag = flags.get('--find'), find = findFlag === undefined ? undefined : HAND_FAULTS.find((name) => name === findFlag) ?? stop(`--find is one of ${HAND_FAULTS.map((name) => `"${name}"`).join(', ')}.`);
+  if (find && (box || compare || draftFlag !== undefined || outPath === '-')) stop('--find looks through the whole untouched photo and draws numbers into a picture: no --box, --draft, --compare or --out -.');
 
   let sourceFile = photoPath;
   let draftFile: string | null = null;
@@ -405,6 +412,9 @@ async function runLook(
     if (!sidecar) stop(compare ? '--compare needs --draft=FILE, or a result file with a .hand.json sidecar.' : '--draft needs --draft=FILE, or a result file with a .hand.json sidecar.');
     sourceFile = sidecar.source;
     draftFile = photoPath;
+  } else if (find) {
+    // Numbers count in the untouched photo, so that they stay the same after a stroke.
+    sourceFile = readSidecar(photoPath, { verifySize: false })?.source ?? photoPath;
   }
 
   const named = defaultLookPath(photoPath, draftFile && compare ? 'compare' : 'look', box), folder = flags.get('--out-dir');
@@ -453,15 +463,31 @@ async function runLook(
   const subject = draft ?? before;
   let seen: HandSeen;
   if (target !== '-') {
-    const looked = lookAt(subject, box);
+    const places = find && await offerPlaces(subject, find, faces), plain = lookAt(subject, box), looked = places ? drawPlaces(plain, places, find !== 'missing shadow') : plain;
     seen = looked.seen;
     await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
+    if (places) { log(JSON.stringify({ look: target, find, places: places.length, next: places.length ? `Take the number of the right place. Then play {"strokes": [{"what": "${find}", "pick": NUMBER}]} and outline nothing yourself: the app measured this outline and its light in the photo.` : 'Nothing found; outline the place yourself.' })); return; }
   } else {
     seen = lookSeen(subject, box);
   }
   const middleLight = draft && atPoints ? photoMiddleLight(before) : undefined;
   const meter = atPoints ? measurePoints(subject, atPoints, { middleLight, seen: meterSeen }) : undefined;
   log(JSON.stringify({ ...(target !== '-' ? { look: target } : {}), photo: [before.width, before.height], view: draft ? 'draft' : 'photo', seen, ...(meter ? { meter } : {}) }));
+}
+
+/** Turns every stroke that picks a numbered place into the one for that place, found again in the untouched photo. */
+async function withPicks(plan: unknown, photo: HandPhoto, log: (line: string) => void): Promise<unknown> {
+  const { strokes } = (plan ?? {}) as { readonly strokes?: unknown };
+  if (!Array.isArray(strokes)) return plan;
+  const done: unknown[] = [];
+  for (const [i, one] of (strokes as (Record<string, unknown> | null)[]).entries()) {
+    if (!one || typeof one !== 'object' || !('what' in one || 'pick' in one)) { done.push(one); continue; }
+    const what = HAND_FAULTS.find((name) => name === one.what), answer = strokePicked(what ? await offerPlaces(photo, what, faces) : [], one, photo);
+    if ('wrong' in answer) return stop(`Stroke ${i + 1}: ${answer.wrong}`);
+    log(JSON.stringify({ stroke: i + 1, picked: answer.told }));
+    done.push(answer.stroke);
+  }
+  return { ...plan as object, strokes: done };
 }
 
 /** Puts what lies at "like" into every stroke that has it, so that the plan and its sidecar hold plain numbers. */
@@ -493,7 +519,7 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   if (optionalPaths.paintPath) assertWritableAuxiliary(optionalPaths.paintPath, '--paint', outPath, sourcePath, ownedOutSidecar);
 
   const { photo, meta } = loadHandImage(sourcePath);
-  const planRaw = withLikes(readJsonOrFile(planArg), chained ? () => loadHandImage(inputPath).photo : () => photo, log);
+  const planRaw = withLikes(await withPicks(readJsonOrFile(planArg), photo, log), chained ? () => loadHandImage(inputPath).photo : () => photo, log);
   const read = readHandPlan(planRaw, photo);
   if ('wrong' in read) stop(read.wrong);
   assertSelectOutputFormat(read.plan.strokes[0]?.tool === 'select', outPath);
@@ -575,6 +601,9 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   if (!flags.has('--off') && !flags.has('--on') && parsedStrength === undefined && parsedReplace === undefined) {
     stop('Give --strength 0..1, --off, --on, or --redo PART.json.');
   }
+  const { photo, meta } = loadHandImage(state.source);
+  // A picked place is a whole stroke: nothing of the one before goes along.
+  if (parsedReplace && 'pick' in parsedReplace) parsedReplace = (await withPicks({ strokes: [parsedReplace] }, photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes[0];
   const adjusted = applyHandStrokeAdjustment(state.entries[index]!, {
     ...(flags.has('--off') ? { off: true } : flags.has('--on') ? { off: false } : {}),
     ...(parsedStrength !== undefined ? { strength: parsedStrength } : {}),
@@ -583,7 +612,6 @@ async function runAdjust(positional: readonly string[], flags: Map<string, strin
   });
   if ('wrong' in adjusted) stop(adjusted.wrong);
 
-  const { photo, meta } = loadHandImage(state.source);
   let entry = adjusted.entry;
   if ('like' in entry.stroke) {
     const [stroke] = (withLikes({ ...(entry.seen ? { seen: entry.seen } : {}), strokes: [entry.stroke] }, () => photo, log) as { readonly strokes: readonly Record<string, unknown>[] }).strokes;

@@ -10,6 +10,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
 import type { AskMessage } from './askPresentationTypes';
 import { useAskTurnInputsLine } from './askTurnInputs';
 import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
@@ -66,6 +67,8 @@ function askUnmetClauses(view: CreativeAssignmentViewV1, messages: readonly AskM
       || clause.support === 'needs-target' || clause.support === 'needs-clarification'
       || clause.assessment === 'contradicted' || clause.assessment === 'unserved';
     if (!unmetState) return false;
+    // A question is answered, and a limit Ask could not keep was given up with the press that went on without it.
+    if (readWhyQuestionV1(clause.wording) || clause.clauseId.endsWith('-protection') && !wordingsOfLatest([clause.wording], requests.at(-1) ?? '').length) return false;
     if (readSteeringFollowUpPhraseV1(clause.wording) !== null || creativeAssignmentFollowUpV1(clause.wording) !== null) {
       return false;
     }

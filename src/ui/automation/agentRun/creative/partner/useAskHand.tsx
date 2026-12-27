@@ -141,6 +141,8 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
   };
   const reply: ReactNode = mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {
+    /** Whether a service key is loaded or strokes are active, so memoized routes recompute when keys arrive. */
+    ready: provider !== null || onPhoto,
     /** Whether Send leads to the hand for these words. */
     takes: (words: string): boolean => hand.takes(words, provider),
     /** Words about the strokes on the photo, or a new wish for the hand; false leaves them to the rest of Ask. */

@@ -22,6 +22,8 @@ export interface QuickSelectGesture {
   readonly points: QuickSelectPoint[];
   readonly radius: number;
   readonly subtract: boolean;
+  /** A press that has not moved, and means the whole thing under it: with nothing selected yet, or with Shift. */
+  click?: boolean;
   released: boolean;
   cancelled: boolean;
   wake: () => void;
@@ -40,7 +42,7 @@ export interface QuickSelectPorts {
   /** What the brush samples now, or null when there is nothing it can read. */
   readonly source: (document: Document) => QuickSelectSource | null;
   readonly preview: (selection: Selection | null) => void;
-  readonly commit: (selection: Selection | null) => void;
+  readonly commit: (selection: Selection | null, gesture: QuickSelectGesture) => void;
   readonly failed: () => void;
 }
 
@@ -118,7 +120,7 @@ export async function createQuickSelectController(ports: QuickSelectPorts, spawn
       attachSelectionBlockSummary(painted, { width, height, cols: reply.blocks.cols, rows: reply.blocks.rows, states: new Uint8Array(reply.blocks.states) });
       const combined = combineSelectionsOwned(current, painted, mode, width, height);
       attachCombinedSelectionBlockSummary(current, painted, combined, mode);
-      ports.commit(combined?.bounds ? combined : null);
+      ports.commit(combined?.bounds ? combined : null, gesture);
     } finally {
       ports.preview(null);
     }

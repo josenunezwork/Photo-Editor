@@ -119,12 +119,16 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const mid = stats.medianLuminance;
     // High-key studio backgrounds have a high median because the backdrop is white, not because the
     // subject is overexposed; pulling exposure down turns clean paper-white grey.
-    const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : !studioHighKey && mid > 0.32 ? Math.log2(0.25 / mid) : 0;
+    // White paper photographed dark is bright for the same reason, so in Ask its light stays as it is.
+    const paper = stats.exposureEvidence;
+    const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : !studioHighKey && !paper?.maybeWhitePaper && mid > 0.32 ? Math.log2(0.25 / mid) : 0;
     const ceiling = stats.highlightChannel > 0 ? -Math.log2(linear(stats.highlightChannel)) : 1;
     // Round toward safety so quantisation cannot exceed the sampled highlight ceiling.
     let exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
     if (exposure > 0) exposure = safePositiveExposureMilliEv(stats.safeHighlightByte, exposure);
     if (exposure < 0) exposure = safeNegativeExposureMilliEv(stats.safeShadowByte, exposure);
+    // A named complaint in the draft has had its cure: “fix this” after it neither takes nor gives the same light again.
+    if (exposure < 0 && stats.draftBendsTones || exposure > 0 && stats.draftLightsSide) exposure = 0;
     const liftShadows = stats.lowLuminance <= 0.003 && mid >= 0.12 && mid <= 0.32;
     const recoverHighlights = stats.highLuminance >= 0.9 && mid > 0 && mid < 0.12;
     // Studio shadow lift needs a substantial dark subject rather than tiny shadow specks on a white tabletop.
@@ -151,7 +155,8 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const range = high - low;
     // A contrast stretch around grey would swallow a lift while the midtones remain dark.
     const correctedMidtone = srgb(mid * gain);
-    if (!studioHighKey && !toneCorrection && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
+    const stretches = !toneCorrection && !paper?.clear && !stats.draftBendsTones;
+    if (!studioHighKey && stretches && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
       const slope = Math.min(0.7 / range, safeSlope);
@@ -161,7 +166,7 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
         : { brightnessPermille: 0, contrastPermille: rawContrast };
       const contrast = safe.brightnessPermille === 0 ? Math.min(rawContrast, safe.contrastPermille) : 0;
       if (contrast >= 30) operations.push(bcOp(0, contrast));
-    } else if (studioHighKey && kind === 'all' && !toneCorrection && stats.lowLuminance < 0.12 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.2) {
+    } else if (studioHighKey && kind === 'all' && stretches && stats.lowLuminance < 0.12 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.2) {
       const safe = solveSafeContrast(stats, 95);
       if (safe.contrastPermille >= 45 && safe.gain >= 1.04) {
         operations.push(bcOp(safe.brightnessPermille, safe.contrastPermille));

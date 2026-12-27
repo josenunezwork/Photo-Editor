@@ -223,6 +223,10 @@ describe('hand CLI image I/O', () => {
     writeFileSync(at('both.json'), JSON.stringify({ strokes: [{ ...stroke, amount: 0.2 }] }));
     await runHandCli(['play', at('photo.png'), at('both.json'), '--out', at('two.png')], silent);
     expect(readFileSync(at('two.png'))).toEqual(readFileSync(at('out.png')));
+    // A color the person named does count: a mug "about #544e34" does not turn gray for the gray wall beside it.
+    writeFileSync(at('tint.json'), JSON.stringify({ strokes: [{ ...stroke, tool: 'tint', color: '#544e34' }] }));
+    await runHandCli(['play', at('photo.png'), at('tint.json'), '--out', at('tint.png')], silent);
+    expect((JSON.parse(readFileSync(at('tint.png.hand.json'), 'utf8')) as { entries: { stroke: Record<string, unknown> }[] }).entries[0]!.stroke.color).toBe('#544e34');
     writeFileSync(at('line.json'), JSON.stringify({ strokes: [{ tool: 'paint', like: [250, 120], path: [[260, 120], [300, 120]] }] }));
     await expect(runHandCli(['play', at('photo.png'), at('line.json'), '--out', at('three.png')], silent)).rejects.toThrow('No line was found');
   });

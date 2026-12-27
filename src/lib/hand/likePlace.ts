@@ -1,8 +1,8 @@
-import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
-import { measurePoints } from '@/lib/hand/look';
-import { LINEAR, middleOfList, shrunk, toByte } from '@/lib/hand/patch';
-import { coverAlong, coverInside, curveThrough, rectAround } from '@/lib/hand/shape';
-import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
+import { parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from './contract';
+import { measurePoints } from './look';
+import { LINEAR, middleOfList, shrunk, toByte } from './patch';
+import { coverAlong, coverInside, curveThrough, rectAround } from './shape';
+import type { HandPhoto, HandPoint } from './snapPath';
 
 /**
  * "like": a stroke points at a place that is as it should be, instead of guessing numbers. Programs see well where the neck
@@ -17,10 +17,14 @@ export type LikeAnswer = { readonly stroke: Raw; readonly told: string } | { rea
 const MEASURED: Readonly<Record<string, readonly string[] | undefined>> = { lighten: ['amount', 'even'], darken: ['amount', 'even'], tint: ['color'], paint: ['color', 'size', 'pen', 'taper', 'soft'] };
 /** Less than so many stops is no difference anybody sees. */
 const SAME_LIGHT = 0.08;
-/** Beyond this a place falls apart into noise, and the point was more likely on something else. */
-const MOST_STOPS = 2;
-/** What has burnt out to white has nothing left to bring back: darkened further than this it is a gray slab. */
-const MOST_FOR_WHITE = 0.5, WHITE = 0.9, MUCH_WHITE = 0.1;
+/** Beyond this a place falls apart into noise, and the point was more likely on something else, or in the sun. */
+const MOST_STOPS = 1.6;
+/** Light that is missing on a face or a thing ends softly. This share of the place's shorter side is the least over which it fades: a narrower rim shows as a line. */
+const LEAST_FADE = 0.2;
+/** Where so much of a place is as good as white, light has washed it out: white stays white there, and only what lies under it gets darker. "like" is other stuff there more often than not, so it only says that something is to be done, up to so many stops. */
+const WHITE = 0.9, MUCH_WHITE = 0.1, MOST_FOR_WASHED = 1.8;
+/** Stops on the scale on which nothing gets whiter than white. */
+const underWhite = (light: number): number => Math.log2(light / Math.max(0.01, 1 - light));
 const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const hexOf = (color: readonly number[]): string => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
@@ -177,9 +181,13 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   }
   const under = lightUnder(photo, parsed), color = [1, 3, 5].map((i) => LINEAR[parseInt(there!.color.slice(i, i + 2), 16)]!), light = Math.max(0.002, lightOf(color[0]!, color[1]!, color[2]!));
   if (under === null) return { wrong: 'The path lies outside the photo.' };
+  // A person who names a color means that one, whatever the place beside it looks like.
+  if (tool === 'tint' && typeof raw.color === 'string') return { stroke: { ...stroke, color: raw.color }, told: 'The color you named counts; "like" was left aside.' };
   if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under.light / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
-  const stops = Math.log2(lightOfStuff(photo, parsed, at) / under.light) * (tool === 'lighten' ? 1 : -1);
+  const goal = lightOfStuff(photo, parsed, at), stops = Math.log2(goal / under.light) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
-  const white = tool === 'darken' && under.white > MUCH_WHITE && stops > MOST_FOR_WHITE, amount = Number(Math.min(white ? MOST_FOR_WHITE : MOST_STOPS, stops).toFixed(2));
-  return { stroke: { ...stroke, amount }, told: white ? `Part of the place has burnt out to white, so it gets only ${amount} stops: more would turn it gray.` : `The place needs ${amount} stops to be as light as "like". If it still looks wrong, redo it with your own "amount".` };
+  const white = tool === 'darken' && (stroke.keep === 'white' || under.white > MUCH_WHITE), amount = Number((white ? Math.min(MOST_FOR_WASHED, underWhite(under.light) - underWhite(goal)) : Math.min(MOST_STOPS, stops)).toFixed(2));
+  const each = own ? own.size[0] / own.box[2] : 1, span = (of: 'x' | 'y') => Math.max(...parsed.path.map((p) => p[of])) - Math.min(...parsed.path.map((p) => p[of])), fade = LEAST_FADE * Math.min(span('x'), span('y'));
+  const soft = tool === 'lighten' && parsed.area && !parsed.thing.length && parsed.soft < fade ? { soft: Number((fade * each).toFixed(1)), hold: 'none' } : {};
+  return { stroke: { ...stroke, amount, ...soft, ...(white ? { keep: 'white', corners: true } : {}) }, told: white ? `Light has washed the place out: it gets ${amount} stops and white stays white ("keep": "white").` : `The place needs ${amount} stops and is now about as light as "like". That is measured: keep it, unless the picture plainly shows a mistake.` };
 }
