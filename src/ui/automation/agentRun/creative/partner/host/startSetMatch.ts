@@ -5,7 +5,7 @@ import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/par
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
-import { MIN_SET_PHOTOS } from '@/ui/projects/consistency/consistencyFindings';
+import { MIN_SET_PHOTOS } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
 import { SET_MATCH_COPY } from '@/ui/projects/consistency/setMatchCopy';
 
 /** The drafts' own line, with the photos that were left out named after it. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsistencyPhoto } from './consistencyFindings';
+import type { SetCropOperation } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { matchSet, type SetMatch } from './consistencyMatch';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
 
@@ -44,7 +45,7 @@ describe('photos of one product', () => {
   it('brings contrast back, and turns a leaning product upright', () => {
     expect(found.p6!.operations.find(({ kind }) => kind === 'brightness-contrast')).toBeDefined();
     const [frame] = found.p7!.operations;
-    expect(frame?.kind === 'crop' && Math.abs(frame.redraw!.turnMillidegrees + 3000)).toBeLessThan(400);
+    expect(Math.abs((frame as SetCropOperation).redraw!.turnMillidegrees + 3000)).toBeLessThan(400);
   });
 });
 
@@ -52,6 +53,6 @@ it('turns no product toward another and keeps the contrast of different ones', (
   const found = changes({ body: [60, 90, 150] }, { body: [176, 92, 60], wide: 0.28 }, { body: [90, 140, 80], wide: 0.12, turn: 3 }, { body: [40, 40, 44], wide: 0.16, contrast: 0.9 }, { body: [200, 170, 60], wide: 0.24 });
   for (const { operations } of Object.values(found)) for (const operation of operations) {
     expect(['brightness-contrast', 'vibrance']).not.toContain(operation.kind);
-    expect(operation.kind === 'crop' ? operation.redraw?.turnMillidegrees ?? 0 : 0).toBe(0);
+    if (operation.kind === 'crop') expect((operation as SetCropOperation).redraw?.turnMillidegrees ?? 0).toBe(0);
   }
 });

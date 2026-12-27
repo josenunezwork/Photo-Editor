@@ -7,8 +7,8 @@ import type { CreativeAssignmentOperationValueV1 as Operation } from '@/lib/auto
 import type { TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
-import { matchSet } from '@/ui/projects/consistency/consistencyMatch';
-import { measureConsistencyPhoto } from '@/ui/projects/consistency/consistencyMeasurement';
+import { matchSet } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMatch';
+import { measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 
 export type LightReason = 'far-from-the-set' | 'no-plain-backdrop' | 'another-backdrop' | 'limited-by-policy';
 export interface PhotoLight { readonly operations: readonly Operation[]; readonly look: LightReason | null }
