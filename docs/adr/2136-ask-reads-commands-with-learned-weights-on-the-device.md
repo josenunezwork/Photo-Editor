@@ -22,3 +22,11 @@ A new command needs sentences; `commandSentences.test.ts` names the ones without
 - `sentences/voices-*.txt` hold what forty invented people would say, written by a small language model that was told the wish and never the name of the command. A sentence stayed only when a second reading, without its label, chose the same command (in `voices-2.txt`, pairs that are easily confused: the same or a close relative). `voices-3.txt` holds questions and remarks that want nothing. `voices-moved.txt` holds the older sentences that were taught as "no command" by mistake.
 - Told as a situation ("the thing you cut out seems to float in the air"), a wish taught the reader far more than told as a function ("give it a shadow on the ground").
 - What it brought, on 237 sentences nobody had read before counting: 91 right instead of 69, 75 without any answer instead of 120, but also 38 wrong instead of 26. The new wrong ones are mostly everyday words, places and follow-ups. Some wishes for a new picture ("put it in space") now get a button for something else.
+
+## Amended 2026-12-27 (lane `cmdlearn4`)
+- A sentence that two readers understand differently is taught to both commands, half and half (`# id or other-id` in `sentences/voices-unsure*.txt`). The reader learns to be unsure there, where before it was sure of one of the two.
+- The weights are the middle of the last five training rounds. Where a single round ends is partly chance; the middle gave no worse count on any list and fewer wrong buttons on two of them.
+- When Ask is not sure of the whole wish, it no longer offers a button for one piece of it. On the 1,252 sentences open for work this took away 24 wrong buttons and 12 right ones.
+- How sure the reader must be differs by the kind of command (`SURE_OF`): 0.65 for tools, crop choices, filters and files, 0.8 for the rest. A second button needs at least 0.12 of the first one's share; a stricter limit took more right buttons than wrong ones.
+- Where the paid card would open though next to nothing speaks for a new picture, up to three of the nearest free buttons stand instead.
+- What it brought, on 239 sentences by twelve new invented people, counted once: 120 right, 15 in part, 85 without an answer, 19 wrong. Of the wishes a tool can do, 16 would still open the paid card; with the earlier weights 25 did, but 2 of the 16 are new.

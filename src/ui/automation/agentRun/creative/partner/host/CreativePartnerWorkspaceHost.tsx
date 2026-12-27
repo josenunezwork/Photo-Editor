@@ -2332,8 +2332,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const draftIsOpen = view?.currentDraft != null && view.publication !== 'committed';
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (!draftIsOpen) { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
-        changeDraft({ text: '', context: null });
-        return askInput({ type: 'dismiss-preview' });
+        changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
       }
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
@@ -2472,8 +2471,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       // A selection changes nothing of the photo, and Clean Up a Page shows its result first, so both happen on Send.
       const inPlace = currentDocumentId && !projectScopeId && !generalImageOpen ? readInPlaceWish(input.text) : null;
       if (inPlace && !(view?.currentDraft && view.publication !== 'committed') && !(inPlace.kind === 'select' && namesALayer(inPlace.noun))) {
-        const answer = recordSetSubmission(input.text);
-        void carryOutInPlace(inPlace, actions, line => answer(line, false));
+        const answer = recordSetSubmission(input.text); void carryOutInPlace(inPlace, actions, line => answer(line, false));
         return { code: 'accepted' as const };
       }
     }
