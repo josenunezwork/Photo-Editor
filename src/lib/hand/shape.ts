@@ -32,6 +32,22 @@ export function nearestOn(p: HandPoint, a: HandPoint, b: HandPoint): HandPoint &
   return { x: a.x + dx * share, y: a.y + dy * share, share };
 }
 
+/** A felt line as a hand draws it: it follows the thing, but not each jump of the felt edge. Its ends stay, and a line that comes back to its start stays closed. */
+export function steadied<P extends HandPoint>(line: readonly P[], by: number): readonly P[] {
+  const n = line.length, a = line[0], b = line[n - 1];
+  if (!a || !b || n < 5) return line;
+  const long = line.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - line[i - 1]!.x, p.y - line[i - 1]!.y) : 0), 0), step = long / (n - 1) || 1, closed = Math.hypot(a.x - b.x, a.y - b.y) < step;
+  const wide = Math.min(n >> 3, Math.round(2.5 * by / step)), round = n - 1, weights = Array.from({ length: wide + 1 }, (_, k) => Math.exp(-((k * step / by) ** 2) / 2));
+  return line.map((p, i) => {
+    let x = p.x, y = p.y, all = 1;
+    for (let k = 1; k <= (closed ? wide : Math.min(wide, i, round - i)); k += 1) {
+      const q = line[(i - k + round) % round]!, r = line[closed ? (i + k) % round : i + k]!, w = weights[k]!;
+      x += (q.x + r.x) * w; y += (q.y + r.y) * w; all += 2 * w;
+    }
+    return { ...p, x: x / all, y: y / all };
+  });
+}
+
 /** An outline made wider and higher. What it stands on stays where it is. */
 export function grown(path: readonly HandPoint[], [wide, high]: readonly [number, number]): HandPoint[] {
   const xs = path.map((p) => p.x), middle = (Math.min(...xs) + Math.max(...xs)) / 2, foot = Math.max(...path.map((p) => p.y));

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readHandPlan } from '@/lib/hand/contract';
 import { handWords, readHandAnswer, type HandSeen, type HandStep } from './handAnswer';
+import { placesOf } from './handPlaces';
 import { asksBesidesHand, readHandWork } from './handWords';
 
 const photo = { width: 4000, height: 3000 }, whole: HandSeen = { box: [0, 0, 4000, 3000], size: [1024, 768] }, close: HandSeen = { box: [1000, 1000, 512, 512], size: [1024, 1024] };
@@ -47,6 +49,24 @@ describe('what a model may answer while Ask works by hand', () => {
     expect('answer' in boolLine && boolLine.answer.action === 'strokes' && boolLine.answer.lines).toEqual([{ say: null, strokes: [0] }]);
   });
 
+  it('accepts thing without path, keeps 2D signs whole in review crops with context margin, and routes push/drawing phrases', () => {
+    const byThing = read({ action: 'strokes', strokes: [{ tool: 'tint', color: '#2255b8', thing: [[400, 300]], not: [[400, 450]] }] });
+    expect('answer' in byThing && byThing.answer.action === 'strokes' && byThing.answer.plan.strokes[0]!.thing).toHaveLength(1);
+    expect(read({ action: 'strokes', strokes: [{ tool: 'tint', color: '#2255b8' }] })).toHaveProperty('wrong');
+    const big = { width: 6000, height: 4000 };
+    const framePlan = readHandPlan({ seen: { box: [0, 0, 6000, 4000], size: [1024, 683] }, strokes: [{ tool: 'paint', sign: 'box', color: '#ffffff', size: 4, path: [[26, 26], [998, 657]] }] }, big);
+    if ('wrong' in framePlan) throw new Error(framePlan.wrong);
+    expect(placesOf([{ plan: framePlan.plan }], big)).toHaveLength(1);
+    const wordPlan = readHandPlan({ seen: { box: [0, 0, 6000, 4000], size: [1024, 683] }, strokes: [{ tool: 'paint', write: 'NEW', color: '#111111', size: 46, path: [[595, 195], [810, 195]] }] }, big);
+    if ('wrong' in wordPlan) throw new Error(wordPlan.wrong);
+    const [wordPlace] = placesOf([{ plan: wordPlan.plan }], big);
+    expect(wordPlace!.h).toBeGreaterThan(700);
+    for (const words of ['push the strap in a little', 'stretch the curtain to the floor', 'a heart around the two cups', 'make the edge of the table straight', 'underline the title on the box', "the sole's edge is bumpy, smooth it", 'the horizon bulges, make it even']) {
+      expect([words, readHandWork(words)]).not.toEqual([words, null]);
+    }
+    for (const words of ['the horizon should be straight', 'push the shadows down', 'stretch the photo to the edges', 'write a title for the box']) expect([words, readHandWork(words)]).toEqual([words, null]);
+  });
+
   it('blocks full-width digits, look-alike dots, schemes and substring number matches in handWords', () => {
     for (const [words, wish] of [
       ['javascript:alert()', 'draw a line'],
@@ -83,6 +103,7 @@ describe('which wishes the hand takes', () => {
     for (const words of ['remove the cable', 'take the shadow off the wall', 'make the sofa dark blue', 'make the shoe deep blue', 'draw a white circle around the coffee', 'lighten her face a little by hand']) {
       expect([words, readHandWork(words)]).not.toEqual([words, null]);
     }
+    for (const words of ['the horizon should be straight', 'push the shadows down', 'stretch the photo to the edges', 'write a title for the box']) expect([words, readHandWork(words)]).toEqual([words, null]);
     for (const words of ['make it black and white', 'make the white balance warmer', 'color grade it warm and orange', 'make the sky blue']) {
       expect([words, asksBesidesHand(words)]).toEqual([words, true]);
     }

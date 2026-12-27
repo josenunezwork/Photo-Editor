@@ -44,33 +44,37 @@ function pressAlong(rough: readonly (HandPoint & { readonly press: number })[], 
  * placed in: they are matched at that size first, where they are nearly right, and then once more at full size.
  */
 export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<HandStroke, 'hold' | 'area' | 'path' | 'corners'>, scale: number): FeltLine {
-  const rough = corners || path.length < 3 ? [...path] : curveThrough(path, area, Math.max(2, 2 * scale));
-  if (hold === 'none' || rough.length < 2) return { line: rough, moved: 0, sure: 1, wide: 0 };
+  // Treat an outline stroke whose first and last point meet as a closed loop so snapping leaves no stray seam tail.
+  const loop = !area && path.length >= 4 && Math.hypot(path[0]!.x - path.at(-1)!.x, path[0]!.y - path.at(-1)!.y) <= Math.max(8, 8 * scale);
+  const closed = area || loop, source = loop ? path.slice(0, -1) : path;
+  const rough = corners || source.length < 3 ? [...source] : curveThrough(source, closed, Math.max(2, 2 * scale));
+  const closeLoop = <T extends HandPoint>(pts: readonly T[]): readonly T[] => (loop && pts.length > 2 ? [...pts, pts[0]!] : pts);
+  if (hold === 'none' || rough.length < 2) return { line: closeLoop(rough), moved: 0, sure: 1, wide: 0 };
   const snap = (from: HandPhoto, line: readonly HandPoint[], reach: number, widest: number, every?: number) => (hold === 'edge'
-    ? { ...snapToEdge(from, line, { closed: area, reach }), widths: [0] }
-    : snapToLine(from, line, { closed: area, reach, widest, every, close: from === photo && scale > 1.6 }));
+    ? { ...snapToEdge(from, line, { closed, reach }), widths: [0] }
+    : snapToLine(from, line, { closed, reach, widest, every, close: from === photo && scale > 1.6 }));
   // On a small thing the other side is near: there an edge may lie no further off than a third of its size.
   const span = (of: 'x' | 'y') => rough.reduce((most, p) => Math.max(most, p[of]), -Infinity) - rough.reduce((least, p) => Math.min(least, p[of]), Infinity);
-  const size = (area ? Math.min(span('x'), span('y')) : Math.max(span('x'), span('y'))) / scale, twice = scale > 1.6;
+  const size = (closed ? Math.min(span('x'), span('y')) : Math.max(span('x'), span('y'))) / scale, twice = scale > 1.6;
   const far = hold === 'line' ? REACH_FOR_LINE : Math.round(Math.min(REACH_FOR_EDGE, Math.max(REACH, size / 3)));
   let line: readonly HandPoint[] = rough, widest = 24, view: FeltLine['view'];
   if (twice) {
     const rect = rectAround(rough, (far + 40) * scale, photo);
-    if (!rect) return { line: rough, moved: 0, sure: 0, wide: 0 };
+    if (!rect) return { line: closeLoop(rough), moved: 0, sure: 0, wide: 0 };
     const small = shrunk(photo, rect, Math.max(1, scale)), kx = rect.w / small.width, ky = rect.h / small.height;
     view = { rect, photo: small };
     const first = snap(small, line.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), far, 24);
-    if (first.sure < LEAST_SURE) return { line: rough, moved: 0, sure: first.sure, wide: 0, view };
+    if (first.sure < LEAST_SURE) return { line: closeLoop(rough), moved: 0, sure: first.sure, wide: 0, view };
     line = first.points.map((p) => ({ x: rect.x + p.x * kx, y: rect.y + p.y * ky }));
     widest = Math.min(24, 1.5 * Math.max(...first.widths) + 2);
   }
   const reach = twice ? Math.ceil(Math.max(1, scale) * 1.5) + 2 : Math.max(2, Math.round(far * (hold === 'edge' ? scale : Math.min(1, scale))));
   const last = snap(photo, line, reach, Math.ceil(widest * scale), Math.max(2, Math.round(scale)));
-  if (last.sure < LEAST_SURE) return { line: rough, moved: 0, sure: last.sure, wide: 0, view };
+  if (last.sure < LEAST_SURE) return { line: closeLoop(rough), moved: 0, sure: last.sure, wide: 0, view };
   const away = (p: HandPoint) => Math.sqrt(rough.reduce((best, q) => Math.min(best, (p.x - q.x) ** 2 + (p.y - q.y) ** 2), Infinity));
-  const some = last.points.filter((_, i) => i % 8 === 0), pressAt = pressAlong(rough, last.points.length, area);
+  const some = last.points.filter((_, i) => i % 8 === 0), pressAt = pressAlong(rough, last.points.length, closed);
   return {
-    line: last.points.map((p, i) => ({ ...p, press: pressAt(i) })), sure: last.sure, moved: some.reduce((sum, p) => sum + away(p), 0) / Math.max(1, some.length),
+    line: closeLoop(last.points.map((p, i) => ({ ...p, press: pressAt(i) }))), sure: last.sure, moved: some.reduce((sum, p) => sum + away(p), 0) / Math.max(1, some.length),
     wide: [...last.widths].sort((a, b) => a - b)[last.widths.length >> 1] ?? 0, view,
   };
 }

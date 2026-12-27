@@ -176,7 +176,7 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wis
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
     // All of a thing is worked on without a path, as the guide says; `readHandPlan` looks at the touches.
     const path = own.path === undefined ? [] : readDenseDataArray(own.path, MOST_POINTS);
-    if (!path || (!path.length && own.thing === undefined)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y]. Only with "thing" it may be left out.` };
+    if (!path || (!path.length && !readDenseDataArray(own.thing, MOST_POINTS)?.length)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y]. Only with "thing" it may be left out.` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }
