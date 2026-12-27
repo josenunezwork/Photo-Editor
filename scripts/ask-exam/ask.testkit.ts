@@ -57,7 +57,8 @@ function strengthOf(operation: CreativeAssignmentOperationValueV1, before?: Crea
   const start = before ?? CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1[operation.kind];
   const field = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].find(one => at(operation, one) !== at(start, one));
   if (!field) return {};
-  const by = at(operation, field) - at(start, field);
+  // Darker corners are a vignette below zero.
+  const by = operation.kind === 'vignette' ? Math.abs(at(operation, field)) - Math.abs(at(start, field)) : at(operation, field) - at(start, field);
   // A blur of one area is measured by the photo's size.
   const areaBlur = inArea && operation.kind === 'gaussian-blur' ? draftedInMarkedAreaV1('blur')[0] : undefined;
   const plain = areaBlur ? at(areaBlur, field) : Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).flatMap(({ steps }) => steps).find(([kind, name]) => kind === operation.kind && name === field)?.[2];

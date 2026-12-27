@@ -1753,7 +1753,7 @@ function heldNoirCurve(items: readonly ParsedItem[]): readonly ParsedItem[] {
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   const items = parseClauseAnywhere(wording, request, singleClause, siblingAddsGrain);
   if (request.attempt.origin !== 'local' || request.scope.kind !== 'whole-photo' || request.hasMarkedTarget === true || !readPlacedWish(wording)
-    || items.some(item => item.operation?.kind === 'color-range' || item.support === 'needs-target')) return items;
+    || items.some(item => item.operation?.kind === 'color-range' && !wording.includes(' at: ') || item.support === 'needs-target')) return items;
   return one({ operation: null, scope: request.scope, support: 'needs-target' });
 }
 
