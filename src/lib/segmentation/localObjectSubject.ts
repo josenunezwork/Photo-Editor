@@ -1,7 +1,7 @@
 import { SALIENT_OBJECT_SIZE, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
-  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, countSubjectMattePieces, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
+  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
   resampleAlphaArea, type deriveClassicalSubject, type SubjectMatteMeasures,
 } from '@/lib/automation/generalImage/methodLocalSubject';
 
@@ -47,12 +47,9 @@ export function objectModelDecisiveness(probability: Uint8Array): number {
  * matte check still does. `closer`: the classical outline was admitted but the Look would hold it, and the model's is
  * wanted only as the same product drawn closer; it is given both masks on the working grid and says why not. That route
  * never looks for people, and the person model claims part of many a mug and shoe, so it decides about people too.
- * `redraw` puts the model's outline right by the photo's colors, on the working grid, and says what it added; it is the
- * better witness, so the quick outline is not asked. Null from it refuses.
  */
 export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal,
-  options: { readonly studioLeak?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null;
-    readonly redraw?: (mask: Uint8Array) => { readonly mask: Uint8Array; readonly added: Uint8Array } | null } = {}): Promise<LocalObjectOutcome | null> {
+  options: { readonly studioLeak?: boolean; readonly closer?: (mask: Uint8Array, people: Uint8Array | null) => string | null } = {}): Promise<LocalObjectOutcome | null> {
   if (!options.studioLeak && !options.closer && !localObjectModelMayAnswer(classical)) return null;
   const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
   const { working } = classical;
@@ -73,19 +70,15 @@ export async function resolveLocalObjectSubject(source: Source, classical: Class
   const small = resampleAlphaArea(probability.alpha, probability.width, probability.height, working.width, working.height);
   const consolidated = consolidateSubjectMatte(small, working.width, working.height);
   const excluded = people && !options.closer ? [people] : [];
-  const redrawn = options.redraw ? options.redraw(consolidated.mask) : null, outline = redrawn?.mask ?? consolidated.mask;
-  if (options.redraw && !redrawn) return refuse('contradicts-classical-mask');
-  const { measures, reason: refused } = assessSubjectMatte(working, outline, {
-    pieces: redrawn ? countSubjectMattePieces(outline, working.width, working.height) : consolidated.pieces, classical: redrawn ? null : classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
+  const { measures, reason: refused } = assessSubjectMatte(working, consolidated.mask, {
+    pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: 'object', value: objectModelDecisiveness(small) },
   });
-  const reason = refused ?? options.closer?.(outline, people) ?? null;
+  const reason = refused ?? options.closer?.(consolidated.mask, people) ?? null;
   if (reason) return refuse(reason, measures);
   // The assessed piece at full size, with the model's own soft edge inside it: specks the consolidation removed stay out.
-  const keep = upsampleAlpha8Bilinear(outline, working.width, working.height, source.width, source.height);
+  const keep = upsampleAlpha8Bilinear(consolidated.mask, working.width, working.height, source.width, source.height);
   const soft = upsampleAlpha8Bilinear(probability.alpha, probability.width, probability.height, source.width, source.height);
   const alpha = new Uint8Array(keep.length);
-  // The model knows nothing of what the colors added.
-  const own = redrawn && upsampleAlpha8Bilinear(redrawn.added.map(v => v * 255), working.width, working.height, source.width, source.height);
-  for (let i = 0; i < alpha.length; i++) alpha[i] = Math.max(Math.min(keep[i]!, soft[i]!), own ? own[i]! : 0);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = Math.min(keep[i]!, soft[i]!);
   return { status: 'admitted', alpha, confidence: admittedMatteConfidence(measures), attempt: { route: LOCAL_OBJECT_ROUTE, reason: null, measures } };
 }

@@ -1,11 +1,11 @@
 /**
  * How cleanly the free road of the command line cuts one product off plain colored paper with a shadow. By hand:
  *
- *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count] [--only 3,17]
+ *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count] [--only 3,17] [--run NAME] [--judge]
  *
  * `--things` holds the cut-out products named in groundScene.ts as PNG files; none of them is in git. The photos are made once
  * and kept in --out; `method run` is started on them as a person or a program starts it, and what it wrote is compared with the
- * outline each photo was made from. The last line is one line of JSON.
+ * outline each photo was made from. `--judge` judges a kept run again. The last line is one line of JSON.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +38,9 @@ function faultsOf(n: number, one: GroundCase, file: string, { scale, translateX,
     }
     share[at] = sum / count; for (let c = 0; c < 3; c += 1) wanted[at * 3 + c]! /= count;
   }
-  const RIM = 3, near = (x: number, y: number, is: (a: number) => boolean) => { for (let v = -RIM; v <= RIM; v += 1) for (let u = -RIM; u <= RIM; u += 1) if (x + u >= 0 && y + v >= 0 && x + u < w && y + v < h && is(share[(y + v) * w + x + u]!)) return true; return false; };
+  // Means of five by five points: a mesh or a grain that lies half a point aside is no change.
+  const change = (x: number, y: number) => { let most = 0; for (let c = 0; c < 3; c += 1) { let sum = 0; for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) { const at = (y + v) * w + x + u; sum += (result.data[at * 4 + c] ?? 0) - (wanted[at * 3 + c] ?? 0); } most = Math.max(most, Math.abs(sum) / 25); } return most; };
+  const near = (x: number, y: number, is: (a: number) => boolean, rim = 3) => { for (let v = -rim; v <= rim; v += 1) for (let u = -rim; u <= rim; u += 1) if (x + u >= 0 && y + v >= 0 && x + u < w && y + v < h && is(share[(y + v) * w + x + u]!)) return true; return false; };
   const fault = new Uint8Array(w * h); let area = 0, stray = 0, missing = 0;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const at = y * w + x, [r, g, b] = [result.data[at * 4]!, result.data[at * 4 + 1]!, result.data[at * 4 + 2]!]; area += share[at]!;
@@ -46,7 +48,7 @@ function faultsOf(n: number, one: GroundCase, file: string, { scale, translateX,
       // A kept shadow is gray; old paper has its color, or where the shadow goes, any darkness at all.
       const shows = one.look === 'keep' ? Math.max(r, g, b) - Math.min(r, g, b) > 9 || Math.min(r, g, b) < 70 : Math.min(r, g, b) < 243;
       if (shows && !near(x, y, (a) => a > 0.02)) { fault[at] = 1; stray += 1; }
-    } else if (share[at]! > 0.98 && Math.max(Math.abs(r - wanted[at * 3]!), Math.abs(g - wanted[at * 3 + 1]!), Math.abs(b - wanted[at * 3 + 2]!)) > 26 && !near(x, y, (a) => a < 0.98)) { fault[at] = 2; missing += 1; }
+    } else if (share[at]! > 0.98 && change(x, y) > 22 && !near(x, y, (a) => a < 0.98, 5)) { fault[at] = 2; missing += 1; }
   }
   let patch = 0; const stack: number[] = [];
   for (let from = 0; from < fault.length; from += 1) if (fault[from]) {
@@ -63,6 +65,17 @@ const program = (command: string, list: readonly string[]) => new Promise<string
 });
 const parted = (task: string) => Promise.all(Array.from({ length: PARTS }, (_, k) => program('npx', ['vite-node', fileURLToPath(import.meta.url), '--', ...args, '--task', task, '--part', String(k)])));
 const mine = chosen.filter((_, k) => k % PARTS === Number(value('--part', '0')));
+
+async function start(): Promise<void> {
+  await parted('make');
+  const list = join(out, run, 'lists'); mkdirSync(list, { recursive: true });
+  await Promise.all((['keep', 'remove'] as const).map(async (look) => {
+    const file = join(list, `${look}.look.json`), folder = join(out, run, look), names = join(list, `${look}.json`); rmSync(file, { force: true }); rmSync(folder, { recursive: true, force: true });
+    writeFileSync(names, JSON.stringify(chosen.filter(({ one }) => one.look === look).map(({ n }) => `${nameOf(n)}.jpg`)));
+    await program('npm', ['run', '-s', 'method', '--', 'create', '--file', file, '--name', 'Ground', '--size', `${String(SIDE)}x${String(SIDE)}`, '--background', '#ffffff', '--shadow', look]);
+    await program('npm', ['run', '-s', 'method', '--', 'run', '--method', file, '--in', join(out, 'photos', look), '--out', folder, '--sources', `@${names}`, '--small-photos', 'finish', '--jobs', '4']);
+  }));
+}
 
 if (value('--task') === 'make') {
   for (const { n, one } of mine) if (!existsSync(truthOf(n))) {
@@ -84,14 +97,7 @@ if (value('--task') === 'make') {
     console.log(JSON.stringify({ n, one, verdict: row?.status !== 'written' ? 'stopped' : isClean ? 'right' : 'wrong', isClean, faults, route: row?.execution?.subject?.route ?? '', why: row?.failures.join('; ') ?? 'no row', picture: picture ? join(folder, picture.path) : '' }));
   }
 } else {
-  await parted('make');
-  const list = join(out, run, 'lists'); mkdirSync(list, { recursive: true });
-  await Promise.all((['keep', 'remove'] as const).map(async (look) => {
-    const file = join(list, `${look}.look.json`), folder = join(out, run, look), names = join(list, `${look}.json`); rmSync(file, { force: true }); rmSync(folder, { recursive: true, force: true });
-    writeFileSync(names, JSON.stringify(chosen.filter(({ one }) => one.look === look).map(({ n }) => `${nameOf(n)}.jpg`)));
-    await program('npm', ['run', '-s', 'method', '--', 'create', '--file', file, '--name', 'Ground', '--size', `${String(SIDE)}x${String(SIDE)}`, '--background', '#ffffff', '--shadow', look]);
-    await program('npm', ['run', '-s', 'method', '--', 'run', '--method', file, '--in', join(out, 'photos', look), '--out', folder, '--sources', `@${names}`, '--small-photos', 'finish', '--jobs', '4']);
-  }));
+  if (!args.includes('--judge')) await start();
   interface Outcome { readonly n: number; readonly one: GroundCase; readonly verdict: string; readonly isClean: boolean; readonly faults: Record<string, number> | null; readonly route: string; readonly why: string; readonly picture: string }
   const outcomes = (await parted('judge')).flatMap((said) => said.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome)).sort((a, b) => a.n - b.n);
   writeFileSync(join(out, run, 'outcomes.json'), JSON.stringify(outcomes));

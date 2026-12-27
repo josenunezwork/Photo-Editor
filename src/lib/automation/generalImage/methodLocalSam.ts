@@ -3,7 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { mendOutline, quickOutlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
-import { cutFromPaper, isCleanOnPaper, readPaper } from '@/lib/marketplace/paperCutout';
+import { isCleanOnPaper, readPaper } from '@/lib/marketplace/plainPaper';
 import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { notCloser } from './methodLocalCloserOutline';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
@@ -622,25 +622,25 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     attempts.push(attempt.reason ? attempt : { ...attempt, reason: 'contradicts-classical-mask' });
     return attempt.reason === 'local-object-model-unavailable' ? refuse(LOCAL_OBJECT_ROUTE, attempt.reason) : null;
   };
-  // One surface of colored paper: it is known where the paper ends, and what of it lies in shade. So the model's outline
-  // can be put right by it, and judged, where the quick outline takes the shadow for the product.
+  // On one surface of plain colored paper it is known where the paper ends and what of it lies in shade. So the model's
+  // outline can be judged where the quick one, which goes by color, took the shadow for the product.
   const newGround = artifact.helpers.some(helper => helper.op === 'background-fill') ? parseHexBackgroundColor(artifact.targetProfile.background) : null;
   const paper = newGround && getObjectModel && !classical.hasAlpha && !anchorClipped ? readPaper(working, newGround) : null;
-  const cleanOnPaper = (alpha: Uint8Array) => !paper || isCleanOnPaper(paper, resampleAlphaArea(alpha, source.width, source.height, working.width, working.height));
+  const cleanOnPaper = (alpha: Uint8Array, seen: boolean) => !paper || isCleanOnPaper(paper, resampleAlphaArea(alpha, source.width, source.height, working.width, working.height), seen);
   const paperOutline = async () => {
     if (!paper || !newGround) return null;
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel!), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
-    const object = model && await model[1].resolveLocalObjectSubject(cleanSource, classical, segmenter ? withCorroboratedPeople(model[0], samExclusions) : model[0], runSignal, {
-      redraw: mask => cutFromPaper(paper, mask),
-      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask) ? null : 'edge-disagreement',
+    // The paper is the better second witness than a quick outline that holds its shadow.
+    const object = model && await model[1].resolveLocalObjectSubject(cleanSource, { ...classical, workingAlpha: null }, segmenter ? withCorroboratedPeople(model[0], samExclusions) : model[0], runSignal, {
+      closer: (mask, people) => people && subjectMaskOverlap(mask, people).inside > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap ? 'person-or-animal' : isCleanOnPaper(paper, mask, true) ? null : 'edge-disagreement',
     });
     runSignal?.throwIfAborted();
+    if (object) attempts.push(object.attempt);
     if (object?.status !== 'admitted') return null;
-    const { alpha, confidence, attempt } = object, mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(cleanOnPaper);
+    const { alpha, confidence } = object, mask = [mendOutline(cleanSource, alpha, newGround, true)?.mask ?? alpha, alpha].find(one => cleanOnPaper(one, true));
     if (!mask) return null;
-    attempts.push(attempt);
     return outcome(LOCAL_OBJECT_ROUTE, { alpha, confidence, outline: { alpha, background: newGround, mask, held: null } });
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
@@ -649,10 +649,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   if (initial.alpha && !classicalReason) {
     // Asked only where the object model could draw a closer one.
     let answer = getObjectModel && newGround ? quickOutlineAnswer(cleanSource, classical, newGround) : null;
-    if (answer && (answer.held || !cleanOnPaper(answer.mask))) {
+    if (answer && (answer.held || !cleanOnPaper(answer.mask, false))) {
       const found = await paperOutline();
       if (found) return tryPostSubjectCapability(found);
-      answer = { ...answer, held: answer.held ?? 'background-residual' };
+      if (!cleanOnPaper(answer.mask, true)) answer = { ...answer, held: answer.held ?? 'background-residual' };
     }
     return tryPostSubjectCapability((answer?.held && await closerOutline()) || admitClassical(initial, answer));
   }

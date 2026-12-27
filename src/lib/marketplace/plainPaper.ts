@@ -16,16 +16,14 @@ const DARKEST = 0.16, BRIGHTEST = 1.07;
 const BORDER_ON_PAPER = 0.72, LEAST_PAPER = 0.2;
 /** A step of light between neighbors that a soft shadow does not make: a thing's edge, or a hard shadow's. */
 const STEP = 0.09;
-/** Parts smaller than this share of the product say nothing. */
-const SMALL_PART = 0.01;
-/** The most a color may add to what a model saw, and the most shaded paper it may take away, as shares of it. */
-const MOST_ADDED = 0.5, MOST_SHADE = 0.2;
 /** How far from the outline both sides are asked, and the share of it that may run over open paper. */
-const REACH = 4, OPEN_RUN = 0.02;
+const REACH = 4, OPEN_SEEN = 0.06;
+/** Shade that an outline by color alone may hold, as a share of the product: its own soft edge. */
+const SHADE_BY_COLOR = 0.01;
 /** Product left outside a clean outline, as a share of it. */
 const LEFT_OUT = 0.002;
 /** Paper inside the outline this near its own color and light, and from this share of the product on, is an opening. */
-const OPENING = { off: 4, light: 0.035, share: 0.01 };
+const OPENING = { off: 4, light: 0.035, share: 0.004 };
 
 /** The old paper shows on the new background from this many levels on. */
 const SHOWS = 20;
@@ -75,56 +73,68 @@ export interface PaperReading {
   readonly light: Float32Array; readonly off: Float32Array;
 }
 
-/**
- * The paper behind a product, or null when the frame's border is not one smooth surface. On `against`, the new background,
- * paper of nearly that color leaves nothing to see, and is not read.
- */
-export function readPaper({ width: w, height: h, data }: PixelBuffer, against?: readonly [number, number, number]): PaperReading | null {
-  const n = w * h, band = Math.max(3, Math.round(Math.min(w, h) * 0.04));
-  if (w < 64 || h < 64 || data.length !== n * 4) return null;
-  const border = Int32Array.from({ length: n }, (_, i) => i).filter((i) => { const x = i % w, y = Math.floor(i / w); return (x < band || y < band || x >= w - band || y >= h - band) && (x + y) % 2 === 0; });
-  if (against && !against.some((level, c) => Math.abs(level - [...border].map((i) => data[i * 4 + c]!).sort((a, b) => a - b)[border.length >> 1]!) >= SHOWS)) return null;
-  // Evened over three by three points: grain would hide a step of light.
-  const log = new Float32Array(n * 3), rows = new Float32Array(n * 3);
+/** The logarithm of the light in all three colors, evened over three by three points: grain would hide a step of light. */
+function lightOf({ width: w, height: h, data }: PixelBuffer): Float32Array {
+  const n = w * h, log = new Float32Array(n * 3), rows = new Float32Array(n * 3);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let c = 0; c < 3; c += 1) {
     const i = y * w + x, a = x ? i - 1 : i, b = x < w - 1 ? i + 1 : i;
     rows[i * 3 + c] = (LINEAR[data[a * 4 + c]!]! + LINEAR[data[i * 4 + c]!]! + LINEAR[data[b * 4 + c]!]!) / 3;
   }
   for (let i = 0; i < n; i += 1) for (let c = 0; c < 3; c += 1) log[i * 3 + c] = Math.log((rows[(i < w ? i : i - w) * 3 + c]! + rows[i * 3 + c]! + rows[(i < n - w ? i + w : i) * 3 + c]!) / 3);
-  const light = new Float32Array(n), off = new Float32Array(n), at = new Float64Array(TERMS);
-  const measure = (surface: Float64Array[], places: Int32Array): void => {
-    for (const i of places) {
-      terms((2 * (i % w)) / (w - 1) - 1, (2 * Math.floor(i / w)) / (h - 1) - 1, at);
-      let step = 0; const paper = [0, 0, 0], below = [0, 0, 0];
-      for (let c = 0; c < 3; c += 1) { let sum = 0; for (let t = 0; t < TERMS; t += 1) sum += surface[c]![t]! * at[t]!; paper[c] = sum; below[c] = log[i * 3 + c]! - sum; step += below[c]! / 3; }
-      const own = Math.exp(step); let most = 0;
-      for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(levelOf(Math.exp(log[i * 3 + c]!)) - levelOf(Math.min(1.2, Math.exp(paper[c]!) * own))));
-      light[i] = own; off[i] = most;
-    }
-  };
+  return log;
+}
+
+/** Compares the places with the surface: their share of its light, and how far their color then lies off. */
+function measure(log: Float32Array, w: number, h: number, surface: readonly Float64Array[], places: Int32Array | null, light: Float32Array, off: Float32Array): void {
+  const at = new Float64Array(TERMS), paper = [0, 0, 0];
+  for (let k = 0; k < (places?.length ?? w * h); k += 1) {
+    const i = places ? places[k]! : k; let step = 0, most = 0;
+    terms((2 * (i % w)) / (w - 1) - 1, (2 * Math.floor(i / w)) / (h - 1) - 1, at);
+    for (let c = 0; c < 3; c += 1) { let sum = 0; for (let t = 0; t < TERMS; t += 1) sum += surface[c]![t]! * at[t]!; paper[c] = sum; step += (log[i * 3 + c]! - sum) / 3; }
+    for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(levelOf(Math.exp(log[i * 3 + c]!)) - levelOf(Math.exp(Math.min(0.2, paper[c]! + step)))));
+    light[i] = Math.exp(step); off[i] = most;
+  }
+}
+
+/**
+ * The paper behind a product, or null when the frame's border is not one smooth surface. On `against`, the new background,
+ * paper of nearly that color leaves nothing to see, and is not read.
+ */
+export function readPaper(picture: PixelBuffer, against?: readonly [number, number, number]): PaperReading | null {
+  const { width, height, data } = picture;
+  if (width < 128 || height < 128 || data.length !== width * height * 4) return null;
+  // The surface is found at half the size: it has nothing small in it.
+  const w = width >> 1, h = height >> 1, n = w * h, half = new Uint8ClampedArray(n * 4), band = Math.max(3, Math.round(Math.min(w, h) * 0.04));
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) for (let c = 0; c < 4; c += 1) { const p = (2 * y * width + 2 * x) * 4 + c; half[(y * w + x) * 4 + c] = (data[p]! + data[p + 4]! + data[p + width * 4]! + data[p + width * 4 + 4]!) / 4; }
+  const all = Int32Array.from({ length: n }, (_, i) => i), some = all.filter((i) => i % 3 === 0);
+  const border = all.filter((i) => { const x = i % w, y = Math.floor(i / w); return x < band || y < band || x >= w - band || y >= h - band; });
+  const middleOf = (values: number[], share = 0.5) => values.sort((a, b) => a - b)[Math.floor(values.length * share)]!;
+  if (against && !against.some((level, c) => Math.abs(level - middleOf(Array.from(border, (i) => half[i * 4 + c]!))) >= SHOWS)) return null;
+  const log = lightOf({ width: w, height: h, data: half }), light = new Float32Array(n), off = new Float32Array(n);
   const lit = (i: number, by: number) => off[i]! < PAPER && Math.abs(Math.log(light[i]!)) < by;
   // A shadow or the product may cross the border: what lies off the surface has no say in the next round.
   let surface = fit(log, w, h, border, () => true, 3);
   for (const [by, count] of [[0.35, 3], [0.2, 6], [0.12, 6], [0.08, 6], [0.06, 6]] as const) {
     if (!surface) return null;
-    measure(surface, border);
-    const middle = [...border].map((i) => Math.log(light[i]!)).sort((a, b) => a - b)[Math.floor(border.length * 0.6)]!;
+    measure(log, w, h, surface, border, light, off);
+    const middle = middleOf(Array.from(border, (i) => Math.log(light[i]!)), 0.6);
     surface = fit(log, w, h, border, (i) => off[i]! < PAPER * 1.6 && Math.abs(Math.log(light[i]!) - middle) < by, count);
   }
   if (!surface) return null;
-  measure(surface, border);
+  measure(log, w, h, surface, border, light, off);
   if (border.reduce((sum, i) => sum + Number(lit(i, 0.08)), 0) < border.length * BORDER_ON_PAPER) return null;
-  const all = Int32Array.from({ length: n }, (_, i) => i), some = all.filter((i) => i % 7 === 0);
   // Then from the whole paper that the border reaches, which also knows how the light falls in the middle.
   for (let round = 0; round < 3; round += 1) {
-    measure(surface, all);
-    const reached = flood(w, n, (i) => lit(i, round ? 0.045 : 0.09)), next: Float64Array[] | null = fit(log, w, h, some, (i) => reached[i] === 1, TERMS);
+    measure(log, w, h, surface, null, light, off);
+    const reached = flood(w, n, (i) => lit(i, round ? 0.045 : 0.09)), next = fit(log, w, h, some, (i) => reached[i] === 1, TERMS);
     if (!next) return null;
     surface = next;
   }
-  measure(surface, all);
-  const paper = all.reduce((sum, i) => sum + Number(lit(i, 0.06)), 0);
-  return paper < n * LEAST_PAPER ? null : { width: w, height: h, light, off };
+  measure(log, w, h, surface, null, light, off);
+  if (all.reduce((sum, i) => sum + Number(lit(i, 0.06)), 0) < n * LEAST_PAPER) return null;
+  const reading = { width, height, light: new Float32Array(width * height), off: new Float32Array(width * height) };
+  measure(lightOf(picture), width, height, surface, null, reading.light, reading.off);
+  return reading;
 }
 
 /** What the frame's border reaches through places that `open` admits. */
@@ -147,47 +157,12 @@ function flood(w: number, n: number, open: (i: number, from: number) => boolean)
 /** Whether a point is the paper itself, in full light or in a shadow. */
 const paperTest = ({ light, off }: PaperReading) => (i: number): boolean => light[i]! >= DARKEST && light[i]! <= BRIGHTEST && off[i]! < (light[i]! > 0.94 ? PAPER : SHADE);
 
-export interface PaperCutout {
-  /** `seen` with its own soft edge, put right. */
-  readonly mask: Uint8Array;
-  /** 1 where the colors gave the product something that `seen` lacks. */
-  readonly added: Uint8Array;
-}
-
-/**
- * The product on paper already read. `seen` is what a model that finds things drew, on the same grid: a gray thing on gray
- * paper has the color of a shadow, and only such a second witness tells the two apart. The colors then add what the model
- * left out, a white sole, and take away the paper it took in. Null when the two do not come to one outline.
- */
-export function cutFromPaper(reading: PaperReading, seen: Uint8Array): PaperCutout | null {
-  const { width: w, height: h } = reading, n = w * h, mask = new Uint8Array(n), added = new Uint8Array(n);
-  const isPaper = paperTest(reading);
-  let area = 0;
-  for (let i = 0; i < n; i += 1) if (seen[i]! >= 128) { mask[i] = 1; area += 1; }
-  if (area < n * 0.004) return null;
-  // What is no paper and hangs together with the product is the product's. A line one or two points wide is only an edge.
-  const other = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (!mask[i] && !isPaper(i)) other[i] = 1;
-  const core = dilate(erode(other, w, h, 1), w, h, 2), thick = other.map((v, i) => v & core[i]!), parts = labelComponents(thick, w, h, 8), beside = dilate(mask, w, h, 2), touches = new Uint32Array(parts.components.length + 1);
-  for (let i = 0; i < n; i += 1) if (thick[i] && beside[i]) touches[parts.labels[i]!]! += 1;
-  let more = 0;
-  for (const { id, pixels } of parts.components) {
-    if (touches[id]) more += pixels;
-    // Something else lies on the paper: which of the two is wanted is not for the colors to say.
-    else if (pixels > area * SMALL_PART) return null;
-  }
-  if (more > area * MOST_ADDED) return null;
-  for (let i = 0; i < n; i += 1) if (thick[i] && touches[parts.labels[i]!]) { mask[i] = 1; added[i] = 1; }
-  if (!takeOutShade(reading, mask, isPaper)) return null;
-  return { mask: seen.map((v, i) => (added[i] ? 255 : v >= 128 && !mask[i] ? 0 : v)), added };
-}
-
 /** Whether light goes on evenly from one point to another: no edge of a thing lies between. */
 const goesOn = (light: Float32Array, a: number, b: number): boolean => Math.abs(Math.log(light[a]! / light[b]!)) < STEP;
 
 /** The outline's points that have paper on both sides and no step of light between: there it runs over the paper, not along an edge. */
-function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Array, isPaper: (i: number) => boolean): { open: number[]; outline: number } {
-  const open: number[] = [], inner = erode(mask, w, h, 1); let outline = 0;
+function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Array, isPaper: (i: number) => boolean): { open: number; outline: number } {
+  const inner = erode(mask, w, h, 1); let outline = 0, open = 0;
   for (let y = REACH; y < h - REACH; y += 1) for (let x = REACH; x < w - REACH; x += 1) {
     const i = y * w + x;
     if (!mask[i] || inner[i]) continue;
@@ -197,44 +172,43 @@ function openPoints({ width: w, height: h, light }: PaperReading, mask: Uint8Arr
     for (const d of [1, -1, w, -w, w + 1, w - 1, -w + 1, -w - 1]) { let out = 0; for (let k = 1; k <= REACH; k += 1) out += Number(!mask[i + d * k]) + Number(mask[i - d * k]!); if (out > best) { best = out; step = d; } }
     if (best < 2 * REACH) continue;
     const a = i + step * REACH, b = i - step * REACH;
-    if (isPaper(a) && isPaper(b) && isPaper(i) && goesOn(light, a, b)) open.push(i);
+    if (isPaper(a) && isPaper(b) && isPaper(i) && goesOn(light, a, b)) open += 1;
   }
   return { open, outline };
 }
 
-/** Takes shaded paper out of the mask, from where its outline runs over paper inwards to the next step of light. False when that eats the product. */
-function takeOutShade(reading: PaperReading, mask: Uint8Array, isPaper: (i: number) => boolean): boolean {
-  const { width: w, height: h, light } = reading, n = w * h, { open, outline } = openPoints(reading, mask, isPaper);
-  if (open.length < outline * OPEN_RUN) return true;
-  const queue = [...open], gone = new Uint8Array(n); let area = 0;
-  for (const i of open) gone[i] = 1;
-  for (const v of mask) area += v;
-  for (let k = 0; k < queue.length; k += 1) {
-    const i = queue[k]!, x = i % w;
-    for (const j of [x > 0 ? i - 1 : i, x < w - 1 ? i + 1 : i, i >= w ? i - w : i, i < n - w ? i + w : i]) if (mask[j] && !gone[j] && isPaper(j) && Math.abs(Math.log(light[i]! / light[j]!)) < STEP / 2) { gone[j] = 1; queue.push(j); }
-  }
-  if (queue.length > area * MOST_SHADE) return false;
-  for (const i of queue) mask[i] = 0;
-  return true;
+export interface PaperFaults {
+  /** Share of the outline that runs over open paper. */
+  readonly open: number;
+  /** What is neither paper nor inside the outline, and the largest patch of plain paper inside it, as shares of the product. */
+  readonly leftOut: number; readonly opening: number;
+  /** Share of the product that has the color of paper in shade and lies at its outline: a shadow, or a gray thing on gray paper. */
+  readonly shade: number;
 }
 
-/** Whether an outline on the reading's grid holds the product and nothing of the paper: what a person would let pass. */
-export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array): boolean {
-  const { width: w, height: h } = reading, n = w * h, mask = new Uint8Array(n);
-  const isPaper = paperTest(reading);
-  let area = 0;
+/** What is wrong with an outline on the reading's grid; null when it holds nothing. */
+export function paperFaults(reading: PaperReading, alpha: Uint8Array): PaperFaults | null {
+  const { width: w, height: h, light, off } = reading, n = w * h, mask = new Uint8Array(n), isPaper = paperTest(reading);
+  let area = 0, out = 0;
   for (let i = 0; i < n; i += 1) if (alpha[i]! >= 128) { mask[i] = 1; area += 1; }
-  if (!area) return false;
+  if (!area) return null;
   const near = dilate(mask, w, h, 2), left = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) if (!near[i] && !isPaper(i)) left[i] = 1;
-  let out = 0;
   for (const v of erode(left, w, h, 1)) out += v;
-  const { open, outline } = openPoints(reading, mask, isPaper);
-  return out <= area * LEFT_OUT && open.length <= outline * OPEN_RUN && !holdsOpening(reading, mask, area);
+  const { open, outline } = openPoints(reading, mask, isPaper), inner = erode(mask, w, h, 2);
+  const same = inner.map((v, i) => Number(v && off[i]! < OPENING.off && Math.abs(light[i]! - 1) < OPENING.light));
+  const patch = labelComponents(erode(same, w, h, 1), w, h, 4).components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
+  const reached = flood(w, n, (i) => !mask[i] || isPaper(i)); let shade = 0;
+  for (let i = 0; i < n; i += 1) if (reached[i] && inner[i]) shade += 1;
+  return { open: open / Math.max(1, outline), leftOut: out / area, opening: patch / area, shade: shade / area };
 }
 
-/** Paper in full light, even and joined, inside the outline: the inside of a handle that was filled in. A pale thing of the same color looks the same, and then nobody but a person can say. */
-function holdsOpening({ width: w, height: h, light, off }: PaperReading, mask: Uint8Array, area: number): boolean {
-  const inner = erode(mask, w, h, 2), same = inner.map((v, i) => Number(v && off[i]! < OPENING.off && Math.abs(light[i]! - 1) < OPENING.light));
-  return labelComponents(erode(same, w, h, 1), w, h, 4).components.some(({ pixels }) => pixels > area * OPENING.share);
+/**
+ * Whether an outline holds the product and nothing of the paper. One that separates by color alone took a shadow for the
+ * product as easily as not, so paper in shade within it says no; `seen`, one that a model drew which finds things, has said
+ * already that this is the product, a gray thing on gray paper.
+ */
+export function isCleanOnPaper(reading: PaperReading, alpha: Uint8Array, seen: boolean): boolean {
+  const faults = paperFaults(reading, alpha);
+  return faults !== null && faults.leftOut <= LEFT_OUT && faults.opening <= OPENING.share && (seen ? faults.open <= OPEN_SEEN : faults.shade <= SHADE_BY_COLOR);
 }
