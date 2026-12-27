@@ -19,6 +19,10 @@ export interface DetectedTextOrPlate {
   readonly kind: 'plate' | 'text';
   readonly rect: HidePrivateRect;
   readonly score: number;
+  /** Tight rotated-strip mask when tilted (> ~6 deg) so covers follow the text/plate instead of eating surrounding wedges. */
+  readonly mask?: HidePrivateMask;
+  /** Exact 4-corner polygon in document coordinates for crisp rotated outlines in the dialog. */
+  readonly contours?: HidePrivateContours;
 }
 
 /** Max baseline slope (~29 deg, covering tilted documents/cards/plates up to 25 deg with perspective margin). */
@@ -209,6 +213,16 @@ function extractGlyphsForScale(
   };
 }
 
+interface OrientedStrip {
+  readonly cx: number;
+  readonly cy: number;
+  readonly slope: number;
+  readonly u0: number;
+  readonly u1: number;
+  readonly v0: number;
+  readonly v1: number;
+}
+
 interface CandidateLine {
   readonly rect: HidePrivateRect;
   readonly glyphs: readonly GlyphCC[];
@@ -221,6 +235,9 @@ interface CandidateLine {
   readonly yMean: number;
   readonly minAlong: number;
   readonly maxAlong: number;
+  readonly above: number;
+  readonly below: number;
+  readonly strip: OrientedStrip;
 }
 
 interface OrientedPlaque {
@@ -541,16 +558,16 @@ function groupGlyphsIntoLines(
           g0.polarity, meanBg, luma, width, height, 0.90, 3.8, 26,
         );
         if (!plaque) continue;
-        const padX = Math.max(3, Math.round(meanH * 0.25));
-        const padY = Math.max(2, Math.round(meanH * 0.20));
+        const padU = Math.max(3, Math.round(meanH * 0.25));
+        const padV = Math.max(2, Math.round(meanH * 0.20));
         const minX = Math.min(g0.x, g1.x);
         const minY = Math.min(g0.y, g1.y);
         const maxX = Math.max(g0.x + g0.w, g1.x + g1.w);
         const maxY = Math.max(g0.y + g0.h, g1.y + g1.h);
-        const rx = Math.max(0, Math.min(minX - padX, plaque.rect.x));
-        const ry = Math.max(0, Math.min(minY - padY, plaque.rect.y));
-        const rw = Math.min(width - rx, Math.max(maxX + padX, plaque.rect.x + plaque.rect.w) - rx);
-        const rh = Math.min(height - ry, Math.max(maxY + padY, plaque.rect.y + plaque.rect.h) - ry);
+        const rx = Math.max(0, Math.min(minX - padU, plaque.rect.x));
+        const ry = Math.max(0, Math.min(minY - padV, plaque.rect.y));
+        const rw = Math.min(width - rx, Math.max(maxX + padU, plaque.rect.x + plaque.rect.w) - rx);
+        const rh = Math.min(height - ry, Math.max(maxY + padV, plaque.rect.y + plaque.rect.h) - ry);
         let minAlong = Infinity;
         let maxAlong = -Infinity;
         for (const g of seedLine) {
@@ -559,6 +576,15 @@ function groupGlyphsIntoLines(
           if (along - halfAlong < minAlong) minAlong = along - halfAlong;
           if (along + halfAlong > maxAlong) maxAlong = along + halfAlong;
         }
+        const strip: OrientedStrip = {
+          cx,
+          cy,
+          slope: pairSlope,
+          u0: Math.min(minAlong - padU, plaque.uMin),
+          u1: Math.max(maxAlong + padU, plaque.uMax),
+          v0: Math.min(-halfV - padV, plaque.vMin),
+          v1: Math.max(halfV + padV, plaque.vMax),
+        };
         rawLines.push({
           rect: { x: rx, y: ry, w: rw, h: rh },
           glyphs: seedLine,
@@ -571,6 +597,9 @@ function groupGlyphsIntoLines(
           yMean: cy,
           minAlong,
           maxAlong,
+          above: halfV,
+          below: halfV,
+          strip,
         });
         continue;
       }
@@ -732,10 +761,14 @@ function groupGlyphsIntoLines(
       if (primaryCount >= 6 && st.wCv < 0.08 && st.meanFill > 0.72) continue;
       if (primaryCount <= 5 && st.wCv < 0.14 && st.hCv < 0.14 && st.meanFill > 0.62) continue;
 
-      // Sample quiet ground perpendicularly above and below the oriented baseline.
+      // Sample quiet ground perpendicularly above and below the oriented baseline, plus a wider horizon band.
       const clear = Math.max(1.5, st.meanH * 0.16);
+      const farClear = clear + Math.max(4, st.meanH * 0.65);
       const topVals: number[] = [];
       const botVals: number[] = [];
+      let topFarSum = 0;
+      let botFarSum = 0;
+      let farN = 0;
       let satSum = 0;
       let satN = 0;
       for (let u = st.minAlong; u <= st.maxAlong; u += 2) {
@@ -752,12 +785,37 @@ function groupGlyphsIntoLines(
           satSum += Math.max(r, g, b) - Math.min(r, g, b);
           satN += 1;
         }
+        const tfx = Math.max(0, Math.min(width - 1, Math.round(bx + (st.above + farClear) * st.sinT)));
+        const tfy = Math.max(0, Math.min(height - 1, Math.round(by - (st.above + farClear) * st.cosT)));
+        const bfx = Math.max(0, Math.min(width - 1, Math.round(bx - (st.below + farClear) * st.sinT)));
+        const bfy = Math.max(0, Math.min(height - 1, Math.round(by + (st.below + farClear) * st.cosT)));
+        topFarSum += luma[tfy * width + tfx]!;
+        botFarSum += luma[bfy * width + bfx]!;
+        farN += 1;
       }
       const topS = stripStats(topVals);
       const botS = stripStats(botVals);
+      const topFarMean = farN > 0 ? topFarSum / farN : topS.mean;
+      const botFarMean = farN > 0 ? botFarSum / farN : botS.mean;
+      const contrast = Math.abs(st.meanFg - st.meanBg);
+
+      // 3-4 char high-contrast lines (e.g. tilted house numbers "74B", "19A") whose tight plaque border adds noise
+      // at `clear` are validated directly via 4-sided contrasting plaque framing before general unframed guards.
+      let confirmedPlaque: OrientedPlaque | null = null;
+      const tryShortPlaque = (): OrientedPlaque | null => {
+        if (st.k > 4 || contrast < 56 || st.meanH < 10 || st.hCv > 0.32 || st.perpRms > st.meanH * 0.22) return null;
+        return findContrastingPlaqueOriented(
+          st.xMean, st.yMean, st.slope, st.minAlong, st.maxAlong, -st.above, st.below,
+          seedLine[0]!.polarity, st.meanBg, luma, width, height, 0.90, 4.5, 24,
+        );
+      };
+
       // Reject horizon / tree-line / object silhouettes where one side is bright sky and the other is dark land/water.
       if (Math.abs(topS.mean - botS.mean) > 62) continue;
-      if (Math.min(Math.abs(topS.mean - st.meanBg), Math.abs(botS.mean - st.meanBg)) > 48) continue;
+      if (Math.min(Math.abs(topS.mean - st.meanBg), Math.abs(botS.mean - st.meanBg)) > 48) {
+        confirmedPlaque = tryShortPlaque();
+        if (!confirmedPlaque) continue;
+      }
       const sameGroundBothSides = st.k >= 5
         && Math.abs(topS.mean - st.meanBg) <= 36
         && Math.abs(botS.mean - st.meanBg) <= 36
@@ -767,32 +825,45 @@ function groupGlyphsIntoLines(
         ? Math.min((topS.noise + botS.noise) * 0.5, Math.min(topS.noise, botS.noise) * 1.30 + 2)
         : (topS.noise + botS.noise) * 0.5;
 
-      const contrast = Math.abs(st.meanFg - st.meanBg);
       const snr = contrast / Math.max(8, bStd);
-      if (contrast < 42) continue;
-      if (st.k <= 4 && (contrast < 60 || bStd > 20 || snr < 3.0 || st.meanH < 8)) continue;
-      if (st.k === 5 && (contrast < 50 || bStd > 22 || snr < 2.6)) continue;
-      // Steeper tilts (> ~16 deg) require a cleaner uniform surface so diagonal foliage/branches never look like writing.
-      if (Math.abs(st.slope) > 0.28) {
-        if (bStd > 24 || snr < 2.8) continue;
-        if (st.k <= 5 && (contrast < 68 || bStd > 16 || snr < 3.4)) continue;
+      const failedUnframed = contrast < 42
+        || (st.k <= 4 && (contrast < 60 || bStd > 20 || snr < 3.0 || st.meanH < 8))
+        || (st.k === 5 && (contrast < 50 || bStd > 22 || snr < 2.6))
+        || (Math.abs(st.slope) > 0.28 && (bStd > 24 || snr < 2.8 || (st.k <= 5 && (contrast < 68 || bStd > 16 || snr < 3.4))))
+        || (bStd > 28 && contrast < 90)
+        || bStd > 44
+        || snr < 2.2;
+      if (failedUnframed) {
+        confirmedPlaque ??= tryShortPlaque();
+        if (!confirmedPlaque) continue;
       }
-      if (bStd > 28 && contrast < 90) continue;
-      if (bStd > 44 || snr < 2.2) continue;
 
       const meanSat = satN > 0 ? satSum / satN : 0;
       const cleanSnrBonus = st.k >= 6 && bStd <= 12 && st.perpRms <= st.meanH * 0.16 && snr > 3.5
         ? Math.min(0.30, (snr - 3.5) * 0.08)
         : 0;
-      const score = (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60) - (st.perpRms / Math.max(1, st.meanH)) + (meanSat < 45 ? 0.15 : 0) + cleanSnrBonus;
-      if (score < 0.72 || (score < 1.25 && (st.k <= 5 || bStd > 20))) continue;
+      const score = confirmedPlaque
+        ? Math.max((contrast / 100) + 0.72, (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60))
+        : (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60) - (st.perpRms / Math.max(1, st.meanH)) + (meanSat < 45 ? 0.15 : 0) + cleanSnrBonus;
+      if (score < 0.72 || (!confirmedPlaque && score < 1.25 && (st.k <= 5 || bStd > 20))) continue;
+      // Reject cluttered mountain-peak / skyline / shoreline silhouettes where bright sky sits above and dark rock/water sits below.
+      if (!confirmedPlaque && (score < 1.55 || st.k <= 5) && topS.noise + botS.noise > 18 && Math.abs(topFarMean - botFarMean) > 58) continue;
 
-      const padX = Math.max(4, Math.round(st.meanH * 0.36));
-      const padY = Math.max(3, Math.round(st.meanH * 0.34));
-      const rx = Math.max(0, st.minX - padX);
-      const ry = Math.max(0, st.minY - padY);
-      const rw = Math.min(width - rx, (st.maxX - st.minX) + padX * 2);
-      const rh = Math.min(height - ry, (st.maxY - st.minY) + padY * 2);
+      const padU = Math.max(4, Math.round(st.meanH * 0.36));
+      const padV = Math.max(3, Math.round(st.meanH * 0.34));
+      const rx = Math.max(0, confirmedPlaque ? Math.min(st.minX - padU, confirmedPlaque.rect.x) : st.minX - padU);
+      const ry = Math.max(0, confirmedPlaque ? Math.min(st.minY - padV, confirmedPlaque.rect.y) : st.minY - padV);
+      const rw = Math.min(width - rx, (confirmedPlaque ? Math.max(st.maxX + padU, confirmedPlaque.rect.x + confirmedPlaque.rect.w) : st.maxX + padU) - rx);
+      const rh = Math.min(height - ry, (confirmedPlaque ? Math.max(st.maxY + padV, confirmedPlaque.rect.y + confirmedPlaque.rect.h) : st.maxY + padV) - ry);
+      const strip: OrientedStrip = {
+        cx: st.xMean,
+        cy: st.yMean,
+        slope: st.slope,
+        u0: confirmedPlaque ? Math.min(st.minAlong - padU, confirmedPlaque.uMin) : st.minAlong - padU,
+        u1: confirmedPlaque ? Math.max(st.maxAlong + padU, confirmedPlaque.uMax) : st.maxAlong + padU,
+        v0: confirmedPlaque ? Math.min(-(st.above + padV), confirmedPlaque.vMin) : -(st.above + padV),
+        v1: confirmedPlaque ? Math.max(st.below + padV, confirmedPlaque.vMax) : st.below + padV,
+      };
 
       rawLines.push({
         rect: { x: rx, y: ry, w: rw, h: rh },
@@ -806,6 +877,9 @@ function groupGlyphsIntoLines(
         yMean: st.yMean,
         minAlong: st.minAlong,
         maxAlong: st.maxAlong,
+        above: st.above,
+        below: st.below,
+        strip,
       });
     }
   }
@@ -865,12 +939,23 @@ function groupGlyphsIntoLines(
     const sinT = mergedSlope * cosT;
     let minAlong = Infinity;
     let maxAlong = -Infinity;
+    let above = 0;
+    let below = 0;
     for (const g of glyphs) {
-      const a = (g.cx - xMean) * cosT + (g.cy - yMean) * sinT;
+      const gdx = g.cx - xMean;
+      const gdy = g.cy - yMean;
+      const a = gdx * cosT + gdy * sinT;
+      const p = -gdx * sinT + gdy * cosT;
       const hw = (g.w * cosT + g.h * Math.abs(sinT)) * 0.5;
+      const hh = (g.h * cosT + g.w * Math.abs(sinT)) * 0.5;
       if (a - hw < minAlong) minAlong = a - hw;
       if (a + hw > maxAlong) maxAlong = a + hw;
+      if (-p + hh > above) above = -p + hh;
+      if (p + hh > below) below = p + hh;
     }
+    const meanH = (prev.meanH * wPrev + line.meanH * wLine) / wTotal;
+    const padU = Math.max(4, Math.round(meanH * 0.36));
+    const padV = Math.max(3, Math.round(meanH * 0.34));
     merged[mateIdx] = {
       rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
       glyphs,
@@ -878,18 +963,27 @@ function groupGlyphsIntoLines(
       score: Math.max(prev.score, line.score) + 0.15,
       bgMean: (prev.bgMean * wPrev + line.bgMean * wLine) / wTotal,
       slope: mergedSlope,
-      meanH: (prev.meanH * wPrev + line.meanH * wLine) / wTotal,
+      meanH,
       xMean,
       yMean,
       minAlong,
       maxAlong,
+      above,
+      below,
+      strip: { cx: xMean, cy: yMean, slope: mergedSlope, u0: minAlong - padU, u1: maxAlong + padU, v0: -(above + padV), v1: below + padV },
     };
   }
   return merged;
 }
 
 /** The bright field with the blue country band left of it (along its tilt), plus a margin. */
-function wholeOrientedPlate(plaque: OrientedPlaque, rgba: Uint8Array, width: number, height: number): HidePrivateRect {
+function wholeOrientedPlate(
+  plaque: OrientedPlaque,
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  slope: number,
+): { readonly rect: HidePrivateRect; readonly strip: OrientedStrip } {
   const { cx, cy, cosT, sinT, uMax, vMin, vMax } = plaque;
   const ph = vMax - vMin + 1;
   const pw = uMax - plaque.uMin + 1;
@@ -912,17 +1006,18 @@ function wholeOrientedPlate(plaque: OrientedPlaque, rgba: Uint8Array, width: num
     if (seen === 0 || blue < seen * 0.45) break;
   }
   const margin = Math.max(2, Math.round(ph * 0.12));
+  const strip: OrientedStrip = { cx, cy, slope, u0: uLeft - margin, u1: uMax + margin, v0: vMin - margin, v1: vMax + margin };
   const corners = [
-    [cx + (uLeft - margin) * cosT - (vMin - margin) * sinT, cy + (uLeft - margin) * sinT + (vMin - margin) * cosT],
-    [cx + (uMax + margin) * cosT - (vMin - margin) * sinT, cy + (uMax + margin) * sinT + (vMin - margin) * cosT],
-    [cx + (uMax + margin) * cosT - (vMax + margin) * sinT, cy + (uMax + margin) * sinT + (vMax + margin) * cosT],
-    [cx + (uLeft - margin) * cosT - (vMax + margin) * sinT, cy + (uLeft - margin) * sinT + (vMax + margin) * cosT],
+    [cx + strip.u0 * cosT - strip.v0 * sinT, cy + strip.u0 * sinT + strip.v0 * cosT],
+    [cx + strip.u1 * cosT - strip.v0 * sinT, cy + strip.u1 * sinT + strip.v0 * cosT],
+    [cx + strip.u1 * cosT - strip.v1 * sinT, cy + strip.u1 * sinT + strip.v1 * cosT],
+    [cx + strip.u0 * cosT - strip.v1 * sinT, cy + strip.u0 * sinT + strip.v1 * cosT],
   ] as const;
   const x = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[0]))));
   const y = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[1]))));
   const x1 = Math.min(width, Math.ceil(Math.max(...corners.map((p) => p[0]))));
   const y1 = Math.min(height, Math.ceil(Math.max(...corners.map((p) => p[1]))));
-  return { x, y, w: Math.max(1, x1 - x), h: Math.max(1, y1 - y) };
+  return { rect: { x, y, w: Math.max(1, x1 - x), h: Math.max(1, y1 - y) }, strip };
 }
 
 /**
@@ -935,7 +1030,7 @@ function checkPlateAroundLine(
   rgba: Uint8Array,
   width: number,
   height: number,
-): HidePrivateRect | null {
+): { readonly rect: HidePrivateRect; readonly strip: OrientedStrip } | null {
   if (line.polarity !== 0 || line.glyphs.length < 5 || line.glyphs.length > 11) return null;
   if (line.bgMean < 105) return null;
   const alongLen = line.maxAlong - line.minAlong;
@@ -974,7 +1069,7 @@ function checkPlateAroundLine(
     0.65,
     isPlateBg,
   );
-  return plaque && (plaque.uMax - plaque.uMin) >= 28 ? wholeOrientedPlate(plaque, rgba, width, height) : null;
+  return plaque && (plaque.uMax - plaque.uMin) >= 28 ? wholeOrientedPlate(plaque, rgba, width, height, line.slope) : null;
 }
 
 /**
@@ -1087,7 +1182,7 @@ function detectDirectNumberPlates(
       vMin: -ph * 0.5,
       vMax: ph * 0.5,
     };
-    const rect = wholeOrientedPlate(plaque, rgba, width, height);
+    const { rect, strip } = wholeOrientedPlate(plaque, rgba, width, height, 0);
     plates.push({
       kind: 'plate',
       rect,
@@ -1096,6 +1191,7 @@ function detectDirectNumberPlates(
       xMean: rect.x + rect.w * 0.5,
       yMean: rect.y + rect.h * 0.5,
       meanH: rect.h,
+      strip,
     });
   }
   return plates;
@@ -1106,6 +1202,59 @@ interface DetectedInternal extends DetectedTextOrPlate {
   readonly xMean: number;
   readonly yMean: number;
   readonly meanH: number;
+  readonly strip: OrientedStrip;
+}
+
+function stripCorners(s: OrientedStrip): readonly { readonly x: number; readonly y: number }[] {
+  const cosT = 1 / Math.hypot(1, s.slope), sinT = s.slope * cosT;
+  return [
+    { x: s.cx + s.u0 * cosT - s.v0 * sinT, y: s.cy + s.u0 * sinT + s.v0 * cosT },
+    { x: s.cx + s.u1 * cosT - s.v0 * sinT, y: s.cy + s.u1 * sinT + s.v0 * cosT },
+    { x: s.cx + s.u1 * cosT - s.v1 * sinT, y: s.cy + s.u1 * sinT + s.v1 * cosT },
+    { x: s.cx + s.u0 * cosT - s.v1 * sinT, y: s.cy + s.u0 * sinT + s.v1 * cosT },
+  ];
+}
+
+function projectPointsToStrip(pts: readonly { readonly x: number; readonly y: number }[], cx: number, cy: number, slope: number): OrientedStrip {
+  const cosT = 1 / Math.hypot(1, slope), sinT = slope * cosT;
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const p of pts) {
+    const dx = p.x - cx, dy = p.y - cy;
+    const u = dx * cosT + dy * sinT, v = -dx * sinT + dy * cosT;
+    if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+  }
+  return { cx, cy, slope, u0, u1, v0, v1 };
+}
+
+const scaleStrip = (s: OrientedStrip, sx: number, sy: number): OrientedStrip => projectPointsToStrip(
+  stripCorners(s).map((p) => ({ x: p.x * sx, y: p.y * sy })), s.cx * sx, s.cy * sy, s.slope * (sy / Math.max(1e-6, sx)),
+);
+
+const unionStrips = (a: OrientedStrip, b: OrientedStrip): OrientedStrip => projectPointsToStrip(
+  [...stripCorners(a), ...stripCorners(b)], (a.cx + b.cx) * 0.5, (a.cy + b.cy) * 0.5, (a.slope + b.slope) * 0.5,
+);
+
+/** Rasterizes a compact rotated-strip mask + exact 4-corner SVG polygon when tilted > ~6 deg. */
+function buildOrientedCover(strip: OrientedStrip, docWidth: number, docHeight: number): { readonly rect: HidePrivateRect; readonly mask: HidePrivateMask; readonly contours: HidePrivateContours } {
+  const corners = stripCorners(strip).map((p) => ({ x: Math.max(0, Math.min(docWidth, p.x)), y: Math.max(0, Math.min(docHeight, p.y)) }));
+  const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x)))), y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))));
+  const x1 = Math.min(docWidth, Math.ceil(Math.max(...corners.map((p) => p.x)))), y1 = Math.min(docHeight, Math.ceil(Math.max(...corners.map((p) => p.y))));
+  const rect: HidePrivateRect = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  const scale = Math.min(1, 128 / Math.max(rect.w, rect.h));
+  const mw = Math.max(4, Math.round(rect.w * scale)), mh = Math.max(4, Math.round(rect.h * scale));
+  const alpha = new Uint8Array(mw * mh);
+  const cosT = 1 / Math.hypot(1, strip.slope), sinT = strip.slope * cosT;
+  const padU = Math.max(0.5, (rect.w / mw) * 0.5), padV = Math.max(0.5, (rect.h / mh) * 0.5);
+  const uMin = strip.u0 - padU, uMax = strip.u1 + padU, vMin = strip.v0 - padV, vMax = strip.v1 + padV;
+  for (let my = 0; my < mh; my += 1) {
+    const dy = rect.y + ((my + 0.5) / mh) * rect.h - strip.cy, row = my * mw;
+    for (let mx = 0; mx < mw; mx += 1) {
+      const dx = rect.x + ((mx + 0.5) / mw) * rect.w - strip.cx;
+      const u = dx * cosT + dy * sinT, v = -dx * sinT + dy * cosT;
+      if (u >= uMin && u <= uMax && v >= vMin && v <= vMax) alpha[row + mx] = 255;
+    }
+  }
+  return { rect, mask: { width: mw, height: mh, alpha }, contours: [corners] };
 }
 
 /** A photo longer than this is read twice: at half its size (both scales), and at full size (fine scale for small print). */
@@ -1136,16 +1285,16 @@ function detectAtSize(workRgba: Uint8Array, ww: number, wh: number, fineOnly: bo
 
   const rawDetections: DetectedInternal[] = [];
   for (const line of allLines) {
-    const plateRect = checkPlateAroundLine(line, luma, workRgba, ww, wh);
-    if (plateRect) {
+    const plateHit = checkPlateAroundLine(line, luma, workRgba, ww, wh);
+    if (plateHit) {
       rawDetections.push({
-        kind: 'plate', rect: plateRect, score: line.score + 0.8,
-        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH,
+        kind: 'plate', rect: plateHit.rect, score: line.score + 0.8,
+        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH, strip: plateHit.strip,
       });
     } else {
       rawDetections.push({
         kind: 'text', rect: line.rect, score: line.score,
-        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH,
+        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH, strip: line.strip,
       });
     }
   }
@@ -1183,6 +1332,7 @@ export function detectTextAndPlates(
       yMean: item.yMean * toDocY,
       meanH: item.meanH * toDocY,
       slope: item.slope * (toDocY / Math.max(1e-6, toDocX)),
+      strip: scaleStrip(item.strip, toDocX, toDocY),
     }));
   });
   found.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
@@ -1238,6 +1388,7 @@ export function detectTextAndPlates(
             ...existing,
             rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
             score: Math.max(existing.score, det.score),
+            strip: unionStrips(existing.strip, det.strip),
           };
           mergedOrDup = true;
           break;
@@ -1257,7 +1408,13 @@ export function detectTextAndPlates(
     if (!mergedOrDup) kept.push(det);
   }
 
-  return kept.map(({ kind, rect, score }) => ({ kind, rect, score }));
+  return kept.map(({ kind, rect, score, strip }): DetectedTextOrPlate => {
+    if (Math.abs(strip.slope) > 0.10) {
+      const oriented = buildOrientedCover(strip, docWidth, docHeight);
+      return { kind, rect: oriented.rect, score, mask: oriented.mask, contours: oriented.contours };
+    }
+    return { kind, rect, score };
+  });
 }
 
 /**

@@ -288,11 +288,14 @@ export function extractFacesFromTileLogits(
     const score = meanProb * 0.65 + peak * 0.35 + contextBonus;
     if (score < (hasStrongPersonContext ? 0.92 : tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
 
-    // Grow shaded/tilted face seeds into connected soft face-skin (`fp >= 0.16`) within a bounded head halo
-    // so shadow across one cheek or chin does not leave half a face uncovered.
-    const growLimX0 = Math.max(x0, minX - Math.max(2, Math.round(fw * 0.38)));
+    // Grow shaded/tilted face seeds into connected soft face-skin within a bounded head halo so glare or shadow across
+    // one cheek or eye does not leave half a face uncovered. Confirmed hair/body heads follow softer glare skin (>= 0.05)
+    // while strictly stopping at hair and clothes/collars so masks never bloat onto shirts.
+    const hasConfirmedContext = hasStrongPersonContext || hasPersonContext;
+    const headSpan = Math.max(fw, fh);
+    const growLimX0 = Math.max(x0, minX - Math.max(2, Math.round((hasConfirmedContext ? headSpan * 0.65 : fw * 0.38))));
     const growLimY0 = Math.max(y0, minY - Math.max(2, Math.round(fh * 0.32)));
-    const growLimX1 = Math.min(x1 - 1, maxX + Math.max(2, Math.round(fw * 0.38)));
+    const growLimX1 = Math.min(x1 - 1, maxX + Math.max(2, Math.round((hasConfirmedContext ? headSpan * 0.65 : fw * 0.38))));
     const growLimY1 = Math.min(y1 - 1, maxY + Math.max(2, Math.round(fh * 0.55)));
     const grown = new Uint8Array(MODEL_CELLS);
     const queue: number[] = [];
@@ -319,7 +322,13 @@ export function extractFacesFromTileLogits(
       for (const [nx, ny] of [[gx - 1, gy], [gx + 1, gy], [gx, gy - 1], [gx, gy + 1]] as const) {
         if (nx < growLimX0 || nx > growLimX1 || ny < growLimY0 || ny > growLimY1) continue;
         const nIdx = ny * MODEL_EDGE + nx;
-        if (grown[nIdx] || faceProb[nIdx]! < 0.16) continue;
+        if (grown[nIdx]) continue;
+        const nfp = faceProb[nIdx]!;
+        if (nfp < 0.16) {
+          if (!hasConfirmedContext || nfp < 0.05) continue;
+          const nOff = nIdx * 6;
+          if (softmaxClassProb(logits, nOff, 0b010100) >= 0.40 || softmaxClassProb(logits, nOff, 0b000010) >= 0.65) continue;
+        }
         grown[nIdx] = 1;
         queue.push(nIdx);
       }
@@ -327,9 +336,8 @@ export function extractFacesFromTileLogits(
     if (touchesInteriorSeam(gMinX, gMinY, gMaxX, gMaxY)) continue;
     const gfw = gMaxX - gMinX + 1;
     const gfh = gMaxY - gMinY + 1;
-    const grownFill = queue.length / Math.max(1, gfw * gfh);
 
-    // Pad slightly so forehead/eyes/chin are covered cleanly, then fill enclosed holes (eyes, glasses, mouth).
+    // Pad slightly so forehead/eyes/chin are covered cleanly, then close interior gaps (eyes, glasses, glare, mouth).
     const padX = Math.max(1, Math.round(gfw * 0.14));
     const padTop = Math.max(1, Math.round(gfh * 0.16));
     const padBot = Math.max(1, Math.round(gfh * 0.14));
@@ -348,26 +356,22 @@ export function extractFacesFromTileLogits(
         if (grown[row + cx]) compMask[dRow + (cx - bx0)] = 1;
       }
     }
-    // When shade, sunglasses, or facial hair leave holes inside a confirmed face, inscribe a smooth oval
-    // inside the unpadded grown face box (never the padded halo) so features stay covered without bloating onto collars.
-    if (grownFill < 0.58) {
-      const offX = gMinX - bx0;
-      const offY = gMinY - by0;
-      const ecx = offX + (gfw - 1) * 0.5;
-      const ecy = offY + (gfh - 1) * 0.5;
-      const erx = Math.max(1, gfw * 0.48);
-      const ery = Math.max(1, gfh * 0.48);
-      const yStart = Math.max(0, offY);
-      const yEnd = Math.min(bh - 1, offY + gfh - 1);
-      const xStart = Math.max(0, offX);
-      const xEnd = Math.min(bw - 1, offX + gfw - 1);
-      for (let my = yStart; my <= yEnd; my += 1) {
-        const dy = (my - ecy) / ery;
-        for (let mx = xStart; mx <= xEnd; mx += 1) {
-          const dx = (mx - ecx) / erx;
-          if (dx * dx + dy * dy <= 1) compMask[my * bw + mx] = 1;
-        }
+    // Faces are convex across eyes, nose, sunglasses and mouth: close horizontal spans (horseshoe glare/shadow gaps)
+    // and vertical spans (sunglasses bands) strictly inside the grown face pixels so masks never bloat onto collars.
+    for (let my = 0; my < bh; my += 1) {
+      const row = my * bw;
+      let lo = bw, hi = -1;
+      for (let mx = 0; mx < bw; mx += 1) {
+        if (compMask[row + mx]) { if (mx < lo) lo = mx; hi = mx; }
       }
+      for (let mx = lo + 1; mx < hi; mx += 1) compMask[row + mx] = 1;
+    }
+    for (let mx = 0; mx < bw; mx += 1) {
+      let lo = bh, hi = -1;
+      for (let my = 0; my < bh; my += 1) {
+        if (compMask[my * bw + mx]) { if (my < lo) lo = my; hi = my; }
+      }
+      for (let my = lo + 1; my < hi; my += 1) compMask[my * bw + mx] = 1;
     }
 
     // Close 1px gaps into immediate head/hair pixels, then fill interior background holes via `labelComponents`.

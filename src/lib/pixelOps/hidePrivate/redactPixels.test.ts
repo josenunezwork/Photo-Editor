@@ -275,6 +275,77 @@ describe('hidePrivate/redactPixels', () => {
     expect(coversPoint(272, 152)).toBe(true);
     expect(coversPoint(74, 110)).toBe(true);
     expect(coversPoint(224, 170)).toBe(true);
+
+    // Tilted lines must carry an oriented mask + 4-corner contour so off-diagonal corners stay untouched.
+    const upper = found.find((d) => d.mask && d.contours && d.rect.y <= 72);
+    expect(upper).toBeDefined();
+    expect(upper!.contours![0]).toHaveLength(4);
+    const patch = renderHiddenDetailsPatch(photo, [{
+      id: 'tilted-1',
+      kind: upper!.kind,
+      status: 'hidden',
+      rect: upper!.rect,
+      mask: upper!.mask!,
+      seed: 42,
+    }], 'solid', W, H)!;
+    // Top-right corner of the axis-aligned rect is far off-diagonal above the downward-sloping line -> must stay transparent.
+    expect(patch.rgba[(patch.width - 2) * 4 + 3]).toBe(0);
+    // Bottom-left corner is far off-diagonal below the downward-sloping line -> must stay transparent.
+    expect(patch.rgba[((patch.height - 2) * patch.width + 1) * 4 + 3]).toBe(0);
+  });
+
+  it('detects 18-degree tilted 3-character framed house plaques ("74B")', () => {
+    const W = 360;
+    const H = 260;
+    const photo = makeSolidBuffer(W, H, 52, 50, 48);
+    const cx = 180;
+    const cy = 126;
+    const angle = (18 * Math.PI) / 180;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    // Paint tilted white plaque 124x56 centered at (cx, cy)
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const u = (x - cx) * cosA + (y - cy) * sinA;
+        const v = -(x - cx) * sinA + (y - cy) * cosA;
+        if (Math.abs(u) <= 62 && Math.abs(v) <= 28) {
+          const off = (y * W + x) * 4;
+          photo.data[off] = 244;
+          photo.data[off + 1] = 244;
+          photo.data[off + 2] = 242;
+        }
+      }
+    }
+    // Paint 3 dark glyphs tilted along the same 18 deg baseline inside the plaque
+    const paintLocalRect = (u0: number, v0: number, uw: number, vh: number) => {
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          const u = (x - cx) * cosA + (y - cy) * sinA;
+          const v = -(x - cx) * sinA + (y - cy) * cosA;
+          if (u >= u0 && u <= u0 + uw && v >= v0 && v <= v0 + vh) {
+            const off = (y * W + x) * 4;
+            photo.data[off] = 22;
+            photo.data[off + 1] = 22;
+            photo.data[off + 2] = 22;
+          }
+        }
+      }
+    };
+    for (let i = 0; i < 3; i += 1) {
+      const u0 = -44 + i * 32;
+      paintLocalRect(u0, -14, 22, 4);
+      paintLocalRect(u0 + 18, -14, 4, 28);
+      if (i > 0) paintLocalRect(u0, -2, 22, 4);
+      if (i === 2) {
+        paintLocalRect(u0, -14, 4, 28);
+        paintLocalRect(u0, 10, 22, 4);
+      }
+    }
+    const found = detectTextAndPlates(photo.data, W, H, W, H, []);
+    const hit = found.find((d) => d.rect.x <= cx - 30 && d.rect.x + d.rect.w >= cx + 30 && d.rect.y <= cy && d.rect.y + d.rect.h >= cy);
+    expect(hit).toBeDefined();
+    expect(hit!.score).toBeGreaterThanOrEqual(1.5);
+    expect(hit!.mask).toBeDefined();
   });
 
   it('keeps high-certainty small oval faces on fine tiles in shade while rejecting context-free low-certainty blobs', () => {
