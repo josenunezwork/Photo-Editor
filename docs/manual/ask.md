@@ -38,7 +38,7 @@ moods.
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
 | Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise" |
 | Shape | "crop to a square", "crop to 4:5", "rotate it 3 degrees" |
-| Background | "white background", "light gray background", "blur the background" |
+| Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
 
 You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
