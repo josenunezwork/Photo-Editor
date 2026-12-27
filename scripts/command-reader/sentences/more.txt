@@ -824,3 +824,43 @@ dark mode please, it is late
 undoo
 unod
 uundo that
+
+# editor.tool.heal
+can it remove people
+can you remove people
+can i remove a person with this
+is it possible to erase people from a photo
+does it take strangers out of pictures
+can this app get rid of people
+could it remove somebody from a photo
+
+# editor.help.about-gimpshop-web
+which version do i have
+is this version 2
+
+# editor.filter.ripple
+ripples on the surface like in a pond
+
+# editor.view.toggle-zen-mode
+hide everything except the picture
+only the picture, no menus and no panels
+i want to see nothing but the photo on my screen
+take all the buttons away so only the image is left
+
+# editor.tool-options.crop.straighten
+the whole thing leans, set it upright
+it is all tilted, stand it up straight
+everything in the picture is slanting to one side
+the building leans a bit, put it upright
+
+# editor.tool.heal
+there is lint on the tablecloth, take it off
+get the crumbs off the table
+wipe that hair off the jacket
+remove the lint from the sweater
+
+# editor.edit.move-a-thing
+the cup is too far left
+the bottle sits too far to the right, bring it in
+the vase is too close to the edge, shift it over
+she stands too far on the side, move her in
