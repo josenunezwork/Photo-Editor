@@ -5194,3 +5194,1221 @@ title layout
 put CONGRATULATIONS on the photo in a nice arrangement
 add a 2 line headline design over the beach
 make a big welcome home title on the family picture
+
+# editor.layer.add-from-another-photo
+add from another photo
+borrow an object from a different picture
+take something from another shot and put it here
+lift a person out of another photo into this one
+bring an element over from a second image
+copy a thing from another picture by clicking it
+add someone from a different photo
+grab the dog from my other picture
+dad is missing from this group, take him from the other shot
+i want the balloon out of that picture floating in this one, only the balloon
+pick a thing in a second photo and have it blend into this scene
+only the cat from the other image, not its background
+the sky is fine here but the car i want is in another file
+put my friend next to me from a separate snapshot
+i click on an item elsewhere and it arrives here with matching light
+combine by taking just the bouquet from the second shot
+this scene needs the lamp from my other room picture
+move a subject across from one of my photos into this one
+extract one thing from a different file and settle it in here
+could you add the child from another photo into this one, please
+hi, my sister missed the picture, can you take her from a different one
+would you mind lifting the trophy from my other shot into this
+i have the perfect bird in another file, please bring it over
+please let me choose a second photo and click what to take
+could you borrow the chair from that other image and place it here, thanks
+add from anoter photo
+take persn from other pic
+addfromanotherphoto
+grab obejct from 2nd foto pls
+put dog frm other picture here
+please to add one thing of another photography
+i want take a person from other image
+how bring object from second photo
+extract from other picture and add
+borrow object
+lift from photo
+add from another
+take the 1 red bicycle from another photo
+bring the grandmother from the other group shot
+add the moon from my night picture
+
+# editor.layer.apply-layer-mask
+apply layer mask
+make the mask permanent
+bake the mask into the layer
+apply the mask
+commit the masked area
+merge mask with its layer
+burn in the mask
+fix the mask for good
+the hidden parts should be deleted now, i am sure of the mask
+turn what the mask hides into real transparency
+i dont need the mask thumbnail any more but keep the look
+the cut out edge is right, make those pixels truly gone
+get rid of the mask by actually erasing what it covered
+this layer should just be the visible shape from now on
+the black part of the mask can be thrown away for real
+finalize the hiding on this layer
+no more separate mask, fold it into the picture
+lock in the masked shape so it cannot be painted back
+make the layer itself look like this without any mask attached
+could you apply the layer mask, please
+hi, i am happy with my masking, can you make it permanent
+would you mind baking the mask into this layer
+i want a smaller simpler file, please apply the mask
+please commit the mask so the layer is just the cut out
+could you merge the mask into its layer, thank you
+aply mask
+apply teh layer msk
+applylayermask
+bake msk pls
+make mask permanet
+please to apply the mask on the layer
+i want the mask become part of layer
+how fix mask definitely
+delete hidden by mask forever
+apply mask
+bake mask
+commit mask
+apply the mask on layer 2
+apply the hair mask for good
+burn the sky mask into layer 4
+
+# editor.layer.copy-layer-position-css
+copy layer position as css
+copy the css for where this layer is
+get the layer's left and top in css
+clipboard the position styles
+copy position css
+grab css placement of the layer
+copy the layer coordinates as stylesheet rules
+css for this layer's box
+i want to put this element at the same spot on my web page
+give me the style lines that place it, no markup
+my developer needs where this sits, in stylesheet language
+let me paste the x, y, width and height as css
+i only need the css part of its placement, not html
+recreate the layer's spot in my style sheet
+the location of this piece, written as absolute positioning rules
+how far from the left and top it is, as code for styles
+copy the styling that would pin a box exactly here
+css rules matching the selected layer's place and size
+i am coding the layout and need this layer's measurements as css
+could you copy this layer's position as css, please
+hi, i am building a banner online, can you give me the placement css
+would you mind putting the layer's position styles on my clipboard
+i need only the stylesheet for where the button sits, please copy it
+please copy css describing this layer's location and size
+could you hand me the position rules for the selected layer, thanks
+copy layer postion css
+cpy css of position
+copylayerpositioncss
+get top left css pls
+css placment copy
+please copy the css of the place of layer
+i want position of layer in css code
+how take css coordinates
+copy stylesheet where is layer
+position css
+layer box css
+placement styles
+css for the layer at 120 px from left
+copy the logo's position as css
+css position of the 300x250 box
+
+# editor.layer.copy-layer-position-html
+copy layer position as html
+copy the html for this layer's box
+get positioned html markup
+clipboard an html element for this layer
+copy position html
+grab a div with the layer placement
+copy the layer as an html box
+html for where this layer sits
+i want a tag i can drop in my page that stands where this layer is
+give me the markup for the element, not the separate style rules
+my web page needs a placeholder block matching this piece
+let me paste an html element with the layer's spot written in it
+only the html side of its placement please
+a piece of markup representing this layer's rectangle
+i am building the page skeleton and want this as an element
+turn the layer's location into a tag i can paste
+a single block of markup that lands in the same place
+the developer asked for html of this item's position
+markup with the coordinates of the chosen layer
+could you copy this layer's position as html, please
+hi, can you give me the html element for where this layer is
+would you mind putting positioned markup for this layer on my clipboard
+i am mocking a web page, please copy the html box for this piece
+please copy an html snippet that places this layer
+could you hand me the markup for the selected layer's spot, thanks
+copy layer postion html
+cpy html of position
+copylayerpositionhtml
+get div of this layer pls
+html placment copy
+please copy the html of the place of layer
+i want position of layer in html code
+how take html for this box
+copy markup where is layer
+position html
+layer as div
+html box
+html div for the 728x90 layer
+copy the header layer's html box
+markup for the icon at the top right
+
+# editor.layer.copy-layer-position-html-and-css
+copy layer position html and css
+copy both markup and styles for this box
+get html plus css for the layer's place
+copy the full position snippet
+clipboard element and stylesheet together
+grab html and css of the layer placement
+copy position code, both kinds
+complete web snippet for this layer's spot
+i want to paste one thing into my page and have the box appear in place
+give me the tag and its styling together for where this sits
+my developer wants markup with matching style rules for this element
+everything needed to rebuild this rectangle on a website
+not one half, the whole code for the layer's location
+a ready snippet with the element and its absolute positioning
+i need both languages for placing this piece online
+so i can test the layout in a browser, copy the complete code of its spot
+the div and the css for this layer, in one paste
+web code, structure and style, matching the chosen layer's position
+the layer's place expressed as a full working fragment
+could you copy both html and css for this layer's position, please
+hi, i need a complete snippet to put this box on my site
+would you mind copying the markup along with the styles for this spot
+i am not a coder, please give me all the code for where it sits
+please copy the element plus stylesheet for the selected layer
+could you hand me the whole placement code, html with css, thanks
+copy position html css
+cpy html n css of layer spot
+copylayerpositionhtmlandcss
+get both codes position pls
+htm and css place copy
+please copy the html and also css of position
+i want all code of layer place
+how take the two codes of this box
+copy markup with style of location
+html and css position
+both codes box
+full snippet
+html+css for the 600 by 200 layer
+copy the button's spot as html and css
+both codes for the banner layer
+
+# editor.layer.copy-layer-stack-summary
+copy the layer list
+copy layer stack summary
+put the list of layers on the clipboard
+grab all layer names as text
+copy the layers overview
+get a report of the layer stack
+copy layer structure
+clipboard all the layer info
+i want to paste an outline of every layer into an email
+write out what is stacked in this file from top to bottom
+my colleague asks how i built it, send the list of layers as words
+i need the names and order of all layers for my notes
+not one layer, a rundown of all of them as text
+document the structure of this design so i can share it
+the whole layers panel, as something i can paste
+an inventory of the pieces in my composition
+i want to check my layer naming in a text editor
+list everything in the stack for the handover sheet
+the contents of the layers column, typed out for me
+could you copy a summary of all the layers, please
+hi, can you put the layer list on my clipboard for the client
+would you mind copying how the layers are arranged, as text
+i am writing instructions, please copy the whole stack outline
+please copy the names of every layer so i can paste them
+could you give me the layer rundown for my report, thank you
+copy layr list
+cpy layer stack
+copylayerstacksummary
+get all layrs names pls
+copy the sumary of layers
+please copy the list of all layers
+i want text with every layer name
+how copy the structure of layers
+copy resume of the stack
+layer list
+stack summary
+layer names text
+copy the list of all 22 layers
+paste my layer order into the ticket
+copy the layer outline of the menu design
+
+# editor.layer.copy-text-content
+copy the text
+copy the words
+copy this layer's text
+grab what the text says
+copy the wording
+put the caption words on the clipboard
+copy text content
+get the plain text out
+i want to paste the headline into an email, only the words
+i dont want to retype this paragraph, take the writing from the layer
+give me the letters as normal text, no styling
+the slogan on my design should go into a document
+let me reuse the sentence i typed here somewhere else
+the address written on the flyer, i need it as text to paste
+lift the wording off this text layer without removing it
+i want to spell check what i wrote in another program
+just the characters, not a picture of them
+copy what is written in the selected title
+so my friend can translate it, take the words
+could you copy the text from this layer, please
+hi, i need the words of my headline for the web page
+would you mind copying just the wording of this caption
+i made a typo somewhere, please copy the text so i can check it
+please put the plain words from the layer on my clipboard
+could you copy what the invitation text says, thank you
+copy txet
+cpy the words
+copytextcontent
+get teh wirting pls
+copy captoin text
+please copy the letters that are written
+i want the text of this layer only
+how copy words from the title
+take the phrase of the text
+copy words
+plain text
+copy caption
+copy the 3 lines of text
+copy the price text from layer 5
+copy the words of the red title
+
+# editor.layer.copy-text-css
+copy text css
+copy the font styles as css
+get css for this text
+clipboard the typography rules
+grab the type styling as stylesheet
+copy the text styles for the web
+css of this lettering
+copy the font settings in css
+i want my website headline to look like this, give me the style rules
+the font, size and color of this title, written for a style sheet
+my developer needs how the words are styled, not the words
+let me paste the typography into my theme file
+only the css, i already have the markup
+spacing and weight of this caption in web styling
+what makes this text look so, expressed as css
+i need the style declarations matching my heading
+so the button label online matches this one, copy its styles
+the lettering's appearance as rules i can paste
+stylesheet lines for the selected words
+could you copy the css for this text, please
+hi, i am matching a web font setup, can you give me the text styles
+would you mind putting the type css on my clipboard
+i like this heading, please copy its styling for my site
+please copy only the stylesheet part of this text layer
+could you hand me the font css for the caption, thanks
+copy text csss
+cpy font css
+copytextcss
+get style of letters pls
+txet css copy
+please copy the css of the writing
+i want font style in css code
+how take css of my title
+copy stylesheet of the words
+text css
+font styles
+type css
+css for the 48 px headline
+copy the styles of the white title
+css of the serif caption
+
+# editor.layer.copy-text-html
+copy text as html
+copy the html for this text
+get markup for the words
+clipboard the text as an html element
+grab the heading tags
+copy the text element for the web
+html of this lettering
+copy the words wrapped in html
+i want the sentence already inside tags for my page
+give me markup of the text, without the style sheet
+my page builder accepts html only, let me paste this caption
+i need the title as a web element, not plain words
+a tag holding what this layer says
+so i can drop the paragraph into my site's source
+the writing on the layer, marked up
+i have my own styles, only give me the structure of the text
+turn the headline into an element i can paste in code
+the developer asked for the html of the slogan
+this text as it would sit in a web document
+could you copy this text as html, please
+hi, can you give me the markup for my headline
+would you mind putting the html of this caption on my clipboard
+i am updating a page, please copy the text in tags
+please copy just the html version of the text layer
+could you hand me the element for these words, thanks
+copy text htm
+cpy html of words
+copytexthtml
+get txet in tags pls
+html of teh title copy
+please copy the writing in html
+i want text of layer as html code
+how take html of my words
+copy markup of the phrase
+text html
+heading markup
+words as element
+html for the 2 line headline
+copy the sale title as html
+markup of the footer text
+
+# editor.layer.copy-text-html-and-css
+copy text html and css
+copy both markup and styling of the text
+get html plus css for the words
+copy the full text snippet for the web
+clipboard the styled text as code
+grab element and font rules together
+copy text code, both kinds
+complete web version of this text
+i want to paste it into a page and see the same styled headline
+give me the words with tags and the looks with rules, all in one
+my developer wants the whole code to reproduce this title
+everything needed to rebuild this caption on a website, keeping it live text
+not half of it, markup together with typography styles
+a ready fragment that shows my slogan as it appears here
+i need real web text that matches, structure and styling
+so i can test the heading in a browser right away
+the div and the css for the writing, one paste
+full code for the lettering on this layer
+turn the styled words into a working snippet
+could you copy the html and css of this text, please
+hi, i need complete code so my headline looks the same online
+would you mind copying the markup along with the font styles
+i do not write code, please give me the whole snippet for this title
+please copy the text element plus its stylesheet
+could you hand me both codes for the caption, thank you
+copy text html css
+cpy html n css of txt
+copytexthtmlandcss
+get both codes of words pls
+htm css title copy
+please copy html and css of the writing
+i want all code for my text
+how take two codes from the text
+copy markup and style of phrase
+text html and css
+styled snippet
+both codes text
+html+css for the 64 px title
+copy the coral headline as full code
+both codes for the price tag text
+
+# editor.layer.copy-text-svg
+copy text as svg
+copy the svg of this text
+get vector markup for the words
+clipboard the lettering as svg
+grab svg code of the title
+copy the text in svg form
+svg for this caption
+copy words as scalable vector code
+i want the headline as a graphic that stays sharp at any size, on my clipboard
+give me the drawing code of this text for a vector program
+my sign maker asked for scalable code of the lettering
+let me paste the title into a vector design tool
+the words as an svg element i can put in a page
+i need text that will not blur when enlarged, as markup
+paste ready vector version of the writing
+not html, the svg kind, for this text layer
+the slogan should travel as shapes code i can paste
+turn my caption into an svg snippet on the clipboard
+for a laser engraving mock, copy the lettering as svg
+could you copy this text as svg, please
+hi, can you give me the svg code for my title
+would you mind putting a vector version of the words on my clipboard
+i am making a large banner, please copy the lettering as svg
+please copy the svg markup of the selected text
+could you hand me the caption in svg, thank you
+copy text svg pls
+cpy svg of words
+copytextsvg
+get vecter of txet
+svg teh title
+please copy the writing in svg format
+i want my text like vector code
+how take svg of letters
+copy vectorial text
+text svg
+svg lettering
+words as svg
+svg of the 200 px headline
+copy the monogram text as svg
+svg code of the round title
+
+# editor.layer.crop-layer-to-canvas
+crop layer to canvas
+cut off the layer parts outside the picture
+trim this layer to the canvas
+discard what hangs over the edges
+crop the overflowing layer
+clip the layer to the image bounds
+remove the off canvas pixels of this layer
+trim layer overflow
+my pasted picture sticks out past the edges, cut away the outside bits
+i moved it half off the page, delete the half nobody sees
+the hidden margins of this layer make the file heavy, chop them
+keep only what is visible inside the frame for this layer
+when i drag it later i dont want the outer parts coming back
+shave this layer so it ends where the picture ends
+there is stuff beyond the border on this one, get rid of it
+the oversized photo i placed should be no bigger than the page now
+throw away the overhang
+this layer is larger than the document, fix that by cutting
+i dont need the parts that fall outside the visible area
+could you crop this layer to the canvas size, please
+hi, my layer spills over the edge, can you trim the excess
+would you mind removing the parts of this layer you cannot see
+i want a tidy file, please cut the layer to the picture borders
+please discard the pixels of the selected layer beyond the canvas
+could you trim the big layer to fit inside the frame, thank you
+crop layr to canvas
+trim layer outisde pls
+croplayertocanvas
+cut off the overhangin part
+crop teh layer to page
+please to cut the layer at the border of image
+i want delete part of layer outside
+how trim layer to size of canvas
+remove what is out of the screen of this layer
+crop layer
+trim overflow
+layer to canvas
+trim the layer to the 1920x1080 canvas
+cut the tree layer at the picture edge
+crop the sticker hanging off the left side
+
+# editor.layer.crop-layer-to-selection
+crop layer to selection
+cut this layer down to the selected area
+trim the layer to my marked box
+keep only the selection on this layer
+crop just this layer around the selection
+clip the layer's pixels to the selection
+reduce the layer to what i selected
+crop one layer to the outline
+throw away the parts of this layer outside my rectangle, leave the other layers
+i marked a piece of the sticker, make the sticker only that
+only the current layer should lose its surroundings, not the whole photo
+everything on this layer beyond the marching ants can go
+i want the top picture smaller, just the part i boxed
+shave the selected layer to the shape i marked out
+the background stays big, this overlay shrinks to my selection
+keep the face on this layer and drop the rest of it
+chop the inserted photo to the area i drew
+the canvas must not change, only trim this layer to the selection
+discard what is not selected in the layer i am on
+could you crop this layer to the selection, please
+hi, i only want part of the added picture, can you trim that layer
+would you mind cutting the layer down to what i marked
+i selected the middle, please crop only this layer to it
+please reduce the current layer to the selected region
+could you trim the logo layer to my box, thank you
+crop layr to selecton
+trim only this layer to slection
+croplayertoselection
+cut layer to markd area pls
+crop teh layer by selection
+please to crop only the layer in the selected part
+i want layer keep just my selection
+how cut one layer not all photo
+reduce this layer to the chosen zone
+layer crop selection
+trim layer selection
+crop only layer
+crop layer 3 to the square i drew
+cut the flag layer down to the marked stripe
+crop the second photo layer to the oval
+
+# editor.layer.delete-layer
+delete this layer
+remove the current layer
+trash this layer
+get rid of the layer
+drop the selected layer
+erase this whole layer
+bin the active layer
+throw this layer away
+that sticker i added is on its own layer, take the whole thing out
+the text i put on top is wrong, remove that entire piece
+i dont want the thing i am working on any more, row and all
+this extra layer covers my photo, destroy it
+undoing is not what i mean, i want this one row gone from the list
+the second picture i placed should disappear completely
+take the highlighted entry out of the layers panel
+that copy i made is not needed, bin it
+kill the adjustment i have clicked on, the whole row
+scrap this overlay
+remove the piece i have picked, just that one
+could you delete this layer for me, please
+hi, i added something by mistake, can you remove that layer
+would you mind throwing away the layer i am on
+the list is cluttered, please get rid of the current one
+please remove the selected layer and its contents
+could you take this one layer out of the file, thank you
+delte layer
+remove thsi layr
+deletelayer
+trash teh layer pls
+del curent layer
+please to delete this one layer
+i want erase the layer completely
+how remove a layer from list
+eliminate the active layer
+delete layer
+bin layer
+remove layer
+delete layer 4
+remove the watermark layer i added
+trash the red rectangle layer
+
+# editor.layer.delete-layer-mask
+delete the layer mask
+remove the mask
+throw away the mask
+discard this mask
+get rid of the mask on this layer
+erase the mask and show everything
+trash the mask
+drop the mask
+the hidden parts should come back and the mask should be gone
+i messed up the masking, scrap it and start over
+show the whole layer again by removing what was hiding pieces of it
+that black and white thumbnail beside my layer, take it off
+i dont want any hiding on this layer any more
+the cut out went wrong, throw the mask out but keep the picture
+bin the mask, not the layer
+restore the full image by getting the mask out of the way for good
+my painting on the mask is useless, delete all of it with the mask
+i want the layer as it was before i masked it
+remove the stencil that covers parts of this photo
+could you delete the mask from this layer, please
+hi, the masking did not work out, can you remove the mask
+would you mind discarding the mask so the whole picture shows
+i want to try another way, please get rid of this mask
+please remove the layer's mask but leave the layer
+could you throw out the mask i made, thank you
+delte mask
+remve layer msk
+deletelayermask
+trash teh mask pls
+del mask of layr
+please to delete the mask of the layer
+i want remove mask and see all
+how take off the mask
+eliminate mask not layer
+delete mask
+remove mask
+scrap mask
+delete the mask on layer 2
+remove the mask from the sky layer
+throw away the portrait mask
+
+# editor.layer.delete-selected-layers
+delete the selected layers
+remove all picked layers
+trash these layers
+delete the highlighted ones
+bin the chosen layers
+get rid of the layers i picked
+erase multiple layers at once
+throw out the marked layers
+i clicked several rows, remove all of them together
+those three extra pieces i highlighted need to go
+all the layers i have shift clicked, away with them
+i picked a bunch in the list, clear that bunch out
+the old drafts are selected now, destroy them all
+remove every one i have marked but keep the others
+these few overlays are junk, delete them in one go
+i dont want to delete them one at a time, take the whole group i picked
+the rows that are lit up in the panel, get rid of those
+scrap these text and shape layers that i selected
+kill both of the layers i have chosen
+could you delete all the layers i selected, please
+hi, i picked the unwanted ones, can you remove them together
+would you mind trashing the highlighted layers
+i am tidying up, please get rid of the several layers i marked
+please remove each of the chosen layers from the file
+could you bin the ones i ticked in the layer list, thank you
+delte selected layers
+remove thees layrs
+deleteselectedlayers
+trash al picked ones pls
+del the slected layers
+please to delete the layers that i choose
+i want erase many layers together
+how remove the marked layers
+eliminate these layers
+delete picked
+remove selection of layers
+bin these layers
+delete the 5 layers i selected
+remove both selected text layers
+trash the 3 highlighted copies
+
+# editor.layer.focus-stack
+focus stack
+combine shots focused at different distances
+merge for full sharpness
+stack these for depth of field
+make everything sharp from several shots
+focus blend the selected layers
+join near and far focus
+focus merge
+in one photo the flower is sharp and in another the leaves, i want both sharp
+i took the same scene focusing front then back, make it crisp all over
+my macro shots each have only a slice in focus, put the slices together
+use the sharpest parts of each of the picked pictures
+the ring is blurry at one end in every shot, combine them so it is not
+i want the whole product in focus, i have frames for each part
+blend my bracket of focus points into one clear picture
+take the crisp bits from each layer and drop the soft bits
+front sharp, back sharp, middle sharp, three files, one result
+an insect too close for one focus, so merge the series
+all of it should be tack sharp using these versions
+could you focus stack the selected layers, please
+hi, i photographed a coin at several focus points, can you merge them
+would you mind combining these so everything is in focus
+i shot jewelry with shifting focus, please make one sharp image
+please stack the chosen shots to extend the sharp area
+could you merge my focus series, thank you
+focus stak
+focusstack
+stak for sharpnes pls
+merg focus shots
+focos stacking
+please to unite photos with different focus
+i want all sharp from many photo
+how join the focus of pictures
+make one with all parts in focus
+stack focus
+sharp merge
+depth stack
+focus stack these 5 macro shots
+merge 3 focus points of the watch
+stack 8 frames of the mushroom
+
+# editor.layer.less-noise
+reduce noise using several shots
+average my burst to remove grain
+merge shots for less noise
+stack these to clean the grain
+combine selected layers to lower noise
+noise reduction from multiple frames
+average the picked photos
+clean night shot from a burst
+i took eight quick pictures in the dark, use them all to get rid of the speckles
+my evening shots are grainy but i have five the same, merge them clean
+blend the repeated frames so the random dots cancel out
+i held the button and got a burst, make one smooth clear photo from it
+the same candle lit scene six times, combine for a cleaner one
+use the extra copies to calm down the grain instead of blurring
+these identical high iso shots should become one quiet picture
+one noisy frame is bad, several together should be better
+average out the fuzz across my chosen layers
+i want the stars without the grain, i shot a series of the sky
+join the burst so shadows stop crawling with color dots
+could you merge these shots to reduce the noise, please
+hi, i took a burst at the concert, can you make one clean picture
+would you mind stacking my four dim photos to remove grain
+i kept the camera still for several frames, please average them
+please combine the selected shots into a less grainy image
+could you use all these layers to lower the noise, thank you
+less noise stack
+averge the burst
+lessnoise merge
+stak shots remove grain pls
+merg 6 pics less noyse
+please to reduce noise with the many photos
+i want one clean photo from several dark ones
+how average pictures for no grain
+unite frames to take noise
+burst denoise
+average frames
+stack for noise
+average 4 night shots
+merge 8 frames to kill grain
+clean up the 5 selected indoor shots together
+
+# editor.layer.take-people-away
+take people away
+remove passers by using several shots
+erase tourists with multiple photos
+merge shots to get rid of moving people
+clear the crowd from my series
+remove what moved between frames
+empty the square using my burst
+take moving things out of the stack
+i shot the fountain several times while people walked past, give me it empty
+there were strangers in every picture but never in the same spot, combine them away
+i want the monument alone, i have five frames of it
+cars kept driving through, use all my shots to leave only the street
+the walkers change place in each photo, keep just what stays still
+use my three pictures of the hall to lose everyone moving through
+a clean view of the bridge without the folks crossing, from these layers
+my selected shots have cyclists in them, make them vanish by comparing
+make one picture of only the things that never moved
+the beach was busy, i took a series, now clear it
+blend the set so the people walking disappear
+could you remove the passers by using these selected shots, please
+hi, i took several photos of the cathedral, can you merge out the tourists
+would you mind clearing the moving people from my series
+i waited and shot many frames, please get an empty plaza from them
+please combine these layers so anyone who moved is gone
+could you take the crowd away using all four pictures, thank you
+take peple away
+remove tourist from shots
+takepeopleaway
+merg to erase walkers pls
+emty the street with burst
+please to remove the persons with several photos
+i want the place without people from my many pictures
+how delete moving persons using photos
+unite shots for take out humans
+erase the crowd
+remove walkers
+lose the passersby
+remove moving people from 6 shots
+empty the museum room using 3 frames
+clear the joggers from my 4 park photos
+
+# editor.layer.put-behind
+put it behind
+tuck this layer behind the person
+send this behind the subject
+place the text behind the mountain
+hide part of this behind an object
+slip it behind the thing in front
+layer the words behind the building
+put behind something in the photo
+i want the big title to run behind their head like a magazine cover
+the sticker should look like it is standing in back of the tree
+my headline covers the dog, i want the dog in front of the letters
+make the moon i added sit behind the roof, not on top of it
+let me click what stands in front so my graphic goes in back of it
+the balloon looks pasted on, it ought to peek out from behind the wall
+words partly covered by the car, that effect
+the added planet should rise from behind the hills
+i want the flag to appear further back than the statue
+the lamp post should overlap my text instead of the other way round
+tuck the shape in so the model is in front of it
+could you put this text behind the person, please
+hi, i would like my title to sit behind the skyline, can you do it
+would you mind placing this layer in back of the sofa in the photo
+i am making a poster, please let the runner overlap the lettering
+please slide this picture behind the object i will click
+could you make the number go behind the player, thank you
+put behnd
+txt behind persn
+putbehind
+place bhind the tree pls
+send teh logo behind man
+please to put the words at the back of the woman
+i want text go behind the object
+how make layer behind something in photo
+put after the person the letters
+behind subject
+tuck behind
+text behind
+put the big 30 behind the birthday girl
+put the word summer behind the palm
+slip the yellow arrow behind the van
+
+# editor.layer.merge-down
+merge down
+merge this layer with the one below
+combine with the layer underneath
+join these two layers
+squash it onto the next layer down
+merge into the layer beneath
+fuse with the lower layer
+glue this to the one under it
+the text should become part of the picture right under it
+press the current layer onto its neighbour below
+i only want these two stuck together, the rest stay separate
+the sticker and the layer it sits on should be one
+drop my painting strokes into the photo just underneath
+this retouch patch needs to sink into the layer under it
+reduce the list by one, joining the top item with the next
+combine the few i picked into one layer
+i dont want to flatten everything, just this and what is beneath
+stick the shadow onto the object layer below it
+make the upper one and the lower one a single piece
+could you merge this layer down, please
+hi, can you join this layer with the one directly under it
+would you mind combining the two, the current and the one below
+i am happy with the patch, please fuse it with the photo beneath
+please merge the selected layer into its lower neighbour
+could you press these two together, thank you
+merge donw
+mrge with below
+mergedown
+combin layer under pls
+join wiht lower layr
+please to unite this layer with the down one
+i want two layers become one, this and below
+how mix layer with the under
+merge to the inferior layer
+merge below
+join down
+ctrl e
+merge layer 3 into layer 2
+merge the title into the banner below it
+merge the 2 top layers
+
+# editor.layer.merge-exposure-fusion
+merge as hdr
+exposure fusion
+combine bracketed exposures
+blend dark and bright shots
+hdr merge the selected layers
+fuse different exposures
+make an hdr
+combine the bracket
+i took one dark, one normal and one bright, give me the best of all three
+the window is blown out in one shot and the room is black in another, blend them
+keep the sky from the darker photo and the shadows from the lighter one
+my bracketed shots of the interior need to become one balanced picture
+i want detail everywhere, i have the same view at different brightness
+join the under and over exposed frames
+the sunset series should turn into one with nothing clipped
+merge the picked layers so highlights and shadows both show
+three brightness levels of the same church, make one
+use each shot where it is exposed best
+high dynamic range from my selected pictures
+could you merge these exposures into an hdr, please
+hi, i bracketed the living room, can you fuse the shots
+would you mind blending my dark and bright versions together
+i am doing property photos, please combine the exposures
+please run exposure fusion on the chosen layers
+could you make one well lit image from these three, thank you
+merge hrd
+exposre fusion
+hdrmerge
+combin brackets pls
+blend dark n brigt shots
+please to merge the photos with different light
+i want hdr of my three pictures
+how fuse the exposures
+unite clear and dark photos
+hdr merge
+bracket blend
+fuse exposures
+hdr from 3 shots
+fuse the -2, 0 and +2 frames
+blend 5 exposures of the canyon
+
+# editor.layer.rasterize-text-layer
+rasterize text
+turn the text into pixels
+flatten this text layer
+convert type to image
+rasterise the words
+make the lettering paintable
+bake the text into pixels
+change text layer to normal layer
+i want to erase part of a letter but the eraser wont touch the words
+i need to paint on the title, make it ordinary picture stuff
+i am sure of the wording, it never needs to be typed again
+let me run a photo filter on these letters
+turn my headline into a plain image of itself
+the words should stop being editable and become dots
+i want to smudge the caption and it refuses because it is type
+freeze the lettering so fonts no longer matter
+so it looks right on a computer without my font, make it an image
+cut a piece out of the word, it has to be pixels first
+drop the text editing from this layer and keep the look
+could you rasterize the text layer, please
+hi, i want to distort my title by painting, can you turn it into pixels
+would you mind converting this caption to a normal image layer
+i am done editing the words, please bake them
+please rasterise the selected type so filters work on it
+could you make my text into a picture layer, thank you
+rasterize txet
+rastrize text layr
+rasterizetext
+txt to pixles pls
+make teh words an image
+please to convert the letters in pixels
+i want the text not editable, like image
+how change text layer to picture
+pixelate not, rasterize the writing
+rasterize type
+text to pixels
+bake words
+rasterize the 2nd headline
+turn the signature text into pixels
+rasterize the date caption on layer 6
+
+# editor.layer.commit-contents
+commit contents
+put the edited contents back
+apply my smart object changes
+save back to the parent document
+send the inner edits to the layer
+update the smart object with this
+finish editing contents and apply
+return the contents to the main file
+i am done working in the inside tab, send the result back where it came from
+the changes i made in the opened contents must show in the main picture now
+close this inner tab and update the layer it belongs to
+push what i fixed here into the original design
+the placed layer still looks old, bring over my edits
+i opened the layer on its own, now write it back
+take this version and put it inside the smart object again
+i want the parent to reflect what i did in this tab
+hand my inner changes over and finish
+the logo i tweaked in its own tab should replace the one in the poster
+conclude the contents editing, keeping it
+could you commit the contents back to the layer, please
+hi, i finished the edits inside the smart object, can you apply them
+would you mind sending these changes back to the main document
+i am ready, please write the contents into the original layer
+please update the parent layer from this tab
+could you put my inner work back into the design, thank you
+comit contents
+commit contnts pls
+commitcontents
+send back edtis to layer
+aply contents chnage
+please to put back the content in the main
+i want finish edit inside and return
+how save the smart object changes to parent
+give back the contents to layer
+commit edits
+apply contents
+send back
+put the contents back into layer 3
+update the mockup's label from this tab
+commit the 2 text fixes to the parent
+
+# editor.layer.edit-contents
+edit contents
+open the smart object
+edit what is inside this layer
+open the layer in its own tab
+change the smart object's contents
+go inside the smart object
+open contents
+edit the placed layer's source
+i cannot paint on this locked kind of layer, let me into it
+i want to work on the inside of it separately and keep place and size in the design
+take me into the protected layer so i can retouch the original
+the label inside this mockup needs changing, open it up
+let me see this layer alone in a new tab to fix it
+i need to get at the pixels wrapped inside the smart object
+double deep, open the thing that is nested in this layer
+there is a mistake within the placed artwork, let me correct it there
+show me what the smart object holds so i can alter it
+i want to modify the original that this layer is made from
+open up the wrapped layer for changes
+could you open the contents of this smart object, please
+hi, i need to fix something inside this layer, can you open it
+would you mind letting me edit what the smart object contains
+i am updating my mockup, please open the inner design
+please open this layer's contents in a separate tab
+could you take me inside the selected smart object, thank you
+edit contnets
+opne smart object
+editcontents
+go insdie layer pls
+edit teh smart obj
+please to edit the inside of the layer
+i want open the content of smart object
+how enter in the layer for edit
+modify what is in the object
+open nested layer
+edit inner
+go inside
+open smart object 2
+edit what is inside the screen mockup layer
+open the contents of the box label layer
+
+# editor.layer.rasterize-smart-object
+rasterize the smart object
+turn smart object into pixels
+remove the smart object protection
+convert it back to a normal layer
+rasterise smart object
+unwrap the smart object
+make this placed layer paintable
+change smart object to plain pixels
+the brush refuses this layer because it is a smart one, make it ordinary
+i want to paint directly on it without opening another tab
+i dont need the protection any more, let me erase on it
+this wrapped layer should become a regular picture layer
+remove that guard so tools work on the pixels
+i tried healing on the placed item and it said no, convert it
+make it stop being a smart object
+so filters and brushes go straight onto it
+drop the special container and keep the image
+the protected thing needs to be editable like any photo
+bake the smart layer into simple pixels
+could you rasterize this smart object, please
+hi, i cannot clone on this layer, can you turn it into pixels
+would you mind removing the smart object wrapper
+i am sure about the size, please make it a normal layer
+please convert the selected smart object to a pixel layer
+could you unlock it for painting by rasterizing, thank you
+rasterize smart obj
+rastrize smartobject
+rasterizesmartobject
+smart object to pixles pls
+remve smart protection
+please to convert the smart object in normal layer
+i want paint on the smart object directly
+how make smart layer to pixel
+quit the intelligent object, only image
+rasterize object
+unsmart it
+smart to pixels
+rasterize smart object 2
+turn the placed logo object into pixels
+rasterise the smart photo on layer 4
+
+# editor.layer.rasterize-vector-layer
+rasterize the shape
+turn the vector into pixels
+rasterise the vector layer
+convert shape to image
+make the shape paintable
+flatten this vector layer
+change the shape to a normal layer
+bake the path into pixels
+i want to erase a corner of my star but the eraser ignores shapes
+let me paint texture onto the circle i drew
+i am done adjusting the outline, make it ordinary picture dots
+my drawn arrow needs a photo filter and it will not take one
+stop treating this rectangle as an editable path
+i want to smudge the edge of the drawing shape
+the svg graphic should become a regular image layer
+turn my curve drawing into plain pixels
+freeze the geometry, i need to work on it like a photo
+clone over part of the shape, so it has to be pixels first
+drop the vector handles and keep what it looks like
+could you rasterize the vector layer, please
+hi, i want to paint on my shape, can you convert it to pixels
+would you mind turning this drawing into a normal layer
+i will not resize it again, please bake the vector
+please rasterise the selected shape layer
+could you make the path layer into an image, thank you
+rasterize vecter
+rastrize shape layr
+rasterizevector
+shape to pixles pls
+make teh path an image
+please to convert the form in pixels
+i want the shape not vector anymore
+how change drawing layer to image
+render the vectorial to normal
+rasterize shape
+vector to pixels
+bake path
+rasterize the 3 point triangle layer
+turn the blue hexagon into pixels
+rasterize the imported svg logo
+
+# editor.layer.stamp-selected
+stamp selected layers
+make a merged copy of the picked layers
+combine selected into a new layer, keep originals
+stamp the highlighted ones
+new layer from the chosen layers
+bake a copy of the selected layers
+merge picked to a new layer without removing them
+flattened duplicate of selection of layers
+i highlighted a few rows, give me one extra layer showing just those together
+join these three into a new one but leave the three where they are
+i want a combined version of only the layers i clicked, on top
+keep my pieces separate and also give me them as one
+a snapshot of just these chosen layers as a fresh layer
+so i can filter the group i picked without destroying it
+make one pixel layer out of my picks, originals untouched
+not everything, only what i have selected, stamped together
+a baked duplicate of these layers to experiment on
+press copies of the marked layers into a single new one
+collect the look of those i ticked into an additional layer
+could you stamp the selected layers into a new one, please
+hi, i need a merged copy of only the layers i picked
+would you mind combining my chosen layers while keeping them
+i may change my mind later, so stamp these rather than merge
+please create a new layer from the highlighted ones
+could you give me the picked layers as one extra layer, thank you
+stamp selcted
+stmp picked layrs
+stampselected
+new merged from slected pls
+copy merg of chosen ones
+please to make one new layer of the selected layers
+i want join chosen but not lose them
+how stamp only my selection of layers
+unite copy of marked layers
+stamp picked
+stamp selection layers
+merged duplicate picked
+stamp the 4 selected layers
+one new layer from both text layers i picked
+stamp the selected flower layers together
+
+# editor.layer.stamp-visible
+stamp visible
+new layer with everything i see
+merged copy of all visible as a layer
+stamp all visible layers
+put a flattened layer on top, keep the rest
+make one layer of the whole look without flattening
+stamp up everything shown
+composite everything onto a new layer
+i want to sharpen the whole result but keep my layers underneath
+add a layer on top that is a photograph of how it all looks now
+all the rows stay, plus one that holds the finished picture
+give me a baked version above the stack to work on
+the current appearance, as its own extra layer
+so a filter can hit everything at once and i can still go back
+everything that is switched on, copied into one new layer
+freeze the look into an additional layer at the top
+a safety snapshot of the visible design as a layer
+merge what shows but destroy nothing
+hidden ones left out, all else combined onto a fresh layer
+could you stamp the visible layers, please
+hi, i want one combined layer on top while keeping all the others
+would you mind making a layer that contains the whole visible image
+i am about to do final retouching, please stamp everything first
+please create a merged layer of what is shown, non destructively
+could you bake the current view into a new top layer, thank you
+stamp visble
+stmp all visible
+stampvisible
+new layr from all i see pls
+merg copy on top keep others
+please to make a new layer with all visible
+i want one layer of everything but not delete
+how stamp the whole picture to new layer
+impression of the visible in new layer
+stamp all
+visible stamp
+merged layer above
+stamp the 10 visible layers on top
+stamp the whole collage as a new layer
+one top layer of the finished menu

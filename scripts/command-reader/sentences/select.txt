@@ -837,3 +837,171 @@ rotate selection only
 rotate the selection 15 degrees to match the frame
 widen only the rectangle selection around the door
 tilt the selection outline over the laptop screen
+
+# editor.select.delete-saved-selection
+delete a saved selection
+remove the stored selection
+get rid of a saved outline
+erase a named selection
+throw away a saved mask shape
+drop one of my stored selections
+delete saved marquee
+bin the selection i saved
+the outline i stored last week is wrong, take it out of the list
+i kept a selection called sky and dont need it any more
+one of my eight saved slots is junk, free it up
+remove the remembered area from this file
+the list of stored selections has one too many, delete it
+that lasso shape i named and kept should be discarded
+i want the old saved selection gone so i can store a new one
+forget the outline of the face that i saved
+scrap the kept selection, not the current one on screen
+the named region i made earlier is useless now
+clean a stored selection out of the document
+could you delete the saved selection for me, please
+hi, i saved an outline by mistake, can you remove it
+would you mind getting rid of one of my named selections
+i need room for another, please discard a saved selection
+please remove the stored selection from this photo
+could you throw out the selection i named earlier, thank you
+delte saved selection
+remve stored slection
+deletesavedselection
+trash the savd marquee pls
+del named selction
+please to delete one selection that i saved
+i want erase the kept selection
+how remove selection from the saved list
+eliminate the memorised selection
+delete saved selection
+remove stored outline
+drop saved area
+delete the 2nd saved selection
+remove the saved selection named window
+throw away the stored door outline
+
+# editor.select.manage-saved-selections
+manage saved selections
+show my saved selections
+edit the stored selections list
+rename a saved selection
+open the selection library
+view named selections
+organize my saved outlines
+saved selections settings
+i want to see which areas i have stored in this file
+one of my kept outlines has a silly name, let me change it
+where is the list of selections i saved earlier
+let me look through the stored shapes and tidy their names
+i cannot remember what i called them, show them all
+open the place where the eight saved ones live
+i want to review what selections this photo carries
+my named regions need sorting out, i will decide one by one
+call the selection i stored something more sensible
+let me check the saved masks before i remove any
+bring up the dialog for stored selections
+could you open the saved selections manager, please
+hi, i would like to rename the outlines i kept
+would you mind showing me all the selections i have saved
+i am tidying this file, please let me review the stored selections
+please bring up the list where i can rename or remove them
+could you take me to my saved selections, thank you
+manage saved selecton
+saved slections list
+managesavedselections
+renme stored selction pls
+show my savd ones
+please to show the selections that i saved
+i want administrate the saved selections
+how see the list of kept selection
+control the memorised selections
+saved selections
+stored outlines
+rename selections
+check my 8 saved selections
+rename selection 1 to roof
+list the outlines stored for this portrait
+
+# editor.select.sky
+select the sky
+pick the sky
+mark the sky area
+select sky
+find the sky and select it
+grab the sky
+make a selection of the sky
+outline the sky
+i want only the blue part above everything highlighted
+put the marching ants around the clouds and the air, not the buildings
+i need to change just what is above the horizon, mark it
+everything up there down to the treetops should be picked
+the grey overcast part needs to be chosen so i can work on it
+choose the heavens but leave the roofs alone
+i want the background above the mountains selected
+isolate the clouds for me as a selection
+the top of the picture where it is air, grab that region
+mark out the sunset colors above the city without my subject
+find where the sky ends and select up to there
+could you select the sky for me, please
+hi, i want to darken the sky, can you mark it first
+would you mind picking out the clouds around the church tower
+i am editing a landscape, please select just the sky
+please put a selection on everything that is sky in this shot
+could you outline the sky between the branches, thank you
+selct sky
+slect the skye
+selectsky
+pick clouds area pls
+mark teh sky
+please to select the heaven of the photo
+i want choose only sky part
+how mark the sky alone
+take the sky in selection
+sky selection
+grab sky
+choose clouds
+select the blue sky above the 2 towers
+mark the orange evening sky
+select the sky behind the windmill
+
+# editor.select.sam2
+select an object with sam
+click to select a thing precisely
+sam object select
+use the local model to select an object
+select object with sam 3.1
+smart object pick with prompts
+point at it and select with sam
+run sam on this object
+i want to click a thing and have my local model trace it exactly
+use the segmentation model running on my computer to outline the dog
+let me give it points on the object and check the outline it proposes
+the basic select misses the fine shape, use the big local model
+i paired the service on my machine, now pick out the chair with it
+draw a box around the item and let the model find its exact edge
+i want to say which thing with clicks and review the candidate before accepting
+trace one particular object among many similar ones using sam
+the advanced local object finder, for the bicycle
+mark include and exclude spots and let the model work out the object
+a precise cut line around that one vase from my local model
+could you select this object using sam, please
+hi, i want the local model to pick out the guitar, can you start that
+would you mind using sam so i can point to what i mean
+i have the local service ready, please let me select an object with it
+please open the object selector that works with clicks and boxes
+could you trace the statue with the sam model, thank you
+sam selct
+sam objct pls
+samobject
+use sam3 on the cup
+selct with local modle
+please to select object with the sam model
+i want point the thing and sam choose it
+how use sam for select
+take object by the local intelligence
+sam object
+sam 3.1
+sam pick
+sam select the 3rd bottle
+use sam on the red backpack
+sam outline of the horse on the left

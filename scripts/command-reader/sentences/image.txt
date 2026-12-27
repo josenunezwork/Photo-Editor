@@ -799,6 +799,40 @@ crop to marquee
 crop to the selected 500 px square
 crop down to the selected window on the house
 use my selection around the butterfly as the new frame
+cut the picture down to what i selected
+trim the image to the marked area
+keep only the selected part
+make the canvas fit the selection
+crop to the box i drew
+reduce the photo to the selected region
+i drew a rectangle, throw away everything outside it
+the picture should end where my marching ants are
+i only want the bit i marked, as the whole image
+everything around what i circled should be gone, smaller photo
+shrink the frame to hug the thing i selected
+i selected the face, make that the entire picture
+lose the surroundings and keep my chosen area
+cut the edges off up to the outline i made
+my selection is exactly the framing i want
+make the document the size of the marked box
+chop away the rest of the photo outside the selection
+could you crop the photo to my selection, please
+hi, i have selected the good part, can you cut everything else away
+would you mind trimming the image to the area i marked
+i framed it with the marquee, please make that the picture
+please crop the whole image to the region i chose
+could you reduce the canvas to what is selected, thank you
+crp selection pls
+cut pic to slected part
+keep only the slection
+please to crop the image in the selected zone
+i want keep just the marked part of photo
+how cut the photo by selection
+reduce image to my choose area
+trim to selection
+crop to the 1200 by 800 area i selected
+crop to the window i marked
+crop the whole photo to the selected dog
 
 # editor.image.crosshatch-sketch
 crosshatch sketch
@@ -1199,6 +1233,43 @@ collapse layers
 flatten the 12 layer poster
 flatten the whole postcard design with its captions
 merge the birthday collage down into one picture
+flatten everything
+merge the whole document into one layer
+squash all layers down
+collapse the layers to a single one
+bake the whole picture
+make it one layer for good
+flatten the file
+i have too many layers and never want to change them again
+press everything together into a plain picture
+the whole stack should become a single flat photo
+i want no layers left, just the image
+glue the text, stickers and photo down permanently
+this document is heavy with layers, make it simple
+combine absolutely everything, hidden stuff need not survive
+i am finished editing, turn it all into one solid background
+end with just one row in the layers list, the picture
+fuse the entire design so nothing can slide around
+get rid of the layer structure but keep the look
+could you flatten the image for me, please
+hi, i want one single layer out of this whole document
+would you mind merging all of it into a flat picture
+i am done with the design, please squash every layer together
+please collapse the whole file into one layer
+could you bake everything down, thank you
+flatten evrything pls
+flattenimage
+merg all in one layer
+squash teh layers
+please to flatten all the picture
+i want all layers become only one
+how make the image without layers
+press all layer to single
+flatten all
+squash layers
+flatten all 30 layers
+flatten the collage
+make my 8 layer flyer one layer
 
 # editor.image.flip-horizontal
 flip horizontally

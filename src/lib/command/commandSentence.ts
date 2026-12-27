@@ -3,7 +3,7 @@ import type { PaletteCommand } from './commandPaletteCore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { PHOTO_REGIONS } from './searchWords';
 import { searchPhraseKey, searchPhraseTargets } from './searchWishes';
-import { offerWithLearned } from './learned/learnedCommands';
+import { offerWithLearned, surelyMeansACommand } from './learned/learnedCommands';
 
 /**
  * Which commands a sentence names. The words belong to the commands: titles, menu keywords, `commandAliases` and
@@ -156,15 +156,16 @@ const UNHEARD = 2.5;
 
 /** The commands a sentence means, likeliest first, at most three; none when they only sound alike. */
 export function readCommandSentence(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
-  return offerWithLearned(commands, sentence, readNamedCommands(commands, sentence));
-}
-
-/** The commands these words name in the tables. */
-function readNamedCommands(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   let plain = stripConversationalEdgesV1(sentence);
   for (let before = ''; before !== plain;) { before = plain; plain = stripConversationalEdgesV1(plain.replace(ASKING, '')); }
   plain = plain.replace(REASON, '');
-  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) || SENDS.test(plain) || FILE_NAME.test(plain) || TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
+  if (!plain || REFUSES.test(plain) || ONE_MORE.test(plain) && !surelyMeansACommand(sentence) || SENDS.test(plain) || FILE_NAME.test(plain)) return [];
+  return offerWithLearned(commands, sentence, readNamedCommands(commands, plain));
+}
+
+/** The commands these words name in the tables. */
+function readNamedCommands(commands: readonly PaletteCommand[], plain: string): PaletteCommand[] {
+  if (TELLS.test(plain) && (/^(?:the|this|that)\b/u.test(plain) || !VERBS.has(wordsIn(plain)[0] ?? '')) || plain.length > 160) return [];
   const { names, namesWith, known, all: everyWord, titled, weightOf, vocabulary } = commandWords(commands);
   const isKnown = (word: string) => SAME_WORD.has(word) || everyWord.has(word);
   let slips = 0;

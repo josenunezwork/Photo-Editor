@@ -798,3 +798,45 @@ advanced workspace
 switch from Essentials to Pro
 show all the tools, not just the main dozen
 set up the pro layout for editing 200 wedding shots
+
+# editor.view.copy-navigator-view-summary
+copy the view info
+copy navigator summary
+put the zoom and position on the clipboard
+grab the current view details as text
+copy the zoom level report
+copy navigator view
+get the viewport facts
+clipboard what part is on screen
+i want to tell someone exactly where i am zoomed in, as text to paste
+write down the magnification and the visible region for pasting
+my colleague should look at the same spot, give me the view figures
+i need the navigator's information as words
+the zoom percent and which area i see, on my clipboard
+not the pixels, a description of my current viewing window
+a note of how far in i am and where, to put in a bug report
+the little map's readout, hold it for pasting
+so i can return there later, copy the view position as text
+describe what portion of the picture the screen is showing
+paste ready data about my pan and zoom
+could you copy the navigator view summary, please
+hi, can you give me the zoom and position so i can share them
+would you mind copying the details of what i am looking at
+i am reporting a flaw, please copy where the view currently is
+please put the navigator readout on my clipboard
+could you copy the viewing figures for my reviewer, thank you
+copy navigater summary
+cpy zoom info
+copynavigatorview
+get veiw postion text pls
+zoom n pan summary copy
+please copy the information of the view
+i want text of zoom and where i look
+how copy data of navigator
+copy resume of the visualisation
+view summary
+zoom report
+navigator info
+copy that i am at 400% near the top left
+paste the view details at 200 percent
+copy the viewport numbers for the eye close up

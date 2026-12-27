@@ -4,22 +4,20 @@
  *   … --check                                                writes nothing, only prints how it reads the held-back sentences
  * One sentence in five of every command is held back: never trained on, only to measure and to set the thresholds.
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { COMMAND_PHRASES, commandAliasTitle } from '@/lib/command/commandAliases';
 import { searchPhraseKey, searchPhraseTargets } from '@/lib/command/searchWishes';
 import { guessCommands, openCommandReader, readerPlaces, readerWords, type CommandReader } from '@/lib/command/learned/commandReader';
 import { packCommandReader } from './packCommandReader';
+import { readSentences, sameAction, type Said } from './sentences';
 
 const setting = (name: string, value: number): number => Number(process.env[name] ?? value);
-const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 12), RATE = setting('RATE', 0.5), TITLES = setting('TITLES', 1), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), RARE = setting('RARE', 0), DROP = setting('DROP', 0.5);
+const PLACES = setting('PLACES', 16_384), WIDTH = setting('WIDTH', 48), ROUNDS = setting('ROUNDS', 12), RATE = setting('RATE', 0.5), TITLES = setting('TITLES', 1), CHANGED = setting('CHANGED', 0.6), SWAP = setting('SWAP', 0.5), RARE = setting('RARE', 0), DROP = setting('DROP', 0.5), RARE_SKIP = setting('RARE_SKIP', 0.5);
 const FILE = new URL('../../src/lib/command/learned/commandReader.bin', import.meta.url);
 
-/** Two commands for one and the same action: one answer, under the plainer title. */
-const TWINS: Readonly<Record<string, string>> = {
-  'editor.edit.step-backward': 'editor.edit.undo', 'editor.edit.step-forward': 'editor.edit.redo', 'editor.tool.transform': 'editor.edit.free-transform',
-};
-const sameAction = (id: string): string => TWINS[id] ?? id.replace(/^editor\.window\.focus-(.+)-panel$/u, 'editor.window.go-to-$1-panel');
+/** Hardly anybody asks for these; in doubt it is the everyday command with nearly the same words. */
+const RARELY_ASKED = /copy-.*(?:summary|status|css|html|svg|pack|prompt|tokens?|percent)|-percent$|palette|automation-recipe|try-sample|openraster|contrast-|snap-layer-to-selection|layer-to-selection|layer-bounds|sam2|copy-contrast/u;
 
 let seed = 20_261_226;
 /** Always the same row of numbers between 0 and 1. */
@@ -31,15 +29,7 @@ function chance(): number {
 }
 const pick = <T>(items: readonly T[]): T => items[Math.floor(chance() * items.length)]!;
 
-interface Said { readonly text: string; readonly id: string }
-const taught: Said[] = [], heldBack: Said[] = [];
-const folder = new URL('./sentences/', import.meta.url);
-for (const name of readdirSync(folder).filter(name => name.endsWith('.txt')).sort()) {
-  let id = '', count = 0;
-  for (const line of readFileSync(new URL(name, folder), 'utf8').split('\n')) {
-    if (line.startsWith('# ')) { id = line.slice(2).trim(); count = 0; } else if (line) { (count % 5 === 3 ? heldBack : taught).push({ text: line, id: sameAction(id) }); count += 1; }
-  }
-}
+const { taught, heldBack } = readSentences();
 const names: Said[] = PINNED_EDITOR_COMMANDS.flatMap(({ id, title, group }) => [title, ...(COMMAND_PHRASES[commandAliasTitle(title)] ?? []),
   ...searchPhraseTargets(searchPhraseKey(group, title)).filter(({ place }) => place === 0).map(({ phrase }) => phrase)].map(text => ({ text, id: sameAction(id) })));
 
@@ -67,6 +57,8 @@ function changed(text: string): string {
   if (chance() < 0.25) said = `${pick(BEFORE)} ${said}`;
   if (chance() < 0.12) said = `${said} ${pick(AFTER)}`;
   if (chance() < SWAP) said = said.replace(/[a-z]+/gu, word => THINGS.has(word) && chance() < 0.7 ? pick(THING_LIST) : word);
+  // Any amount will do; the few that name a command of their own ("90 degrees", "3:2", "75%") stay.
+  if (chance() < SWAP) said = said.replace(/(?<![\d.:#])\d+(?![\d.:]| ?(?:by|x|×|to|\/) ?\d)/gu, number => /^(?:1|2|3|4|5|9|13|16|18|25|50|75|90|100|180|270)$/u.test(number) ? number : String(Math.max(6, Math.round(Number(number) * (0.5 + chance())))));
   const words = said.split(' ');
   if (words.length > 3 && chance() < 0.5) said = words.filter(() => chance() > 0.15).join(' ') || said;
   for (let slips = chance() < 0.3 ? 1 + Math.floor(chance() * 2) : 0; slips > 0; slips -= 1) said = slip(said);
@@ -93,6 +85,7 @@ function train(examples: readonly Said[]): CommandReader {
     let loss = 0;
     for (const one of order) {
       const { text, id } = examples[one]!;
+      if (RARE_SKIP > 0 && RARELY_ASKED.test(id) && chance() < RARE_SKIP) continue;
       const want = numberOf.get(id)!;
       // Some places are left out each time, so that no answer hangs on one word alone.
       const found = readerPlaces(readerWords(chance() < CHANGED ? changed(text) : text), PLACES).filter(() => chance() >= DROP);
@@ -141,6 +134,8 @@ function report(reader: CommandReader): void {
   const count = (of: typeof guesses, test: (one: (typeof guesses)[number]) => boolean) => `${(of.filter(test).length / Math.max(1, of.length) * 100).toFixed(1)}%`;
   const commands = guesses.filter(({ said }) => !said.id.startsWith('none.')), quiet = guesses.filter(({ said }) => said.id.startsWith('none.'));
   console.log(`held back: ${commands.length} for commands, first ${count(commands, ({ said, guess }) => guess[0]?.id === said.id)}, among three ${count(commands, ({ said, guess }) => guess.slice(0, 3).some(({ id }) => id === said.id))}; ${quiet.length} for none, quiet ${count(quiet, ({ guess }) => guess[0]?.id.startsWith('none.') === true)}, same kind ${count(quiet, ({ said, guess }) => guess[0]?.id === said.id)}`);
+  const everyday = commands.filter(({ said }) => !RARELY_ASKED.test(said.id));
+  console.log(`  everyday commands: ${everyday.length}, first ${count(everyday, ({ said, guess }) => guess[0]?.id === said.id)}`);
   if (process.env.ERRORS) for (const { said, guess } of guesses) if (guess[0]!.id !== said.id) console.log(`E ${guess[0]!.share.toFixed(2)} ${said.id.replace('editor.', '')} -> ${guess.slice(0, 3).map(({ id, share }) => `${id.replace('editor.', '')} ${share.toFixed(2)}`).join(', ')} | ${said.text}`);
   for (const least of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) {
     const offered = guesses.filter(({ guess }) => !guess[0]!.id.startsWith('none.') && guess[0]!.share >= least);

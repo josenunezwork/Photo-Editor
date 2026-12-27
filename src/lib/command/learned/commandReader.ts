@@ -3,9 +3,6 @@
  * It sees the words and nothing else, answers only with ids of its closed list, and runs nothing.
  */
 
-/** The answers that name no command. `picture`: something new in the photo. `draft`: light and color. `cannot`: no job of the app. */
-export const NO_COMMAND = ['none.question', 'none.talk', 'none.picture', 'none.draft', 'none.cannot'] as const;
-
 export interface CommandReader {
   readonly ids: readonly string[];
   readonly places: number;

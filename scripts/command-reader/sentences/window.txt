@@ -1277,3 +1277,87 @@ keyboard into scopes
 tab focus to Scopes without the mouse
 put the focus ring on the box with 4 graphs
 screen reader focus to the Scopes section
+
+# editor.window.copy-workspace-summary
+copy the workspace summary
+copy my panel setup as text
+put the workspace details on the clipboard
+grab a report of my layout
+copy which panels are open
+get the interface setup as text
+copy workspace info
+clipboard the screen arrangement
+i want to paste how my editor is laid out into a support message
+write down which panels and guides i have switched on, for pasting
+a friend wants to set theirs up like mine, give me the list
+i need a text description of my working area, not of the picture
+the arrangement of rulers, panels and mode as words
+document my setup so i can rebuild it on another computer
+help desk asks what my screen configuration is, let me send it
+essentials or pro and what is showing, hold that for pasting
+note my current workbench settings on the clipboard
+tell them how i have arranged the app by copying it
+the summary of my desk layout in the editor, please
+could you copy the workspace summary, please
+hi, can you put a description of my panel layout on the clipboard
+would you mind copying how my interface is configured
+i am writing a training note, please copy my workspace setup
+please copy the report of which panels i am using
+could you give me my layout as text, thank you
+copy workpsace summary
+cpy panel layout info
+copyworkspacesummary
+get my layuot text pls
+workspace sumary copy
+please copy the information of my work area
+i want text of the panels that are open
+how copy my configuration of screen
+copy resume of the workspace
+workspace summary
+layout report
+panel setup text
+copy the setup with 4 panels open
+paste my pro layout details into the email
+copy the workspace state on this 1440 screen
+
+# editor.window.reset-workspace
+reset the workspace
+restore the default layout
+put the panels back
+reset the interface
+default panel arrangement
+start the layout over
+undo my panel changes
+reset the screen setup
+the panels are a mess, put everything where it was at the start
+i moved things around and now i cannot find anything
+my rulers, guides and side boxes are all over, bring back the original look of the app
+forget how i arranged the window and give me the factory one
+i closed something on the side and want it all as on day one
+the editor looks strange since my kid clicked around, tidy it
+throw out my custom layout, photos can stay as they are
+make the toolbars and panels like a fresh install
+the screen is crowded with things i opened, go back to normal
+i want the clean standard view of the app again
+drop my saved arrangement of the work area
+could you reset the workspace for me, please
+hi, i lost the layers panel somewhere, can you restore the default layout
+would you mind putting the interface back to how it began
+i am lending the computer, please reset my panel arrangement
+please return all the panels to their original places
+could you clear my layout changes, thank you
+reset workpsace
+restor default panles
+resetworkspace
+put pannels bak pls
+rest the layuot
+please to restore the screen as the beginning
+i want the panels like original
+how return the workspace to default
+reorder my work area to initial
+reset layout
+default panels
+restore workspace
+reset the 6 panels i dragged around
+get the right side column back to normal
+reset rulers and guides to the start setup
