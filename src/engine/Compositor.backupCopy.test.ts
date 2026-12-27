@@ -720,6 +720,7 @@ describe('Compositor demand-paged backups and whole-drawable writers', () => {
       installLayerPixelsChecked: () => true,
       resources: {
         getTexture: (id: string) => textures.get(id) ?? null,
+        textureAsItIs: (id: string) => textures.get(id) ?? null,
         getMask: (id: string) => masks.get(id) ?? null,
         createLayerTexture: (id: string) => { const tex = makeTex(id); textures.set(id, tex); tileStore.set(id, [-1, -1]); return tex; },
         createMaskBackupTexture: (id: string) => { const tex = makeTex(id); textures.set(id, tex); tileStore.set(id, [-1, -1]); return tex; },

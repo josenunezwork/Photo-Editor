@@ -14,16 +14,20 @@ export interface LayerExchangeHost {
   /** Disposed, or without its graphics context. */
   gone(): boolean;
   copyTexture(source: Texture, destination: Texture): void;
-  /** Gives copies that are still filled on demand their pixels before either id changes. */
-  completeCopies(layerId: string, copyId: string): void;
-  /** From here on `copyId` is filled from the layer: a part before the layer changes there, the rest when it is asked for. */
+  /** Gives the copies that are still filled from the layer their pixels before it changes: all, or only those of a brush stroke. */
+  completeCopies(layerId: string, which?: 'stroke'): void;
+  /** From here on `copyId` is filled from the layer: before the layer changes, or when somebody asks for the copy. */
   fillOnDemand(copyId: string, layerId: string): void;
+  /** Fills a copy now. Throws when the graphics card refuses; the copy then stays on demand. */
+  fill(copyId: string): void;
+  /** The copy an Undo or Redo here left to be filled from the layer; there is never more than one. */
+  filledFrom(layerId: string): string | undefined;
+  noLongerFilled(copyId: string): void;
   /** How `copyId` is filled: not on demand, by a brush stroke, or by an Undo or Redo here. */
   filledBy(copyId: string): 'stroke' | 'step' | null;
   whenIdle(): Promise<void>;
   sourceRevision(id: string): number;
   bumpSourceRevision(id: string): void;
-  dispose(id: string): void;
 }
 
 /**
@@ -52,19 +56,58 @@ export class LayerExchange {
   }
 
   /** The layer and one of its copies exchange their pixels, and what is known of where those are visible. */
-  exchange(layerId: string, copyId: string, heldId?: string): boolean {
+  exchange(layerId: string, copyId: string): boolean {
+    const { host } = this, { resources } = host;
+    const layer = resources.textureAsItIs(layerId), copy = resources.textureAsItIs(copyId);
+    if (host.gone() || layerId === copyId || !layer || !copy || !sameStorage(layer, copy)) return false;
+    if (host.filledBy(copyId)) host.fill(copyId);
+    host.completeCopies(layerId);
+    return this.swap(layerId, copyId);
+  }
+
+  /**
+   * Undo and Redo: the layer takes the kept copy itself, so there is nothing to copy or check, and the copy is made again
+   * from it on the texture the layer had, once the card is idle. Null when this cannot be done; nothing has changed then.
+   */
+  takeKept(copyId: string, layerId: string): boolean | null {
+    const { host } = this, { resources } = host;
+    if (!host.readback || copyId === layerId || host.gone() || resources.isLayerResourcePaged(copyId) || resources.isLayerResourcePaged(layerId)
+      || host.filledBy(copyId) === 'stroke') return null;
+    // Still filled from this very layer: the layer has not changed since it took this copy.
+    if (host.filledFrom(layerId) === copyId) return true;
+    if (host.filledBy(copyId)) host.fill(copyId);
+    const kept = resources.textureAsItIs(copyId), replaced = resources.textureAsItIs(layerId);
+    if (!kept || !replaced || !sameStorage(kept, replaced)) return null;
+    // Pressed again before the last copy was made: that copy takes the pixels the layer has, so no press waits or is refused.
+    this.leaveToCopy(layerId);
+    if (!this.swap(layerId, copyId, copyId)) return null;
+    host.fillOnDemand(copyId, layerId);
+    const known = host.pixelBounds.get(layerId);
+    if (known) this.noteBounds(copyId, known.box);
+    void this.makeCopyAgain(copyId, layerId);
+    return true;
+  }
+
+  /** The copy that is filled from this layer takes the layer's own pixels. The layer must be replaced or let go right after. */
+  leaveToCopy(layerId: string): void {
     const { host } = this;
-    if (host.gone()) return false;
-    host.completeCopies(layerId, copyId);
-    const ids = [layerId, copyId] as const;
+    host.completeCopies(layerId, 'stroke');
+    const copyId = host.filledFrom(layerId);
+    if (copyId === undefined || host.gone()) return;
+    host.noLongerFilled(copyId);
+    this.swap(layerId, copyId, copyId);
+  }
+
+  /** `heldId` is held for History: the same picture as before, so nobody who counts its changes may see one. */
+  private swap(layerId: string, copyId: string, heldId?: string): boolean {
+    const { host } = this, ids = [layerId, copyId] as const;
     const boxes = ids.map(id => {
-      const known = host.pixelBounds.get(id), texture = host.resources.getTexture(id);
+      const known = host.pixelBounds.get(id), texture = host.resources.textureAsItIs(id);
       return known && texture && known.texture === texture && known.revision === host.sourceRevision(id)
         && known.generation === texture.storageMutationGeneration ? known.box : undefined;
     });
     if (!host.resources.exchangeLayerTextures(layerId, copyId, heldId)) return false;
     for (const [at, id] of ids.entries()) {
-      // What is held for History is the same picture as before, so nobody who counts its changes may see one.
       if (id !== heldId) host.bumpSourceRevision(id);
       const box = boxes[1 - at];
       if (box === undefined) host.pixelBounds.delete(id);
@@ -73,39 +116,27 @@ export class LayerExchange {
     return true;
   }
 
-  /**
-   * Undo and Redo: the layer takes the kept copy itself, so there is nothing to copy or check, and the copy is made again
-   * from it on the texture the layer had, once the card is idle. Null when this cannot be done; nothing has changed then.
-   */
-  takeKept(copyId: string, layerId: string): boolean | null {
-    const { host } = this;
-    if (!host.readback || copyId === layerId || host.filledBy(copyId) === 'stroke') return null;
-    const kept = host.resources.getTexture(copyId), replaced = host.resources.getTexture(layerId);
-    if (!kept || !replaced || !sameStorage(kept, replaced) || !this.exchange(layerId, copyId, copyId)) return null;
-    host.fillOnDemand(copyId, layerId);
-    const known = host.pixelBounds.get(layerId);
-    if (known) this.noteBounds(copyId, known.box);
-    void this.makeCopyAgain(copyId, layerId, kept, replaced);
-    return true;
-  }
-
-  private async makeCopyAgain(copyId: string, layerId: string, kept: Texture, copy: Texture): Promise<void> {
-    const { host } = this, revision = host.sourceRevision(layerId);
-    const current = () => !host.gone() && !host.resources.isLayerResourcePaged(layerId) && !host.resources.isLayerResourcePaged(copyId)
-      && host.resources.getTexture(layerId) === kept && host.sourceRevision(layerId) === revision && host.resources.getTexture(copyId) === copy;
+  private async makeCopyAgain(copyId: string, layerId: string): Promise<void> {
+    const { host } = this, { resources } = host, revision = host.sourceRevision(layerId);
+    const kept = resources.textureAsItIs(layerId)!, copy = resources.textureAsItIs(copyId)!;
+    const current = () => !host.gone() && resources.textureAsItIs(layerId) === kept && host.sourceRevision(layerId) === revision
+      && resources.textureAsItIs(copyId) === copy;
     await host.whenIdle();
     if (!current() || host.filledBy(copyId) !== 'step') return;
-    host.completeCopies(layerId, copyId);
-    // A copy that did not come out right is made once more, and let go when that fails too: its step then says it cannot be done.
-    if (!current() || await host.readback.texturesMatchBitExactAsync(kept, copy) || !current()) return;
-    host.fillOnDemand(copyId, layerId);
-    host.completeCopies(layerId, copyId);
-    if (current() && !await host.readback.texturesMatchBitExactAsync(kept, copy) && current()) host.dispose(copyId);
+    try {
+      host.fill(copyId);
+      if (await host.readback.texturesMatchBitExactAsync(kept, copy) || !current()) return;
+      // It did not come out right, or could not be compared: made once more, and whoever has begun to read it starts again.
+      host.fillOnDemand(copyId, layerId);
+      host.fill(copyId);
+      resources.renewResource(copyId);
+      host.bumpSourceRevision(copyId);
+    } catch { /* The card has no room just now: the copy stays on demand. */ }
   }
 
   private noteBounds(id: string, box: RegionRect | null): void {
     const { host } = this;
-    const texture = host.resources.getTexture(id)!;
+    const texture = host.resources.textureAsItIs(id)!;
     host.pixelBounds.set(id, { texture, revision: host.sourceRevision(id), generation: texture.storageMutationGeneration, box });
   }
 }

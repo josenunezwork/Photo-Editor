@@ -240,6 +240,7 @@ export class ResourceManager {
   /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
   async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0): Promise<boolean> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
+    this.fillCopies?.(id, true);
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
     this.pagingStarted = true;
@@ -429,8 +430,20 @@ export class ResourceManager {
     return this.ensureLayerTexture(layer.id, sourceSize.w, sourceSize.h);
   }
 
+  /**
+   * Set by the renderer: gives a History copy that is filled on demand (`layerExchange.ts`) its pixels before anybody has it,
+   * and with `ofIt` every copy that is filled from `id`. Throws, with nothing changed, when the graphics card refuses.
+   */
+  fillCopies: ((id: string, ofIt?: boolean) => void) | null = null;
+
   getTexture(layerId: string): Texture | null {
     this.assertResourceResident(layerId);
+    this.fillCopies?.(layerId);
+    return this.resources.get(layerId)?.texture ?? null;
+  }
+
+  /** The texture of an id whatever is in it by now; whoever wants the picture asks {@link getTexture}. */
+  textureAsItIs(layerId: string): Texture | null {
     return this.resources.get(layerId)?.texture ?? null;
   }
 
@@ -463,6 +476,15 @@ export class ResourceManager {
     this.resources = next;
     if (token) this.residentContent.set(next.get(heldId!)!, this.contentIdentity(heldId!, next.get(heldId!)!, token));
     return true;
+  }
+
+  /** The same picture written once more: a page or a checkpoint that is just being read from it starts again. */
+  renewResource(id: string): void {
+    const resource = this.resources.get(id);
+    if (!resource) return;
+    const token = this.currentContent(id, resource)?.token, next = { ...resource };
+    this.resources.set(id, next);
+    if (token) this.residentContent.set(next, this.contentIdentity(id, next, token));
   }
 
   setMask(layerId: string, mask: Texture | undefined): void {

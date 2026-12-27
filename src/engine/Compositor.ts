@@ -570,6 +570,11 @@ export class Compositor {
       return delays.length > 0 ? Math.min(...delays) : null;
     };
     this.resources = new ResourceManager(this.gl, this.formats);
+    this.resources.fillCopies = (id, ofIt) => {
+      if (this.lazyLayerBackups.size === 0) return;
+      if (ofIt) this.materializeLazyBackupsForSource(id);
+      if (this.lazyLayerBackups.get(id)?.held) this.materializeLazyBackup(id);
+    };
     this.quad = new FullscreenQuad(this.gl);
     // Issue every built-in program without waiting on its link; the first draw that needs one settles it.
     const endDeferredLinks = beginDeferredProgramLinks();
@@ -862,7 +867,11 @@ export class Compositor {
     if (!layer || !(await this.prepareWholeLayerPixelsAsync(finalId, width, height, pixels, signal))) return null;
     const copied = await this.layerExchange.readyCopy(finalId, backupId, visible, signal);
     const witnesses = [layer, witness(finalId), witness(backupId)];
-    const unchanged = () => !this.disposed && witnesses.every(seen => seen !== null && this.layerResourceWitnessMatches(seen));
+    const unchanged = () => {
+      // A copy that still takes its pixels from the layer gets them now: later, a refusal could no longer stop the edit.
+      try { this.materializeLazyBackupsForSource(layerId); } catch { return false; }
+      return !this.disposed && witnesses.every(seen => seen !== null && this.layerResourceWitnessMatches(seen));
+    };
     if (copied && unchanged()) return unchanged;
     if (!this.disposed) for (const id of [finalId, backupId]) this.disposeLayerResource(id);
     return null;
@@ -875,17 +884,19 @@ export class Compositor {
     return this.layerExchangeRoute ??= new LayerExchange({
       gl: this.gl, resources: this.resources, readback: this.readback, pixelBounds: this.pixelBounds,
       gone: () => this.disposed || this.isContextLost(), copyTexture: (source, destination) => { this.copyTexture(source, destination); },
-      whenIdle: () => this.whenGpuIdle(), filledBy: id => { const lazy = this.lazyLayerBackups?.get(id); return lazy ? lazy.held ? 'step' : 'stroke' : null; },
+      whenIdle: () => this.whenGpuIdle(), filledBy: id => { const lazy = this.lazyLayerBackups.get(id); return lazy ? lazy.held ? 'step' : 'stroke' : null; },
       fillOnDemand: (id, layerId) => {
-        const { width, height } = this.resources.getTexture(id)!;
+        const { width, height } = this.resources.textureAsItIs(id)!;
         this.lazyLayerBackups.set(id, { ...createLazyBackupEntry(layerId, 'layer', width, height), held: true });
       },
-      completeCopies: (layerId, copyId) => {
-        this.materializeLazyBackup(copyId);
-        this.materializeLazyBackupsForSource(layerId); this.previewTargetSizes.delete(layerId);
+      fill: id => { this.materializeLazyBackup(id); },
+      completeCopies: (layerId, which) => {
+        for (const [id, lazy] of [...this.lazyLayerBackups]) if (lazy.sourceId === layerId && !(which && lazy.held)) this.materializeLazyBackup(id);
+        this.previewTargetSizes.delete(layerId);
       },
+      filledFrom: layerId => [...this.lazyLayerBackups].find(([, lazy]) => lazy.held && lazy.sourceId === layerId)?.[0],
+      noLongerFilled: id => { this.lazyLayerBackups.delete(id); },
       sourceRevision: id => this.getSourceRevision(id), bumpSourceRevision: id => { this.bumpLayerSourceRevision(id); },
-      dispose: id => { this.disposeLayerResource(id); },
     });
   }
 
@@ -3211,6 +3222,7 @@ export class Compositor {
     this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.releaseStrokeStagingTextures();
+    this.resources?.letGoOfSetAside?.();
     this.destroyCompositeTargets();
     this.ops?.releaseDocumentResources();
     this.layerStyles?.invalidateAll();
@@ -3573,6 +3585,7 @@ export class Compositor {
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
+    this.lazyLayerBackups?.clear();
     this.sourceRevisions.clear();
     this.pixelBounds?.clear();
     this.residentCheckpoint?.clear();
@@ -3696,6 +3709,8 @@ export class Compositor {
   }
 
   disposeLayerResource(layerId: string, forRedo = false): void {
+    // A copy that would be filled from this layer takes the layer's own pixels, which no full graphics card can refuse.
+    if (!forRedo && this.lazyLayerBackups?.size) this.layerExchange.leaveToCopy(layerId);
     this.materializeLazyBackupsForSource(layerId);
     this.lazyLayerBackups?.delete(layerId);
     const cachedMask = this.processedMasks?.get(layerId);
@@ -8410,14 +8425,20 @@ export class Compositor {
   private materializeLazyBackup(backupId: string): void {
     const lazy = this.lazyLayerBackups?.get(backupId);
     if (!lazy) return;
+    if (lazy.held && this.gl.isContextLost()) return;
     this.lazyLayerBackups.delete(backupId);
     const source = lazy.kind === 'mask' ? this.resources.getMask(lazy.sourceId) : this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
     if (!lazy.copiedTiles.includes(0)) return;
     const fill = () => this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
-    // History holds this one: a copy the card will not make is let go, and what it holds counts as the same picture as before.
-    if (lazy.held) { if (!glWorkAccepted(this.gl, fill)) this.disposeLayerResource(backupId); return; }
+    if (lazy.held) {
+      // History holds this one, and what it holds counts as the same picture as before. Refused by the card, it stays on
+      // demand, and whoever asked is refused too: nothing may change the layer while its pixels are nowhere else.
+      if (glWorkAccepted(this.gl, fill)) return;
+      this.lazyLayerBackups.set(backupId, lazy);
+      throw outOfGraphicsMemory();
+    }
     fill();
     lazy.copiedTiles.fill(1);
     this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);
