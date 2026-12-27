@@ -445,6 +445,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Filter ▸ Color ▸ Learn From a Pair: its window, and the host of its worker, which works the steps out.
   'menu-rare-learn-from-pair': [
     'src/ui/dialogs/learn-from-pair-lazy/LearnFromPairDialog.tsx',
+    'src/ui/dialogs/learn-from-pair-lazy/layStepsDown.ts',
     'src/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy.ts',
     'src/ui/dialogs/learn-from-pair-lazy/pairPhotos.ts',
   ],

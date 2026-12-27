@@ -314,9 +314,9 @@ async function turnIntoShapes({ signal, source, values }: Job): Promise<Made> {
 }
 
 async function learnFromPair({ actions, signal, values }: Job): Promise<Made> {
-  const [{ learnPair, readPairTab }, { LEARN_FROM_PAIR_COPY, notExplained, stepName, stepValues }, { photoInTab }, { putLookOn }, { useDocumentTabsStore }] = await Promise.all([
+  const [{ learnPair, readPairTab }, { LEARN_FROM_PAIR_COPY, notExplained, stepName, stepValues }, { photoInTab }, { layStepsDown }, { useDocumentTabsStore }] = await Promise.all([
     import('@/ui/dialogs/learn-from-pair-lazy/pairPhotos'), import('@/ui/dialogs/learn-from-pair-lazy/learnFromPairCopy'), import('@/ui/dialogs/pasteAdjustments'),
-    import('@/lib/effect/putLookOn'), import('@/state/documentTabsStore'),
+    import('@/ui/dialogs/learn-from-pair-lazy/layStepsDown'), import('@/state/documentTabsStore'),
   ]);
   const { tabs } = useDocumentTabsStore.getState();
   const read = (place: number) => {
@@ -329,7 +329,7 @@ async function learnFromPair({ actions, signal, values }: Job): Promise<Made> {
   const { learned } = await learnPair(await read(values.before as number), await read(values.after as number), signal);
   if (!learned.ok) throw new Refusal(LEARN_FROM_PAIR_COPY.otherPhoto);
   if (learned.nodes.length === 0) throw new NothingFound(LEARN_FROM_PAIR_COPY.noSteps);
-  const refused = putLookOn({ id: 'learn-from-pair', label: LEARN_FROM_PAIR_COPY.lookName, nodes: [...learned.nodes] }, 1, LEARN_FROM_PAIR_COPY.step);
+  const refused = layStepsDown(learned.nodes);
   if (refused) throw new Refusal(refused);
   return { found: learned.nodes.length, note: [...learned.nodes.map((node) => `${stepName(node)}: ${stepValues(node)}.`), ...notExplained(learned)].join(' ') };
 }

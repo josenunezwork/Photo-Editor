@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { ChevronDown, GitCompareArrows } from 'lucide-react';
 
 import type { OpPreset } from '@/engine/ops/presets';
-import { putLookOn } from '@/lib/effect/putLookOn';
+import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
+import { undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { closeLearnFromPair, useLearnFromPairDialog } from '@/lib/shell/learnFromPairState';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -10,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useGiveEditStore } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { fileOpenFailure } from '@/ui/canvas/hooks/documentOpenFailure';
 import { photoInTab } from '@/ui/dialogs/pasteAdjustments';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
@@ -25,6 +26,7 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import type { LearnedPair, PairPicture } from './learnFromPair.worker';
 import { LEARN_FROM_PAIR_COPY as COPY, notExplained, stepName, stepValues } from './learnFromPairCopy';
+import { layStepsDown, stepsAsCopied } from './layStepsDown';
 import { learnPair, readPairFile, readPairProjectPhoto, readPairTab } from './pairPhotos';
 
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
@@ -48,7 +50,7 @@ function LearnFromPairWindow({ open }: { readonly open: boolean }) {
   const [found, setFound] = useState<LearnedPair | 'failed' | null>(null);
   const [refusal, setRefusal] = useState('');
   const [name, setName] = useState<string>(COPY.lookName);
-  const [saved, setSaved] = useState<OpPreset | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
   const reads = useRef<Record<Side, AbortController | null>>({ before: null, after: null });
   const useButton = useRef<HTMLButtonElement>(null), afterButton = useRef<HTMLButtonElement>(null);
   const { after, before } = chosen;
@@ -83,7 +85,7 @@ function LearnFromPairWindow({ open }: { readonly open: boolean }) {
   useEffect(() => {
     setFound(null);
     setRefusal('');
-    setSaved(null);
+    setIsSaved(false);
     if (!before || !after) return;
     const closing = new AbortController();
     learnPair(before.picture, after.picture, closing.signal).then(setFound, () => { if (!closing.signal.aborted) setFound('failed'); });
@@ -98,26 +100,21 @@ function LearnFromPairWindow({ open }: { readonly open: boolean }) {
     if (!preset) return;
     const look: OpPreset = { ...preset, id: createId('preset'), label: name.trim() || COPY.lookName };
     const answer = useEditorStore.getState().saveLookPreset(look);
-    if (answer.code === 'stored') setSaved(look);
+    setIsSaved(answer.code === 'stored');
     setRefusal(answer.code === 'stored' ? '' : LOOK_WRITE_REASON_COPY[answer.reason]);
   };
+  // The photo that is open keeps what it has; only the other photos of its project are asked about.
+  const give = documentId && preset ? useGiveEditStore.getState().offerFor(documentId, { documentId, photoName: after?.name ?? '', items: stepsAsCopied(preset.nodes) }) : null;
   const use = () => {
-    const state = useEditorStore.getState();
-    if (!preset) return;
-    const refused = putLookOn(saved ?? preset, 1, COPY.step);
-    if (refused || useEditorStore.getState().document === state.document) { setRefusal(refused || COPY.refused); return; }
-    showDocumentEditSuccess(actions?.showToast, COPY.used, state);
+    const refused = preset && layStepsDown(preset.nodes);
+    if (refused !== '') { setRefusal(refused ?? ''); return; }
+    const { document, documentReplacementEpoch, history } = useEditorStore.getState(), command = history.undoStack.at(-1);
+    if (document && command) {
+      const undo = undoNotificationAction(document, documentReplacementEpoch, command);
+      actions?.showToast(COPY.used, 'success', give ? { ...undo, second: { label: COPY.give(give.photos), run: give.open } } : undo, undefined, undoableNotificationPolicy(document.id, command));
+    }
     closeLearnFromPair();
   };
-  // The photo that is open keeps what it has; only the other photos of its project are asked about.
-  const give = documentId && preset ? useGiveEditStore.getState().offerFor(documentId, {
-    documentId, photoName: after?.name ?? '',
-    items: preset.nodes.map(({ params, type }) => ({
-      node: { id: createId('adj'), type, enabled: true, params: params ?? {} }, label: stepName({ type }), bound: null,
-      layer: { id: 'learn-from-pair', name: COPY.lookName, opacity: 1, blendMode: 'normal', clipToBelow: false },
-    })),
-  }) : null;
-
   const finishedIsOpen = after?.documentId !== undefined && after.documentId === documentId;
   const status = reading.before || reading.after ? null
     : found === 'failed' ? COPY.failed
@@ -175,15 +172,26 @@ function LearnFromPairWindow({ open }: { readonly open: boolean }) {
           {preset ? <section className="min-w-0 space-y-2">
             <label className="block space-y-2">
               <span className={`block ${DIALOG_SECTION_LABEL_CLASS}`}>{COPY.look}</span>
-              <input className={TEXT_FIELD_CLASS.dialog} maxLength={80} onChange={(event) => { setName(event.target.value); setSaved(null); }} value={name} />
+              <input className={TEXT_FIELD_CLASS.dialog} maxLength={80} onChange={(event) => { setName(event.target.value); setIsSaved(false); }} value={name} />
             </label>
-            <button className={BUTTON_SECONDARY} data-learn-from-pair-save="" disabled={saved !== null} onClick={save} type="button">{saved ? COPY.saved : COPY.save}</button>
+            <button className={BUTTON_SECONDARY} data-learn-from-pair-save="" disabled={isSaved} onClick={save} type="button">{isSaved ? COPY.saved : COPY.save}</button>
           </section> : null}
         </div> : null}
         {refusal ? <p className="text-[13px] leading-5 text-primary" role="alert">{refusal}</p> : null}
       </div>
     </Dialog>
   );
+}
+
+/** The project's own small picture, read when its row is shown. */
+function ProjectPicture({ thumbnail }: { readonly thumbnail: string }) {
+  const [source, setSource] = useState<string | null>(null);
+  useEffect(() => {
+    let isGone = false;
+    void libraryThumbnailDataUrl(thumbnail).then((read) => { if (!isGone) setSource(read); }, () => undefined);
+    return () => { isGone = true; };
+  }, [thumbnail]);
+  return source ? <img alt="" className="h-5 w-5 rounded-sm object-cover" src={source} /> : <span className="block h-5 w-5" />;
 }
 
 function Picture({ label, picture }: { readonly label: string; readonly picture: PairPicture }) {
@@ -218,7 +226,7 @@ function PhotoWell({ buttonRef, chosen, isReading, onFile, onProject, onTab, pro
     }));
     const inProject = (photos ?? []).flatMap(({ source, thumbnail, title }): DropdownItem[] => (source.kind !== 'snapshot' ? [] : [{
       label: title, onSelect: () => onProject(title, source.tileDocumentId),
-      ...(thumbnail ? { picture: <img alt="" className="h-5 w-5 rounded-sm object-cover" src={thumbnail} /> } : {}),
+      ...(thumbnail ? { picture: <ProjectPicture thumbnail={thumbnail} /> } : {}),
     }]));
     return [
       { label: COPY.file, onSelect: () => files.current?.click() },

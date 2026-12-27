@@ -37,6 +37,7 @@ export const LEARN_FROM_PAIR_COPY = {
   finished: 'The photo that is open is the finished one',
   used: 'The steps are on this photo',
   step: 'Learn From a Pair',
+  already: 'These steps are on this photo already.',
   refused: 'The steps could not be laid on this photo.',
 } as const;
 
