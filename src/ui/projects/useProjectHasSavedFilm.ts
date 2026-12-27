@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { openPhotoFilm, PROJECT_FILM_SAVED_EVENT } from '@/ui/layout/menuBar/photoFilmEvent';
+import { openFilmWindow } from '@/ui/layout/menuBar/filmWindows';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -18,27 +18,20 @@ export function useProjectFilmEntry(
 
   useEffect(() => {
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     setHasFilm(false);
-    void import('@/lib/library/projectFilmDatabase')
-      .then(({ hasProjectFilm }) => hasProjectFilm({ id: project.id, createdAt: project.createdAt }))
-      .then((found) => { if (active) setHasFilm(found); })
-      .catch(() => undefined);
-
-    const onSaved = (event: Event) => {
-      const detail = (event as CustomEvent<{ readonly projectId: string; readonly projectCreatedAt: number }>).detail;
-      if (detail?.projectId === project.id && detail.projectCreatedAt === project.createdAt) {
-        setHasFilm(true);
-      }
-    };
-    window.addEventListener(PROJECT_FILM_SAVED_EVENT, onSaved);
-    return () => {
-      active = false;
-      window.removeEventListener(PROJECT_FILM_SAVED_EVENT, onSaved);
-    };
+    void import('@/lib/library/projectFilmDatabase').then(async ({ hasProjectFilm, subscribeProjectFilmSaved }) => {
+      if (!active) return;
+      unsubscribe = subscribeProjectFilmSaved((saved) => {
+        if (saved.id === project.id && saved.createdAt === project.createdAt) setHasFilm(true);
+      });
+      if (await hasProjectFilm({ id: project.id, createdAt: project.createdAt }) && active) setHasFilm(true);
+    }).catch(() => undefined);
+    return () => { active = false; unsubscribe?.(); };
   }, [project.createdAt, project.id]);
 
   const openForPhotos = useCallback((photos: readonly LibraryDocumentRef[]) => {
-    openPhotoFilm({
+    openFilmWindow({
       project: { id: project.id, createdAt: project.createdAt, name: project.name, allPhotos: project.documents },
       chosen: photos,
     });
@@ -56,7 +49,7 @@ export function useProjectFilmEntry(
       const chosen = !hasFilm
         ? (selected.length >= 5 && selected.length <= 60 ? selected : project.documents.slice(0, 60))
         : undefined;
-      openPhotoFilm({
+      openFilmWindow({
         project: { id: project.id, createdAt: project.createdAt, name: project.name, allPhotos: project.documents },
         ...(chosen ? { chosen } : { reopenSaved: true }),
       });

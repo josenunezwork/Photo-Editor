@@ -127,7 +127,7 @@ describe('detectMainSubjectFocus', () => {
 describe('moving picture search wishes', () => {
   it('matches "before and after video" and "export video" without triggering the no-video-editing refusal', () => {
     const ba = readWish('make a before and after video', () => null);
-    expect(ba?.keys).toEqual(['File > export moving picture']);
+    expect(ba?.keys).toEqual(['File > export before and after']);
     expect(ba?.note).not.toContain('no video editing');
 
     const exportVideo = readWish('export video', () => null);

@@ -3,7 +3,7 @@ import { Clapperboard, Music, Shuffle, X } from 'lucide-react';
 
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { downloadBlob } from '@/lib/export/exportFormats';
-import { hasProjectFilm } from '@/lib/library/projectFilmDatabase';
+import { hasProjectFilm, projectFilmWasSaved } from '@/lib/library/projectFilmDatabase';
 import { MAX_STORED_FILM_AUDIO_BYTES, readProjectFilm, writeProjectFilm, type SavedProjectFilm } from '@/lib/library/projectFilmStore';
 import { isAacEncodingSupported } from '@/lib/movingPicture/mp4AudioSupport';
 import { pickAvcConfig } from '@/lib/movingPicture/mp4Support';
@@ -36,7 +36,7 @@ import {
   type ChosenPhoto,
 } from '@/ui/dialogs/multiPhotoDocument';
 import { prefersReducedMotion } from '@/ui/dialogs/useMotionExportJob';
-import { notifyProjectFilmSaved, type PhotoFilmLaunch } from '@/ui/layout/menuBar/photoFilmEvent';
+import type { PhotoFilmLaunch } from '@/ui/layout/menuBar/filmWindows';
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -422,7 +422,7 @@ export function PhotoFilmDialog({ launch, onOpenChange, open }: PhotoFilmDialogP
     void writeProjectFilm({ id: proj.id, createdAt: proj.createdAt }, record)
       .then(() => {
         setSavedNoticeOn(true);
-        notifyProjectFilmSaved(proj.id, proj.createdAt);
+        projectFilmWasSaved(proj);
       })
       .catch(() => undefined);
   }, [launch.project]);

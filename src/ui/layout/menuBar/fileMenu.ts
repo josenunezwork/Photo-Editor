@@ -13,9 +13,8 @@ import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
-import { openBeforeAfterDialog } from '@/ui/layout/menuBar/beforeAfterDialogState';
+import { openFilmWindow } from '@/ui/layout/menuBar/filmWindows';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
-import { openPhotoFilm } from '@/ui/layout/menuBar/photoFilmEvent';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
 import { hasPrintableProjectPhotos } from '@/ui/layout/menuBar/usePrintDialog';
@@ -107,7 +106,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
             disabled: !hasDocument,
             onSelect: openMovingPictureDialog,
           },
-          { label: 'Make a Film…', commandId: 'editor.file.make-a-film', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => openPhotoFilm() },
+          { label: 'Make a Film…', commandId: 'editor.file.make-a-film', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => openFilmWindow({}) },
           {
             commandId: 'editor.file.passport-photo',
             label: 'Passport or ID Photo…',
@@ -195,7 +194,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         sideEffect: 'external',
         opensDialog: true,
         disabled: !hasDocument,
-        onSelect: openBeforeAfterDialog,
+        onSelect: () => openFilmWindow('before-after'),
       },
       {
         commandId: 'editor.file.print',

@@ -49,6 +49,18 @@ export async function hasProjectFilm(project: ProjectFilmKey): Promise<boolean> 
   }
 }
 
+const savedListeners = new Set<(project: ProjectFilmKey) => void>();
+
+/** Tells an open project page that this project now has a saved film. */
+export function projectFilmWasSaved(project: ProjectFilmKey): void {
+  for (const listener of savedListeners) listener(project);
+}
+
+export function subscribeProjectFilmSaved(listener: (project: ProjectFilmKey) => void): () => void {
+  savedListeners.add(listener);
+  return () => { savedListeners.delete(listener); };
+}
+
 /** Deletes the saved film belonging to a project when that project is removed for good. */
 export async function deleteProjectFilm(project: ProjectFilmKey): Promise<void> {
   await projectFilmDatabase.transact(PROJECT_FILM_STORE, 'readwrite', async (tx) => {
