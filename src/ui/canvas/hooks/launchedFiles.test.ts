@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RAW_DECODED_EXTENSIONS, RAW_UNDECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { resetHubOpeningPhotoForTests } from '@/ui/hub/hubOpeningPhotoStore';
+import { hubOpeningPhotoBox, resetHubOpeningPhotoForTests } from '@/ui/hub/hubOpeningPhotoStore';
 import { LAUNCHED_FILES_COPY, receiveLaunchedFiles, type LaunchedFileActions } from './launchedFiles';
 import { dropWaitsItsTurn, inOpeningTurn } from './openingTurn';
 import { OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES } from './openImportCopy';
@@ -215,5 +215,24 @@ describe('the web app manifest', () => {
   it('hands files to the open window without navigating it, which would drop unsaved work', () => {
     expect(manifest.launch_handler.client_mode).toBe('focus-existing');
     expect(manifest.file_handlers.map(({ action }) => action)).toEqual([manifest.scope]);
+  });
+});
+
+describe('hubOpeningPhotoBox', () => {
+  it('matches the editor narrowed side margin on narrow stages and keeps 56 px from 800 px up', () => {
+    // 1280x720 with Ask + Adjust open -> 572 px stage (sideMargin = 33, top/bottom = 56).
+    expect(hubOpeningPhotoBox(1280, 720, { left: 52, top: 113, right: 656, bottom: 27 })).toEqual({
+      left: 85,
+      top: 169,
+      width: 506,
+      height: 468,
+    });
+    // 1280x720 with Ask alone -> 812 px stage (sideMargin = 56, top/bottom = 56).
+    expect(hubOpeningPhotoBox(1280, 720, { left: 52, top: 113, right: 416, bottom: 27 })).toEqual({
+      left: 108,
+      top: 169,
+      width: 700,
+      height: 468,
+    });
   });
 });
