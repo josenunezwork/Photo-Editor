@@ -1,5 +1,6 @@
 import { smoothBackdropCutout, type SmoothBackdropRefusal } from '@/lib/marketplace/smoothBackdropCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
+import { erode } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
@@ -50,11 +51,24 @@ export type SmoothBackdropSubject =
     readonly lowContrast?: boolean };
 
 /**
- * The product matte at source size, or why not. After the cutout's own leak guards the matte passes the same sanity,
+ * Whether two outlines of one product differ by a solid patch: a rim cut away, an opening closed over. Neither way of drawing
+ * them can tell which is right, so nobody should release either unseen. Thinner differences are only the two edges. Right
+ * outlines that both ways found measured 0 here, a ring with a bitten rim 0.010.
+ */
+const PATCH_RADIUS = 2, MOST_PATCH = 0.004;
+function differByPatch(a: Uint8Array, b: Uint8Array, width: number, height: number): boolean {
+  let area = 0, patch = 0;
+  const differs = a.map((value, i) => { if (value >= 128) area++; return (value >= 128) === (b[i]! >= 128) ? 0 : 1; });
+  for (const value of erode(differs, width, height, PATCH_RADIUS)) patch += value;
+  return patch > area * MOST_PATCH;
+}
+
+/**
+ * The product matte at source size, or why not. `witness`: the object model's own outline, when it drew one. After the cutout's own leak guards the matte passes the same sanity,
  * frame-contact, interior and one-product checks as a plain-background matte.
  */
 export function deriveSmoothBackdropSubject(source: { width: number; height: number },
-  working: { width: number; height: number; data: Uint8Array }): SmoothBackdropSubject {
+  working: { width: number; height: number; data: Uint8Array }, witness?: Uint8Array): SmoothBackdropSubject {
   const cut = smoothBackdropCutout(working);
   if ('refusal' in cut) {
     return { status: 'refused', reason: 'not-separated', quietBackdrop: cut.quietBackdrop, ...(cut.refusal === 'stray-edges' ? { clutter: true } : {}),
@@ -71,6 +85,7 @@ export function deriveSmoothBackdropSubject(source: { width: number; height: num
   // this matte's contour already lies on linked edges that hold across edge levels.
   if (assessSubjectMattePlacementV1({ width, height, rgba: working.data, subjectAlpha: alpha, method: 'plain-background', hasFace: false }) === 'low') return refused('not-separated');
   if (countSubjectMattePieces(alpha, width, height) > 1) return refused('more-than-one-product');
+  if (witness && differByPatch(alpha, witness, width, height)) return refused('not-separated');
   return { status: 'admitted', alpha: upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height), confidence: 0.95, borderContact };
 }
 

@@ -8,7 +8,7 @@ import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/res
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
 import { islandsWithin, leaveStitches } from './backdropPatchShapes';
-import { evenedLuma, keptShadowIsTorn } from './keptShadowTears';
+import { carryShadeToContact, evenedLuma, keptShadowIsTorn } from './keptShadowTears';
 import { photoStepsBeside } from './photoSteps';
 import { solidSourceAlpha } from './sourceAlphaCoverage';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
@@ -1603,33 +1603,6 @@ function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, d
   }
 }
 
-/** How far from the outline, as a share of the product's longer side, a gap in its contact shade is closed. */
-const CONTACT_SHADE_SHARE = 0.02;
-
-/**
- * Right at the contact a shadow is too dark, or too full of the product's own colour, to read as shade: left unshaded, that
- * gap shows as a white seam between the product and its shadow. So the kept shade just outside goes on inward to the
- * outline, by as much as the photo itself is dark there: never darker than the shade beside it, and a spot that is light in
- * the photo stays light.
- */
-function carryShadeToContact(darkening: Float32Array, seenLuma: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array,
-  reach: number, width: number, height: number, within: CoverageBox): void {
-  const { x0, x1, y0, y1 } = within, band: number[] = [];
-  for (let y = Math.max(1, y0); y <= Math.min(height - 2, y1); y += 1) for (let x = Math.max(1, x0); x <= Math.min(width - 2, x1); x += 1) {
-    const i = y * width + x;
-    if (alpha[i]! < 0.5 && seenLuma[i]! > 0 && distSq[i]! <= reach * reach) band.push(i);
-  }
-  band.sort((a, b) => distSq[b]! - distSq[a]! || a - b);
-  for (const i of band) {
-    let sum = 0, count = 0;
-    for (let dy = -width; dy <= width; dy += width) for (let j = i + dy - 1; j <= i + dy + 1; j += 1) {
-      if (distSq[j]! <= distSq[i]!) continue;
-      sum += darkening[j]! * Math.min(1, seenLuma[i]! / Math.max(1, seenLuma[j]!)); count += 1;
-    }
-    if (count) darkening[i] = Math.max(darkening[i]!, sum / count);
-  }
-}
-
 function applyShadowToBackground(
   rgba: Uint8Array,
   alpha: Float32Array,
@@ -2368,9 +2341,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       shadowLeftOut = true;
       darkening.fill(0);
     }
-    if (seenLuma && !cast && !shadowLeftOut && !input.refractiveTrimap) {
-      carryShadeToContact(darkening, seenLuma, outAlpha, distSq, Math.max(3, Math.round(placedLongest * CONTACT_SHADE_SHARE)), dw, dh, reach ?? fullBox(dw, dh));
-    }
+    if (seenLuma && !cast && !shadowLeftOut && !input.refractiveTrimap) carryShadeToContact(darkening, seenLuma, outAlpha, distSq, placedLongest, dw, dh, reach ?? fullBox(dw, dh));
     if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
     if (!cast) keptShadowAlpha = new Uint8Array(dn);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false,
