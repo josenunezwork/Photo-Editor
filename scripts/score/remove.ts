@@ -1,7 +1,9 @@
 /**
  * How cleanly the app takes things out, on the device and without a picture engine. By hand:
  *
- *   npx vite-node scripts/score/remove.ts [--half work|count] [--only 3,17] [--pictures FOLDER]
+ *   npx vite-node scripts/score/remove.ts [--half work|count] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
+ *
+ * `--large`: as for a person who has downloaded the large fill model; the dev server has to run.
  *
  * Things, cables, dust, stains and words are put into good photos and taken out again with what the app offers for each,
  * and the place is compared with the photo as it was. The last line is one line of JSON.
@@ -13,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { saveHandImage } from '../hand/io';
 import { CASES } from './removeCases';
+import { askLargeFillAt, serveLargeFill } from './removeLarge';
 import { faultsOf, type Faults } from './removeMeasure';
 import { randomFrom, sceneOf, type Box, type RemoveCase, type Scene } from './removeScene';
 import { takeOut } from './removeWays.testkit';
@@ -75,10 +78,11 @@ async function picture(file: string, { truth, damaged }: Scene, result: HandPhot
 }
 
 const args = process.argv.slice(2), value = (name: string): string | null => { const k = args.indexOf(name); return k < 0 ? null : args[k + 1] ?? null; };
-const only = value('--only')?.split(',').map(Number), half = value('--half'), PARTS = Number(value('--parts') ?? 14), pictures = value('--pictures'), part = value('--part');
+const only = value('--only')?.split(',').map(Number), half = value('--half'), PARTS = Number(value('--parts') ?? 14), pictures = value('--pictures'), part = value('--part'), port = value('--port');
 if (pictures) mkdirSync(pictures, { recursive: true });
 const chosen = CASES.map((one, n) => ({ n, one })).filter(({ n, one }) => (!only || only.includes(n)) && (!half || one.half === half));
 if (part) {
+  if (port) await askLargeFillAt(Number(port));
   // Dear cases first, each to the part with the least to do.
   const loads = Array.from({ length: PARTS }, () => 0), cost = ({ large, share, thing }: RemoveCase) => (large ? 8 + 60 * (share ?? 0) : 2) + (thing === 'cable' ? 6 : 0);
   for (const { n, one } of [...chosen].sort((a, b) => cost(b.one) - cost(a.one))) {
@@ -89,12 +93,14 @@ if (part) {
     console.log(JSON.stringify(outcome));
   }
 } else {
+  const large = args.includes('--large') ? await serveLargeFill(value('--url') ?? 'http://127.0.0.1:5173/') : null;
   const outcomes = (await Promise.all(Array.from({ length: PARTS }, (_, k) => new Promise<Outcome[]>((resolve, reject) => {
     let text = '';
-    const child = spawn('npx', ['vite-node', fileURLToPath(import.meta.url), '--', ...args, '--part', String(k)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn('npx', ['vite-node', fileURLToPath(import.meta.url), '--', ...args, '--part', String(k), ...(large ? ['--port', String(large.port)] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
     child.stdout.on('data', (chunk: Buffer) => { text += chunk.toString(); });
     child.on('close', (code) => { if (code) reject(new Error(`Part ${k} ended with ${code}.`)); else resolve(text.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome)); });
   })))).flat().sort((a, b) => a.n - b.n);
+  await large?.close();
   for (const { n, one, verdict, how, faults, over, ms } of outcomes) {
     console.log([String(n).padStart(2), verdict.padEnd(7), one.half, one.thing, one.ground, one.large ? '24 MP' : '', `${((one.share ?? 0) * 100).toFixed(0)}%`, how, faults ? Object.entries(faults).map(([key, v]) => `${over.includes(key) ? '*' : ''}${key} ${v.toFixed(2)}`).join(' ') : '', `${ms} ms`].join(' | '));
   }

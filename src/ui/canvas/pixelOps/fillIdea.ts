@@ -1,6 +1,9 @@
 import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
+import { fillsLarge, largeFillYes, turnLargeFillOff } from '@/lib/segmentation/largeFillChoice';
 import { askForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { canFillLarge, drawLargeFill, openLargeFill } from '@/ui/canvas/segmentation-lazy/largeFillClient';
 import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
+import type { SelectionFillIdea, SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
 
 /**
  * How a fill may use the small model (behindHole.ts): `ask` where somebody took a thing out and waits, so the question
@@ -28,12 +31,12 @@ function isPutOff(): boolean {
 }
 
 /** Shows the question and waits: whether they pressed Download. Another question in its place is a no for this fill only. */
-function wantsDownload(stage: ModelQuestion['stage'], signal: AbortSignal): Promise<boolean> {
+function wantsDownload(model: 'fill' | 'large-fill', stage: ModelQuestion['stage'], signal: AbortSignal, onNo = putOff): Promise<boolean> {
   return new Promise((resolve) => {
     const answer = (yes: boolean): void => { signal.removeEventListener('abort', close); resolve(yes); };
     const close = (): void => { answer(false); askForModel(null); };
     signal.addEventListener('abort', close, { once: true });
-    askForModel({ model: 'fill', stage, onDownload: () => { answer(true); }, onStop: () => { putOff(); close(); }, onReplaced: () => { answer(false); } });
+    askForModel({ model, stage, onDownload: () => { answer(true); }, onStop: () => { onNo(); close(); }, onReplaced: () => { answer(false); } });
   });
 }
 
@@ -69,6 +72,57 @@ export async function fillIdea(view: Uint8Array<ArrayBuffer>, use: FillIdeaUse, 
     if (!mayAsk && reason === 'not-allowed') onMissing?.();
     // A download that ends without the model is only worth a word to somebody who just pressed for it.
     const stage = reason === 'not-allowed' ? 'ask' : hasPressed && (reason === 'offline' || reason === 'download-failed') ? reason : null;
-    if (!stage || !mayAsk || signal.aborted || !await wantsDownload(stage, signal)) return null;
+    if (!stage || !mayAsk || signal.aborted || !await wantsDownload('fill', stage, signal)) return null;
   }
+}
+
+/** The larger download is offered again a month after a Not Now, and the smaller one from the next day on, as ever. */
+const LARGE_NO_KEY = 'gimpshop.largeFillPutOff.v1', MONTH_MS = 30 * 24 * 3_600_000;
+let largeNoAt = 0;
+function putLargeOff(): void {
+  putOff();
+  largeNoAt = Date.now();
+  try { globalThis.localStorage?.setItem(LARGE_NO_KEY, String(largeNoAt)); } catch { /* Kept for this visit. */ }
+}
+function isLargePutOff(): boolean {
+  let at = largeNoAt;
+  try { at = Math.max(at, Number(globalThis.localStorage?.getItem(LARGE_NO_KEY) ?? 0)); } catch { /* As in this visit. */ }
+  return isPutOff() || Date.now() - at < MONTH_MS;
+}
+
+/** Makes the large model ready, with its card up while it downloads. Null when it is, else why not. */
+async function openLarge(mayDownload: boolean, signal: AbortSignal): ReturnType<typeof openLargeFill> {
+  const run = new AbortController(), stop = (): void => { run.abort(); };
+  signal.addEventListener('abort', stop, { once: true });
+  let downloads = false;
+  const failed = await openLargeFill(mayDownload, run.signal, (progress) => {
+    if (run.signal.aborted) return;
+    downloads = true;
+    askForModel({ model: 'large-fill', stage: 'downloading', progress, onDownload: () => undefined, onStop: () => { putOff(); stop(); } });
+  });
+  signal.removeEventListener('abort', stop);
+  if (downloads) askForModel(null);
+  if (failed === 'graphics') turnLargeFillOff();
+  return failed;
+}
+
+/** The question about the large model, where this computer can run it: whether it is here now. */
+async function takesLarge(signal: AbortSignal): Promise<boolean> {
+  if (largeFillYes.allowed() || isLargePutOff() || !('gpu' in navigator) || !await canFillLarge()) return false;
+  for (let stage: ModelQuestion['stage'] = 'ask'; ;) {
+    if (signal.aborted || !await wantsDownload('large-fill', stage, signal, putLargeOff)) return false;
+    const failed = await openLarge(true, signal);
+    if (!failed) return true;
+    if (failed !== 'offline' && failed !== 'download-failed') return false;
+    stage = failed;
+  }
+}
+
+/** Answers what the fill's worker asks about a view: with a picture of the large model or the small one, or with none. */
+export async function answerFillView({ view, isLarge }: Extract<SelectionFillWorkerResponse, { kind: 'view' }>, use: FillIdeaUse, signal: AbortSignal, onMissing?: () => void): Promise<SelectionFillIdea> {
+  if (!isLarge) return use === 'ask' && await takesLarge(signal) ? { kind: 'idea', picture: null, goesLarge: true } : { kind: 'idea', picture: await fillIdea(view, use, signal, onMissing) };
+  if (!fillsLarge() || await openLarge(use === 'ask', signal)) return { kind: 'idea', picture: null };
+  const drawn = await drawLargeFill(new Uint8ClampedArray(view.buffer), signal);
+  if (drawn === 'graphics') turnLargeFillOff();
+  return { kind: 'idea', picture: typeof drawn === 'string' ? null : drawn };
 }

@@ -62,6 +62,7 @@ export const LOCAL_STORES = [
   { kind: 'opfs', name: 'recorded-export-staging', holds: 'exported photos on their way into a ZIP', label: 'unfinished export files' },
 
   { kind: 'cache', name: 'gimpshop-local-models-v1', holds: 'downloaded on-device model files', label: 'on-device models', kept: APP_FILES_KEPT },
+  { kind: 'cache', name: 'gimpshop-large-fill-v1', holds: 'the large fill model, downloaded after the person’s yes', label: 'large fill model' },
   { kind: 'cache', name: 'gimpshop-shell:', family: true, holds: 'the app’s own files for offline use', label: 'app files', kept: APP_FILES_KEPT },
   { kind: 'cache', name: 'gimpshop-room-test:', family: true, holds: 'an empty file that checks free space', label: 'app files', kept: APP_FILES_KEPT },
 

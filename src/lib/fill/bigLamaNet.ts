@@ -43,6 +43,8 @@ export async function findLamaCard(): Promise<{ readonly adapter: GpuAdapter; re
 
 interface Step { readonly pipeline: GpuPipeline; readonly group: object; readonly runs: readonly [number, number, number]; readonly cost: number }
 
+/** In one fill. */
+const ALL_MULTIPLICATIONS = 2.2e11;
 /** One turn on the card is meant to take so long, so that the screen gets its own in between. */
 const TURN_MS = 25;
 /** Multiplications in the first turn, before anything is known of the card, and the fewest and most in a later one. */
@@ -160,4 +162,24 @@ export async function openLamaNet(card: NonNullable<Awaited<ReturnType<typeof fi
     device.destroy();
     throw error;
   }
+}
+
+/** How long a whole fill would take on this card, in milliseconds, from a hundredth of its work with nothing in it. */
+export async function timeLamaCard({ adapter, isHalf, largest }: NonNullable<Awaited<ReturnType<typeof findLamaCard>>>): Promise<number> {
+  const device = await adapter.requestDevice({ requiredFeatures: isHalf ? ['shader-f16'] : [], requiredLimits: { maxStorageBufferBindingSize: largest, maxBufferSize: largest } });
+  try {
+    const shape = { width: WAVE, height: WAVE, inputs: CHANNELS, outputs: LOCAL, kernel: 3 }, { code, runs } = convShader(shape, isHalf), bytes = isHalf ? 2 : 4;
+    const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code }) } });
+    const sizes = [lamaLayerBytes(shape), CHANNELS * WAVE * WAVE * bytes, LOCAL * WAVE * WAVE * bytes];
+    const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: sizes.map((size, binding) => ({ binding, resource: { buffer: device.createBuffer({ size, usage: STORAGE }) } })) });
+    let best = Infinity;
+    for (let round = 0; round < 4; round += 1) {
+      const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass(), began = performance.now();
+      pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.dispatchWorkgroups(...runs); pass.end();
+      device.queue.submit([encoder.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      best = Math.min(best, performance.now() - began);
+    }
+    return best * ALL_MULTIPLICATIONS / (CHANNELS * LOCAL * 9 * WAVE * WAVE);
+  } finally { device.destroy(); }
 }
