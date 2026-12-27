@@ -12,6 +12,7 @@ export interface AskProjectStandingActions {
   readonly onChangeLook?: () => void;
   readonly onExport?: () => void;
   readonly onExportChanged?: () => void;
+  readonly onShowTodo?: () => void;
   readonly onOpenWaiting?: (waiting: ProjectWaiting) => void;
   readonly onStopImport?: () => void;
   readonly onStopExport?: () => void;
@@ -135,6 +136,7 @@ export function useProvideAskProjectStanding(projectId: string, band: CatalogueS
       onChangeLook: () => now().onChangeLook?.(),
       onExport: () => now().onExport?.(),
       onExportChanged: () => now().onExportChanged?.(),
+      onShowTodo: () => now().onShowTodo?.(),
       onOpenWaiting: waiting => now().onOpenWaiting?.(waiting),
       onStopImport: () => now().onStopImport?.(),
       onStopExport: () => now().onStopExport?.(),

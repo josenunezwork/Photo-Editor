@@ -200,6 +200,65 @@ describe('selection fill region', () => {
   ])('explains itself: %s', (message, source, chosen) => {
     expect(prepareSelectionFill(layer, source, chosen, 'texture')).toEqual({ skip: { message, tone: 'info' } });
   });
+
+  it('grows a tight unfeathered selection over a soiled rim on calm sky for texture and healing only', () => {
+    const sw = 400, sh = 400, cx = 200, cy = 200, stainR = 70, fade = 22, selR = 58;
+    const skyLayer = createRasterLayer({ name: 'Sky', width: sw, height: sh });
+    const data = new Uint8Array(sw * sh * 4);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      const dist = Math.hypot(x - cx, y - cy);
+      const a = dist >= stainR ? 0 : dist <= stainR - fade ? 1 : (stainR - dist) / fade;
+      data.set([Math.round(150 * (1 - a) + 142 * a), Math.round(182 * (1 - a) + 144 * a), Math.round(218 * (1 - a) + 146 * a), 255], (y * sw + x) * 4);
+    }
+    const sky: ReadbackPixels = { data, width: sw, height: sh };
+    const tightMask = new Float32Array(sw * sh);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) if (Math.hypot(x - cx, y - cy) <= selR) tightMask[y * sw + x] = 1;
+    const tight = createSelectionFromMask(sw, sh, tightMask);
+
+    const reads: number[] = [];
+    const reader = (rect: { x: number; y: number; w: number; h: number }): ReadbackPixels => {
+      reads.push(rect.w * rect.h);
+      const part = new Uint8Array(rect.w * rect.h * 4);
+      for (let row = 0; row < rect.h; row += 1) part.set(sky.data.subarray(((rect.y + row) * sw + rect.x) * 4, ((rect.y + row) * sw + rect.x + rect.w) * 4), row * rect.w * 4);
+      return { data: part, width: rect.w, height: rect.h };
+    };
+    const tex = prepared(prepareSelectionFill(skyLayer, reader, tight, 'texture'));
+    const heal = prepared(prepareSelectionFill(skyLayer, sky, tight, 'healing'));
+    const smooth = prepared(prepareSelectionFill(skyLayer, sky, tight, 'smooth'));
+    const exactOnly = prepared(prepareSelectionFill(skyLayer, sky, tight, 'texture', undefined, undefined, { growSoftRim: false }));
+    // Growing a soft rim reads the layer at most once (no second GPU readback).
+    expect(reads).toHaveLength(1);
+    expect(tex.rimGrown).toBe(true);
+    expect(tex.changed.w).toBeGreaterThan(tight.bounds!.w);
+    expect(heal.changed).toEqual(tex.changed);
+    expect(smooth.changed).toEqual(tight.bounds);
+    expect(exactOnly.changed).toEqual(tight.bounds);
+    expect(exactOnly.rimGrown).toBeUndefined();
+    // Donut selection leaves an enclosed unselected island untouched (coverage === 0).
+    const donutMask = tightMask.slice();
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) if (Math.hypot(x - cx, y - cy) <= 14) donutMask[y * sw + x] = 0;
+    const donut = prepared(prepareSelectionFill(skyLayer, sky, createSelectionFromMask(sw, sh, donutMask), 'texture'));
+    expect(donut.rimGrown).toBe(true);
+    expect(donut.coverage[(cy - donut.changed.y) * donut.changed.w + cx - donut.changed.x]).toBe(0);
+    // A feathered selection is left as it is.
+    const featheredMask = new Float32Array(sw * sh);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      featheredMask[y * sw + x] = Math.max(0, Math.min(1, (selR + 2 - Math.hypot(x - cx, y - cy)) / 6));
+    }
+    const feathered = createSelectionFromMask(sw, sh, featheredMask);
+    expect(prepared(prepareSelectionFill(skyLayer, sky, feathered, 'texture')).changed).toEqual(feathered.bounds);
+    // An explicitly feathered 1 px selection (selection.feather > 0) is also left as it is.
+    const feathered1 = createSelectionFromMask(sw, sh, tightMask, 1);
+    expect(prepared(prepareSelectionFill(skyLayer, sky, feathered1, 'texture')).changed).toEqual(feathered1.bounds);
+    // Filling a clear layer from the picture below (`seen`) leaves the selection unchanged.
+    const clear: ReadbackPixels = { data: new Uint8Array(sw * sh * 4), width: sw, height: sh };
+    const seen = prepared(prepareSelectionFill(skyLayer, clear, tight, 'texture', ({ x, y, w, h }) => {
+      const part = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row += 1) part.set(sky.data.subarray(((y + row) * sw + x) * 4, ((y + row) * sw + x + w) * 4), row * w * 4);
+      return { data: part, width: w, height: h };
+    }));
+    expect(seen.changed).toEqual(tight.bounds);
+  });
 });
 
 describe('selection fill worker host', () => {

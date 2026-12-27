@@ -27,7 +27,7 @@ const LINE = 6;
 const STANDS_OUT = 14;
 
 /** The plane through most of `points` (x, y, value), in the least squares, as a function. */
-function planeThrough(points: readonly (readonly [number, number, number])[]): (x: number, y: number) => number {
+export function planeThrough(points: readonly (readonly [number, number, number])[]): (x: number, y: number) => number {
   let kept = points, plane = (_x: number, _y: number): number => 0;
   for (let round = 0; round < 6; round += 1) {
     const n = kept.length, mx = kept.reduce((s, p) => s + p[0], 0) / n, my = kept.reduce((s, p) => s + p[1], 0) / n, mv = kept.reduce((s, p) => s + p[2], 0) / n;

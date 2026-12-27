@@ -1,4 +1,5 @@
 import { getOpDefinition, opFindsItsArea } from '@/engine/ops/registry';
+import { adjustmentOriginMenu } from '@/lib/effect/adjustmentLayerMenuRows';
 import { openAddLight } from '@/lib/shell/addLightState';
 import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
@@ -22,6 +23,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFindCables } from '@/ui/canvas/findSpecksState';
 import type { WholeLayerFilterMethod } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { adjustmentValueCommand } from '@/ui/layout/menuBar/adjustmentValueCommand';
 import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { lookCommand } from '@/ui/layout/menuBar/lookCommand';
 import { menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
@@ -84,7 +86,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
     return { ...registered, commandId: id, menuOnly: true, originalLabel: item.label };
   };
 
-  const effectRow = (type: AdjustmentOpType, originMenu: 'Image' | 'Filter'): DropdownItem => {
+  const effectRow = (type: AdjustmentOpType): DropdownItem => {
     const def = getOpDefinition(type);
     const binding = menuEffectPreview({ type }, def.label, () => addEffectToActiveLayer(type));
     const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
@@ -98,12 +100,12 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
     const item: DropdownItem = def.params.length === 0 ? base : {
       ...base,
       managesFocusOnClose: true,
-      onSelect: () => {
+      onSelect: adjustmentValueCommand(type, 'effect', () => {
         if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
         openToneAdjustmentOfType(type, binding.onSelect, true);
-      },
+      }),
     };
-    return originMenu === 'Image' ? fromImage(item) : item;
+    return adjustmentOriginMenu(def.category) === 'Image' ? fromImage(item) : item;
   };
 
   const bakedRow = (label: string, method: WholeLayerFilterMethod, title: string, extra?: Partial<DropdownItem>): DropdownItem =>
@@ -151,12 +153,12 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
     {
       label: 'Light',
       children: [
-        effectRow('brightness-contrast', 'Image'),
-        effectRow('exposure', 'Image'),
-        effectRow('levels', 'Image'),
-        effectRow('curves', 'Image'),
-        effectRow('shadows-highlights', 'Image'),
-        effectRow('clarity', 'Image'),
+        effectRow('brightness-contrast'),
+        effectRow('exposure'),
+        effectRow('levels'),
+        effectRow('curves'),
+        effectRow('shadows-highlights'),
+        effectRow('clarity'),
         sep,
         bakedRow('Retinex (MSRCR)…', 'retinexImage', 'Retinex (MSRCR)'),
         bakedRow('Adaptive Equalize (CLAHE)…', 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)'),
@@ -181,23 +183,23 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         }),
         fromImage({ label: 'Equalize', ...bakedFilterAvailability, onSelect: () => actions?.equalizeImage() }),
         sep,
-        effectRow('vignette', 'Filter'),
-        effectRow('glow', 'Filter'),
-        effectRow('light-leak', 'Filter'),
-        effectRow('lens-flare', 'Filter'),
+        effectRow('vignette'),
+        effectRow('glow'),
+        effectRow('light-leak'),
+        effectRow('lens-flare'),
       ],
     },
     {
       label: 'Color',
       children: [
-        effectRow('color-temperature', 'Image'),
-        effectRow('vibrance', 'Image'),
-        effectRow('hue-saturation', 'Image'),
-        effectRow('color-balance', 'Image'),
-        effectRow('black-white', 'Image'),
-        effectRow('desaturate', 'Image'),
-        effectRow('selective-color', 'Image'),
-        effectRow('channel-mixer', 'Image'),
+        effectRow('color-temperature'),
+        effectRow('vibrance'),
+        effectRow('hue-saturation'),
+        effectRow('color-balance'),
+        effectRow('black-white'),
+        effectRow('desaturate'),
+        effectRow('selective-color'),
+        effectRow('channel-mixer'),
         sep,
         fromImage({
           label: 'Quiet a Thing…',
@@ -223,28 +225,28 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           onSelect: () => actions?.matchColorToBelow(),
         }),
         sep,
-        effectRow('split-toning', 'Image'),
-        effectRow('sepia', 'Image'),
-        effectRow('photo-filter', 'Image'),
-        effectRow('gradient-map', 'Image'),
-        effectRow('tritone', 'Image'),
-        effectRow('color-fill', 'Image'),
-        effectRow('invert-perceptual', 'Image'),
-        effectRow('invert-linear', 'Image'),
+        effectRow('split-toning'),
+        effectRow('sepia'),
+        effectRow('photo-filter'),
+        effectRow('gradient-map'),
+        effectRow('tritone'),
+        effectRow('color-fill'),
+        effectRow('invert-perceptual'),
+        effectRow('invert-linear'),
       ],
     },
     {
       label: 'Sharp and Soft',
       children: [
-        effectRow('sharpen', 'Filter'),
-        effectRow('unsharp-mask', 'Filter'),
-        effectRow('high-pass', 'Filter'),
+        effectRow('sharpen'),
+        effectRow('unsharp-mask'),
+        effectRow('high-pass'),
         sep,
-        effectRow('gaussian-blur', 'Filter'),
-        effectRow('box-blur', 'Filter'),
-        effectRow('motion-blur', 'Filter'),
-        effectRow('radial-blur', 'Filter'),
-        effectRow('tilt-shift', 'Filter'),
+        effectRow('gaussian-blur'),
+        effectRow('box-blur'),
+        effectRow('motion-blur'),
+        effectRow('radial-blur'),
+        effectRow('tilt-shift'),
         {
           label: 'Background Blur…',
           commandId: 'editor.filter.background-blur',
@@ -315,21 +317,21 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           disabledReason: noDocumentReason,
           onSelect: menuRepairCommand(actions, 'portrait', openTouchUpPortrait),
         },
-        effectRow('smooth-skin', 'Filter'),
+        effectRow('smooth-skin'),
         sep,
-        effectRow('lens-correction', 'Filter'),
+        effectRow('lens-correction'),
       ],
     },
     {
       label: 'Make It Art',
       children: [
-        effectRow('oil-paint', 'Filter'),
+        effectRow('oil-paint'),
         bakedRow('Painterly (Anisotropic Kuwahara)…', 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)'),
-        effectRow('sketch', 'Filter'),
+        effectRow('sketch'),
         bakedRow('Ink Sketch (XDoG)…', 'inkSketch', 'Ink Sketch (XDoG)'),
         bakedRow('Crosshatch Sketch…', 'crosshatchImage', 'Crosshatch Sketch'),
         bakedRow('Stipple (Weighted Voronoi)…', 'stippleImage', 'Stipple (Weighted Voronoi)'),
-        effectRow('comic', 'Filter'),
+        effectRow('comic'),
         {
           label: 'Paint by Numbers…',
           commandId: 'editor.filter.paint-by-numbers',
@@ -340,34 +342,34 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           onSelect: openPaintByNumbers,
         },
         sep,
-        effectRow('halftone', 'Filter'),
+        effectRow('halftone'),
         bakedRow('CMYK Halftone…', 'halftoneImage', 'CMYK Halftone'),
         bakedRow('Low Poly…', 'lowPolyImage', 'Low Poly'),
         bakedRow('Superpixel Mosaic…', 'superpixelMosaic', 'Superpixel Mosaic'),
         bakedRow('Quantize Colors…', 'quantizeColors', 'Quantize Colors'),
-        effectRow('posterize', 'Image'),
-        effectRow('threshold', 'Image'),
-        effectRow('solarize', 'Image'),
+        effectRow('posterize'),
+        effectRow('threshold'),
+        effectRow('solarize'),
       ],
     },
     {
       label: 'Texture & Pixels',
       children: [
-        effectRow('film-grain', 'Filter'),
-        effectRow('noise-rgb', 'Filter'),
-        effectRow('noise-hsv', 'Filter'),
-        effectRow('spread', 'Filter'),
+        effectRow('film-grain'),
+        effectRow('noise-rgb'),
+        effectRow('noise-hsv'),
+        effectRow('spread'),
         sep,
-        effectRow('pixelize', 'Filter'),
+        effectRow('pixelize'),
         bakedRow('Pixel Art…', 'pixelArtImage', 'Pixel Art'),
         bakedRow('Pixel Sort…', 'pixelSortImage', 'Pixel Sort'),
-        effectRow('dither', 'Filter'),
-        effectRow('scanlines', 'Filter'),
-        effectRow('glitch', 'Filter'),
+        effectRow('dither'),
+        effectRow('scanlines'),
+        effectRow('glitch'),
         sep,
-        effectRow('emboss', 'Filter'),
-        effectRow('edge-detect', 'Filter'),
-        effectRow('clouds', 'Filter'),
+        effectRow('emboss'),
+        effectRow('edge-detect'),
+        effectRow('clouds'),
         bakedRow('Canny Edges…', 'cannyEdges', 'Canny Edges'),
         bakedRow('Normal Map…', 'generateNormalMap', 'Normal Map'),
       ],
@@ -375,15 +377,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
     {
       label: 'Distort',
       children: [
-        effectRow('twirl', 'Filter'),
-        effectRow('ripple', 'Filter'),
-        effectRow('waves', 'Filter'),
-        effectRow('pinch', 'Filter'),
-        effectRow('kaleidoscope', 'Filter'),
-        effectRow('polar-coords', 'Filter'),
+        effectRow('twirl'),
+        effectRow('ripple'),
+        effectRow('waves'),
+        effectRow('pinch'),
+        effectRow('kaleidoscope'),
+        effectRow('polar-coords'),
         sep,
-        effectRow('lens-distortion', 'Filter'),
-        effectRow('chromatic-aberration', 'Filter'),
+        effectRow('lens-distortion'),
+        effectRow('chromatic-aberration'),
       ],
     },
   ];

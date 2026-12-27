@@ -51,6 +51,7 @@ export type AskProjectRestStep =
   | { readonly kind: 'show-held'; readonly label: string; readonly count: number; readonly jobId?: string; readonly primary: boolean }
   | { readonly kind: 'export'; readonly label: string; readonly count: number; readonly primary: true }
   | { readonly kind: 'export-changed'; readonly label: string; readonly count: number; readonly primary: true }
+  | { readonly kind: 'show-todo'; readonly label: string; readonly count: number; readonly primary: false }
   | { readonly kind: 'use-look-on-new'; readonly label: string; readonly count: number; readonly waiting: ProjectWaiting; readonly primary: boolean }
   | { readonly kind: 'change-look'; readonly label: string; readonly primary: false }
   | { readonly kind: 'open-waiting'; readonly label: string; readonly waiting: ProjectWaiting; readonly primary: boolean }
@@ -294,6 +295,8 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     const steps: AskProjectRestStep[] = [];
     if (bandStage.primary?.kind === 'export-changed') {
       steps.push({ kind: 'export-changed', label: COPY.exportChanged(bandStage.primary.count), count: bandStage.primary.count, primary: true });
+    } else if (bandStage.primary?.kind === 'show-todo') {
+      steps.push({ kind: 'show-todo', label: bandStage.primary.label, count: bandStage.primary.count, primary: false });
     } else if (exportCount > 0) {
       steps.push({ kind: 'export', label: COPY.exportCount(exportCount), count: exportCount, primary: true });
     }
@@ -304,7 +307,8 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     // Results set aside in the run stay on the grid; Ask says so beside the kept count, as the band does.
     const setAside = band.setAside ?? 0;
     // With nothing kept (originals only, all left out, or an export without a look) Ask says the band's own line.
-    const standing = keptCount > 0 ? COPY.kept(keptCount)
+    const standing = bandStage.primary?.kind === 'show-todo' ? bandStage.headline
+      : keptCount > 0 ? COPY.kept(keptCount)
       : bandStage.stage === 'settled' && bandStage.secondary ? `${bandStage.headline} · ${bandStage.secondary}` : bandStage.headline;
     const sentence = setAside > 0 ? `${standing} · ${BAND_COPY.setAside(setAside)}` : standing;
     // An Export that also sends photos without the look says the split, as the band's Export does, so "Export 6"

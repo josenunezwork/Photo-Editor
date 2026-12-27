@@ -1,10 +1,16 @@
-import { EXPORT_PAPERS, type ExportPaper } from '@/lib/export/quickPresets';
+import { EXPORT_PAPERS, paperPpi, type ExportPaper } from '@/lib/export/quickPresets';
 import type { Size } from '@/model/types';
 
 /** The shape of a whole collage, as width over height before it is turned. */
 export interface CollageShape { readonly key: string; readonly name: string; readonly w: number; readonly h: number }
 
 const PAPERS: readonly ExportPaper[] = ['photo-4-6', 'photo-5-7', 'photo-8-10', 'letter', 'a4'];
+const PAPER_SET = new Set<string>(PAPERS);
+
+/** Print resolution for a paper collage shape, or undefined for screen ratios. */
+export function collagePaperDpi(shape: CollageShape, canvas: Size): number | undefined {
+  return PAPER_SET.has(shape.key) ? Math.round(paperPpi(canvas.w, canvas.h, shape.key as ExportPaper)) : undefined;
+}
 
 /** The shapes people post, then the papers Export already prints on, upright. The first is the start. */
 export const COLLAGE_SHAPES: readonly CollageShape[] = [

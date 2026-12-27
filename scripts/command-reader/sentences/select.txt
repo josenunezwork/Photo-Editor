@@ -1005,3 +1005,45 @@ sam pick
 sam select the 3rd bottle
 use sam on the red backpack
 sam outline of the horse on the left
+
+# editor.select.rectangle
+select rectangle
+select a rectangle by numbers
+select a rectangle at exact pixels
+select the area at x 100 y 200, 400 wide and 300 high
+make a selection from pixel coordinates
+select from x 0 to 500 and y 0 to 250
+select by pixel numbers
+type in the size and place of the selection
+select a box of 640 by 480 pixels at 20, 20
+exact rectangular selection with coordinates
+select the pixel rectangle 50 50 200 100
+put a selection at these coordinates
+selection with x, y, width and height
+add a rectangle at 300, 400 to the selection
+subtract a 100 by 100 pixel rectangle from the selection
+the selection should start at pixel 120 and be 700 wide
+i know the coordinates, select that rectangle
+let me enter left, top, width and height for the selection
+select the first 200 rows of the photo
+select a strip 50 pixels high at the top
+select a rectangle without dragging
+make the selection exactly 1024 by 768
+rectangle selection by values
+could you please select the rectangle at 80, 90 with 300 by 200 pixels
+i would like a selection with exact numbers
+would you select the box from 10, 10 to 410, 310
+selection box by coordinates
+select region 5 5 60 60
+select by coordinates
+select rectangel
+select rectangle by numers pls
+please to select a rectangle with pixel values
+marching ants at exact coordinates
+select exactly the pixels from 100 to 900
+set the selection rectangle in numbers
+i measured it, the selection begins at 212 and 48
+select the left 300 pixels of the picture
+numeric rectangle selection
+rectangle select at position 0, 0
+intersect the selection with a rectangle at 40, 40

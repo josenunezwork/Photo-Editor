@@ -1610,4 +1610,69 @@ describe('ProjectBatchExportReviewDialog', () => {
       chooseAiMark(true);
     }
   });
+
+  it('toggles square enlargement with focus retention, second-size coverage, unknown-size escape hatch, and remembers only on confirm', async () => {
+    const user = userEvent.setup();
+    const smallDocs: LibraryDocumentRef[] = [
+      { ...docs[0]!, id: 'mug', title: 'mug.png', width: 676, height: 676, originalHandle },
+      { ...docs[1]!, id: 'shoe', title: 'shoe.png', width: 1358, height: 1358, originalHandle },
+    ];
+    const square2000 = { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square' as const, customLongEdgePx: 2000 };
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={smallDocs} initialSettings={square2000} lookStates={new Map()}
+        onCancel={onCancel} onConfirm={onConfirm} open projectName="Catalogue" scope={PROJECT_COPY.photoScopes.selected}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    const row = () => document.querySelector<HTMLElement>('[data-batch-export-enlarge-square="true"]');
+    expect(row()).not.toBeNull();
+    expect(sizeHelp()?.textContent).toContain('never enlarged');
+    const button = within(row()!).getByRole('button', { name: COPY.enlargeSquare.enlarge(2) });
+    await user.click(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.textContent).toBe(COPY.enlargeSquare.keepSize(2));
+    expect(row()!.textContent).toContain('soft');
+    expect(sizeHelp()?.textContent).not.toContain('never enlarged');
+
+    // Switching to linked originals (unknown sizes) keeps the turn-off row while on, and hides it once turned off.
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    expect(row()!.textContent).toContain(COPY.enlargeSquare.onUnknown);
+    await user.click(within(row()!).getByRole('button', { name: COPY.enlargeSquare.keepSize(0) }));
+    expect(row()).toBeNull();
+
+    // Cancel does not remember enlargeToSquare.
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceEdited);
+    await user.click(within(row()!).getByRole('button', { name: COPY.enlargeSquare.enlarge(2) }));
+    await user.click(screen.getByRole('button', { name: COPY.cancel }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(readRememberedBatchExportSettings().enlargeToSquare).toBeUndefined();
+
+    // Small first square (600) hides the row until a larger second square (1000 -> 1 smaller, 2000 -> 2 smaller + soft) is added.
+    cleanup();
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={smallDocs} initialSettings={{ ...square2000, customLongEdgePx: 600 }} lookStates={new Map()}
+        onCancel={onCancel} onConfirm={onConfirm} open projectName="Catalogue" scope={PROJECT_COPY.photoScopes.selected}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(row()).toBeNull();
+    await user.click(screen.getByRole('button', { name: COPY.secondSize.add }));
+    const secondInput = screen.getByLabelText(COPY.secondSize.square);
+    fireEvent.change(secondInput, { target: { value: '1000' } });
+    fireEvent.blur(secondInput);
+    expect(within(row()!).getByRole('button', { name: COPY.enlargeSquare.enlarge(1) })).toBeTruthy();
+    fireEvent.change(secondInput, { target: { value: '2000' } });
+    fireEvent.blur(secondInput);
+    await user.click(within(row()!).getByRole('button', { name: COPY.enlargeSquare.enlarge(2) }));
+    expect(row()!.textContent).toContain('soft');
+    await user.click(screen.getByRole('button', { name: COPY.secondSize.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onConfirm.mock.calls[0]![0].settings.enlargeToSquare).toBe(true);
+    expect(readRememberedBatchExportSettings().enlargeToSquare).toBe(true);
+  });
 });
