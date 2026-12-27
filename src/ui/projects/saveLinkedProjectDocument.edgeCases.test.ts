@@ -488,7 +488,7 @@ describe('Save All grouping for new photos', () => {
     expect(question).toBe('4 photos are not in a project yet.');
     expect(tone).toBe('info');
     expect([action.label, action.second?.label]).toEqual(['One Project', 'One Each']);
-    expect(policy.ending).toEqual({ kind: 'dismissed' });
+    expect(policy.ending).toEqual({ kind: 'condition', key: 'save-all' });
 
     action.run();
     await waitForSaveAll(saveAllPhotos, () => actions);

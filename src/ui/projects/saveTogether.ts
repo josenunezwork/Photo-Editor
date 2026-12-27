@@ -5,7 +5,6 @@
  */
 export interface SaveTogetherRun {
   readonly name: string;
-  readonly documentIds: ReadonlySet<string>;
   currentDocumentId: string | null;
   projectId: string | null;
   projectName: string | null;
@@ -14,19 +13,14 @@ export interface SaveTogetherRun {
 
 let activeRun: SaveTogetherRun | null = null;
 
-/** Default project name for a Save All "One Project" run, using today's date in the person's language. */
-export function defaultSaveTogetherName(now: Date = new Date(), locale?: string): string {
-  const date = new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric' }).format(now);
+function defaultSaveTogetherName(now: Date = new Date()): string {
+  const date = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(now);
   return `Photos, ${date}`;
 }
 
-export function beginSaveTogether(
-  documentIds: ReadonlySet<string>,
-  name: string = defaultSaveTogetherName(),
-): SaveTogetherRun {
+export function beginSaveTogether(name: string = defaultSaveTogetherName()): SaveTogetherRun {
   const run: SaveTogetherRun = {
     name,
-    documentIds,
     currentDocumentId: null,
     projectId: null,
     projectName: null,
@@ -41,8 +35,7 @@ export function setSaveTogetherDocument(run: SaveTogetherRun | null, documentId:
 }
 
 export function readSaveTogether(documentId: string): SaveTogetherRun | null {
-  if (!activeRun) return null;
-  return activeRun.currentDocumentId === documentId && activeRun.documentIds.has(documentId) ? activeRun : null;
+  return activeRun && activeRun.currentDocumentId === documentId ? activeRun : null;
 }
 
 export function recordSaveTogether(run: SaveTogetherRun, projectId: string, projectName: string): void {

@@ -138,6 +138,7 @@ async function saveThem(
         askGeneration += 1;
         void saveAllPhotos(undefined, readActions, choice);
       };
+      // Condition-ended so dismissing, answering, or replacing removes it from Recent Notifications without leaving dead buttons.
       say(SAVE_ALL_COPY.ask(projectless), 'info', {
         label: SAVE_ALL_COPY.oneProject,
         run: () => answer('together'),
@@ -145,14 +146,14 @@ async function saveThem(
           label: SAVE_ALL_COPY.oneEach,
           run: () => answer('each'),
         },
-      }, undefined, notice({ kind: 'dismissed' }));
+      }, undefined, notice({ kind: 'condition', key: NOTICE_KEY }));
       return { saved, left };
     }
   }
   askGeneration += 1;
   const projectlessIds = mode === 'together' ? projectlessPhotoIds(photos, readActions) : null;
   const together: SaveTogetherRun | null = projectlessIds && projectlessIds.size >= 2
-    ? beginSaveTogether(projectlessIds)
+    ? beginSaveTogether()
     : null;
   let reason = null as string | null;
   let last = first;
@@ -171,7 +172,7 @@ async function saveThem(
       }
       if (front() !== photo.tabId) { left.push({ ...photo, reason: reason ?? SAVE_ALL_COPY.notShown }); continue; }
       last = photo.tabId;
-      setSaveTogetherDocument(together, photo.documentId);
+      if (projectlessIds?.has(photo.documentId)) setSaveTogetherDocument(together, photo.documentId);
       let ok: boolean;
       try {
         ok = await saveFront(photo, readActions, index > 0 || first !== photo.tabId);
