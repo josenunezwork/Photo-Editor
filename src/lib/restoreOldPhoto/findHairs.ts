@@ -92,7 +92,7 @@ export function findHairs({ width: w, height: h, data }: RestoreImage): FoundLin
     const uneven = middleOf(steps) / Math.max(4, contrast);
     if (uneven > APART) return [];
     const certainty = certaintyOf({ length: length / long, contrast, noise: noiseAt(pixels[0]!), white: middleOf(own) / 255, uneven, broad: pixels.length / length, crowd, even: strong[Math.floor(strong.length * 0.2)]! / Math.max(1, contrast) });
-    return certainty >= SURE ? [{ points, halfWidth: 1.5, certainty: 0, among: 1 }] : [];
+    return certainty >= SURE ? [{ points, halfWidth: 1.5, certainty: 0, among: 1, weighed: 1 }] : [];
   });
 }
 

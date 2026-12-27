@@ -59,7 +59,7 @@ it('mends a deep scratch with its dark rim, so that no scar stays beside it', ()
     data.set([value, value, value, 255], (y * width + x) * 4);
   }
   const image = { width, height, data };
-  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1, among: 1 }], null);
+  mendLines(image, [{ points: [{ x: 150, y: 20 }, { x: 150, y: 120 }, { x: 150, y: 220 }], halfWidth: 2, certainty: 1, among: 1, weighed: 1 }], null);
   let worst = 0;
   for (let x = 135; x < 166; x += 1) { let sum = 0; for (let y = 60; y < 180; y += 1) sum += image.data[(y * width + x) * 4]!; worst = Math.max(worst, Math.abs(sum / 120 - 130)); }
   expect(worst).toBeLessThan(4);
