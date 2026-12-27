@@ -116,15 +116,20 @@ export interface SurroundGrid {
   readonly y1: number;
 }
 
+function writeCell(sums: Int32Array, role: Uint8Array, key: Uint16Array, luma: Uint8Array, rgb: Uint8Array, q: number): number {
+  const own = sums[FILL_HOLE * 4 + 3]! > 0 ? FILL_HOLE : sums[FILL_IGNORED * 4 + 3]! > 0 ? FILL_IGNORED : FILL_KNOWN;
+  const at = own * 4, n = sums[at + 3]!, r = (sums[at]! / n) | 0, g = (sums[at + 1]! / n) | 0, b = (sums[at + 2]! / n) | 0;
+  role[q] = own; key[q] = Ground.key(r, g, b); luma[q] = (r + 2 * g + b) >> 2;
+  rgb[q * 3] = r; rgb[q * 3 + 1] = g; rgb[q * 3 + 2] = b;
+  return own;
+}
+
 /** Downsamples `image` and `state` into coarse cells with one reused buffer. */
 export function buildSurroundGrid(image: TextureFillImage, state: Uint8Array, cells = CELLS): SurroundGrid {
   const { width, height, data } = image;
   const f = Math.max(2, Math.ceil(Math.max(width, height) / cells));
   const w = Math.ceil(width / f), h = Math.ceil(height / f);
-  const role = new Uint8Array(w * h);
-  const key = new Uint16Array(w * h);
-  const luma = new Uint8Array(w * h);
-  const rgb = new Uint8Array(w * h * 3);
+  const role = new Uint8Array(w * h), key = new Uint16Array(w * h), luma = new Uint8Array(w * h), rgb = new Uint8Array(w * h * 3);
   const sums = new Int32Array(12);
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0, q = 0; y < h; y += 1) {
@@ -135,19 +140,11 @@ export function buildSurroundGrid(image: TextureFillImage, state: Uint8Array, ce
       for (let j = y * f; j < yEnd; j += 1) {
         for (let p = j * width + xStart, end = j * width + xEnd; p < end; p += 1) {
           const at = state[p]! * 4, o = p * 4;
-          sums[at] = sums[at]! + data[o]!;
-          sums[at + 1] = sums[at + 1]! + data[o + 1]!;
-          sums[at + 2] = sums[at + 2]! + data[o + 2]!;
-          sums[at + 3] = sums[at + 3]! + 1;
+          sums[at] = sums[at]! + data[o]!; sums[at + 1] = sums[at + 1]! + data[o + 1]!;
+          sums[at + 2] = sums[at + 2]! + data[o + 2]!; sums[at + 3] = sums[at + 3]! + 1;
         }
       }
-      const own = sums[FILL_HOLE * 4 + 3]! > 0 ? FILL_HOLE : sums[FILL_IGNORED * 4 + 3]! > 0 ? FILL_IGNORED : FILL_KNOWN;
-      role[q] = own;
-      const at = own * 4, n = sums[at + 3]!, r = (sums[at]! / n) | 0, g = (sums[at + 1]! / n) | 0, b = (sums[at + 2]! / n) | 0;
-      key[q] = Ground.key(r, g, b);
-      luma[q] = (r + 2 * g + b) >> 2;
-      rgb[q * 3] = r; rgb[q * 3 + 1] = g; rgb[q * 3 + 2] = b;
-      if (own === FILL_HOLE) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      if (writeCell(sums, role, key, luma, rgb, q) === FILL_HOLE) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     }
   }
   return { f, w, h, role, key, luma, rgb, x0, y0, x1, y1 };
@@ -158,40 +155,26 @@ export function coarsenSurroundGrid(grid: SurroundGrid, width: number, height: n
   const f = Math.max(2, Math.ceil(Math.max(width, height) / cells));
   if (f <= grid.f) return grid;
   const w = Math.ceil(width / f), h = Math.ceil(height / f);
-  const role = new Uint8Array(w * h);
-  const key = new Uint16Array(w * h);
-  const luma = new Uint8Array(w * h);
-  const rgb = new Uint8Array(w * h * 3);
+  const role = new Uint8Array(w * h), key = new Uint16Array(w * h), luma = new Uint8Array(w * h), rgb = new Uint8Array(w * h * 3);
   const sums = new Int32Array(12);
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   const { f: sf, w: sw, h: sh, role: sRole, rgb: sRgb } = grid;
   for (let ty = 0, q = 0; ty < h; ty += 1) {
-    const py0 = ty * f, py1 = Math.min(height, py0 + f);
-    const sy0 = Math.floor(py0 / sf), sy1 = Math.min(sh, Math.ceil(py1 / sf));
+    const py0 = ty * f, py1 = Math.min(height, py0 + f), sy0 = Math.floor(py0 / sf), sy1 = Math.min(sh, Math.ceil(py1 / sf));
     for (let tx = 0; tx < w; tx += 1, q += 1) {
       sums.fill(0);
-      const px0 = tx * f, px1 = Math.min(width, px0 + f);
-      const sx0 = Math.floor(px0 / sf), sx1 = Math.min(sw, Math.ceil(px1 / sf));
+      const px0 = tx * f, px1 = Math.min(width, px0 + f), sx0 = Math.floor(px0 / sf), sx1 = Math.min(sw, Math.ceil(px1 / sf));
       for (let sy = sy0; sy < sy1; sy += 1) {
         const oy = Math.min((sy + 1) * sf, py1) - Math.max(sy * sf, py0);
         for (let sx = sx0; sx < sx1; sx += 1) {
-          const ox = Math.min((sx + 1) * sf, px1) - Math.max(sx * sf, px0);
-          const wt = ox * oy;
+          const wt = (Math.min((sx + 1) * sf, px1) - Math.max(sx * sf, px0)) * oy;
           if (wt <= 0) continue;
           const sq = sy * sw + sx, at = sRole[sq]! * 4, o = sq * 3;
-          sums[at] = sums[at]! + sRgb[o]! * wt;
-          sums[at + 1] = sums[at + 1]! + sRgb[o + 1]! * wt;
-          sums[at + 2] = sums[at + 2]! + sRgb[o + 2]! * wt;
-          sums[at + 3] = sums[at + 3]! + wt;
+          sums[at] = sums[at]! + sRgb[o]! * wt; sums[at + 1] = sums[at + 1]! + sRgb[o + 1]! * wt;
+          sums[at + 2] = sums[at + 2]! + sRgb[o + 2]! * wt; sums[at + 3] = sums[at + 3]! + wt;
         }
       }
-      const own = sums[FILL_HOLE * 4 + 3]! > 0 ? FILL_HOLE : sums[FILL_IGNORED * 4 + 3]! > 0 ? FILL_IGNORED : FILL_KNOWN;
-      role[q] = own;
-      const at = own * 4, n = sums[at + 3]!, r = (sums[at]! / n) | 0, g = (sums[at + 1]! / n) | 0, b = (sums[at + 2]! / n) | 0;
-      key[q] = Ground.key(r, g, b);
-      luma[q] = (r + 2 * g + b) >> 2;
-      rgb[q * 3] = r; rgb[q * 3 + 1] = g; rgb[q * 3 + 2] = b;
-      if (own === FILL_HOLE) { x0 = Math.min(x0, tx); x1 = Math.max(x1, tx); y0 = Math.min(y0, ty); y1 = Math.max(y1, ty); }
+      if (writeCell(sums, role, key, luma, rgb, q) === FILL_HOLE) { x0 = Math.min(x0, tx); x1 = Math.max(x1, tx); y0 = Math.min(y0, ty); y1 = Math.max(y1, ty); }
     }
   }
   return { f, w, h, role, key, luma, rgb, x0, y0, x1, y1 };
@@ -199,7 +182,7 @@ export function coarsenSurroundGrid(grid: SurroundGrid, width: number, height: n
 
 /**
  * Refines grazed `FILL_HOLE -> FILL_IGNORED` boundaries at pixel resolution inside the coarse grazed zone so 24 MP
- * fills follow the photo's real contour without `f × f` blocky stair-stepping.
+ * fills follow the photo's real contour without `f × f` blocky stair-stepping or pockets cut out behind the rim.
  */
 export function refineGrazedHole(
   image: TextureFillImage,
@@ -210,21 +193,15 @@ export function refineGrazedHole(
   holeCells: readonly number[],
   isForeign: (colorKey: number) => boolean,
   maxDepthPx?: number,
+  depthMap?: Uint16Array,
 ): void {
   const { width, height, data } = image;
   const { f, w, h } = grid;
   let gx0 = w, gy0 = h, gx1 = -1, gy1 = -1;
-  const expandBounds = (cells: readonly number[]): void => {
-    for (const q of cells) {
-      const x = q % w, y = (q / w) | 0;
-      if (x < gx0) gx0 = x;
-      if (x > gx1) gx1 = x;
-      if (y < gy0) gy0 = y;
-      if (y > gy1) gy1 = y;
-    }
-  };
-  expandBounds(seedCells);
-  expandBounds(holeCells);
+  for (const cells of [seedCells, holeCells]) for (const q of cells) {
+    const x = q % w, y = (q / w) | 0;
+    if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y;
+  }
   if (gx1 < 0) return;
   gx0 = Math.max(0, gx0 - 1); gy0 = Math.max(0, gy0 - 1);
   gx1 = Math.min(w - 1, gx1 + 1); gy1 = Math.min(h - 1, gy1 + 1);
@@ -242,13 +219,11 @@ export function refineGrazedHole(
   markZone(seedCells, 3);
   markZone(holeCells, 1);
 
-  const px0 = gx0 * f, py0 = gy0 * f;
-  const px1 = Math.min(width, (gx1 + 1) * f), py1 = Math.min(height, (gy1 + 1) * f);
+  const px0 = gx0 * f, py0 = gy0 * f, px1 = Math.min(width, (gx1 + 1) * f), py1 = Math.min(height, (gy1 + 1) * f);
   const bw = px1 - px0, bh = py1 - py0;
   const foreignCache = new Uint8Array(bw * bh);
   const isForeignAt = (lx: number, ly: number): boolean => {
-    const idx = ly * bw + lx;
-    const cached = foreignCache[idx]!;
+    const idx = ly * bw + lx, cached = foreignCache[idx]!;
     if (cached) return cached === 2;
     const x = px0 + lx, y = py0 + ly;
     let r = 0, g = 0, b = 0, n = 0;
@@ -275,8 +250,7 @@ export function refineGrazedHole(
         || (y > 0 && state[p - width] === FILL_KNOWN) || (y + 1 < height && state[p + width] === FILL_KNOWN);
       if (!touchesKnown || !isForeignAt(lx, ly)) continue;
       const idx = ly * bw + lx;
-      kept[idx] = 1;
-      queue.push(idx);
+      kept[idx] = 1; queue.push(idx);
     }
   }
   if (queue.length === 0) return;
@@ -296,15 +270,14 @@ export function refineGrazedHole(
         if (kept[nIdx]) continue;
         const gx = px0 + nx;
         if (state[row + gx] !== FILL_HOLE || (zoneAt(gx, gy) & 1) === 0 || !isForeignAt(nx, ny)) continue;
-        if (limit > 0) {
+        if (limit > 0 && (!depthMap || (depthMap[((gy / f) | 0) * w + ((gx / f) | 0)]! + 1) * f > limit)) {
           let d = 1;
           while (d <= limit && gx - d >= 0 && gx + d < width && gy - d >= 0 && gy + d < height
             && state[row + gx - d] === FILL_HOLE && state[row + gx + d] === FILL_HOLE
             && state[row - d * width + gx] === FILL_HOLE && state[row + d * width + gx] === FILL_HOLE) d += 1;
           if (d > limit) return;
         }
-        kept[nIdx] = 1;
-        queue.push(nIdx);
+        kept[nIdx] = 1; queue.push(nIdx);
       }
     }
   }
@@ -323,14 +296,69 @@ export function refineGrazedHole(
       }
     }
   }
+
+  // Close tiny hole pockets trapped behind the grazed band (e.g., light wicker reeds behind a basket's dark shadow).
+  let hasBorderHole = false;
+  for (let lx = 0; lx < bw && !hasBorderHole; lx += 1) {
+    if (next[py0 * width + px0 + lx] === FILL_HOLE || next[(py1 - 1) * width + px0 + lx] === FILL_HOLE) hasBorderHole = true;
+  }
+  for (let ly = 0; ly < bh && !hasBorderHole; ly += 1) {
+    if (next[(py0 + ly) * width + px0] === FILL_HOLE || next[(py0 + ly) * width + px1 - 1] === FILL_HOLE) hasBorderHole = true;
+  }
+  if (!hasBorderHole) return;
+  const seen = new Uint8Array(bw * bh);
+  const pocket: number[] = [];
+  for (const idx of queue) {
+    const sx = idx % bw, sy = (idx / bw) | 0;
+    for (let dy = -2; dy <= 2; dy += 1) {
+      const ay = sy + dy;
+      if (ay <= 0 || ay >= bh - 1) continue;
+      for (let dx = -2; dx <= 2; dx += 1) {
+        const ax = sx + dx;
+        if (ax <= 0 || ax >= bw - 1) continue;
+        const start = ay * bw + ax;
+        if (seen[start] || next[(py0 + ay) * width + px0 + ax] !== FILL_HOLE) continue;
+        seen[start] = 1;
+        pocket.length = 0;
+        pocket.push(start);
+        let escaped = false;
+        for (let n = 0; n < pocket.length; n += 1) {
+          const cur = pocket[n]!, cx = cur % bw, cy = (cur / bw) | 0;
+          if (cx === 0 || cy === 0 || cx === bw - 1 || cy === bh - 1) { escaped = true; continue; }
+          for (const nb of [cur - 1, cur + 1, cur - bw, cur + bw]) {
+            if (seen[nb] || next[(py0 + ((nb / bw) | 0)) * width + px0 + (nb % bw)] !== FILL_HOLE) continue;
+            seen[nb] = 1;
+            pocket.push(nb);
+          }
+        }
+        if (!escaped) for (const cur of pocket) next[(py0 + ((cur / bw) | 0)) * width + px0 + (cur % bw)] = FILL_IGNORED;
+      }
+    }
+  }
 }
 
-/** Exact hole half-width in pixels inside a small bounding box, for narrow components when `f > 2`. */
-function pixelHalfWidth(state: Uint8Array, width: number, height: number, x0: number, y0: number, x1: number, y1: number): number {
-  const bw = x1 - x0, bh = y1 - y0;
-  const sub = new Uint8Array(bw * bh);
-  for (let y = 0; y < bh; y += 1) sub.set(state.subarray((y0 + y) * width + x0, (y0 + y) * width + x1), y * bw);
-  return deepest(sub, bw, bh);
+/** Whether any pixel in `cells` lies at least `radius` pixels inside `FILL_HOLE` in Manhattan distance, without allocating. */
+function hasWideCore(state: Uint8Array, width: number, height: number, { f, w }: SurroundGrid, cells: readonly number[], radius: number): boolean {
+  const r = radius - 1;
+  for (const q of cells) {
+    const x0 = (q % w) * f, y0 = ((q / w) | 0) * f;
+    const x1 = Math.min(width - r, x0 + f), y1 = Math.min(height - r, y0 + f);
+    for (let y = Math.max(r, y0); y < y1; y += 1) {
+      const row = y * width;
+      for (let x = Math.max(r, x0); x < x1; x += 1) {
+        const p = row + x;
+        if (state[p] !== FILL_HOLE || state[p - r] !== FILL_HOLE || state[p + r] !== FILL_HOLE
+          || state[p - r * width] !== FILL_HOLE || state[p + r * width] !== FILL_HOLE) continue;
+        let inside = true;
+        for (let dy = -r; dy <= r && inside; dy += 1) {
+          const span = r - Math.abs(dy), rRow = (y + dy) * width + x;
+          for (let dx = -span; dx <= span; dx += 1) if (state[rRow + dx] !== FILL_HOLE) { inside = false; break; }
+        }
+        if (inside) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -498,19 +526,17 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array, 
     comp[start] = id;
     stack.length = 0;
     stack.push(start);
-    let maxD = depthMap[start]!, cx0 = x, cx1 = x, cy0 = y, cy1 = y;
+    let maxD = depthMap[start]!;
     for (let n = 0; n < stack.length; n += 1) {
       const q = stack[n]!, qx = q % w, qy = (q / w) | 0;
       if (depthMap[q]! > maxD) maxD = depthMap[q]!;
-      if (qx < cx0) cx0 = qx; else if (qx > cx1) cx1 = qx;
-      if (qy < cy0) cy0 = qy; else if (qy > cy1) cy1 = qy;
       if (qx > 0 && role[q - 1] === FILL_HOLE && !comp[q - 1]) { comp[q - 1] = id; stack.push(q - 1); }
       if (qx + 1 < w && role[q + 1] === FILL_HOLE && !comp[q + 1]) { comp[q + 1] = id; stack.push(q + 1); }
       if (qy > 0 && role[q - w] === FILL_HOLE && !comp[q - w]) { comp[q - w] = id; stack.push(q - w); }
       if (qy + 1 < h && role[q + w] === FILL_HOLE && !comp[q + w]) { comp[q + w] = id; stack.push(q + w); }
     }
     compMiddlePx.push(f > 2 && maxD < 4
-      ? pixelHalfWidth(state, width, height, cx0 * f, cy0 * f, Math.min(width, (cx1 + 1) * f), Math.min(height, (cy1 + 1) * f))
+      ? (hasWideCore(state, width, height, grid, stack, HAIR_HALF_WIDTH_PX) ? Math.max(HAIR_HALF_WIDTH_PX, maxD * f) : 0)
       : maxD * f);
   }
 
@@ -520,7 +546,8 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array, 
     for (const q of run.cells) around(q, 2, (cell) => { const id = comp[cell]!; if (id && compMiddlePx[id]! < middlePx) middlePx = compMiddlePx[id]!; });
     if (!Number.isFinite(middlePx) || middlePx < HAIR_HALF_WIDTH_PX) continue;
     const grazePx = Math.min(GRAZE_MOST * f, Math.max(GRAZE_LEAST_PX, Math.round(GRAZE_SHARE * middlePx)));
-    const graze = Math.max(1, Math.ceil(grazePx / f));
+    // Allow one extra coarse cell for sub-cell boundary straddling; `refineGrazedHole` enforces exact `grazePx`.
+    const graze = Math.ceil(grazePx / f) + 1;
     const cells: number[] = [];
     const take = (from: number): void => around(from, 1, (cell) => {
       if (role[cell] === FILL_HOLE && !inside[cell] && !ground.has(key[cell]!)) { inside[cell] = 1; cells.push(cell); }
@@ -539,7 +566,7 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array, 
     }
     // A hair just inside the edge stays shallow as well, but it runs on far longer than it is wide where it comes in.
     if (reached > graze || cells.length > run.cells.length * (graze + 2)) continue;
-    refineGrazedHole(image, state, next, grid, run.cells, cells, (k) => !ground.has(k), cells.length === 0 ? grazePx : undefined);
+    refineGrazedHole(image, state, next, grid, run.cells, cells, (k) => !ground.has(k), grazePx, depthMap);
   }
 
   return next.includes(FILL_HOLE) ? next : null;

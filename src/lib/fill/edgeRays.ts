@@ -280,7 +280,6 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
       let top = 0, where = 0;
       for (let n = 2; n < 7; n += 1) { const step = row[n + 1]! - row[n - 1]!; if (step > top) { top = step; where = n; } }
       if ((kappa !== 0 || guide !== null) && count >= 4 && top > 0) {
-        arcTracked = true;
         const nearSoFar = (at: number): boolean => {
           if (Math.abs(at - (shift + slope * middle)) <= 1.35) return true;
           const arc = guide ?? (count >= 5 ? fitArc(pieces) : null);
@@ -330,7 +329,10 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
         }
       }
     }
-    if (count < 2) { if (round === 0 || kappa === 0) return null; break; }
+    if (count < 2) {
+      if (round === 0 || kappa === 0) return kappa === 0 && arcTracked ? follow(reader, s, start, least, nearer, false) : null;
+      break;
+    }
     // Compare a straight line against an arc over the collected pieces.
     let lineOff: number, lineOrtho: number;
     let residuals: number[];
@@ -396,7 +398,7 @@ function follow(reader: Reader, s: number, start: Line, least: number, nearer = 
     }
   }
   // A tentative arc that fell back to straight used arc-only clamping (`nearSoFar`/`guide`); re-measure cleanly as a straight line.
-  if (false && kappa === 0 && arcTracked) return follow(reader, s, start, least, nearer, false);
+  if (kappa === 0 && arcTracked) return follow(reader, s, start, least, nearer, false);
   // Keep straight edges bit-for-bit identical to baseline when slanted-entry skip was needed only to search for an arc.
   if (skipped && kappa === 0) return null;
   if (kappa !== 0 && reader.role(Math.round(px), Math.round(py)) !== FILL_KNOWN) return null;

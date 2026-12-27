@@ -263,34 +263,58 @@ describe('a selection on plain ground', () => {
     expect(keepToPlainSurround(rail([60, 60, 64], 150, 240), state)).toBeNull();
   });
 
-  it('scales to large high-resolution regions so grazed objects stay protected and scaled patterns are not treated as plain', () => {
-    const W = 2560, H = 1600;
-    const bigHole = hole(W, H, 480, 200, 2080, 1400);
-    // An object grazing 48 px (> 40 px old fixed half-res cap) into a 1600x1200 hole on a plain wall stays untouched.
-    const data = new Uint8ClampedArray(W * H * 4);
-    for (let p = 0; p < W * H * 4; p += 4) { data[p] = 230; data[p + 1] = 226; data[p + 2] = 220; data[p + 3] = 255; }
-    const paintRect = (x0: number, y0: number, x1: number, y1: number) => {
+  it('scales to high-resolution regions so grazed neighbors stay protected and scaled patterns are not treated as plain', () => {
+    const W = 1320, H = 300;
+    const paintRect = (buf: Uint8ClampedArray, x0: number, y0: number, x1: number, y1: number) => {
       for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
-        const o = (y * W + x) * 4; data[o] = 45; data[o + 1] = 55; data[o + 2] = 65;
+        const o = (y * W + x) * 4; buf[o] = 45; buf[o + 1] = 55; buf[o + 2] = 65;
       }
     };
-    paintRect(960, 40, 1400, 248);
-    paintRect(1040, 620, 1440, 940);
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let p = 0; p < W * H * 4; p += 4) { data[p] = 230; data[p + 1] = 226; data[p + 2] = 220; data[p + 3] = 255; }
+    // A grazed neighbor (10 px into a 220x200 hole) stays untouched, an interior object stays hole,
+    // and a separate 80x80 part grazing 3 px into a neighbor still protects that neighbor at f > 2.
+    const bigHole = hole(W, H, 160, 50, 380, 250);
+    for (let y = 100; y < 180; y += 1) bigHole.fill(FILL_HOLE, y * W + 980, y * W + 1060);
+    paintRect(data, 220, 10, 320, 60);
+    paintRect(data, 230, 120, 310, 190);
+    paintRect(data, 1000, 40, 1040, 103);
     const plain = keepToPlainSurround({ width: W, height: H, data }, bigHole)!;
     expect(plain).not.toBeNull();
-    expect(plain[224 * W + 1180]).toBe(FILL_IGNORED);
-    expect(plain[760 * W + 1240]).toBe(FILL_HOLE);
-    // Softly varying floorboard bands (24 MP scale) are patterned, not plain ground.
+    expect(plain[55 * W + 270]).toBe(FILL_IGNORED);
+    expect(plain[155 * W + 270]).toBe(FILL_HOLE);
+    expect(plain[101 * W + 1020]).toBe(FILL_IGNORED);
+    // Softly varying floorboard bands at high-res scale are patterned, not plain ground.
     const boards = new Uint8ClampedArray(W * H * 4);
     for (let y = 0; y < H; y += 1) {
-      const v = 175 + Math.round(18 * Math.sin(y / 6));
+      const v = 175 + Math.round(18 * Math.sin(y / 4));
       for (let x = 0; x < W; x += 1) { const o = (y * W + x) * 4; boards[o] = v; boards[o + 1] = v - 15; boards[o + 2] = v - 30; boards[o + 3] = 255; }
     }
     expect(keepToPlainSurround({ width: W, height: H, data: boards }, bigHole)).toBeNull();
-    // Isolated tiny specks on a textured surround do not trigger `setThingsAside`.
+  });
+
+  it('keeps setThingsAside off speckled or split surrounds while still catching thin high-res cables', () => {
+    // Hard 2x2 speck on a textured surround does not trigger setThingsAside.
+    const oneSpeck = picture(400, 400, (x, y) => (
+      x >= 120 && x < 122 && y >= 98 && y < 100 ? [15, 15, 15] : [140 + ((x + y) % 16) * 2, 125, 105]
+    ));
+    expect(setThingsAside(oneSpeck, state)).toBeNull();
+    // Speckled surround (3x3 flecks plus a 24 px object) exceeds MOST_STRAY and returns null.
     const speckled = picture(400, 400, (x, y) => (
-      x === 120 && y === 99 ? [20, 20, 20] : [130 + ((x + y) % 16) * 2, 120, 100]
+      (x >= 150 && x < 174 && y >= 76 && y < 106) || (x % 14 < 3 && y % 14 < 3) ? [20, 20, 20] : [180 + ((x + y) % 16), 160, 140]
     ));
     expect(setThingsAside(speckled, state)).toBeNull();
+    // Two-surface surround with < 55% single ground remaining is rejected by LEAST_GROUND.
+    const split = picture(400, 400, (x, y) => (
+      x < 210 ? [185 + ((x + y) % 12), 165, 140] : [55 + ((x + y) % 12), 65, 85]
+    ));
+    expect(setThingsAside(split, hole(400, 400, 40, 120, 180, 280))).toBeNull();
+    // Thin 6 px cable at high-res scale (f = 4) is still detected.
+    const W = 1320, H = 260;
+    const cable = picture(W, H, (x, y) => {
+      const grain = ((x * 7 + y * 13) % 30) - 15;
+      return Math.abs(x - 660) < 3 ? [15, 15, 15] : [170 + grain, 155 + grain, 135 + grain];
+    });
+    expect(setThingsAside(cable, hole(W, H, 460, 70, 860, 190))).not.toBeNull();
   });
 });

@@ -96,7 +96,7 @@ export function setThingsAside(image: TextureFillImage, state: Uint8Array, sourc
     if (others > MOSTLY_ELSE * cells.length) {
       const seedCells = cells.filter((q) => role[q] === FILL_KNOWN);
       const holeCells = cells.filter((q) => role[q] === FILL_HOLE);
-      refineGrazedHole(image, state, next, grid, seedCells, holeCells, (k) => !ground.has(k) && colors.some((color) => Ground.alike(color, k)));
+      refineGrazedHole(image, state, next, grid, seedCells, holeCells, (k) => !ground.has(k));
     }
   }
   return next.includes(FILL_HOLE) ? next : null;
