@@ -5,6 +5,7 @@ import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
+import { openLearnFromPair } from '@/lib/shell/learnFromPairState';
 import { openPaintByNumbers } from '@/lib/shell/paintByNumbersState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -217,6 +218,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
           disabled: !canCutPixels || !hasMatchColorReference,
           disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
           onSelect: lookCommand('match-color', actions, () => actions?.openMatchColorReference()),
+        }),
+        fromImage({
+          label: 'Learn From a Pair…',
+          commandId: 'editor.image.learn-from-pair',
+          sideEffect: 'reversible-edit',
+          opensDialog: true,
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: lookCommand('learn-from-pair', actions, openLearnFromPair),
         }),
         fromImage({
           label: 'Match Color to Layer Below',

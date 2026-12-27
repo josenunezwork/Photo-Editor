@@ -39,7 +39,7 @@ const SAID_LONGER: readonly (readonly [RegExp, string])[] = [
 const ASKING = /^(?:(?:thank you|thanks)[\s,!.]+(?:and |but )?|(?:please )?let me |(?:if|when) [^,]+, |help me(?: to)? )/u;
 const FORBIDS = /^(?:(?:no|nope),? )?(?:don'?t|do not|never|not|no|without)\b/u;
 /** Asks to be told something; "which photos are open" and "what are the shortcuts" may still name a list of the app. */
-const QUESTION = /^(?:did|does|do|is|are|was|were|has|have|who|why|when|where|how)\b/u;
+const QUESTION = /^(?:did|does|do(?! the same\b)|is|are|was|were|has|have|who|why|when|where|how)\b/u;
 /** "Leave the sky as it is", but "keep this selection for later" is a job. */
 const REFUSES = /^(?:stop|leave|keep)\b/u;
 /** "Make a new one" is about the picture Ask made last. */

@@ -1710,6 +1710,49 @@ match the pasted dog to the snowy layer below
 give the added red chair the tones of the room layer under it
 match layer 2 colors to the sunset beneath
 
+# editor.image.learn-from-pair
+learn from a pair
+do the same as in this pair
+do the same as in this before and after
+learn the edit from a before and an after
+work out the steps between these two photos
+find out how this photo was edited
+i have the photo before and after the edit, do that again here
+look at the original and the finished one and repeat it on this photo
+copy the edit from my before and after
+which steps lead from this photo to the finished one
+here is one finished photo, do the others the same way
+my retoucher did one of these, work out what they did
+reverse engineer this edit
+show me what was changed between these two versions
+figure out the adjustments from the original to the final
+turn a before and after into steps
+i edited one picture somewhere else, can you repeat the edit here
+learn my edit from an example pair
+use this before and after as the example
+learn how i edit from one photo
+Could you work out the steps from the raw photo to the retouched one?
+Please learn the edit from these two versions and use it here.
+Would you find the adjustments that turn the first photo into the second?
+Can you repeat what was done between the original and the final version?
+I have one photo before and after its edit, could you do this one the same way?
+Good morning, please compare the before with the after and give me the steps.
+learn from pair
+learn frm a pair
+before after steps pls
+same edit as this befor and after
+workout the edit steps
+steps from before and after
+get the settings from an edited photo and its original
+the editor finished one shot for us, learn the recipe from the original and that
+take the unedited and the edited file and tell me the settings
+find the exposure and color changes between the original and my export
+recreate the edit from this example pair as adjustment layers
+learn the recipe from original and result
+example pair to adjustments
+extract the edit from two versions of one photo
+do to this photo what was done to that one, i have both versions
+
 # editor.image.match-color-to-reference
 match color to reference
 copy colors from another photo

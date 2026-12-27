@@ -169,6 +169,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/quietThingMask.worker': 5 * KB,
   // 2026-12-27: dedicated worker for quick photo edit statistics and white-backdrop product masks (13.70 kB esbuild gzip-9).
   'worker-lazy/quickPhotoEdit.worker': 18 * KB,
+  // 2026-12-27: Learn From a Pair lays two photos on each other and tries the adjustments' own functions here (37.21 kB esbuild gzip-9).
+  'worker-lazy/learnFromPair.worker': 40 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,

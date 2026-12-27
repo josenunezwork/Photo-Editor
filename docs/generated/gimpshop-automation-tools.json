@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T18:56:35.073Z",
+  "generatedAt": "2026-12-27T21:02:18.177Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14672,6 +14672,22 @@
             "max": 100,
             "min": 1,
             "name": "strength"
+          }
+        ],
+        "editor.image.learn-from-pair": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1000,
+            "min": 1,
+            "name": "before"
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1000,
+            "min": 1,
+            "name": "after"
           }
         ],
         "editor.image.quiet-a-thing": [

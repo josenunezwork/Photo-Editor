@@ -82,6 +82,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
   'worker-lazy/findCables.worker.js': background('Find Cables and Wires'),
   'worker-lazy/cleanPage.worker.js': background('Clean Up a Page'),
+  'worker-lazy/learnFromPair.worker.js': background('Learn From a Pair'),
   'worker-lazy/lookFromPhotos.worker.js': background('Make a Look from Photos'),
   'worker-lazy/changeWords.worker.js': background('Change Words in Photo'),
   'worker-lazy/lightField.worker.js': background('Add Light'),

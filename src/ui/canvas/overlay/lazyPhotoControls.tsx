@@ -13,6 +13,7 @@ import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeS
 import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
 import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { useCleanPageDialog } from '@/lib/shell/cleanPageState';
+import { useLearnFromPairDialog } from '@/lib/shell/learnFromPairState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useQuietThingDialog } from '@/lib/shell/quietThingState';
@@ -53,7 +54,8 @@ const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/can
 const QuietThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/quiet-thing-lazy/QuietThingDialog')).QuietThingDialog }), 'Quiet a Thing', 'dialog', { rows: 4 });
 const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 5 });
 const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
-const TouchUpPortrait = retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
+const LearnFromPair = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/learn-from-pair-lazy/LearnFromPairDialog')).LearnFromPairDialog }), 'Learn From a Pair', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 6 });
+const TouchUpPortrait =retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
 const BackgroundBlur = retryableSurface(async () => ({ default: (await import('@/ui/canvas/background-blur-lazy/BackgroundBlur')).BackgroundBlur }), 'Background Blur', 'corner', false);
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
@@ -111,6 +113,7 @@ const WINDOWS = [
   [useTurnIntoShapesDialog, TurnIntoShapes],
   [useChooseByEyeDialog, ChooseByEye],
   [useTouchUpPortraitDialog, TouchUpPortrait],
+  [useLearnFromPairDialog, LearnFromPair],
 ] as const;
 
 function WhenAsked({ useAsked, Window }: { readonly useAsked: (of: (state: { readonly asked: boolean }) => boolean) => boolean; readonly Window: ComponentType }) {
