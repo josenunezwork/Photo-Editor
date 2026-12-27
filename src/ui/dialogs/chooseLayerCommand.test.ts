@@ -249,6 +249,7 @@ describe('automationEditorStatus layers and activeLayer.adjustments', () => {
     };
     const sharpen = {
       ...createAdjustmentNode('sharpen'),
+      area: { id: 'selected', map: [1, 0, 0, 0, 1, 0, 0, 0, 1] as const },
       enabled: false,
       opacity: 0.4,
       params: { amount: 0.8, [EDGE_SAFE_DETAIL_PARAM]: 1 },
@@ -283,12 +284,12 @@ describe('automationEditorStatus layers and activeLayer.adjustments', () => {
     const smallStatus = makeStatus();
     expect(smallStatus.layers?.[0]).toMatchObject({ name: 'Logo.png', number: 1, type: 'smart-object' });
     expect(smallStatus.activeLayer?.adjustments).toEqual([
-      { name: 'Sharpen', number: 1, on: false, strength: 0.4, values: { amount: 0.8 } },
-      { name: 'Match Color', number: 2, on: true, strength: 1, values: {} },
-      { name: 'Color Balance', number: 3, on: true, strength: 1, values: { cyanRed: [0.1, -0.2, 0.3], magentaGreen: [0, 0, 0], preserveLuminosity: true, yellowBlue: [0, 0.15, 0] } },
-      { name: 'Hue-Saturation', number: 4, on: true, strength: 1, values: { hue: [0.1, 0, 0, 0, 0, 0, 0], lightness: [0, 0, 0, 0, 0, 0, 0], overlap: 0, saturation: [0.25, 0, 0, 0, 0, 0, 0] } },
-      { name: 'Sepia', number: 5, on: true, strength: 0.6, values: { amount: 1 } },
-      { name: 'Curves', number: 6, on: true, strength: 1, values: { space: 'perceptual' } },
+      { changes: 'selected area', name: 'Sharpen', number: 1, on: false, strength: 0.4, values: { amount: 0.8 } },
+      { changes: 'whole layer', name: 'Match Color', number: 2, on: true, strength: 1, values: {} },
+      { changes: 'whole layer', name: 'Color Balance', number: 3, on: true, strength: 1, values: { cyanRed: [0.1, -0.2, 0.3], magentaGreen: [0, 0, 0], preserveLuminosity: true, yellowBlue: [0, 0.15, 0] } },
+      { changes: 'whole layer', name: 'Hue-Saturation', number: 4, on: true, strength: 1, values: { hue: [0.1, 0, 0, 0, 0, 0, 0], lightness: [0, 0, 0, 0, 0, 0, 0], overlap: 0, saturation: [0.25, 0, 0, 0, 0, 0, 0] } },
+      { changes: 'whole layer', name: 'Sepia', number: 5, on: true, strength: 0.6, values: { amount: 1 } },
+      { changes: 'whole layer', name: 'Curves', number: 6, on: true, strength: 1, values: { space: 'perceptual' } },
     ]);
   });
 });
