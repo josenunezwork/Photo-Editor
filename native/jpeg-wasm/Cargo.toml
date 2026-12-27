@@ -9,11 +9,14 @@ description = "RGBA8 baseline 4:4:4 JPEG encoder for the CLI exports, built to w
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+[features]
+tune = []
+
 [dependencies]
 jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }
 
 [profile.release]
-opt-level = 3
+opt-level = 2
 lto = true
 codegen-units = 1
 panic = "abort"

@@ -427,7 +427,7 @@ describe('export bytes stay pinned (preview changes never reach the written file
   }
 
   it.each([
-    // Quality 0.95 takes the full-chroma writer, which runs without a browser canvas.
+    // JPEG is written by our own encoder, which runs without a browser canvas.
     ['jpeg', { format: 'jpeg', quality: 0.95 }],
     ['png', { format: 'png' }],
     ['tiff', { format: 'tiff' }],
@@ -454,9 +454,9 @@ describe('export bytes stay pinned (preview changes never reach the written file
   });
 });
 
-// Measured on main at a6b63c3875, before this lane's preview changes.
+// PNG and TIFF measured on main at a6b63c3875; JPEG since our own encoder writes it (native/jpeg-wasm/src/small.rs).
 const PINNED_EXPORT_SHA256: Record<'jpeg' | 'png' | 'tiff', string> = {
-  jpeg: 'c184cc31b10702a9ab22ac21f8b95ef47d3cda3195af62913e549e34b1e25364',
+  jpeg: '14c29cc883fd21fefa4eb0901e9f0be453dfdf1aefb754bf884ea08854226892',
   png: 'cace17aa64798908a5a6fa57af02bc2785f3a37af55090643226b7859aeaefa6',
   tiff: '9195b38b293a999594814443a8f99c8c7ef201167030a7922c21f5171e9bf6d7',
 };

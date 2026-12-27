@@ -266,11 +266,11 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // Full-quality (q >= 0.90) 4:4:4 JPEG export (w-jpegexportwasm), the same binary the CLI exports use:
-    // jpeg-encoder 0.7.1, 52,889 B raw / ~19.7 kB gzip. Under the precache ceiling, so offline export keeps it.
+    // JPEG export, the same binary the CLI exports use: native/jpeg-wasm/src/small.rs for the browser and
+    // jpeg-encoder 0.7.1 for the CLI, 79560 B raw / ~29.9 kB gzip. Under the precache ceiling, so offline export keeps it.
     feature: 'jpeg-export',
     sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm',
-    sha256: 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5',
+    sha256: '21b4e0a7906fd5309f92f826c617f3ae7f63e1cc913f3385ce31d813f3a3a10e',
     rawBudgetBytes: 80 * KB,
     gzipBudgetBytes: 32 * KB,
   },
@@ -297,7 +297,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
     feature: 'png-export',
     sourcePath: 'native/png-wasm/png_encoder.wasm',
-    sha256: 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089',
+    sha256: '6aa2d8e3ecf764b3b52959350525f983bf1a28f3578fc15e1c46c49fe3663705',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 56 * KB,
   },

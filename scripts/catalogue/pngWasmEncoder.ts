@@ -7,7 +7,7 @@ import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 import type { LocalMethodPngEncoders } from '@/lib/automation/generalImage/methodOutputs';
 
 /** sha256 of native/png-wasm/png_encoder.wasm as built by native/png-wasm/build.sh. */
-export const PNG_WASM_SHA256 = 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089';
+export const PNG_WASM_SHA256 = '6aa2d8e3ecf764b3b52959350525f983bf1a28f3578fc15e1c46c49fe3663705';
 export const PNG_WASM_URL = new URL('../../native/png-wasm/png_encoder.wasm', import.meta.url);
 
 /** Low byte: row filter (0 None, 1 Sub, 2 Up, 3 Average, 4 Paeth, 5 Adaptive, 6 MinEntropy); next byte: 0 fdeflate, 1-9 zlib level. */
