@@ -5,29 +5,18 @@ import type { RestoreImage, Stain } from './restoreTypes';
 /**
  * Estimates a confirmed stain's outer edge, optical absorption, and radial density in polar coordinates:
  * 1. Anti-aliased crop normalized to ~120 px radius, unwrapped in 360 directions.
- * 2. Two-turn DP closed outer edge: first on the outward drop of blue minus half the red, near the finder's outline.
- * 3. Per-color radial profile via median radial steps summed outside-in; absorption at the edge; least-squares
- *    density with neutral rest; constant interior and ±15° rim strength for rings.
- * 4. Further passes with the found profile and absorption; a wider search if the outline does not hold; at most two lift layers.
+ * 2. Two-turn DP closed outer edge, judged only on in-picture angles for edge-clipped stains.
+ * 3. Per-color radial profile via median radial steps outside-in; 24-piece ground cap on the interior.
+ * 4. Post-lift residual rim in a ±3% radius band across 24 smoothed pieces (0..2×), capped by the ground.
  */
 
-const ANGLES = 360;
-const TARGET_R = 120;
-const R_MAX = 252;
-const N_EDGE = 120;
-const N_OUT = 180;
-const DP_STEP = 5;
-const RIM_WIN = 15;
-const PASSES = 4;
-/** How much a step of another color than the film's own counts against an edge, and how much stronger than the film's own it may be. */
-const FOREIGN = 0.8;
-const OVER = 1.6;
-/** An outline is a stain's only if it steps like one this far round. */
-const HELD = 0.8;
+const ANGLES = 360, TARGET_R = 120, R_MAX = 252, N_EDGE = 120, N_OUT = 180;
+const DP_STEP = 8, PASSES = 4, PIECES = 24, FOREIGN = 0.8, OVER = 1.6, HELD = 0.8, MIN_IN_PIC = 0.3;
+const LIGHT = 2.2, D_THETA = (Math.PI * 2) / ANGLES;
 
-const COS = Float64Array.from({ length: ANGLES }, (_, a) => Math.cos((a * Math.PI * 2) / ANGLES));
-const SIN = Float64Array.from({ length: ANGLES }, (_, a) => Math.sin((a * Math.PI * 2) / ANGLES));
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const lum3 = (a: ArrayLike<number>, o: number): number => (a[o]! + a[o + 1]! + a[o + 2]!) / 3;
+const lastVOf = (polar: Polar, a: number): number => { let v = R_MAX - 1; while (v >= 0 && !polar.valid[a * R_MAX + v]) v -= 1; return v; };
 
 function medianOf(values: ArrayLike<number>, count = values.length): number {
   if (count <= 0) return 0;
@@ -50,25 +39,74 @@ function bilerp(arr: ArrayLike<number>, stride: number, c: number, w: number, h:
 }
 
 function applyLift(buf: Uint8Array | Uint8ClampedArray | Float32Array, stride: number, w: number, h: number, px0: number, py0: number, sx: number, sy: number, s: Stain): void {
-  for (const { cover, gains } of s.extra ? [s, ...s.extra] : [s]) {
-    for (let y = 0; y < h; y += 1) {
-      const v = ((py0 + (y + 0.5) * sy - s.y) / s.height) * s.rows;
-      if (v < 0 || v >= s.rows) continue;
-      const fy = clamp(v - 0.5, 0, s.rows - 1);
-      for (let x = 0; x < w; x += 1) {
-        const u = ((px0 + (x + 0.5) * sx - s.x) / s.width) * s.columns;
-        if (u < 0 || u >= s.columns) continue;
-        const m = bilerp(cover, 1, 0, s.columns, s.rows, clamp(u - 0.5, 0, s.columns - 1), fy) / 255;
-        if (m <= 0) continue;
-        const o = (y * w + x) * stride;
-        for (let c = 0; c < 3; c += 1) {
-          const from = clamp(buf[o + c]! / 255, 0, 1);
-          const out = 255 * linearToSrgb(srgbToLinear(from) * (1 - m) + srgbToLinear(Math.min(1, from * gains[c]!)) * m);
-          buf[o + c] = stride === 4 ? Math.round(out) : out;
-        }
+  for (const { cover, gains } of s.extra ? [s, ...s.extra] : [s]) for (let y = 0; y < h; y += 1) {
+    const v = ((py0 + (y + 0.5) * sy - s.y) / s.height) * s.rows;
+    if (v < 0 || v >= s.rows) continue;
+    for (let x = 0; x < w; x += 1) {
+      const u = ((px0 + (x + 0.5) * sx - s.x) / s.width) * s.columns;
+      if (u < 0 || u >= s.columns) continue;
+      const m = bilerp(cover, 1, 0, s.columns, s.rows, clamp(u - 0.5, 0, s.columns - 1), clamp(v - 0.5, 0, s.rows - 1)) / 255;
+      if (m <= 0) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const o = (y * w + x) * stride + c, f = clamp(buf[o]! / 255, 0, 1);
+        const out = 255 * linearToSrgb(srgbToLinear(f) * (1 - m) + srgbToLinear(Math.min(1, f * gains[c]!)) * m);
+        buf[o] = stride === 4 ? Math.round(out) : out;
       }
     }
   }
+}
+
+/** What a density needs: gains for the strongest place, and for each place the share of them that fits all three channels best. */
+export function liftOf(density: Float32Array, absorption: readonly [number, number, number]): Pick<Stain, 'cover' | 'gains'> {
+  const most = density.reduce((a, b) => Math.max(a, b), 0), lift = (v: number): number[] => absorption.map((k) => Math.exp(LIGHT * k * v) - 1);
+  const full = lift(most), all = Math.max(1e-8, full.reduce((s, v) => s + v * v, 0));
+  return {
+    gains: absorption.map((k) => Math.exp(k * most)) as [number, number, number],
+    cover: Uint8Array.from(density, (v) => (v ? Math.round(255 * Math.min(1, lift(v).reduce((s, p, c) => s + p * full[c]!, 0) / all)) : 0)),
+  };
+}
+
+function smoothRing(values: Float32Array, has: Uint8Array): Float32Array {
+  const n = values.length, out = new Float32Array(values), tmp = new Float32Array(n);
+  if (!has.includes(1)) return out.fill(1);
+  for (let i = 0; i < n; i += 1) if (!has[i]) {
+    let dL = 1, dR = 1;
+    while (!has[(i - dL + n) % n]) dL += 1;
+    while (!has[(i + dR) % n]) dR += 1;
+    out[i] = (values[(i - dL + n) % n]! * dR + values[(i + dR) % n]! * dL) / (dL + dR);
+  }
+  for (let p = 0; p < 2; p += 1) { for (let i = 0; i < n; i += 1) tmp[i] = (out[(i + n - 1) % n]! + 2 * out[i]! + out[(i + 1) % n]!) / 4; out.set(tmp); }
+  return out;
+}
+
+function capByGround(inMed: number, outBuf: Float64Array, n: number, liftY: number, share: number, madBuf: Float64Array): number {
+  if (n < 4 || liftY <= 0.005) return share;
+  const outMed = medianOf(outBuf, n);
+  for (let i = 0; i < n; i += 1) madBuf[i] = Math.abs(outBuf[i]! - outMed);
+  const ceil = outMed + clamp(1.4826 * medianOf(madBuf, n), 0.008, 0.08);
+  return inMed <= ceil && inMed + share * liftY > ceil ? Math.min(share, Math.max(0, (ceil - inMed) / liftY)) : share;
+}
+
+function solveClosedDp(cell: (a: number, s: number) => number, states: number, maxStep: number, lambda: number): Int16Array {
+  const turns = ANGLES * 2, prev = new Float32Array(states), curr = new Float32Array(states), back = new Int8Array(turns * states);
+  for (let s = 0; s < states; s += 1) prev[s] = cell(0, s);
+  for (let t = 1; t < turns; t += 1) {
+    const a = t % ANGLES, bRow = t * states;
+    for (let s = 0; s < states; s += 1) {
+      let best = -1e9, bestDs = 0;
+      for (let ds = Math.max(-maxStep, -s), hi = Math.min(maxStep, states - 1 - s); ds <= hi; ds += 1) {
+        const val = prev[s + ds]! - lambda * ds * ds;
+        if (val > best) { best = val; bestDs = ds; }
+      }
+      curr[s] = cell(a, s) + best; back[bRow + s] = bestDs;
+    }
+    prev.set(curr);
+  }
+  let idx = 0;
+  for (let s = 1; s < states; s += 1) if (prev[s]! > prev[idx]!) idx = s;
+  const path = new Int16Array(ANGLES);
+  for (let t = turns - 1; t >= ANGLES; t -= 1) { path[t - ANGLES] = idx; idx += back[t * states + idx]!; }
+  return path;
 }
 
 /** Applies already-confirmed stains in place using the engine's linear-light blend. */
@@ -76,98 +114,71 @@ export function liftStainsInPlace(image: RestoreImage, stains: readonly Stain[])
   for (const s of stains) applyLift(image.data, 4, image.width, image.height, 0, 0, 1, 1, s);
 }
 
-export interface StainSeed {
-  readonly cx: number;
-  readonly cy: number;
-  readonly radius: number;
-  readonly isRing: boolean;
-  /** Optional angular outer radii (photo pixels, 0..2π) from the finder's confirmed component. */
-  readonly sectorR?: Float32Array;
-}
-
+export interface StainSeed { readonly cx: number; readonly cy: number; readonly radius: number; readonly isRing: boolean; readonly sectorR?: Float32Array }
+export interface MeasuredPass { readonly density: Float32Array; readonly absorption: readonly [number, number, number] }
 export interface MeasuredStain {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly columns: number;
-  readonly rows: number;
-  readonly layers: readonly Float32Array[];
-  readonly absorption: readonly [number, number, number];
+  readonly x: number; readonly y: number; readonly width: number; readonly height: number;
+  readonly columns: number; readonly rows: number;
+  readonly passes: readonly MeasuredPass[];
 }
 
 interface Polar { readonly rgb: Float32Array; readonly valid: Uint8Array }
-
-interface ProfileFit {
-  readonly absorption: readonly [number, number, number];
-  readonly dFull: Float32Array;
-  readonly dIn: number;
-  readonly jRim: number;
-  readonly rimWeight: Float32Array | null;
-  readonly jZero: number;
-  readonly peak: number;
-}
+interface ProfileFit { readonly absorption: readonly [number, number, number]; readonly dFull: Float32Array; readonly dIn: number; readonly jRim: number; readonly jZero: number; readonly isSoftSkirt: boolean; readonly peak: number }
 
 function chromaAxis([kR, kG, kB]: readonly [number, number, number]) {
-  const m = (kR + kG + kB) / 3, kr = kR - m, kg = kG - m, kb = kB - m;
-  const inv = 1 / Math.max(1e-6, kr * kr + kg * kg + kb * kb);
-  return (r: number, g: number, b: number): number => {
-    const pm = (r + g + b) / 3;
-    return ((r - pm) * kr + (g - pm) * kg + (b - pm) * kb) * inv;
-  };
+  const m = (kR + kG + kB) / 3, kr = kR - m, kg = kG - m, kb = kB - m, inv = 1 / Math.max(1e-6, kr * kr + kg * kg + kb * kb);
+  return (r: number, g: number, b: number): number => { const pm = (r + g + b) / 3; return ((r - pm) * kr + (g - pm) * kg + (b - pm) * kb) * inv; };
 }
 
 function unwrapPolar(rgb: Float32Array, cw: number, ch: number, cx: number, cy: number, rStep: number): Polar {
   const total = ANGLES * R_MAX, out = new Float32Array(total * 3), valid = new Uint8Array(total);
   for (let a = 0; a < ANGLES; a += 1) {
-    const ca = COS[a]! * rStep, sa = SIN[a]! * rStep, base = a * R_MAX;
+    const ca = Math.cos(a * D_THETA) * rStep, sa = Math.sin(a * D_THETA) * rStep, base = a * R_MAX;
     for (let ri = 0; ri < R_MAX; ri += 1) {
       const fx = cx + ri * ca, fy = cy + ri * sa;
-      if (fx < 0 || fy < 0 || fx > cw - 1 || fy > ch - 1) continue;
-      if (rgb[(Math.floor(fy) * cw + Math.floor(fx)) * 3]! < 0) continue;
-      const idx = base + ri;
-      for (let c = 0; c < 3; c += 1) out[idx * 3 + c] = Math.log(Math.max(8, bilerp(rgb, 3, c, cw, ch, fx, fy)));
-      valid[idx] = 1;
+      if (fx < 0 || fy < 0 || fx > cw - 1 || fy > ch - 1 || rgb[(Math.floor(fy) * cw + Math.floor(fx)) * 3]! < 0) continue;
+      for (let c = 0; c < 3; c += 1) out[(base + ri) * 3 + c] = Math.log(Math.max(8, bilerp(rgb, 3, c, cw, ch, fx, fy)));
+      valid[base + ri] = 1;
     }
   }
   return { rgb: out, valid };
 }
 
-/** `held`: share of the way round with at least 0.4 of the usual step; `fits`: mean step, as a share of what the film would give. */
-interface Edge { readonly at: Float32Array; readonly held: number; readonly fits: number }
+function samplePolar(polar: Polar, a: number, r: number, out3: Float64Array): boolean {
+  const r0 = Math.floor(r), base = a * R_MAX;
+  if (r0 < 0 || r0 + 1 >= R_MAX || !polar.valid[base + r0] || !polar.valid[base + r0 + 1]) return false;
+  const t = r - r0, o = (base + r0) * 3;
+  for (let c = 0; c < 3; c += 1) out3[c] = polar.rgb[o + c]! * (1 - t) + polar.rgb[o + 3 + c]! * t;
+  return true;
+}
 
-/**
- * The closed line (two turns of dynamic programming) that best steps outward by the stain's own film. Before its profile
- * is known that is a plain step of blue minus half the red; afterwards the profile itself, along its own absorption, and
- * whatever of the step such a film cannot do (another color, only darkness) counts against it: that is an edge of the scene.
- */
-function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Array | null, isRing: boolean, fit?: ProfileFit): Edge {
+function filmScore(dr: number, dg: number, db: number, k: readonly [number, number, number], kk: number, most: number, cap: number): number {
+  const film = (dr * k[0] + dg * k[1] + db * k[2]) / kk;
+  return clamp(Math.min(film, 2 * most - film) - FOREIGN * Math.hypot(dr - film * k[0], dg - film * k[1], db - film * k[2]), 0, cap);
+}
+
+function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Array | null, isRing: boolean, fit?: ProfileFit) {
   const score = new Float32Array(ANGLES * R_MAX);
-  const loK = fit ? -14 : -5, hiK = fit ? Math.min(20, Math.max(10, fit.jZero - N_EDGE + 8)) : 5, len = hiK - loK + 1;
+  const loK = fit ? -9 : -5, hiK = fit ? Math.min(14, Math.max(7, fit.jZero - N_EDGE + 4)) : 5, len = hiK - loK + 1;
   const tpl = Float32Array.from({ length: len }, (_, i) => (fit ? fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]! : Math.sign(-loK - i)));
   const cap = fit ? clamp(fit.peak * 1.15, 0.28, 0.65) : 0.40, k = fit?.absorption ?? [0, 0, 1], kk = k[0] ** 2 + k[1] ** 2 + k[2] ** 2;
-  const mean = tpl.reduce((sum, v) => sum + v, 0) / len;
+  const mean = tpl.reduce((s, v) => s + v, 0) / len;
   let up = 0;
   for (let i = 0; i < len; i += 1) { tpl[i] = tpl[i]! - mean; up += Math.max(0, tpl[i]!); }
   for (let i = 0; i < len; i += 1) tpl[i] = tpl[i]! / Math.max(1e-4, up);
-  // A step much stronger than the film's own is an edge of the scene too.
-  const most = fit ? OVER * tpl.reduce((sum, v, i) => sum + v * fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]!, 0) : cap;
-  const line = new Float32Array(len * 3), step = [0, 0, 0], mid = [0, 0, 0];
+  const most = fit ? OVER * tpl.reduce((s, v, i) => s + v * fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]!, 0) : cap;
+  const line = new Float32Array(len * 3), step = [0, 0, 0], mid = [0, 0, 0], lastValid = new Int16Array(ANGLES);
 
   for (let a = 0; a < ANGLES; a += 1) {
-    const base = a * R_MAX;
-    let lastV = R_MAX - 1;
-    while (lastV >= 24 && !polar.valid[base + lastV]) lastV -= 1;
-    for (let r = 24; r <= Math.min(rMax, lastV); r += 1) {
+    const base = a * R_MAX, lastV = lastVOf(polar, a);
+    lastValid[a] = lastV;
+    for (let r = 24; r <= Math.min(rMax, lastV - 3); r += 1) {
       let n = 0;
       mid.fill(0); step.fill(0);
       for (let i = 0; i < len; i += 1) {
         const rf = clamp(fit ? (r * (N_EDGE + loK + i)) / N_EDGE : r + loK + i, 0, lastV), r0 = Math.floor(rf), t = rf - r0;
         n += polar.valid[base + r0]!;
-        for (let c = 0; c < 3; c += 1) {
-          const v = polar.rgb[(base + r0) * 3 + c]! * (1 - t) + polar.rgb[(base + Math.min(lastV, r0 + 1)) * 3 + c]! * t;
-          line[i * 3 + c] = v; mid[c]! += v / len;
-        }
+        for (let c = 0; c < 3; c += 1) { const v = polar.rgb[(base + r0) * 3 + c]! * (1 - t) + polar.rgb[(base + Math.min(lastV, r0 + 1)) * 3 + c]! * t; line[i * 3 + c] = v; mid[c]! += v / len; }
       }
       if (n < len * 0.7) continue;
       for (let i = 0; i < len; i += 1) {
@@ -175,73 +186,58 @@ function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Ar
         const w = tpl[i]! * Math.min(1, cap / Math.max(1e-4, Math.abs(dr), Math.abs(dg), Math.abs(db)));
         step[0]! -= w * dr; step[1]! -= w * dg; step[2]! -= w * db;
       }
-      if (!fit) { score[base + r] = clamp(step[2]! - 0.5 * step[0]!, 0, cap); continue; }
-      const film = (step[0]! * k[0] + step[1]! * k[1] + step[2]! * k[2]) / kk;
-      score[base + r] = clamp(Math.min(film, 2 * most - film) - FOREIGN * Math.hypot(step[0]! - film * k[0], step[1]! - film * k[1], step[2]! - film * k[2]), 0, cap);
+      score[base + r] = fit ? filmScore(step[0]!, step[1]!, step[2]!, k, kk, most, cap) : clamp(step[2]! - 0.5 * step[0]!, 0, cap);
     }
   }
 
-  const rMin = 24, span = rMax - rMin + 1, turns = ANGLES * 2;
-  const prev = new Float32Array(span), curr = new Float32Array(span), back = new Int8Array(turns * span);
-  const cell = (a: number, r: number): number => {
-    let v = score[a * R_MAX + r]!;
+  const hiMult = fit ? 1.80 : isRing ? 1.40 : 1.55;
+  const path = solveClosedDp((a, s) => {
+    const r = 24 + s;
     if (prior) {
-      const rp = prior[a]!, hi = Math.min(rMax, Math.ceil(rp * (isRing ? 1.40 : 1.55))), lo = isRing ? rMin : Math.max(rMin, Math.floor(rp * 0.65));
-      if (r < lo || r > hi) return -1e4;
-      const ex = r > rp * 1.35 ? r - rp * 1.35 : !isRing && r < rp * 0.80 ? rp * 0.80 - r : 0;
-      if (ex > 0) v -= 0.08 * (ex / Math.max(24, rp)) ** 2;
+      const rp = prior[a]!;
+      if (r < (isRing ? 24 : Math.max(24, Math.floor(rp * 0.65))) || r > Math.min(rMax, Math.ceil(rp * hiMult))) return -1e4;
+      const ex = r > rp * 1.32 ? r - rp * 1.32 : !isRing && r < rp * 0.80 ? rp * 0.80 - r : 0;
+      return score[a * R_MAX + r]! - (ex > 0 ? 0.04 * (ex / Math.max(24, rp)) ** 2 : 0);
     }
-    return v;
-  };
-  for (let i = 0; i < span; i += 1) prev[i] = cell(0, rMin + i);
-  for (let t = 1; t < turns; t += 1) {
-    const a = t % ANGLES, bRow = t * span;
-    for (let i = 0; i < span; i += 1) {
-      let best = -1e9, bestDr = 0;
-      for (let dr = Math.max(-DP_STEP, -i), hi = Math.min(DP_STEP, span - 1 - i); dr <= hi; dr += 1) {
-        const val = prev[i + dr]! - lambda * dr * dr;
-        if (val > best) { best = val; bestDr = dr; }
-      }
-      curr[i] = cell(a, rMin + i) + best;
-      back[bRow + i] = bestDr;
-    }
-    prev.set(curr);
+    return score[a * R_MAX + r]!;
+  }, rMax - 23, DP_STEP, lambda);
+
+  const gotValid = new Float32Array(ANGLES), at = new Float32Array(ANGLES);
+  let nValid = 0, sumValid = 0;
+  for (let a = 0; a < ANGLES; a += 1) {
+    const r = 24 + path[a]!; at[a] = r;
+    if (lastValid[a]! >= 30 && r <= lastValid[a]! - 5) { gotValid[nValid] = score[a * R_MAX + r]!; sumValid += gotValid[nValid]!; nValid += 1; }
   }
-  let idx = 0;
-  for (let i = 1; i < span; i += 1) if (prev[i]! > prev[idx]!) idx = i;
-  const raw = new Float32Array(ANGLES);
-  for (let t = turns - 1; t >= ANGLES; t -= 1) { raw[t - ANGLES] = rMin + idx; idx += back[t * span + idx]!; }
-  const got = Float32Array.from(raw, (r, a) => score[a * R_MAX + r]!), usual = medianOf(got);
-  return {
-    at: Float32Array.from(raw, (r, a) => (raw[(a + ANGLES - 1) % ANGLES]! + 2 * r + raw[(a + 1) % ANGLES]!) / 4),
-    fits: got.reduce((sum, v) => sum + v, 0) / ANGLES / most,
-    held: got.reduce((sum, v) => sum + Number(v > usual * 0.4), 0) / ANGLES,
-  };
+  if (nValid < ANGLES * MIN_IN_PIC) return { at, fits: 0, held: 0 };
+  const usual = medianOf(gotValid, nValid);
+  let heldCount = 0;
+  if (usual >= 0.015) for (let i = 0; i < nValid; i += 1) if (gotValid[i]! > usual * 0.4) heldCount += 1;
+  return { at, fits: sumValid / nValid / most, held: heldCount / nValid };
 }
 
 function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): ProfileFit | null {
-  const cols = N_OUT + 1, uRgb = new Float32Array(ANGLES * cols * 3), uValid = new Uint8Array(ANGLES * cols);
+  const cols = N_OUT + 1, edgeInPic = new Uint8Array(ANGLES), t0 = new Float64Array(3), t1 = new Float64Array(3);
+  let nInPic = 0;
   for (let a = 0; a < ANGLES; a += 1) {
-    const e = edge[a]!, pBase = a * R_MAX, uBase = a * cols;
-    for (let j = 0; j <= N_OUT; j += 1) {
-      const r = (j / N_EDGE) * e, r0 = Math.floor(r);
-      if (r0 < 0 || r0 + 1 >= R_MAX || !polar.valid[pBase + r0] || !polar.valid[pBase + r0 + 1]) continue;
-      const t = r - r0, idx = (uBase + j) * 3, p0 = (pBase + r0) * 3;
-      for (let c = 0; c < 3; c += 1) uRgb[idx + c] = polar.rgb[p0 + c]! * (1 - t) + polar.rgb[p0 + 3 + c]! * t;
-      uValid[uBase + j] = 1;
-    }
+    const e = edge[a]!;
+    if (e >= 24 && e + 5 < R_MAX && polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(e + 5))]) { edgeInPic[a] = 1; nInPic += 1; }
   }
+  if (nInPic < ANGLES * MIN_IN_PIC) return null;
 
-  const prof = [new Float32Array(cols), new Float32Array(cols), new Float32Array(cols)] as const, buf = new Float64Array(ANGLES);
-  for (let c = 0; c < 3; c += 1) {
-    for (let j = 0; j < N_OUT; j += 1) {
-      let n = 0;
-      for (let a = 0; a < ANGLES; a += 1) {
-        const i0 = a * cols + j;
-        if (uValid[i0] && uValid[i0 + 1]) { buf[n] = uRgb[(i0 + 1) * 3 + c]! - uRgb[i0 * 3 + c]!; n += 1; }
+  const prof = [new Float32Array(cols), new Float32Array(cols), new Float32Array(cols)] as const, buf = new Float64Array(ANGLES * 3);
+  for (let j = 0; j < N_OUT; j += 1) {
+    let n = 0;
+    for (let a = 0; a < ANGLES; a += 1) {
+      if (j >= 80 && !edgeInPic[a]) continue;
+      const e = edge[a]!;
+      if (samplePolar(polar, a, (j / N_EDGE) * e, t0) && samplePolar(polar, a, ((j + 1) / N_EDGE) * e, t1)) {
+        for (let c = 0; c < 3; c += 1) buf[c * ANGLES + n] = t1[c]! - t0[c]!;
+        n += 1;
       }
-      if (n >= 20) prof[c]![j] = medianOf(buf, n);
     }
+    if (n >= 20) for (let c = 0; c < 3; c += 1) prof[c]![j] = medianOf(buf.subarray(c * ANGLES, c * ANGLES + n), n);
+  }
+  for (let c = 0; c < 3; c += 1) {
     for (let j = N_OUT - 1; j >= 0; j -= 1) prof[c]![j] = prof[c]![j + 1]! + prof[c]![j]!;
     const z = medianOf(prof[c]!.subarray(156, 179));
     for (let j = 0; j <= N_OUT; j += 1) prof[c]![j] = prof[c]![j]! - z;
@@ -255,8 +251,7 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   }
   const jRef = qRim >= qAll * 0.45 ? jRim : jAll;
   if (Math.max(qRim, qAll) < 0.04) return null;
-
-  const [eR, eG, eB] = [0, 1, 2].map((c) => (prof[c]![jRef - 1]! + prof[c]![jRef]! + prof[c]![jRef + 1]!) / 3) as [number, number, number];
+  const [eR, eG, eB] = prof.map((p) => (p[jRef - 1]! + p[jRef]! + p[jRef + 1]!) / 3) as [number, number, number];
   if (eB < 0.05 || eG < eB * 0.2 || eG > eB * 0.72 || eR > eB * 0.6) return null;
 
   const absorption: readonly [number, number, number] = [clamp(eR / eB, 0, 0.3), Math.min(eG / eB, 0.6), 1];
@@ -273,103 +268,33 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   const dRimPeak = dFull[jRim]!;
   let jInner = Math.max(60, jRim - 22);
   for (let j = jRim - 4, minIn = dRimPeak; j >= Math.max(58, jRim - 34); j -= 1) if (dFull[j]! < minIn) { minIn = dFull[j]!; jInner = j; }
-  const dInProf = Math.max(0, medianOf(dFull.subarray(Math.max(40, jInner - 12), jInner + 1)));
-  const bandProj = (a: number, jA: number, jB: number): number => {
-    const base = a * cols;
-    let s0 = 0, s1 = 0, s2 = 0, n = 0;
-    for (let j = jA; j <= jB; j += 1) if (uValid[base + j]) {
-      const o = (base + j) * 3;
-      s0 += uRgb[o]!; s1 += uRgb[o + 1]!; s2 += uRgb[o + 2]!; n += 1;
-    }
-    return n ? proj(s0 / n, s1 / n, s2 / n) : NaN;
-  };
-  const cVal = medianOf(dFull.subarray(12, 20));
-  // A ring is paler inside than at its rim, all the way to the middle; a drip with a dark edge is not.
-  if (cVal > Math.max(dInProf * 1.3, dRimPeak * 0.8) || dRimPeak <= dInProf * (isRingHint ? 1.12 : 1.25)) {
-    // Steps lose a little each time the film is uneven. Where most directions are calm, the paper right outside tells how much is gone.
-    const outside = Float64Array.from({ length: ANGLES }, (_, a) => bandProj(a, Math.min(N_OUT - 1, jZero + 2), Math.min(N_OUT, jZero + 10)));
-    for (let j = 0; j < jZero; j += 1) {
-      let n = 0;
-      for (let a = 0; a < ANGLES; a += 1) { const v = outside[a]! - bandProj(a, j, j); if (!Number.isNaN(v)) { buf[n] = v; n += 1; } }
-      const direct = Math.max(0, medianOf(buf, n));
-      for (let i = 0; i < n; i += 1) buf[i] = Math.abs(buf[i]! - direct);
-      if (n >= ANGLES * 0.6) dFull[j] = dFull[j]! + (direct - dFull[j]!) * clamp((0.12 - medianOf(buf, n)) / 0.06, 0, 1);
-    }
-    peak = dFull.reduce((most, v) => Math.max(most, v), 0);
-    const mid = medianOf(dFull.subarray(12, 20));
+  const dInProf = dFull[jInner]!, isSoftSkirt = dFull[Math.min(N_OUT, jRim + 5)]! > peak * 0.30;
+
+  if (dRimPeak <= dInProf * (isRingHint ? 1.10 : 1.14) || dFull[Math.max(30, jInner - 10)]! > Math.max(dInProf * 1.55, dRimPeak * 0.92)) {
+    const mid = dFull[16]!;
     for (let j = 0; j < 14; j += 1) dFull[j] = mid + (dFull[j]! - mid) * (j / 14);
-    return { absorption, dFull, dIn: 0, jRim, rimWeight: null, jZero, peak };
+    return { absorption, dFull, dIn: 0, jRim, jZero, isSoftSkirt, peak };
   }
 
-  const dO = new Float64Array(ANGLES), dI = new Float64Array(ANGLES);
-  let nDir = 0;
-  for (let a = 0; a < ANGLES; a += 1) {
-    const pr = bandProj(a, Math.max(0, jRim - 1), Math.min(N_OUT, jRim + 1));
-    const po = bandProj(a, Math.min(N_OUT - 1, jZero + 2), Math.min(N_OUT, jZero + 10));
-    const pi = bandProj(a, Math.max(36, jInner - 10), Math.max(38, jInner - 2));
-    dO[a] = po - pr; dI[a] = pi - pr;
-    if (!Number.isNaN(po) && !Number.isNaN(pi)) { buf[nDir] = po - pi; nDir += 1; }
-  }
-  const dIn = Math.min(dRimPeak * 0.88, nDir >= 80 ? Math.max(0, medianOf(buf, nDir)) : dInProf);
+  const dIn = Math.min(dRimPeak * 0.88, dInProf);
   while (jInner > 52 && dFull[jInner]! > dIn + (dRimPeak - dIn) * 0.06) jInner -= 1;
   dFull.fill(dIn, 0, jInner);
-
-  const rimRef = Math.max(0, (dFull[jRim - 1]! + dFull[jRim]! + dFull[jRim + 1]!) / 3 - dIn);
-  const rimWeight = new Float32Array(ANGLES).fill(1);
-  if (rimRef > 0.035) {
-    const own = new Float32Array(ANGLES), sure = new Float32Array(ANGLES);
-    for (let a = 0; a < ANGLES; a += 1) {
-      let n = 0;
-      for (let da = -RIM_WIN; da <= RIM_WIN; da += 1) {
-        const al = (a + da + ANGLES) % ANGLES;
-        if (!Number.isNaN(dO[al]!)) { buf[n] = dO[al]! - dIn; n += 1; }
-        if (!Number.isNaN(dI[al]!)) { buf[n] = dI[al]!; n += 1; }
-      }
-      if (n < 12) continue;
-      own[a] = medianOf(buf, n) / rimRef;
-      for (let i = 0; i < n; i += 1) buf[i] = Math.abs(buf[i]! / rimRef - own[a]!);
-      sure[a] = 1 / (medianOf(buf, n) ** 2 + 0.01);
-    }
-    // Where the scene under the rim is busy, the calm directions beside it tell its strength.
-    for (let a = 0; a < ANGLES; a += 1) {
-      let sum = 0.01, all = 0.01;
-      for (let d = -45; d <= 45; d += 1) { const at = (a + d + ANGLES) % ANGLES, w = sure[at]! * Math.exp(-((d / 20) ** 2)); sum += w * own[at]!; all += w; }
-      rimWeight[a] = clamp(sum / all, 0.4, 1.5);
-    }
-  }
-  return { absorption, dFull, dIn, jRim, rimWeight, jZero, peak };
+  return { absorption, dFull, dIn, jRim, jZero, isSoftSkirt, peak };
 }
 
-/** The same closed edge, told from a middle moved by (dx, dy). */
-function aroundNewMiddle(edge: Float32Array, dx: number, dy: number): Float32Array {
-  const out = new Float32Array(ANGLES);
-  for (let i = 0; i < ANGLES * 4; i += 1) {
-    const at = i / 4, r = lerpWrap(edge, at), t = (at * Math.PI) / 180, x = r * Math.cos(t) - dx, y = r * Math.sin(t) - dy;
-    const a = Math.round((Math.atan2(y, x) * 180) / Math.PI + ANGLES) % ANGLES;
-    out[a] = Math.max(out[a]!, Math.hypot(x, y));
-  }
-  for (let a = 1; a < ANGLES * 2; a += 1) if (!out[a % ANGLES]) out[a % ANGLES] = out[(a - 1) % ANGLES]!;
-  return out;
-}
-
-interface Traced { readonly edge: Float32Array; readonly fit: ProfileFit; readonly held: number; readonly fits: number; readonly cx: number; readonly cy: number; readonly rStep: number }
-
-/** Edge and profile by turns: each pass looks for the profile just found, round the middle just found, and may grow past the edge before it. */
-function traceStain(rgb: Float32Array, cw: number, ch: number, cx: number, cy: number, rStep: number, isRing: boolean, first: Float32Array | null | undefined): Traced | null {
-  let polar = unwrapPolar(rgb, cw, ch, cx, cy, rStep), edge = findEdgeDp(polar, R_MAX - 7, 0.012, first ?? null, isRing), fit = measureProfile(polar, edge.at, isRing);
+function traceStain(rgb: Float32Array, cw: number, ch: number, cx: number, cy: number, rStep: number, isRing: boolean, first: Float32Array | null | undefined) {
+  let polar = unwrapPolar(rgb, cw, ch, cx, cy, rStep), edge = findEdgeDp(polar, R_MAX - 7, 0.005, first ?? null, isRing), fit = measureProfile(polar, edge.at, isRing);
   if (!fit) return null;
   for (let pass = 0; pass < PASSES; pass += 1) {
     let inside = 0, dx = 0, dy = 0, prior = edge.at;
-    for (let a = 0; a < ANGLES; a += 1) if (polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(prior[a]!))]) {
-      inside += 1; dx += prior[a]! * COS[a]!; dy += prior[a]! * SIN[a]!;
-    }
-    dx /= inside; dy /= inside;
+    for (let a = 0; a < ANGLES; a += 1) if (polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(prior[a]!))]) { inside += 1; dx += prior[a]! * Math.cos(a * D_THETA); dy += prior[a]! * Math.sin(a * D_THETA); }
+    dx /= Math.max(1, inside); dy /= Math.max(1, inside);
     if (inside >= ANGLES * 0.96 && Math.hypot(dx, dy) * rStep >= 1.5) {
       cx += dx * rStep; cy += dy * rStep;
       polar = unwrapPolar(rgb, cw, ch, cx, cy, rStep);
-      prior = aroundNewMiddle(prior, dx, dy);
+      prior = Float32Array.from({ length: ANGLES }, (_, a) => Math.max(24, prior[a]! - dx * Math.cos(a * D_THETA) - dy * Math.sin(a * D_THETA)));
     }
-    edge = findEdgeDp(polar, R_MAX - 12, clamp(fit.peak * 0.055, 0.02, 0.045), prior, isRing, fit);
+    edge = findEdgeDp(polar, R_MAX - 12, clamp(fit.peak * 0.005, 0.002, 0.006), prior, isRing, fit);
     fit = measureProfile(polar, edge.at, isRing) ?? fit;
   }
   return { edge: edge.at, fit, held: edge.held, fits: edge.fits, cx, cy, rStep };
@@ -389,12 +314,7 @@ export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: read
     for (let x = 0; x < cw; x += 1) {
       const sx0 = Math.max(0, Math.floor(px0 + x * sx)), sx1 = Math.min(pw, Math.max(sx0 + 1, Math.ceil(px0 + (x + 1) * sx)));
       let sr = 0, sg = 0, sb = 0, ok = true, n = 0;
-      for (let py = sy0; py < sy1; py += 1) for (let px = sx0; px < sx1; px += 1) {
-        const at = (py * pw + px) * 4;
-        sr += data[at]!; sg += data[at + 1]!; sb += data[at + 2]!;
-        if (data[at + 3]! < 250) ok = false;
-        n += 1;
-      }
+      for (let py = sy0; py < sy1; py += 1) for (let px = sx0; px < sx1; px += 1) { const at = (py * pw + px) * 4; sr += data[at]!; sg += data[at + 1]!; sb += data[at + 2]!; if (data[at + 3]! < 250) ok = false; n += 1; }
       const o = (y * cw + x) * 3;
       rgb[o] = ok ? sr / n : -1; rgb[o + 1] = sg / n; rgb[o + 2] = sb / n;
     }
@@ -404,47 +324,132 @@ export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: read
   const cx = (seed.cx - px0) / sx - 0.5, cy = (seed.cy - py0) / sy - 0.5, rStep0 = seed.radius / (TARGET_R * Math.max(sx, sy));
   const { sectorR } = seed;
   let found = traceStain(rgb, cw, ch, cx, cy, rStep0, seed.isRing, sectorR && Float32Array.from({ length: ANGLES }, (_, a) => Math.max(24, (lerpWrap(sectorR, (a * sectorR.length) / ANGLES) * TARGET_R) / seed.radius)));
-  if (found && (found.held < HELD || found.held * found.fits < 0.52)) {
-    // The finder saw only a part of it (a face, a dark thing underneath): look wider, from a few middles nearby.
+  if (found && found.held >= 0.35 && (found.held < HELD || found.held * found.fits < 0.52)) {
     for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const away = 0.7 * TARGET_R * rStep0, wider = traceStain(rgb, cw, ch, cx + dx * away, cy + dy * away, rStep0 * 1.5, seed.isRing, null);
-      if (wider && wider.held * wider.fits > found.held * found.fits * 1.05) found = wider;
+      if (wider && wider.held >= HELD && wider.held * wider.fits > found.held * found.fits * 1.05) found = wider;
     }
   }
   if (!found || found.held < HELD) return null;
-  const { edge, fit, cx: cxC, cy: cyC, rStep } = found;
-
-  const full = new Float32Array(cw * ch), uLimit = fit.jZero + 4;
-  let minX = cw, maxX = -1, minY = ch, maxY = -1, peak2D = 0;
-  for (let y = 0; y < ch; y += 1) {
-    for (let x = 0; x < cw; x += 1) {
-      const dx = x - cxC, dy = y - cyC, aF = ((Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2)) * (ANGLES / (Math.PI * 2));
-      const e = lerpWrap(edge, aF), uBin = e > 1 ? (Math.hypot(dx, dy) / (rStep * e)) * N_EDGE : uLimit;
-      if (uBin >= uLimit) continue;
-      const j0 = Math.min(N_OUT - 1, Math.floor(uBin)), wj = uBin - j0;
-      const dVal = fit.dFull[j0]! * (1 - wj) + fit.dFull[j0 + 1]! * wj;
-      let total = dVal;
-      if (fit.rimWeight) {
-        const base = uBin <= fit.jRim ? fit.dIn : Math.min(fit.dIn, dVal);
-        total = base + Math.max(0, dVal - base) * lerpWrap(fit.rimWeight, aF);
+  const { cx: cxC, cy: cyC, rStep } = found, polar = unwrapPolar(rgb, cw, ch, cxC, cyC, rStep);
+  let edge = found.edge;
+  if (!found.fit.isSoftSkirt) {
+    const HALF = 20, STATES = HALF * 2 + 1, ak = found.fit.absorption, akk = ak[0] ** 2 + ak[1] ** 2 + ak[2] ** 2;
+    const sc = new Float32Array(ANGLES * STATES), tA = new Float64Array(3), tB = new Float64Array(3);
+    for (let a = 0; a < ANGLES; a += 1) {
+      const rBase = edge[a]!, lastV = lastVOf(polar, a);
+      for (let s = 0; s < STATES; s += 1) {
+        const anc = -0.00005 * (s - HALF) ** 2, rf = rBase + (s - HALF) * 0.5;
+        sc[a * STATES + s] = lastV < 30 || rBase > lastV - 4 ? anc
+          : rf >= 22 && rf + 2 < lastV && samplePolar(polar, a, rf + 0.75, tA) && samplePolar(polar, a, rf - 0.75, tB)
+            ? filmScore(tA[0]! - tB[0]!, tA[1]! - tB[1]!, tA[2]! - tB[2]!, ak, akk, 10, 0.75) + anc : anc - 0.5;
       }
-      if (total <= 0.004) continue;
-      total = Math.min(1.65, total);
-      full[y * cw + x] = total;
-      if (total > peak2D) peak2D = total;
-      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    const p = solveClosedDp((a, s) => sc[a * STATES + s]!, STATES, 7, 0.0008);
+    edge = Float32Array.from({ length: ANGLES }, (_, a) => edge[a]! + (p[a]! - HALF) * 0.5);
+  }
+  const fit = measureProfile(polar, edge, seed.isRing) ?? found.fit;
+  const { absorption: k, isSoftSkirt, dFull, dIn, jRim, jZero } = fit;
+  const kMean = lum3(k, 0), kk = k[0] ** 2 + k[1] ** 2 + k[2] ** 2, proj = chromaAxis(k);
+
+  // 24-piece ground cap (inside never lifts brighter than outer ring + variation) and ±3% residual rim share (0..2×).
+  const outRef = new Float32Array(ANGLES * 3), in3 = new Float32Array(3), isCalm = new Uint8Array(ANGLES);
+  const tmp3 = new Float64Array(3), perPiece = ANGLES / PIECES, rimHi = isSoftSkirt ? Math.min(8, Math.max(2, jZero - N_EDGE)) : 1;
+  const bandAvg = (a: number, r0: number, dA: number, dB: number, dst: Float32Array, off: number) => {
+    let s0 = 0, s1 = 0, s2 = 0, n = 0;
+    for (let d = dA; d <= dB; d += 1) if (samplePolar(polar, a, r0 + d, tmp3)) { s0 += tmp3[0]!; s1 += tmp3[1]!; s2 += tmp3[2]!; n += 1; }
+    if (n < 3) return false;
+    dst[off] = s0 / n; dst[off + 1] = s1 / n; dst[off + 2] = s2 / n;
+    return true;
+  };
+  const groundCap = new Float32Array(PIECES).fill(1), pieceShare = new Float32Array(PIECES).fill(1);
+  const outBuf = new Float64Array(perPiece), inBuf = new Float64Array(perPiece), madBuf = new Float64Array(perPiece);
+  const rimPeak = Math.max(0, dFull[jRim]! - dIn), halfBand = Math.max(2, Math.round((edge.reduce((s, v) => s + v, 0) / ANGLES) * 0.03));
+  const rimBuf = new Float64Array(perPiece * (halfBand * 2 + 1)), hasG = new Uint8Array(PIECES), hasR = new Uint8Array(PIECES);
+  const baseD = dIn || dFull[Math.max(24, jRim - 20)]!;
+  let sR = 0, sG = 0, sB = 0, nCalm = 0;
+  for (let p = 0; p < PIECES; p += 1) {
+    let nG = 0;
+    for (let m = 0; m < perPiece; m += 1) {
+      const a = p * perPiece + m, e = edge[a]!;
+      if (e < 24 || e + rimHi + 9 >= R_MAX || !polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(e + rimHi + 8))]) continue;
+      if (!bandAvg(a, e, rimHi + 1, rimHi + 8, outRef, a * 3) || !bandAvg(a, e, -30, -18, in3, 0)) continue;
+      const oL = lum3(outRef, a * 3), iL = lum3(in3, 0);
+      if (Math.abs(oL - iL) < 0.24) {
+        isCalm[a] = 1;
+        const dr = outRef[a * 3]! - in3[0]!, db = outRef[a * 3 + 2]! - in3[2]!;
+        if (Math.abs(dr) < 0.2 && db > 0.04 && db < 0.7) { sR += dr; sG += outRef[a * 3 + 1]! - in3[1]!; sB += db; nCalm += 1; }
+      }
+      outBuf[nG] = oL; inBuf[nG] = iL; nG += 1;
+    }
+    if (nG >= 4) { hasG[p] = 1; groundCap[p] = capByGround(medianOf(inBuf, nG), outBuf, nG, baseD * kMean, 1, madBuf); }
+  }
+  const inK: readonly [number, number, number] = nCalm >= 15 && sB > 0.05 * nCalm && sG >= sB * 0.16 && sG <= sB * 0.78 && sR >= 0 && sR <= sB * 0.6
+    ? [clamp(sR / sB, 0, 0.35), clamp(sG / sB, 0.15, 0.65), 1] : k;
+  const inMean = lum3(inK, 0);
+  const dInBody = dIn > 0 ? Math.min(dFull[jRim]! * 0.88, nCalm >= 15 ? Math.max(dIn, chromaAxis(inK)(sR / nCalm, sG / nCalm, sB / nCalm)) : dIn) : 0;
+
+  if (dIn > 0 && rimPeak >= 0.025) {
+    for (let p = 0; p < PIECES; p += 1) {
+      let nR = 0, nRL = 0;
+      const gCap = groundCap[p]!;
+      for (let m = 0; m < perPiece; m += 1) {
+        const a = p * perPiece + m, e = edge[a]!;
+        if (!outRef[a * 3]!) continue;
+        for (let d = -halfBand; d <= Math.min(halfBand, rimHi); d += 1) {
+          const exp = Math.max(0, dFull[clamp(Math.round(((e + d) / e) * N_EDGE), 0, N_OUT)]! - dIn);
+          if (exp < Math.max(0.015, rimPeak * 0.3) || !samplePolar(polar, a, e + d, tmp3)) continue;
+          let dot = 0;
+          for (let c = 0; c < 3; c += 1) dot += (outRef[a * 3 + c]! - tmp3[c]! - dInBody * gCap * inK[c]!) * k[c]!;
+          rimBuf[nR] = dot / (kk * exp); nR += 1;
+        }
+        if (samplePolar(polar, a, e - 1, tmp3)) { outBuf[nRL] = lum3(outRef, a * 3); inBuf[nRL] = lum3(tmp3, 0) + dInBody * gCap * inMean; nRL += 1; }
+      }
+      if (nR >= 6) { hasR[p] = 1; pieceShare[p] = capByGround(medianOf(inBuf, nRL), outBuf, nRL, rimPeak * kMean, clamp(medianOf(rimBuf, nR), 0, 2), madBuf); }
     }
   }
-  if (maxX < minX || peak2D < 0.09) return null;
+  const smoothG = smoothRing(groundCap, hasG), smoothR = smoothRing(pieceShare, hasR);
+  const meanG = smoothG.reduce((s, v) => s + v, 0) / PIECES;
 
-  const tx0 = Math.max(0, minX - 2), ty0 = Math.max(0, minY - 2);
-  const columns = Math.min(cw, maxX + 3) - tx0, rows = Math.min(ch, maxY + 3) - ty0;
-  const count = peak2D > 0.2 ? 2 : 1, cap = peak2D / count;
-  const layers = Array.from({ length: count }, (_, k) => {
-    const layer = new Float32Array(columns * rows), lo = k * cap;
-    for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) layer[y * columns + x] = clamp(full[(ty0 + y) * cw + tx0 + x]! - lo, 0, cap);
-    return layer;
-  });
+  const bodyMap = new Float32Array(cw * ch), rimMap = new Float32Array(cw * ch), uLimit = jZero + 4;
+  let minX = cw, maxX = -1, minY = ch, maxY = -1, bodyPeak = 0, rimPeak2D = 0;
+  for (let y = 0; y < ch; y += 1) for (let x = 0; x < cw; x += 1) {
+    const dx = x - cxC, dy = y - cyC, ang = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
+    const aF = ang * (ANGLES / (Math.PI * 2)), pF = ang * (PIECES / (Math.PI * 2));
+    const e = lerpWrap(edge, aF), rCrop = Math.hypot(dx, dy) / rStep, dist = rCrop - e, uBin = e > 1 ? (rCrop / e) * N_EDGE : uLimit;
+    if (uBin >= uLimit && (isSoftSkirt || dist > 1.5)) continue;
+    const gCap = meanG + (lerpWrap(smoothG, pF) - meanG) * clamp(rCrop / Math.max(1, e * 0.65), 0, 1), rShare = lerpWrap(smoothR, pF);
+    let bV = 0, rV = 0;
+    if (uBin < uLimit) {
+      const j0 = Math.min(N_OUT - 1, Math.floor(uBin)), wj = uBin - j0, dVal = dFull[j0]! * (1 - wj) + dFull[j0 + 1]! * wj;
+      bV = (dIn > 0 ? (isSoftSkirt ? (uBin <= jRim ? dInBody : Math.min(dInBody, dVal)) : dInBody * clamp(0.5 - dist, 0, 1)) : dVal) * gCap;
+      rV = dIn > 0 ? Math.max(0, dVal - dIn) * (isSoftSkirt ? 1 : clamp(0.75 - dist, 0, 1)) * rShare : 0;
+    }
+    if (!isSoftSkirt && dist > -2.5 && dist <= 1.5) {
+      const a = Math.round(aF) % ANGLES, o = (y * cw + x) * 3;
+      if (isCalm[a] && rgb[o]! >= 0) {
+        const obsC = proj(outRef[a * 3]! - Math.log(Math.max(8, rgb[o]!)), outRef[a * 3 + 1]! - Math.log(Math.max(8, rgb[o + 1]!)), outRef[a * 3 + 2]! - Math.log(Math.max(8, rgb[o + 2]!)));
+        const maxRim = rimPeak * rShare, g = clamp((dist + 2.5) / 1.5, 0, 1);
+        if (dist > 0) { bV = 0; rV = obsC > 0.08 ? Math.min(dInBody * gCap + maxRim, obsC) * clamp((1.5 - dist) / 1.5, 0, 1) : 0; }
+        else { const rem = Math.max(0, obsC - bV); rV = rV * (1 - g) + (rem > 0.05 ? Math.min(maxRim * 1.15, Math.max(rV, rem)) : Math.min(rV, rem * 1.15)) * g; }
+      }
+    }
+    if (bV <= 0.004 && rV <= 0.004) continue;
+    const idx = y * cw + x;
+    if (bV > 0.004) { bodyMap[idx] = Math.min(1.65, bV); bodyPeak = Math.max(bodyPeak, bodyMap[idx]!); }
+    if (rV > 0.004) { rimMap[idx] = Math.min(1.65, rV); rimPeak2D = Math.max(rimPeak2D, rimMap[idx]!); }
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  if (maxX < minX || Math.max(bodyPeak, rimPeak2D) < 0.09) return null;
 
-  return { x: px0 + tx0 * sx, y: py0 + ty0 * sy, width: columns * sx, height: rows * sy, columns, rows, layers, absorption: fit.absorption };
+  const tx0 = Math.max(0, minX - 2), ty0 = Math.max(0, minY - 2), columns = Math.min(cw, maxX + 3) - tx0, rows = Math.min(ch, maxY + 3) - ty0;
+  const passes: MeasuredPass[] = [];
+  for (const [map, pk, abs] of [[bodyMap, bodyPeak, inK], [rimMap, rimPeak2D, k]] as const) if (pk >= 0.015) {
+    const count = pk > 0.32 ? 2 : 1, cap = pk / count;
+    for (let i = 0; i < count; i += 1) passes.push({
+      absorption: abs,
+      density: Float32Array.from({ length: columns * rows }, (_, q) => clamp(map[(ty0 + Math.floor(q / columns)) * cw + tx0 + (q % columns)]! - i * cap, 0, cap)),
+    });
+  }
+  return passes.length ? { x: px0 + tx0 * sx, y: py0 + ty0 * sy, width: columns * sx, height: rows * sy, columns, rows, passes } : null;
 }

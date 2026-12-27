@@ -160,3 +160,35 @@ it('detects grayscale, warm, dark-bed and wide-bevel tears while rejecting a str
   expect(findTorn(makeCorner([250, 250, 250], [238, 233, 222], [100, 105, 110], 5.5))).toHaveLength(1);
   expect(findTorn(makeCorner([250, 250, 250], [235, 230, 220], [90, 95, 100], 3.5, false))).toEqual([]);
 });
+
+it('lifts a water stain whose rim strength varies round the ring without lifting the inside past the ground', () => {
+  const width = 480, height = 360, clean = new Uint8ClampedArray(width * height * 4), stained = new Uint8ClampedArray(width * height * 4);
+  const strongRim: number[] = [], weakRim: number[] = [], body: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = (y * width + x) * 4, dx = x - 240, dy = y - 180, r = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    const grain = 4 * Math.sin(x * 1.9) * Math.cos(y * 2.1), deep = 84 - r;
+    const share = deep <= -2 ? 0 : deep >= 2 ? 1 : ((deep + 2) / 4) ** 2 * (3 - 2 * ((deep + 2) / 4));
+    const rimStrength = 0.25 + 1.45 * (0.5 + 0.5 * Math.cos(ang));
+    const edge = share * Math.exp(-Math.max(0, deep) / 4.5) * rimStrength;
+    [192, 194, 196].forEach((value, c) => {
+      const base = value + grain;
+      clean[at + c] = base;
+      const innerGain = 1 - share * (1 - [0.95, 0.88, 0.74][c]!);
+      const rimGain = Math.exp(-edge * [0.22, 0.42, 0.78][c]!);
+      stained[at + c] = base * innerGain * rimGain;
+    });
+    clean[at + 3] = stained[at + 3] = 255;
+    if (deep > 10) body.push(at);
+    else if (deep >= 0 && deep <= 6) (Math.cos(ang) > 0.35 ? strongRim : Math.cos(ang) < -0.35 ? weakRim : []).push(at);
+  }
+  const err = (data: Uint8ClampedArray, pts: readonly number[]) =>
+    pts.reduce((sum, at) => sum + (Math.abs(data[at]! - clean[at]!) + Math.abs(data[at + 1]! - clean[at + 1]!) + Math.abs(data[at + 2]! - clean[at + 2]!)) / 3, 0) / pts.length;
+  const beforeStrong = err(stained, strongRim), beforeWeak = err(stained, weakRim);
+  const photo = { width, height, data: stained }, stains = findStains(photo);
+  expect(stains).toHaveLength(1);
+  liftStainsInPlace(photo, stains);
+  expect(err(stained, strongRim)).toBeLessThan(beforeStrong * 0.35);
+  expect(err(stained, weakRim)).toBeLessThan(beforeWeak * 0.45);
+  const meanLiftOver = body.reduce((sum, at) => sum + ((stained[at]! + stained[at + 1]! + stained[at + 2]!) - (clean[at]! + clean[at + 1]! + clean[at + 2]!)) / 3, 0) / body.length;
+  expect(meanLiftOver).toBeLessThan(6);
+});
