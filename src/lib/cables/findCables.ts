@@ -1,11 +1,12 @@
 /**
- * Finds long thin cables, power lines, cords and hanging strings (1.5-24 px wide, >= 1/20 of photo)
- * and snaps hand-drawn strokes, reusing `snapPath` and `mark` helpers.
+ * Finds long thin cables, power lines, cords and hanging strings (1.5-24 px wide, or up to 49 px on
+ * >= 2400 px photos, >= 1/20 of photo) and snaps hand-drawn strokes, reusing `snapPath` and `mark` helpers.
  */
 import { snapToLine } from '@/lib/hand/snapLine';
 import { evenPoints, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
 import { ramp } from '@/lib/specks/mark';
 import type { HealRect } from '@/tools/paint/healRect';
+import { leastCableScore, USUAL_CABLE_CERTAINTY } from './cableCertainty';
 import { withWholeSides } from './cableSides';
 
 export type CableImage = HandPhoto;
@@ -84,7 +85,7 @@ function buildRidgeField(image: CableImage): RidgeField {
     opaque[p] = 1; ch[0][p] = 0.299 * r + 0.587 * g + 0.114 * bl; ch[1][p] = (r - g) * 0.7; ch[2][p] = (0.5 * (r + g) - bl) * 0.6;
   }
 
-  const tmp = new Float32Array(n), sm: [Float32Array, Float32Array, Float32Array] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const tmp = new Float32Array(n), colSum = new Float32Array(w), sm: [Float32Array, Float32Array, Float32Array] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   const blur = (inp: Float32Array, out: Float32Array, rad: number) => {
     const invW = 1 / (rad * 2 + 1);
     for (let y = 0; y < h; y += 1) {
@@ -92,57 +93,88 @@ function buildRidgeField(image: CableImage): RidgeField {
       for (let x = 1; x <= rad; x += 1) sum += inp[r + Math.min(w - 1, x)]!;
       for (let x = 0; x < w; x += 1) { tmp[r + x] = sum * invW; sum += inp[r + Math.min(w - 1, x + rad + 1)]! - inp[r + Math.max(0, x - rad)]!; }
     }
-    for (let x = 0; x < w; x += 1) {
-      let sum = tmp[x]! * (rad + 1);
-      for (let y = 1; y <= rad; y += 1) sum += tmp[Math.min(h - 1, y) * w + x]!;
-      for (let y = 0; y < h; y += 1) { out[y * w + x] = sum * invW; sum += tmp[Math.min(h - 1, y + rad + 1) * w + x]! - tmp[Math.max(0, y - rad) * w + x]!; }
+    for (let x = 0; x < w; x += 1) colSum[x] = tmp[x]! * (rad + 1);
+    for (let y = 1; y <= rad; y += 1) { const r = Math.min(h - 1, y) * w; for (let x = 0; x < w; x += 1) colSum[x] = colSum[x]! + tmp[r + x]!; }
+    for (let y = 0; y < h; y += 1) {
+      const r = y * w, rAdd = Math.min(h - 1, y + rad + 1) * w, rSub = Math.max(0, y - rad) * w;
+      for (let x = 0; x < w; x += 1) { const s = colSum[x]!; out[r + x] = s * invW; colSum[x] = s + tmp[rAdd + x]! - tmp[rSub + x]!; }
     }
   };
+  const maxFx = w - 1.001, maxFy = h - 1.001;
   const bil = (pl: Float32Array, fx: number, fy: number) => {
-    const x = Math.max(0, Math.min(w - 1.001, fx)), y = Math.max(0, Math.min(h - 1.001, fy)), x0 = x | 0, y0 = y | 0, tx = x - x0, ty = y - y0, p = y0 * w + x0;
+    const x = fx < 0 ? 0 : fx > maxFx ? maxFx : fx, y = fy < 0 ? 0 : fy > maxFy ? maxFy : fy, x0 = x | 0, y0 = y | 0, tx = x - x0, ty = y - y0, p = y0 * w + x0;
     return (pl[p]! + (pl[p + 1]! - pl[p]!) * tx) * (1 - ty) + (pl[p + w]! + (pl[p + w + 1]! - pl[p + w]!) * tx) * ty;
   };
-  const hess = (pl: Float32Array, p: number, s: number, sr: number) => {
-    const v0 = pl[p]!, dxx = pl[p + s]! - 2 * v0 + pl[p - s]!, dyy = pl[p + sr]! - 2 * v0 + pl[p - sr]!;
-    const dxy = 0.25 * (pl[p + sr + s]! - pl[p + sr - s]! - pl[p - sr + s]! + pl[p - sr - s]!), tr = dxx + dyy, disc = Math.hypot(dxx - dyy, 2 * dxy);
-    const lam1 = Math.abs(tr + disc) >= Math.abs(tr - disc) ? 0.5 * (tr + disc) : 0.5 * (tr - disc);
-    return [lam1, tr - lam1, dxx, dyy, dxy] as const;
-  };
-  const diffAt = (c0: readonly [number, number, number], pls: readonly [Float32Array, Float32Array, Float32Array], fx: number, fy: number) =>
-    [c0[0] - bil(pls[0], fx, fy), c0[1] - bil(pls[1], fx, fy), c0[2] - bil(pls[2], fx, fy)] as const;
 
+  const sm0 = sm[0], sm1 = sm[1], sm2 = sm[2];
   const raw = new Float32Array(n), nxArr = new Float32Array(n), nyArr = new Float32Array(n), hw = new Float32Array(n), signArr = new Int8Array(n);
   const maxSigma = Math.max(2, 12.5 / shrink), minHess = shrink >= 4 ? 5.5 : shrink >= 3 ? 6.5 : 8.5, minC = shrink >= 4 ? 4.8 : shrink >= 3 ? 5.8 : 7.5;
   for (let sigma = 0.75; sigma <= maxSigma * 1.15; sigma = Math.max(sigma + 0.55, sigma * 1.65)) {
     for (let c = 0; c < 3; c += 1) {
       if (sigma < 1) {
-        for (let y = 0; y < h; y += 1) for (let x = 0, r = y * w; x < w; x += 1) tmp[r + x] = 0.25 * ch[c]![r + Math.max(0, x - 1)]! + 0.5 * ch[c]![r + x]! + 0.25 * ch[c]![r + Math.min(w - 1, x + 1)]!;
-        for (let x = 0; x < w; x += 1) for (let y = 0; y < h; y += 1) sm[c]![y * w + x] = 0.25 * tmp[Math.max(0, y - 1) * w + x]! + 0.5 * tmp[y * w + x]! + 0.25 * tmp[Math.min(h - 1, y + 1) * w + x]!;
+        const src = ch[c]!, dst = sm[c]!;
+        for (let y = 0; y < h; y += 1) for (let x = 0, r = y * w; x < w; x += 1) tmp[r + x] = 0.25 * src[r + (x > 0 ? x - 1 : 0)]! + 0.5 * src[r + x]! + 0.25 * src[r + (x + 1 < w ? x + 1 : w - 1)]!;
+        for (let y = 0; y < h; y += 1) {
+          const r = y * w, r0 = (y > 0 ? y - 1 : 0) * w, r2 = (y + 1 < h ? y + 1 : h - 1) * w;
+          for (let x = 0; x < w; x += 1) dst[r + x] = 0.25 * tmp[r0 + x]! + 0.5 * tmp[r + x]! + 0.25 * tmp[r2 + x]!;
+        }
       } else { blur(ch[c]!, sm[c]!, Math.max(1, Math.round(sigma * 0.9))); if (sigma >= 1.5) blur(sm[c]!, sm[c]!, Math.max(1, Math.round(sigma * 0.75))); }
     }
-    const step = Math.max(1, Math.round(sigma * 0.95)), stepRow = step * w, sideD = Math.max(2, sigma * 2 + 1), farD = sideD + Math.max(2, sigma * 1.1), farD2 = farD + Math.max(2.6, sigma * 2.2), margin = Math.ceil(farD) + 1, pls = sigma >= 2 ? sm : ch;
+    const step = Math.max(1, Math.round(sigma * 0.95)), stepRow = step * w, sideD = Math.max(2, sigma * 2 + 1), farD = sideD + Math.max(2, sigma * 1.1), farD2 = farD + Math.max(2.6, sigma * 2.2), margin = Math.ceil(farD) + 1;
+    const p0 = sigma >= 2 ? sm0 : ch[0], p1 = sigma >= 2 ? sm1 : ch[1], p2 = sigma >= 2 ? sm2 : ch[2];
     for (let y = margin; y < h - margin; y += 1) for (let x = margin, p = y * w + margin; x < w - margin; x += 1, p += 1) {
       if (!opaque[p]) continue;
-      let [lam1, lam2, dxx, dyy, dxy] = hess(sm[0], p, step, stepRow), bestMag = Math.abs(lam1), chSign = lam1 > 0 ? 1 : -1;
-      if (bestMag < minHess * 2.2) for (const c of [1, 2] as const) { const hc = hess(sm[c], p, step, stepRow); if (Math.abs(hc[0]) * 1.15 > bestMag) { [lam1, lam2, dxx, dyy, dxy] = hc; bestMag = Math.abs(hc[0]) * 1.15; chSign = 2; } }
-      if (bestMag < minHess || Math.abs(lam2) > 0.46 * Math.abs(lam1)) continue;
-      const vx = lam1 - dyy, vLen = Math.hypot(vx, dxy) || 1, nx = Math.abs(dxy) > 1e-6 ? vx / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 1 : 0, ny = Math.abs(dxy) > 1e-6 ? dxy / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 0 : 1;
-      const c0 = [pls[0][p]!, pls[1][p]!, pls[2][p]!] as const, vl = diffAt(c0, pls, x - nx * sideD, y - ny * sideD), vr = diffAt(c0, pls, x + nx * sideD, y + ny * sideD);
-      const dot = vl[0] * vr[0] + vl[1] * vr[1] + vl[2] * vr[2]; if (dot <= 0) continue;
-      const mL = Math.hypot(...vl), mR = Math.hypot(...vr), cos = dot / Math.max(1e-6, mL * mR); let resp = Math.min(mL, mR) * cos;
-      if (cos < 0.35 || resp < minC) continue;
-      let fl = diffAt(c0, sm, x - nx * farD, y - ny * farD), fr = diffAt(c0, sm, x + nx * farD, y + ny * farD), fmL = Math.hypot(...fl), fmR = Math.hypot(...fr);
-      if (sigma <= 1.8 && (fl[0] * fr[0] + fl[1] * fr[1] + fl[2] * fr[2] <= 0 || Math.min(fmL, fmR) < minC * 0.65)) {
-        const fl2 = diffAt(c0, sm, x - nx * farD2, y - ny * farD2), fr2 = diffAt(c0, sm, x + nx * farD2, y + ny * farD2);
-        if (fl2[0] * vl[0] + fl2[1] * vl[1] + fl2[2] * vl[2] > 0 && Math.hypot(...fl2) > fmL) { fl = fl2; fmL = Math.hypot(...fl2); }
-        if (fr2[0] * vr[0] + fr2[1] * vr[1] + fr2[2] * vr[2] > 0 && Math.hypot(...fr2) > fmR) { fr = fr2; fmR = Math.hypot(...fr2); }
+      const v0 = sm0[p]!;
+      let dxx = sm0[p + step]! - 2 * v0 + sm0[p - step]!, dyy = sm0[p + stepRow]! - 2 * v0 + sm0[p - stepRow]!;
+      let dxy = 0.25 * (sm0[p + stepRow + step]! - sm0[p + stepRow - step]! - sm0[p - stepRow + step]! + sm0[p - stepRow - step]!);
+      const tr = dxx + dyy, disc = Math.sqrt((dxx - dyy) * (dxx - dyy) + 4 * dxy * dxy);
+      let lam1 = Math.abs(tr + disc) >= Math.abs(tr - disc) ? 0.5 * (tr + disc) : 0.5 * (tr - disc), lam2 = tr - lam1, bestMag = Math.abs(lam1), chSign = lam1 > 0 ? 1 : -1;
+      if (bestMag < minHess * 2.2) {
+        for (let c = 1; c <= 2; c += 1) {
+          const pl = c === 1 ? sm1 : sm2, cv0 = pl[p]!;
+          const cdxx = pl[p + step]! - 2 * cv0 + pl[p - step]!, cdyy = pl[p + stepRow]! - 2 * cv0 + pl[p - stepRow]!;
+          const cdxy = 0.25 * (pl[p + stepRow + step]! - pl[p + stepRow - step]! - pl[p - stepRow + step]! + pl[p - stepRow - step]!);
+          const ctr = cdxx + cdyy, cdisc = Math.sqrt((cdxx - cdyy) * (cdxx - cdyy) + 4 * cdxy * cdxy);
+          const clam1 = Math.abs(ctr + cdisc) >= Math.abs(ctr - cdisc) ? 0.5 * (ctr + cdisc) : 0.5 * (ctr - cdisc);
+          if (Math.abs(clam1) * 1.15 > bestMag) { lam1 = clam1; lam2 = ctr - clam1; dxx = cdxx; dyy = cdyy; dxy = cdxy; bestMag = Math.abs(clam1) * 1.15; chSign = 2; }
+        }
       }
-      if (fl[0] * fr[0] + fl[1] * fr[1] + fl[2] * fr[2] <= 0 || Math.min(fmL, fmR) < minC * 0.65) continue;
-      const bgD = Math.hypot(fr[0] - fl[0], fr[1] - fl[1], fr[2] - fl[2]);
+      if (bestMag < minHess || Math.abs(lam2) > 0.46 * Math.abs(lam1)) continue;
+      const vx = lam1 - dyy, vLen = Math.sqrt(vx * vx + dxy * dxy) || 1;
+      const nx = Math.abs(dxy) > 1e-6 ? vx / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 1 : 0, ny = Math.abs(dxy) > 1e-6 ? dxy / vLen : Math.abs(dxx) >= Math.abs(dyy) ? 0 : 1;
+      const c0 = p0[p]!, c1 = p1[p]!, c2 = p2[p]!;
+      const lx = x - nx * sideD, ly = y - ny * sideD, clx = lx < 0 ? 0 : lx > maxFx ? maxFx : lx, cly = ly < 0 ? 0 : ly > maxFy ? maxFy : ly;
+      const lx0 = clx | 0, ly0 = cly | 0, ltx = clx - lx0, lty = cly - ly0, lp = ly0 * w + lx0;
+      const lw00 = (1 - ltx) * (1 - lty), lw10 = ltx * (1 - lty), lw01 = (1 - ltx) * lty, lw11 = ltx * lty;
+      const vl0 = c0 - (p0[lp]! * lw00 + p0[lp + 1]! * lw10 + p0[lp + w]! * lw01 + p0[lp + w + 1]! * lw11);
+      const vl1 = c1 - (p1[lp]! * lw00 + p1[lp + 1]! * lw10 + p1[lp + w]! * lw01 + p1[lp + w + 1]! * lw11);
+      const vl2 = c2 - (p2[lp]! * lw00 + p2[lp + 1]! * lw10 + p2[lp + w]! * lw01 + p2[lp + w + 1]! * lw11);
+      const rx = x + nx * sideD, ry = y + ny * sideD, crx = rx < 0 ? 0 : rx > maxFx ? maxFx : rx, cry = ry < 0 ? 0 : ry > maxFy ? maxFy : ry;
+      const rx0 = crx | 0, ry0 = cry | 0, rtx = crx - rx0, rty = cry - ry0, rp = ry0 * w + rx0;
+      const rw00 = (1 - rtx) * (1 - rty), rw10 = rtx * (1 - rty), rw01 = (1 - rtx) * rty, rw11 = rtx * rty;
+      const vr0 = c0 - (p0[rp]! * rw00 + p0[rp + 1]! * rw10 + p0[rp + w]! * rw01 + p0[rp + w + 1]! * rw11);
+      const vr1 = c1 - (p1[rp]! * rw00 + p1[rp + 1]! * rw10 + p1[rp + w]! * rw01 + p1[rp + w + 1]! * rw11);
+      const vr2 = c2 - (p2[rp]! * rw00 + p2[rp + 1]! * rw10 + p2[rp + w]! * rw01 + p2[rp + w + 1]! * rw11);
+      const dot = vl0 * vr0 + vl1 * vr1 + vl2 * vr2; if (dot <= 0) continue;
+      const mL = Math.sqrt(vl0 * vl0 + vl1 * vl1 + vl2 * vl2), mR = Math.sqrt(vr0 * vr0 + vr1 * vr1 + vr2 * vr2), cos = dot / Math.max(1e-6, mL * mR);
+      let resp = Math.min(mL, mR) * cos;
+      if (cos < 0.35 || resp < minC) continue;
+      let fl0 = c0 - bil(sm0, x - nx * farD, y - ny * farD), fl1 = c1 - bil(sm1, x - nx * farD, y - ny * farD), fl2 = c2 - bil(sm2, x - nx * farD, y - ny * farD);
+      let fr0 = c0 - bil(sm0, x + nx * farD, y + ny * farD), fr1 = c1 - bil(sm1, x + nx * farD, y + ny * farD), fr2 = c2 - bil(sm2, x + nx * farD, y + ny * farD);
+      let fmL = Math.sqrt(fl0 * fl0 + fl1 * fl1 + fl2 * fl2), fmR = Math.sqrt(fr0 * fr0 + fr1 * fr1 + fr2 * fr2);
+      if (sigma <= 1.8 && (fl0 * fr0 + fl1 * fr1 + fl2 * fr2 <= 0 || Math.min(fmL, fmR) < minC * 0.65)) {
+        const fl20 = c0 - bil(sm0, x - nx * farD2, y - ny * farD2), fl21 = c1 - bil(sm1, x - nx * farD2, y - ny * farD2), fl22 = c2 - bil(sm2, x - nx * farD2, y - ny * farD2);
+        const fr20 = c0 - bil(sm0, x + nx * farD2, y + ny * farD2), fr21 = c1 - bil(sm1, x + nx * farD2, y + ny * farD2), fr22 = c2 - bil(sm2, x + nx * farD2, y + ny * farD2);
+        const fmL2 = Math.sqrt(fl20 * fl20 + fl21 * fl21 + fl22 * fl22), fmR2 = Math.sqrt(fr20 * fr20 + fr21 * fr21 + fr22 * fr22);
+        if (fl20 * vl0 + fl21 * vl1 + fl22 * vl2 > 0 && fmL2 > fmL) { fl0 = fl20; fl1 = fl21; fl2 = fl22; fmL = fmL2; }
+        if (fr20 * vr0 + fr21 * vr1 + fr22 * vr2 > 0 && fmR2 > fmR) { fr0 = fr20; fr1 = fr21; fr2 = fr22; fmR = fmR2; }
+      }
+      if (fl0 * fr0 + fl1 * fr1 + fl2 * fr2 <= 0 || Math.min(fmL, fmR) < minC * 0.65) continue;
+      const bd0 = fr0 - fl0, bd1 = fr1 - fl1, bd2 = fr2 - fl2, bgD = Math.sqrt(bd0 * bd0 + bd1 * bd1 + bd2 * bd2);
       resp *= bgD <= resp * 0.7 ? 1 : Math.max(0.15, 1 - (bgD - resp * 0.7) / (resp * 1.4));
       if (resp < minC || (raw[p]! > 0 && resp <= raw[p]! * 1.05)) continue;
       raw[p] = resp; nxArr[p] = nx; nyArr[p] = ny; hw[p] = Math.max(0.5, sigma * 1.1);
-      const lum = 0.5 * (vl[0] + vr[0]);
+      const lum = 0.5 * (vl0 + vr0);
       signArr[p] = Math.abs(lum) >= resp * 0.45 ? (lum < 0 ? 1 : -1) : (chSign === 2 ? 2 : lum < 0 ? 1 : -1);
     }
     if (sigma >= maxSigma) break;
@@ -491,7 +523,8 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   let clean = 0, strong = 0, valid = 0, parSum = 0, anyParSum = 0;
 
   const half = Math.max(1.5, estW * 0.5), nearD = [0, 1, 2, 3, 4].map((k) => half + Math.max(3, estW * 0.45) + (Math.max(8, estW * 1.4) * k) / 4);
-  const wideD = [0, 1, 2, 3, 4].map((k) => Math.max(22, Math.min(64, estW * 3.8 + 14)) * (0.55 + 0.2 * k)), pkSearch = Math.min(3, Math.max(1, Math.round(half * 0.5))), maxScan = Math.min(18, Math.ceil(estW * 1.4 + 4));
+  // Allow edge scan to cross a 24 px shaded cable even when the peak contrast sits near one rim.
+  const wideD = [0, 1, 2, 3, 4].map((k) => Math.max(22, Math.min(64, estW * 3.8 + 14)) * (0.55 + 0.2 * k)), pkSearch = Math.min(3, Math.max(1, Math.round(half * 0.5))), maxScan = Math.min(26, Math.ceil(estW * 1.4 + 4));
 
   for (let i = 1; i < n - 1; i += 1) {
     if (rawGaps.some(([a, b]) => sDist[i]! >= a - 2 && sDist[i]! <= b + 2) || !fullLab(image, st[i]!.x, st[i]!.y)[3]) continue;
@@ -538,7 +571,8 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
         if (sx < 1 || sy < 1 || sx >= field.work.w - 1 || sy >= field.work.h - 1) continue;
         if (d <= nOut) { nTot += 1; pN[k] = 1; }
         const q = sy * field.work.w + sx, rv = field.raw[q]!;
-        if (rv > 6 && Math.abs(field.nx[q]! * nm.x + field.ny[q]! * nm.y) > 0.78) { pR[k] = rv; pS[k] = field.sign[q]!; if (d <= nOut && rv > mBgA) mBgA = rv; }
+        // Ignore a wide cable's own rim highlight when measuring parallel background clutter.
+        if (rv > 6 && Math.abs(field.nx[q]! * nm.x + field.ny[q]! * nm.y) > 0.78) { pR[k] = rv; pS[k] = field.sign[q]!; if (d <= nOut && (wHere < 8 || d > clB + Math.max(1, (wHere * 0.35) / shrink)) && rv > mBgA) mBgA = rv; }
       }
       for (let k = 0; k < nSt; k += 1) {
         const v = pR[k]!;
@@ -629,22 +663,84 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   return { find: { id: `cable-${index}`, points: outPts, widths: outPts.map(() => rw), width: rw, length: Math.round(outLen), score, ...(gaps.length > 0 ? { gaps } : {}) }, angle, mid: outPts[outPts.length >> 1]!, straight, bEnds, medC, pol, mean };
 }
 
-export function findCables(image: CableImage): CableSearch {
-  if (image.width < 64 || image.height < 64) return { finds: [] };
+function halfImage({ width: W, height: H, data: D }: CableImage): CableImage {
+  const w = W >> 1, h = H >> 1, out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0, dst = y * w * 4, q0 = y * 2 * W * 4, q1 = q0 + W * 4; x < w; x += 1, dst += 4, q0 += 8, q1 += 8) {
+      out[dst] = (D[q0]! + D[q0 + 4]! + D[q1]! + D[q1 + 4]! + 2) >> 2;
+      out[dst + 1] = (D[q0 + 1]! + D[q0 + 5]! + D[q1 + 1]! + D[q1 + 5]! + 2) >> 2;
+      out[dst + 2] = (D[q0 + 2]! + D[q0 + 6]! + D[q1 + 2]! + D[q1 + 6]! + 2) >> 2;
+      out[dst + 3] = (D[q0 + 3]! + D[q0 + 7]! + D[q1 + 3]! + D[q1 + 7]! + 2) >> 2;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+function evaluatePass(image: CableImage): EvalCable[] {
   const field = buildRidgeField(image), { w, h } = field.work;
   const shortlist = traceAndBridge(field).filter((s) => polyLen(s.points) >= Math.max(w, h) * 0.036).sort((a, b) => polyLen(b.points) * b.meanResp ** 2 - polyLen(a.points) * a.meanResp ** 2).slice(0, 48);
+  return shortlist.map((s, i) => evaluateCandidate(image, field, s, i)).filter((r): r is EvalCable => r !== null).map((r) => {
+    const find = withWholeSides(image, r.find);
+    return { ...r, find, mid: find.points[find.points.length >> 1]! };
+  });
+}
+
+function scaleEval(c: EvalCable, maxW: number, maxH: number): EvalCable {
+  const points = c.find.points.map((p) => ({ x: Math.min(maxW - 1, p.x * 2 + 0.5), y: Math.min(maxH - 1, p.y * 2 + 0.5) }));
+  return {
+    ...c,
+    mid: points[points.length >> 1]!,
+    find: {
+      ...c.find,
+      points,
+      widths: c.find.widths.map((w) => Math.round(w * 20) / 10),
+      width: Math.round(c.find.width * 20) / 10,
+      length: Math.round(c.find.length * 2),
+      ...(c.find.gaps ? { gaps: c.find.gaps.map(([a, b]): readonly [number, number] => [a * 2, b * 2]) } : {}),
+    },
+  };
+}
+
+function overlapFrac(a: readonly CablePoint[], b: readonly CablePoint[], th: number): number {
+  const st = Math.max(1, Math.floor(a.length / 20));
+  let near = 0, tot = 0;
+  for (let i = 0; i < a.length; i += st) { tot += 1; if (distToPoly(a[i]!, b) <= th) near += 1; }
+  return tot > 0 ? near / tot : 0;
+}
+
+function dedupCables(candidates: readonly EvalCable[]): EvalCable[] {
+  const usual = leastCableScore(USUAL_CABLE_CERTAINTY);
   const kept: EvalCable[] = [];
-  for (const c of shortlist.map((s, i) => evaluateCandidate(image, field, s, i)).filter((r): r is EvalCable => r !== null).map((r) => ({ ...r, find: withWholeSides(image, r.find) })).sort((a, b) => b.find.score - a.find.score)) {
-    const dup = kept.some((p) => {
+  for (const c of [...candidates].sort((a, b) => b.find.score - a.find.score || b.find.length - a.find.length)) {
+    const covered = kept.some((p) => {
       const th = c.pol !== 0 && p.pol !== 0 && c.pol !== p.pol && c.medC < p.medC * 0.78 ? Math.max(12, (c.find.width + p.find.width) * 1.6) : Math.max(5, (c.find.width + p.find.width) * 0.7);
-      const st = Math.max(1, Math.floor(c.find.points.length / 20)); let near = 0, tot = 0;
-      for (let i = 0; i < c.find.points.length; i += st) { tot += 1; if (distToPoly(c.find.points[i]!, p.find.points) <= th) near += 1; }
-      return tot > 0 && near / tot >= 0.42;
+      return overlapFrac(c.find.points, p.find.points, th) >= 0.42;
     });
-    if (!dup) kept.push(c);
+    if (covered) continue;
+    const swallowed = kept.filter((p) => overlapFrac(p.find.points, c.find.points, Math.max(5, (c.find.width + p.find.width) * 0.7)) >= 0.42);
+    if (swallowed.length > 0) {
+      const canSupersede = swallowed.every((p) =>
+        (c.pol === 0 || p.pol === 0 || c.pol === p.pol)
+        && c.find.length > p.find.length * 1.35
+        && (c.find.score >= usual || (p.find.score < usual && c.find.score >= p.find.score - 0.15)),
+      );
+      if (!canSupersede) continue;
+      for (const p of swallowed) kept.splice(kept.indexOf(p), 1);
+    }
+    kept.push(c);
   }
-  const maxDim = Math.max(image.width, image.height), rowH = Math.max(1, image.height / 8);
-  const filtered = kept.length < 3 ? kept : kept.map((ci, i) => {
+  return kept;
+}
+
+export function findCables(image: CableImage): CableSearch {
+  if (image.width < 64 || image.height < 64) return { finds: [] };
+  const first = evaluatePass(image);
+  // Second pass at half resolution catches thick cables (24-49 px) without loosening first-pass limits.
+  const second = Math.max(image.width, image.height) < 2400 ? []
+    : evaluatePass(halfImage(image)).map((c) => scaleEval(c, image.width, image.height)).filter((c) => c.find.width > 24 && c.find.width <= 49);
+  const kept = dedupCables([...first, ...second]);
+  const maxDim = Math.max(image.width, image.height), rowH = Math.max(1, image.height / 8), minScore = leastCableScore(100);
+  const scored = kept.length < 3 ? kept : kept.map((ci, i) => {
     let cp = 0, bi = 0, pa = 0, cl = 0;
     for (let j = 0; j < kept.length; j += 1) if (i !== j) {
       const cj = kept[j]!, ang = Math.min(Math.abs(ci.angle - cj.angle), Math.PI - Math.abs(ci.angle - cj.angle)), col = Math.hypot(ci.mean[0] - cj.mean[0], ci.mean[1] - cj.mean[1], ci.mean[2] - cj.mean[2]), wr = Math.max(ci.find.width, cj.find.width) / Math.max(1, Math.min(ci.find.width, cj.find.width));
@@ -654,8 +750,15 @@ export function findCables(image: CableImage): CableSearch {
     }
     const pen = Math.max(ci.bEnds >= 1 ? (cp >= 5 ? 0.55 : 0) : (cp >= 2 ? 0.42 : 0), bi >= 3 ? 0.55 : 0, cl >= 3 ? 0.5 : 0, pa >= 2 && ci.straight > 0.985 ? 0.48 : pa >= 1 && ci.straight > 0.992 && ci.bEnds === 0 ? 0.3 : 0);
     return pen <= 0 ? ci : { ...ci, find: { ...ci.find, score: clamp01(ci.find.score - pen) } };
-  }).filter((c) => c.find.score >= 0.2);
-  return { finds: filtered.sort((a, b) => b.find.score - a.find.score).slice(0, MAX_CABLES).sort((a, b) => Math.floor(a.mid.y / rowH) - Math.floor(b.mid.y / rowH) || a.mid.x - b.mid.x).map((c, idx) => ({ ...c.find, id: `cable-${idx + 1}` })) };
+  });
+  return {
+    finds: scored
+      .filter((c) => c.find.score >= minScore)
+      .sort((a, b) => b.find.score - a.find.score)
+      .slice(0, MAX_CABLES)
+      .sort((a, b) => Math.floor(a.mid.y / rowH) - Math.floor(b.mid.y / rowH) || a.mid.x - b.mid.x)
+      .map((c, idx) => ({ ...c.find, id: `cable-${idx + 1}` })),
+  };
 }
 
 export function snapManualCableChunks(chunks: readonly ManualCableChunkInput[], size: { readonly width: number; readonly height: number }, roughFallback: readonly CablePoint[], id: string, reachPx = 14): CableFind | null {
