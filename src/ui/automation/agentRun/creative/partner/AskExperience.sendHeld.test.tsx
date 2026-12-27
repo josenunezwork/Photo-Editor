@@ -7,6 +7,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_COPY } from './askCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { allowAskAreaFinder, askForAskAreaFinder, declineAskAreaFinder, noteAskAreaClickPick, noteAskAreaFinderFailure, readAskAreaFinderQuestion, resetAskAreaFinderQuestionForTests } from './area/askAreaFinderQuestion';
 import { getAskAreaMenuHandlers } from './area/askAreaMenu';
@@ -403,5 +404,202 @@ describe('Enter while the request before is still being read', () => {
     const { sent, settle } = during();
     settle(later('f'.repeat(64)));
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('sends the words once when typed and sent during Undo renewal, waiting across the restoring gap until the draft settles', () => {
+    const sent = vi.fn();
+    let setShown!: (next: typeof view) => void;
+    let setRestoring!: (next: boolean) => void;
+    const changed = { ...view, sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    const reconciledGap = { ...view, sourceStatus: 'current' as const, execution: 'idle' as const, inputContext: null } as typeof view;
+    const restoringRun = { ...view, sourceStatus: 'current' as const, execution: 'interpreting' as const,
+      inputContext: { ...view.inputContext!, sourceDigest: 'e'.repeat(64), workEpoch: view.inputContext!.workEpoch + 1 },
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'busy' as const },
+        steer: { enabled: false as const, reason: 'busy' as const } } } as typeof view;
+    const restored = later('e'.repeat(64));
+    const Box = () => {
+      const [shown, updateShown] = useState(changed);
+      const [restoring, updateRestoring] = useState(false);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      setShown = updateShown;
+      setRestoring = updateRestoring;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        keptUndo={{ available: true, onUndo: vi.fn(), undone: true, restoring }}
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'More contrast' } });
+    enter();
+    expect(sent).not.toHaveBeenCalled();
+    // Host finishes reconcile-source (current + idle + inputContext: null) while restoreUndoneKeep is still pending.
+    act(() => { setRestoring(true); setShown(reconciledGap); });
+    expect(sent).not.toHaveBeenCalled();
+    // restoreUndoneKeep starts running and clears restoring in the same batch.
+    act(() => { setRestoring(false); setShown(restoringRun); });
+    expect(sent).not.toHaveBeenCalled();
+    act(() => { setShown(restored); });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0]).toMatchObject({ type: 'steer', text: 'More contrast', context: restored.inputContext });
+  });
+
+  it('rebinds words typed during Undo renewal without sending when Send was not pressed', () => {
+    const sent = vi.fn();
+    let setShown!: (next: typeof view) => void;
+    let setRestoring!: (next: boolean) => void;
+    const changed = { ...view, sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    const reconciledGap = { ...view, sourceStatus: 'current' as const, execution: 'idle' as const, inputContext: null } as typeof view;
+    const restored = later('e'.repeat(64));
+    const Box = () => {
+      const [shown, updateShown] = useState(changed);
+      const [restoring, updateRestoring] = useState(false);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      setShown = updateShown;
+      setRestoring = updateRestoring;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        keptUndo={{ available: true, onUndo: vi.fn(), undone: true, restoring }}
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'More contrast' } });
+    act(() => { setRestoring(true); setShown(reconciledGap); });
+    act(() => { setRestoring(false); setShown(restored); });
+    expect(sent).not.toHaveBeenCalled();
+    enter();
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0]).toMatchObject({ type: 'steer', text: 'More contrast', context: restored.inputContext });
+  });
+
+  it('holds and rebinds words typed during the restoring gap between reconcile-source and draft restore', () => {
+    const sent = vi.fn();
+    let setShown!: (next: typeof view) => void;
+    let setRestoring!: (next: boolean) => void;
+    const reconciledGap = { ...view, sourceStatus: 'current' as const, execution: 'idle' as const, inputContext: null } as typeof view;
+    const restored = later('e'.repeat(64));
+    const Box = () => {
+      const [shown, updateShown] = useState(reconciledGap);
+      const [restoring, updateRestoring] = useState(true);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      setShown = updateShown;
+      setRestoring = updateRestoring;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        keptUndo={{ available: true, onUndo: vi.fn(), undone: true, restoring }}
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'More contrast' } });
+    enter();
+    expect(sent).not.toHaveBeenCalled();
+    act(() => { setRestoring(false); setShown(restored); });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0]).toMatchObject({ type: 'steer', text: 'More contrast', context: restored.inputContext });
+  });
+
+  it('keeps pre-existing words stale across current -> changed -> current with a new digest', () => {
+    const sent = vi.fn();
+    let setShown!: (next: typeof view) => void;
+    const changed = { ...view, sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    const afterChange = later('e'.repeat(64));
+    const Box = () => {
+      const [shown, updateShown] = useState(view);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      setShown = updateShown;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'Old words written before undo' } });
+    act(() => { setShown(changed); });
+    act(() => { setShown(afterChange); });
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+    expect((screen.getByTestId('drive-ask-send') as HTMLButtonElement).disabled).toBe(true);
+    enter();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-send words held during an earlier run when the photo changes through changed to a new digest', () => {
+    const { sent, settle } = during();
+    const changed = { ...view, sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    settle(changed);
+    settle(later('f'.repeat(64)));
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+    expect((screen.getByTestId('drive-ask-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-ask-send-held-ring]')).toBeNull();
+  });
+
+  it('still sends once when an active Undo reload takes longer than ASK_HELD_SEND_MS (e.g. a 24 MP photo)', () => {
+    const sent = vi.fn();
+    let setShown!: (next: typeof view) => void;
+    let setRestoring!: (next: boolean) => void;
+    const changed = { ...view, sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    const reconciledGap = { ...view, sourceStatus: 'current' as const, execution: 'idle' as const, inputContext: null } as typeof view;
+    const restoringRun = { ...view, sourceStatus: 'current' as const, execution: 'interpreting' as const,
+      inputContext: { ...view.inputContext!, sourceDigest: 'e'.repeat(64), workEpoch: view.inputContext!.workEpoch + 1 },
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'busy' as const },
+        steer: { enabled: false as const, reason: 'busy' as const } } } as typeof view;
+    const restored = later('e'.repeat(64));
+    const Box = () => {
+      const [shown, updateShown] = useState(changed);
+      const [restoring, updateRestoring] = useState(false);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      setShown = updateShown;
+      setRestoring = updateRestoring;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        keptUndo={{ available: true, onUndo: vi.fn(), undone: true, restoring }}
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'More contrast' } });
+    enter();
+    now += 250;
+    act(() => { setRestoring(true); });
+    now += 6_000;
+    act(() => { setShown(reconciledGap); });
+    expect(sent).not.toHaveBeenCalled();
+    now += 3_000;
+    act(() => { setRestoring(false); setShown(restoringRun); });
+    expect(sent).not.toHaveBeenCalled();
+    now += 3_000;
+    act(() => { setShown(restored); });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0]).toMatchObject({ type: 'steer', text: 'More contrast', context: restored.inputContext });
+  });
+
+  it('resets renewal follow state when switching to another photo session', () => {
+    const sent = vi.fn();
+    let switchToSecond!: () => void;
+    const changedA = { ...view, sessionId: 'session-a', sourceStatus: 'changed' as const, execution: 'idle' as const,
+      actions: { ...view.actions, submit: { enabled: false as const, reason: 'stale-source' as const },
+        steer: { enabled: false as const, reason: 'stale-source' as const } } } as typeof view;
+    const staleBContext = { ...view.inputContext!, sessionId: 'session-b', sourceDigest: '1'.repeat(64), workEpoch: 1 };
+    const currentB = { ...view, sessionId: 'session-b', sourceStatus: 'current' as const, execution: 'idle' as const,
+      inputContext: { ...staleBContext, sourceDigest: '2'.repeat(64), workEpoch: 2 } } as typeof view;
+    const Box = () => {
+      const [shown, setShown] = useState(changedA);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      switchToSecond = () => {
+        setShown(currentB);
+        setDraft({ text: 'Saved words from earlier B view', context: staleBContext });
+      };
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'More contrast' } });
+    act(() => { switchToSecond(); });
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_COPY.staleDraft)).toBeTruthy();
+    expect((screen.getByTestId('drive-ask-send') as HTMLButtonElement).disabled).toBe(true);
   });
 });

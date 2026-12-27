@@ -153,6 +153,35 @@ export function apart(a: Seen, b: Seen, butCorner = false): number {
   }
   return sum / n;
 }
+/**
+ * What of a picture is neither its product nor its own ground, and what of the product is missing, as shares of the
+ * product. `ideal` is the same product, clean, on the same ground; both are laid over each other by their boxes.
+ * A shadow is the ground made darker, and is allowed.
+ */
+export function strayAndMissing(seen: Seen, ideal: Seen): { readonly stray: number; readonly missing: number } | null {
+  if (!seen.box || !ideal.box) return null;
+  const RIM = 4, isThing = (at: Seen, x: number, y: number): 0 | 1 | 2 => {
+    const { data, height, width } = at.small, i = (y * width + x) * 4;
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+    const parts = [0, 1, 2].map((c) => (data[i + c]! + 1) / (at.ground[c]! + 1)), most = Math.max(...parts), least = Math.min(...parts);
+    if (Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c]! - at.ground[c]!))) < 9) return 0;
+    return most <= 1.02 && most - least < 0.045 ? 1 : 2;
+  };
+  const near = (at: Seen, x: number, y: number, is: (kind: number) => boolean) => { for (let dy = -RIM; dy <= RIM; dy += 2) for (let dx = -RIM; dx <= RIM; dx += 2) if (is(isThing(at, x + dx, y + dy))) return true; return false; };
+  /** Points of `from` that are surely not in `to`, by the boxes of both. */
+  const only = (from: Seen, to: Seen, counts: (kind: number) => boolean) => {
+    const [fl, ft, fr, fb] = from.box!, [tl, tt, tr, tb] = to.box!; let n = 0, all = 0;
+    for (let y = 0; y < from.small.height; y += 1) for (let x = 0; x < from.small.width; x += 1) {
+      if (isThing(from, x, y)) all += 1;
+      if (!counts(isThing(from, x, y)) || near(from, x, y, (kind) => kind === 0)) continue;
+      const tx = Math.round((tl + (((x + 0.5) / from.small.width - fl) / (fr - fl)) * (tr - tl)) * to.small.width), ty = Math.round((tt + (((y + 0.5) / from.small.height - ft) / (fb - ft)) * (tb - tt)) * to.small.height);
+      if (!near(to, tx, ty, (kind) => kind > 0)) n += 1;
+    }
+    return { n, all };
+  };
+  const stray = only(seen, ideal, (kind) => kind === 2), missing = only(ideal, seen, (kind) => kind > 0);
+  return { stray: stray.n / missing.all, missing: missing.n / missing.all };
+}
 /** How far two colors lie apart for the eye (CIE76). Below 5 a person hardly sees it, above 15 it is another color. */
 export function colorsApart(a: Rgb, b: Rgb): number {
   const lab = (rgb: Rgb) => {

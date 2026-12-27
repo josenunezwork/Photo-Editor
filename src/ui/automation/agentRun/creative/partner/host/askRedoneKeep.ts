@@ -168,7 +168,7 @@ export interface SettleAskRedoneKeepDeps {
   readonly admitInFlight: MutableRefObject<Promise<unknown> | null>;
   readonly mounted: MutableRefObject<boolean>;
   readonly sessionRef: MutableRefObject<CreativePartnerCanvasSessionV1 | null>;
-  readonly admitSource: (requestText?: string, expectedDocument?: Document) => Promise<boolean>;
+  readonly admitSource: (requestText?: string, expectedDocument?: Document, preserveDraftContext?: boolean) => Promise<boolean>;
   readonly restageHeldDraft: (live: CreativePartnerCanvasSessionV1 | null, held: AskHeldRedoneDraft) => void;
   readonly giveBackHeldDraft: (live: CreativePartnerCanvasSessionV1 | null, held: AskHeldRedoneDraft) => void;
 }
@@ -242,7 +242,7 @@ export function settleAskRedoneKeep(
         if (tracker.token !== token || !mounted.current || sessionRef.current !== live) { endAdmission(); return; }
       }
       if (useEditorStore.getState().document !== redoneDocument) { endAdmission(); if (held) giveBackHeldDraft(live, held); return; }
-      const admitted = await admitSource(undefined, redoneDocument);
+      const admitted = await admitSource(undefined, redoneDocument, true);
       if (tracker.token !== token) return;
       endAdmission();
       if (!held) return;

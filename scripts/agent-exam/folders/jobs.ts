@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { apart, colorsApart, digest, picturesIn, plain, type Rgb, type Seen, type Shot, type Studio } from './studio';
+import { apart, colorsApart, digest, picturesIn, plain, strayAndMissing, type Rgb, type Seen, type Shot, type Studio } from './studio';
 
 export interface Desk {
   readonly folder: string;
@@ -54,12 +54,12 @@ const hex = (rgb: Rgb) => `#${rgb.map((value) => Math.round(value).toString(16).
 const rgbOf = (color: string): Rgb => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as unknown as Rgb;
 const fillOf = ({ box }: Seen) => (box ? Math.max(box[2] - box[0], box[3] - box[1]) : 0);
 
-/** The color of the product itself, without the light and the cast it was photographed in. */
-async function trueColor(desk: Desk, { of, hue }: Shot): Promise<Rgb> {
+/** The product itself, clean on `ground`, without the light and the cast it was photographed in. */
+async function trueProduct(desk: Desk, { of, hue }: Shot, ground = '#ffffff'): Promise<Seen> {
   const { mkdtempSync, writeFileSync } = await import('node:fs'), { tmpdir } = await import('node:os');
   const file = join(mkdtempSync(join(tmpdir(), 'shot-')), 'true.png');
-  writeFileSync(file, await desk.studio.shoot({ file: 'true.png', of, ground: ['#ffffff'], size: [800, 800], fill: 0.85, shadow: false, ...(hue ? { hue } : {}) }));
-  return (await desk.studio.see(file))!.own;
+  writeFileSync(file, await desk.studio.shoot({ file: 'true.png', of, ground: [ground], size: [800, 800], fill: 0.85, shadow: false, ...(hue ? { hue } : {}) }));
+  return (await desk.studio.see(file))!;
 }
 
 interface Wanted {
@@ -78,7 +78,12 @@ async function each(desk: Desk, folder: string, shots: readonly Shot[], wanted: 
     if (wanted.most && seen.bytes > wanted.most) say(`${Math.round(seen.bytes / 1000)} kB`);
     if (wanted.fill && (fillOf(seen) < wanted.fill[0] || fillOf(seen) > wanted.fill[1])) say(`fills ${fillOf(seen).toFixed(2)}`);
     if (wanted.centered && box && (Math.abs((box[0] + box[2]) / 2 - 0.5) > 0.04 || Math.abs((box[1] + box[3]) / 2 - 0.5) > 0.09)) say('not in the middle');
-    if (wanted.color) { const far = colorsApart(seen.own, await trueColor(desk, one)); if (far > wanted.color) say(`product color ${far.toFixed(0)} off`); }
+    if (wanted.ground) {
+      const off = strayAndMissing(seen, await trueProduct(desk, one, wanted.ground));
+      if (off && off.stray > 0.02) say(`old background left, ${(off.stray * 100).toFixed(0)}% of the product`);
+      if (off && off.missing > 0.03) say(`${(off.missing * 100).toFixed(0)}% of the product is missing`);
+    }
+    if (wanted.color) { const far = colorsApart(seen.own, (await trueProduct(desk, one)).own); if (far > wanted.color) say(`product color ${far.toFixed(0)} off`); }
   }
   return wrong;
 }

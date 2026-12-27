@@ -1,3 +1,4 @@
+import { isOldPhotoRequest } from './oldPhotoRequest';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 const RETOUCH_REMOVE_VERB_RE = /^(?:remove|erase|delete|retouch|clean\s+up|get\s+rid\s+of|take\s+off|wipe(?:\s+out)?)\s+/iu;
@@ -7,6 +8,7 @@ const SMALL_DEFECT_RE = /^(?:(?:the|this|these|those|a|all|some|small|tiny|dark|
 
 /** Ask needs a person's points before it can repair these small defects. */
 export function isSpotHealRequest(words: string): boolean {
+  if (isOldPhotoRequest(stripConversationalEdgesV1(words))) return false;
   const request = /^(?:remove|erase|heal|clean(?:\s+up)?|fix|repair|retouch|touch\s+up|buff\s+out|patch(?:\s+up)?|smooth\s+out|fill\s+in|get\s+rid\s+of|take\s+out|spot[- ]?(?:clean|heal|fix))\s+(.+)$/u.exec(stripConversationalEdgesV1(words));
   if (!request) return false;
   const [, defects, surface] = /^(.+?)(?:\s+(?:off|from|on|in)\s+(.+))?$/u.exec(request[1]!)!;

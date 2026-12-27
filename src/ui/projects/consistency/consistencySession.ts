@@ -26,7 +26,8 @@ export interface ConsistencyCheckState {
 }
 
 const IDLE: ConsistencyCheckState = { projectId: null, phase: 'idle', done: 0, total: 0, unreadable: 0, photos: [] };
-const PHOTO_TIMEOUT_MS = 20_000;
+/** Only a worker that hangs should meet this: on a busy computer a large photo can take half a minute. */
+const PHOTO_TIMEOUT_MS = 90_000;
 const WRITE_BATCH = 24;
 /** Screen updates per second at most: a cached project of hundreds settles in a few paints. */
 const PUBLISH_MS = 250;

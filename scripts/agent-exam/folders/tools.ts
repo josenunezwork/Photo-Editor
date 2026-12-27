@@ -45,7 +45,7 @@ function run(command: string): Promise<string> {
 }
 
 function look(file: string): { data?: string; refused?: string } {
-  const path = isAbsolute(file) ? file : join(job, file), small = join(job, `.look-${String(process.pid)}.jpg`);
+  const path = isAbsolute(file) ? file : existsSync(join(job, file)) ? join(job, file) : join(tree, file), small = join(job, `.look-${String(process.pid)}.jpg`);
   if (!path.startsWith(job) || !existsSync(path)) return { refused: `There is no picture ${file} in the folder of this job.` };
   const made = spawnSync('/usr/bin/sips', ['-Z', '900', '-s', 'format', 'jpeg', path, '--out', small]);
   if (made.status !== 0 || !existsSync(small)) return { refused: `${file} cannot be opened as a picture.` };
@@ -58,7 +58,7 @@ async function call(tool: string, input: Record<string, unknown>): Promise<unkno
   const started = Date.now(), seen = tool === 'look' ? look(String(input.file)) : null;
   const said = seen ? seen.refused ?? '(a picture)' : tool === 'run' ? await run(String(input.command)) : 'Thank you.';
   appendFileSync(log, `${JSON.stringify({ tool, input, answer: said, seconds: Math.round((Date.now() - started) / 1000) })}\n`);
-  return { content: [seen?.data ? { type: 'image', data: seen.data, mimeType: 'image/jpeg' } : { type: 'text', text: said }], ...(seen?.refused ? { isError: true } : {}) };
+  return { content: seen?.data ? [{ type: 'text', text: String(input.file) }, { type: 'image', data: seen.data, mimeType: 'image/jpeg' }] : [{ type: 'text', text: said }], ...(seen?.refused ? { isError: true } : {}) };
 }
 async function answer({ method, params }: Request): Promise<unknown> {
   if (method === 'initialize') return { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'desk', version: '1' } };
