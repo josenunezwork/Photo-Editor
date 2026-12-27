@@ -26,6 +26,8 @@ import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
 import { isRecord } from '@/lib/guards';
 import { useEditorStore } from '@/state/editorStore';
+import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { pictureChange, type PictureChange } from './pictureChange';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -44,6 +46,11 @@ export interface AutomationMutationExecutorDeps {
     (kind: 'run', result: AutomationRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): void;
     (kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): void;
   };
+  /**
+   * Reads the open photo small, so that `runEditorCommand` can say how much a command changed it. `runEditorCommandInSession`
+   * leaves it out: its answer may go on to an online provider, and a recipe has no use for it.
+   */
+  readPicture?: () => Promise<PixelBuffer | null>;
   runtime: AutomationRuntime;
   runTaskPack: (id: string, session: AutomationRuntimeSession, source: AutomationReportSource) => Promise<AutomationRunResult | AutomationVariantRunResult>;
 }
@@ -51,6 +58,8 @@ export interface AutomationMutationExecutorDeps {
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
   outcome: EditorCommandOutcomeV1;
+  /** How much the finished command changed the picture; missing when it changed only the selection, or the photo's size. */
+  picture?: PictureChange;
   /** Why nothing changed, in the words the person reads on the screen. */
   reason?: string;
   receipt: unknown;
@@ -97,7 +106,7 @@ export class AutomationMutationExecutor {
   }
 
   runEditorCommand(request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
-    return withAutomationRuntimeSession((session) => this.runEditorCommandInSession(session, request));
+    return withAutomationRuntimeSession((session) => this.runEditorCommandInSession(session, request, this.deps.readPicture));
   }
 
   runRecipe(recipe: AutomationRecipe, variables: AutomationRecipeVariables = {}): Promise<AutomationRunResult> {
@@ -158,8 +167,13 @@ export class AutomationMutationExecutor {
     return correctPhotoTone(policy);
   }
 
-  async runEditorCommandInSession(_session: AutomationRuntimeSession, request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
+  async runEditorCommandInSession(
+    _session: AutomationRuntimeSession,
+    request: AutomationEditorCommandRunRequest,
+    readPicture?: AutomationMutationExecutorDeps['readPicture'],
+  ): Promise<EditorCommandAutomationResult> {
     this.assertMutationReady();
+    const before = readPicture ? await this.readPictureBefore(request, readPicture) : null;
     // Preparation intentionally happens after acquisition: enabled/disabled state
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
@@ -190,7 +204,30 @@ export class AutomationMutationExecutor {
       : prepared.parameters !== null || documentChanged ? 'completed'
         : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
           : 'unverified';
-    return { command: prepared.descriptor, outcome, ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
+    const picture = outcome === 'completed' && documentChanged ? await this.changeSince(before, readPicture) : null;
+    return { command: prepared.descriptor, outcome, ...(picture ? { picture } : {}), ...(outcome === 'unverified' && declined ? { reason: declined } : {}), receipt: execution.result, status, statusBefore };
+  }
+
+  /** The photo as it is, for a command that may change how it looks. A command that cannot run is refused here already. */
+  private async readPictureBefore(request: AutomationEditorCommandRunRequest, readPicture: () => Promise<PixelBuffer | null>) {
+    const { descriptor, parameters } = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
+    if (!descriptor || (descriptor.requiresInput && parameters === null)
+      || (descriptor.sideEffect !== 'reversible-edit' && descriptor.sideEffect !== 'destructive')) return null;
+    const { document } = useEditorStore.getState();
+    const pixels = document && await readPicture().catch(() => null);
+    this.assertMutationReady();
+    return pixels ? { document, pixels } : null;
+  }
+
+  private async changeSince(
+    before: Awaited<ReturnType<AutomationMutationExecutor['readPictureBefore']>>,
+    readPicture: AutomationMutationExecutorDeps['readPicture'],
+  ): Promise<PictureChange | null> {
+    const { document } = useEditorStore.getState();
+    if (!before || !readPicture || !document || document.id !== before.document.id || document.layers === before.document.layers
+      || document.width !== before.document.width || document.height !== before.document.height) return null;
+    const pixels = await readPicture().catch(() => null);
+    return pixels && pictureChange(before.pixels, pixels);
   }
 
   async runRecipeInSession(

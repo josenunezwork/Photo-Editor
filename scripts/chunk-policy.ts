@@ -240,6 +240,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/validation.ts',
     'src/lib/shell/automationBlankDocument.ts',
     'src/ui/automation/shared/automationMutationExecutor.ts',
+    'src/ui/automation/shared/pictureChange.ts',
     'src/ui/automation/shared/automationProjectCommands.ts',
     'src/ui/automation/shared/librarySummaries.ts',
     'src/ui/layout/menuBar/adjustmentValueCommandRun.ts',
