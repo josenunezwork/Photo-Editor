@@ -63,7 +63,8 @@ function nextShownFit(shown: AskStarterFit | null, fit: AskStarterFit | null, op
   const samePhoto = shown !== null && shown.photoId === fit?.photoId;
   if (!samePhoto && (!open || shown !== null) || !open && !shown?.read) return fit;
   if (held || shown === null || fit === null) return held ? shown : fit;
-  return shown.hide.join() === fit.hide.join() ? shown : { ...shown, hide: fit.hide };
+  if (shown.hide.join() === fit.hide.join() && (shown.hideOnDevice?.join() ?? '') === (fit.hideOnDevice?.join() ?? '')) return shown;
+  return { ...shown, hide: fit.hide, ...(fit.hideOnDevice ? { hideOnDevice: fit.hideOnDevice } : { hideOnDevice: undefined }) };
 }
 
 /**

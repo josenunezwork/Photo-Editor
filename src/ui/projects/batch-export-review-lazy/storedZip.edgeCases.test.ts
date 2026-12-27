@@ -1,9 +1,11 @@
 import { File as NodeFile } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createStoredZip } from '@/lib/export/storedZip';
 import { openZipReader } from '@/lib/project/projectArchiveZip';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { createStoredZip } from './storedZip';
+
+const ZIP_ERRORS = { writeFailed: COPY.zipWriteFailed, fileNameTooLong: COPY.zipFileNameTooLong };
 
 const LIMITS = {
   maxCompressedBytes: 64 * 1024 * 1024,
@@ -47,7 +49,7 @@ const nodeBlob = (bytes: Uint8Array<ArrayBuffer> | string, name = 'entry') =>
 describe('createStoredZip edge cases', () => {
   it('writes a valid empty ZIP when zero entries are added', async () => {
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     await zip.finish();
 
     const reader = await openZipReader(out.blob(), 'export archive', LIMITS);
@@ -56,7 +58,7 @@ describe('createStoredZip edge cases', () => {
 
   it('round-trips a zero-byte entry and UTF-8/emoji subfolder entry names with exact bytes and CRCs', async () => {
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     const emojiName = 'Café_商品/📸 photo (2).jpg';
     const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]);
 
@@ -72,7 +74,7 @@ describe('createStoredZip edge cases', () => {
 
   it('streams multi-chunk entries (> 1 MiB) and verifies integrity through openZipReader', async () => {
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     const large = new Uint8Array(1_200_000);
     for (let i = 0; i < large.length; i += 1) large[i] = (i * 31 + 7) & 0xff;
 
@@ -89,7 +91,7 @@ describe('createStoredZip edge cases', () => {
 
   it('rolls back a partial multi-chunk entry on mid-stream Stop so finish() keeps earlier entries valid', async () => {
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     const first = new Uint8Array([1, 2, 3, 4, 5]);
     await expect(zip.add('first.jpg', nodeBlob(first), () => true)).resolves.toBe(true);
 
@@ -112,7 +114,7 @@ describe('createStoredZip edge cases', () => {
 
   it('marks the archive damaged when rollback rewind fails and refuses further adds or finish', async () => {
     const out = memoryZipSink({ failRewind: true });
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     let checks = 0;
     const stoppedMidEntry = () => {
       checks += 1;
@@ -125,7 +127,7 @@ describe('createStoredZip edge cases', () => {
 
   it('rejects an entry whose UTF-8 encoded name exceeds 65,535 bytes', async () => {
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     // 22,000 CJK chars = 66,000 UTF-8 bytes (> 0xffff) even though .length is 22,000.
     const overLimit = `${'商'.repeat(22_000)}.jpg`;
     expect(overLimit.length).toBeLessThan(0xffff);
@@ -135,7 +137,7 @@ describe('createStoredZip edge cases', () => {
   it('dates a file with the local time it was written, in both of its headers', async () => {
     vi.setSystemTime(new Date(2026, 11, 25, 14, 43, 12));
     const out = memoryZipSink();
-    const zip = createStoredZip(out.sink);
+    const zip = createStoredZip(out.sink, ZIP_ERRORS);
     await zip.add('photo.webp', nodeBlob('x'), () => true);
     await zip.finish();
     vi.useRealTimers();
