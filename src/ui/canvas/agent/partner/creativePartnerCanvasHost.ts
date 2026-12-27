@@ -51,9 +51,10 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
+import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
+import { withDraftExposure, withPlaceLight, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { askPhotoSoftness } from './photoSharpnessParts';
 import { blurToUndo, sharpensAsMeasured, withMeasuredSharpening } from '@/lib/automation/agent/creativePartner/photoSharpness';
-import { withDraftExposure, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { autoCorrectionKind, readVagueMessageV1, statisticsForAskV1 } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { isVagueBackdropAskV1, otherVagueReadingsV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
@@ -725,6 +726,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const newest = new Set(creativeAssignmentFieldChangesV1(last.before, last.after).map(change => change.scope.kind === 'region' ? change.scope.regionId : ''));
     return newest.size === 1 ? last.before : base;
   };
+  const regionStatisticsOf = (sample: PhotoSnapshot, region: CreativeAssignmentRegionV1, source: CreativeAssignmentSourceV1) => photoStatistics.region(sample, region.acceptanceId, (width, height) => {
+    const inspection = native?.inspectAcceptedRegion(region, source);
+    if (!inspection || 'code' in inspection) return null;
+    try { return inspection.sampleCoverage(width, height); } finally { inspection.release(); }
+  });
+  /** “The mug is too dark”: once the mug is found, how light it is and what the draft gives it already. The photo around it says nothing about that. */
+  const lightOfPlace = async (before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1, request: PhotoStepRequest, signal: AbortSignal): Promise<PhotoStepRequest['placeLight']> => {
+    const id = creativeAssignmentFieldChangesV1(before, after).find(change => change.scope.kind === 'region')?.scope;
+    const region = id?.kind === 'region' ? after.regions.find(item => item.regionId === id.regionId) : null, sample = region ? await photoStatistics.get(signal) : null;
+    const thingsLight = region && sample ? regionStatisticsOf(sample, region, request.attempt.source)?.thingsLight : undefined;
+    const given = region && before.operations.find(item => item.kind === 'exposure' && item.scope.kind === 'region' && item.scope.regionId === region.regionId);
+    return thingsLight === undefined ? undefined : { thingsLight, draftExposureMilliEv: given?.kind === 'exposure' ? given.exposureMilliEv : 0 };
+  };
   /** “Brighter on the right and a bit warmer overall”: each step in its own place, all or nothing. */
   const interpretPlacedSteps = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
     steps: readonly CreativeAssignmentPlacedStepV1[]): Promise<InterpretedMessageV1> => {
@@ -862,6 +876,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Checked on the graph itself: no route may leave a look on the part the person asked to leave alone.
     if (scoped.brief.clauses.some(clause => scoped.submittedClauseIds.includes(clause.clauseId) && clause.support !== 'executable')
       || creativeAssignmentFieldChangesV1(request.graph, scoped.graph).some(change => change.scope.kind === 'whole-photo' && !FRAME_OPERATION_KINDS.has(change.kind))) return unserved();
+    const placeLight = !request.placeLight && steps.some(text => readMeasuredWish(text) === 'light') ? await lightOfPlace(request.graph, scoped.graph, request, signal) : undefined;
+    if (placeLight) return interpretLookExclusion({ ...request, placeLight }, signal, briefWhite, steps, exclusion, clauseOffset);
     const present = new Set(scoped.brief.clauses.map(clause => clause.clauseId));
     const moved = new Set(looks.brief.clauses.filter(movedClause).map(clause => clause.clauseId));
     return { ...looks, graph: scoped.graph, brief: scoped.brief, submittedClauseIds: [...new Set([
@@ -1592,14 +1608,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const statsRegion = markedAreaRegion
           ?? (scopedRegionId !== null ? request.graph.regions.find(item => item.regionId === scopedRegionId) ?? null : null);
         if (sample && statsRegion && native) {
-          regionStatistics = photoStatistics.region(sample, statsRegion.acceptanceId, () => {
-            const inspection = native?.inspectAcceptedRegion(statsRegion, request.attempt.source);
-            if (!inspection || 'code' in inspection) return null;
-            try {
-              const mask = inspection.copyCoverage();
-              return mask.code === 'coverage' && inspection.isCurrent() ? mask : null;
-            } finally { inspection.release(); }
-          });
+          regionStatistics = regionStatisticsOf(sample, statsRegion, request.attempt.source);
         }
         const adapter = native;
         // Interpret automatic studio protection in whole-photo slots. A person-marked area
@@ -1674,7 +1683,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
-            photoStatistics: statisticsForAskV1(message, withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph, placeOfRegion)),
+            photoStatistics: withPlaceLight(statisticsForAskV1(message, withDraftExposure(sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null, graph, placeOfRegion)), request),
             regionPhotoStatistics: statisticsForAskV1(message, regionStatistics), measuredOnce: true,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
@@ -1797,15 +1806,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
       const lit = bound ?? read();
-      const shade = lit && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && saysOneSideIsDark(request.text) && !resolveActiveAskArea(lit.document).hasArea
-        ? sideShadeStep(request.text, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
+      const said = compound && !compound.unboundProtection && !compound.exclusion ? compound.steps : [request.text], uneven = said.find(saysOneSideIsDark);
+      const shade = lit && uneven && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && !resolveActiveAskArea(lit.document).hasArea
+        ? sideShadeStep(uneven, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
       if (signal.aborted) return refused('cancelled');
       const backdrop = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps && !shade && !backgroundFrame ? await backdropWords(request, signal) : null;
       if (signal.aborted) return refused('cancelled');
       const asked = backdrop ? { ...request, text: backdrop } : request;
       if (shade) {
         if (shade.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
-        interpreted = await interpretPlacedSteps(request, signal, briefWhite, [shade.step]);
+        interpreted = await interpretPlacedSteps(request, signal, briefWhite, said.map(text => text === uneven ? shade.step : { text, placed: null }));
       } else if (backgroundFrame) {
         // The background named comes last, so that a sized frame's own white never covers it.
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrame.frameWording, backgroundFrame.backgroundWording]);

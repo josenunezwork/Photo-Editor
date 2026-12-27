@@ -18,7 +18,7 @@ import {
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
-import { autoCorrection } from '@/lib/automation/agent/creativePartner/photoCorrection';
+import { enhancePhoto } from '@/lib/automation/agent/creativePartner/unnamedFaults';
 import type {
   CreativeAssignmentAttemptV1,
   CreativeAssignmentGraphV1,
@@ -131,7 +131,7 @@ export function compileAskStarterDocumentV1(
   photoStatistics: PhotoStatistics | null = null,
 ): Document | null {
   const correctionKind = autoCorrectionKind(starterText);
-  if (correctionKind && photoStatistics && autoCorrection(photoStatistics, correctionKind).length === 0) {
+  if (correctionKind && photoStatistics && enhancePhoto(photoStatistics, correctionKind).length === 0) {
     return document;
   }
 

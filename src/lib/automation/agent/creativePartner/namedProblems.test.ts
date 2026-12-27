@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { castNobodyNamed } from './colorOfLight';
+import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { measuredEnhancement } from './measuredEnhancement';
 import { colourCastOperations, readMeasuredWish } from './namedProblems';
 import { analysePhotoStatistics } from './photoStatistics';
+import { withExposureEvidence } from './photoStatisticsExposure';
 import { sideInShade } from './sideShade';
+import { enhancePhoto } from './unnamedFaults';
 
 const toLight = (v: number) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 const toByte = (v: number) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
 /** Gray and white things, and a plain orange wall that takes a third of the photo, seen in this light. */
-function roomPhoto(light: readonly [number, number, number], { haze = 0 } = {}) {
+function roomPhoto(light: readonly [number, number, number], { haze = 0, ground = 150 } = {}) {
   const width = 96, height = 96, data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const wall = x < width / 3, thing = !wall && Math.floor(x / 12) % 2 && Math.floor(y / 12) % 2 ? [40, 238, 90][Math.floor(x / 12) % 3]! : 0;
-    const paint = thing ? [thing, thing, thing] : wall ? [190, 130, 90] : [150, 150, 150];
+    const paint = thing ? [thing, thing, thing] : wall ? [190, 130, 90] : [ground, ground, ground];
     data.set([...paint.map((v, c) => toByte(Math.min(1, toLight(v / 255) * light[c]! * (1 - haze) + haze))), 255], (y * width + x) * 4);
   }
   return { width, height, data };
@@ -27,6 +31,30 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(Math.max(...gray) / Math.min(...gray)).toBeLessThan(1.1);
   });
 
+  it('finds the fault itself for “fix this photo”, and leaves a good photo and a sunset alone', () => {
+    const fix = (light: readonly [number, number, number], haze = 0) => {
+      const photo = roomPhoto(light, { haze, ground: 200 });
+      return enhancePhoto(withExposureEvidence(analysePhotoStatistics(photo.data, undefined, photo), photo.data, undefined, photo)!, 'all');
+    };
+    const [exposure] = fix([0.3, 0.3, 0.3]);
+    expect(exposure?.kind).toBe('exposure');
+    expect(Math.abs((exposure as { exposureMilliEv: number }).exposureMilliEv - 1740)).toBeLessThan(300);
+    expect(fix([1.2, 1, 0.55])).toMatchObject([{ kind: 'temperature' }]);
+    expect(fix([0.36, 0.3, 0.165]).map(op => op.kind)).toEqual(['temperature', 'exposure']);
+    expect(fix([0.7, 0.7, 0.7], 0.15)[0]).toMatchObject({ kind: 'curves' });
+    expect(fix([1, 1, 1])).toEqual([]);
+    expect(fix([1.05, 1, 0.85])).toEqual([]);
+  });
+
+  it('takes yellow in the brightest things alone for their own, and yellow in the edges too for a lamp', () => {
+    // A black jar in a hand: skin and wood are the lightest things, and the edges have all their blue.
+    const jar = { ...room([1, 1, 1]), brightColor: [0.98, 0.77], lightestColor: [0.91, 0.67], faultEvidence: { grayShare: 0.017, upperLight: 0.64, cutOffShare: 0.002 } } as const;
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.883] })).toBeNull();
+    // The same photo as the app's own smaller copy shows it: a shade less blue, but gray is still left in it.
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.865] })).toBeNull();
+    expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.8] })).toBe('yellow');
+  });
+
   it('gives a dark photo the light it lacks, and a second request only one more step', () => {
     expect(readMeasuredWish('It’s too dark')).toBe('light');
     expect(readMeasuredWish("it's still too dark")).toBeNull();
@@ -34,6 +62,32 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(exposure).toMatchObject({ kind: 'exposure' });
     expect(Math.abs((exposure as { exposureMilliEv: number }).exposureMilliEv - 2000)).toBeLessThan(250);
     expect(measuredEnhancement({ ...room([0.25, 0.25, 0.25]), draftExposureMilliEv: 2000 }, 'light')).toEqual([{ kind: 'exposure', exposureMilliEv: 350 }]);
+  });
+
+  it('gives a dark thing its own light, whatever its lit rim and the photo around it say, and a black one little', () => {
+    const thing = (paint: number) => {
+      const data = new Uint8Array(96 * 96 * 4), coverage = new Uint8Array(96 * 96);
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+        const inside = x > 20 && x < 70 && y > 20 && y < 70, v = !inside ? 245 : x < 24 ? 240 : paint;
+        data.set([v, v, v, 255], (y * 96 + x) * 4);
+        if (inside) coverage[y * 96 + x] = 255;
+      }
+      const stats = withExposureEvidence(analysePhotoStatistics(data, coverage), data, coverage)!;
+      return measuredEnhancement(stats, 'light').reduce((sum, op) => op.kind === 'exposure' ? sum + op.exposureMilliEv : sum, 0);
+    };
+    expect(thing(110)).toBeGreaterThan(1500);
+    expect(thing(110)).toBeLessThan(2200);
+    expect(thing(25)).toBeLessThan(500);
+  });
+
+  it('measures each of two faults as if the other were mended, haze and color before the light', () => {
+    expect(inMendingOrder(['it is too dark', 'crop it', "it's yellow"])).toEqual(["it's yellow", 'crop it', 'it is too dark']);
+    expect(inMendingOrder(['it is too dark', 'it looks hazy'])).toEqual(['it looks hazy', 'it is too dark']);
+    const light = (stats: ReturnType<typeof room>, words: readonly string[]) => (measuredEnhancement(besideOtherFaults(stats, words[0]!, words), 'light')[0] as { exposureMilliEv: number }).exposureMilliEv;
+    // The lamp's red is as bright as white would be under half the light; that is no light the photo has.
+    const lamp = room([0.375, 0.25, 0.12]);
+    expect(light(lamp, ['it is too dark'])).toBeLessThan(1600);
+    expect(Math.abs(light(lamp, ['it is too dark', "it's yellow"]) - 2150)).toBeLessThan(250);
   });
 
   it('takes haze off down to a true black, once', () => {
