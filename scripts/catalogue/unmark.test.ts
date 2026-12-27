@@ -279,4 +279,60 @@ describe('catalogue:unmark', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('cleans light logos on dark backdrops and matches surrounding color and grain without JPEG chroma tint', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'unmark-dark-grain-'));
+    const inDark = join(root, 'in-dark'), outDark = join(root, 'out-dark');
+    const inGrain = join(root, 'in-grain'), outGrain = join(root, 'out-grain');
+    const grainyBg = (x: number, y: number): Rgb => {
+      const h = (Math.imul(x + 17, 0x9e3779b1) ^ Math.imul(y + 31, 0x85ebca77)) >>> 0;
+      const n = (((Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 24) & 0xff) / 255 - 0.5) * 8;
+      return [Math.round(178 + n), Math.round(194 + n), Math.round(202 + n)];
+    };
+    try {
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(inDark, { recursive: true });
+      await mkdir(inGrain, { recursive: true });
+      for (const seed of [1, 2, 3]) {
+        await writeFile(join(inDark, `d${String(seed)}.png`), buildProductPhoto({ seed, bg: [43, 46, 51], logo: 'red-white', format: 'png' }));
+        await writeFile(join(inGrain, `g${String(seed)}.jpg`), buildProductPhoto({ seed, width: 240, height: 240, bg: grainyBg, logo: 'red-white', format: 'jpeg', quality: 75 }));
+      }
+      const cleanDark = buildProductPhoto({ seed: 4, bg: [43, 46, 51], logo: 'none', format: 'png' });
+      await writeFile(join(inDark, 'd4.png'), cleanDark);
+
+      const darkSummary = await unmarkCatalogue({ input: inDark, out: outDark });
+      expect(darkSummary.removed).toBe(3);
+      expect(darkSummary.unchanged).toBe(1);
+      expect(await readFile(join(outDark, 'd4.png'))).toEqual(Buffer.from(cleanDark));
+
+      const grainSummary = await unmarkCatalogue({ input: inGrain, out: outGrain });
+      expect(grainSummary.removed).toBe(3);
+      expect(grainSummary.held).toBe(0);
+      const dec = decodeSource(await readFile(join(outGrain, 'g1.jpg')));
+      expect(dec.ok).toBe(true);
+      if (dec.ok) {
+        const { width: w, height: h, rgba } = dec.source;
+        const x0 = Math.round(w - w * 0.2), x1 = Math.round(w - w * 0.06);
+        const y0 = Math.round(h - h * 0.1), y1 = Math.round(h - h * 0.05);
+        let r = 0, g = 0, b = 0, n = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const p = (y * w + x) * 4; r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; n++;
+        }
+        const mr = r / n, mg = g / n, mb = b / n;
+        // Mean inside former red logo must match cool gray-blue [178, 194, 202] with no cyan ringing tint.
+        expect(Math.abs(mr - 178)).toBeLessThanOrEqual(2);
+        expect(Math.abs(mg - 194)).toBeLessThanOrEqual(2);
+        expect(Math.abs(mb - 202)).toBeLessThanOrEqual(2);
+        let sq = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const p = (y * w + x) * 4;
+          sq += (rgba[p]! - mr) ** 2 + (rgba[p + 1]! - mg) ** 2 + (rgba[p + 2]! - mb) ** 2;
+        }
+        // Grain must be synthesized rather than flattened to a noiseless rectangle.
+        expect(Math.sqrt(sq / (n * 3))).toBeGreaterThan(1.0);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
