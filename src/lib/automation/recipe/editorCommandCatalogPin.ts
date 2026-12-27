@@ -128,6 +128,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Filter', id: 'editor.filter.box-blur', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Box Blur' },
   { group: 'Filter', id: 'editor.filter.chromatic-aberration', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Chromatic Aberration' },
   { group: 'Filter', id: 'editor.filter.clouds', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Clouds' },
+  { group: 'Filter', id: 'editor.filter.coloring-page', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Coloring Page' },
   { group: 'Filter', id: 'editor.filter.comic', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Comic' },
   { group: 'Filter', id: 'editor.filter.dither', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Dither' },
   { group: 'Filter', id: 'editor.filter.edge-detect', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Edge Detect' },

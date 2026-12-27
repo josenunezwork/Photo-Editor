@@ -4,6 +4,7 @@ import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
+import { openColoringPage } from '@/lib/shell/coloringPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
@@ -316,6 +317,15 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
         bakedRow('Crosshatch Sketch…', 'crosshatchImage', 'Crosshatch Sketch'),
         bakedRow('Stipple (Weighted Voronoi)…', 'stippleImage', 'Stipple (Weighted Voronoi)'),
         effectRow('comic', 'Filter'),
+        {
+          label: 'Coloring Page…',
+          commandId: 'editor.filter.coloring-page',
+          opensDialog: true,
+          sideEffect: 'reversible-edit',
+          disabled: !hasDocument,
+          disabledReason: noDocumentReason,
+          onSelect: openColoringPage,
+        },
         sep,
         effectRow('halftone', 'Filter'),
         bakedRow('CMYK Halftone…', 'halftoneImage', 'CMYK Halftone'),

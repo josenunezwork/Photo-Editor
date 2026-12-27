@@ -257,6 +257,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Median Filter'], ['median', 'median filter']],
   [['Filter > Oil Paint', 'Image > Painterly (Anisotropic Kuwahara)'], ['painting', 'like painting', 'into painting', 'oil painting', 'painted', 'watercolor', 'watercolour', 'kuwahara', 'brush painting']],
   [['Filter > Sketch', 'Image > Ink Sketch (XDoG)'], ['drawing', 'like drawing', 'into drawing', 'pencil drawing', 'line art', 'line drawing', 'xdog']],
+  [['Filter > Coloring Page'], ['coloring page', 'colouring page', 'coloring book', 'colouring book', 'paint by numbers', 'paint by number', 'color by numbers', 'colour by numbers', 'printable coloring']],
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette', 'design colors', 'design palette', 'card colors']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
