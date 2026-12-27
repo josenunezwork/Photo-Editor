@@ -387,7 +387,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       await quietly(() => selection.lookAheadForAsk(signal));
       await quietly(async () => {
         const renderer = readRenderer(), { document } = useEditorStore.getState();
-        if (renderer && document) await (await import('./thingAtClick')).prepareThingAtClick(renderer, document, () => undefined).catch(() => undefined);
+        if (renderer && document) await (await import('./thingAtClick')).prepareThingAtClick(renderer, document, () => undefined, signal).catch(() => undefined);
       });
     },
   };

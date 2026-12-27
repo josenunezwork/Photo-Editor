@@ -4,8 +4,9 @@
     "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
     "src/lib/automation/agent/creativePartner/colorTreatments.ts",
     "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+    "src/lib/automation/project/jobs/shownOutlineEvidence.ts",
     "src/lib/segmentation/objectSegmentationPort.ts"
   ],
   "kind": "equivalent",
-  "reason": "The list of color fields moved into colorRanges.ts with the same six ranges, fields and order; assignmentValidation.ts, treatmentMapping.ts and colorTreatments.ts change only the line that imports it. objectSegmentationPort.ts can ask for the model stored on this device only; that is asked when the app prepares a photo on its own, never by a saved Look or the command line, and without it the request is the same as before."
+  "reason": "The list of color fields moved into colorRanges.ts with the same six ranges, fields and order; assignmentValidation.ts, treatmentMapping.ts and colorTreatments.ts change only the line that imports it. objectSegmentationPort.ts can ask for the model stored on this device only; that is asked when the app prepares a photo on its own, never by a saved Look or the command line, and without it the request is the same as before. shownOutlineEvidence.ts is only newly listed, now that the command line reads a shown outline through it too: its code is unchanged, and a run without a shown outline never reaches it."
 }
