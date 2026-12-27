@@ -6,8 +6,11 @@ import { randomFrom } from './removeScene';
 
 export interface Raster { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
 type Shadow = 'soft' | 'hard' | 'double';
-/** Worked on; only counted; two products more, first counted when the first round of work was done; and five more on paper of other colors after the second. */
-export const HALVES = ['work', 'count', 'fresh', 'last'] as const;
+/**
+ * Worked on; only counted; two products more, first counted when the first round of work was done; and five more on paper of
+ * other colors after the second, and again after the third.
+ */
+export const HALVES = ['work', 'count', 'fresh', 'last', 'unseen'] as const;
 type Half = (typeof HALVES)[number];
 export interface GroundCase {
   readonly half: Half;
@@ -28,10 +31,13 @@ const GROUNDS: readonly (readonly [readonly string[], true?])[] = [
   [['#e6dccb']], [['#e9dfd0', '#c9bca9']], [['#cfe8dc']], [['#c4ddd0', '#e2f0e9'], true], [['#f0d6a0']],
   [['#e8c9bd', '#d8b3a5']], [['#c3d3e4']], [['#bcbfc3']], [['#d5d8dc', '#a2a6ac']], [['#74777b']],
 ];
-const LAST_GROUNDS: typeof GROUNDS = [
+const OTHER_GROUNDS: Partial<Record<Half, typeof GROUNDS>> = { last: [
   [['#dfe3c8']], [['#c9bcd8', '#b3a3c6']], [['#f3d3c4']], [['#9db3ab', '#7f978e'], true], [['#c98f6b']],
   [['#a9b7c6', '#8d9bab']], [['#f2e6a8']], [['#8c8279']], [['#b8d4dc', '#dcebee']], [['#cfcac2']],
-];
+], unseen: [
+  [['#d9c2a0']], [['#8fae9b', '#a9c4b3']], [['#eec9d2']], [['#6f7f92']], [['#f4d9b8', '#e3bf95'], true],
+  [['#b9b2a6']], [['#cdd9b0', '#b4c38f']], [['#d6cfe6']], [['#a8674f']], [['#dbe4e6', '#bccacf'], true],
+] };
 const SHADOWS: readonly Shadow[] = ['soft', 'hard', 'double'];
 /** The halves share no product: handles, straps, white soles, white and shiny things and glass are in both or in the counted one. */
 const PRODUCTS = {
@@ -39,12 +45,13 @@ const PRODUCTS = {
   count: ['green-mug', 'new-sneaker', 'floor-backpack', 'steel-bottle', 'linen-lamp', 'desk-lamp3', 'bath-bottle', 'knit-sneaker'],
   fresh: ['steel-bottle', 'knit-sneaker'],
   last: ['desk-lamp', 'sage-mug', 'potted-plant', 'desk-lamp2', 'brush-cup'],
+  unseen: ['cat-basket', 'cat-bowl', 'cat-mug', 'cat-cushion', 'cat-candle'],
 } as const;
 const SIZES = [[2000, 1500], [1600, 1600], [6000, 4000], [1500, 2000], [2400, 1600], [4000, 6000]] as const;
 
-export const CASES: readonly GroundCase[] = HALVES.flatMap((half, h) => (half === 'last' ? LAST_GROUNDS : GROUNDS).flatMap(([ground, side], g) => SHADOWS.slice(0, h < 2 ? 3 : 2).map((shadow, s): GroundCase => {
-  const n = half === 'last' ? g * 2 + s : g * 3 + s, products = PRODUCTS[half], random = randomFrom(h * 100 + n + 7);
-  return { half, product: products[(half === 'last' ? n : n + g) % products.length]!, ground, ...(side ? { side } : {}), shadow, size: SIZES[(n + h) % SIZES.length]!,
+export const CASES: readonly GroundCase[] = HALVES.flatMap((half, h) => (OTHER_GROUNDS[half] ?? GROUNDS).flatMap(([ground, side], g) => SHADOWS.slice(0, h < 2 ? 3 : 2).map((shadow, s): GroundCase => {
+  const isOther = half in OTHER_GROUNDS, n = isOther ? g * 2 + s : g * 3 + s, products = PRODUCTS[half], random = randomFrom(h * 100 + n + 7);
+  return { half, product: products[(isOther ? n : n + g) % products.length]!, ground, ...(side ? { side } : {}), shadow, size: SIZES[(n + h) % SIZES.length]!,
     fill: 0.5 + 0.28 * random(), at: [0.44 + 0.12 * random(), 0.44 + 0.1 * random()], look: (n + h) % 2 ? 'remove' : 'keep' };
 })));
 
@@ -79,7 +86,7 @@ function read(plane: ArrayLike<number>, w: number, h: number, x: number, y: numb
 }
 
 /** `share`: how much of each point the product covers. */
-export function sceneOf(one: GroundCase, thing: Raster, seed: number): { readonly photo: Raster; readonly share: Uint8Array } {
+export function sceneOf(one: GroundCase, thing: Pick<Raster, 'width' | 'height'> & { readonly data: ArrayLike<number> }, seed: number): { readonly photo: Raster; readonly share: Uint8Array } {
   const [width, height] = one.size, random = randomFrom(seed + 1), scale = (Math.min(width, height) * one.fill) / Math.max(thing.width, thing.height);
   const w = thing.width * scale, h = thing.height * scale, left = width * one.at[0] - w / 2, top = height * one.at[1] - h / 2, foot = top + h;
   // The shadow, on a quarter of the size: the thing laid flat on the floor, once or twice, and a dark line where it stands.

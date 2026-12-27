@@ -14,6 +14,7 @@ import { objectModelDecisiveness, type LocalObjectAttempt, type LocalObjectModel
 
 type Photo = Parameters<LocalObjectModelPorts['segmentObject']>[0];
 type Grid = Pick<PaperReading, 'width' | 'height'>;
+type Working = Grid & { readonly data: ArrayLike<number> };
 
 /** Room round the product in the close-up, as a share of its longer side; a close-up of nearly the whole photo would tell nothing new. */
 const ROOM = 0.08, WORTH_IT = 0.8;
@@ -25,6 +26,8 @@ const SURE = SUBJECT_MATTE_ADMISSION.minimumObjectScore, SURE_TOGETHER = 0.8;
 const PATCH = 0.0015;
 /** The largest opening that only one look left open, and how much of a patch's rim the product takes when it is one. */
 const OPENING = 0.004, ENCLOSED = 2 / 3;
+/** Levels that make a visible step from one side of a patch's rim to the other, and how much of its free rim must have one. */
+const STEP = 10, STEPPED = 0.9;
 
 export interface Look { /** 0 or 255 on the paper's grid. */ readonly mask: Uint8Array; readonly sure: number }
 export interface SettledLooks {
@@ -38,30 +41,41 @@ export interface SettledLooks {
   readonly isDisputed: boolean;
 }
 
-/** What one look takes in and the other does not, patch by patch: product, paper in an opening, or in doubt. */
-function difference(reading: PaperReading, more: Uint8Array, less: Uint8Array, area: number) {
+/** The largest change of one color across the rim at `i`, from two points inside to three outside, each evened with its neighbors. */
+function stepAcross({ width: w, height: h, data }: Working, i: number, d: number): number {
+  const from = i - 2 * d, to = i + 3 * d;
+  if (Math.min(from, to) < w || Math.max(from, to) >= w * (h - 1)) return 0;
+  const even = (at: number, c: number) => (data[at * 4 + c]! + data[(at - 1) * 4 + c]! + data[(at + 1) * 4 + c]! + data[(at - w) * 4 + c]! + data[(at + w) * 4 + c]!) / 5;
+  return Math.max(...[0, 1, 2].map((c) => Math.abs(even(from, c) - even(to, c))));
+}
+
+/**
+ * What one look takes in and the other does not, patch by patch: product, paper in an opening, or in doubt. A patch in the paper's
+ * own color is product all the same where it ends in a visible step against the open paper: a shadow fades out there.
+ */
+function difference(photo: Working, reading: PaperReading, more: Uint8Array, less: Uint8Array, area: number) {
   const { width: w, height: h } = reading, only = more.map((value, i) => Number(value >= 128 && less[i]! < 128));
   const { labels, components } = labelComponents(only, w, h, 8), core = new Set<number>();
   erode(only, w, h, 1).forEach((on, i) => { if (on) core.add(labels[i]!); });
-  const patches = new Map(components.filter(({ id, pixels }) => core.has(id) && pixels > area * PATCH).map(({ id, pixels }) => [id, { pixels, paper: 0, rim: 0, inner: 0 }]));
+  const patches = new Map(components.filter(({ id, pixels }) => core.has(id) && pixels > area * PATCH).map(({ id, pixels }) => [id, { pixels, paper: 0, rim: 0, inner: 0, steps: 0 }]));
   for (let i = w; i < labels.length - w; i += 1) {
     const patch = patches.get(labels[i]!);
     if (!patch) continue;
     if (isPaperAt(reading, i)) patch.paper += 1;
-    for (const d of [1, -1, w, -w]) if (labels[i + d] !== labels[i]) { patch.rim += 1; if (less[i + d]! >= 128) patch.inner += 1; }
+    for (const d of [1, -1, w, -w]) if (labels[i + d] !== labels[i]) { patch.rim += 1; if (less[i + d]! >= 128) patch.inner += 1; else if (stepAcross(photo, i, d) > STEP) patch.steps += 1; }
   }
-  const kinds = new Map([...patches].map(([id, { pixels, paper, rim, inner }]) =>
-    [id, paper < pixels / 2 ? 'product' : inner > rim * ENCLOSED && pixels <= area * OPENING ? 'opening' : 'doubt'] as const));
+  const kinds = new Map([...patches].map(([id, { pixels, paper, rim, inner, steps }]) =>
+    [id, paper < pixels / 2 ? 'product' : inner > rim * ENCLOSED ? pixels <= area * OPENING ? 'opening' : 'doubt' : steps >= (rim - inner) * STEPPED ? 'product' : 'doubt'] as const));
   const of = (kind: 'product' | 'opening') => [...kinds.values()].includes(kind)
     ? dilate(labels.map((id) => Number(kinds.get(id) === kind)) as unknown as Uint8Array, w, h, 2).map((on) => on * 255) : null;
   return { product: of('product'), opening: of('opening'), isDoubtful: [...kinds.values()].includes('doubt') };
 }
 
 /** One outline from two looks, or null when neither is sure enough. */
-export function settleLooks(reading: PaperReading, first: Look, second: Look | null): SettledLooks | null {
+export function settleLooks(photo: Working, reading: PaperReading, first: Look, second: Look | null): SettledLooks | null {
   const alone = (from: 0 | 1): SettledLooks => ({ from, adds: null, clears: null, areAgreed: false, isDisputed: false });
   if (second && Math.min(first.sure, second.sure) >= SURE_TOGETHER) {
-    const area = second.mask.reduce((sum, value) => sum + Number(value >= 128), 0), missed = difference(reading, first.mask, second.mask, area), added = difference(reading, second.mask, first.mask, area);
+    const area = second.mask.reduce((sum, value) => sum + Number(value >= 128), 0), missed = difference(photo, reading, first.mask, second.mask, area), added = difference(photo, reading, second.mask, first.mask, area);
     const areAgreed = !missed.product && !added.product && !missed.isDoubtful && !added.isDoubtful;
     if (areAgreed || Math.min(first.sure, second.sure) >= SURE) return { from: 1, adds: missed.product, clears: added.opening, areAgreed, isDisputed: missed.isDoubtful || added.isDoubtful };
   }
@@ -105,7 +119,7 @@ export async function resolvePaperSubject(source: Photo, working: { readonly wid
     for (let y = 0; y < box.height; y += 1) whole.set(part.subarray(y * box.width, (y + 1) * box.width), (box.y + y) * source.width + box.x);
     if (!isCut) second = read(whole, resampleAlphaArea(whole, source.width, source.height, w, h));
   }
-  const settled = settleLooks(reading, first, second);
+  const settled = settleLooks(working, reading, first, second);
   if (!settled) return { status: 'refused', reason: 'model-unsure' };
   const looks = [first, second ?? first] as const, chosen = looks[settled.from], other = looks[settled.from ? 0 : 1], { adds, clears } = settled;
   const mask = chosen.mask.map((value, i) => adds?.[i] ? Math.max(value, other.mask[i]!) : clears?.[i] ? Math.min(value, other.mask[i]!) : value);

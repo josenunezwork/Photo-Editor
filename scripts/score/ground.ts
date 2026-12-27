@@ -1,7 +1,7 @@
 /**
  * How cleanly the free road of the command line cuts one product off plain colored paper with a shadow. By hand:
  *
- *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh] [--only 3,17] [--run NAME] [--judge]
+ *   npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh|last|unseen] [--only 3,17] [--run NAME] [--judge]
  *
  * `--things` holds the cut-out products named in groundScene.ts as PNG files; none of them is in git. The photos are made once
  * and kept in --out; `method run` is started on them as a person or a program starts it, and what it wrote is compared with the
@@ -93,7 +93,7 @@ if (value('--task') === 'make') {
   }
 } else if (value('--task') === 'judge') {
   for (const { n, one } of mine) {
-    const folder = join(out, run, one.look), row = readFileSync(join(folder, 'rows.ndjson'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Row).findLast(({ source }) => source === `${nameOf(n)}.jpg`);
+    const folder = join(out, run, one.look), row = readFileSync(join(folder, 'rows.ndjson'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Row).filter(({ source }) => source === `${nameOf(n)}.jpg`).at(-1);
     const picture = row?.outputs.find(({ path }) => path.endsWith('.png')), transform = row?.execution?.derived?.transform, faults = picture && transform ? faultsOf(n, one, join(folder, picture.path), transform) : null;
     const isClean = faults !== null && (Object.keys(BAR) as (keyof typeof BAR)[]).every((key) => faults[key] <= BAR[key]);
     console.log(JSON.stringify({ n, one, verdict: row?.status !== 'written' ? 'stopped' : isClean ? 'right' : 'wrong', isClean, faults, route: row?.execution?.subject?.route ?? '', why: row?.failures.join('; ') ?? 'no row', picture: picture ? join(folder, picture.path) : '' }));
