@@ -7,6 +7,7 @@ export const SUBJECT_BACKGROUND_REFUSAL_COPY = Object.freeze({
   layered: 'I couldn’t find the subject through this photo’s layers. Mark it with Brush, then ask again.',
   'faded-product': 'Every part of this product is see-through, so I can’t tell it from its background. Raise its opacity in Layers, then ask again.',
   translucent: 'There is nothing visible in this photo to work on. Show a layer in Layers, then ask again.',
+  'hard-to-tell': 'It’s hard to tell the product from its background here. Mark the product with Brush, then ask again.',
   unsupported: 'I couldn’t read this photo to find its subject. Mark it with Brush, then ask again.',
   unavailable: 'Finding the subject failed on this device. Try again.',
   'needs-draft': 'Show a draft before choosing a subject or background region.',

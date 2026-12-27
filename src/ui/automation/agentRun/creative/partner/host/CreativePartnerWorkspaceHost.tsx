@@ -4,7 +4,7 @@ import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalIma
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
-import { askCutoutServedOnDevice, askFrameGoesToLocalEngine, withAskRoughRimNote } from './askCutoutRoute';
+import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
@@ -790,9 +790,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [messages, documentWorkspace.storageKey, projectThreadVisible]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
     if (restoringRef.current) return;
-    const text = drafted ? withAskRoughRimNote(reply, sessionRef.current?.subjectBackground?.isRoughRim?.() === true) : reply;
     setMessages(current => {
-      const next = retainAskReply(current, text, drafted);
+      const next = retainAskReply(current, reply, drafted);
       if (next !== current) {
         if (drafted) {
           conversation.sequence = [...conversation.candidate];
@@ -2496,7 +2495,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
-    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToLocalEngine(input.text))
+    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
       if (perspective && typeof perspective === 'object') {
         retireInitialRequest();

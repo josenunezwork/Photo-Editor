@@ -1449,7 +1449,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
           const isTransparentReplacement = target.operations.some(op => op.kind === 'color-fill' && op.transparentPermille >= 500);
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha
-            ? await preparation.resolveReplacementBackground(signal, { transparent: isTransparentReplacement }) : null;
+            ? await preparation.resolveReplacementBackground(signal, isTransparentReplacement) : null;
           // “The background behind it” points at the person's editor selection: when the photo cannot say where the subject
           // is (a layered photo after a Keep, an unsure match), the background is what lies outside it. Other wording never
           // makes an ordinary marquee a confirmed subject.
@@ -1796,8 +1796,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         && readMarkRemovalRequest(request.text, { markedArea: true })?.supported;
       const backgroundFrameCompound = request.attempt.origin === 'local' && !correctsBackground && !markedRemoval
         && !readCreativeAssignmentShopOperationV1(request.text, request)
-        && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
-        ? readBackgroundFrameCompoundV1(request.text) : null;
+        && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source) ? readBackgroundFrameCompoundV1(request.text) : null;
       const compound = !backgroundFrameCompound && request.attempt.origin === 'local' && !correctsBackground && !markedRemoval
         && !readCreativeAssignmentShopOperationV1(request.text, request)
         && !readSubjectBackgroundRequest(request.text, 'local', request.attempt.source)
@@ -1806,8 +1805,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
       if (backgroundFrameCompound) {
-        const pair = [backgroundFrameCompound.backgroundWording, backgroundFrameCompound.frameWording];
-        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, pair, pair);
+        // The background named comes last, so that a sized frame's own white never covers it.
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrameCompound.frameWording, backgroundFrameCompound.backgroundWording]);
       } else if (compound?.unboundProtection) {
         interpreted = askHowToProtect(request, compound.unboundProtection);
       } else if (compound?.exclusion) {
@@ -2489,7 +2488,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (outcome) return outcome;
         return refusalReason ? { alpha: null, refusalReason } : null;
       },
-      finishReplacementCutout: async input => (await import('./creativePartnerCutoutFinish')).finishAskReplacementCutout(input),
+      lastLook: async (...input) => (await import('./creativePartnerCutoutFinish')).finishAskCutout(...input),
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
     if (disposed) subjectBackground.dispose();
@@ -2527,7 +2526,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
         markedAreaAcceptanceIds.has(region.acceptanceId)
         || [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
-      isRoughRim: () => subjectBackground?.isRoughRim() === true,
       prepare: async () => (await loadSubjectBackground()).prepare(),
       warmWorking: () => prepareSubjectCutout(new AbortController().signal),
       findingProduct: Object.freeze({ get: () => findingProduct,

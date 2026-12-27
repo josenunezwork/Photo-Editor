@@ -13,7 +13,6 @@ import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutou
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
-import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText, type RescaledGeometryTextLayer } from '@/state/textUniformScale';
@@ -353,9 +352,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   const placedLayers = afterModelDocument.layers.map(layer => areasInSubjectFrameV1(layer, rendered.moved, sourcePixels, rendered));
   const areasMoved = placedLayers.some((layer, index) => layer !== afterModelDocument.layers[index]);
 
-  // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1) or replacing a masked photo:
-  // install a fresh unmasked raster layer and commit as one History command so Undo restores original dimensions and mask.
-  if (targetWidth !== beforeDocument.width || targetHeight !== beforeDocument.height || baseLayer.hasMask) {
+  // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
+  // and commit as one History command so Undo restores original dimensions and untouched source pixels.
+  if (targetWidth !== beforeDocument.width || targetHeight !== beforeDocument.height) {
     const nextLayer = {
       ...createRasterLayer({
         name: baseLayer.name,
@@ -997,98 +996,6 @@ export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKe
         if (destructiveResult.code === 'uncertain') { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
         return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand: destructiveResult.historyCommand,
           anchor: { currentSource: a.source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
-      }
-      const isTransparentOnlyMaskKeep = Boolean(
-        c && c.attempt.origin === 'local'
-        && !c.split.changesDocumentPixelsOrGeometry
-        && c.draft.graph.protection === null
-        && c.draft.graph.operations.length === 1
-        && c.draft.graph.regions.length === 1
-        && (() => {
-          const op = c.draft.graph.operations[0]!;
-          return op.kind === 'color-fill' && op.scope.kind === 'region' && op.opacityPermille === 1000 && op.transparentPermille >= 500;
-        })()
-        && typeof initialBridge.createMask === 'function'
-        && (typeof initialBridge.uploadMaskTopDown === 'function' || typeof initialBridge.uploadMask === 'function'),
-      );
-      if (isTransparentOnlyMaskKeep && c) {
-        const bgMask = (c.keepMasks ?? c.masks)[0]?.alpha8;
-        const liveClaim = claims.get(ticket.token);
-        if (bgMask && liveClaim && bgMask.length === a.sourceDocument.width * a.sourceDocument.height
-          && liveClaim.anchor.document.layers.length === 1
-          && liveClaim.anchor.document.layers[0]?.type === 'raster'
-          && !liveClaim.anchor.document.layers[0].hasMask) {
-          const { width, height } = a.sourceDocument;
-          const subjectNorm = new Float32Array(bgMask.length);
-          for (let i = 0; i < bgMask.length; i += 1) subjectNorm[i] = (255 - bgMask[i]!) / 255;
-          const subjectSelection = createSelectionFromNormalizedMask(width, height, subjectNorm);
-          const { findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
-          const target = findPhotoMaskTarget(liveClaim.anchor.document, subjectSelection, renderer, () => undefined);
-          if (target && !target.layer.hasMask) {
-            await target.readyEdges?.();
-            const claimed = claims.get(ticket.token);
-            claims.delete(ticket.token);
-            if (!claimed || claimed.signal.aborted || !current(c) || !c.proof
-              || claimed.review.finalFrameId !== c.frame?.frameId
-              || claimed.review.proofDigests.length !== 1
-              || claimed.review.proofDigests[0] !== c.proof.proofDigest
-              || !displayedCurrent(c)
-              || useEditorStore.getState().document !== claimed.anchor.document
-              || useEditorStore.getState().history !== claimed.anchor.history) {
-              return { code: 'refused', reviewId: review.reviewId, reason: claimed?.signal.aborted ? 'cancelled' : 'stale-source' };
-            }
-            const maskResult = await automationExecutionGate.runExclusive(async () => {
-              if (claimed.signal.aborted || !current(c) || !displayedCurrent(c)
-                || useEditorStore.getState().document !== claimed.anchor.document
-                || useEditorStore.getState().history !== claimed.anchor.history) {
-                return { code: 'refused' as const, reason: claimed.signal.aborted ? 'cancelled' as const : 'stale-frame' as const };
-              }
-              c.releasedForKeep = true;
-              if (!clear(c)) return { code: 'refused' as const, reason: 'stale-frame' as const };
-              const label = creativeAssignmentHistoryLabelV1(c.draft.graph);
-              const ok = useEditorStore.getState().replaceLayerBackground(
-                claimed.anchor.document,
-                initialBridge,
-                subjectSelection,
-                null,
-                target,
-                label,
-              );
-              const postState = useEditorStore.getState();
-              const published = postState.document;
-              const historyCommand = commandPublishedForDocument(published);
-              if (!ok || !published || !historyCommand || postState.history.undoStack.at(-1) !== historyCommand) {
-                return { code: 'refused' as const, reason: 'publication-refused' as const };
-              }
-              if (changedSinceKeepV1(historyCommand, published)) return { code: 'committed' as const, historyCommand };
-              const keptDigest = (await digestCreativePartnerNativeFrameV1({
-                renderer,
-                document: published,
-                width: published.width,
-                height: published.height,
-                storage,
-                localPreview: true,
-                allowTranslucent: true,
-                isCurrent: () => useEditorStore.getState().document === published,
-              }))?.nativeDigest ?? null;
-              const liveEnv = ports.readEnvironment();
-              if (changedSinceKeepV1(historyCommand, published)) return { code: 'committed' as const, historyCommand };
-              if (!keptDigest || !liveEnv || liveEnv.document !== published || liveEnv.history !== postState.history
-                || liveEnv.bridge !== initialBridge || liveEnv.renderer !== renderer
-                || liveEnv.documentEpoch !== initialDocumentEpoch || liveEnv.contextGeneration !== initialContextGeneration) {
-                return { code: 'uncertain' as const };
-              }
-              if (!rebaseGeometryKeep(c, published, postState.history, review, keptDigest, liveEnv, claimed.commitIds)) {
-                return { code: 'uncertain' as const };
-              }
-              return { code: 'committed' as const, historyCommand };
-            }, { signal: claimed.signal });
-            if (maskResult.code === 'refused') return { code: 'refused', reviewId: review.reviewId, reason: maskResult.reason };
-            if (maskResult.code === 'uncertain') { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
-            return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand: maskResult.historyCommand,
-              anchor: { currentSource: a.source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
-          }
-        }
       }
       const result = await createCreativePartnerNativeKeepV1(createCreativePartnerAdapterNativeKeepPortsV1(a))(ticket);
       if (result.code === 'refused') return { ...result, reviewId: review.reviewId };

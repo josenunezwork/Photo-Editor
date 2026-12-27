@@ -160,10 +160,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     propose,
     resolve,
     resolvePrepared,
-    async resolveReplacementBackground(signal: AbortSignal, options?: Readonly<{ transparent?: boolean }>): Promise<(ResolvedSubjectBackgroundMask & {
+    async resolveReplacementBackground(signal: AbortSignal, transparent = false): Promise<(ResolvedSubjectBackgroundMask & {
       forKeep: (signal: AbortSignal) => Promise<Uint8Array | null>;
       floorShadow: FloorShadowParams | null;
-      roughRim?: boolean;
     }) | null> {
       failure = null;
       if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
@@ -174,7 +173,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         return !disposed && ports.isLocal() && admitted() && live?.identity === source.identity && live.revision === source.revision
           && live.versionKey === source.versionKey;
       };
-      const draft = await cache.getReplacementBackgroundDraft(signal, options);
+      const draft = await cache.getReplacementBackgroundDraft(signal, transparent);
       if (disposed || signal.aborted || !ports.isLocal()) return null;
       if (!current()) {
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
@@ -182,15 +181,16 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       if (!draft) {
         // A see-through photo's own alpha is the product: it gives no background only when no pixel of it is solid.
         if (cache.isSourceAlphaCutout()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['faded-product'];
+        else if (cache.getStatus() === 'ready' && !cache.replacementNeedsSubjectConfirmation()) failure = SUBJECT_BACKGROUND_REFUSAL_COPY['hard-to-tell'];
         else if (!cache.replacementNeedsSubjectConfirmation()) recordMissingMaskFailure(source.sourceTier);
         return null;
       }
       const forKeep = async (keepSignal: AbortSignal) => {
         if (keepSignal.aborted || !current()) return null;
-        const alpha = await cache.getReplacementBackground(keepSignal, options);
+        const alpha = await cache.getReplacementBackground(keepSignal, transparent);
         return !keepSignal.aborted && current() ? alpha : null;
       };
-      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow, roughRim: draft.roughRim };
+      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow };
       // The admitted region still uses the document grid. Generate that carrier off-thread while
       // the full edge refinement stays behind the explicit Keep action.
       const expanded = await askPreparationWorkerClient.expandAndDigestMask({
@@ -198,7 +198,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         width: source.width, height: source.height, complement: false, buildFlippedFloatMask: true, signal,
       });
       if (!expanded?.admitted || !expanded.digest || signal.aborted || !current()) return null;
-      return { alpha8: expanded.alpha8, forKeep, floorShadow: draft.floorShadow, roughRim: draft.roughRim, precomputed: {
+      return { alpha8: expanded.alpha8, forKeep, floorShadow: draft.floorShadow, precomputed: {
         digest: expanded.digest, flippedFloatMask: expanded.flippedFloatMask, ownedAlpha8: true,
       } };
     },
@@ -206,11 +206,10 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     async prepareProductMatte(signal: AbortSignal) {
       if (disposed || !ports.isLocal() || !admitted()) return null;
-      const working = await cache.getFinishedWorking(signal);
+      const working = await cache.getProductWorking(signal);
       return working && !cache.subjectNeedsPick() ? working : null;
     },
-    forKeepProduct: (signal: AbortSignal) => cache.forKeepFinished('subject', signal),
-    isRoughRim: () => cache.isRoughRim(),
+    forKeepProduct: (signal: AbortSignal) => cache.getProductForKeep(signal),
     /** Checks the same working-resolution replacement gate execution uses, without allocating a full-size mask or setting `failure`. */
     async canReplaceBackgroundDraft(signal: AbortSignal): Promise<boolean> {
       if (disposed || !ports.isLocal() || signal.aborted) return false;

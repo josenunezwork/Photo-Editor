@@ -110,20 +110,6 @@ export function readLocalPhotoFrameFacts(source: RgbaImage): LocalPhotoFrameFact
   return { matte, working, workingAlpha, sourceAlphaCutout, refractiveTrimap };
 }
 
-export function localPhotoFrameFactsFromOutline(
-  source: RgbaImage,
-  outline: Uint8Array,
-  sourceAlphaCutout = false,
-): LocalPhotoFrameFacts {
-  return {
-    matte: outline,
-    working: source,
-    workingAlpha: outline,
-    sourceAlphaCutout,
-    refractiveTrimap: false,
-  };
-}
-
 function measureLocalFrameSubject(facts: LocalPhotoFrameFacts, sourceSize: Size) {
   const { matte: originalMatte, working, workingAlpha, refractiveTrimap, sourceAlphaCutout } = facts;
   const border = !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
@@ -167,8 +153,8 @@ export type LocalFrameRefusalListener = (code: LocalFrameRefusalCode, detail: st
 export type LocalFrameBackdropRelease = (width: number, height: number, rgba: Uint8Array, matte: Uint8Array) => Uint8Array | null;
 
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts,
-  options?: Readonly<{ sourceGrid?: boolean; exactOutput?: boolean; literalPixelMargins?: boolean; onRefusal?: LocalFrameRefusalListener;
-    releaseBackdrop?: LocalFrameBackdropRelease; subjectOutline?: Uint8Array }>) {
+  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean; onRefusal?: LocalFrameRefusalListener;
+    releaseBackdrop?: LocalFrameBackdropRelease }>) {
   const refuse = (code: LocalFrameRefusalCode, detail = '') => { options?.onRefusal?.(code, detail); return null; };
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
@@ -176,17 +162,11 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const units = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
   const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
     : { width: units * aspect.width, height: units * aspect.height });
-  const output = options?.sourceGrid ? sourceSize : options?.exactOutput ? requestedSize : generalImageFramePreviewSize(requestedSize);
+  const output = options?.sourceGrid ? sourceSize : generalImageFramePreviewSize(requestedSize);
   if (!output) return refuse('output-size', `width ${requestedSize.width}, height ${requestedSize.height}`);
-  const hasExternalOutline = Boolean(options?.subjectOutline && options.subjectOutline.length === sourceSize.width * sourceSize.height);
-  const measuredSubject = hasExternalOutline ? null : measureLocalFrameSubject(facts, sourceSize);
-  const separated = measuredSubject?.separated ?? null;
-  const primary = measuredSubject?.primary ?? null;
-  const border = measuredSubject ? measuredSubject.border : (!sourceAlphaCutout ? cutoutBorderStatistics(working) : null);
-  const sweep = measuredSubject ? measuredSubject.sweep : (!sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(working) : null);
-  const backdrop = measuredSubject?.backdrop ?? sweep?.borderRgb ?? (border ? [border.mean[0]!, border.mean[1]!, border.mean[2]!] as const : null);
-  let matte = hasExternalOutline ? options!.subjectOutline! : measuredSubject!.matte;
-  let renderedMatte = hasExternalOutline ? options!.subjectOutline! : measuredSubject!.renderedMatte;
+  const measuredSubject = measureLocalFrameSubject(facts, sourceSize);
+  const { separated, primary, border, sweep, backdrop } = measuredSubject;
+  let { matte, renderedMatte } = measuredSubject;
   // Only a person's new cut-out passes a release; stored frames, Looks and recipes keep their pixels.
   const most = options?.releaseBackdrop && !sourceAlphaCutout && !refractiveTrimap
     ? options.releaseBackdrop(sourceImage.width, sourceImage.height, sourceImage.data, matte) : null;

@@ -11,7 +11,7 @@ import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorComm
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { ASK_CUTOUT_ROUGH_RIM_NOTE, askCutoutServedOnDevice, askFrameGoesToLocalEngine, withAskRoughRimNote } from './askCutoutRoute';
+import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import '@/test/askLateModules';
 
@@ -100,10 +100,10 @@ describe('askCutoutRoute', () => {
     ];
     for (const wish of wishes) {
       expect(askCutoutServedOnDevice(wish), wish).toBe(true);
-      expect(askFrameGoesToLocalEngine(wish), wish).toBe(false);
+      expect(askFrameGoesToCard(wish), wish).toBe(false);
     }
-    // Non-background ratio/rectangular framing remains supported on its local frame path.
-    expect(askFrameGoesToLocalEngine('fit in a 4:5 frame')).toBe(true);
+    // Ask has no draft of its own for another shape, nor for a frame alone.
+    for (const wish of ['fit in a 4:5 frame', 'make it square', 'center the product']) expect(askFrameGoesToCard(wish), wish).toBe(true);
   });
 
   it('parses combined background + frame requests without matching bare square', () => {
@@ -120,13 +120,6 @@ describe('askCutoutRoute', () => {
       frameWording: 'center the product on pure white at 1000 x 1000 with 10% margin',
     });
     expect(readBackgroundFrameCompoundV1('square')).toBeNull();
-  });
-
-  it('appends the rough-rim note once when the fallback without the subject finder answered', () => {
-    const noted = withAskRoughRimNote('Made the background transparent.', true);
-    expect(noted).toContain(ASK_CUTOUT_ROUGH_RIM_NOTE);
-    expect(withAskRoughRimNote(noted, true)).toBe(noted);
-    expect(withAskRoughRimNote('Made the background transparent.', false)).toBe('Made the background transparent.');
   });
 });
 

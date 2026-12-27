@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { modelStartError } from '@/lib/segmentation/modelStart';
 import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from './subjectBackgroundPreparation';
 import { createSubjectPortrait } from './subjectPortrait.testFixture';
 
@@ -629,42 +628,26 @@ it('drafts a low-confidence single subject instead of asking for a click first',
   cache.dispose();
 });
 
-it('falls back to a rough plain-wall outline when the finder fails, and keeps offline connection notice intact', async () => {
-  const width = 120, height = 100;
-  const rgba = new Uint8Array(width * height * 4).fill(255);
-  const wallAlpha = new Uint8Array(width * height);
-  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 90; x += 1) {
-    rgba.set([160, 70, 55, 255], (y * width + x) * 4);
-    wallAlpha[y * width + x] = 255;
+it('shows and keeps the outline of the last look, and lays the floor shadow only on a ground that has one', async () => {
+  const width = 400, height = 300, rgba = new Uint8Array(width * height * 4), found = new Uint8Array(width * height), looked = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x, thing = x >= 120 && x < 280 && y >= 60 && y < 240;
+    const away = Math.hypot(Math.max(0, 130 - x, x - 270) / 14, Math.max(0, 238 - y, y - 240) / 14), value = thing ? 40 : Math.round(240 - 45 * Math.max(0, 1 - away) ** 2);
+    rgba.set([value, value, value, 255], i * 4);
+    looked[i] = thing ? 255 : 0;
+    found[i] = thing || (x >= 100 && x < 120 && y >= 100 && y < 140) ? 255 : 0;
   }
   const source = { identity: {}, width, height, revision: 1, sourceTier: 'S0' as const };
-  const fallback = createSubjectBackgroundPreparation({
-    read: () => source,
-    capture: () => rgba,
-    cutout: async () => { throw new Error('worker crashed'); },
-    finishReplacementCutout: async ({ finderUnavailable }) => (
-      finderUnavailable ? { width, height, alpha: wallAlpha, roughRim: true } : null
-    ),
-  });
-  const pending = fallback.getReplacementBackgroundDraft(new AbortController().signal, { transparent: true });
-  await vi.runAllTimersAsync();
-  const draft = await pending;
-  expect(draft?.roughRim).toBe(true);
-  expect(fallback.isRoughRim()).toBe(true);
-  expect(draft?.alpha[50 * width + 60]).toBe(0);
-  expect(draft?.alpha[5 * width + 5]).toBe(255);
-  fallback.dispose();
-
-  const offline = createSubjectBackgroundPreparation({
-    read: () => source,
-    capture: () => rgba,
-    cutout: async () => { throw modelStartError('offline', 'Failed to fetch'); },
-    finishReplacementCutout: async () => ({ width, height, alpha: wallAlpha, roughRim: true }),
-  });
-  const offlinePending = offline.getReplacementBackgroundDraft(new AbortController().signal, { transparent: true });
-  await vi.runAllTimersAsync();
-  expect(await offlinePending).toBeNull();
-  expect(offline.needsConnection()).toBe(true);
-  expect(offline.isRoughRim()).toBe(false);
-  offline.dispose();
+  const lastLook = vi.fn(async () => looked.slice());
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout: async () => ({ alpha: found, method: 'plain-background' as const }), lastLook });
+  const signal = new AbortController().signal, working = cache.getWorking(signal);
+  await vi.runAllTimersAsync(); await working;
+  expect(lastLook).not.toHaveBeenCalled();
+  const clear = await cache.getReplacementBackgroundDraft(signal, true), solid = await cache.getReplacementBackgroundDraft(signal);
+  expect(clear?.alpha).toEqual(looked.map(value => 255 - value));
+    expect(solid?.alpha[241 * width + 200]).toBeLessThan(255);
+  expect(await cache.getReplacementBackground(signal, true)).toEqual(clear?.alpha);
+  expect((await cache.getProductWorking(signal))?.alpha).toEqual(looked);
+  expect(lastLook).toHaveBeenCalledOnce();
+  cache.dispose();
 });
