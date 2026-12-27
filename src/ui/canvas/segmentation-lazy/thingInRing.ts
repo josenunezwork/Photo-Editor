@@ -92,7 +92,7 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
   if (stands && fills(stands)) return stands;
   // Neither reaches the ring: what differs from the ground outside it, where that has an edge as clear as theirs.
   const at = (u: number, v: number) => (Math.floor((v + 0.5) * wide.height / h) + wide.top) * width + Math.floor((u + 0.5) * wide.width / w) + wide.left;
-  const rest = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255))).catch(() => null);
+  const rest = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { ring: Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255)) }).catch(() => null);
   signal.throwIfAborted();
   /** How clear the edge along a thing's outline is, 0 to 1. */
   const clearness = (thing: Uint8Array): number => {

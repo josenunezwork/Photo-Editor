@@ -236,8 +236,11 @@ async function runLastLook(
   const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
   try {
     if (data.kind === 'thing') {
-      const { cutThingInRing, cutThingUnderClick } = await import('@/lib/selection/subjectFinish');
-      const thing = await (data.ring ? cutThingInRing(data.ring, width, height, ports) : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports));
+      const { cutThingInRing, cutThingUnderClick, drawMarkedThing } = await import('@/lib/selection/subjectFinish');
+      const { told } = data;
+      const thing = await (told && 'ring' in told ? cutThingInRing(told.ring, width, height, ports)
+        : told && 'outline' in told ? drawMarkedThing(told.outline, width, height, ports)
+          : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports, told?.marked));
       return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data) };
     }
     const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');

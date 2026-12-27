@@ -3,6 +3,7 @@ import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { between, findSubjectByHue, productByHue } from './subjectByHue';
 import { findSubjectByOutline, joinOutlined, type SubjectByOutline } from './subjectByOutline';
 import { completePerson } from './subjectPerson';
+import type { ObjectOutline } from './objectMark';
 import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { outlinePaleOnPaper } from './paleOnPaper';
@@ -11,6 +12,7 @@ import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
 import { lookCloser, lookInRing } from './thingCloser';
+import { thingFromTwoLooks } from './thingFromTwoLooks';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -211,8 +213,8 @@ export interface ThingCutOut {
   readonly holes?: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null;
 }
 
-/** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
-export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
+/** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). With `marked`, the same thing as a finder that knows things tells it (`drawMarkedThing`), the better of the two in each place. */
+export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts, marked?: Uint8Array): Promise<ThingCutOut | null> {
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
   if (!small || !found) return null;
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
@@ -224,10 +226,18 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
   };
   const thing = await cut(found.seed);
   return thing && {
-    thing,
+    thing: marked ? thingFromTwoLooks(thing, marked, width, height, small) : thing,
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
   };
+}
+
+/** A thing as a finder outlined it on a coarse grid of its own, at the photo's own size, its edge drawn as that of a clicked thing is. */
+export async function drawMarkedThing(outline: ObjectOutline, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
+  const small = await ports.preview();
+  if (!small) return null;
+  const alpha = enlarged(outline.alpha, outline.width, outline.height, width, height);
+  return { thing: (await drawnAnew(alpha, width, height, small, ports.full, null))?.alpha ?? alpha, larger: null };
 }
 
 /** The thing a ring was drawn round, at the photo's own size, its edge drawn as that of a clicked thing is. `ring` is 1 inside, at the size of the preview. */
