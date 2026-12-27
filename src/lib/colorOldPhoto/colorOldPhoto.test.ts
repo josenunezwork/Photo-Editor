@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { HAND_NATURALS } from '@/lib/hand/contract';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 
 import { inspectOldPaperTone, MATERIAL_CATALOG } from './materialSwatches';
@@ -19,7 +20,7 @@ function makePhoto(fn: (x: number, y: number) => readonly [number, number, numbe
 
 describe('color an old photo helpers', () => {
   it('offers six distinct colors for every material and detects yellowed old paper tone', () => {
-    expect(MATERIAL_CATALOG).toHaveLength(11);
+    expect(MATERIAL_CATALOG.map((entry) => entry.id).sort()).toEqual([...HAND_NATURALS].sort());
     for (const entry of MATERIAL_CATALOG) {
       expect(entry.swatches).toHaveLength(6);
       expect(new Set(entry.swatches.map((s) => s.hex)).size).toBe(6);

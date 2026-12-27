@@ -1,3 +1,4 @@
+import { coverUnder } from '@/lib/colorOldPhoto/coverUnder';
 import { hexToLinearRgb, inspectOldPaperTone } from '@/lib/colorOldPhoto/materialSwatches';
 import { renderThingPreviews } from '@/lib/colorOldPhoto/previewTiles';
 import { combineCovers, coverIoU, scaleCoverToPhoto, segmentClickedThing, type ClickedThingHints } from '@/lib/colorOldPhoto/segmentClickedThing';
@@ -67,19 +68,19 @@ scope.onmessage = ({ data: req }) => {
     }
 
     if (req.kind === 'segment') {
-      const seg = segmentClickedThing(photo, req.point, { ...hints, samMask: req.samMask });
+      const seg = segmentClickedThing(photo, req.point, { ...hints, found: req.found, wantsMore: req.wantsMore });
       if (!seg) {
         scope.postMessage({
-          id: req.id, kind: 'segmented', matchedExistingId: null, cover: null,
+          id: req.id, kind: 'segmented', matchedExistingId: null, isSure: false, cover: null,
           guess: 'wool', suggestions: ['wool', 'wood', 'leaves', 'denim'], swatchIndex: 0, previews: [],
         });
         return;
       }
-      if (req.combine === 'replace') {
+      if (req.combine === 'replace' && !req.wantsMore) {
         for (const existing of req.existingCovers) {
           if (coverIoU(seg.cover, existing.cover) >= 0.72) {
             scope.postMessage({
-              id: req.id, kind: 'segmented', matchedExistingId: existing.id, cover: null,
+              id: req.id, kind: 'segmented', matchedExistingId: existing.id, isSure: true, cover: null,
               guess: seg.guess, suggestions: seg.suggestions, swatchIndex: seg.swatchIndex, previews: [],
             });
             return;
@@ -94,7 +95,7 @@ scope.onmessage = ({ data: req }) => {
       if (cover) transfers.push(cover.data.buffer as ArrayBuffer);
       for (const tile of previews) transfers.push(tile.data.buffer as ArrayBuffer);
       scope.postMessage({
-        id: req.id, kind: 'segmented', matchedExistingId: null, cover,
+        id: req.id, kind: 'segmented', matchedExistingId: null, isSure: seg.isSure, cover,
         guess: seg.guess, suggestions: seg.suggestions, swatchIndex: seg.swatchIndex, previews,
       }, transfers);
       return;
@@ -110,7 +111,7 @@ scope.onmessage = ({ data: req }) => {
     }
 
     if (req.kind === 'render-thing') {
-      const patch = renderNaturalTintPatch(workNeutral ?? photo, req.cover, {
+      const patch = renderNaturalTintPatch(workNeutral ?? photo, coverUnder(workNeutral ?? photo, req.cover, req.above), {
         color: hexToLinearRgb(req.hex),
         natural: req.material,
         amount: 1,
@@ -155,8 +156,10 @@ scope.onmessage = ({ data: req }) => {
       const thingPatches: { readonly id: string; readonly patch: HandPatch | null }[] = [];
       const transfers: Transferable[] = [];
 
-      for (const thing of visibleThings) {
-        const fullCover = scaleCoverToPhoto(thing.cover, photo.width, photo.height, fullBase);
+      for (const [index, thing] of visibleThings.entries()) {
+        // The things come lowest first.
+        const laid = coverUnder(workNeutral ?? photo, thing.cover, visibleThings.slice(index + 1).map(({ cover }) => cover));
+        const fullCover = scaleCoverToPhoto(laid, photo.width, photo.height, fullBase);
         scaledCovers.push({ id: thing.id, cover: fullCover, hex: thing.hex, strength: thing.strength });
         const patch = renderNaturalTintPatch(fullBase, fullCover, {
           color: hexToLinearRgb(thing.hex),

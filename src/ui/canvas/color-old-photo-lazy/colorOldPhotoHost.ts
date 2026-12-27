@@ -6,8 +6,10 @@ import type { PersonClassMaps } from '@/lib/colorOldPhoto/segmentClickedThing';
 import type { SwatchPreviewTile } from '@/lib/colorOldPhoto/previewTiles';
 import { readSmall, readWhole, type SeenPhoto } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
 import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
-import { ASK_OBJECT_SELECTOR_EDGE, selectAskObject, warmAskObjectSelector } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
-import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
+import { touched } from '@/ui/canvas/hand/handThings';
+import type { FinderDownload, FinderUse } from '@/ui/canvas/put-behind-lazy/thingInPicture';
+import { selectAskObject, warmAskObjectSelector } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
+import type { PromptUnavailableReason } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -161,9 +163,17 @@ export interface ColorOldPhotoSession {
       readonly baseCover: HandCover | null;
       readonly combine: 'replace' | 'add' | 'subtract';
       readonly existingCovers: readonly { readonly id: string; readonly cover: HandCover }[];
+      /** The same thing was clicked again: take all it belongs to. */
+      readonly wantsMore: boolean;
+      /** Without the object finder: take what light and texture suggest. */
+      readonly guess: boolean;
+      readonly onDownload: (progress: FinderDownload) => void;
       readonly signal: AbortSignal;
     },
   ) => Promise<{
+    /** False when only the object finder, which is not on this device, could tell. */
+    readonly found: boolean;
+    readonly finder: FinderUse;
     readonly matchedExistingId: string | null;
     readonly cover: HandCover | null;
     readonly guess: HandNatural;
@@ -172,7 +182,7 @@ export interface ColorOldPhotoSession {
     readonly previews: readonly SwatchPreviewTile[];
   }>;
   previewsFor: (cover: HandCover, material: HandNatural, signal: AbortSignal) => Promise<readonly SwatchPreviewTile[]>;
-  renderThing: (cover: HandCover, material: HandNatural | null, hex: string, signal: AbortSignal) => Promise<HandPatch | null>;
+  renderThing: (cover: HandCover, above: readonly HandCover[], material: HandNatural | null, hex: string, signal: AbortSignal) => Promise<HandPatch | null>;
   renderRest: (
     things: readonly { readonly cover: HandCover; readonly hex: string; readonly strength: number }[],
     mood: RestMood,
@@ -192,6 +202,12 @@ export interface ColorOldPhotoSession {
   dispose: () => void;
 }
 
+function finderUse(reason: PromptUnavailableReason): FinderUse {
+  if (reason === 'offline' || reason === 'download-failed') return reason === 'offline' && !navigator.onLine ? 'offline' : 'download-failed';
+  if (reason === 'not-allowed' || reason === 'cancelled') return 'not-here';
+  return reason === 'no-object' ? 'used' : 'cannot-run';
+}
+
 /** Opens the photo, detects old paper tone and local priors, and starts the background color worker. */
 export async function openColorOldPhotoSession(signal: AbortSignal): Promise<ColorOldPhotoSession | string> {
   const opened = await readOpenPhoto(COPY, signal, async (compositor, seen) => {
@@ -208,16 +224,10 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
   const stopPriors = () => sessionAbort.abort();
   signal.addEventListener('abort', stopPriors, { once: true });
 
-  // Opportunistically warm cached SAM (`cx/mb-u5-handthing`) in background without downloading anything.
-  const samCached = await promptSegmentationClient().isCached().catch(() => false);
-  const sampleKey = `${seen.document.id}:${seen.document.revision}:${ASK_OBJECT_SELECTOR_EDGE}`;
-  if (samCached && !signal.aborted) {
-    void warmAskObjectSelector({
-      sampleKey,
-      read: async () => ({ width: workWidth, height: workHeight, data: new Uint8ClampedArray(rgba) }),
-      signal: sessionAbort.signal,
-    }).catch(() => false);
-  }
+  // A key of its own: the pixels are the photo without the words on it, which Ask's finder reads with them.
+  const sampleKey = `color-old-photo:${seen.document.id}:${seen.document.revision}`;
+  const frame = () => ({ width: workWidth, height: workHeight, data: new Uint8ClampedArray(rgba) });
+  void warmAskObjectSelector({ sampleKey, read: async () => frame(), signal: sessionAbort.signal }).catch(() => false);
 
   let worker: Worker;
   try {
@@ -291,28 +301,29 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
     workHeight,
     hasPaperTone: initReply.hasPaperTone,
 
-    async segmentAt(docPoint, { baseCover, combine, existingCovers, signal: segSignal }) {
+    async segmentAt(docPoint, { baseCover, combine, existingCovers, wantsMore, guess, onDownload, signal: segSignal }) {
       await priorsReady;
       if (segSignal.aborted) throw new Error('aborted');
-      const workPoint = toWork(docPoint);
-      let samMask: Float32Array | null = null;
-      if (samCached) {
-        const res = await selectAskObject({
-          sampleKey,
-          read: { width: workWidth, height: workHeight, data: new Uint8ClampedArray(rgba) },
-          docWidth: workWidth,
-          docHeight: workHeight,
-          points: [workPoint],
-          mode: 'part',
-          signal: segSignal,
-        }).catch(() => ({ ok: false as const, reason: 'failed' as const }));
-        if (res.ok) samMask = res.mask;
-      }
+      const point = toWork(docPoint);
+      let finder: FinderUse = 'used';
+      const outline = async (mode: 'click' | 'part'): Promise<HandCover | null> => {
+        if (finder !== 'used') return null;
+        const answer = await selectAskObject({
+          sampleKey, read: frame, docWidth: workWidth, docHeight: workHeight, points: [point], mode, signal: segSignal, onProgress: onDownload,
+          readAt: async (edge) => {
+            const compositor = shopReadyPort()?.renderer();
+            return compositor ? readSmall(compositor, seen, edge, segSignal) : null;
+          },
+        });
+        if (!answer.ok) finder = finderUse(answer.reason);
+        return answer.ok ? touched(answer.mask, workWidth, point) : null;
+      };
+      const part = await outline('part'), whole = await outline('click');
       const reply = await ask({
-        id: nextId++, kind: 'segment', point: workPoint, samMask, baseCover, combine, existingCovers,
+        id: nextId++, kind: 'segment', point, found: part || whole ? { part, whole } : null, wantsMore, baseCover, combine, existingCovers,
       }, [], segSignal);
       if (reply.kind !== 'segmented') throw new Error(COPY.failed);
-      return reply;
+      return { ...reply, finder, found: guess || finder === 'used' || finder === 'cannot-run' || reply.isSure };
     },
 
     async previewsFor(cover, material, reqSignal) {
@@ -320,8 +331,8 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
       return reply.kind === 'previews' ? reply.previews : [];
     },
 
-    async renderThing(cover, material, hex, reqSignal) {
-      const reply = await ask({ id: nextId++, kind: 'render-thing', cover, material, hex }, [], reqSignal);
+    async renderThing(cover, above, material, hex, reqSignal) {
+      const reply = await ask({ id: nextId++, kind: 'render-thing', cover, above, material, hex }, [], reqSignal);
       return reply.kind === 'rendered-thing' ? reply.patch : null;
     },
 

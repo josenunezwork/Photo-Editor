@@ -17,7 +17,7 @@ export const HAND_PENS = ['fine', 'brush', 'marker', 'chalk'] as const;
 export type HandPen = (typeof HAND_PENS)[number];
 
 /** Real materials for `tint` when coloring a photo naturally: light stays untouched, shadows cool, lights warm. */
-export const HAND_NATURALS = ['skin', 'hair', 'wood', 'leaves', 'grass', 'sky', 'brick', 'denim', 'wool', 'paper', 'metal'] as const;
+export const HAND_NATURALS = ['skin', 'hair', 'wood', 'leaves', 'grass', 'sky', 'brick', 'denim', 'wool', 'paper', 'metal', 'wall', 'water', 'stone'] as const;
 export type HandNatural = (typeof HAND_NATURALS)[number];
 
 export const HAND_LIMITS = { strokes: 64, points: 400, allPoints: 4000, letters: 80 } as const;

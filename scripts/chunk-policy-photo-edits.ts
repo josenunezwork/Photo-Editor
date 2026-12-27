@@ -119,6 +119,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Image ▸ Repair & Detail ▸ Color an Old Photo…: its window, click overlay, layers, color swatches, and worker host.
   'menu-rare-color-old-photo': [
+    'src/lib/colorOldPhoto/coverUnder.ts',
     'src/lib/colorOldPhoto/materialSwatches.ts',
     'src/lib/colorOldPhoto/previewTiles.ts',
     'src/lib/colorOldPhoto/segmentClickedThing.ts',

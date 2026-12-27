@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Palette, X } from 'lucide-react';
 
+import { coverArea, largestFirst } from '@/lib/colorOldPhoto/coverUnder';
 import { MATERIAL_CATALOG, materialEntry, materialLabel } from '@/lib/colorOldPhoto/materialSwatches';
 import type { SwatchPreviewTile } from '@/lib/colorOldPhoto/previewTiles';
 import type { HandNatural } from '@/lib/hand/contract';
 import type { HandCover } from '@/lib/hand/shape';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { closeColorOldPhoto, useColorOldPhotoDialog } from '@/lib/shell/colorOldPhotoState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Point } from '@/model/types';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
+import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { PhotoSheetFooter, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -30,6 +33,7 @@ interface ColoredThing {
   readonly id: string;
   readonly name: string;
   readonly cover: HandCover;
+  readonly area: number;
   readonly material: HandNatural | null;
   readonly hex: string;
   readonly strength: number;
@@ -58,6 +62,9 @@ function SwatchTileCanvas({ tile }: Readonly<{ tile: SwatchPreviewTile }>) {
   }, [tile]);
   return <canvas aria-hidden="true" className="block h-full w-full object-cover" ref={ref} />;
 }
+
+const holds = ({ rect, data }: HandCover, x: number, y: number): boolean =>
+  x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h && data[(y - rect.y) * rect.w + x - rect.x]! >= 0.5;
 
 let nextThingNumber = 1;
 
@@ -89,6 +96,9 @@ function ColorOldPhotoSheet() {
   const [rendering, setRendering] = useState(0);
   const [renderTick, setRenderTick] = useState(0);
   const sheetBodyRef = useRef<HTMLDivElement>(null);
+  const questionSeat = useRef<HTMLDivElement>(null);
+  const touchAgain = useRef<(at: Point, mode: 'replace' | 'add' | 'subtract') => void>(() => undefined);
+  const isAsked = useAsksForModel();
 
   // Open the photo and warm local priors + worker once when the sheet mounts.
   useEffect(() => {
@@ -131,7 +141,7 @@ function ColorOldPhotoSheet() {
         removePaperTone,
         restVisible: restEnabled && things.some((t) => t.visible && t.strength > 0),
         restOpacity: restStrength / 100,
-        entries: things.map((t) => ({ id: t.id, name: t.name, opacity: t.strength / 100, visible: t.visible })),
+        entries: largestFirst(things).map((t) => ({ id: t.id, name: t.name, opacity: t.strength / 100, visible: t.visible })),
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -172,6 +182,23 @@ function ColorOldPhotoSheet() {
     }
   }, []);
 
+  /** Renders a thing, and those that lie below it anew where they reach under it. */
+  const renderWithNeighbors = useCallback(async (thing: ColoredThing, others: readonly ColoredThing[]) => {
+    const session = sessionRef.current, layers = layersRef.current, isOpen = () => layersRef.current === layers;
+    if (!session || !layers) return;
+    const all = largestFirst([...others.filter((t) => t.id !== thing.id), thing]), at = all.indexOf(thing), alive = new AbortController().signal;
+    const before = others.find((t) => t.id === thing.id);
+    // A new color on the same place changes nothing below it.
+    const below = before?.cover === thing.cover ? [] : all.slice(0, at);
+    for (const one of [thing, ...below]) {
+      const patch = await session.renderThing(one.cover, all.slice(all.indexOf(one) + 1).filter((t) => t.visible).map((t) => t.cover), one.material, one.hex, alive).catch(() => null);
+      if (!isOpen()) return;
+      await layers.layPreview(one.id, one.name, patch, alive);
+      if (!isOpen()) return;
+      setRenderTick((n) => n + 1);
+    }
+  }, []);
+
   /** Applies a chosen color (`hex`, with optional material or custom color) to the active touched thing. */
   const applyColorToActive = useCallback(async (hex: string, material: HandNatural | null) => {
     const session = sessionRef.current, layers = layersRef.current;
@@ -184,26 +211,23 @@ function ColorOldPhotoSheet() {
       ? {
           ...(things.find((t) => t.id === active.thingId) ?? { id, name: label, strength: 100, visible: true }),
           cover: active.cover,
+          area: coverArea(active.cover),
           material,
           hex,
           name: material ? (things.find((t) => t.id === active.thingId && t.material === material)?.name ?? uniqueName(label, things.filter((t) => t.id !== id))) : uniqueName(label, things.filter((t) => t.id !== id)),
         }
-      : { id, name: uniqueName(label, things), cover: active.cover, material, hex, strength: 100, visible: true };
+      : { id, name: uniqueName(label, things), cover: active.cover, area: coverArea(active.cover), material, hex, strength: 100, visible: true };
 
     setThings((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? nextThing : t)) : [...prev, nextThing]));
     setActive((prev) => (prev ? { ...prev, thingId: id, customHex: material ? null : hex } : null));
 
-    const stop = new AbortController();
     setRendering((c) => c + 1);
     try {
-      const patch = await session.renderThing(active.cover, material, hex, stop.signal).catch(() => null);
-      if (stop.signal.aborted) return;
-      await layers.layPreview(id, nextThing.name, patch, stop.signal);
-      setRenderTick((n) => n + 1);
+      await renderWithNeighbors(nextThing, things);
     } finally {
       setRendering((c) => Math.max(0, c - 1));
     }
-  }, [active, things, uniqueName]);
+  }, [active, renderWithNeighbors, things, uniqueName]);
 
   /** Handles a click on the open photo: touch a new thing, refine active (Shift/Alt), or re-select an existing thing. */
   const handleTouch = useCallback((at: Point, mode: 'replace' | 'add' | 'subtract') => {
@@ -217,13 +241,18 @@ function ColorOldPhotoSheet() {
     setShowsBefore(false);
 
     const combine = mode !== 'replace' && active ? mode : 'replace';
-    void session.segmentAt(at, {
+    const x = Math.floor(at.x * session.workWidth / session.photo.document.width), y = Math.floor(at.y * session.workHeight / session.photo.document.height);
+    const wantsMore = mode === 'replace' && active !== null && holds(active.cover, x, y);
+    void lookWithFinder((options) => session.segmentAt(at, {
+      ...options,
       baseCover: combine !== 'replace' ? active?.cover ?? null : null,
       combine,
+      wantsMore,
       existingCovers: things.map((t) => ({ id: t.id, cover: t.cover })),
       signal: stop.signal,
-    }).then(async (res) => {
-      if (stop.signal.aborted) return;
+    }), () => touchAgain.current(at, mode), stop.signal, questionSeat.current ?? undefined).then(async (res) => {
+      if (!res || stop.signal.aborted) return;
+      if (!res.found) { setBusyTouch(false); return; }
       setBusyTouch(false);
       if (res.matchedExistingId) {
         const existing = things.find((t) => t.id === res.matchedExistingId);
@@ -247,19 +276,15 @@ function ColorOldPhotoSheet() {
         setStatusNote(COPY.nothingFound);
         return;
       }
-      if (combine !== 'replace' && active) {
+      if (active && (combine !== 'replace' || wantsMore)) {
         // Re-render the existing colored thing immediately with its expanded/trimmed mask.
         const updatedActive: ActiveSelection = { ...active, cover: res.cover, previews: res.previews };
         setActive(updatedActive);
         if (active.thingId) {
           const existing = things.find((t) => t.id === active.thingId);
           if (existing) {
-            setThings((prev) => prev.map((t) => (t.id === existing.id ? { ...t, cover: res.cover! } : t)));
-            const patch = await session.renderThing(res.cover, existing.material, existing.hex, stop.signal).catch(() => null);
-            if (!stop.signal.aborted) {
-              await layersRef.current?.layPreview(existing.id, existing.name, patch, stop.signal);
-              setRenderTick((n) => n + 1);
-            }
+            setThings((prev) => prev.map((t) => (t.id === existing.id ? { ...t, cover: res.cover!, area: coverArea(res.cover!) } : t)));
+            await renderWithNeighbors({ ...existing, cover: res.cover, area: coverArea(res.cover) }, things);
           }
         }
         return;
@@ -279,7 +304,9 @@ function ColorOldPhotoSheet() {
         setStatusNote(COPY.nothingFound);
       }
     });
-  }, [active, keepingShare, things]);
+  }, [active, keepingShare, renderWithNeighbors, things]);
+  useLayoutEffect(() => { touchAgain.current = handleTouch; });
+  useEffect(() => () => askForModel(null), []);
 
   /** Switches the offered material for the active thing and refreshes its 6 preview pictures immediately. */
   const handleSelectMaterial = useCallback((material: HandNatural) => {
@@ -346,7 +373,7 @@ function ColorOldPhotoSheet() {
       removePaperTone,
       restVisible: restEnabled && things.some((t) => t.visible && t.strength > 0),
       restOpacity: restStrength / 100,
-      entries: things.map((t) => ({ id: t.id, name: t.name, opacity: t.strength / 100, visible: t.visible })),
+      entries: largestFirst(things).map((t) => ({ id: t.id, name: t.name, opacity: t.strength / 100, visible: t.visible })),
     };
 
     try {
@@ -356,7 +383,7 @@ function ColorOldPhotoSheet() {
         fullPatches = await session.renderFull(
           {
             removePaperTone,
-            things: things.map((t) => ({ id: t.id, cover: t.cover, material: t.material, hex: t.hex, strength: t.strength / 100, visible: t.visible })),
+            things: largestFirst(things).map((t) => ({ id: t.id, cover: t.cover, material: t.material, hex: t.hex, strength: t.strength / 100, visible: t.visible })),
             restEnabled: state.restVisible,
             restMood,
             restStrength: restStrength / 100,
@@ -391,6 +418,7 @@ function ColorOldPhotoSheet() {
         activeCover={showsBefore ? null : active?.cover ?? null}
         isBusy={busyTouch || keepingShare !== null}
         onTouch={handleTouch}
+        questionSeat={questionSeat}
         workHeight={sessionRef.current.workHeight}
         workWidth={sessionRef.current.workWidth}
       />
@@ -427,7 +455,7 @@ function ColorOldPhotoSheet() {
 
         {ready && !active ? (
           <div className="rounded-floating bg-control-fill px-3 py-3 text-[12px] leading-5 text-secondary">
-            <p>{busyTouch ? COPY.finding : COPY.prompt}</p>
+            <p>{busyTouch && !isAsked ? COPY.finding : COPY.prompt}</p>
             {statusNote ? <p className="mt-1.5 text-primary" role="status">{statusNote}</p> : null}
           </div>
         ) : null}

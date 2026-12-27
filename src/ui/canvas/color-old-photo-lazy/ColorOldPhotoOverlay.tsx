@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { HandCover } from '@/lib/hand/shape';
@@ -12,6 +12,8 @@ interface ColorOldPhotoOverlayProps {
   readonly workWidth: number;
   readonly workHeight: number;
   readonly isBusy: boolean;
+  /** Where the question about the object finder's download is shown. */
+  readonly questionSeat: RefObject<HTMLDivElement>;
   readonly onTouch: (at: Point, mode: 'replace' | 'add' | 'subtract') => void;
 }
 
@@ -38,7 +40,7 @@ function outlinePoints(cover: HandCover | null, workWidth: number, workHeight: n
  * Captures clicks on the open photo while Color an Old Photo is open. Plain click touches a thing;
  * Shift-click adds another part to the active thing; Alt-click leaves a part out.
  */
-export function ColorOldPhotoOverlay({ activeCover, isBusy, onTouch, workHeight, workWidth }: ColorOldPhotoOverlayProps) {
+export function ColorOldPhotoOverlay({ activeCover, isBusy, onTouch, questionSeat, workHeight, workWidth }: ColorOldPhotoOverlayProps) {
   const { panX, panY, zoom } = useEditorStore((state) => state.viewport);
   const doc = useEditorStore((state) => state.document);
   const box = useCanvasBox();
@@ -76,6 +78,7 @@ export function ColorOldPhotoOverlay({ activeCover, isBusy, onTouch, workHeight,
       ref={surface}
       style={{ height: box.height, left: box.left, top: box.top, width: box.width }}
     >
+      <div ref={questionSeat} />
       <svg className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
         {dots.length ? (
           <g data-color-old-photo-outline="" opacity={0.85}>

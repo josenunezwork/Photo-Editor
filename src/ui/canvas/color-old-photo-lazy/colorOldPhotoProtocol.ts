@@ -36,7 +36,8 @@ export type ColorOldPhotoWorkerRequest =
       readonly id: number;
       readonly kind: 'segment';
       readonly point: HandPoint;
-      readonly samMask: Float32Array | null;
+      readonly found: { readonly part: HandCover | null; readonly whole: HandCover | null } | null;
+      readonly wantsMore: boolean;
       readonly baseCover: HandCover | null;
       readonly combine: 'replace' | 'add' | 'subtract';
       readonly existingCovers: readonly { readonly id: string; readonly cover: HandCover }[];
@@ -51,6 +52,8 @@ export type ColorOldPhotoWorkerRequest =
       readonly id: number;
       readonly kind: 'render-thing';
       readonly cover: HandCover;
+      /** The things whose layers lie on this one. */
+      readonly above: readonly HandCover[];
       readonly material: HandNatural | null;
       readonly hex: string;
     }
@@ -79,6 +82,7 @@ export type ColorOldPhotoWorkerResponse =
       readonly id: number;
       readonly kind: 'segmented';
       readonly matchedExistingId: string | null;
+      readonly isSure: boolean;
       readonly cover: HandCover | null;
       readonly guess: HandNatural;
       readonly suggestions: readonly HandNatural[];

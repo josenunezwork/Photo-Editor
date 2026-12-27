@@ -80,16 +80,20 @@ const DEFAULT_PHYSICS: MaterialPhysics = { cap: 0.145, depth: 0.24, pale: 0.34, 
 
 const PHYSICS: Readonly<Record<HandNatural, MaterialPhysics>> = {
   // Skin shadows lean slightly cooler rose-umber (never green/cyan); lights turn paler golden.
-  skin: { cap: 0.115, depth: 0.18, pale: 0.24, coolA: 0.004, coolB: -0.011, warmA: -0.002, warmB: 0.010, turn: 0.06, bounce: 0.055 },
-  hair: { cap: 0.095, depth: 0.16, pale: 0.50, coolA: 0.000, coolB: -0.004, warmA: 0.003, warmB: 0.011, turn: 0.05, bounce: 0.035 },
+  skin: { cap: 0.150, depth: 0.18, pale: 0.16, coolA: 0.004, coolB: -0.011, warmA: -0.002, warmB: 0.010, turn: 0.06, bounce: 0.055 },
+  hair: { cap: 0.140, depth: 0.16, pale: 0.32, coolA: 0.000, coolB: -0.004, warmA: 0.003, warmB: 0.011, turn: 0.05, bounce: 0.035 },
   wood: { cap: 0.125, depth: 0.26, pale: 0.30, coolA: -0.002, coolB: -0.015, warmA: 0.003, warmB: 0.015, turn: 0.09, bounce: 0.075 },
-  leaves: { cap: 0.130, depth: 0.28, pale: 0.24, coolA: -0.005, coolB: -0.019, warmA: 0.002, warmB: 0.020, turn: 0.14, bounce: 0.085 },
-  grass: { cap: 0.130, depth: 0.26, pale: 0.26, coolA: -0.004, coolB: -0.018, warmA: 0.003, warmB: 0.021, turn: 0.14, bounce: 0.080 },
+  leaves: { cap: 0.120, depth: 0.10, pale: 0.24, coolA: -0.002, coolB: -0.008, warmA: 0.002, warmB: 0.020, turn: 0.14, bounce: 0.085 },
+  grass: { cap: 0.120, depth: 0.10, pale: 0.26, coolA: -0.002, coolB: -0.008, warmA: 0.003, warmB: 0.021, turn: 0.14, bounce: 0.080 },
   sky: { cap: 0.135, depth: 0.22, pale: 0.42, coolA: -0.002, coolB: -0.014, warmA: 0.000, warmB: 0.002, turn: 0.04, bounce: 0.045 },
   brick: { cap: 0.130, depth: 0.26, pale: 0.34, coolA: 0.001, coolB: -0.015, warmA: 0.004, warmB: 0.014, turn: 0.08, bounce: 0.080 },
   denim: { cap: 0.125, depth: 0.32, pale: 0.54, coolA: -0.002, coolB: -0.016, warmA: 0.002, warmB: 0.010, turn: 0.06, bounce: 0.060 },
-  wool: { cap: 0.135, depth: 0.22, pale: 0.32, coolA: -0.002, coolB: -0.014, warmA: 0.003, warmB: 0.013, turn: 0.08, bounce: 0.070 },
+  wool: { cap: 0.150, depth: 0.12, pale: 0.32, coolA: -0.002, coolB: -0.014, warmA: 0.003, warmB: 0.013, turn: 0.08, bounce: 0.070 },
   paper: { cap: 0.055, depth: 0.12, pale: 0.38, coolA: -0.001, coolB: -0.011, warmA: 0.001, warmB: 0.010, turn: 0.05, bounce: 0.035 },
+  // A painted wall is even: any drift of its color reads as stains.
+  wall: { cap: 0.125, depth: 0.16, pale: 0.20, coolA: 0.000, coolB: -0.006, warmA: 0.001, warmB: 0.006, turn: 0.03, bounce: 0.075 },
+  water: { cap: 0.080, depth: 0.04, pale: 0.55, coolA: -0.001, coolB: -0.003, warmA: 0.001, warmB: 0.008, turn: 0.06, bounce: 0.040 },
+  stone: { cap: 0.080, depth: 0.20, pale: 0.30, coolA: -0.001, coolB: -0.012, warmA: 0.002, warmB: 0.011, turn: 0.06, bounce: 0.050 },
   metal: { cap: 0.075, depth: 0.18, pale: 0.68, coolA: -0.002, coolB: -0.015, warmA: 0.002, warmB: 0.011, turn: 0.06, bounce: 0.045 },
 };
 
@@ -496,7 +500,7 @@ function buildMaterialField(photo: HandPhoto, cover: HandCover, natural: HandNat
   }
 
   // Hair, denim, wool, paper, metal, or custom color: gentle organic variation + material micro-texture.
-  const amp = natural === 'paper' || natural === 'metal' ? 0.002 : 0.0045;
+  const amp = natural === 'wall' ? 0 : natural === 'paper' || natural === 'metal' ? 0.002 : 0.0045;
   for (let y = 0; y < gh; y += 1) for (let x = 0; x < gw; x += 1) {
     const i = y * gw + x, detail = clamp((L[i]! - localL[i]!) * 4, -1, 1);
     const u = (rect.x + (x + 0.5) * rect.w / gw) / Math.max(1, photo.width) * 110;
@@ -504,7 +508,7 @@ function buildMaterialField(photo: HandPhoto, cover: HandCover, natural: HandNat
     const n1 = smoothNoise(u / 7, v / 7, 43), n2 = smoothNoise(u / 7, v / 7, 97);
     da[i] = n1 * amp * (0.4 + baseC * 3);
     db[i] = n2 * amp * (0.4 + baseC * 3) + detail * (natural === 'hair' || natural === 'wool' ? 0.005 : 0.002);
-    cMul[i] = 1 + n1 * 0.06 - (natural === 'denim' ? Math.max(0, detail) * 0.18 : 0);
+    cMul[i] = 1 + n1 * (natural === 'wall' ? 0 : 0.06) - (natural === 'denim' ? Math.max(0, detail) * 0.18 : 0);
   }
   return { gw, gh, da, db, cMul, localL };
 }
@@ -582,10 +586,12 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
   const [targetL, rawA, rawB] = rgbToOklab(color[0], color[1], color[2]);
   const rawC = Math.hypot(rawA, rawB);
   const cappedC = rawC > 1e-6 ? phys.cap * Math.tanh(rawC / phys.cap) : 0;
-  const cScale = rawC > 1e-6 ? cappedC / rawC : 0;
+  const { lo, mid, hi } = toneRange(photo, cover);
+  // The same color in less light is as much weaker. In more light it is stronger, which holds for skin and hair (dark skin
+  // in good light came out gray); a floor or a wall that is lighter than its color was painted lighter.
+  const cScale = rawC > 1e-6 ? cappedC / rawC * clamp(mid / Math.max(0.05, targetL), 0.6, natural === 'skin' || natural === 'hair' ? 1.4 : 1) : 0;
   const baseA = rawA * cScale, baseB = rawB * cScale;
 
-  const { lo, mid, hi } = toneRange(photo, cover);
   const halfSpan = Math.max(0.16, (hi - lo) * 0.55);
   const field = buildMaterialField(photo, cover, natural, mid, baseA, baseB);
 
@@ -621,7 +627,7 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
         const mDb = sampleGrid(fDb, gw, gh, uField, vField);
         let cFactor = sampleGrid(fC, gw, gh, uField, vField);
         // Shadows turn deeper (before fading in deep black); true specular highlights turn paler.
-        cFactor *= (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
+        cFactor *= (1 + phys.depth * sh * smooth(0.06, 0.28, L)) * Math.min(1, L / Math.max(0.05, mid)) ** 0.4 * (1 - phys.pale * lt * lt - 0.28 * smooth(0.80, 0.97, L));
         // Hue rotation: cooler in shadows, warmer in lights.
         const angle = (lt - sh) * phys.turn, cos = Math.cos(angle), sin = Math.sin(angle);
         let a = (baseA * cos - baseB * sin) * cFactor + mDa + sh * phys.coolA + lt * phys.warmA;
@@ -644,10 +650,6 @@ export function renderNaturalTintPatch(photo: HandPhoto, rawCover: HandCover, op
             a *= keep; b *= keep;
           }
         }
-        // Subtle adaptation when a very pale or very deep swatch is chosen on a grayscale photo of fixed light.
-        const swatchDepth = clamp((0.62 - targetL) * 0.25, -0.06, 0.08);
-        a *= 1 + swatchDepth; b *= 1 + swatchDepth;
-
         const [r, g, bl] = colorAtLight(Y, a, b);
         const alpha = Math.round(clamp(m * amount * (srcA / 255)) * 255);
         if (alpha > 0) {
@@ -690,7 +692,8 @@ export function quietRestTone(colored: readonly { readonly color: Rgb; readonly 
   if (!(total > 0)) return [0.002, 0.009];
   // Gentle harmony: follow the scene's overall warmth/coolness at quiet, low ambient saturation.
   const avgA = sumA / total, avgB = sumB / total;
-  const rawA = avgA * 0.16 + 0.0015, rawB = avgB * 0.22 + 0.005;
+  // Little red: a gray wall beside skin and a red shirt otherwise turns mauve.
+  const rawA = avgA * 0.04 + 0.0008, rawB = Math.max(0.003, avgB * 0.18 + 0.006);
   const c = Math.hypot(rawA, rawB), maxC = 0.020;
   const k = c > maxC ? maxC / c : 1;
   return [rawA * k, rawB * k];
@@ -717,7 +720,7 @@ export function renderRestOfPhotoPatch(
     const L = Math.cbrt(Y);
     const t = clamp((L - 0.5) / 0.38, -1, 1), sh = Math.max(0, -t), lt = Math.max(0, t);
     const a = ta * (1 - 0.55 * lt) - 0.001 * sh + 0.001 * lt;
-    const b = tb * (1 - 0.55 * lt) - 0.008 * sh + 0.004 * lt;
+    const b = tb * (1 - 0.55 * lt) - 0.003 * sh + 0.003 * lt;
     const [r, g, bl] = colorAtLight(Y, a, b);
     const alpha = Math.round(clamp(rest * amount * (srcA / 255)) * 255);
     if (alpha > 0) {
