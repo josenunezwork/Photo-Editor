@@ -5,8 +5,6 @@
  * and hands it to `fillTexture`; where it is missing (no SIMD, no file, no memory) the fill runs without it. Every call
  * gets an instance of its own, because linear memory cannot shrink and each level needs far more than the one before.
  */
-import { settleByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
-
 export interface LevelArrays {
   readonly width: number;
   readonly height: number;
@@ -138,7 +136,6 @@ export function textureFillNative(module: WebAssembly.Module): TextureFillNative
       const at = run.put(membrane);
       run.wasm.solve_membrane(at, run.put(mask), width, height, run.put(source ?? null));
       run.take(at, membrane);
-      settleByteHealMembrane(membrane, mask, width, height, source);
       return true;
     }, false),
   };
