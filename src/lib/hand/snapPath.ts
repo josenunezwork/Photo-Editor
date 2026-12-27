@@ -26,8 +26,9 @@ export interface SnappedPath {
 
 const CBRT_N = 4096;
 const CBRT = Float32Array.from({ length: CBRT_N + 2 }, (_, i) => Math.cbrt(Math.min(1, i / CBRT_N)));
+/** Close to black the root is too steep for a table. */
 const cbrtFast = (v: number): number => {
-  if (!(v > 0)) return 0;
+  if (v < 0.004) return Math.cbrt(v);
   if (v >= 1) return 1;
   const f = v * CBRT_N, i = f | 0;
   return CBRT[i]! + (CBRT[i + 1]! - CBRT[i]!) * (f - i);
