@@ -20,7 +20,7 @@ const keepingBand = { ...base, waiting: ready, keeping: { done: 2, total: 5, sto
 
 function handlers(): { [K in keyof ProjectStatusBandHandlers]-?: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
-    onExportChanged: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
+    onExportChanged: vi.fn(), onShowTodo: vi.fn(), onRetryExport: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
     onShowProposal: vi.fn(), onOpenLooks: vi.fn(), onQuickExport: vi.fn(), onPauseRun: vi.fn(), onStopRun: vi.fn(), onLookThrough: vi.fn() };
 }
 const primary = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary]')!;

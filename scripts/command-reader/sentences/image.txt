@@ -2909,3 +2909,129 @@ make a color version of this monochrome photo
 from gray to color please
 i would like the old class photo in color
 add realistic colors to the vintage photo
+
+# editor.image.crop-to-box
+crop to box
+crop by pixel numbers
+crop the photo to exact coordinates
+cut out the box at x 200 y 100 that is 800 wide and 600 high
+crop with x, y, width and height
+i know the pixel position, crop exactly there
+crop starting at pixel 50 from the left and 80 from the top
+keep only the area from x 0 to 1200 and y 300 to 900
+type in the numbers for the crop
+crop to 640 by 480 beginning at 100, 40
+i have the coordinates of the part i need
+exact pixel crop
+cut the picture at these pixel coordinates
+use numbers for the crop box
+the crop should start at 320 across and 240 down
+make a crop box with exact pixel values
+crop region 10 20 300 400
+the designer gave me x and y and a size, crop to that
+let me enter left, top, width and height for the crop
+crop by coordinates
+cut a 500 by 500 pixel box out of the photo at position 250, 250
+take away everything outside these coordinates
+crop precise to the pixel
+could you please crop to the box at 40, 60 with a width of 900 and a height of 700
+i would like to crop with coordinates instead of dragging
+crop box by numbers
+crop the top left 1000 by 800 pixels
+crop at pixel offset 128
+cut box from pixel 100 to pixel 700
+crop cordinates pls
+corp to box
+crop box exact pixels
+please do the cut of photo by x y numbers
+only the pixel box at 15, 30 should stay
+crop rectangle given in pixels
+i measured the area, it begins at 412 and 96, crop to it
+crop the screenshot to x 0, y 88, 1440 by 812
+the same crop box as last time, 600 600 1200 1200
+position and size are known, cut the photo to it
+crop to the pixel box around the label
+
+# editor.image.crop-to-shape
+crop to shape
+crop to a ratio
+crop to aspect ratio
+crop the photo to one of the named shapes
+pick a crop shape and cut the photo to it
+cut to ratio
+cut it to a standard shape
+crop to a given shape and keep the top
+crop to a ratio and keep the left side
+choose the aspect ratio for the crop
+which crop shapes are there
+give me the list of crop ratios
+crop to a common photo format
+change the aspect ratio by cropping
+the shape of the picture should change, cut what is too much
+crop to a fixed proportion
+make the crop fit a certain ratio, anchored at the bottom
+crop shape with the anchor in the center
+cut the photo to the right proportions
+crop into another shape
+the website wants a certain aspect ratio, crop it to that
+i need a different aspect ratio for the crop
+could you please crop to a ratio i choose
+would you crop this to another aspect ratio, thanks
+change proportions of the crop
+crop to proportions
+set an aspect ratio and crop
+crop by ratio
+crop to shap
+crop aspect ratoi
+please to cut the photo in a shape with ratio
+crop to preset shape
+use a preset ratio to crop from the top
+crop everything to the same shape
+crop to the shape for prints
+crop to one of your ready made shapes
+trim the photo to an aspect ratio
+the crop needs a set ratio, start from the upper edge
+ratio crop
+cut the picture to a set ratio, keep the lower part
+
+# editor.image.rotate-by-angle
+rotate by angle
+rotate image by angle
+rotate the photo by 5 degrees
+turn the picture by 12 degrees
+rotate it 45 degrees
+turn it 30 degrees clockwise
+rotate the whole image 7.5 degrees counterclockwise
+turn the photo by a number of degrees
+type in an angle and rotate the photo
+rotate by an exact angle
+let me enter the degrees to turn the photo
+rotate the picture by minus 3 degrees
+turn the image 2 degrees to the right
+turn the photo 15 degrees to the left
+rotate the image by a custom angle
+any angle rotation
+rotate arbitrary
+free rotation of the picture with a number
+turn the picture by 60 degrees and keep the corners
+rotate 10 degrees and cut the empty corners away
+i want to rotate the photo but not by 90
+rotate the whole picture a third of a right angle
+give the photo a slant of 20 degrees
+tilt the whole photo by 8 degrees on purpose
+could you please rotate the photo 25 degrees
+would you turn this picture 135 degrees for me
+rotate with an angle of my choice
+exact rotation in degrees
+rotate canvas by angle
+rotate photo degrees
+rotate 1.5 degrees
+turn 33 degrees
+rotat by angle
+rotate 4 degres pls
+please to turn the photo with angle of 18
+set the rotation angle of the image
+the picture should be turned by exactly 6 degrees
+turn the poster photo 40 degrees and keep everything visible
+rotate picture 22 degrees anticlockwise
+custom rotation

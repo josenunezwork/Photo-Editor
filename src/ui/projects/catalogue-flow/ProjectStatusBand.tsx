@@ -263,6 +263,8 @@ export interface ProjectStatusBandHandlers {
   readonly onStopExport: () => void;
   readonly onExport: () => void;
   readonly onExportChanged: () => void;
+  /** Filters the grid to the untouched `todo` photos when no finished photo changed since the last export. */
+  readonly onShowTodo?: () => void;
   /** Retries only the remaining failed/skipped photos from a partial or stopped export. */
   readonly onRetryExport?: () => void;
   readonly onDismissNewPhotos: () => void;
@@ -438,7 +440,7 @@ export function CatalogueInlineNotice({
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function ProjectStatusBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, notice = null, noticeKey = 0, onNoticeDone, handlers }: {
+export function ProjectStatusBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, exportFiles = null, showChanged = null, showingTodo = false, notice = null, noticeKey = 0, onNoticeDone, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -459,6 +461,8 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   readonly exportFiles?: CatalogueExportFiles | null;
   /** Quiet "Show Changed" / "Show All" toggle beside the changed-since-export line. */
   readonly showChanged?: CatalogueShowChanged | null;
+  /** True while the grid is narrowed to `todo` photos, so the band's Show Them button toggles back with Show All. */
+  readonly showingTodo?: boolean;
   /** Short polite notice (e.g. after Undo), right-aligned before the controls; fades out after ~4 s. */
   readonly notice?: string | null;
   /** Monotonic key so repeated notices with identical text restart the 4 s timer. */
@@ -511,7 +515,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
   const checks = model.secondaryChecks;
   const filesShown = exportFiles && LAST_EXPORT_STAGES.has(model.stage) ? exportFiles : null;
-  const showChangedShown = showChanged && model.stage === 'changed-since-export' ? showChanged : null;
+  const showChangedShown = showChanged && model.stage === 'changed-since-export' && primary?.kind !== 'show-todo' ? showChanged : null;
   const lineLinks = Boolean(checks || filesShown || showChangedShown);
   // Beside the suggested look the band has no headline, only a note or a follow-up.
   const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
@@ -527,6 +531,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   // An Export that sends more than results says so beside the button, in its hint and in its name.
   const quickSplit = quick?.split ?? null;
   const quickWords = quick ? [quickSplit, quick.summary].filter(Boolean).join(' · ') : '';
+  const todoButtonLabel = primary?.kind === 'show-todo' && showingTodo ? COPY.showAll : primary?.label;
   const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickWords), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
@@ -534,7 +539,8 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
     {...busyRefusal(primaryDisabled || exportIsHeld, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
     // The tooltip is for the reason a held button gives; with none it would only repeat the label under the pointer.
     : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
+    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : todoButtonLabel ?? primary.label, heldReason)}
+    aria-pressed={primary.kind === 'show-todo' ? showingTodo : undefined}
     data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
     data-catalogue-band-retry-export={primary.kind === 'export' && primary.retryRemaining ? 'true' : undefined}
     data-project-method-review-open={(primary.kind === 'waiting' || runView) && waitingDestination?.kind === 'review' ? 'true' : undefined}
@@ -554,6 +560,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
           else handlers.onExport();
           return;
         case 'export-changed': handlers.onExportChanged(); return;
+        case 'show-todo': handlers.onShowTodo?.(); return;
         case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.count); return;
         case 'stop-keep': handlers.onStopKeep?.(); return;
         case 'stop':
@@ -564,7 +571,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
         case 'open-looks': handlers.onOpenLooks?.(); return;
         case 'look-through': handlers.onLookThrough?.(primary.jobId, event.currentTarget); return;
       }
-    }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
+    }}>{runView ? PROJECT_CARD_COPY.viewWaiting : todoButtonLabel ?? primary.label}</button></Tooltip> : null;
   // Quiet Pause control beside Stop during a live run when the host wires onPauseRun.
   const pauseButton = primary?.kind === 'stop' && !runView && handlers.onPauseRun ? (
     <button
@@ -634,7 +641,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
         {keepSecond}
         {/* After the export that starts at once, and no narrower than Stop Export: when an export or an import ends, this
             is what lands under a press aimed at Stop, and it only opens the dialog. */}
-        {quick || exportsRemaining ? <Tooltip content={primaryDisabledReason ?? (quick ? COPY.exportChangeLabel : null)} open={quick || primaryDisabledReason !== null ? undefined : false} side="top">
+        {quick || exportsRemaining || primary?.kind === 'show-todo' ? <Tooltip content={primaryDisabledReason ?? (quick ? COPY.exportChangeLabel : null)} open={quick || primaryDisabledReason !== null ? undefined : false} side="top">
           <button type="button" aria-label={refusedProjectControlName(quick ? COPY.exportChangeLabel : COPY.exportPhotos, primaryDisabledReason)} className={`${GHOST} min-w-24`}
             data-catalogue-band-export-change="true"
             {...busyRefusal(primaryDisabled, primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport)}>{quick ? COPY.exportChange : COPY.exportPhotos}</button>
