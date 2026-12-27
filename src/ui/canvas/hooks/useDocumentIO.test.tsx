@@ -3959,6 +3959,23 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(feedback.current.readAttempt()).toBeNull();
   });
 
+  it('reports an inactive tab opened from a file via readProjectSaveDestination(tabId)', () => {
+    const { ports, result } = mount();
+    const inactiveDoc = createBlankDocument(8, 8, 'Inactive');
+    const file = chosenFile('inactive.gates');
+    ports.documentTabsRef.current = [
+      ...ports.documentTabsRef.current,
+      sessionTab('inactive', { ...ports.documentTabsRef.current[0]!.session!, document: inactiveDoc, savedProjectName: 'inactive.gates' }),
+    ];
+    ports.documentFileHandlesRef.current.set('inactive', file.handle);
+    ports.documentFileHandleDocumentsRef.current.set('inactive', inactiveDoc);
+
+    expect(result.current.readProjectSaveDestination().kind).toBe('download');
+    expect(result.current.readProjectSaveDestination('inactive')).toMatchObject({
+      tabId: 'inactive', documentId: inactiveDoc.id, kind: 'opened-file', openedFileName: 'inactive.gates',
+    });
+  });
+
   it('writes a project photo as a separate copy without marking its edits saved', async () => {
     const file = chosenFile();
     picker.mockResolvedValue(file.handle);

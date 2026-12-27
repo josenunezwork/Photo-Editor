@@ -28,7 +28,7 @@ website, a shop, a print or a friend. You usually do both.
   than Chrome and Edge cannot do that and download a new file instead.
 
 To have a file to keep somewhere else or send on, choose **File ▸ More Saving ▸ Save Project File**, or **Save Project As…** for a name of
-your own (**Save a Copy as File…** for a photo from a project). **File ▸ More Saving ▸ Save All** saves every open photo.
+your own (**Save a Copy as File…** for a photo from a project). **File ▸ More Saving ▸ Save All** saves every open photo; when two or more have no project yet, it asks whether to keep them together in one project or save one each.
 
 If your photo has 16 bits per color, as some TIFF and RAW files do, **Projects** and files both keep them. When there is no room
 for that, **Projects** keeps 8 and the app says so: save it as a file then.
