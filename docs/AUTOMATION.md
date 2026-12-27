@@ -53,8 +53,8 @@ Find, read, run: this works for every command of the menus. What you read in the
 
 | Field | Means |
 | --- | --- |
-| `enabled`, `disabledReason` | Whether it can run now and, if not, why |
-| `parameters` | The values it takes without opening a window, with their limits. Give every required one (fields marked `optional`, or with a `default`, may be left out). A value outside the limits is refused, not corrected. `text` is shown as it is and never opened or run; `layer` counts from the top of the Layers panel, 0 is the chosen one; `number` for an adjustment counts from the newest, starting at 1 |
+| `enabled`, `disabledReason` | Whether it can run now and, if not, why, often with the command that helps |
+| `parameters` | The values it takes without opening a window, with their limits. Give every one that is neither marked `optional` nor has a `default`; what you leave out takes that `default`, or is as the command's own window starts, and a refusal says when it is needed after all. A value outside the limits is refused, not corrected, and the refusal names it. `text` is shown as it is and never opened or run; `layer` counts from the top of the Layers panel, 0 is the chosen one; `number` for an adjustment counts from the newest, starting at 1 |
 | `requiresInput` | Without `parameters`, it opens a window for a person. Add `allowUi: true` only when somebody sits there |
 | `requiresConfirmation` | It deletes something, or it reaches outside the editor (files, downloads, the clipboard). Add `confirmed: true` only when the person has said yes |
 
@@ -83,7 +83,7 @@ exported picture.
 
 | For | Functions |
 | --- | --- |
-| What is open | `getStatus()`: photo, size, top-down `layers` (up to 100), `activeLayer.adjustments` (newest first), selection, Undo steps; use `editor.layer.choose-layer` (`number`) and `editor.layer.choose-layers` (`from`, `to`) to switch layers without adding History |
+| What is open | `getStatus()`: photo, size, top-down `layers` (up to 100), `activeLayer.adjustments` (newest first; `changes` says whether one works on the whole layer or only on the area that was selected), selection, Undo steps; use `editor.layer.choose-layer` (`number`) and `editor.layer.choose-layers` (`from`, `to`) to switch layers without adding History |
 | Pictures in | `openImageDataUrl({ dataUrl, name, mode })` with a PNG, JPEG or WebP; `mode` is `open` for a new tab or `place` for a layer. `createBlankDocument({ width, height, name })` |
 | Light and color | `correctPhotoTone(policy)`: measures the photo, corrects within the limits you set, and says what it left alone |
 | Recipes | `listRecipes()`, `validateRecipe(recipe)`, `runRecipeById(id, values)`, `runRecipeJson(json, values)`, `runRecipeVariantsById(id, jobs)`, `importRecipeJson(json)`; `values` fills in the recipe's words |

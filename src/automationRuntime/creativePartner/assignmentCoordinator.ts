@@ -29,7 +29,7 @@ import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, wid
 import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, tasteProbesInSlotOrderV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
-import { onlyTakesBackV1 } from './draftUndoStep';
+import { describePrunedCompoundStepV1, interpretDirectDraftV1, onlyTakesBackV1, pruneCompoundDraftStepV1 } from './draftUndoStep';
 import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1, withdrawAssignmentPublicationReviewV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
@@ -671,9 +671,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   // ── 5. Assignment run ──────────────────────────────────────────────
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
+    let backReferenced = false;
     if (mode.kind === 'text' && !directGraph && attempt.origin === 'local') {
-      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse());
-      if (asked !== input.text) input = { ...input, text: asked };
+      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse(), { unkeptCount: steps.length - keptDepth });
+      if (asked !== input.text) { input = { ...input, text: asked }; backReferenced = true; }
     }
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
@@ -734,15 +735,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const previousBrief = state.view.brief;
       update({ execution: 'interpreting' });
       if (!current(attempt)) return;
-      const interpreted = directGraph ? { code: 'interpreted' as const, graph: directGraph, brief: Object.freeze({ ...initialBrief,
-        clauses: Object.freeze(initialBrief.clauses.map((clause) => {
-          const compatible = directGraph.operations.filter((item) => item.kind === clause.operation?.kind && item.scope.kind === clause.scope.kind
-            && (item.scope.kind !== 'region' || clause.scope.kind === 'region' && item.scope.regionId === clause.scope.regionId));
-          const matched = compatible.length === 1 ? compatible[0] : null;
-          if (!matched) return clause;
-          const { instanceId: _instanceId, scope: _scope, ...operation } = matched;
-          return Object.freeze({ ...clause, operation, assessment: 'unattempted' as const });
-        })) }) } : await options.stages.interpret(request, signal);
+      const prunedCompound = backReferenced && !directGraph && attempt.origin === 'local' && unkeptStep()
+        ? pruneCompoundDraftStepV1(input.text, writeCreativeAssignmentGraphV1(unkeptStep()!.before), startGraph, initialBrief) : null;
+      const interpreted = interpretDirectDraftV1(directGraph, prunedCompound, initialBrief) ?? await options.stages.interpret(request, signal);
       if (!await boundary(attempt)) return;
       if (interpreted.code === 'refused') {
         if (interpreted.reason === 'clause-budget' && talk && attempt.origin === 'local') {
@@ -899,6 +894,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
+          } else if (prunedCompound && steps.length > keptDepth) {
+            const described = describePrunedCompoundStepV1({ pruned: prunedCompound, resolvedText: input.text, beforeGraph, settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion, markedRegion: options.isMarkedObjectRegion });
+            steps[steps.length - 1] = mapDraftStep({ basis: Object.freeze({ before: described.basisBefore, after: settledGraph, wordings: Object.freeze([prunedCompound.keptWording]) }), before: prunedCompound.stepBefore, reference: settledGraph, after: settledGraph, percent: 100, text: input.text, ...(described.takesBack ? { takesBack: true } : {}) }, stepProgram);
+            reply = described.reply;
           } else {
             const back = onlyTakesBackV1(input.text, beforeGraph, settledGraph, steps.slice(keptDepth).flatMap(step => [step.before, step.after]).map(writeCreativeAssignmentGraphV1));
             if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {

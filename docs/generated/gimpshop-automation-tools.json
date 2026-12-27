@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T05:35:38.817Z",
+  "generatedAt": "2026-12-27T06:05:50.425Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14451,7 +14451,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           }
         ],
         "editor.edit.change-words-in-photo": [
@@ -14513,7 +14514,8 @@
             "integer": true,
             "max": 100,
             "min": 0,
-            "name": "groundHeight"
+            "name": "groundHeight",
+            "optional": true
           }
         ],
         "editor.image.sky": [
@@ -14869,25 +14871,8 @@
             "name": "words"
           },
           {
-            "integer": true,
-            "kind": "number",
-            "max": 2000,
-            "min": 6,
-            "name": "size"
-          },
-          {
             "kind": "color",
             "name": "color"
-          },
-          {
-            "kind": "enum",
-            "name": "align",
-            "options": [
-              "left",
-              "center",
-              "right",
-              "justify"
-            ]
           },
           {
             "kind": "enum",
@@ -14905,6 +14890,25 @@
             ]
           },
           {
+            "integer": true,
+            "kind": "number",
+            "max": 2000,
+            "min": 6,
+            "name": "size",
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "align",
+            "options": [
+              "left",
+              "center",
+              "right",
+              "justify"
+            ],
+            "optional": true
+          },
+          {
             "kind": "enum",
             "name": "font",
             "options": [
@@ -14914,7 +14918,8 @@
               "Display",
               "Condensed",
               "Handwriting"
-            ]
+            ],
+            "optional": true
           }
         ],
         "editor.layer.words-on-photo": [
@@ -15387,7 +15392,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           }
         ],
         "editor.image.content-aware-scale": [
@@ -15434,7 +15440,8 @@
               "bottom-left",
               "bottom",
               "bottom-right"
-            ]
+            ],
+            "optional": true
           }
         ],
         "editor.image.crop-to-box": [
@@ -15457,7 +15464,8 @@
             "kind": "number",
             "max": 16384,
             "min": 1,
-            "name": "width"
+            "name": "width",
+            "about": "in the photo's own pixels; nothing is scaled. For an exact final size, crop to that shape first, then run editor.image.image-size"
           },
           {
             "integer": true,
@@ -15559,7 +15567,8 @@
           },
           {
             "kind": "color",
-            "name": "color"
+            "name": "color",
+            "optional": true
           },
           {
             "kind": "enum",
@@ -15568,22 +15577,26 @@
               "normal",
               "multiply",
               "screen"
-            ]
+            ],
+            "optional": true
           },
           {
             "integer": true,
             "kind": "number",
             "max": 100,
             "min": 1,
-            "name": "opacity"
+            "name": "opacity",
+            "optional": true
           },
           {
             "kind": "boolean",
-            "name": "preserveTransparency"
+            "name": "preserveTransparency",
+            "optional": true
           },
           {
             "kind": "boolean",
-            "name": "onNewLayer"
+            "name": "onNewLayer",
+            "optional": true
           }
         ],
         "editor.layer.duplicate-layer-with-options": [
