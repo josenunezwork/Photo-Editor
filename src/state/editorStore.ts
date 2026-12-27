@@ -1061,7 +1061,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
-  applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
+  applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string, marqueeShape?: ToolOptionsState['marqueeShape']) => void;
   /** A keyed run (`coalesceKey`) merges into one History entry that undoes to `undoDocument`, the run's start. */
   setSelectionDirect: (
     selection: Selection | null,
@@ -6085,7 +6085,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentMutationAllowed();
       set({ activeEditTarget: target });
     },
-    applySelection: (selection, mode, label = 'Change selection') => {
+    applySelection: (selection, mode, label = 'Change selection', marqueeShape) => {
       flushPendingRasterCommit();
       const before = get().document;
 
@@ -6099,7 +6099,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
       const after = setDocumentSelection(before, combined);
       const command = selectionHistoryCommand(label, before, after);
-      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, marqueeShape ?? get().toolOptions.marqueeShape), before, after);
       executeCommand(command);
     },
     setSelectionDirect: (selection, label = 'Change selection', options) => {

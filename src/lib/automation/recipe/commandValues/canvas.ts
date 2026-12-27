@@ -3,10 +3,12 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { CANVAS_ANCHORS, RESAMPLE_ITEMS } from '@/lib/document/canvasWindowChoices';
 import { FILL_BLENDS, FILL_OPACITY, FILL_WITH, TRIM_BASES, TRIM_TOLERANCE } from '@/lib/document/fillAndTrimChoices';
 import { MULTI_LAYER_MERGE_MAX_INPUTS } from '@/lib/multiLayerMerge';
+import { CROP_PRESETS } from '@/tools/cropPresets';
 
 const yesOrNo = (name: string): EditorCommandParamSpec => Object.freeze({ kind: 'boolean', name });
 const choice = (name: string, options: readonly string[]): EditorCommandParamSpec => Object.freeze({ kind: 'enum', name, options: Object.freeze([...options]) });
 const whole = (name: string, min: number, max: number): EditorCommandParamSpec => Object.freeze({ integer: true, kind: 'number', max, min, name });
+const real = (name: string, min: number, max: number): EditorCommandParamSpec => Object.freeze({ integer: false, kind: 'number', max, min, name });
 const SIDES = [whole('width', 1, MAX_PROJECT_DIMENSION), whole('height', 1, MAX_PROJECT_DIMENSION)];
 
 /** What fills the space Canvas Size adds: nothing, or the command's `color`. */
@@ -15,6 +17,10 @@ export const CANVAS_COMMAND_FILLS = ['transparent', 'color'] as const;
 export const TRIM_COMMAND_BASES = ['automatic', ...TRIM_BASES] as const;
 /** `detail` is Image Size's Detail as the window sets it, for a photo that grows. */
 export const IMAGE_SIZE_COMMAND_PIXELS = [...RESAMPLE_ITEMS.map((item) => item.value), 'detail'] as const;
+/** Every named crop shape from `CROP_PRESETS`, without Free. */
+export const CROP_COMMAND_SHAPES = Object.freeze(CROP_PRESETS.filter((preset) => preset.value !== 'free').map((preset) => preset.value));
+/** What happens to the corners when turning by an arbitrary angle: cut them away, or keep the whole turned photo with empty corners. */
+export const ROTATE_COMMAND_CORNERS = ['crop', 'keep'] as const;
 
 /** The values of the commands that change the photo's frame, its size, its guides and its fill, by command id. */
 export const CANVAS_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
@@ -22,6 +28,10 @@ export const CANVAS_COMMAND_VALUES: Readonly<Record<string, readonly EditorComma
   'editor.image.image-size': [...SIDES, yesOrNo('keepShape'), choice('pixels', IMAGE_SIZE_COMMAND_PIXELS)],
   'editor.image.canvas-size': [...SIDES, choice('anchor', CANVAS_ANCHORS), choice('fill', CANVAS_COMMAND_FILLS), { kind: 'color', name: 'color' }],
   'editor.image.content-aware-scale': SIDES,
+  'editor.image.crop-to-shape': [choice('shape', CROP_COMMAND_SHAPES), choice('place', CANVAS_ANCHORS)],
+  'editor.image.crop-to-box': [whole('x', 0, MAX_PROJECT_DIMENSION), whole('y', 0, MAX_PROJECT_DIMENSION), ...SIDES],
+  // Positive `degrees` turns clockwise, negative turns counter-clockwise.
+  'editor.image.rotate-by-angle': [real('degrees', -180, 180), choice('corners', ROTATE_COMMAND_CORNERS)],
   'editor.image.trim': [
     choice('basis', TRIM_COMMAND_BASES), whole('tolerance', TRIM_TOLERANCE.min, TRIM_TOLERANCE.max), whole('margin', 0, MAX_PROJECT_DIMENSION),
     yesOrNo('top'), yesOrNo('right'), yesOrNo('bottom'), yesOrNo('left'),

@@ -464,6 +464,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The windows above, run by a program that brings the values along (`commandValues/look.ts`). Each loads its own part.
   'menu-rare-look-commands': ['src/ui/canvas/look-commands-lazy/lookCommands.ts'],
+  // Crop to Shape, Crop to Box and Rotate Image by Angle when a program gives their values (`commandValues/canvas.ts`).
+  'menu-rare-crop-commands': ['src/ui/dialogs/cropGeometryCommands.ts'],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
   // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
