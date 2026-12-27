@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
+import { EVERYDAY_OBJECT_WORDS } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { askEngineOpenLabel, askEngineOpenTarget } from './askEngineOpenRoute';
 import { askClarificationOptions } from './askExperienceHelpers';
@@ -74,6 +75,7 @@ describe('askNamesUnreadObjectV1', () => {
       'make the basket pop', 'make the basket pop more', 'make the basket stand out', 'make the trash can blue']) {
       expect(askNamesUnreadObjectV1(words), words).toBe(true);
     }
+    expect(EVERYDAY_OBJECT_WORDS.filter(word => !askNamesUnreadObjectV1(`make the ${word} pop more`) || askClarificationOptions(`make the ${word} pop more`, null) !== null)).toEqual([]);
     expect(askClarificationOptions('make the basket pop more', null)).toBeNull();
   });
 

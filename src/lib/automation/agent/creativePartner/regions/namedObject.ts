@@ -16,7 +16,8 @@ import type { SubjectRecolorRequest } from './subjectRecolor';
  * Left out on purpose: words `SUBJECT_PRODUCT_NOUN_SOURCE` already serves (so main's reader keeps their behavior
  * everywhere), color names ("orange", "peach", "coffee"), words with another meaning in a request ("iron", "can",
  * "light", "scale", "train"), surfaces and structures things stand or hang on ("table", "floor", "wall", "bed",
- * "house"), clothing a person may wear, parts of a product ("cap", "hat", "label", "cushion", "shelf"), and plurals,
+ * "house"), clothing a person may wear, parts or marks on a product ("cap", "hat", "label", "badge", "cushion",
+ * "shelf"), words `spellingRepair.ts` currently rewrites ("couch", "pouch", "stroller", "flower"), and plurals,
  * which name several things.
  */
 const EVERYDAY_OBJECT = [
@@ -26,21 +27,21 @@ const EVERYDAY_OBJECT = [
   'chair|armchair|stool|sofa|bench|package|basket|crate|book|notebook|pen|pencil',
   'phone|laptop|camera|headphones|earbuds|speaker|keyboard|toaster|blender|toy|doll|ball|guitar|bike|bicycle',
   'ring|necklace|bracelet|earrings|perfume|lipstick|soap|sandals|slippers|trainers|wallet|purse|suitcase|umbrella|helmet',
-  'bucket|bin|dustbin|broom|mop|hanger|mirror|blanket|duvet|quilt|towel|mattress|crib|cradle|dresser|wardrobe|bookcase|bookshelf|nightstand|ottoman|footstool|beanbag|highchair|couch|settee|loveseat|recliner|chandelier|sconce|lampshade|candlestick|ladder|toolbox|hammer|screwdriver|wrench|flashlight|heater|radiator|vacuum|fridge|refrigerator|oven|stove|microwave|dishwasher|bathtub|toilet|faucet',
+  'bucket|bin|dustbin|broom|mop|hanger|mirror|blanket|duvet|quilt|towel|mattress|crib|cradle|dresser|wardrobe|bookcase|bookshelf|nightstand|ottoman|footstool|beanbag|highchair|settee|loveseat|recliner|chandelier|sconce|lampshade|candlestick|ladder|toolbox|hammer|screwdriver|wrench|flashlight|heater|radiator|vacuum|fridge|refrigerator|oven|stove|microwave|dishwasher|bathtub|toilet|faucet',
   'pan|pot|saucepan|wok|casserole|tray|saucer|goblet|pitcher|carafe|decanter|thermos|canister|lunchbox|knife|fork|spoon|ladle|spatula|whisk|grater|corkscrew|napkin|coaster|mixer|juicer',
   'flowerpot|planter|wheelbarrow|shovel|spade|rake|hose|birdhouse|hammock|deckchair|parasol|grill|barbecue|tent|gnome|fountain|statue|sculpture|bouquet|wreath',
   'kennel|cage|aquarium|saddle|leash',
   'cake|cupcake|muffin|pie|loaf|bagel|croissant|donut|doughnut|cookie|pizza|burger|sandwich|salad|apple|banana|pear|avocado|carrot|pineapple|coconut|watermelon|smoothie|cocktail',
-  'pouch|tote|satchel|briefcase|duffel|parcel|envelope|gift|keychain|padlock|badge|brooch|bangle|pendant|goggles|dumbbell|kettlebell|racket|skateboard|surfboard|scooter|kayak|dispenser|toothbrush|hairbrush|comb|razor|diffuser|notepad|stapler|scissors|paintbrush|easel|globe|calculator',
+  'tote|satchel|briefcase|duffel|parcel|envelope|gift|keychain|padlock|brooch|bangle|pendant|goggles|dumbbell|kettlebell|racket|skateboard|surfboard|scooter|kayak|dispenser|toothbrush|hairbrush|comb|razor|diffuser|notepad|stapler|scissors|paintbrush|easel|globe|calculator',
   'smartphone|cellphone|tablet|monitor|computer|printer|router|charger|drone|tripod|projector|television|tv|radio|turntable|microphone|earphones|headset|webcam|smartwatch|joystick',
-  'teddy|puzzle|kite|balloon|robot|dollhouse|stroller|pram|frisbee|piano|violin|cello|drum|flute|trumpet|saxophone|ukulele|harp|accordion',
+  'teddy|puzzle|kite|balloon|robot|dollhouse|pram|frisbee|piano|violin|cello|drum|flute|trumpet|saxophone|ukulele|harp|accordion',
   'truck|van|bus|motorcycle|motorbike|boat|canoe|trailer|tractor|helicopter|airplane|caravan|wagon|cart',
 ].join('|');
 export const EVERYDAY_OBJECT_WORDS: readonly string[] = EVERYDAY_OBJECT.split('|');
 /** What a thing is made of or for: "the coffee teacup" is still the whole teacup, and "coffee" is not its colour. */
 const KIND = new RegExp('^(?:wood|wooden|metal|steel|leather|ceramic|porcelain|glass|plastic|paper|cardboard|fabric|canvas|wicker|rubber'
   + '|coffee|tea|water|wine|desk|floor|kitchen|office|garden|travel|storage|gift|toy|teddy'
-  + '|frying|trash|flower|watering|rocking|deck|dog|cat|fish|bird|food|ice|cutting|cake|washing|record|picture|yoga)$', 'u');
+  + '|frying|trash|watering|rocking|deck|dog|cat|fish|bird|food|ice|cutting|cake|washing|record|picture|yoga)$', 'u');
 const OBJECT = `(?:the|this|that|my|our) (?<words>(?:\\p{L}+ ){0,3})(?<noun>${EVERYDAY_OBJECT})`;
 const AMOUNT = '(?:a little|a bit|slightly)';
 const LOOKS = [
