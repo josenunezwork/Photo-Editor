@@ -5,10 +5,13 @@
  *
  *   npx vite-node scripts/score/face.ts -- --url http://127.0.0.1:8277/
  *   … --half work | count          one half (look at pictures of the work half only)
+ *   … --half fresh                 the 24 newer cases instead of the forty
  *   … --only <regex|idx,idx>       filter by regex (id, kind, tool, photo) or 0-based indices
  *   … --pictures <folder>          save side-by-side contact sheets (damaged | result | truth) + cases.json
  *   … --read <folder>              re-score an earlier run's cases.json without running the browser
  *   … --pages 2                    parallel browser contexts (default 2)
+ *   … --patience 3                 waits this many times longer, for a Mac that is busy with other work
+ *   … --sheet 1100                 longest side of each picture on the contact sheets (default 520)
  *
  * Ends with one line of JSON: {"area":"touching up a face","of":...,"right":...,"wrong":...,"stopped":...}
  */
@@ -23,7 +26,7 @@ import { assertAllowedPath, saveHandImage } from '../hand/io';
 import { ports } from '../hand/ports';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { loadJpegWasmEncoder, jpegWasmMode } from '../marketplaceBatch/jpegWasmEncoder';
-import { FACE_CASES, FACES, type FaceCase } from './faceCases';
+import { FACE_CASES, FACES, FRESH_FACE_CASES, type FaceCase } from './faceCases';
 import { complaintOf, measureFace, type FaceMetrics } from './faceMeasure';
 import { faceSceneOf, type FaceScene, type PixelBox } from './faceScene';
 
@@ -39,6 +42,7 @@ const pictures = option('--pictures');
 const earlier = option('--read');
 const PAGES = Math.max(1, Number(option('--pages') ?? 2));
 const READ_EDGE = 2400;
+const PATIENCE = Math.max(1, Number(option('--patience') ?? 1)), SHEET = Math.max(200, Number(option('--sheet') ?? 520));
 
 if (pictures) assertAllowedPath(pictures);
 if (earlier) assertAllowedPath(earlier);
@@ -75,7 +79,7 @@ async function saveContactSheet(file: string, one: FaceCase, scene: FaceScene, r
         y1: Math.min(truth.height, faultBox.y1 + Math.round(faceWidthPx * 0.16)),
       };
   const cw = Math.max(1, focus.x1 - focus.x0), ch = Math.max(1, focus.y1 - focus.y0);
-  const by = Math.max(1, Math.max(cw, ch) / 520);
+  const by = Math.max(1, Math.max(cw, ch) / SHEET);
   const pw = Math.max(1, Math.floor(cw / by)), ph = Math.max(1, Math.floor(ch / by)), gap = 8;
   const outW = 3 * pw + 2 * gap, out = new Uint8ClampedArray(outW * ph * 4).fill(255);
   const photos = [damaged, result, truth];
@@ -129,6 +133,7 @@ async function runLevelCase(one: FaceCase, index: number): Promise<FaceOutcome> 
 
 const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  ms *= PATIENCE;
   return Promise.race([
     promise.finally(() => { if (timer !== undefined) clearTimeout(timer); }),
     new Promise<never>((_, reject) => {
@@ -224,13 +229,13 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
       await page.getByRole('menuitem', { name: 'Clean Up' }).hover();
       await page.getByRole('menuitem', { name: /Touch Up Portrait/i }).click();
       const overlay = page.locator('[data-touch-up-canvas]');
-      const ready = await overlay.waitFor({ timeout: 25_000 }).then(() => true).catch(() => false);
+      const ready = await overlay.waitFor({ timeout: 25_000 * PATIENCE }).then(() => true).catch(() => false);
       if (!ready) {
         note = 'dialog did not find skin';
         await page.keyboard.press('Escape').catch(() => undefined);
       } else {
         // Turn off Spots and Shine so touch-up-eyes measures only Under the Eyes (and Keep stays disabled until eyes finish laying).
-        await page.waitForFunction(() => !document.querySelector('[role="dialog"] [aria-busy="true"]'), undefined, { timeout: 20_000 }).catch(() => undefined);
+        await page.waitForFunction(() => !document.querySelector('[role="dialog"] [aria-busy="true"]'), undefined, { timeout: 20_000 * PATIENCE }).catch(() => undefined);
         await zeroSlider(page, 'Spots');
         await zeroSlider(page, 'Shine');
         const arcs = FACES[one.photo].underEyes;
@@ -249,10 +254,10 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
           if (!dialog || !dialog.textContent?.includes(wantText)) return false;
           const btn = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Keep');
           return btn !== undefined && btn.getAttribute('aria-disabled') !== 'true' && !(btn as HTMLButtonElement).disabled;
-        }, expectedLines, { timeout: 25_000 }).then(() => true).catch(() => false);
+        }, expectedLines, { timeout: 25_000 * PATIENCE }).then(() => true).catch(() => false);
         if (canKeep) {
           await page.getByRole('button', { name: 'Keep', exact: true }).click();
-          await overlay.waitFor({ state: 'detached', timeout: 10_000 });
+          await overlay.waitFor({ state: 'detached', timeout: 10_000 * PATIENCE });
           await idle(page, 250);
           applied = (await undoCount(page)) > beforeUndo;
           note = applied ? 'eyes kept' : 'keep made no step';
@@ -281,7 +286,7 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
         const text = document.body.innerText;
         if (/No skin found|could not/iu.test(text)) return 'refused';
         return null;
-      }, beforeUndo, { timeout: 35_000 }).then((h) => h.jsonValue() as Promise<string>).catch(() => 'timeout');
+      }, beforeUndo, { timeout: 35_000 * PATIENCE }).then((h) => h.jsonValue() as Promise<string>).catch(() => 'timeout');
       await idle(page, 250);
       applied = (await undoCount(page)) > beforeUndo;
       note = applied ? 'smooth-skin added' : done;
@@ -344,7 +349,7 @@ function report(outcomes: readonly FaceOutcome[]): void {
     wrong: count(list, 'wrong'),
     stopped: count(list, 'stopped'),
   });
-  const halves = Object.fromEntries((['work', 'count'] as const).map((h) => [h, line(reScored.filter((o) => o.case.half === h))]));
+  const halves = Object.fromEntries((['work', 'count', 'fresh'] as const).filter((h) => reScored.some((o) => o.case.half === h)).map((h) => [h, line(reScored.filter((o) => o.case.half === h))]));
   console.log(JSON.stringify({ area: 'touching up a face', ...line(reScored), ...halves }));
 }
 
@@ -355,8 +360,8 @@ async function main(): Promise<void> {
   }
   const onlyIndices = only && /^\d+(?:,\d+)*$/u.test(only) ? new Set(only.split(',').map(Number)) : null;
   const onlyRegex = only && !onlyIndices ? new RegExp(only, 'u') : null;
-  const chosen = FACE_CASES.map((one, index) => ({ one, index }))
-    .filter(({ one, index }) => (!half || one.half === half)
+  const chosen = [...FACE_CASES, ...FRESH_FACE_CASES].map((one, index) => ({ one, index }))
+    .filter(({ one, index }) => (half ? one.half === half : one.half !== 'fresh')
       && (!onlyIndices || onlyIndices.has(index))
       && (!onlyRegex || onlyRegex.test(`${one.id} ${one.kind} ${one.tool} ${one.photo}`)));
   if (pictures) mkdirSync(pictures, { recursive: true });
@@ -385,9 +390,9 @@ async function main(): Promise<void> {
             await context.route((address) => address.protocol.startsWith('http') && address.origin !== origin, (route) => route.abort());
             const page = await context.newPage();
             process.stderr.write(`opening tab ${n} -> ${url}\n`);
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
-            await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 });
-            await withTimeout(page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 })), 65_000, `tab ${n} ready`);
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 * PATIENCE });
+            await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 90_000 * PATIENCE });
+            await withTimeout(page.evaluate((ms) => window.__gimpshopDriver!.ready!({ timeoutMs: ms }), 60_000 * PATIENCE), 65_000, `tab ${n} ready`);
             process.stderr.write(`tab ${n} ready\n`);
             return { context, page };
           } catch (error) {
@@ -399,8 +404,7 @@ async function main(): Promise<void> {
         throw new Error(`tab ${n} failed to open`);
       };
       const tabCount = Math.min(browserCases.length, PAGES);
-      const workers: { context: Awaited<ReturnType<typeof browser.newContext>>; page: Page }[] = [];
-      for (let i = 0; i < tabCount; i += 1) workers.push(await openWorker(i + 1));
+      const workers = await Promise.all(Array.from({ length: tabCount }, (_, i) => openWorker(i + 1)));
       // Serialize 24+ MP cases so two 27 MP WebGL/worker runs never contend for GPU/RAM, while small cases run in parallel.
       const largeQueue = browserCases.filter(({ one }) => one.longEdge >= 4000)
         .sort((a, b) => a.one.photo.localeCompare(b.one.photo));
