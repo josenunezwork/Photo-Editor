@@ -27,9 +27,9 @@ const label = (picture: ShownPhoto, name: string, x: number, y: number): void =>
   fill(picture, left, top, w, 22, BLACK); drawText(picture, name, Math.round(left) + 5, Math.round(top) + 4, w, WHITE);
 };
 
-/** The photo within a square of `side`, enlarged where it is smaller. */
+/** The photo as large as it fits, enlarged by at most six. */
 function sized(photo: ShownPhoto, width: number, height: number): ShownPhoto {
-  const times = Math.max(1, Math.min(6, Math.floor(Math.min(width / photo.width, height / photo.height))));
+  const times = Math.max(1, Math.min(6, Math.ceil(Math.min(width / photo.width, height / photo.height))));
   let large = photo;
   if (times > 1) {
     large = { width: photo.width * times, height: photo.height * times, rgba: new Uint8Array(photo.rgba.length * times * times) };
