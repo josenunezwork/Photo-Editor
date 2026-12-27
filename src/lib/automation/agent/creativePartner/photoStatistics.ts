@@ -1,7 +1,6 @@
 import { lightWitnesses } from '@/lib/color/lightWitnesses';
 import { standsOnWhite } from '@/lib/color/whiteGround';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { lightestColor } from './colorOfLight';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
 export interface PhotoStatistics {
@@ -140,6 +139,37 @@ export interface SafeContrastBounds {
   readonly ceilByte?: number;
   readonly minBrightnessPermille?: number;
   readonly maxBrightnessPermille?: number;
+}
+
+/** Above this a channel may be cut off, and its share of the light can no longer be read. */
+const CUT_OFF = 252;
+/** The lightest things of a photo, by their green, are this share of it. */
+const LIGHTEST = 0.02;
+
+/**
+ * Red and blue against green in the lightest things. A channel that is cut off is left out of its own ratio only: a white wall
+ * under a lamp has lost its red, but its blue still tells the lamp's color. Null for a channel cut off in most of them.
+ */
+function lightestColor(rgba: ArrayLike<number>): readonly [red: number | null, blue: number | null] | null {
+  const greens = new Uint32Array(256);
+  let seen = 0;
+  for (let at = 0; at < rgba.length; at += 4) if (rgba[at + 3] !== 0 && rgba[at + 1]! > 40 && rgba[at + 1]! <= CUT_OFF) { greens[rgba[at + 1]!]!++; seen++; }
+  if (seen < 256) return null;
+  let floor = CUT_OFF;
+  for (let count = greens[floor]!; floor > 40 && count < seen * LIGHTEST; count += greens[floor]!) floor--;
+  const own = [0, 0], green = [0, 0], open = [0, 0];
+  let all = 0;
+  for (let at = 0; at < rgba.length; at += 4) {
+    const g = rgba[at + 1]!;
+    if (rgba[at + 3] === 0 || g < floor || g > CUT_OFF) continue;
+    all++;
+    for (const side of [0, 1] as const) {
+      const value = rgba[at + side * 2]!;
+      if (value <= CUT_OFF) { own[side]! += value; green[side]! += g; open[side]!++; }
+    }
+  }
+  const ratio = (side: 0 | 1) => open[side]! > all * 0.3 && own[side]! > 0 ? own[side]! / green[side]! : null;
+  return Object.freeze([ratio(0), ratio(1)] as const);
 }
 
 /** RGBA is top-left sRGB. Optional coverage has one alpha8 value per sample pixel. */
