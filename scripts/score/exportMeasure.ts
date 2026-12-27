@@ -15,7 +15,9 @@ const TILE = 32;
 interface Plane { readonly w: number; readonly h: number; readonly v: Float32Array }
 export interface Prepared { readonly width: number; readonly height: number; readonly bands: readonly (readonly Plane[])[]; readonly busy: readonly (readonly Plane[])[] }
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, code) => { const v = code / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+/** The room's light on the screen: without it a step from black to almost black would count as if everybody saw it. */
+const GLARE = 0.004;
+const LINEAR = Float32Array.from({ length: 256 }, (_, code) => { const v = code / 255; return (GLARE + (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) / (1 + GLARE); });
 const ROOT = Float32Array.from({ length: 4097 }, (_, at) => Math.cbrt(at / 4096));
 const root = (v: number): number => { const at = Math.min(4095.999, Math.max(0, v * 4096)), low = at | 0; return low < 32 ? Math.cbrt(Math.max(0, v)) : ROOT[low]! + (ROOT[low + 1]! - ROOT[low]!) * (at - low); };
 
