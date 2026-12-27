@@ -3,7 +3,7 @@
  * person would, and the selection is held against an outline fitted to the photo's edges and checked by eye.
  *   npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/     every case, first the table, last one line of JSON
  *   … --half work | count, --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
- * The models a person has to download are not there, as on the first day.
+ * The models a person has to download are not there, as on the first day; with --finder <folder>, Ask's object finder is.
  *
  * Right, written down before the first run, on the photo at 2000 pixels: nothing missing or added that is larger than a
  * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and

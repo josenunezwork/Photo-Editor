@@ -29,7 +29,7 @@ afterEach(() => { useEditorStore.setState({ document: null }); });
 /** One press that moves by `moved` pixels before it is let go; `away` picks another tool right after it. */
 async function press(moved: number, away = false) {
   const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => { show(row(4)); return Promise.resolve(); });
-  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), findThing };
+  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
   const { result, rerender } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
   const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
   const at = (clientX: number) => ({ pointerId: 1, clientX, clientY: 2, shiftKey: false, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;

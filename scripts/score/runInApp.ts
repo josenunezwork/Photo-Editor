@@ -1,5 +1,5 @@
 /** What `level.ts` and `pick.ts` share: the running app in several windows, one photo open in each at a time. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
@@ -68,6 +68,19 @@ export async function sayToAsk(page: Page, words: string, done: () => Promise<bo
   return said || 'no answer';
 }
 
+/** Puts the files of Ask's object finder from a folder on this Mac where the app keeps them, as after a person's yes. The app checks their length and hash itself. */
+async function giveFinder(page: Page, folder: string): Promise<void> {
+  await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'finder-files', multiple: true })); });
+  await page.locator('#finder-files').setInputFiles(readdirSync(folder).map(name => join(folder, name)));
+  await page.evaluate(`(async () => {
+    const [{ PROMPT_OBJECT_MODEL }, { LOCAL_MODEL_CACHE }, { rememberPromptObjectModelYes }] = await Promise.all([import('/src/lib/segmentation/promptObjectModel.ts'), import('/src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts'), import('/src/lib/segmentation/promptObjectModelChoice.ts')]);
+    const input = document.querySelector('#finder-files'), kept = await caches.open(LOCAL_MODEL_CACHE);
+    for (const { url } of Object.values(PROMPT_OBJECT_MODEL.files)) await kept.put(url, new Response([...input.files].find(({ name }) => url.endsWith(name))));
+    rememberPromptObjectModelYes();
+    input.remove();
+  })()`);
+}
+
 /** Runs every case in a few windows side by side. Nothing but the app itself can be reached. */
 export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (one: Case) => string, run: (page: Page, one: Case) => Promise<Result>): Promise<Result[]> {
   const url = option('--url') ?? 'http://127.0.0.1:5173/', origin = new URL(url).origin, results: Result[] = [], waiting = [...cases];
@@ -83,7 +96,8 @@ export async function runInApp<Case, Result>(cases: readonly Case[], nameOf: (on
       return page;
     };
     // The first window fills the cache for the others.
-    const first = await openPage();
+    const first = await openPage(), finder = option('--finder');
+    if (finder) await giveFinder(first, finder);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 3)) }, async (_, i) => {
       let page = i ? await openPage() : first;
       for (let next = waiting.shift(); next; next = waiting.shift()) {
