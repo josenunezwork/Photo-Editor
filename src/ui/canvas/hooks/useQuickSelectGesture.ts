@@ -17,7 +17,7 @@ export interface QuickSelectGesturePorts {
 }
 
 export interface QuickSelectBrush {
-  /** Called as the pointer moves over the photo with no button down. Gets the photo ready for a press, once for each state of it. */
+  /** Called as the pointer moves over the photo with no button down. Gets the photo ready for a press, once for each state of it and after a pause. */
   hover: () => void;
   begin: (event: PointerEvent<HTMLElement>, point: LocalPoint, stroke: { readonly size: number; readonly subtract: boolean }) => void;
   move: (event: PointerEvent<HTMLElement>, point: LocalPoint) => boolean;
@@ -30,6 +30,8 @@ export interface QuickSelectBrush {
 
 /** Long enough for the tool switch to paint first, and for a tool only passed through to read nothing. */
 const READY_AFTER_MS = 100;
+/** A pointer that comes back after this long may find the object finder put away: a hidden window does that. */
+const READY_AGAIN_MS = 15_000;
 /** How far a press may stray, in screen pixels, and still be a click. */
 const CLICK_SLOP = 3;
 const HISTORY_LABEL = 'Quick selection';
@@ -39,6 +41,7 @@ let clicks = 0;
 export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObject<QuickSelectGesturePorts>): QuickSelectBrush {
   const controllerRef = useRef<Promise<QuickSelectController> | null>(null);
   const warmedRef = useRef<Document | null>(null);
+  const hoveredRef = useRef(0);
   const gesturesRef = useRef<Set<QuickSelectGesture>>(new Set());
   const pressRef = useRef({ x: 0, y: 0 });
   /** The canvas that was pressed: it shows the waiting pointer while the thing is looked for. */
@@ -90,8 +93,9 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
     const painting = () => [...gesturesRef.current].find((gesture) => !gesture.released) ?? null;
     return {
       hover: () => {
-        const { document } = useEditorStore.getState();
-        if (!document || warmedRef.current === document || !portsRef.current.source(document)) return;
+        const { document } = useEditorStore.getState(), now = performance.now(), isBack = now - hoveredRef.current > READY_AGAIN_MS;
+        hoveredRef.current = now;
+        if (!document || (warmedRef.current === document && !isBack) || !portsRef.current.source(document)) return;
         warmedRef.current = document;
         // The press reports a failure; getting ready early may fail quietly.
         void controller().then((ready) => ready.warm()).catch(() => undefined);
