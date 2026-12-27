@@ -481,11 +481,18 @@ describe('what a program may ask', () => {
     expect(rim.shape[(30 + rim.room.top) * (gw + rim.room.left + rim.room.right) + rim.room.left]).toBeGreaterThan(0.99);
   });
 
+  it('feels as far around a point given in the pixels of a huge photo as around one read from a small picture of it', () => {
+    const huge = { width: 6144, height: 4096 }, [own] = plan([{ tool: 'heal', path: [[600, 600]] }], huge).strokes, small = readHandPlan({ seen: { box: [0, 0, 6144, 4096], size: [1024, 683] }, strokes: [{ tool: 'heal', path: [[100, 100]] }] }, huge);
+    expect(own).toMatchObject({ unit: 1, scale: 6 });
+    expect('plan' in small && small.plan.strokes[0]).toMatchObject({ unit: 6, scale: 6 });
+  });
+
   it('splits far-apart strokes into separate read regions and caps oversized area heals', async () => {
     const big = { width: 6000, height: 4000 };
     const groups = planPlaces(plan([{ tool: 'heal', path: [[50, 50]] }, { tool: 'heal', path: [[5950, 3950]] }], big), big);
     expect(groups).toHaveLength(2);
-    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(500_000);
+    // A fortieth of the photo: points in its own pixels are read from a picture four or five times smaller, so a little more around them is read.
+    expect(groups.reduce((sum, g) => sum + g.rect.w * g.rect.h, 0)).toBeLessThan(600_000);
     const large: HandPhoto = { width: 3000, height: 3000, data: new Uint8ClampedArray(3000 * 3000 * 4).fill(255) };
     const { works } = await playHand(large, plan([{ tool: 'heal', area: true, corners: true, path: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]] }], large), ports);
     expect(works[0]!.report.done).toBe(false);
