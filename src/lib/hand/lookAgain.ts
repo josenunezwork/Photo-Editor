@@ -59,7 +59,7 @@ export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStrok
   const oneStuff = spread < 0.12 && uneven < 0.4, evening = stroke.even || tool === 'heal' || tool === 'clone';
   if (evening && oneStuff) {
     const gap = middle(is.light, core) - middle(is.light, ring), old = middle(was.light, core) - middle(was.light, ring), hue = Math.hypot(middle(is.warm, core) - middle(is.warm, ring), middle(is.cold, core) - middle(is.cold, ring));
-    if (Math.abs(gap) > Math.max(SEEN, uneven)) facts.push({ bad: Math.abs(gap) / SEEN, say: `The place is still ${said(gap)} than what lies around it (before: ${said(old)}).` });
+    if (tool !== 'tint' && Math.abs(gap) > Math.max(SEEN, uneven)) facts.push({ bad: Math.abs(gap) / SEEN, say: `The place is still ${said(gap)} than what lies around it (before: ${said(old)}).` });
     else if (hue > Math.max(SEEN_COLOR, spread)) facts.push({ bad: hue / SEEN_COLOR, say: 'The place still has another color than what lies around it.' });
   }
   // A rim of its own: steps across it that the photo did not have there.

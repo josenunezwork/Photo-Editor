@@ -1,5 +1,5 @@
 /**
- * How well does an AI work with the brush? Ninety photos with a damage of our own making and a wish in plain words. Any program
+ * How well does an AI work with the brush? A hundred and twenty photos with a damage of our own making and a wish in plain words. Any program
  * that has the command `hand` may be the one that works: it reads `DIR/cases/KEY.jpg` and `KEY.txt` and leaves its finished
  * photo in `DIR/rounds/ROUND/KEY/result.jpg`. The photo as it was is the answer; no model judges. By hand only, all of it offline:
  *

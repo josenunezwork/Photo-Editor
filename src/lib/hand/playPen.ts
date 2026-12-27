@@ -18,6 +18,14 @@ function tinted(light: number, cr: number, cg: number, cb: number, own: number, 
 
 const SAY = { clone: 'Copied it there as it is: what lies around the place is something else.', tint: 'Gave it the color and kept its light.', paint: 'Painted it.' };
 
+/** How strong the same color shows at a light, measured on nine things in photos: full in the shade, half of it by a fourth of white. */
+const strengthAt = (light: number): number => 1 / (1 + (Math.max(0.03, light) / 0.25) ** 0.85);
+/** The color of a thing at another light than the one it was named at. */
+function atLight([r, g, b]: Rgb): (light: number) => Rgb {
+  const g0 = Math.log(g + 0.002), warm = Math.log(r + 0.002) - g0, cold = Math.log(b + 0.002) - g0, named = strengthAt(lightOf(r, g, b));
+  return (light) => { const k = Math.min(1.15, strengthAt(light) / named), cr = Math.exp(warm * k), cb = Math.exp(cold * k); return tinted(light, cr, 1, cb, lightOf(cr, 1, cb), Math.max(cr, 1, cb)); };
+}
+
 /** How much of `color` a pixel lacks: all where it is gray, nothing where it has as much of any color. */
 function lacksOf(color: Rgb): (r: number, g: number, b: number) => number {
   const hue = (r: number, g: number, b: number): number => { const l = Math.log(g + 0.004); return Math.hypot(Math.log(r + 0.004) - l, Math.log(b + 0.004) - l); }, asked = Math.max(0.02, hue(...color));
@@ -89,9 +97,9 @@ export async function playPen(task: HandTask): Promise<HandAnswer> {
   const amount = stroke.amount * (marker ? 0.75 : 1);
   const dx = tool === 'clone' ? Math.round(stroke.from!.x - line[0]!.x) : 0, dy = tool === 'clone' ? Math.round(stroke.from!.y - line[0]!.y) : 0;
   const light = tool === 'clone' ? lightOfPlace(photo, cover, dx, dy, stroke.area ? Math.min(rw, rh) / 2 : stroke.size) : null;
-  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), back = stroke.keep === 'light' ? lacksOf(color) : null, dyed = back ? (l: number) => l : dyedLight(ownInk, middle);
+  const ownInk = lightOf(cr, cg, cb) || 1e-3, maxC = Math.max(cr, cg, cb), back = stroke.keep === 'light' ? lacksOf(color) : null, fades = back ? atLight(color) : null, dyed = dyedLight(ownInk, middle);
   // Middle gray says "without its color": a bright sky stays bright.
-  const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
+  const isGrayed = !stroke.drawn && stroke.color.every((v) => v === 128), dye = (l: number): Rgb => (isGrayed ? [l, l, l] : fades ? fades(l) : tinted(dyed(l), cr, cg, cb, ownInk, maxC));
   // The ink of a marker is a filter: print under it stays black. On a dark ground it covers a little, or nothing would show.
   const covers = marker ? 0.5 * Math.min(1, Math.max(0, (0.18 - middle) / 0.16)) : 0;
   const rimChange: ((own: Rgb) => Rgb) | null = !hasRim ? null

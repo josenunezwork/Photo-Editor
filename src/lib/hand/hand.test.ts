@@ -4,6 +4,7 @@ import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight } from './applyLight';
+import { lookAgain } from './lookAgain';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { playPush } from './playPush';
@@ -756,5 +757,28 @@ describe('what a program may ask', () => {
     const topPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y < 40), horizonPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y > 80);
     expect(Math.max(...topPts.map((p) => p.y))).toBeLessThan(0);
     expect(horizonPts.reduce((s, p) => s + Math.abs(p.y - 120), 0) / horizonPts.length).toBeLessThan(1.5);
+  });
+
+  it('gives a gray place back the color around it without touching its light', async () => {
+    const cloth = (x: number, y: number) => 1 + 0.25 * Math.sin((x + y) / 30), gray = (x: number, y: number) => Math.hypot(x - 160, y - 100) < 30;
+    const photo = picture((x, y) => { const k = cloth(x, y); return gray(x, y) ? [118 * k, 118 * k, 118 * k] : [60 * k, 126 * k, 150 * k]; }), at = (100 * W + 160) * 4, light = (p: HandPhoto, i: number) => 0.2126 * p.data[i]! + 0.7152 * p.data[i + 1]! + 0.0722 * p.data[i + 2]!;
+    const { photo: after } = await playHand(photo, plan([{ tool: 'tint', area: true, even: true, corners: true, path: Array.from({ length: 16 }, (_, i) => [160 + 33 * Math.cos(i / 8 * Math.PI), 100 + 33 * Math.sin(i / 8 * Math.PI)]) }]), ports);
+    expect(after.data[at + 2]! / after.data[at]!).toBeGreaterThan(2);
+    expect(Math.abs(light(after, at) - light(photo, at))).toBeLessThan(6);
+  });
+
+  it('heals the line beside the path when the path missed it', async () => {
+    const line = (x: number) => 120 + x * 0.1, photo = picture((x, y) => (Math.abs(y - line(x)) < 2 ? [40, 40, 42] : [200, 198, 190]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', path: [[10, 100], [160, 116], [310, 130]] }]), ports);
+    expect(after.data[(Math.round(line(160)) * W + 160) * 4]).toBeGreaterThan(170);
+  });
+
+  it('says what still stands out after a stroke, and nothing after a good one', async () => {
+    const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
+    const ring = (r: number) => Array.from({ length: 20 }, (_, i) => [160 + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
+    const facts = async (stroke: object) => { const read = plan([stroke]), { works, photo: after } = await playHand(photo, read, ports); return lookAgain(photo, after, read.strokes[0]!, works[0]!); };
+    expect(await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 8, path: ring(33) })).toEqual([]);
+    expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(14) })).length).toBeGreaterThan(0);
+    expect((await facts({ tool: 'darken', area: true, corners: true, hold: 'none', soft: 1, amount: 1.5, path: ring(60) })).join(' ')).toContain('edge of its own');
   });
 });

@@ -27,6 +27,12 @@ describe('places that the app finds and a model picks by number', () => {
     expect(findStains(photo, { x: 90, y: 200 }).every((one) => one.score < 0.2)).toBe(true);
   });
 
+  it('finds the gray place in a colored thing, and nothing where all has its color', async () => {
+    const red = { ...photo, data: photo.data.map((v, i) => (i % 4 === 3 ? 255 : Math.hypot((i >> 2) % 400 - 120, Math.floor(i / 1600) - 200) < 26 ? photo.data[i - i % 4]! : v * [1, 0.45, 0.4][i % 4]!)) }, places = await offerPlaces(red, 'lost color', () => Promise.resolve([]));
+    expect(places.length).toBe(1);
+    expect(Math.hypot(middleOf(places[0]!.outline, red).x - 120, middleOf(places[0]!.outline, red).y - 200)).toBeLessThan(4);
+  });
+
   it('looks for something only when the wish says it plainly', () => {
     expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, null]);
   });
