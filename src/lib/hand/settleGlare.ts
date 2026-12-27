@@ -28,21 +28,41 @@ export function settleGlare(photo: HandPhoto, drawn: readonly HandPoint[], fade:
     for (let c = 0; c < 3; c += 1) { const v = Math.max(0.003, sum[c]! / n); if (v < WHITE) planes[c]![j * w + i] = Math.log(v / (1 - v)); }
   }
   const share = new Float32Array(w * h), every = Math.max(1, drawn.length / CORNERS), start = Array.from({ length: Math.min(CORNERS, drawn.length) }, (_, i) => drawn[Math.floor(i * every)]!).map((p) => ({ x: p.x / cell - 0.5, y: p.y / cell - 0.5 })), wide = long / cell;
+  const near = new Float32Array(w * h), flips = new Uint8Array(w + 1);
   const rate = (line: readonly HandPoint[], soft: number): number => {
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-      let near = Infinity, inside = false;
-      for (let k = 0, l = line.length - 1; k < line.length; l = k, k += 1) {
-        const a = line[l]!, b = line[k]!, ex = b.x - a.x, ey = b.y - a.y, t = Math.min(1, Math.max(0, ((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1))), d = (x - a.x - ex * t) ** 2 + (y - a.y - ey * t) ** 2;
-        if (d < near) near = d;
-        if (a.y > y !== b.y > y && x < a.x + ex * (y - a.y) / ey) inside = !inside;
+    // Farther from the rim than half the fade it is all or nothing: distances are needed only along it.
+    const half = soft / 2, low = (v: number) => Math.max(0, Math.ceil(v - half)), high = (v: number, most: number) => Math.min(most - 1, Math.floor(v + half));
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const p of line) { left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); }
+    const x0 = Math.max(0, low(left) - 1), x1 = Math.min(w - 1, high(right, w) + 1), y0 = Math.max(0, low(top) - 1), y1 = Math.min(h - 1, high(bottom, h) + 1);
+    if (x0 > x1 || y0 > y1) return 0;
+    for (let y = y0; y <= y1; y += 1) near.fill(half * half, y * w + x0, y * w + x1 + 1);
+    for (let n = 0, l = line.length - 1; n < line.length; l = n, n += 1) {
+      const a = line[l]!, b = line[n]!, ex = b.x - a.x, ey = b.y - a.y, long2 = ex * ex + ey * ey || 1;
+      for (let y = low(Math.min(a.y, b.y)); y <= high(Math.max(a.y, b.y), h); y += 1) for (let x = low(Math.min(a.x, b.x)); x <= high(Math.max(a.x, b.x), w); x += 1) {
+        const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (y - a.y) * ey) / long2)), d = (x - a.x - ex * t) ** 2 + (y - a.y - ey * t) ** 2;
+        if (d < near[y * w + x]!) near[y * w + x] = d;
       }
-      const t = Math.min(1, Math.max(0, (inside ? 1 : -1) * Math.sqrt(near) / soft + 0.5));
-      share[y * w + x] = t * t * (3 - 2 * t);
+    }
+    for (let y = y0; y <= y1; y += 1) {
+      flips.fill(0);
+      let inside = 0;
+      for (let n = 0, l = line.length - 1; n < line.length; l = n, n += 1) {
+        const a = line[l]!, b = line[n]!;
+        if (a.y > y === b.y > y) continue;
+        const cut = Math.ceil(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y));
+        if (cut > x0) { inside ^= 1; flips[Math.min(w, cut)]! ^= 1; }
+      }
+      for (let x = x0; x <= x1; x += 1) {
+        if (x > x0) inside ^= flips[x]!;
+        const t = Math.min(1, Math.max(0, (inside ? 1 : -1) * Math.sqrt(near[y * w + x]!) / soft + 0.5));
+        share[y * w + x] = t * t * (3 - 2 * t);
+      }
     }
     let gain = 0;
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
       const a = y * w + x, v = share[a]!;
-      for (const b of [x + 1 < w ? a + 1 : -1, y + 1 < h ? a + w : -1]) {
+      for (const b of [x < x1 ? a + 1 : -1, y < y1 ? a + w : -1]) {
         if (b < 0 || share[b] === v) continue;
         const change = added * (share[b]! - v);
         for (const plane of planes) { const slope = plane[b]! - plane[a]!; if (slope === slope) gain += Math.min(EDGE, Math.abs(slope)) - Math.min(EDGE, Math.abs(slope - change)); }
