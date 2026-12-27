@@ -3,9 +3,9 @@
  *
  * Everything runs locally in memory inside `hidePrivateDetails.worker.ts`:
  * 1. Number plates and lines of small writing (labels, parcel addresses, house numbers, names on screens) using
- *    two-scale adaptive contrast connected components (`labelComponents`), collinear tilted-line grouping with
- *    thin-letter (`I`/`l`/`1`) and touching-letter (`TRA`) attachment, 2-character framed house numbers, and
- *    plate-frame verification.
+ *    two-scale adaptive contrast connected components (`labelComponents`), oriented-baseline grouping up to ~28 deg
+ *    with thin-letter (`I`/`l`/`1`) and touching-letter (`TRA`) attachment, 2-character framed house numbers,
+ *    gradient-tolerant local roughness checks, baseline-aware deduplication, and oriented plate-frame verification.
  * 2. The mask of a clicked thing, as large as the photo, packed small.
  */
 
@@ -20,6 +20,9 @@ export interface DetectedTextOrPlate {
   readonly rect: HidePrivateRect;
   readonly score: number;
 }
+
+/** Max baseline slope (~29 deg, covering tilted documents/cards/plates up to 25 deg with perspective margin). */
+const MAX_TILT_SLOPE = 0.56;
 
 function rectIntersectionArea(a: HidePrivateRect, b: HidePrivateRect): number {
   const x0 = Math.max(a.x, b.x);
@@ -77,23 +80,6 @@ function buildIntegralImages(luma: Uint8Array, width: number, height: number): {
   return { sum, sumSq };
 }
 
-function boxMeanStd(
-  sum: Float64Array,
-  sumSq: Float64Array,
-  stride: number,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-): { readonly mean: number; readonly std: number } {
-  const count = Math.max(1, (x1 - x0) * (y1 - y0));
-  const s = sum[y1 * stride + x1]! - sum[y0 * stride + x1]! - sum[y1 * stride + x0]! + sum[y0 * stride + x0]!;
-  const sq = sumSq[y1 * stride + x1]! - sumSq[y0 * stride + x1]! - sumSq[y1 * stride + x0]! + sumSq[y0 * stride + x0]!;
-  const mean = s / count;
-  const variance = Math.max(0, sq / count - mean * mean);
-  return { mean, std: Math.sqrt(variance) };
-}
-
 interface ScaleGlyphSet {
   readonly primary: GlyphCC[];
   readonly auxiliary: GlyphCC[];
@@ -114,18 +100,28 @@ function extractGlyphsForScale(
   const darkMask = new Uint8Array(n);
   const lightMask = new Uint8Array(n);
 
+  // Inline box mean/std without per-pixel object allocations for fast 24 MP preview scanning.
   for (let y = 0; y < height; y += 1) {
-    const y0 = Math.max(0, y - radius);
-    const y1 = Math.min(height, y + radius + 1);
+    const y0 = y > radius ? y - radius : 0;
+    const y1 = y + radius + 1 < height ? y + radius + 1 : height;
     const row = y * width;
+    const r0 = y0 * stride;
+    const r1 = y1 * stride;
+    const dy = y1 - y0;
     for (let x = 0; x < width; x += 1) {
-      const x0 = Math.max(0, x - radius);
-      const x1 = Math.min(width, x + radius + 1);
-      const { mean, std } = boxMeanStd(sum, sumSq, stride, x0, y0, x1, y1);
+      const x0 = x > radius ? x - radius : 0;
+      const x1 = x + radius + 1 < width ? x + radius + 1 : width;
+      const invCount = 1 / ((x1 - x0) * dy);
+      const mean = (sum[r1 + x1]! - sum[r0 + x1]! - sum[r1 + x0]! + sum[r0 + x0]!) * invCount;
+      const meanSq = (sumSq[r1 + x1]! - sumSq[r0 + x1]! - sumSq[r1 + x0]! + sumSq[r0 + x0]!) * invCount;
+      const variance = meanSq - mean * mean;
+      const std = variance > 0 ? Math.sqrt(variance) : 0;
       const v = luma[row + x]!;
-      const thresh = Math.max(19, std * 0.24 + 10);
-      if (mean - v >= thresh) darkMask[row + x] = 1;
-      else if (v - mean >= thresh) lightMask[row + x] = 1;
+      const thresh = std * 0.24 + 10;
+      const cut = thresh > 19 ? thresh : 19;
+      const diff = mean - v;
+      if (diff >= cut) darkMask[row + x] = 1;
+      else if (-diff >= cut) lightMask[row + x] = 1;
     }
   }
 
@@ -134,7 +130,7 @@ function extractGlyphsForScale(
     const primary: GlyphCC[] = [];
     const auxiliary: GlyphCC[] = [];
     const minAuxH = Math.max(5, Math.floor(minH * 0.72));
-    const maxArea = Math.min(4096, Math.round(maxH * maxH * 6));
+    const maxArea = Math.min(8192, Math.round(maxH * maxH * 6));
 
     for (const comp of components) {
       if (comp.touchesFrame) continue;
@@ -143,7 +139,7 @@ function extractGlyphsForScale(
       if (area < 4 || area > maxArea || h < minAuxH || h > maxH || w > h * 5.6) continue;
 
       const fill = area / Math.max(1, w * h);
-      const isThinVertical = w >= 1 && w <= Math.max(4, Math.round(h * 0.36)) && h / Math.max(1, w) >= 2.1 && fill >= 0.45;
+      const isThinVertical = w >= 1 && w <= Math.max(4, Math.round(h * 0.38)) && h / Math.max(1, w) >= 2.0 && fill >= 0.42;
       const isPrimaryCandidate = h >= minH && w >= 2 && w <= h * 2.6 && area >= 7 && fill >= 0.12 && (fill <= 0.94 || isThinVertical);
       const isMergedCluster = h >= minH && w > h * 2.6 && w <= h * 5.6 && area >= 14 && fill >= 0.14 && fill <= 0.86;
       if (!isPrimaryCandidate && !isThinVertical && !isMergedCluster) continue;
@@ -223,11 +219,31 @@ interface CandidateLine {
   readonly meanH: number;
   readonly xMean: number;
   readonly yMean: number;
+  readonly minAlong: number;
+  readonly maxAlong: number;
 }
 
-/** Verifies whether a compact text candidate sits inside a contrasting rectangular plaque/plate frame on all 4 sides. */
-function findContrastingPlaqueAroundRect(
-  rect: HidePrivateRect,
+interface OrientedPlaque {
+  readonly rect: HidePrivateRect;
+  readonly cx: number;
+  readonly cy: number;
+  readonly cosT: number;
+  readonly sinT: number;
+  readonly uMin: number;
+  readonly uMax: number;
+  readonly vMin: number;
+  readonly vMax: number;
+}
+
+/** Verifies whether a compact text candidate (level or tilted) sits inside a contrasting rectangular plaque/plate frame on all 4 sides. */
+function findContrastingPlaqueOriented(
+  cx: number,
+  cy: number,
+  slope: number,
+  uMinInit: number,
+  uMaxInit: number,
+  vMinInit: number,
+  vMaxInit: number,
   polarity: 0 | 1,
   bgMean: number,
   luma: Uint8Array,
@@ -239,45 +255,61 @@ function findContrastingPlaqueAroundRect(
   maxExpandXRatio = 0.65,
   maxExpandYRatio = 0.85,
   isBgOverride?: (x: number, y: number) => boolean,
-): HidePrivateRect | null {
+): OrientedPlaque | null {
+  const cosT = 1 / Math.hypot(1, slope);
+  const sinT = slope * cosT;
+  const toImg = (u: number, v: number): readonly [number, number] => [
+    Math.round(cx + u * cosT - v * sinT),
+    Math.round(cy + u * sinT + v * cosT),
+  ];
+  const inBounds = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height;
   const isBg = isBgOverride ?? ((x: number, y: number): boolean => (
-    polarity === 0 ? luma[y * width + x]! >= Math.max(115, bgMean - 40) : luma[y * width + x]! <= Math.min(130, bgMean + 40)
+    polarity === 0 ? luma[y * width + x]! >= Math.max(105, bgMean - 42) : luma[y * width + x]! <= Math.min(135, bgMean + 42)
   ));
-  const maxExpandY = Math.max(4, Math.round(rect.h * maxExpandYRatio));
-  const maxExpandX = Math.max(6, Math.round(rect.w * maxExpandXRatio));
-  let top = Math.max(0, Math.floor(rect.y));
-  let bot = Math.min(height - 1, Math.ceil(rect.y + rect.h) - 1);
-  let left = Math.max(0, Math.floor(rect.x));
-  let right = Math.min(width - 1, Math.ceil(rect.x + rect.w) - 1);
 
-  const rowShare = (y: number, x0: number, x1: number): number => {
+  const initW = Math.max(6, uMaxInit - uMinInit);
+  const initH = Math.max(6, vMaxInit - vMinInit);
+  const maxExpandU = Math.max(6, Math.round(initW * maxExpandXRatio));
+  const maxExpandV = Math.max(4, Math.round(initH * maxExpandYRatio));
+  let uMin = uMinInit;
+  let uMax = uMaxInit;
+  let vMin = vMinInit;
+  let vMax = vMaxInit;
+
+  const rowShare = (v: number, u0: number, u1: number): number => {
     let ok = 0;
     let total = 0;
-    for (let x = x0; x <= x1; x += 2) { total += 1; if (isBg(x, y)) ok += 1; }
+    for (let u = u0; u <= u1; u += 2) {
+      const [ix, iy] = toImg(u, v);
+      if (!inBounds(ix, iy)) continue;
+      total += 1;
+      if (isBg(ix, iy)) ok += 1;
+    }
     return total > 0 ? ok / total : 0;
   };
-  const colShare = (x: number, y0: number, y1: number): number => {
+  const colShare = (u: number, v0: number, v1: number): number => {
     let ok = 0;
     let total = 0;
-    for (let y = y0; y <= y1; y += 2) { total += 1; if (isBg(x, y)) ok += 1; }
+    for (let v = v0; v <= v1; v += 2) {
+      const [ix, iy] = toImg(u, v);
+      if (!inBounds(ix, iy)) continue;
+      total += 1;
+      if (isBg(ix, iy)) ok += 1;
+    }
     return total > 0 ? ok / total : 0;
   };
 
-  for (let s = 0; s < maxExpandY && top > 0; s += 1) { if (rowShare(top - 1, left, right) >= 0.55) top -= 1; else break; }
-  for (let s = 0; s < maxExpandY && bot < height - 1; s += 1) { if (rowShare(bot + 1, left, right) >= 0.55) bot += 1; else break; }
-  for (let s = 0; s < maxExpandX && left > 0; s += 1) { if (colShare(left - 1, top, bot) >= 0.50) left -= 1; else break; }
-  for (let s = 0; s < maxExpandX && right < width - 1; s += 1) { if (colShare(right + 1, top, bot) >= 0.50) right += 1; else break; }
+  for (let s = 0; s < maxExpandV; s += 1) { if (rowShare(vMin - 1, uMin, uMax) >= 0.55) vMin -= 1; else break; }
+  for (let s = 0; s < maxExpandV; s += 1) { if (rowShare(vMax + 1, uMin, uMax) >= 0.55) vMax += 1; else break; }
+  for (let s = 0; s < maxExpandU; s += 1) { if (colShare(uMin - 1, vMin, vMax) >= 0.50) uMin -= 1; else break; }
+  for (let s = 0; s < maxExpandU; s += 1) { if (colShare(uMax + 1, vMin, vMax) >= 0.50) uMax += 1; else break; }
 
-  const pw = right - left + 1;
-  const ph = bot - top + 1;
+  const pw = uMax - uMin + 1;
+  const ph = vMax - vMin + 1;
   const aspect = pw / Math.max(1, ph);
-  if (aspect < minAspect || aspect > maxAspect || pw < 18 || ph < 10 || pw > width * 0.40) return null;
+  if (aspect < minAspect || aspect > maxAspect || pw < 18 || ph < 10 || pw > width * 0.45) return null;
 
   const ring = Math.max(3, Math.round(ph * 0.35));
-  const topY = Math.max(0, top - ring);
-  const botY = Math.min(height - 1, bot + ring);
-  const leftX = Math.max(0, left - ring);
-  const rightX = Math.min(width - 1, right + ring);
   const sampleEdge = (vals: number[]): number => {
     if (vals.length === 0) return bgMean;
     vals.sort((a, b) => a - b);
@@ -286,16 +318,85 @@ function findContrastingPlaqueAroundRect(
   };
   const tVals: number[] = [];
   const bVals: number[] = [];
-  for (let x = left; x <= right; x += 2) { tVals.push(luma[topY * width + x]!); bVals.push(luma[botY * width + x]!); }
+  for (let u = uMin; u <= uMax; u += 2) {
+    const [tx, ty] = toImg(u, vMin - ring);
+    if (inBounds(tx, ty)) tVals.push(luma[ty * width + tx]!);
+    const [bx, by] = toImg(u, vMax + ring);
+    if (inBounds(bx, by)) bVals.push(luma[by * width + bx]!);
+  }
   const lVals: number[] = [];
   const rVals: number[] = [];
-  for (let y = top; y <= bot; y += 2) { lVals.push(luma[y * width + leftX]!); rVals.push(luma[y * width + rightX]!); }
+  for (let v = vMin; v <= vMax; v += 2) {
+    const [lx, ly] = toImg(uMin - ring, v);
+    if (inBounds(lx, ly)) lVals.push(luma[ly * width + lx]!);
+    const [rx, ry] = toImg(uMax + ring, v);
+    if (inBounds(rx, ry)) rVals.push(luma[ry * width + rx]!);
+  }
   const diff = (edgeVal: number) => (polarity === 0 ? bgMean - edgeVal : edgeVal - bgMean);
   if (diff(sampleEdge(tVals)) < minDrop || diff(sampleEdge(bVals)) < minDrop
     || diff(sampleEdge(lVals)) < minDrop - 4 || diff(sampleEdge(rVals)) < minDrop - 4) {
     return null;
   }
-  return { x: left, y: top, w: pw, h: ph };
+
+  const corners = [
+    toImg(uMin, vMin),
+    toImg(uMax, vMin),
+    toImg(uMax, vMax),
+    toImg(uMin, vMax),
+  ];
+  const left = Math.max(0, Math.min(...corners.map((p) => p[0])));
+  const top = Math.max(0, Math.min(...corners.map((p) => p[1])));
+  const right = Math.min(width - 1, Math.max(...corners.map((p) => p[0])));
+  const bot = Math.min(height - 1, Math.max(...corners.map((p) => p[1])));
+  return {
+    rect: { x: left, y: top, w: Math.max(1, right - left + 1), h: Math.max(1, bot - top + 1) },
+    cx, cy, cosT, sinT, uMin, uMax, vMin, vMax,
+  };
+}
+
+/** Lower-bound index in `sorted` (sorted by `cx`) where `cx >= targetX`. */
+function lowerBoundCx(sorted: readonly GlyphCC[], targetX: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]!.cx < targetX) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Computes mean and linearly-detrended residual std (tolerates smooth shade/glare slopes, rejects curved/textured clutter). */
+function stripStats(vals: readonly number[]): { readonly mean: number; readonly noise: number } {
+  const n = vals.length;
+  if (n === 0) return { mean: 128, noise: 50 };
+  let sum = 0;
+  let sumSq = 0;
+  for (let i = 0; i < n; i += 1) {
+    const v = vals[i]!;
+    sum += v;
+    sumSq += v * v;
+  }
+  const mean = sum / n;
+  const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+  if (n < 6) return { mean, noise: std };
+  const xMid = (n - 1) * 0.5;
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i += 1) {
+    const dx = i - xMid;
+    sxx += dx * dx;
+    sxy += dx * (vals[i]! - mean);
+  }
+  const slope = sxx > 0 ? sxy / sxx : 0;
+  let resSq = 0;
+  for (let i = 0; i < n; i += 1) {
+    const pred = mean + slope * (i - xMid);
+    const err = vals[i]! - pred;
+    resSq += err * err;
+  }
+  const detrended = Math.sqrt(resSq / n);
+  return { mean, noise: Math.min(std, Math.max(detrended + 1.5, std * 0.62)) };
 }
 
 function groupGlyphsIntoLines(
@@ -307,7 +408,7 @@ function groupGlyphsIntoLines(
 ): CandidateLine[] {
   const { primary, auxiliary } = glyphSet;
   if (primary.length < 2) return [];
-  const sorted = [...primary].sort((a, b) => a.x - b.x || a.y - b.y);
+  const sorted = [...primary].sort((a, b) => a.cx - b.cx || a.cy - b.cy);
   const n = sorted.length;
   const parent = new Int32Array(n);
   for (let i = 0; i < n; i += 1) parent[i] = i;
@@ -324,21 +425,55 @@ function groupGlyphsIntoLines(
     if (ra !== rb) parent[rb] = ra;
   };
 
+  // Directional closest-right-neighbor linking (supports up to ~29 deg tilt without welding stacked multi-line text).
+  const bestRight = new Int32Array(n).fill(-1);
+  const bestRightMetric = new Float32Array(n).fill(Infinity);
+
   for (let i = 0; i < n; i += 1) {
     const a = sorted[i]!;
+    // Upper bound on cx separation for wide glyphs (w <= 2.6*h) separated by projected edge gap <= 1.85*maxH.
+    const maxSearchDx = Math.max(a.w + a.h * 5.2, 160);
     for (let j = i + 1; j < n; j += 1) {
       const b = sorted[j]!;
+      const dx = b.cx - a.cx;
+      if (dx > maxSearchDx) break;
       const maxH = Math.max(a.h, b.h);
       const minH = Math.min(a.h, b.h);
-      const gap = b.x - (a.x + a.w);
-      if (gap > Math.max(a.h * 2.4, 96)) break;
-      if (gap < -minH * 0.35 || gap > maxH * 1.85) continue;
       if (maxH / Math.max(1, minH) > 1.85) continue;
-      const dy = Math.abs(a.cy - b.cy);
-      const dx = Math.max(1, b.cx - a.cx);
-      // Allow horizontal lines and slightly tilted plates/labels (up to ~16 deg).
-      if (dy > Math.min(maxH * 0.52, dx * 0.32 + maxH * 0.25)) continue;
-      if (Math.abs(a.fgMean - b.fgMean) > 52 || Math.abs(a.bgMean - b.bgMean) > 48) continue;
+      if (dx < minH * 0.25) continue;
+      const dy = b.cy - a.cy;
+      const absDy = Math.abs(dy);
+      // Allow tilted baselines up to ~29 deg; reject glyphs stacked vertically on another line.
+      if (absDy > dx * MAX_TILT_SLOPE + maxH * 0.26) continue;
+      const dist = Math.hypot(dx, dy);
+      const cosP = dx / dist;
+      const sinP = absDy / dist;
+      const edgeGap = dist - (a.w * cosP + a.h * sinP + b.w * cosP + b.h * sinP) * 0.5;
+      if (edgeGap < -minH * 0.35 || edgeGap > maxH * 1.85) continue;
+      if (Math.abs(a.fgMean - b.fgMean) > 56 || Math.abs(a.bgMean - b.bgMean) > 52) continue;
+
+      const metric = Math.max(0, edgeGap) + minH * 0.5;
+      if (metric < bestRightMetric[i]!) {
+        bestRightMetric[i] = metric;
+        bestRight[i] = j;
+      }
+    }
+  }
+
+  // Compute bestLeftMetric only from actual bestRight edges so dense adjacent lines never poison another line's links.
+  const bestLeftMetric = new Float32Array(n).fill(Infinity);
+  for (let i = 0; i < n; i += 1) {
+    const j = bestRight[i]!;
+    if (j >= 0 && bestRightMetric[i]! < bestLeftMetric[j]!) {
+      bestLeftMetric[j] = bestRightMetric[i]!;
+    }
+  }
+
+  for (let i = 0; i < n; i += 1) {
+    const j = bestRight[i]!;
+    if (j < 0) continue;
+    // Avoid Y-junctions across stacked lines: link i->j only if no competing bestRight edge into j is dramatically closer.
+    if (bestLeftMetric[j]! * 1.38 >= bestRightMetric[i]!) {
       unite(i, j);
     }
   }
@@ -351,7 +486,7 @@ function groupGlyphsIntoLines(
     else groups.set(r, [sorted[i]!]);
   }
 
-  const attachPool: readonly GlyphCC[] = [...auxiliary, ...primary];
+  const attachPoolSorted = [...auxiliary, ...primary].sort((a, b) => a.cx - b.cx || a.cy - b.cy);
   const rawLines: CandidateLine[] = [];
 
   for (const list of groups.values()) {
@@ -363,8 +498,14 @@ function groupGlyphsIntoLines(
       const prev = list[i - 1]!;
       const cur = list[i]!;
       const mh = Math.max(prev.h, cur.h);
-      const gap = cur.x - (prev.x + prev.w);
-      if (gap > mh * 2.15 || Math.abs(cur.cy - prev.cy) > mh * 0.65) {
+      const minH = Math.min(prev.h, cur.h);
+      const dx = Math.max(1, cur.cx - prev.cx);
+      const absDy = Math.abs(cur.cy - prev.cy);
+      const dist = Math.hypot(dx, absDy);
+      const cosP = dx / dist;
+      const sinP = absDy / dist;
+      const edgeGap = dist - (prev.w * cosP + prev.h * sinP + cur.w * cosP + cur.h * sinP) * 0.5;
+      if (edgeGap > mh * 1.95 || edgeGap < -minH * 0.45 || absDy > dx * 0.62 + mh * 0.34) {
         subLines.push([cur]);
       } else {
         subLines[subLines.length - 1]!.push(cur);
@@ -375,240 +516,324 @@ function groupGlyphsIntoLines(
       if (seedLine.length < 2) continue;
       const isTwoCharCandidate = seedLine.length === 2;
 
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      let hSum = 0;
-      let swSum = 0;
-      let wSum = 0;
-      let fillSum = 0;
-      let fgSum = 0;
-      let bgSum = 0;
-      let xMean = 0;
-      let yMean = 0;
-      for (const g of seedLine) {
-        if (g.x < minX) minX = g.x;
-        if (g.y < minY) minY = g.y;
-        if (g.x + g.w > maxX) maxX = g.x + g.w;
-        if (g.y + g.h > maxY) maxY = g.y + g.h;
-        hSum += g.h;
-        swSum += g.strokeWidth;
-        wSum += g.w;
-        fillSum += g.area / Math.max(1, g.w * g.h);
-        fgSum += g.fgMean;
-        bgSum += g.bgMean;
-        xMean += g.cx;
-        yMean += g.cy;
-      }
-      const k = seedLine.length;
-      const meanH = hSum / k;
-      const meanSw = swSum / k;
-      const meanW = wSum / k;
-      const meanFill = fillSum / k;
-      const meanFg = fgSum / k;
-      const meanBg = bgSum / k;
-      xMean /= k;
-      yMean /= k;
-
-      const lineW = maxX - minX;
-      const lineH = maxY - minY;
       if (isTwoCharCandidate) {
-        // Strict validation for 2-character framed house numbers ("42", "7A"): must be clear, tall enough,
-        // horizontally close, and surrounded on all 4 sides by a contrasting plaque/plate frame.
+        // Strict validation for 2-character framed house numbers ("42", "7A"), level or tilted up to ~25 deg.
         const [g0, g1] = seedLine as [GlyphCC, GlyphCC];
-        const gap = g1.x - (g0.x + g0.w);
-        if (meanH < 10 || lineW < 12 || gap < -2 || gap > meanH * 0.85 || Math.abs(g1.cy - g0.cy) > meanH * 0.25) continue;
+        const meanH = (g0.h + g1.h) * 0.5;
+        const dx = g1.cx - g0.cx;
+        const dy = g1.cy - g0.cy;
+        const dist = Math.hypot(dx, dy);
+        if (meanH < 10 || dx < 4 || dist > meanH * 1.95 || Math.abs(dy) > dx * 0.56 + meanH * 0.22) continue;
         if (Math.max(g0.h, g1.h) / Math.max(1, Math.min(g0.h, g1.h)) > 1.35) continue;
+        const meanFg = (g0.fgMean + g1.fgMean) * 0.5;
+        const meanBg = (g0.bgMean + g1.bgMean) * 0.5;
         const contrast = Math.abs(meanFg - meanBg);
-        if (contrast < 62) continue;
-        const plaque = findContrastingPlaqueAroundRect(
-          { x: minX, y: minY, w: lineW, h: lineH },
-          g0.polarity,
-          meanBg,
-          luma,
-          width,
-          height,
-          0.95,
-          3.8,
-          28,
+        if (contrast < 58) continue;
+        const pairSlope = dx > 1 ? Math.max(-MAX_TILT_SLOPE, Math.min(MAX_TILT_SLOPE, dy / dx)) : 0;
+        const cosT = 1 / Math.hypot(1, pairSlope);
+        const sinT = pairSlope * cosT;
+        const cx = (g0.cx + g1.cx) * 0.5;
+        const cy = (g0.cy + g1.cy) * 0.5;
+        const halfU = dist * 0.5 + (g0.w + g1.w) * 0.25;
+        const halfV = meanH * 0.5;
+        const plaque = findContrastingPlaqueOriented(
+          cx, cy, pairSlope, -halfU, halfU, -halfV, halfV,
+          g0.polarity, meanBg, luma, width, height, 0.90, 3.8, 26,
         );
         if (!plaque) continue;
-        // Also absorb any adjacent thin glyph ("1" or "A" or "7") inside the same plaque.
         const padX = Math.max(3, Math.round(meanH * 0.25));
         const padY = Math.max(2, Math.round(meanH * 0.20));
-        const rx = Math.max(0, Math.min(minX - padX, plaque.x));
-        const ry = Math.max(0, Math.min(minY - padY, plaque.y));
-        const rw = Math.min(width - rx, Math.max(maxX + padX, plaque.x + plaque.w) - rx);
-        const rh = Math.min(height - ry, Math.max(maxY + padY, plaque.y + plaque.h) - ry);
+        const minX = Math.min(g0.x, g1.x);
+        const minY = Math.min(g0.y, g1.y);
+        const maxX = Math.max(g0.x + g0.w, g1.x + g1.w);
+        const maxY = Math.max(g0.y + g0.h, g1.y + g1.h);
+        const rx = Math.max(0, Math.min(minX - padX, plaque.rect.x));
+        const ry = Math.max(0, Math.min(minY - padY, plaque.rect.y));
+        const rw = Math.min(width - rx, Math.max(maxX + padX, plaque.rect.x + plaque.rect.w) - rx);
+        const rh = Math.min(height - ry, Math.max(maxY + padY, plaque.rect.y + plaque.rect.h) - ry);
+        let minAlong = Infinity;
+        let maxAlong = -Infinity;
+        for (const g of seedLine) {
+          const along = (g.cx - cx) * cosT + (g.cy - cy) * sinT;
+          const halfAlong = (g.w * cosT + g.h * Math.abs(sinT)) * 0.5;
+          if (along - halfAlong < minAlong) minAlong = along - halfAlong;
+          if (along + halfAlong > maxAlong) maxAlong = along + halfAlong;
+        }
         rawLines.push({
           rect: { x: rx, y: ry, w: rw, h: rh },
           glyphs: seedLine,
           polarity: g0.polarity,
           score: (contrast / 100) + 0.65,
           bgMean: meanBg,
-          slope: 0,
+          slope: pairSlope,
           meanH,
-          xMean,
-          yMean,
+          xMean: cx,
+          yMean: cy,
+          minAlong,
+          maxAlong,
         });
         continue;
       }
 
-      if (lineW < 24 || lineH < 7 || lineW / Math.max(1, lineH) < 1.55) continue;
-
-      // Fit centerline `y = m*x + c` and check height, stroke, and background consistency.
-      let sxx = 0;
-      let sxy = 0;
-      let hVar = 0;
-      let swVar = 0;
-      let wVar = 0;
-      let bgVar = 0;
-      let fgVar = 0;
-      for (const g of seedLine) {
-        const dx = g.cx - xMean;
-        const dy = g.cy - yMean;
-        sxx += dx * dx;
-        sxy += dx * dy;
-        hVar += (g.h - meanH) * (g.h - meanH);
-        swVar += (g.strokeWidth - meanSw) * (g.strokeWidth - meanSw);
-        wVar += (g.w - meanW) * (g.w - meanW);
-        bgVar += (g.bgMean - meanBg) * (g.bgMean - meanBg);
-        fgVar += (g.fgMean - meanFg) * (g.fgMean - meanFg);
-      }
-      const slope = sxx > 1 ? sxy / sxx : 0;
-      if (Math.abs(slope) > 0.30) continue;
-      if (lineH - Math.abs(slope) * lineW > meanH * 2.15) continue;
-
-      let residSq = 0;
-      for (const g of seedLine) {
-        const predY = yMean + slope * (g.cx - xMean);
-        const err = g.cy - predY;
-        residSq += err * err;
-      }
-      const residRms = Math.sqrt(residSq / k);
-      if (residRms > meanH * 0.24) continue;
-
-      const hCv = Math.sqrt(hVar / k) / Math.max(1, meanH);
-      const swCv = Math.sqrt(swVar / k) / Math.max(0.5, meanSw);
-      const wCv = Math.sqrt(wVar / k) / Math.max(1, meanW);
-      const bgStd = Math.sqrt(bgVar / k);
-      const fgStd = Math.sqrt(fgVar / k);
-      if (hCv > 0.38 || swCv > 0.52 || bgStd > 24 || fgStd > 28) continue;
-
-      // Reject strictly periodic architectural grids / blinds / knit-mesh dots.
-      if (k >= 6 && wCv < 0.08 && meanFill > 0.72) continue;
-      if (k <= 5 && wCv < 0.14 && hCv < 0.14 && meanFill > 0.62) continue;
-
-      // How quiet the ground is just above and below the letters, along the line as it lies (kills asphalt, carpet, and foliage).
-      let above = 0;
-      let below = 0;
-      for (const g of seedLine) {
-        const middle = yMean + slope * (g.cx - xMean);
-        above = Math.max(above, middle - g.y);
-        below = Math.max(below, g.y + g.h - middle);
-      }
-      const clear = Math.max(2, meanH * 0.25);
-      const sx0 = Math.max(0, Math.floor(minX));
-      const sx1 = Math.min(width - 1, Math.ceil(maxX));
-      let borderSum = 0;
-      let borderSq = 0;
-      let borderN = 0;
-      let satSum = 0;
-      for (let sx = sx0; sx <= sx1; sx += 2) {
-        const middle = yMean + slope * (sx - xMean);
-        for (const sy of [Math.max(0, Math.floor(middle - above - clear)), Math.min(height - 1, Math.ceil(middle + below + clear))]) {
-          const idx = sy * width + sx;
-          const v = luma[idx]!;
-          borderSum += v;
-          borderSq += v * v;
-          borderN += 1;
-          const r = rgba[idx * 4]!;
-          const g = rgba[idx * 4 + 1]!;
-          const b = rgba[idx * 4 + 2]!;
-          satSum += Math.max(r, g, b) - Math.min(r, g, b);
+      // Compute seed statistics and fitted centerline `y = yMean + slope * (x - xMean)`.
+      const fitStats = (glyphs: readonly GlyphCC[]) => {
+        const k = glyphs.length;
+        let hSum = 0, swSum = 0, wSum = 0, fillSum = 0, fgSum = 0, bgSum = 0, xMean = 0, yMean = 0;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const g of glyphs) {
+          if (g.x < minX) minX = g.x;
+          if (g.y < minY) minY = g.y;
+          if (g.x + g.w > maxX) maxX = g.x + g.w;
+          if (g.y + g.h > maxY) maxY = g.y + g.h;
+          hSum += g.h;
+          swSum += g.strokeWidth;
+          wSum += g.w;
+          fillSum += g.area / Math.max(1, g.w * g.h);
+          fgSum += g.fgMean;
+          bgSum += g.bgMean;
+          xMean += g.cx;
+          yMean += g.cy;
         }
-      }
-      const bMean = borderN > 0 ? borderSum / borderN : meanBg;
-      const bStd = borderN > 0 ? Math.sqrt(Math.max(0, borderSq / borderN - bMean * bMean)) : 50;
-      const contrast = Math.abs(meanFg - meanBg);
-      const snr = contrast / Math.max(8, bStd);
-      if (contrast < 44) continue;
-      if (k <= 4 && (contrast < 58 || bStd > 24 || snr < 2.8 || meanH < 8)) continue;
-      if (bStd > 30 && contrast < 90) continue;
-      if (bStd > 46 || snr < 2.15) continue;
+        const meanH = hSum / k;
+        const meanSw = swSum / k;
+        const meanW = wSum / k;
+        const meanFill = fillSum / k;
+        const meanFg = fgSum / k;
+        const meanBg = bgSum / k;
+        xMean /= k;
+        yMean /= k;
 
-      const meanSat = borderN > 0 ? satSum / borderN : 0;
-      const score = (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, k)) * 0.36) - (bStd / 60) - (residRms / Math.max(1, meanH)) + (meanSat < 45 ? 0.15 : 0);
-      // Reject noisy low-score short glints on textured surfaces (e.g. wet-road reflections).
-      if (score < 0.72 || (score < 1.15 && (k <= 5 || bStd > 22))) continue;
+        let sxx = 0, sxy = 0, hVar = 0, swVar = 0, wVar = 0, bgVar = 0, fgVar = 0;
+        for (const g of glyphs) {
+          const dx = g.cx - xMean;
+          const dy = g.cy - yMean;
+          sxx += dx * dx;
+          sxy += dx * dy;
+          hVar += (g.h - meanH) * (g.h - meanH);
+          swVar += (g.strokeWidth - meanSw) * (g.strokeWidth - meanSw);
+          wVar += (g.w - meanW) * (g.w - meanW);
+          bgVar += (g.bgMean - meanBg) * (g.bgMean - meanBg);
+          fgVar += (g.fgMean - meanFg) * (g.fgMean - meanFg);
+        }
+        const slope = sxx > 1 ? sxy / sxx : 0;
+        const cosT = 1 / Math.hypot(1, slope);
+        const sinT = slope * cosT;
+        let perpSq = 0;
+        let minAlong = Infinity;
+        let maxAlong = -Infinity;
+        let above = 0;
+        let below = 0;
+        for (const g of glyphs) {
+          const dx = g.cx - xMean;
+          const dy = g.cy - yMean;
+          const along = dx * cosT + dy * sinT;
+          const perp = -dx * sinT + dy * cosT;
+          perpSq += perp * perp;
+          const halfAlong = (g.w * cosT + g.h * Math.abs(sinT)) * 0.5;
+          const halfPerp = (g.h * cosT + g.w * Math.abs(sinT)) * 0.5;
+          if (along - halfAlong < minAlong) minAlong = along - halfAlong;
+          if (along + halfAlong > maxAlong) maxAlong = along + halfAlong;
+          if (-perp + halfPerp > above) above = -perp + halfPerp;
+          if (perp + halfPerp > below) below = perp + halfPerp;
+        }
+        const perpRms = Math.sqrt(perpSq / k);
+        return {
+          k, minX, minY, maxX, maxY, meanH, meanSw, meanW, meanFill, meanFg, meanBg,
+          xMean, yMean, slope, cosT, sinT, perpRms, minAlong, maxAlong, above, below,
+          hCv: Math.sqrt(hVar / k) / Math.max(1, meanH),
+          swCv: Math.sqrt(swVar / k) / Math.max(0.5, meanSw),
+          wCv: Math.sqrt(wVar / k) / Math.max(1, meanW),
+          bgStd: Math.sqrt(bgVar / k),
+          fgStd: Math.sqrt(fgVar / k),
+        };
+      };
 
-      // Extend along the fitted centerline `y = yMean + slope * (x - xMean)` to pull in thin vertical letters
-      // (`I`, `l`, `1`) and merged touching-letter prefixes/suffixes (`TRA`) that sit cleanly on this line.
+      const seedStats = fitStats(seedLine);
+      if (Math.abs(seedStats.slope) > MAX_TILT_SLOPE) continue;
+      if (seedStats.perpRms > seedStats.meanH * 0.25) continue;
+      if (seedStats.hCv > 0.40 || seedStats.swCv > 0.54 || seedStats.bgStd > 28 || seedStats.fgStd > 32) continue;
+      if (Math.abs(seedStats.meanFg - seedStats.meanBg) < 34) continue;
+
+      // Greedily extend along the fitted oriented baseline `(cosT, sinT)` using binary-search x-windowing so
+      // thin letters (`I`/`l`/`1`), touching clusters (`TRA`), and word-separated letters on tilted lines join cleanly.
       const attached = new Set<GlyphCC>(seedLine);
-      let extMinX = minX;
-      let extMaxX = maxX;
-      let extMinY = minY;
-      let extMaxY = maxY;
+      let extMinAlong = seedStats.minAlong;
+      let extMaxAlong = seedStats.maxAlong;
+      let extMinX = seedStats.minX;
+      let extMaxX = seedStats.maxX;
+      let curXMean = seedStats.xMean;
+      let curYMean = seedStats.yMean;
+      let curCos = seedStats.cosT;
+      let curSin = seedStats.sinT;
+      const baseH = seedStats.meanH;
+      const baseFg = seedStats.meanFg;
+      const baseBg = seedStats.meanBg;
+      const maxAlongGap = baseH * 2.15;
+
       let grew = true;
-      while (grew) {
+      let iters = 0;
+      while (grew && iters < 24) {
         grew = false;
-        for (const cand of attachPool) {
+        iters += 1;
+        const searchPadX = maxAlongGap + baseH * 1.2;
+        const startIdx = lowerBoundCx(attachPoolSorted, extMinX - searchPadX);
+        const endX = extMaxX + searchPadX;
+        for (let idx = startIdx; idx < attachPoolSorted.length; idx += 1) {
+          const cand = attachPoolSorted[idx]!;
+          if (cand.cx > endX) break;
           if (attached.has(cand)) continue;
-          if (cand.h < meanH * 0.55 || cand.h > meanH * 1.65) continue;
-          if (Math.abs(cand.fgMean - meanFg) > 58 || Math.abs(cand.bgMean - meanBg) > 54) continue;
-          const leftGap = extMinX - (cand.x + cand.w);
-          const rightGap = cand.x - extMaxX;
-          const maxGap = meanH * 1.85;
-          const touchesLeft = leftGap >= -meanH * 0.35 && leftGap <= maxGap;
-          const touchesRight = rightGap >= -meanH * 0.35 && rightGap <= maxGap;
-          const insideX = cand.x >= extMinX - meanH * 0.25 && cand.x + cand.w <= extMaxX + meanH * 0.25;
-          if (!touchesLeft && !touchesRight && !insideX) continue;
-          const predY = yMean + slope * (cand.cx - xMean);
-          if (Math.abs(cand.cy - predY) > meanH * 0.52) continue;
+          if (cand.h < baseH * 0.52 || cand.h > baseH * 1.65) continue;
+          if (Math.abs(cand.fgMean - baseFg) > 58 || Math.abs(cand.bgMean - baseBg) > 54) continue;
+          const dx = cand.cx - curXMean;
+          const dy = cand.cy - curYMean;
+          const along = dx * curCos + dy * curSin;
+          const perp = -dx * curSin + dy * curCos;
+          if (Math.abs(perp) > baseH * 0.44) continue;
+          const halfAlong = (cand.w * curCos + cand.h * Math.abs(curSin)) * 0.5;
+          const leftGap = extMinAlong - (along + halfAlong);
+          const rightGap = (along - halfAlong) - extMaxAlong;
+          const insideAlong = along + halfAlong >= extMinAlong - baseH * 0.25 && along - halfAlong <= extMaxAlong + baseH * 0.25;
+          const touchesLeft = leftGap >= -baseH * 0.35 && leftGap <= maxAlongGap;
+          const touchesRight = rightGap >= -baseH * 0.35 && rightGap <= maxAlongGap;
+          if (!touchesLeft && !touchesRight && !insideAlong) continue;
           attached.add(cand);
+          if (along - halfAlong < extMinAlong) extMinAlong = along - halfAlong;
+          if (along + halfAlong > extMaxAlong) extMaxAlong = along + halfAlong;
           if (cand.x < extMinX) extMinX = cand.x;
           if (cand.x + cand.w > extMaxX) extMaxX = cand.x + cand.w;
-          if (cand.y < extMinY) extMinY = cand.y;
-          if (cand.y + cand.h > extMaxY) extMaxY = cand.y + cand.h;
           grew = true;
+        }
+        if (grew && attached.size >= 4) {
+          // Gently refit baseline as the line extends so long tilted lines stay locked on axis.
+          const refit = fitStats([...attached]);
+          if (Math.abs(refit.slope) <= MAX_TILT_SLOPE && refit.perpRms <= refit.meanH * 0.28) {
+            curXMean = refit.xMean;
+            curYMean = refit.yMean;
+            curCos = refit.cosT;
+            curSin = refit.sinT;
+            extMinAlong = refit.minAlong;
+            extMaxAlong = refit.maxAlong;
+          }
         }
       }
 
       const extendedGlyphs = [...attached].sort((a, b) => a.cx - b.cx);
-      const padX = Math.max(4, Math.round(meanH * 0.34));
-      const padY = Math.max(3, Math.round(meanH * 0.32));
-      const rx = Math.max(0, extMinX - padX);
-      const ry = Math.max(0, extMinY - padY);
-      const rw = Math.min(width - rx, (extMaxX - extMinX) + padX * 2);
-      const rh = Math.min(height - ry, (extMaxY - extMinY) + padY * 2);
+      const st = fitStats(extendedGlyphs);
+      if (Math.abs(st.slope) > MAX_TILT_SLOPE) continue;
+      const alongLen = st.maxAlong - st.minAlong;
+      const perpSpan = st.above + st.below;
+      if (alongLen < 20 || st.meanH < 6 || alongLen / Math.max(1, st.meanH) < 1.45) continue;
+      if (perpSpan > st.meanH * 2.25) continue;
+      if (st.perpRms > st.meanH * 0.26) continue;
+      if (st.hCv > 0.42 || st.swCv > 0.56 || st.bgStd > 28 || st.fgStd > 32) continue;
+
+      // Reject strictly periodic architectural grids / blinds / knit-mesh dots.
+      const primaryCount = extendedGlyphs.filter((g) => !g.auxiliary).length;
+      if (primaryCount >= 6 && st.wCv < 0.08 && st.meanFill > 0.72) continue;
+      if (primaryCount <= 5 && st.wCv < 0.14 && st.hCv < 0.14 && st.meanFill > 0.62) continue;
+
+      // Sample quiet ground perpendicularly above and below the oriented baseline.
+      const clear = Math.max(1.5, st.meanH * 0.16);
+      const topVals: number[] = [];
+      const botVals: number[] = [];
+      let satSum = 0;
+      let satN = 0;
+      for (let u = st.minAlong; u <= st.maxAlong; u += 2) {
+        const bx = st.xMean + u * st.cosT;
+        const by = st.yMean + u * st.sinT;
+        for (const [sign, distV, target] of [[-1, st.above + clear, topVals], [1, st.below + clear, botVals]] as const) {
+          const sx = Math.max(0, Math.min(width - 1, Math.round(bx - sign * distV * st.sinT)));
+          const sy = Math.max(0, Math.min(height - 1, Math.round(by + sign * distV * st.cosT)));
+          const idx = sy * width + sx;
+          target.push(luma[idx]!);
+          const r = rgba[idx * 4]!;
+          const g = rgba[idx * 4 + 1]!;
+          const b = rgba[idx * 4 + 2]!;
+          satSum += Math.max(r, g, b) - Math.min(r, g, b);
+          satN += 1;
+        }
+      }
+      const topS = stripStats(topVals);
+      const botS = stripStats(botVals);
+      // Reject horizon / tree-line / object silhouettes where one side is bright sky and the other is dark land/water.
+      if (Math.abs(topS.mean - botS.mean) > 62) continue;
+      if (Math.min(Math.abs(topS.mean - st.meanBg), Math.abs(botS.mean - st.meanBg)) > 48) continue;
+      const sameGroundBothSides = st.k >= 5
+        && Math.abs(topS.mean - st.meanBg) <= 36
+        && Math.abs(botS.mean - st.meanBg) <= 36
+        && Math.min(topS.noise, botS.noise) <= 12
+        && Math.max(topS.noise, botS.noise) <= 38;
+      const bStd = sameGroundBothSides
+        ? Math.min((topS.noise + botS.noise) * 0.5, Math.min(topS.noise, botS.noise) * 1.30 + 2)
+        : (topS.noise + botS.noise) * 0.5;
+
+      const contrast = Math.abs(st.meanFg - st.meanBg);
+      const snr = contrast / Math.max(8, bStd);
+      if (contrast < 42) continue;
+      if (st.k <= 4 && (contrast < 60 || bStd > 20 || snr < 3.0 || st.meanH < 8)) continue;
+      if (st.k === 5 && (contrast < 50 || bStd > 22 || snr < 2.6)) continue;
+      // Steeper tilts (> ~16 deg) require a cleaner uniform surface so diagonal foliage/branches never look like writing.
+      if (Math.abs(st.slope) > 0.28) {
+        if (bStd > 24 || snr < 2.8) continue;
+        if (st.k <= 5 && (contrast < 68 || bStd > 16 || snr < 3.4)) continue;
+      }
+      if (bStd > 28 && contrast < 90) continue;
+      if (bStd > 44 || snr < 2.2) continue;
+
+      const meanSat = satN > 0 ? satSum / satN : 0;
+      const cleanSnrBonus = st.k >= 6 && bStd <= 12 && st.perpRms <= st.meanH * 0.16 && snr > 3.5
+        ? Math.min(0.30, (snr - 3.5) * 0.08)
+        : 0;
+      const score = (contrast / 100) + Math.min(1.5, Math.log2(Math.max(2, st.k)) * 0.36) - (bStd / 60) - (st.perpRms / Math.max(1, st.meanH)) + (meanSat < 45 ? 0.15 : 0) + cleanSnrBonus;
+      if (score < 0.72 || (score < 1.25 && (st.k <= 5 || bStd > 20))) continue;
+
+      const padX = Math.max(4, Math.round(st.meanH * 0.36));
+      const padY = Math.max(3, Math.round(st.meanH * 0.34));
+      const rx = Math.max(0, st.minX - padX);
+      const ry = Math.max(0, st.minY - padY);
+      const rw = Math.min(width - rx, (st.maxX - st.minX) + padX * 2);
+      const rh = Math.min(height - ry, (st.maxY - st.minY) + padY * 2);
 
       rawLines.push({
         rect: { x: rx, y: ry, w: rw, h: rh },
         glyphs: extendedGlyphs,
         polarity: seedLine[0]!.polarity,
         score,
-        bgMean: meanBg,
-        slope,
-        meanH,
-        xMean,
-        yMean,
+        bgMean: st.meanBg,
+        slope: st.slope,
+        meanH: st.meanH,
+        xMean: st.xMean,
+        yMean: st.yMean,
+        minAlong: st.minAlong,
+        maxAlong: st.maxAlong,
       });
     }
   }
 
-  // Merge collinear fragments of the same tilted line split across a wide word space.
-  rawLines.sort((a, b) => a.rect.x - b.rect.x);
+  // Merge collinear fragments of the same (possibly tilted) line split across a wide word space.
+  rawLines.sort((a, b) => a.xMean - b.xMean);
   const merged: CandidateLine[] = [];
   for (const line of rawLines) {
     const mateIdx = merged.findIndex((prev) => {
       if (prev.polarity !== line.polarity) return false;
       const hRatio = Math.max(prev.meanH, line.meanH) / Math.max(1, Math.min(prev.meanH, line.meanH));
-      if (hRatio > 1.45 || Math.abs(prev.slope - line.slope) > 0.14) return false;
-      const gap = line.rect.x - (prev.rect.x + prev.rect.w);
-      if (gap < -prev.meanH * 0.5 || gap > Math.max(prev.meanH, line.meanH) * 2.2) return false;
-      const predY = prev.yMean + prev.slope * (line.xMean - prev.xMean);
-      return Math.abs(line.yMean - predY) <= Math.max(prev.meanH, line.meanH) * 0.55;
+      if (hRatio > 1.45 || Math.abs(prev.slope - line.slope) > 0.16) return false;
+      const wTotal = prev.glyphs.length + line.glyphs.length;
+      const avgSlope = (prev.slope * prev.glyphs.length + line.slope * line.glyphs.length) / wTotal;
+      const cosT = 1 / Math.hypot(1, avgSlope);
+      const sinT = avgSlope * cosT;
+      const dx = line.xMean - prev.xMean;
+      const dy = line.yMean - prev.yMean;
+      const perp = Math.abs(-dx * sinT + dy * cosT);
+      const maxH = Math.max(prev.meanH, line.meanH);
+      if (perp > maxH * 0.55) return false;
+      const alongShift = dx * cosT + dy * sinT;
+      const lineStartInPrev = alongShift + line.minAlong;
+      const gap = lineStartInPrev - prev.maxAlong;
+      const tightCollinear = prev.glyphs.length >= 3 && line.glyphs.length >= 3
+        && hRatio <= 1.35 && Math.abs(prev.slope - line.slope) <= 0.10 && perp <= maxH * 0.38;
+      const maxMergeGap = tightCollinear ? maxH * 4.5 : maxH * 2.5;
+      return gap >= -maxH * 0.8 && gap <= maxMergeGap;
     });
     if (mateIdx < 0) {
       merged.push(line);
@@ -620,42 +845,89 @@ function groupGlyphsIntoLines(
     const nx1 = Math.max(prev.rect.x + prev.rect.w, line.rect.x + line.rect.w);
     const ny1 = Math.max(prev.rect.y + prev.rect.h, line.rect.y + line.rect.h);
     const glyphs = [...prev.glyphs, ...line.glyphs];
+    const wPrev = prev.glyphs.length;
+    const wLine = line.glyphs.length;
+    const wTotal = wPrev + wLine;
+    const xMean = (prev.xMean * wPrev + line.xMean * wLine) / wTotal;
+    const yMean = (prev.yMean * wPrev + line.yMean * wLine) / wTotal;
+    let sxx = 0;
+    let sxy = 0;
+    for (const g of glyphs) {
+      const gdx = g.cx - xMean;
+      const gdy = g.cy - yMean;
+      sxx += gdx * gdx;
+      sxy += gdx * gdy;
+    }
+    const weightedSlope = (prev.slope * wPrev + line.slope * wLine) / wTotal;
+    const refitSlope = sxx > 1 ? sxy / sxx : weightedSlope;
+    const mergedSlope = Math.abs(refitSlope) <= MAX_TILT_SLOPE ? refitSlope : weightedSlope;
+    const cosT = 1 / Math.hypot(1, mergedSlope);
+    const sinT = mergedSlope * cosT;
+    let minAlong = Infinity;
+    let maxAlong = -Infinity;
+    for (const g of glyphs) {
+      const a = (g.cx - xMean) * cosT + (g.cy - yMean) * sinT;
+      const hw = (g.w * cosT + g.h * Math.abs(sinT)) * 0.5;
+      if (a - hw < minAlong) minAlong = a - hw;
+      if (a + hw > maxAlong) maxAlong = a + hw;
+    }
     merged[mateIdx] = {
       rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
       glyphs,
       polarity: prev.polarity,
       score: Math.max(prev.score, line.score) + 0.15,
-      bgMean: (prev.bgMean + line.bgMean) * 0.5,
-      slope: (prev.slope + line.slope) * 0.5,
-      meanH: (prev.meanH + line.meanH) * 0.5,
-      xMean: (prev.xMean + line.xMean) * 0.5,
-      yMean: (prev.yMean + line.yMean) * 0.5,
+      bgMean: (prev.bgMean * wPrev + line.bgMean * wLine) / wTotal,
+      slope: mergedSlope,
+      meanH: (prev.meanH * wPrev + line.meanH * wLine) / wTotal,
+      xMean,
+      yMean,
+      minAlong,
+      maxAlong,
     };
   }
   return merged;
 }
 
-/** The bright field with the blue country band left of it, and a margin: a plate at a slight tilt looks out of its box. */
-function wholePlate(plate: HidePrivateRect, rgba: Uint8Array, width: number, height: number): HidePrivateRect {
-  const top = Math.max(0, Math.floor(plate.y + plate.h * 0.15)), bottom = Math.min(height - 1, Math.ceil(plate.y + plate.h * 0.85));
-  const furthest = Math.max(0, plate.x - Math.max(4, Math.round(plate.w * 0.18)));
-  let left = plate.x;
-  for (; left > furthest; left -= 1) {
-    let blue = 0, seen = 0;
-    for (let y = top; y <= bottom; y += 2, seen += 1) {
-      const at = (y * width + left - 1) * 4, r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
-      if (b >= 90 && b - r >= 24 && b - g >= 10) blue += 1;
+/** The bright field with the blue country band left of it (along its tilt), plus a margin. */
+function wholeOrientedPlate(plaque: OrientedPlaque, rgba: Uint8Array, width: number, height: number): HidePrivateRect {
+  const { cx, cy, cosT, sinT, uMax, vMin, vMax } = plaque;
+  const ph = vMax - vMin + 1;
+  const pw = uMax - plaque.uMin + 1;
+  const v0 = vMin + ph * 0.15;
+  const v1 = vMax - ph * 0.15;
+  const furthest = plaque.uMin - Math.max(4, Math.round(pw * 0.20));
+  let uLeft = plaque.uMin;
+  for (; uLeft > furthest; uLeft -= 1) {
+    let blue = 0;
+    let seen = 0;
+    for (let v = v0; v <= v1; v += 2) {
+      const ix = Math.round(cx + (uLeft - 1) * cosT - v * sinT);
+      const iy = Math.round(cy + (uLeft - 1) * sinT + v * cosT);
+      if (ix < 0 || ix >= width || iy < 0 || iy >= height) continue;
+      seen += 1;
+      const at = (iy * width + ix) * 4;
+      const r = rgba[at]!, g = rgba[at + 1]!, b = rgba[at + 2]!;
+      if (b >= 70 && b - r >= 22 && b - g >= 10) blue += 1;
     }
-    if (blue < seen * 0.45) break;
+    if (seen === 0 || blue < seen * 0.45) break;
   }
-  const margin = Math.max(2, Math.round(plate.h * 0.1));
-  const x = Math.max(0, left - margin), y = Math.max(0, plate.y - margin);
-  return { x, y, w: Math.min(width, plate.x + plate.w + margin) - x, h: Math.min(height, plate.y + plate.h + margin) - y };
+  const margin = Math.max(2, Math.round(ph * 0.12));
+  const corners = [
+    [cx + (uLeft - margin) * cosT - (vMin - margin) * sinT, cy + (uLeft - margin) * sinT + (vMin - margin) * cosT],
+    [cx + (uMax + margin) * cosT - (vMin - margin) * sinT, cy + (uMax + margin) * sinT + (vMin - margin) * cosT],
+    [cx + (uMax + margin) * cosT - (vMax + margin) * sinT, cy + (uMax + margin) * sinT + (vMax + margin) * cosT],
+    [cx + (uLeft - margin) * cosT - (vMax + margin) * sinT, cy + (uLeft - margin) * sinT + (vMax + margin) * cosT],
+  ] as const;
+  const x = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[0]))));
+  const y = Math.max(0, Math.floor(Math.min(...corners.map((p) => p[1]))));
+  const x1 = Math.min(width, Math.ceil(Math.max(...corners.map((p) => p[0]))));
+  const y1 = Math.min(height, Math.ceil(Math.max(...corners.map((p) => p[1]))));
+  return { x, y, w: Math.max(1, x1 - x), h: Math.max(1, y1 - y) };
 }
 
 /**
- * Checks whether a dark-on-light text line sits inside a bright rectangular vehicle number plate bounded by a
- * darker car bumper/frame. If so, expands the rect to cover the plate cleanly.
+ * Checks whether a dark-on-light text line (level or tilted) sits inside a bright rectangular vehicle number plate
+ * bounded by a darker car bumper/frame. If so, expands the rect to cover the plate and any blue EU band cleanly.
  */
 function checkPlateAroundLine(
   line: CandidateLine,
@@ -665,11 +937,12 @@ function checkPlateAroundLine(
   height: number,
 ): HidePrivateRect | null {
   if (line.polarity !== 0 || line.glyphs.length < 5 || line.glyphs.length > 11) return null;
-  if (line.bgMean < 125) return null;
-  const aspect = line.rect.w / Math.max(1, line.rect.h);
-  if (aspect < 2.2 || aspect > 6.8) return null;
+  if (line.bgMean < 105) return null;
+  const alongLen = line.maxAlong - line.minAlong;
+  const aspect = alongLen / Math.max(1, line.meanH);
+  if (aspect < 2.2 || aspect > 7.5) return null;
 
-  const plateThresh = Math.max(115, line.bgMean - 42);
+  const plateThresh = Math.max(95, line.bgMean - 42);
   const isPlateBg = (x: number, y: number): boolean => {
     const idx = y * width + x;
     if (luma[idx]! < plateThresh) return false;
@@ -678,24 +951,30 @@ function checkPlateAroundLine(
     const b = rgba[idx * 4 + 2]!;
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
-    return maxC - minC < 52 || (r >= 150 && g >= 130 && r - b >= 40 && Math.abs(r - g) < 55);
+    return maxC - minC < 52 || (r >= 135 && g >= 115 && r - b >= 35 && Math.abs(r - g) < 55);
   };
 
-  const plaque = findContrastingPlaqueAroundRect(
-    line.rect,
+  const plaque = findContrastingPlaqueOriented(
+    line.xMean,
+    line.yMean,
+    line.slope,
+    line.minAlong,
+    line.maxAlong,
+    -line.meanH * 0.55,
+    line.meanH * 0.55,
     0,
     line.bgMean,
     luma,
     width,
     height,
-    2.85,
-    5.8,
-    28,
+    2.6,
+    6.2,
+    24,
     0.35,
     0.65,
     isPlateBg,
   );
-  return plaque && plaque.w >= 28 ? wholePlate(plaque, rgba, width, height) : null;
+  return plaque && (plaque.uMax - plaque.uMin) >= 28 ? wholeOrientedPlate(plaque, rgba, width, height) : null;
 }
 
 /**
@@ -707,7 +986,8 @@ function detectDirectNumberPlates(
   rgba: Uint8Array,
   width: number,
   height: number,
-): DetectedTextOrPlate[] {
+  smallOnly = false,
+): DetectedInternal[] {
   const n = width * height;
   const bright = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -736,7 +1016,7 @@ function detectDirectNumberPlates(
   }
 
   const { components } = labelComponents(closed, width, height, 4);
-  const plates: DetectedTextOrPlate[] = [];
+  const plates: DetectedInternal[] = [];
 
   for (const comp of components) {
     if (comp.touchesFrame) continue;
@@ -744,7 +1024,9 @@ function detectDirectNumberPlates(
     const maxX = minX + pw - 1;
     const maxY = minY + ph - 1;
     const aspect = pw / Math.max(1, ph);
-    if (pw < 28 || ph < 10 || pw > width * 0.32 || ph > height * 0.14) continue;
+    const maxPw = smallOnly ? 128 : width * 0.32;
+    const maxPh = smallOnly ? 24 : height * 0.14;
+    if (pw < 28 || ph < 10 || pw > maxPw || ph > maxPh) continue;
     if (aspect < 2.85 || aspect > 5.6) continue;
     if (comp.pixels / (pw * ph) < 0.65) continue;
 
@@ -794,20 +1076,43 @@ function detectDirectNumberPlates(
     for (let my = minY; my <= maxY; my += 2) { lVals.push(luma[my * width + rx0]!); rVals.push(luma[my * width + rx1]!); }
     if (plateBg - p75(tVals) < 28 || plateBg - p75(bVals) < 28 || plateBg - p75(lVals) < 24 || plateBg - p75(rVals) < 24) continue;
 
+    const plaque: OrientedPlaque = {
+      rect: { x: minX, y: minY, w: pw, h: ph },
+      cx: minX + pw * 0.5,
+      cy: minY + ph * 0.5,
+      cosT: 1,
+      sinT: 0,
+      uMin: -pw * 0.5,
+      uMax: pw * 0.5,
+      vMin: -ph * 0.5,
+      vMax: ph * 0.5,
+    };
+    const rect = wholeOrientedPlate(plaque, rgba, width, height);
     plates.push({
       kind: 'plate',
-      rect: wholePlate({ x: minX, y: minY, w: pw, h: ph }, rgba, width, height),
+      rect,
       score: 1.2 + Math.min(0.6, crossings / 20),
+      slope: 0,
+      xMean: rect.x + rect.w * 0.5,
+      yMean: rect.y + rect.h * 0.5,
+      meanH: rect.h,
     });
   }
   return plates;
 }
 
-/** A photo longer than this is read twice: at half its size, and as it is for the small print. */
+interface DetectedInternal extends DetectedTextOrPlate {
+  readonly slope: number;
+  readonly xMean: number;
+  readonly yMean: number;
+  readonly meanH: number;
+}
+
+/** A photo longer than this is read twice: at half its size (both scales), and at full size (fine scale for small print). */
 const ONE_LOOK_EDGE = 1660;
 
 /** Plates and lines of writing in a photo made `ww × wh`, in pixels of that size. */
-function detectAtSize(workRgba: Uint8Array, ww: number, wh: number): DetectedTextOrPlate[] {
+function detectAtSize(workRgba: Uint8Array, ww: number, wh: number, fineOnly: boolean): DetectedInternal[] {
   const luma = new Uint8Array(ww * wh);
   for (let i = 0; i < ww * wh; i += 1) {
     const off = i * 4;
@@ -815,10 +1120,12 @@ function detectAtSize(workRgba: Uint8Array, ww: number, wh: number): DetectedTex
   }
   const { sum, sumSq } = buildIntegralImages(luma, ww, wh);
 
-  const scales: readonly [radius: number, minH: number, maxH: number][] = [
-    [7, 6, Math.max(28, Math.round(wh * 0.055))],
-    [15, 12, Math.max(56, Math.round(wh * 0.12))],
-  ];
+  const scales: readonly [radius: number, minH: number, maxH: number][] = fineOnly
+    ? [[7, 6, Math.max(34, Math.round(wh * 0.045))]]
+    : [
+      [7, 6, Math.max(28, Math.round(wh * 0.06))],
+      [15, 12, Math.max(60, Math.round(wh * 0.13))],
+    ];
 
   const allLines: CandidateLine[] = [];
   for (const [radius, minH, maxH] of scales) {
@@ -827,16 +1134,22 @@ function detectAtSize(workRgba: Uint8Array, ww: number, wh: number): DetectedTex
     allLines.push(...groupGlyphsIntoLines(lightOnDark, luma, workRgba, ww, wh));
   }
 
-  const rawDetections: DetectedTextOrPlate[] = [];
+  const rawDetections: DetectedInternal[] = [];
   for (const line of allLines) {
     const plateRect = checkPlateAroundLine(line, luma, workRgba, ww, wh);
     if (plateRect) {
-      rawDetections.push({ kind: 'plate', rect: plateRect, score: line.score + 0.8 });
+      rawDetections.push({
+        kind: 'plate', rect: plateRect, score: line.score + 0.8,
+        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH,
+      });
     } else {
-      rawDetections.push({ kind: 'text', rect: line.rect, score: line.score });
+      rawDetections.push({
+        kind: 'text', rect: line.rect, score: line.score,
+        slope: line.slope, xMean: line.xMean, yMean: line.yMean, meanH: line.meanH,
+      });
     }
   }
-  rawDetections.push(...detectDirectNumberPlates(luma, workRgba, ww, wh));
+  rawDetections.push(...detectDirectNumberPlates(luma, workRgba, ww, wh, fineOnly));
   return rawDetections;
 }
 
@@ -855,17 +1168,26 @@ export function detectTextAndPlates(
   if (width < 24 || height < 24 || rgba.length < width * height * 4) return [];
 
   const longest = Math.max(width, height);
-  const found = (longest > ONE_LOOK_EDGE ? [longest / 2, longest] : [longest]).flatMap((edge) => {
+  const looks: readonly { readonly edge: number; readonly fineOnly: boolean }[] = longest > ONE_LOOK_EDGE
+    ? [{ edge: longest / 2, fineOnly: false }, { edge: longest, fineOnly: true }]
+    : [{ edge: longest, fineOnly: false }];
+
+  const found: DetectedInternal[] = looks.flatMap(({ edge, fineOnly }) => {
     const { width: ww, height: wh, data } = downsamplePixelBuffer({ width, height, data: rgba }, edge);
     const toDocX = docWidth / ww;
     const toDocY = docHeight / wh;
-    return detectAtSize(data, ww, wh).map(({ rect, ...item }) => ({
-      ...item, rect: { x: rect.x * toDocX, y: rect.y * toDocY, w: rect.w * toDocX, h: rect.h * toDocY },
+    return detectAtSize(data, ww, wh, fineOnly).map((item) => ({
+      ...item,
+      rect: { x: item.rect.x * toDocX, y: item.rect.y * toDocY, w: item.rect.w * toDocX, h: item.rect.h * toDocY },
+      xMean: item.xMean * toDocX,
+      yMean: item.yMean * toDocY,
+      meanH: item.meanH * toDocY,
+      slope: item.slope * (toDocY / Math.max(1e-6, toDocX)),
     }));
   });
   found.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
 
-  const kept: DetectedTextOrPlate[] = [];
+  const kept: DetectedInternal[] = [];
   for (const det of found) {
     const docRect: HidePrivateRect = det.rect;
     const cx = docRect.x + docRect.w * 0.5;
@@ -882,32 +1204,60 @@ export function detectTextAndPlates(
       const inter = rectIntersectionArea(docRect, existing.rect);
       if (inter <= 0) continue;
       const minArea = Math.min(detArea, existing.rect.w * existing.rect.h);
-      const overlaps = rectIou(docRect, existing.rect) >= 0.30 || inter / Math.max(1, minArea) >= 0.55;
-      if (!overlaps) continue;
-      // When two same-line text scales overlap (e.g. a coarse-scale ascender subset inside a fine-scale full line),
-      // merge them horizontally so a partial subset can never suppress the uncovered half of a full line.
+      const iou = rectIou(docRect, existing.rect);
+      const containedInExisting = inter / Math.max(1, detArea) >= 0.85;
+
+      // Plate subsumes overlapping text inside it.
+      if (existing.kind === 'plate' && (iou >= 0.30 || inter / Math.max(1, minArea) >= 0.55)) {
+        mergedOrDup = true;
+        break;
+      }
+
       if (det.kind === 'text' && existing.kind === 'text') {
-        const eCy = existing.rect.y + existing.rect.h * 0.5;
-        const hRatio = Math.max(docRect.h, existing.rect.h) / Math.max(1, Math.min(docRect.h, existing.rect.h));
-        if (Math.abs(cy - eCy) <= Math.max(docRect.h, existing.rect.h) * 0.42 && hRatio <= 1.45) {
+        // Distinguish same-line multi-scale duplicates from separate stacked parallel tilted lines!
+        // Axis-aligned bounding boxes of two tilted adjacent lines can overlap >55% even when their
+        // oriented baselines are clearly separate; never drop an uncovered sibling line.
+        const avgSlope = (det.slope + existing.slope) * 0.5;
+        const cosT = 1 / Math.hypot(1, avgSlope);
+        const sinT = avgSlope * cosT;
+        const dx = det.xMean - existing.xMean;
+        const dy = det.yMean - existing.yMean;
+        const perpDist = Math.abs(-dx * sinT + dy * cosT);
+        const maxH = Math.max(det.meanH, existing.meanH);
+        const hRatio = maxH / Math.max(1, Math.min(det.meanH, existing.meanH));
+        const sameBaseline = Math.abs(det.slope - existing.slope) <= 0.18
+          && perpDist <= maxH * 0.68
+          && hRatio <= 1.55;
+
+        if (sameBaseline && (iou >= 0.22 || inter / Math.max(1, minArea) >= 0.45)) {
           const nx0 = Math.min(existing.rect.x, docRect.x);
           const ny0 = Math.min(existing.rect.y, docRect.y);
           const nx1 = Math.max(existing.rect.x + existing.rect.w, docRect.x + docRect.w);
           const ny1 = Math.max(existing.rect.y + existing.rect.h, docRect.y + docRect.h);
           kept[idx] = {
-            kind: 'text',
+            ...existing,
             rect: { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 },
             score: Math.max(existing.score, det.score),
           };
+          mergedOrDup = true;
+          break;
         }
+        if (containedInExisting && perpDist <= maxH * 0.95) {
+          mergedOrDup = true;
+          break;
+        }
+        continue;
       }
-      mergedOrDup = true;
-      break;
+
+      if (iou >= 0.30 || containedInExisting) {
+        mergedOrDup = true;
+        break;
+      }
     }
-    if (!mergedOrDup) kept.push({ kind: det.kind, rect: docRect, score: det.score });
+    if (!mergedOrDup) kept.push(det);
   }
 
-  return kept;
+  return kept.map(({ kind, rect, score }) => ({ kind, rect, score }));
 }
 
 /**
@@ -922,8 +1272,6 @@ export function compactPromptMask(
   docY: number,
 ): { readonly rect: HidePrivateRect; readonly mask: HidePrivateMask; readonly contours: HidePrivateContours } | null {
   if (fullMask.length !== docWidth * docHeight || docWidth < 1 || docHeight < 1) return null;
-  // Reject masks touching 3+ frame edges (backdrop/wall clicks), matching `promptMaskTouchesBackground` without
-  // pulling the SAM2 model-manifest chunk into this lightweight worker.
   let top = false;
   let bottom = false;
   let left = false;

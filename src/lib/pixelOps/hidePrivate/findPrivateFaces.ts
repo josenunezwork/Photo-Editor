@@ -190,6 +190,16 @@ export function extractFacesFromTileLogits(
   const minCells = Math.max(48, Math.ceil(validArea * 0.0012));
   const scaleDocX = docWidth / Math.max(1, workWidth);
   const scaleDocY = docHeight / Math.max(1, workHeight);
+  // Overlapping tiles cover every interior seam; discard fragments touching an interior sub-tile edge so a close
+  // portrait is never shredded into partial cheek/chin detections.
+  const touchesInteriorSeam = (loX: number, loY: number, hiX: number, hiY: number): boolean => (
+    tileRect.fineness > 1 && (
+      (tileRect.x > 0 && loX <= x0 + 2)
+      || (tileRect.x + tileRect.w < workWidth && hiX >= x1 - 3)
+      || (tileRect.y > 0 && loY <= y0 + 2)
+      || (tileRect.y + tileRect.h < workHeight && hiY >= y1 - 3)
+    )
+  );
 
   for (const comp of components) {
     if (comp.pixels < minCells || comp.pixels > validArea * 0.72) continue;
@@ -199,18 +209,8 @@ export function extractFacesFromTileLogits(
     const maxY = minY + fh - 1;
     const aspect = fw / Math.max(1, fh);
     const fill = comp.pixels / Math.max(1, fw * fh);
-    const minFill = tileRect.fineness >= 2 ? 0.40 : 0.34;
-    if (aspect < 0.42 || aspect > 1.85 || fill < minFill) continue;
-
-    // Overlapping tiles cover every interior seam; discard fragments cut by an interior sub-tile edge so a close
-    // portrait is never shredded into partial cheek/chin detections.
-    const clippedEdge = tileRect.fineness > 1 && (
-      (tileRect.x > 0 && minX <= x0 + 2)
-      || (tileRect.x + tileRect.w < workWidth && maxX >= x1 - 3)
-      || (tileRect.y > 0 && minY <= y0 + 2)
-      || (tileRect.y + tileRect.h < workHeight && maxY >= y1 - 3)
-    );
-    if (clippedEdge) continue;
+    if (aspect < 0.36 || aspect > 2.1 || fill < 0.24) continue;
+    if (touchesInteriorSeam(minX, minY, maxX, maxY)) continue;
 
     let peak = 0;
     let probSum = 0;
@@ -224,47 +224,149 @@ export function extractFacesFromTileLogits(
       }
     }
     const meanProb = probSum / comp.pixels;
-    const minPeak = tileRect.fineness >= 2 ? 0.88 : 0.78;
-    const minMean = tileRect.fineness >= 2 ? 0.74 : 0.64;
-    if (peak < minPeak || meanProb < minMean) continue;
 
-    // Check hair above (class 1) or body/clothes below (classes 2 & 4) so warm food, wood, and hair gaps are rejected.
-    let contextCells = 0;
-    const cy0 = Math.max(y0, minY - Math.ceil(fh * 0.45));
-    const cy1 = Math.min(y1, maxY + Math.ceil(fh * 0.9) + 1);
-    const cx0 = Math.max(x0, minX - Math.ceil(fw * 0.45));
-    const cx1 = Math.min(x1, maxX + Math.ceil(fw * 0.45) + 1);
+    // Check hair above (class 1) and body/clothes below (classes 2 & 4) so warm food, wood, and hair gaps are rejected,
+    // while small/shaded/tilted portraits (with BOTH hair+body context OR high standalone oval certainty) survive.
+    let hairCells = 0;
+    let bodyCells = 0;
+    let strictContextCells = 0;
+    const cy0 = Math.max(y0, minY - Math.ceil(fh * 0.65));
+    const cy1 = Math.min(y1, maxY + Math.ceil(fh * 1.45) + 1);
+    const cx0 = Math.max(x0, minX - Math.ceil(fw * 0.75));
+    const cx1 = Math.min(x1, maxX + Math.ceil(fw * 0.75) + 1);
     for (let sy = cy0; sy < cy1; sy += 1) {
       for (let sx = cx0; sx < cx1; sx += 1) {
-        const ctxMask = sy < minY + fh * 0.45 ? 0b000010 : sy > maxY ? 0b010100 : 0;
-        if (ctxMask && softmaxClassProb(logits, (sy * MODEL_EDGE + sx) * 6, ctxMask) >= 0.58) {
-          contextCells += 1;
+        const off = (sy * MODEL_EDGE + sx) * 6;
+        if (sy < minY + fh * 0.55) {
+          const hp = softmaxClassProb(logits, off, 0b000010);
+          if (hp >= 0.48) hairCells += 1;
+          if (hp >= 0.58 && sy < minY + fh * 0.45) strictContextCells += 1;
+        }
+        if (sy > maxY - fh * 0.10) {
+          const bp = softmaxClassProb(logits, off, 0b010100);
+          if (bp >= 0.48) bodyCells += 1;
+          if (bp >= 0.58 && sy > maxY) strictContextCells += 1;
         }
       }
     }
-    const hasPersonContext = contextCells >= comp.pixels * 0.16;
-    if (tileRect.fineness >= 2 && !hasPersonContext) continue;
-    if (!hasPersonContext && (meanProb < 0.82 || peak < 0.92 || fill < 0.46)) continue;
-    const score = meanProb * 0.65 + peak * 0.35 + (hasPersonContext ? 0.15 : 0);
-    if (score < (tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
+    const hasPersonContext = strictContextCells >= comp.pixels * 0.16;
+    // Both hair above AND shoulders/clothes below: distinguishes real shaded/tilted headshots from single-sided food/object blobs.
+    const hasStrongPersonContext = hairCells >= Math.max(4, comp.pixels * 0.03)
+      && bodyCells >= Math.max(12, comp.pixels * 0.15);
+
+    const minFill = hasStrongPersonContext ? 0.28 : tileRect.fineness >= 2 ? 0.40 : 0.34;
+    if (fill < minFill) continue;
+    if (!hasStrongPersonContext && (aspect < 0.42 || aspect > 1.85)) continue;
+
+    // Compact oval face with very high confidence (e.g. tight dark-hair/dark-shirt headshot in shade):
+    // requires at least minimal adjacent hair or body context so context-free warm ovals on fine tiles stay rejected.
+    const isStrongStandaloneOval = !hasPersonContext
+      && comp.pixels >= 120
+      && aspect >= 0.52
+      && aspect <= 1.05
+      && fill >= 0.62
+      && peak >= 0.905
+      && meanProb >= 0.80
+      && (hairCells >= 4 || bodyCells >= 4);
+
+    if (hasStrongPersonContext) {
+      if (peak < 0.78 || meanProb < 0.58) continue;
+    } else if (hasPersonContext) {
+      const minPeak = tileRect.fineness >= 2 ? 0.88 : 0.78;
+      const minMean = tileRect.fineness >= 2 ? 0.74 : 0.64;
+      if (peak < minPeak || meanProb < minMean) continue;
+    } else if (!isStrongStandaloneOval) {
+      if (tileRect.fineness >= 2) continue;
+      if (meanProb < 0.82 || peak < 0.92 || fill < 0.46) continue;
+    }
+
+    const contextBonus = hasStrongPersonContext
+      ? 0.34
+      : hasPersonContext
+        ? 0.15
+        : (isStrongStandaloneOval ? 0.18 : 0);
+    const score = meanProb * 0.65 + peak * 0.35 + contextBonus;
+    if (score < (hasStrongPersonContext ? 0.92 : tileRect.fineness >= 2 ? 0.96 : 0.90)) continue;
+
+    // Grow shaded/tilted face seeds into connected soft face-skin (`fp >= 0.16`) within a bounded head halo
+    // so shadow across one cheek or chin does not leave half a face uncovered.
+    const growLimX0 = Math.max(x0, minX - Math.max(2, Math.round(fw * 0.38)));
+    const growLimY0 = Math.max(y0, minY - Math.max(2, Math.round(fh * 0.32)));
+    const growLimX1 = Math.min(x1 - 1, maxX + Math.max(2, Math.round(fw * 0.38)));
+    const growLimY1 = Math.min(y1 - 1, maxY + Math.max(2, Math.round(fh * 0.55)));
+    const grown = new Uint8Array(MODEL_CELLS);
+    const queue: number[] = [];
+    let gMinX = minX, gMinY = minY, gMaxX = maxX, gMaxY = maxY;
+    for (let cy = minY; cy <= maxY; cy += 1) {
+      const row = cy * MODEL_EDGE;
+      for (let cx = minX; cx <= maxX; cx += 1) {
+        if (labels[row + cx] === comp.id) {
+          const idx = row + cx;
+          grown[idx] = 1;
+          queue.push(idx);
+        }
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const idx = queue[head++]!;
+      const gx = idx % MODEL_EDGE;
+      const gy = (idx - gx) / MODEL_EDGE;
+      if (gx < gMinX) gMinX = gx;
+      if (gx > gMaxX) gMaxX = gx;
+      if (gy < gMinY) gMinY = gy;
+      if (gy > gMaxY) gMaxY = gy;
+      for (const [nx, ny] of [[gx - 1, gy], [gx + 1, gy], [gx, gy - 1], [gx, gy + 1]] as const) {
+        if (nx < growLimX0 || nx > growLimX1 || ny < growLimY0 || ny > growLimY1) continue;
+        const nIdx = ny * MODEL_EDGE + nx;
+        if (grown[nIdx] || faceProb[nIdx]! < 0.16) continue;
+        grown[nIdx] = 1;
+        queue.push(nIdx);
+      }
+    }
+    if (touchesInteriorSeam(gMinX, gMinY, gMaxX, gMaxY)) continue;
+    const gfw = gMaxX - gMinX + 1;
+    const gfh = gMaxY - gMinY + 1;
+    const grownFill = queue.length / Math.max(1, gfw * gfh);
 
     // Pad slightly so forehead/eyes/chin are covered cleanly, then fill enclosed holes (eyes, glasses, mouth).
-    const padX = Math.max(1, Math.round(fw * 0.12));
-    const padTop = Math.max(1, Math.round(fh * 0.16));
-    const padBot = Math.max(1, Math.round(fh * 0.08));
-    const bx0 = Math.max(x0, minX - padX);
-    const by0 = Math.max(y0, minY - padTop);
-    const bx1 = Math.min(x1 - 1, maxX + padX);
-    const by1 = Math.min(y1 - 1, maxY + padBot);
+    const padX = Math.max(1, Math.round(gfw * 0.14));
+    const padTop = Math.max(1, Math.round(gfh * 0.16));
+    const padBot = Math.max(1, Math.round(gfh * 0.14));
+    const bx0 = Math.max(x0, gMinX - padX);
+    const by0 = Math.max(y0, gMinY - padTop);
+    const bx1 = Math.min(x1 - 1, gMaxX + padX);
+    const by1 = Math.min(y1 - 1, gMaxY + padBot);
     const bw = bx1 - bx0 + 1;
     const bh = by1 - by0 + 1;
 
     const compMask = new Uint8Array(bw * bh);
-    for (let cy = minY; cy <= maxY; cy += 1) {
+    for (let cy = gMinY; cy <= gMaxY; cy += 1) {
       const row = cy * MODEL_EDGE;
       const dRow = (cy - by0) * bw;
-      for (let cx = minX; cx <= maxX; cx += 1) {
-        if (labels[row + cx] === comp.id) compMask[dRow + (cx - bx0)] = 1;
+      for (let cx = gMinX; cx <= gMaxX; cx += 1) {
+        if (grown[row + cx]) compMask[dRow + (cx - bx0)] = 1;
+      }
+    }
+    // When shade, sunglasses, or facial hair leave holes inside a confirmed face, inscribe a smooth oval
+    // inside the unpadded grown face box (never the padded halo) so features stay covered without bloating onto collars.
+    if (grownFill < 0.58) {
+      const offX = gMinX - bx0;
+      const offY = gMinY - by0;
+      const ecx = offX + (gfw - 1) * 0.5;
+      const ecy = offY + (gfh - 1) * 0.5;
+      const erx = Math.max(1, gfw * 0.48);
+      const ery = Math.max(1, gfh * 0.48);
+      const yStart = Math.max(0, offY);
+      const yEnd = Math.min(bh - 1, offY + gfh - 1);
+      const xStart = Math.max(0, offX);
+      const xEnd = Math.min(bw - 1, offX + gfw - 1);
+      for (let my = yStart; my <= yEnd; my += 1) {
+        const dy = (my - ecy) / ery;
+        for (let mx = xStart; mx <= xEnd; mx += 1) {
+          const dx = (mx - ecx) / erx;
+          if (dx * dx + dy * dy <= 1) compMask[my * bw + mx] = 1;
+        }
       }
     }
 
