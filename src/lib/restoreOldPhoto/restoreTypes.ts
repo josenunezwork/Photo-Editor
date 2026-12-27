@@ -11,6 +11,8 @@ export const RESTORE_NAMES: Readonly<Record<RestoreFaultId, string>> = {
   angle: 'Print at an angle',
   dust: 'Dust and specks',
   lines: 'Scratches and folds',
+  faintLines: 'Faint lines',
+  torn: 'Torn corner',
   stains: 'Stains',
   contrast: 'Low contrast',
   faded: 'Faded colors',
@@ -31,6 +33,7 @@ type Extent = Pick<RestoreImage, 'width' | 'height'>;
 export interface RestoreMarks {
   readonly spots: readonly { readonly x: number; readonly y: number; readonly radius: number }[];
   readonly lines: readonly (readonly Point[])[];
+  readonly areas?: readonly (readonly Point[])[];
 }
 
 export interface RestoreFault {
@@ -89,6 +92,8 @@ export interface SmallPictures {
   /** Opaque where the repair changed the page. */
   readonly dust: RestoreImage | null;
   readonly lines: RestoreImage | null;
+  readonly faintLines: RestoreImage | null;
+  readonly torn: RestoreImage | null;
 }
 
 /**
@@ -104,6 +109,9 @@ export interface OldPhoto {
   readonly faults: readonly RestoreFault[];
   readonly dust: readonly Patch[];
   readonly lines: readonly Patch[];
+  /** Lines of a damaged print that may as well belong to the photo, mended over the others. */
+  readonly faintLines: readonly Patch[];
+  readonly torn: readonly Patch[];
   readonly stains: readonly Stain[];
   readonly contrast: ContrastParams | null;
   readonly faded: FadedColorParams | null;
@@ -120,10 +128,13 @@ export interface RestoreSettings {
 
 const forEach = <T>(value: (id: RestoreFaultId) => T): Record<RestoreFaultId, T> => Object.fromEntries(RESTORE_FAULTS.map((id) => [id, value(id)])) as Record<RestoreFaultId, T>;
 
-/** Every sure repair on, at full strength. */
+/** Every sure repair on, at full strength, except a torn corner: what fills it is invented. */
 export const usualSettings = (faults: readonly RestoreFault[]): RestoreSettings => ({
-  on: forEach((id) => faults.some((fault) => fault.id === id && fault.isSure)),
+  on: forEach((id) => id !== 'torn' && faults.some((fault) => fault.id === id && fault.isSure)),
   strength: forEach(() => 1),
 });
 
 export const isRepaired = ({ on, strength }: RestoreSettings, id: RestoreFaultId): boolean => on[id] && strength[id] > 0;
+
+/** False when a torn corner was named but had not enough nearby photo to fill it. */
+export const hasRepairFor = (old: Pick<OldPhoto, 'torn'>, id: RestoreFaultId): boolean => id !== 'torn' || old.torn.length > 0;

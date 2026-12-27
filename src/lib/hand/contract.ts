@@ -10,7 +10,7 @@ import { HANDWRITINGS, missingLetters, writtenPath } from './write';
  * happen there. The app does the fine work: it feels for the exact edge or line, moves the real brush at full size and
  * measures what came of it. The list is closed: whatever is not named here is refused, in words the program can act on.
  */
-export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge', 'select', 'exact'] as const;
+export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'level', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge', 'select', 'exact'] as const;
 export type HandTool = (typeof HAND_TOOLS)[number];
 
 /** What a stroke is drawn with; `fine` is even and clean. */
@@ -206,6 +206,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (tool === 'push' && thing.length + not.length) return wrong('push goes without "thing" and "not".');
     if (s.hair !== undefined && (!isNumber(s.hair, 1, 400) || drawn || !(area || thing.length + not.length))) return wrong('"hair" is how far single hairs stand out, 1 to 400 pixels of the picture, of an outline or of what "thing" and "not" touch.');
     if (area && tool === 'smudge') return wrong('"smudge" drags along a path and cannot take "area".');
+    if (tool === 'level' && !area) return wrong('"level" evens out a place inside an outline: give "area": true.');
     if (area && !whole && path.length < 3) return wrong('an area needs at least 3 points.');
     const to = s.to === undefined ? [] : readDenseDataArray(s.to, HAND_LIMITS.points)?.map(place) ?? [null], grow = s.grow === undefined ? null : readDenseDataArray(s.grow, 2);
     if (tool === 'push') {
@@ -237,9 +238,9 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
       hold: own || whole ? 'none' : s.hold ?? (tool === 'push' || lightFrom ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
       // What is drawn has a clean rim; light and blur fade out.
-      soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || whole ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
+      soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || whole ? 0 : tool === 'level' ? 24 * scale : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
       hair: s.hair === undefined ? 0 : s.hair as number * scale,
-      amount: s.amount === undefined ? lightFrom ? 1.9 : 1 : s.amount as number,
+      amount: s.amount === undefined ? lightFrom ? 1.9 : tool === 'level' ? 0.6 : 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       natural: natural ?? null,
       even: s.even === true && !own, keep: s.keep === 'white' ? 'white' : null, lightFrom: lightFrom ?? null, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale: seenScale, unit: scale, longSide: Math.max(photo.width, photo.height),

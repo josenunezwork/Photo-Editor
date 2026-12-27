@@ -366,7 +366,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     if (disposed) return;
     const current = ports.read();
     if (!current) { invalidate(); return; }
-    if (matches(source, current) && status !== 'unavailable' && (quickOnly || !preparedQuickOnly)) {
+    if (matches(source, current) && status !== 'unavailable' && (quickOnly || (!preparedQuickOnly && !finderUnavailable))) {
       source = { ...current };
       return;
     }
@@ -383,7 +383,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
-    if (cached && cached.width === current.width && cached.height === current.height && (quickOnly || !cached.quickOnly)) {
+    if (cached && cached.width === current.width && cached.height === current.height && (quickOnly || (!cached.quickOnly && !cached.finderUnavailable))) {
       if (cached.kind === 'absent') {
         faceGrid = cached.faceGrid ?? null;
         refusalReason = cached.refusalReason ?? null;
@@ -515,7 +515,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const fromObjectFinder = !(rawOutcome instanceof Uint8Array) && rawOutcome?.fromObjectFinder === true;
         const multiProducts = !(rawOutcome instanceof Uint8Array) && rawOutcome?.multipleProducts === true;
         const noFinder = !(rawOutcome instanceof Uint8Array) && rawOutcome?.finderUnavailable === true;
-        const ranQuickOnly = quickOnly || (!(rawOutcome instanceof Uint8Array) && rawOutcome?.quickOnly === true);
+        // Only a cutout port that reports `quickOnly: true` took a quick-only shortcut; a raw-Uint8Array port has nothing stronger to upgrade to.
+        const ranQuickOnly = !(rawOutcome instanceof Uint8Array) && rawOutcome?.quickOnly === true;
         details = rawOutcome instanceof Uint8Array ? null : rawOutcome?.details ?? null;
         faceGrid = rawOutcome instanceof Uint8Array ? null : rawOutcome?.faceGrid ?? null;
         refusalReason = rawOutcome instanceof Uint8Array ? null : rawOutcome?.refusalReason ?? null;
@@ -624,19 +625,21 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     });
   }
 
-  /** Runs or reuses preparation, upgrading a `quickOnly` warmup only when the stronger finder is actually ready. */
+  /** Runs or reuses preparation, upgrading a `quickOnly` or pre-download cache entry only when the stronger finder is ready. */
   async function ensurePrepared(quickOnly: boolean, signal: AbortSignal): Promise<boolean> {
     if (disposed || signal.aborted) return false;
     let effectiveQuickOnly = quickOnly;
     let markFinderUnavailable = false;
     if (!quickOnly && ports.canUpgradeQuickCutout) {
       const current = ports.read();
-      const liveQuick = current !== null && matches(source, current) && status !== 'unavailable' && preparedQuickOnly;
-      const cached = !liveQuick && current?.versionKey !== undefined
+      const liveUpgradable = current !== null && matches(source, current) && status !== 'unavailable' && (preparedQuickOnly || finderUnavailable);
+      const cached = !liveUpgradable && current?.versionKey !== undefined
         ? readVersionCache(current.cacheScope ?? instanceScope, current.versionKey)
         : null;
-      const cachedQuick = Boolean(cached && current && cached.width === current.width && cached.height === current.height && cached.quickOnly);
-      if (liveQuick || cachedQuick) {
+      const cachedUpgradable = Boolean(
+        cached && current && cached.width === current.width && cached.height === current.height && (cached.quickOnly || cached.finderUnavailable),
+      );
+      if (liveUpgradable || cachedUpgradable) {
         const canUpgrade = await Promise.resolve(ports.canUpgradeQuickCutout()).catch(() => false);
         if (disposed || signal.aborted) return false;
         if (!canUpgrade) { effectiveQuickOnly = true; markFinderUnavailable = true; }
@@ -649,7 +652,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     try { await Promise.race([held, cancelled]); }
     finally { signal.removeEventListener('abort', cancel); }
     if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read())) return false;
-    if (markFinderUnavailable && preparedQuickOnly) finderUnavailable = true;
+    if (markFinderUnavailable && (preparedQuickOnly || finderUnavailable)) finderUnavailable = true;
     return true;
   }
 
@@ -698,6 +701,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     wasFinderUnavailable(): boolean { if (!matches(source, ports.read())) invalidate(); return finderUnavailable; },
     /** True when the quick cutout produced a doubtful non-portrait outline that the stronger finder may fix. */
     isDoubtfulForFinder(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence && !(cutoutIsPortrait && !ambiguousReplacementSubject); },
+    /** True when the ready cutout is a real non-ambiguous portrait outline whose hair the object finder must not replace. */
+    isPortraitCutout(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && cutoutIsPortrait && !ambiguousReplacementSubject; },
     /**
      * What a subject or background request does with this matte: draft with the subject found, or ask on the photo.
      * A rough edge alone drafts (the draft shows it and one click corrects it); only no subject or two likely ones ask.

@@ -49,7 +49,7 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
  * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
  */
-const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null, exact: true };
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, level: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null, exact: true };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
   path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },

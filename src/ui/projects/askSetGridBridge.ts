@@ -10,7 +10,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
  */
 
 export type AskSetGridTile = Pick<AskSetTileView, 'id' | 'ordinal' | 'name' | 'projectRefId' | 'status' | 'afterUrl' | 'checked' | 'skipped'
-  | 'isReferenceSource' | 'subjectReview' | 'busyAction' | 'smallerVersionAvailable' | 'noChange' | 'matteConfidence' | 'cropPlacement' | 'noLine' | 'prepRetry'>;
+  | 'isReferenceSource' | 'subjectReview' | 'busyAction' | 'smallerVersionAvailable' | 'noChange' | 'matteConfidence' | 'cropPlacement' | 'noLine' | 'prepRetry' | 'note' | 'keepNote'>;
 
 export interface AskSetGridResult {
   readonly tileId: string;
@@ -26,6 +26,8 @@ export interface AskSetGridResult {
   readonly includable: boolean;
   /** Why a photo of the set shows no draft, for the tile's caption; null when it has one or is still being drafted. */
   readonly note: 'unchanged' | 'no-line' | 'skipped' | 'reference' | 'failed' | 'making' | null;
+  /** Why Keep left this photo unkept: short caption on the tile, full sentence on hover and to screen readers. */
+  readonly keepNote?: { readonly short: string; readonly full: string } | null;
   /** Where the draft's crop sits; null when it has no crop. */
   readonly crop?: 'product' | 'product-cut' | 'center' | null;
   readonly state: ProjectPhotoResolvedLookState;
@@ -95,7 +97,8 @@ export function askSetHiddenDrafts(results: Pick<AskSetGridResults, 'byRef'>, sh
  * A set photo's caption: its state with the number Ask calls it by, then where its crop sits; with no draft, why. A set
  * of one has no number, and says only what its plain state word would not.
  */
-export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop'>, stateWord: string | null): string | undefined {
+export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop' | 'keepNote'>, stateWord: string | null): string | undefined {
+  if (result.keepNote) return [result.keepNote.short, result.number === null ? null : `#${result.number}`].filter(Boolean).join(' · ');
   const crop = result.crop ? ASK_SET_GRID_COPY.cropNote[result.crop] : null;
   const word = stateWord ?? (result.note && ASK_SET_GRID_COPY.tileNote[result.note]);
   if (!word || result.number === null && !crop && result.note !== 'failed' && result.note !== 'no-line') return undefined;
@@ -113,8 +116,12 @@ export interface AskSetGridPublication {
   readonly preparedCount: number;
   readonly keepingAll: boolean;
   readonly keepProgress: { readonly done: number; readonly total: number } | null;
+  readonly undoingAll?: boolean;
+  readonly undoProgress?: { readonly done: number; readonly total: number } | null;
+  readonly undoAllCount?: number;
   readonly onToggle: (tileId: string, checked: boolean) => void;
   readonly onKeepAll: () => void;
+  readonly onUndoAll?: () => void;
   readonly onDiscard: () => void;
   readonly onStop: () => void;
   /** Try Again on a photo this device could not draft, or that Stop came before. */

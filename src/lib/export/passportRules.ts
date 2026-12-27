@@ -7,7 +7,7 @@ import {
   type PrintOrientation,
 } from './printLayout';
 
-export type PassportCountryId = 'us' | 'uk' | 'ca' | 'fr' | 'de-schengen' | 'custom';
+export type PassportCountryId = 'us' | 'uk' | 'ca' | 'fr' | 'de-schengen' | 'application' | 'custom';
 export type PassportHeadMeasure = 'full-head' | 'no-hair' | 'hairline';
 export type PassportBackgroundRule =
   | 'white-or-off-white'
@@ -43,7 +43,7 @@ export interface PassportRule {
   readonly topMarginRatio: number;
   readonly backgroundRule: PassportBackgroundRule;
   readonly backgroundSummary: string;
-  /** Who sets these rules; null for a size of the person's own. */
+  /** Who sets these rules; null when there is no official authority (application, custom). */
   readonly sourceName: string | null;
 }
 
@@ -65,11 +65,12 @@ export const PASSPORT_RULE_ORDER: readonly PassportCountryId[] = [
   'ca',
   'fr',
   'de-schengen',
+  'application',
   'custom',
 ];
 
 /**
- * Single table of official passport and ID photo rules.
+ * Single table of built-in passport, ID, and job-application photo rules.
  * Dimensions stay in exact millimetres (2 in = 50.8 mm) so 300 ppi files print true to scale.
  */
 export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'>, PassportRule>> = {
@@ -153,6 +154,22 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundSummary: 'Plain light gray background.',
     sourceName: 'Bundesdruckerei, Schengen',
   },
+  application: {
+    id: 'application',
+    name: 'Job application',
+    widthMm: 45,
+    heightMm: 60,
+    displaySize: '45 × 60 mm',
+    headMinMm: 24,
+    headMaxMm: 36,
+    headTargetMm: 30,
+    headMeasure: 'full-head',
+    topLineLabel: 'Top of hair',
+    topMarginRatio: 0.12,
+    backgroundRule: 'any',
+    backgroundSummary: '',
+    sourceName: null,
+  },
 };
 
 export function clampCustomPassportSpec(spec: CustomPassportSpec): CustomPassportSpec {
@@ -232,6 +249,19 @@ export function passportOutputPixels(rule: Pick<PassportRule, 'widthMm' | 'heigh
     width: mmToPixels(rule.widthMm, ppi),
     height: mmToPixels(rule.heightMm, ppi),
   };
+}
+
+export function passportExportFileName(
+  base: string,
+  rule: Pick<PassportRule, 'id' | 'widthMm' | 'heightMm'>,
+  mode: 'single' | 'sheet',
+  paper: PassportSheetPaperId,
+  ext: string,
+): string {
+  const stem = rule.id === 'application'
+    ? `${base}-application`
+    : `${base}-passport-${rule.id === 'custom' ? `${Math.round(rule.widthMm)}-${Math.round(rule.heightMm)}mm` : rule.id}`;
+  return mode === 'sheet' ? `${stem}-${paper}.${ext}` : `${stem}.${ext}`;
 }
 
 /** Head landmarks expressed in normalized coordinates (0..1) of the upright (quarter-turned) photo. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { ASK_MODEL_LINE_ROOM, dropSecondPress, ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import { useObjectModelAsk, type ObjectModelAsk as ObjectModelAskModel } from '@/ui/projects/away/objectModelAsk';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import {
   clearAskCutoutFinder,
   declineAskCutoutFinderThisVisit,
@@ -9,10 +10,6 @@ import {
   subscribeAskCutoutFinderPrompt,
   triggerAskCutoutFinderRerun,
 } from './askCutoutFinderQuestion';
-
-const QUESTION = (megabytes: number) => `A stronger finder can cut this out on your device. It is a one-time ${megabytes} MB download.`;
-const DOWNLOADING = ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
-  `Downloading the finder (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`;
 
 /**
  * The one-time download question for Ask's cut-out finder, placed in the rail like `AskAreaFinderAsk`.
@@ -74,8 +71,8 @@ export function AskCutoutFinderAsk({ photoKey, onAnswered }: {
     <div className={ASK_MODEL_LINE_ROOM} data-ask-cutout-finder="true" onClickCapture={dropSecondPress}>
       <ObjectModelAsk
         ask={wrapped}
-        question={QUESTION}
-        downloading={DOWNLOADING}
+        question={OBJECT_MODEL_ASK_COPY.cutoutFinderQuestion}
+        downloading={OBJECT_MODEL_ASK_COPY.cutoutFinderDownloading}
         onNotNow={() => {
           declineAskCutoutFinderThisVisit();
           onAnswered();

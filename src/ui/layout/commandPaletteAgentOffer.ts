@@ -5,6 +5,7 @@ import {
 } from '@/lib/command/commandPalette';
 import { COMMAND_PALETTE_EFFECT_COPY } from '@/lib/command/commandPaletteCopy';
 import type { CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
+import { isQuickPhotoEditCommandId } from '@/lib/command/quickPhotoEditCatalog';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_WORKSPACE_DRAFT_CHAR_CAP } from '@/lib/shell/askWorkspaceDraft';
 
@@ -51,6 +52,7 @@ export function commandPaletteAskOffer(
   if (text.length === 0) return null;
   const verdict = probe ? probe(text) : null;
   const served = verdict?.served === true && verdict.text === text ? verdict : null;
+  if (served && matches[0] && isQuickPhotoEditCommandId(matches[0].command.id)) return null;
   const titleMatched = matches.some((match) => match.ranges.length > 0);
   const goal = commandPaletteAskDraftGoal(
     commandPaletteAgentOfferCandidateGoal(text, matches) ?? (served && !titleMatched ? text : null),

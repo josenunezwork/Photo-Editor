@@ -1,4 +1,4 @@
-import { shopReadyPort } from '@/lib/shell/shopReadyState';
+import { shopReadyPort, type ShopReadyFinderQuestion } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { invertSelection, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -41,10 +41,10 @@ export function sharpSelection(document: Document | null): Selection | null {
 }
 
 /** What is selected, or else the thing the app finds; where it cannot tell, a person shows it. Null when that was stopped, which has then been said. */
-export async function findWhatStaysSharp(): Promise<StaysSharp | null> {
+export async function findWhatStaysSharp(question?: ShopReadyFinderQuestion): Promise<StaysSharp | null> {
   const selection = sharpSelection(useEditorStore.getState().document);
   if (selection) return { selection, doubt: null, mend: null };
-  const found = await shopReadyPort()?.find();
+  const found = await shopReadyPort()?.find(question);
   if (!found) return null;
   return found.selection && !doubtNeedsMending(found.doubt) ? { selection: found.selection, doubt: found.doubt, mend: null } : showWhatStaysSharp({ ...found, mend: null });
 }

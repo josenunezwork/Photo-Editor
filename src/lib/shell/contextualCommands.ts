@@ -2,7 +2,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
-import type { Selection } from '@/model/Selection';
+import { isKnownFullSelection, type Selection } from '@/model/Selection';
 import { getSelectionBlockSummary, SELECTION_BLOCK_INSIDE } from '@/model/selectionBlockSummary';
 
 /** The normalized layer kinds the contextual command surface cares about. */
@@ -605,10 +605,22 @@ export function resolveContextualCommands(
  * scan stops at the first unselected pixel, so an ordinary selection costs a
  * handful of reads and only a true Select All reads the whole mask.
  */
-export function selectionCoversWholeCanvas(selection: Selection | null | undefined): boolean {
-  const bounds = selection?.bounds;
+const wholeCanvasCache = new WeakMap<Selection, { readonly data: Float32Array; readonly covers: boolean }>();
 
-  if (!selection || !bounds) {
+export function selectionCoversWholeCanvas(selection: Selection | null | undefined): boolean {
+  if (isKnownFullSelection(selection)) return true;
+  if (!selection?.bounds) return false;
+  const cached = wholeCanvasCache.get(selection);
+  if (cached && cached.data === selection.data) return cached.covers;
+  const covers = computeSelectionCoversWholeCanvas(selection);
+  wholeCanvasCache.set(selection, { data: selection.data, covers });
+  return covers;
+}
+
+function computeSelectionCoversWholeCanvas(selection: Selection): boolean {
+  const bounds = selection.bounds;
+
+  if (!bounds) {
     return false;
   }
 

@@ -6,6 +6,7 @@ import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { usePlainPhotoCheck } from '@/ui/projects/away/usePlainPhotoCheck';
+import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
@@ -50,7 +51,7 @@ export interface CatalogueLookProposalHost {
   readonly project: LibraryProject;
   /** Called once the run is submitted; the page's band and tiles take over. */
   readonly onStarted: (jobId: string) => void;
-  /** Whether a suggestion applies to this project (it has no saved look); reported once per mount. */
+  /** Whether a suggestion applies to this project (no saved look, and not every photo already edited). */
   readonly onAvailability?: (available: boolean) => void;
   /**
    * Whether the look is being tried on its samples on this device right now; false again when the try settles, fails
@@ -134,7 +135,7 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
 export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, modelReady = true, suspended = false }: CatalogueLookProposalHost) {
-  const [availability, setAvailability] = useState<Availability>('checking');
+  const [savedAvailability, setSavedAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -157,12 +158,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     void readSavedProjectMethods(project.id).then(result => {
       if (!current) return;
       const available = Boolean(result && result.methods.length === 0 && !result.unavailableCount && !result.unreadableMethodIds);
-      setAvailability(available ? 'available' : 'unavailable');
-      hostCallbacks.current.onAvailability?.(available);
+      setSavedAvailability(available ? 'available' : 'unavailable');
     }, () => {
       if (!current) return;
-      setAvailability('unavailable');
-      hostCallbacks.current.onAvailability?.(false);
+      setSavedAvailability('unavailable');
     });
     return () => { current = false; };
   }, [project.id]);
@@ -205,6 +204,21 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     }
   };
   const photos = useMemo(() => projectMethodPhotos(project), [project]);
+  const editedIds = useMemo(() => new Set(photos.filter(hasOwnEdit).map(ref => ref.id)), [photos]);
+  // When every non-rejected photo is already edited, the strip does not come by itself; Looks… in the header still opens.
+  const allPhotosEdited = useMemo(() => {
+    const chosen = photos.filter(ref => ref.flag !== 'reject');
+    return chosen.length > 0 && chosen.every(ref => editedIds.has(ref.id));
+  }, [photos, editedIds]);
+  const availability: Availability = allPhotosEdited ? 'unavailable' : savedAvailability;
+  const lastReportedAvailability = useRef<{ readonly projectId: string; readonly available: boolean } | null>(null);
+  useEffect(() => {
+    if (availability === 'checking') return;
+    const available = availability === 'available';
+    if (lastReportedAvailability.current?.projectId === project.id && lastReportedAvailability.current.available === available) return;
+    lastReportedAvailability.current = { projectId: project.id, available };
+    hostCallbacks.current.onAvailability?.(available);
+  }, [availability, project.id]);
   const photoIds = useMemo(() => photos.map(ref => ref.id), [photos]);
   const photosKey = useMemo(() => JSON.stringify([project.id, project.createdAt, project.documents.map(documentContentVersionKey)]),
     [project.id, project.createdAt, project.documents]);
@@ -214,7 +228,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
   const shownVersion = useRef<unknown>(null);
   const authoring = useProjectLookAuthoring({
-    project, selectedIds: [], view: availability === 'available' && mayRun ? view : 'idle', setView, setMessage, fetchObjectModelEarly: modelReady,
+    project, selectedIds: [], view: availability === 'available' && mayRun ? view : 'idle', setView, setMessage, fetchObjectModelEarly: availability === 'available' && modelReady,
     rereadSaved: async () => readSavedProjectMethods(project.id),
     onLookSaved: saved => { lookSaved.current = true; void startRun(saved, projectPhotoIdsRef.current); },
   });
@@ -228,6 +242,43 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   // The dialog's Continue: the same selection check over the same assessed options.
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
   const chips = useCatalogueLookChips(authoring);
+  const authoringRef = useRef(authoring);
+  authoringRef.current = authoring;
+  // Transitioning to all-edited hides the strip; stop any sample trial still running in the background.
+  useEffect(() => {
+    if (!allPhotosEdited) return;
+    authoringRef.current.cancelPendingTrial?.();
+    setAwaiting(null);
+  }, [allPhotosEdited]);
+  // If an unadjusted suggestion had already picked samples and Make Shop-Ready edited one of them (or Undo All
+  // restored previously skipped photos), reset authoring state and re-pick fresh samples instead of keeping stale pixels.
+  const editedKey = useMemo(() => [...editedIds].sort().join('\n'), [editedIds]);
+  const prevEdited = useRef({ key: editedKey, count: editedIds.size });
+  useEffect(() => {
+    const previous = prevEdited.current;
+    if (previous.key === editedKey) return;
+    prevEdited.current = { key: editedKey, count: editedIds.size };
+    if (chips.adjusted || committing || allPhotosEdited) return;
+    if (!tried) {
+      if (authoring.sizeChoice) { authoring.setSizeChoice?.(null); authoring.setInventory?.(null); }
+      return;
+    }
+    const shownSampleEdited = samples.some(id => editedIds.has(id));
+    const editsUndone = editedIds.size < previous.count;
+    if (shownSampleEdited || editsUndone) {
+      authoring.cancelPendingTrial?.();
+      authoring.setInventory?.(null);
+      authoring.setSizeChoice?.(null);
+      authoring.setManualSamples?.(null);
+      if (authoring.handSettingsEdited) authoring.handSettingsEdited.current = false;
+      authoring.setMarginEdited?.(false);
+      authoring.setLogosEdited?.(false);
+      authoring.setSettings?.(NEW_LOOK_SETTINGS);
+      authoring.setVersion?.(null);
+      authoring.resetProof?.();
+      setTried(false); setAwaiting(null); setSizingFixesUsed(0); setSubstitutesUsed(0); setWidening(null); setNote(null); setView('samples');
+    }
+  }, [editedKey, editedIds, tried, chips.adjusted, committing, allPhotosEdited, samples, authoring]);
   const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
   // Pause page idle prep only while brand-mark learning or sample subject checks are actually running. A card waiting on
   // the person (choosing a size group) runs neither, and must not hold idle prep off for as long as it is on screen.

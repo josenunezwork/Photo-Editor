@@ -1,8 +1,10 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
-import { readPhotoSharpness } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { readPhotoSharpness, type PhotoSoftness } from '@/lib/automation/agent/creativePartner/photoSharpness';
+import { blurFitsSharpness, edgeWidths, fitBlur, isBlurSlight } from '@/lib/photoBlurReading';
 
-const PART = 256, PARTS = 6, SMALL_EDGE = 256;
+/** Six parts say how sharp the photo is; which way it is blurred takes edges in every direction, so more of them. */
+const PART = 256, PARTS = 6, BLUR_PARTS = 12, SMALL_EDGE = 256;
 type Small = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
 
 /** The few parts of the photo with the strongest edges, found in its small copy and read at full size. */
@@ -18,14 +20,23 @@ function sharpestParts(document: Document, renderer: Compositor, small: Small): 
       strength[cell] = strength[cell]! + step * step;
     }
   }
-  return Array.from(strength.keys()).sort((a, b) => strength[b]! - strength[a]!).slice(0, PARTS)
+  return Array.from(strength.keys()).sort((a, b) => strength[b]! - strength[a]!).slice(0, BLUR_PARTS)
     .map((cell) => renderer.captureCompositeRectSample(document, { x: (cell % columns) * width, y: Math.floor(cell / columns) * height, width, height }));
 }
 
+/** One plain photo at its own size: only there can its own pixels be mended and stand where they were. */
+const isPlainPhoto = ({ width, height, layers: [photo, ...others] }: Document): boolean => !!photo && others.length === 0 && photo.type === 'raster' && !photo.hasMask
+  && photo.opacity === 1 && photo.blendMode === 'normal' && !photo.rotation && !photo.quad && photo.offset.x === 0 && photo.offset.y === 0
+  && [photo.size, photo.sourceSize].every(({ w, h }) => w === width && h === height);
+
 /**
- * How sharp the photo is, or null when it cannot be read just now: Ask then takes its usual step instead of failing. It
+ * How soft the photo is, or null when it cannot be read just now: Ask then takes its usual step instead of failing. It
  * reads the photo itself, because the photo statistics may be late for the first request after opening.
  */
-export function askPhotoSharpness(document: Document, renderer: Compositor): number | null {
-  try { return readPhotoSharpness(sharpestParts(document, renderer, renderer.captureCompositeSample(document, SMALL_EDGE))); } catch { return null; }
+export function askPhotoSoftness(document: Document, renderer: Compositor): PhotoSoftness | null {
+  try {
+    const parts = sharpestParts(document, renderer, renderer.captureCompositeSample(document, SMALL_EDGE));
+    const sharpness = readPhotoSharpness(parts.slice(0, PARTS)), blur = isPlainPhoto(document) ? fitBlur(edgeWidths(parts)) : null;
+    return { sharpness, blur: blur && isBlurSlight(blur) && blurFitsSharpness(blur, sharpness) ? blur : null };
+  } catch { return null; }
 }

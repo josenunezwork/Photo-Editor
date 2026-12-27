@@ -92,6 +92,7 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
     'interior-background-or-product-detail', 'edge-colour-not-a-background-mixture', 'low-contrast-subject-boundary', 'frame-or-low-contrast-subject',
     'frame-or-background-subject', 'components', 'subject-confidence', 'outline-speck-sets-framing', 'outline-soft-patch', 'unverified-product-matte'),
   ...each('more-than-one-product', 'part-ambiguous', 'incomplete-pair'),
+  ...each('words-and-pictures', 'words-and-pictures'),
   ...each('person-in-photo', 'person-or-animal', 'has-a-person', 'has-person', 'person-detected'),
   ...each('scene-photo', 'lifestyle-source', 'room-scene', 'busy-scene', 'cluttered-surroundings'),
   ...each('product-cut-off', 'cropped-at-source-frame', 'sourceFrame', 'product-touches-photo-edge', 'source-clip'),

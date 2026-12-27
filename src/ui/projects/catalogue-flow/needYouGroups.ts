@@ -33,6 +33,7 @@ const RAW_TOKEN_TO_REASON: ReadonlyMap<string, NeedYouReasonKind> = new Map<stri
   ['cropped-at-source-frame', 'cropped-at-edge'],
   ['more-than-one-product', 'multiple-products'],
   ['incomplete-pair', 'multiple-products'],
+  ['words-and-pictures', 'words-and-pictures'],
   ['person-or-animal', 'person-or-animal'],
   ['overlay-text', 'overlay-text'],
   ['possible-overlay-text', 'possible-overlay-text'],

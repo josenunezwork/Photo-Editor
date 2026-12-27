@@ -8,16 +8,17 @@
 // reader repairs its words, so an "and" added here would stay inside one clause.
 // Every rewrite must leave its own output unchanged: readers repair words the splitter has already rewritten.
 
-import { normalizeMindGerundV1, stripPoliteOpening } from '@/lib/command/requestNormalizer';
+import { normalizeMindGerundV1, stripPoliteClosing, stripPoliteLead, stripPoliteOpening } from '@/lib/command/requestNormalizer';
 import { joinSpokenStops, readSpokenAmounts } from '@/lib/command/spokenNumbers';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './regions/subjectNouns';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
-/** A whole-clause rewrite still matches with a trailing "please" or question mark: readers strip them only after repairing. */
+/** Trailing polite words are stripped by `stripPoliteClosing` before rules run; only end punctuation remains. */
 const POLITE_START = String.raw`(?:(?:can|could|would) you )?(?:(?:please|maybe) )*`;
-const POLITE_END = String.raw`(?=,?\s*(?:for me)?,?\s*(?:please|pls|thanks|thank you)?\s*[.!?]?$)`;
+const LEADING_POLITE_REQUEST = /^(?:(?:can|could|would) you )?(?:(?:please|pls|plz|maybe),?\s+)*/iu;
+const POLITE_END = String.raw`(?=\s*[.!?]?$)`;
 const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
 /** Known foreground subjects that map "blur everything except …" to background blur; never background, sky, sides, faces, or unknown parts. */
 const BG_BLUR_SUBJECT = `(?:it|them|him|her|me|us|(?:(?:the|this|that|my|our|her|his|their|a|an) )?(?:main subject|foreground|object|model|woman|man|girl|boy|child|kid|baby|couple|${SUBJECT_PERSON_NOUN_SOURCE}|${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}))`;
@@ -143,11 +144,14 @@ const EVERYDAY: readonly Rewrite[] = [
 /** People's wording rewritten into the words the readers know; unchanged when negated or no rewrite applies. */
 export function readEverydayAskWordsV1(text: string): string {
   if (NEGATED_OPENING.test(text)) return text;
-  let words = readSpokenAmounts(normalizeMindGerundV1(stripPoliteOpening(text)));
+  const words = readSpokenAmounts(normalizeMindGerundV1(stripPoliteOpening(text)));
+  const stripped = stripPoliteClosing(stripPoliteLead(words)).replace(LEADING_POLITE_REQUEST, '');
+  if (NEGATED_OPENING.test(stripped)) return text;
+  let rewritten = stripped;
   for (const [pattern, replacement] of EVERYDAY) {
-    words = typeof replacement === 'string' ? words.replace(pattern, replacement) : words.replace(pattern, replacement);
+    rewritten = typeof replacement === 'string' ? rewritten.replace(pattern, replacement) : rewritten.replace(pattern, replacement);
   }
-  return words;
+  return rewritten !== stripped ? rewritten : words;
 }
 
 /** Words of one quality, so "brighter but not too bright" is known as a limit on the same wish. */
@@ -170,16 +174,19 @@ const RESTRAINT = /^(?<wish>.+?)(?:,?\s+but\s+|,\s+)(?:not|don'?t (?:make it|go|
  */
 export function readEverydayWishesV1(text: string): string {
   if (NEGATED_OPENING.test(text)) return text;
-  const restraint = RESTRAINT.exec(text.trim())?.groups;
-  let words = text;
+  const core = stripPoliteClosing(stripPoliteLead(stripPoliteOpening(text.trim())));
+  if (NEGATED_OPENING.test(core)) return text;
+  const restraint = RESTRAINT.exec(core)?.groups;
+  let words = restraint ? core : text;
   if (restraint) {
-    const wish = restraint.wish!, quality = restraint.quality!;
+    const wish = restraint.wish!.replace(LEADING_POLITE_REQUEST, ''), quality = restraint.quality!;
     const same = /^(?:much|bad)$/iu.test(quality) || QUALITY_FAMILIES.some(family => family.test(wish) && family.test(quality));
     const gentle = /\b(?:a (?:bit|little|touch|tad)|slightly|bit|little)\b/iu.test(wish);
     const lead = /^(?:make it|make)\s+/iu.exec(wish)?.[0] ?? '';
     words = same && !gentle ? `${lead}a bit ${wish.slice(lead.length)}` : wish;
   }
-  return joinSpokenStops(words)
+  const base = restraint ? words : core;
+  const rewritten = joinSpokenStops(base)
     // "It's too yellow, could you fix that" is one wish: the question only points back at the fault.
     .replace(/(\btoo [a-z]+),? (?:and )?(?:can|could|would|will) you (?:please )?(?:fix|correct|change|help with) (?:it|that|this)(?: please)?\s*[.!?]*$/iu, '$1')
     // Drop trailing ", and I can't see anything" or ", can you fix it" before clause splitting so commas/"and" do not split them.
@@ -188,4 +195,5 @@ export function readEverydayWishesV1(text: string): string {
     // Join misspelled monochrome pairs before clause splitting so "blak and wite" is not split on "and".
     .replace(/\b(?:blak|black)\s+(?:and|&|n)\s+(?:wite|whit)\b|\bblak\s+(?:and|&|n)\s+white\b/giu, 'black and white')
     .replace(/\b(more|less) ((?!(?:or|and|than|but|then|of)\b)[a-z]+) (more|less) ([a-z]+)\b/giu, '$1 $2 and $3 $4');
+  return restraint || rewritten !== base ? rewritten : words;
 }

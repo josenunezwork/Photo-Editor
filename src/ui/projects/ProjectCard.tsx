@@ -1,6 +1,6 @@
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitBlock } from '@/ui/primitives/Waiting';
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, Check, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pin, type LucideIcon } from 'lucide-react';
@@ -27,6 +27,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
+import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from './shop-ready-lazy/shopReadyRunState';
 import { linkedPhotoCount, pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
 import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
@@ -484,8 +485,13 @@ export function ProjectCard({
       ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes), linkedPhotoCount(project.documents))
       : PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt));
 
+  const shopReadyRunning = useSyncExternalStore(
+    subscribeProjectShopReady,
+    useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
+  );
+
   const handleDuplicate = () => {
-    if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
+    if (!duplicateBusy && !isProjectShopReadyRunning(project.id)) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
   };
 
   // A colour filter in the hub can hide the recoloured card; focus then moves on like Archive. Undo puts the previous label back.
@@ -561,9 +567,9 @@ export function ProjectCard({
   }, [shownIngestPhase]);
 
   // Archive keeps every photo and version; Archived offers Unarchive. No confirmation, as in the project's own menu.
-  const ingestRefusal = shownIngestPhase !== null ? PROJECT_CARD_COPY.ingestRefusal : null;
+  const ingestRefusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : shownIngestPhase !== null ? PROJECT_CARD_COPY.ingestRefusal : null;
   const handleArchive = () => {
-    if (archiving.current || shownIngestPhase) return;
+    if (archiving.current || shownIngestPhase || isProjectShopReadyRunning(project.id)) return;
     const library = useLibraryStore.getState();
     const current = library.projects.find((candidate) => candidate.id === project.id);
     if (!current || current.createdAt !== menuProjectCreatedAt.current
@@ -588,6 +594,7 @@ export function ProjectCard({
       return;
     }
     // Photos began arriving after the dialog opened; closing here would read as deleted.
+    if (isProjectShopReadyRunning(project.id)) throw new ConfirmDialogRefusal(SHOP_READY_RUNNING_REFUSAL);
     if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     const unreadable = unreadablePhotosRefusal(current);
     if (unreadable) throw new ConfirmDialogRefusal(unreadable);
@@ -825,7 +832,7 @@ export function ProjectCard({
               data={{ 'data-project-duplicate': project.id }}
               label={PROJECT_CARD_COPY.cardDuplicate}
               onSelect={handleDuplicate}
-              refusal={duplicateBusy ? PROJECT_CARD_COPY.duplicateRefusal : null}
+              refusal={shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : duplicateBusy ? PROJECT_CARD_COPY.duplicateRefusal : null}
             >
               <MenuIcon icon={Copy} />
               {PROJECT_CARD_COPY.cardDuplicate}

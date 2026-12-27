@@ -405,3 +405,36 @@ it('blends Hue-Saturation saturation and lightness smoothly across color borders
     expect(maxStep(applyAdjustmentNodeToRaster(source, roi, null, { type: 'hue-saturation', params }).data)).toBeGreaterThan(20);
   }
 });
+
+it('quiets noisy flat areas in Sharpen while preserving strong edges when calmFlats is set', () => {
+  const width = 32;
+  const height = 16;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      const v = x < 16
+        ? ((x + y) & 1 ? 143 : 137)
+        : x < 24 ? 50 : 210;
+      data[p] = v;
+      data[p + 1] = v;
+      data[p + 2] = v;
+      data[p + 3] = 255;
+    }
+  }
+  const source: Raster = { width, height, data };
+  const roi: PixelRect = { x: 0, y: 0, width, height };
+  const base = { stdDev: 1.5, scale: 2, threshold: 0 };
+  const edgeOnly = applyAdjustmentNodeToRaster(source, roi, null, { type: 'sharpen', params: { ...base, edgeSafe: 1 } });
+  const calm = applyAdjustmentNodeToRaster(source, roi, null, { type: 'sharpen', params: { ...base, edgeSafe: 1, calmFlats: 1 } });
+  const calmOnly = applyAdjustmentNodeToRaster(source, roi, null, { type: 'sharpen', params: { ...base, calmFlats: 1 } });
+  const flatRect: PixelRect = { x: 2, y: 2, width: 10, height: 12 };
+  const edgeRect: PixelRect = { x: 23, y: 2, width: 2, height: 12 };
+  const flatEdgeOnly = meanDeltaInRect(source, edgeOnly, flatRect);
+  const flatCalm = meanDeltaInRect(source, calm, flatRect);
+  expect(flatEdgeOnly).toBeGreaterThan(1);
+  expect(flatCalm).toBeLessThan(flatEdgeOnly * 0.25);
+  expect(meanDeltaInRect(source, calm, edgeRect)).toBeGreaterThan(5);
+  expect(meanDeltaInRect(edgeOnly, calm, edgeRect)).toBe(0);
+  expect(calmOnly.data).toEqual(calm.data);
+});

@@ -3,9 +3,11 @@
  * lamp or a backpack is "background" to it, and the ring came back as it was drawn. Here the photo round the ring is looked
  * at by the finders behind Select Subject, and what lies whole inside the ring is the thing. All of it on this device.
  */
+import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
 
 import { finishSubject, runSubjectCutoutWorker, runThingUnderClickWorker } from './subjectCutoutWorkerClient';
+import { outlineByFinder } from './thingByFinder';
 
 /** Longest side of what is looked at. */
 const LOOK_EDGE = 1500;
@@ -19,13 +21,15 @@ const INSIDE = 0.95;
 const FILLS = 0.8;
 /** A step in color across an outline that counts as a whole edge, and the least share of such an edge that is trusted. */
 const WHOLE_EDGE = 40, CLEAR = 0.75;
+/** Where in the ring the object finder is asked, in shares of its width and height, the likeliest first. */
+const ASKED_AT = [[0.5, 0.5], [0.5, 0.25], [0.5, 0.75], [0.25, 0.5], [0.75, 0.5]] as const;
 
 export interface PhotoInRing { readonly rgba: Uint8Array; readonly width: number; readonly height: number; readonly documentId: string }
 interface Part { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 
 /** A part of the photo, made smaller where it is longer than `LOOK_EDGE`: each pixel the mean of those it stands for. */
-function readPart({ rgba, width }: PhotoInRing, { height, left, top, width: across }: Part) {
-  const scale = Math.min(1, LOOK_EDGE / Math.max(across, height)), w = Math.max(1, Math.round(across * scale)), h = Math.max(1, Math.round(height * scale)), data = new Uint8Array(w * h * 4);
+function readPart({ rgba, width }: Pick<PhotoInRing, 'rgba' | 'width'>, { height, left, top, width: across }: Part, longest = LOOK_EDGE) {
+  const scale = Math.min(1, longest / Math.max(across, height)), w = Math.max(1, Math.round(across * scale)), h = Math.max(1, Math.round(height * scale)), data = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const x0 = left + Math.floor(x * across / w), x1 = Math.max(x0 + 1, left + Math.floor((x + 1) * across / w));
     const y0 = top + Math.floor(y * height / h), y1 = Math.max(y0 + 1, top + Math.floor((y + 1) * height / h)), many = (x1 - x0) * (y1 - y0);
@@ -38,6 +42,7 @@ function readPart({ rgba, width }: PhotoInRing, { height, left, top, width: acro
   return { width: w, height: h, data };
 }
 
+let rings = 0;
 /** 255 where the thing in the ring is, 0 elsewhere, at the photo's size; null where none was told from its ground. */
 export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: AbortSignal): Promise<Uint8Array | null> {
   if (typeof Worker === 'undefined') return null;
@@ -82,28 +87,60 @@ export async function thingInRing(photo: PhotoInRing, ring: Uint8Array, signal: 
     for (let y = tight.top; y < tight.top + tight.height; y += 1) for (let x = left; x < left + tight.width; x += 1) if (thing[y * width + x]) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = y; }
     return r - l >= tight.width * FILLS && b - t >= tight.height * FILLS;
   };
-  const found = await subjectOf(wide) ?? await subjectOf(tight);
-  if (found && fills(found)) return found;
-  // One thing among others: the one that stands in the middle of the ring.
   const look = readPart(photo, wide), { height: h, width: w } = look, ports = portsOf(look), x = (left + tight.width / 2 - wide.left) / wide.width, y = (top + tight.height / 2 - wide.top) / wide.height;
-  const middle = await runThingUnderClickWorker(x, y, false, w, h, ports, signal).catch(() => null);
-  signal.throwIfAborted();
-  const stands = inTheRing(middle?.thing, w, h, wide);
-  if (stands && fills(stands)) return stands;
-  // Neither reaches the ring: what differs from the ground outside it, where that has an edge as clear as theirs.
   const at = (u: number, v: number) => (Math.floor((v + 0.5) * wide.height / h) + wide.top) * width + Math.floor((u + 0.5) * wide.width / w) + wide.left;
-  const rest = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255))).catch(() => null);
-  signal.throwIfAborted();
-  /** How clear the edge along a thing's outline is, 0 to 1. */
-  const clearness = (thing: Uint8Array): number => {
-    let line = 0, clear = 0;
-    for (let v = 3; v < h - 3; v += 1) for (let u = 3; u < w - 3; u += 1) if (thing[at(u, v)]) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (!thing[at(u + dx, v + dy)]) {
-      const a = ((v - dy * 2) * w + u - dx * 2) * 4, b = ((v + dy * 3) * w + u + dx * 3) * 4;
-      line += 1; clear += Math.min(1, Math.hypot(look.data[a]! - look.data[b]!, look.data[a + 1]! - look.data[b + 1]!, look.data[a + 2]! - look.data[b + 2]!) / WHOLE_EDGE);
-      break;
-    }
-    return line ? clear / line : 0;
+  const byColorAndEdge = async (): Promise<Uint8Array | null> => {
+    const found = await subjectOf(wide) ?? await subjectOf(tight);
+    if (found && fills(found)) return found;
+    // One thing among others: the one that stands in the middle of the ring.
+    const middle = await runThingUnderClickWorker(x, y, false, w, h, ports, signal).catch(() => null);
+    signal.throwIfAborted();
+    const stands = inTheRing(middle?.thing, w, h, wide);
+    if (stands && fills(stands)) return stands;
+    // Neither reaches the ring: what differs from the ground outside it, where that has an edge as clear as theirs.
+    const rest = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { ring: Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255)) }).catch(() => null);
+    signal.throwIfAborted();
+    /** How clear the edge along a thing's outline is, 0 to 1. */
+    const clearness = (thing: Uint8Array): number => {
+      let line = 0, clear = 0;
+      for (let v = 3; v < h - 3; v += 1) for (let u = 3; u < w - 3; u += 1) if (thing[at(u, v)]) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (!thing[at(u + dx, v + dy)]) {
+        const a = ((v - dy * 2) * w + u - dx * 2) * 4, b = ((v + dy * 3) * w + u + dx * 3) * 4;
+        line += 1; clear += Math.min(1, Math.hypot(look.data[a]! - look.data[b]!, look.data[a + 1]! - look.data[b + 1]!, look.data[a + 2]! - look.data[b + 2]!) / WHOLE_EDGE);
+        break;
+      }
+      return line ? clear / line : 0;
+    };
+    const whole = inTheRing(rest?.thing, w, h, wide), other = found ?? stands;
+    return whole && fills(whole) && clearness(whole) >= Math.max(CLEAR, other ? clearness(other) : 0) ? whole : other;
   };
-  const whole = inTheRing(rest?.thing, w, h, wide), other = found ?? stands;
-  return whole && fills(whole) && clearness(whole) >= Math.max(CLEAR, other ? clearness(other) : 0) ? whole : other;
+  const own = await byColorAndEdge();
+  // The object finder behind Ask's Point, where it is on this device. The middle of a ring may be bare wall under the arm of a lamp, so it is asked at more places until its answer reaches across the ring.
+  const seen = Uint8Array.from({ length: w * h }, (_, i) => Number(ring[at(i % w, Math.floor(i / w))] === 255)), ownHere = own && Uint8Array.from({ length: w * h }, (_, i) => own[at(i % w, Math.floor(i / w))]!);
+  const places = ASKED_AT.map(([across, down]) => ({ x: (left + tight.width * across - wide.left) * w / wide.width, y: (top + tight.height * down - wide.top) * h / wide.height })).filter(place => seen[Math.floor(place.y) * w + Math.floor(place.x)]);
+  const all: Part = { left: 0, top: 0, width: w, height: h }, name = `ring-${(rings += 1).toString()}`;
+  let outline: ObjectOutline | null = null, most = LEAST * tight.width * tight.height / (wide.width * wide.height);
+  for (const place of places) {
+    const told = await outlineByFinder({ name, width: w, height: h, readAt: edge => Promise.resolve(readPart({ rgba: look.data, width: w }, all, edge)) }, place, signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!told) continue;
+    let area = 0, inside = 0, l = told.width, r = -1, t = told.height, b = -1;
+    told.alpha.forEach((v, i) => {
+      if (!v) return;
+      const u = i % told.width, d = Math.floor(i / told.width);
+      area += 1; inside += seen[Math.floor((d + 0.5) * h / told.height) * w + Math.floor((u + 0.5) * w / told.width)]!;
+      l = Math.min(l, u); r = Math.max(r, u); t = Math.min(t, d); b = d;
+    });
+    const share = area / told.alpha.length;
+    if (share <= most || inside < area * INSIDE) continue;
+    most = share; outline = told;
+    if ((r - l) * wide.width >= tight.width * FILLS * told.width && (b - t) * wide.height >= tight.height * FILLS * told.height) break;
+  }
+  if (!outline) return own;
+  const drawn = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { outline, draft: true }).catch(() => null), marked = inTheRing(drawn?.thing, w, h, wide);
+  signal.throwIfAborted();
+  if (!drawn || !marked || (own && fills(own) && !fills(marked))) return own;
+  if (!ownHere) return marked;
+  const joined = await runThingUnderClickWorker(x, y, false, w, h, ports, signal, { marked: drawn.thing, own: ownHere }).catch(() => null);
+  signal.throwIfAborted();
+  return inTheRing(joined?.thing, w, h, wide) ?? marked;
 }

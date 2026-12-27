@@ -113,7 +113,7 @@ function anew(tool: HandTool, was: Rgb, became: Rgb): ((own: Rgb) => Rgb) | null
   const light = (c: Rgb) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
   if (tool === 'paint' || tool === 'clone') return () => became;
   if (tool === 'tint') return (own) => { const k = light(own) / Math.max(1e-3, light(was)); return [became[0] * k, became[1] * k, became[2] * k]; };
-  return tool === 'lighten' || tool === 'darken' ? (own) => own.map((v, c) => v * became[c]! / Math.max(1e-3, was[c]!)) as unknown as Rgb : null;
+  return tool === 'lighten' || tool === 'darken' || tool === 'level' ? (own) => own.map((v, c) => v * became[c]! / Math.max(1e-3, was[c]!)) as unknown as Rgb : null;
 }
 
 /** What a stroke changed, kept on the things it names, or, where it names none, on all that lies beside those that stay as they are. */
