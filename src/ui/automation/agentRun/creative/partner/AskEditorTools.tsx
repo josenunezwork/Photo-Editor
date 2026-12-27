@@ -121,7 +121,7 @@ export function AskEditorTools({
     setAppliedNote(values?.besideValues ? null : values?.note ?? null);
     const isBeside = commandWords !== undefined && !commandWords.has(id), words = commandWords?.get(id) ?? wish;
     // The selection or the crop beside a wish is a part of it: "a bit less" goes on from the wish.
-    if (!isBeside) rememberPressedCommand(command, words ?? command.title);
+    if (!isBeside) rememberPressedCommand(named ? { ...command, id } : command, words ?? command.title);
     persistRecentCommands(recentCommandsWith(loadRecentCommands(), commandId));
     try {
       let invoked = false;
@@ -209,14 +209,14 @@ export function AskEditorTools({
       </div>
     </> : uniqueCommands.length > 0 ? <>
       {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
-        : tools.length === 1 && tools[0]!.values?.parameters ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
+        : tools.length === 1 && (tools[0]!.values?.parameters || tools[0]!.values?.textPatch) ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
       {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {tools.map(({ command, values }, index) => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
-            onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.automation?.requiresInput && !values?.parameters ? '…' : ''}</button>
+            onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && command.automation?.requiresInput && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
           {!command.enabled && command.disabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
         </div>)}
       </div>

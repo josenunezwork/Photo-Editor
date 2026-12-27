@@ -47,15 +47,20 @@ const ALSO_TAIL = /[\s,]+(?:too|also|as well)$/u;
 const SAME_FOR = /^(?:do |apply )?(?:the )?same (?:thing )?(?:for|on|with|to) /u;
 
 const round = (value: number): string => String(Number(value.toPrecision(2)) === value || Math.abs(value) < 10 ? Math.round(value * 10) / 10 : Math.round(value));
-/** Every figure of the wish, except the two of a shape: "resize it to 1000 by 500" halves both, "crop to 4:5" has none. */
+/** Every figure of the wish, except the two of a shape or digits inside quoted words: "resize it to 1000 by 500" halves both, "crop to 4:5" and 'write "Route 2410"' have none. */
 function withFigures(wish: string, change: (value: number) => number): string | null {
   if (/\bcrop\b/u.test(wish) || !NUMBER.test(wish)) { NUMBER.lastIndex = 0; return null; }
   NUMBER.lastIndex = 0;
-  return wish.replace(NUMBER, (said: string, at: number) => {
+  const quotes = [...wish.matchAll(/["“”][^"“”]+["“”]|'[^']+'/gu)].map(match => [match.index, match.index + match[0].length] as const);
+  let changed = false;
+  const next = wish.replace(NUMBER, (said: string, at: number) => {
+    if (quotes.some(([start, end]) => at >= start && at < end)) return said;
+    changed = true;
     const before = Number(said), exact = change(before), whole = Math.round(exact);
     const after = WHOLE_ONES.test(wish.slice(at + said.length)) ? whole === before ? before + Math.sign(exact - before) : whole : exact;
     return `${said.startsWith('+') && after >= 0 ? '+' : ''}${round(after)}`;
   });
+  return changed ? next : null;
 }
 
 function withDirection(wish: string, said: string | null): string | null {

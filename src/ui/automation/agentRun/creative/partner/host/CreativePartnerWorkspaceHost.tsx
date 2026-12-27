@@ -144,6 +144,7 @@ import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, 
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
@@ -2156,6 +2157,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
       || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text)
+      || hasNamedLayerAskOffer(document, commandCatalog.getCommands(), text)
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true && !onePicture.takesOutMarked(text)
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'

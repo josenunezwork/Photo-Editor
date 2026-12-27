@@ -537,7 +537,7 @@ export function AskExperience(props: AskExperienceProps) {
     return route === 'review' && props.onePictureInstead?.(words) ? ASK_AREA_COPY.pictureInstead : askEngineOpenLabel(route);
   };
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
-  const needsAreaHint = !engineRouted && (view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
+  const needsAreaHint = !engineRouted && !toolsAnswerAll && (view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
     || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId)));
   const namedSubjectCorrection = needsAreaHint && readSubjectCorrectionV1(latestWords) !== null;
   const regionDraftWords = namedSubjectCorrection ? [latestWords] : needsAreaClauses.length > 0
@@ -1109,7 +1109,7 @@ export function AskExperience(props: AskExperienceProps) {
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
   // A layer that was called by name is there already: neither a new picture nor placing a file is the way.
-  const layerLine = hasTools && !toolOffer?.numbered ? layerCommandLine(toolCommands) : null;
+  const layerLine = hasTools && !toolOffer?.numbered ? layerCommandLine(toolCommands, heldOffer) : null;
   const engineFallbackReply = layerLine === null && !engineRouted && withoutAnEdit === null && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   // The one thing that does the job, said by name, beats a general “can’t” beside its button.
   const nearestReply = layerLine === null && !engineRouted && !toolOffer?.numbered && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
@@ -1172,7 +1172,7 @@ export function AskExperience(props: AskExperienceProps) {
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
   // never recorded as one. The conversation shows it as `waiting`, with Cancel doing what Escape does.
-  const waitingLine = !engineRouted && view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
+  const waitingLine = !engineRouted && !toolsAnswerAll && view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
   // Waiting only while the pick is armed: Cancel (or Esc) disarms it, and the hint then reads as Ask's line with its
   // Brush or Point button, so the person can arm it again without retyping.
   const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;

@@ -1,6 +1,7 @@
 import type { Command, HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import type { PaletteCommand } from './commandPaletteCore';
+import { readLayerCommandId } from './layerNames';
 import { aboutTheThing, saysSizeOfPhoto } from './steps/thingBefore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
@@ -88,7 +89,7 @@ export function forgetPressedCommands(): void {
 }
 
 const OPPOSITES = [['left', 'right'], ['clockwise', 'counterclockwise'], ['cw', 'ccw'], ['up', 'down'], ['top', 'bottom'], ['horizontal', 'vertical'],
-  ['horizontally', 'vertically'], ['front', 'back'], ['forward', 'backward'], ['in', 'out']] as const;
+  ['horizontally', 'vertically'], ['front', 'back'], ['forward', 'backward'], ['in', 'out'], ['larger', 'smaller'], ['bigger', 'smaller'], ['heavier', 'lighter'], ['bolder', 'lighter'], ['thicker', 'thinner']] as const;
 const OPPOSITE = new Map<string, string>(OPPOSITES.flatMap(([one, other]) => [[one, other], [other, one]]));
 const swapDirection = (words: string): string => words.toLowerCase().replace(/[a-z]+/gu, word => OPPOSITE.get(word) ?? word);
 
@@ -122,10 +123,26 @@ export interface FollowUp { readonly commands: readonly PaletteCommand[]; /** Th
  */
 export function readCommandFollowUp(commands: readonly PaletteCommand[], sentence: string, last: PressedCommand, read: (words: string) => readonly PaletteCommand[], takesValues: (command: PaletteCommand) => boolean = () => false): FollowUp | null {
   const said = stripConversationalEdgesV1(sentence).replace(/^(?:no|rather),? (?=\S)/u, '');
-  const command = commands.find(entry => entry.id === last.id);
+  const { commandId: lastCommandId, layerId: lastLayerId } = readLayerCommandId(last.id);
+  const command = commands.find(entry => entry.id === lastCommandId);
   if (!said || !command) return null;
-  const same = (words = last.words): FollowUp => ({ commands: [command], words });
-  const readAs = (words: string): FollowUp | null => { const found = read(words); return found.length > 0 ? { commands: found, words } : null; };
+  const openDoc = useEditorStore.getState().document;
+  const activeTextId = !last.offeredUnder && lastCommandId === 'editor.layer.add-text-layer'
+    && openDoc?.layers.find(layer => layer.id === openDoc.activeLayerId)?.text ? openDoc.activeLayerId : null;
+  const preferredLayerId = lastLayerId ?? activeTextId;
+  const narrowLayer = (found: readonly PaletteCommand[]): readonly PaletteCommand[] => {
+    if (!preferredLayerId) return found;
+    const only = found.filter(entry => readLayerCommandId(entry.id).layerId === preferredLayerId);
+    return only.length > 0 ? only : found;
+  };
+  const readAs = (words: string): FollowUp | null => { const found = narrowLayer(read(words)); return found.length > 0 ? { commands: found, words } : null; };
+  const same = (words = last.words): FollowUp => {
+    if (lastCommandId === 'editor.layer.change-text' || lastLayerId !== null) {
+      const found = readAs(words);
+      if (found) return found;
+    }
+    return { commands: [command], words };
+  };
   const takesInput = command.automation?.requiresInput === true || takesValues(command);
   const otherWay = (): FollowUp | null => {
     const title = swapDirection(command.title), words = swapDirection(last.words);
@@ -138,8 +155,19 @@ export function readCommandFollowUp(commands: readonly PaletteCommand[], sentenc
   if (AGAIN.test(said)) return same();
   if (OTHER_WAY.test(said)) return otherWay();
   const thing = thingAfter(last, last.words);
-  if (SIZE.test(said) && (thing === 'text' || thing === 'layer')) return readAs('free transform');
-  if (SIZE.test(said) || AMOUNT.test(said)) return takesInput || !LESS.test(said) ? same() : otherWay();
+  const hasText = thing === 'text' && Boolean(openDoc?.layers.some(layer => layer.text));
+  if (SIZE.test(said) && (thing === 'text' || thing === 'layer')) return readAs(hasText ? `make the text ${said}` : 'free transform');
+  if (hasText && !last.offeredUnder && /^(?:(?:it|that|this)(?:'s| is) )?(?:a (?:bit|little) |way |much )?too (?:small|tiny|big|large)$/u.test(said)) {
+    return readAs(`the text is ${said.replace(/^(?:it|that|this)(?:'s| is) /u, '')}`);
+  }
+  if (hasText && !last.offeredUnder && PRONOUN.test(said) && !WHOLE_PHOTO.test(said)) {
+    const onText = readAs(aboutTheThing(said, 'text') ?? said.replace(PRONOUN, 'the text'));
+    if (onText?.commands.some(entry => readLayerCommandId(entry.id).layerId !== null)) return onText;
+  }
+  if (SIZE.test(said) || AMOUNT.test(said)) {
+    if (lastCommandId === 'editor.layer.change-text') return LESS.test(said) ? otherWay() ?? same() : same();
+    return takesInput || !LESS.test(said) ? same() : otherWay();
+  }
 
   const more = new RegExp(`^(\\d+(?:\\.\\d+)?)${UNIT} (more|less)$`, 'u').exec(said);
   const before = /[+-]?\d+(?:\.\d+)?/u.exec(last.words)?.[0];

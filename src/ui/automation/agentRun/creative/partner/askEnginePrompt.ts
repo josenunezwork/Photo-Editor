@@ -186,17 +186,21 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
     commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
-  if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
+  const lastMeta = last ? readLayerCommandId(last.id) : null;
+  if (full && last && full === stripConversationalEdgesV1(last.words) && lastMeta?.layerId === null && last.id !== 'editor.layer.change-text') return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
   if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
   // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
   if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
   const byName = (words: string) => askEditorCommandsByName(commands, words, true);
+  const isPressedText = last !== null && !last.offeredUnder && (lastMeta?.commandId === 'editor.layer.add-text-layer' || lastMeta?.commandId === 'editor.layer.change-text');
   const followed = ofMessage && last ? withoutLearnedReader(() => {
-    const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
+    const takesValues = (command: PaletteCommand) => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0;
+    const goesOn = (isPressedText ? readCommandFollowUp(commands, message, last, byName, takesValues) : null)
+      ?? readCommandFollowUp(commands, full ?? message, last, byName, takesValues);
     if (goesOn || !full) return goesOn;
     const found = askToolsFor(commands, full, full), withoutFigures = (words: string) => stripConversationalEdgesV1(words).replace(/\d+(?:\.\d+)?/gu, '#');
     // The learned reader may have found the button; the same words with another figure are for it again.
-    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === last.id) : found, words: full };
+    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === lastMeta?.commandId) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
