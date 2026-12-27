@@ -40,23 +40,21 @@ const frameOf = async ({ readAt }: PhotoForFinder, edge: number): Promise<Prompt
 /** The person's yes comes first: without it the finder is not here, and asking its worker would only cost time. */
 const isHere = async (): Promise<boolean> => promptObjectModelAllowed() && !askObjectSelectorDeclined() && await promptSegmentationClient().isCached();
 
-let lastRead = '';
-/** Lets the finder read the photo ahead of the first click, once for each look of it. */
-export async function readPhotoForFinder(photo: PhotoForFinder): Promise<void> {
-  if (photo.name === lastRead || !await isHere()) return;
-  lastRead = photo.name;
-  const frame = await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE);
-  if (frame) await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false });
-}
-
 /** Asks the finder about a photo it has read. It holds one at a time, and Ask may have given it another since: then it reads this one again. */
 async function askHeld<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(photo: PhotoForFinder, ask: () => Promise<T>): Promise<T> {
   const answer = await ask(), frame = !answer.ok && answer.reason === 'not-encoded' ? await frameOf(photo, ASK_OBJECT_SELECTOR_EDGE) : null;
   return frame && (await promptSegmentationClient().encode({ sampleKey: photo.name, frame, transfer: true, mayDownload: false })).ok ? ask() : answer;
 }
 
-/** Cells along each side of the grid on which the finder is asked what lies beyond a thing's ends. */
+/** Cells along each side of the grid on which the finder is asked what lies beyond a thing's ends, and whether it holds the photo. */
 const ENDS = 256;
+
+/** Lets the finder read the photo ahead of a click, where it does not hold it, or no longer: it is put away after a while unused. */
+export async function readPhotoForFinder(photo: PhotoForFinder): Promise<void> {
+  // Any question will do, and the answer to the first one is the slowest.
+  if (await isHere()) await askHeld(photo, () => promptSegmentationClient().decode({ sampleKey: photo.name, mode: 'stroke', points: [{ x: ENDS / 2, y: ENDS / 2 }], output: { width: ENDS, height: ENDS } }));
+}
+
 /** What it answers there is the same thing with one more part where it has this much of the thing, adds this much of it, and the part sits on it over this much of its own width. */
 const SAME = 0.9, ADDS = [0.03, 0.6] as const, SITS = 0.5;
 /** How far such a part may reach out beside the thing, in cells: a cap does not, the table does. */
