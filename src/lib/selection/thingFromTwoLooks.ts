@@ -9,7 +9,7 @@ interface Photo { readonly width: number; readonly height: number; readonly data
 
 /** Places that differ and are smaller than this share of the photo go to the outline that is the sharper one where both run side by side, this many pixels apart at most. */
 const LEAST = 1e-4, BESIDE = 8;
-/** Where both share less of the thing than this, color and edge may have gone astray, and the finder is believed but where its line runs through nothing, as across a sole it bit a piece off. */
+/** Where both share less of the thing than this, one of them has gone astray or knows only a part, and what the finder leaves out goes to the sharper line. */
 const AGREED = 0.96;
 /** Where they agree, the finder leaves out what ends outside in a line this weak beside the thing's whole outline, and weaker than its own: the shade on the table at the foot of a cup. */
 const WEAK = 0.7;
@@ -125,7 +125,7 @@ export function thingFromTwoLooks(own: Uint8Array, marked: Uint8Array, width: nu
     }
     // Without a line of its own on the outside it is a hole in the finder's answer.
     const its = left ? leftSteps / left : 0, owns = kept ? keptSteps / kept : 0;
-    const who = !kept ? OWN : agreed ? (owns < mean * WEAK && its > owns ? MARKED : OWN) : (its < mean * WEAK && its < owns ? OWN : MARKED);
+    const who = kept && its > owns && (!agreed || owns < mean * WEAK) ? MARKED : OWN;
     for (const i of place) says[i] = who;
   }
   // A place reaches one cell further than it was seen to: its rim lies between the cells.
