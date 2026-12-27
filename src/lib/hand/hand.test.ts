@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverOfCable } from './cableCover';
+import { coverOfCable, coversOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
@@ -137,6 +137,49 @@ describe('the hand plays strokes', () => {
     const photo = picture((x, y, under) => (Math.abs(y - 100) < 3 ? [240, 240, 238] : y > 100 && y < 107 ? [under * 0.8, under * 0.8, under * 0.75] : x > 110 && x < 230 && y > 84 && y < 97 ? [20, 20, 22] : null));
     const { rect, data } = coverOfCable(photo, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 6, 1)!, share = (x: number, y: number) => data[(y - rect.y) * rect.w + x - rect.x] ?? 0;
     for (const x of [60, 170, 280]) { expect(share(x, 100)).toBe(1); expect(share(x, 105)).toBeGreaterThan(0.9); expect(share(x, 112)).toBe(0); expect(share(x, 93)).toBe(0); }
+  });
+  it('covers a gray cable on tan ground of the same lightness beside its darker shadow, widens its thin lifted shadow, and skips colored objects and 24 MP clipping', async () => {
+    const photo = picture((x, y) => {
+      if (x > 110 && x < 210 && y >= 78 && y <= 88) return [20, 20, 22];
+      if (y >= 96 && y <= 104) return [156, 156, 156];
+      if (x >= 115 && x <= 205 && y > 104 && y <= 111) return [105, 88, 70];
+      if (x >= 210 && y >= 115 && y <= 119) return [149, 128, 102];
+      return [178, 152, 122];
+    });
+    const line = Array.from({ length: 151 }, (_, i) => { const x = 10 + i * 2; return { x, y: x >= 115 && x <= 205 ? 106 : 100 }; });
+    const mk = coversOfCable(photo, line, 8, 1)!, base = mk(0)!, wideCov = mk(5)!;
+    const share = (c: typeof base, x: number, y: number) => (x >= c.rect.x && y >= c.rect.y && x < c.rect.x + c.rect.w && y < c.rect.y + c.rect.h ? c.data[(y - c.rect.y) * c.rect.w + x - c.rect.x]! : 0);
+    expect(share(base, 160, 98)).toBeGreaterThan(0.9);
+    expect(share(base, 260, 117)).toBeGreaterThan(0.8);
+    expect(share(base, 160, 83)).toBe(0);
+    expect(share(base, 260, 132)).toBe(0);
+    expect(share(wideCov, 260, 123)).toBeGreaterThan(share(base, 260, 123) + 0.5);
+    // A matching-lightness saturated red object directly touching the shadow must not be painted over by shadow padding.
+    const nearRed = picture((x, y) => (y >= 96 && y <= 104 ? [156, 156, 156] : x >= 120 && y >= 115 && y <= 120 ? [148, 126, 100] : x >= 120 && y >= 121 && y <= 128 ? [245, 95, 95] : [178, 152, 122]));
+    const redCov = coverOfCable(nearRed, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 8, 1)!;
+    expect(share(redCov, 200, 122)).toBe(0);
+    // End-to-end playHand at 24 MP scale (scale = 4, wide ~ 36) heals a detached shadow 2.6 widths away without crop clipping.
+    const bw = 760, bh = 460, bdata = new Uint8ClampedArray(bw * bh * 4);
+    for (let y = 0; y < bh; y += 1) for (let x = 0; x < bw; x += 1) {
+      const c = y >= 152 && y <= 186 ? [65, 65, 68] : y >= 256 && y <= 274 ? [148, 126, 100] : [178, 152, 122];
+      bdata.set([c[0]!, c[1]!, c[2]!, 255], (y * bw + x) * 4);
+    }
+    const fill2D: HandPorts = { ...ports, fill: async (pixels, state, w, h) => {
+      const out = pixels.slice();
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (state[y * w + x] === 1) {
+        for (let d = 1; d < h; d += 1) {
+          const hit = (y - d >= 0 && state[(y - d) * w + x] === 0) ? (y - d) * w + x : (y + d < h && state[(y + d) * w + x] === 0) ? (y + d) * w + x : -1;
+          if (hit >= 0) { out.set(pixels.subarray(hit * 4, hit * 4 + 4), (y * w + x) * 4); break; }
+        }
+      }
+      return out;
+    } };
+    const bigPhoto: HandPhoto = { width: bw, height: bh, data: bdata };
+    const read = readHandPlan({ seen: { box: [0, 0, bw, bh], size: [bw / 4, bh / 4] }, strokes: [{ tool: 'heal', path: [[8, 42.25], [95, 42.25], [182, 42.25]] }] }, bigPhoto);
+    if ('wrong' in read) throw new Error(read.wrong);
+    const { photo: healed24, works } = await playHand(bigPhoto, read.plan, fill2D);
+    expect(works[0]!.report.done).toBe(true);
+    expect(healed24.data[(265 * bw + 380) * 4]!).toBeGreaterThan(170);
   });
   it('heals a soft spot with its whole rim, also where the photo is four times the close-up', async () => {
     const photo = picture((x, y, under) => { const v = under - 70 * Math.exp(-((x - 160) ** 2 + (y - 100) ** 2) / 128); return [v, v, v * 0.94]; });
