@@ -73,6 +73,19 @@ Nothing is cut out, and light and color stay. The product is centered with the s
 needs more backdrop, a plain one is continued. Photos with a room or a pattern behind the product, or a product that
 touches the edge, are **held** and get no picture. `one-shape/triage.html` shows before and after.
 
+## Take a shared logo off the corner
+
+When a folder of photos shares a shop logo in one corner and you want to remove only that logo, keeping every photo's
+size, file type and background as they are:
+
+```sh
+npm run catalogue:unmark -- --in photos --out clean
+```
+
+Add `--corner bottom-right` (or `bottom-left`, `top-right`, `top-left`) to check only one corner. A mark counts only
+when at least three photos share it. Photos without it are copied byte for byte; photos where the corner around the logo
+is not plain or touches the product are held with a reason.
+
 ## Say which photos may be compared
 
 When names and folders do not tell which photos show the same product, give a list with `--comparable-views views.json`:

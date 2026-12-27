@@ -1,3 +1,5 @@
+import type { PhotoBlur } from '@/lib/photoBlurShape';
+import { complainsOfLostFocus } from './namedProblems';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 as Operation } from './assignmentTypes';
 
 type Pixels = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
@@ -43,25 +45,47 @@ export function readPhotoSharpness(parts: readonly Pixels[]): number | null {
 /** Words that ask for a certain amount ("a bit sharper", "sharpen 40%") keep the amount they name. */
 const OWN_AMOUNT = /\d|\b(?:bit|little|touch|tad|slightly|subtl[ey]|gently|much|very|way|lot|really|extra|super|more|still|even|strong(?:ly)?)\b/iu;
 
+/** How sharp the photo is, and what softened it when all of it is soft in a way that can be undone. */
+export type PhotoSoftness = Readonly<{ sharpness: number | null; blur: PhotoBlur | null }>;
+
 /**
- * Ask's first sharpening of the whole photo, as strong as the photo needs. "Make it sharp" is one fixed step for every
- * photo, which gives a sharp one rims and rough skin. The brief names the same amount as the draft, or Keep could not
- * prove it. Every other request, and a second sharpening, comes back as it is.
+ * Ask's first sharpening of the whole photo, as the photo needs it. "Make it sharp" is one fixed step for every photo,
+ * which gives a sharp one rims and rough skin, and draws the edges of a soft one harder without bringing detail back. The
+ * brief names the same operation as the draft, or Keep could not prove it. Every other request, and a second sharpening,
+ * comes back as it is.
  */
 export function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
-  read: T, before: CreativeAssignmentGraphV1, words: string, sharpnessOf: () => number | null,
+  read: T, before: CreativeAssignmentGraphV1, words: string, softnessOf: () => PhotoSoftness | null,
 ): T {
   const { graph, brief } = read;
-  const first = (operation: Operation) => operation.kind === 'sharpen' && operation.scalePermille === SOFT_PERMILLE;
+  // In "it's a bit blurry" the little word is about the photo, not about the step.
+  const complains = complainsOfLostFocus(words);
+  const first = (operation: Operation) => operation.kind === 'sharpen' && (complains || operation.scalePermille === SOFT_PERMILLE);
   const whole = ({ scope }: Pick<CreativeAssignmentGraphV1['operations'][number], 'scope'>) => scope.kind === 'whole-photo';
-  if (OWN_AMOUNT.test(words) || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
-  const sharpness = sharpnessOf();
-  if (sharpness === null || sharpness <= SOFT) return read;
-  const share = Math.min(1, (sharpness - SOFT) / (SHARP - SOFT));
-  const scalePermille = Math.round((SOFT_PERMILLE + (SHARP_PERMILLE - SOFT_PERMILLE) * share) / 50) * 50;
+  if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
+  const softness = softnessOf(), blur = softness?.blur, sharpness = softness?.sharpness ?? null;
+  let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number }>;
+  if (blur) {
+    measured = blur.kind === 'disk' ? { scalePermille: SOFT_PERMILLE, blurMilliPixels: Math.round(blur.radius * 1000) }
+      : { scalePermille: SOFT_PERMILLE, blurMilliPixels: Math.round(blur.length * 1000), blurDegrees: Math.round(blur.degrees) % 180 };
+  } else {
+    if (complains || sharpness === null || sharpness <= SOFT) return read;
+    const share = Math.min(1, (sharpness - SOFT) / (SHARP - SOFT));
+    measured = { scalePermille: Math.round((SOFT_PERMILLE + (SHARP_PERMILLE - SOFT_PERMILLE) * share) / 50) * 50 };
+  }
   return {
     ...read,
-    graph: { ...graph, operations: graph.operations.map((operation) => (first(operation) && whole(operation) ? { ...operation, scalePermille } : operation)) },
-    brief: { ...brief, clauses: brief.clauses.map((clause) => (clause.operation && first(clause.operation) && whole(clause) ? { ...clause, operation: { ...clause.operation, scalePermille } } : clause)) },
+    graph: { ...graph, operations: graph.operations.map((operation) => (first(operation) && whole(operation) ? { ...operation, ...measured } : operation)) },
+    brief: { ...brief, clauses: brief.clauses.map((clause) => (clause.operation && first(clause.operation) && whole(clause) ? { ...clause, operation: { ...clause.operation, ...measured } } : clause)) },
+  };
+}
+
+/** The blur a sharpening undoes and how much of it, or null when it only draws edges harder. */
+export function blurToUndo(operation: Operation): Readonly<{ blur: PhotoBlur; amount: number }> | null {
+  if (operation.kind !== 'sharpen' || !operation.blurMilliPixels || operation.scalePermille <= 0) return null;
+  const size = operation.blurMilliPixels / 1000;
+  return {
+    blur: operation.blurDegrees === undefined ? { kind: 'disk', radius: size } : { kind: 'smear', length: size, degrees: operation.blurDegrees },
+    amount: Math.min(1.3, operation.scalePermille / SOFT_PERMILLE),
   };
 }

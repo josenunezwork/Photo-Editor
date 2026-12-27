@@ -70,10 +70,11 @@ export function outlineParts({ width, height, rgba }: ShownPhoto, mask: Uint8Arr
 /**
  * An outline without the scraps of ground that hang on it by a thread or lie beside it, and with the narrow gap between two
  * parts closed where the photo goes on in the product's own colors. What a person touched is never given to this.
+ * `set`: the finder saw it in a box a person drew, so what stands apart in other colors than the ground is a thing of the set.
  */
-export function withoutScraps(photo: ShownPhoto, mask: Uint8Array): Uint8Array {
+export function withoutScraps(photo: ShownPhoto, mask: Uint8Array, set = false): Uint8Array {
   const { hanging, gaps } = outlineParts(photo, mask), out = mask.slice();
-  for (const { pixels, contact, ground } of hanging) if (contact === 0 || ground >= GROUND) for (const i of pixels) out[i] = 0;
+  for (const { pixels, contact, ground } of hanging) if (contact === 0 && !set || ground >= GROUND) for (const i of pixels) out[i] = 0;
   for (const { pixels, ground } of gaps) if (ground < 1 - GROUND) for (const i of pixels) out[i] = 255;
   return out;
 }

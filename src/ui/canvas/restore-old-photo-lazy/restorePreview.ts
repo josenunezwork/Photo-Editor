@@ -29,7 +29,7 @@ export function createRestorePreview(old: OldPhoto): RestorePreview {
   const base = createRasterLayer({ name: '', width, height });
   upload(base.id, photo);
   const pictures: Partial<Record<PixelRepairId, RepairPicture>> = {};
-  for (const id of ['angle', 'dust', 'lines', 'torn', 'stains'] as const) {
+  for (const id of ['angle', 'dust', 'lines', 'faintLines', 'torn', 'stains'] as const) {
     const picture = old.small[id === 'stains' ? 'stainRims' : id];
     if (!picture) continue;
     upload(id, picture);

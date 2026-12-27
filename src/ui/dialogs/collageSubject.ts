@@ -1,8 +1,7 @@
-import { detectMainSubjectFocus } from '@/lib/movingPicture/mainSubjectFocus';
+import { detectMainSubjectFocus, horizontalCoverShare } from '@/lib/movingPicture/mainSubjectFocus';
 import type { Point, Size } from '@/model/types';
 
 const MAX_EDGE = 120;
-const MIDDLE: Point = { x: 0.5, y: 0.5 };
 
 /** Loads a small picture URL and returns the main subject's horizontal position (0 to 1), or null on failure. */
 export async function subjectOf(url: string): Promise<number | null> {
@@ -98,10 +97,5 @@ export function createSubjectQueue(detect: (url: string) => Promise<number | nul
 
 /** Converts a subject's horizontal position `x` (0 to 1) in `photo` to the covering-placement share for `frame`. */
 export function shareFor(x: number, photo: Size, frame: Size): Point {
-  if (photo.w <= 0 || photo.h <= 0 || frame.w <= 0 || frame.h <= 0 || !Number.isFinite(x)) return MIDDLE;
-  const scale = Math.max(frame.w / photo.w, frame.h / photo.h);
-  const long = photo.w * scale;
-  const spare = long - frame.w;
-  if (spare <= 0.5) return MIDDLE;
-  return { x: Math.min(1, Math.max(0, (x * long - frame.w / 2) / spare)), y: 0.5 };
+  return { x: horizontalCoverShare(x, photo.w, photo.h, frame.w, frame.h), y: 0.5 };
 }

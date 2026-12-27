@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Aperture } from 'lucide-react';
 
 import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
@@ -90,19 +90,30 @@ export function BackgroundBlur() {
   const [sharp, setSharp] = useState<StaysSharp | null>(null);
   const [values, setValues] = useState(START);
   const turn = useRef(0);
+  /** Ends with the window, or once the person shows by hand what stays sharp: the question for the object finder goes with it. */
+  const looking = useRef<AbortController | null>(null);
 
   /** Lets the window leave the photo first, then waits for an answer; one that comes after the next question counts for nothing. */
-  const askFor = (answer: () => Promise<StaysSharp | null>) => {
+  const askFor = useCallback((answer: () => Promise<StaysSharp | null>) => {
     turn.current += 1;
     const mine = turn.current;
     setSharp(null);
-    return window.setTimeout(() => { void answer().then((next) => { if (mine === turn.current) setSharp(next); }); });
-  };
-  useEffect(() => {
+    return window.setTimeout(() => { void answer().then((next) => {
+      if (mine !== turn.current) return;
+      if (!next) looking.current?.abort();
+      setSharp(next);
+    }); });
+  }, []);
+  const look = useCallback((): number => {
+    looking.current?.abort();
+    const { signal } = looking.current = new AbortController();
     setValues(START);
-    const start = askFor(findWhatStaysSharp);
-    return () => window.clearTimeout(start);
-  }, [requests]);
+    return askFor(() => findWhatStaysSharp({ lookAgain: () => { if (!signal.aborted) look(); }, signal }));
+  }, [askFor]);
+  useEffect(() => {
+    const start = look();
+    return () => { window.clearTimeout(start); looking.current?.abort(); };
+  }, [look, requests]);
 
-  return sharp ? <BackgroundBlurSheet onChange={setValues} onClose={() => setSharp(null)} onSharp={() => { askFor(async () => await showWhatStaysSharp(sharp) ?? sharp); }} sharp={sharp} values={values} /> : null;
+  return sharp ? <BackgroundBlurSheet onChange={setValues} onClose={() => { looking.current?.abort(); setSharp(null); }} onSharp={() => { looking.current?.abort(); askFor(async () => await showWhatStaysSharp(sharp) ?? sharp); }} sharp={sharp} values={values} /> : null;
 }

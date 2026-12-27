@@ -1,3 +1,4 @@
+import { PHOTO_DEBLUR_METHOD } from '@/lib/photoBlurShape';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
 /**
@@ -180,6 +181,9 @@ export type WholeLayerFilterWorkerResponse =
 /** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
 export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
 
+/** Kernels that go by the noise of the whole photo: it is measured once, before the photo is cut into bands. */
+export const NOISE_GUIDED_METHODS: ReadonlySet<string> = new Set([PHOTO_NOISE_METHOD, PHOTO_DEBLUR_METHOD]);
+
 /**
  * Photo actions whose kernel was replaced, and the worker's own name for the newer one. Callers ask for the action; the
  * host translates, unless `savedKernel` says that the settings were made for the older kernel.
@@ -205,6 +209,7 @@ export const PHOTO_LAYER_FILTER_METHODS: ReadonlySet<string> = new Set([
   NEWER_KERNELS.dehazeImage!,
   NEWER_KERNELS.denoiseImage!,
   NEWER_KERNELS.retinexImage!,
+  PHOTO_DEBLUR_METHOD,
 ]);
 
 export function workerKindForFilterMethod(method: string): WholeLayerFilterWorkerKind {

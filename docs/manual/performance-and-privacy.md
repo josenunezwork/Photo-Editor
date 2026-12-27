@@ -60,7 +60,7 @@ A few large parts are not included, because many people never need them. Each is
 | --- | --- | --- |
 | Finding the product | White backgrounds, cut-outs and looks that cut out the product | 176 MB |
 | Finding what you click | Clicking or brushing an object for Ask | 97 MB |
-| Filling larger areas | Removing a large thing in front of a busy background | 16 MB |
+| Filling larger areas | Removing a large thing in front of a busy background | 204 MB, or 16 MB where the computer is too slow for it |
 | Selecting a subject, enlarging, camera RAW | **Select Subject**, enlarging a photo, opening a RAW file | smaller |
 
 The app asks before the first three. These parts then run on your computer; your photo is not sent. Use each once while you

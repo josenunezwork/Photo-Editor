@@ -84,6 +84,8 @@ describe('hand meter, risk crops, ignoredFields, and adjustEntry', () => {
     expect(ignoredStrokeFields(parsed.plan.strokes[1]!, { lineFound: false }).map((i) => i.field)).toEqual([]);
     const sel = readHandPlan({ strokes: [{ tool: 'select', area: true, amount: 0.6, path: [[10, 10], [80, 10], [80, 80]] }] }, { width: 200, height: 200 });
     expect('plan' in sel && ignoredStrokeFields(sel.plan.strokes[0]!).length === 0).toBe(true);
+    const lvl = readHandPlan({ strokes: [{ tool: 'level', area: true, size: 8, soft: 24, path: [[10, 10], [80, 10], [80, 80]] }] }, { width: 200, height: 200 });
+    expect('plan' in lvl && lvl.plan.strokes[0]!.amount === 0.6 && ignoredStrokeFields(lvl.plan.strokes[0]!).length === 0).toBe(true);
 
     const entry = { stroke: { tool: 'darken', area: true, amount: 0.5, path: [[10, 10], [80, 10], [80, 80]] }, strength: 1 };
     const off = applyHandStrokeAdjustment(entry, { off: true });

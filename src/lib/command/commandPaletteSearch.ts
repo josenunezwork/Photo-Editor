@@ -1,4 +1,5 @@
-import { COMMAND_PHRASES, commandAliasTitle, commandPhraseTitles, normalizeCommandPhrase } from './commandAliases';
+import { COMMAND_PHRASES, commandAliasTitle, commandPhraseTitles, commandWordsWithoutArticles, normalizeCommandPhrase } from './commandAliases';
+import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { commandPaletteSharedNeed, commandPaletteVisualGroup } from './commandPaletteCopy';
 import {
   KEYWORD_CONNECTOR_TOKENS,
@@ -12,7 +13,7 @@ import {
   type PaletteMatchClass,
 } from './commandPalette';
 import {
-  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
+  ANY_MENU, CLOSEST, SEARCH_ONLY_WISH_PHRASES, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
 } from './searchWishes';
 import { SEARCH_ONLY_PHRASES } from './searchWords';
 
@@ -176,7 +177,10 @@ function buildIndex(commands: readonly PaletteCommand[], displayTitle: DisplayTi
 let knownPhraseWords: ReadonlySet<string> | null = null;
 /** Every word of the phrase tables: such a word is no slip ("bluer"), and a slip may be mended to it ("wrinkels"). */
 function phraseWords(): ReadonlySet<string> {
-  knownPhraseWords ??= new Set([...Object.keys(SEARCH_ONLY_PHRASES), ...Object.values(COMMAND_PHRASES).flat()].flatMap(wordTexts));
+  knownPhraseWords ??= new Set([
+    ...Object.keys(SEARCH_ONLY_PHRASES).filter((phrase) => !SEARCH_ONLY_WISH_PHRASES.has(phrase)),
+    ...Object.values(COMMAND_PHRASES).flat(),
+  ].flatMap(wordTexts));
   return knownPhraseWords;
 }
 
@@ -210,6 +214,10 @@ function typedQuery(query: string): TypedQuery {
   const words = wordTexts(query);
   const joined = words.join(' ');
   const phrase = normalizeCommandPhrase(query);
+  const exactKeys = plainWordKeys(phrase);
+  // Keep "photo"/"image"/"picture" when stripping "(my|this|the) photo" left no match ("where is my photo", "turn the photo round").
+  const withSubject = exactKeys.length > 0 ? '' : commandWordsWithoutArticles(stripConversationalEdgesV1(query))
+    .replace(/\b(?:my|this) (?=(?:photo|image|picture)\b)/gu, '');
   return {
     text: singleSpaced(query),
     words,
@@ -219,7 +227,7 @@ function typedQuery(query: string): TypedQuery {
     chord: shortcutChord(query, true),
     phraseTitles: commandPhraseTitles(query),
     phraseTitlesInMenu: new Map(),
-    searchPhraseKeys: plainWordKeys(phrase),
+    searchPhraseKeys: exactKeys.length > 0 ? exactKeys : withSubject !== phrase ? plainWordKeys(withSubject) : [],
   };
 }
 

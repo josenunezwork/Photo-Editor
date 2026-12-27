@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readCreativeAssignmentTargetPartV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { EVERYDAY_OBJECT_WORDS, namedObjectFitV1, namedProductLooksLikePersonV1, namedThingV1, readNamedObjectRequestV1 } from './namedObject';
 import { SUBJECT_NOUN_RE, SUBJECT_PRODUCT_NOUN_SOURCE } from './subjectNouns';
+import { SUBJECT_PHRASE_V1 } from './subjectPhrase';
 import { PART_NOUN } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
 
@@ -14,12 +17,36 @@ describe('readNamedObjectRequestV1', () => {
     expect(readNamedObjectRequestV1('make the white bowl navy')).toMatchObject({ wording: 'make the product navy', source: [255, 255, 255] });
     expect(readNamedObjectRequestV1('darken the wooden chair a bit')).toMatchObject({ noun: 'chair', wording: 'darken the product a bit', recolor: null });
     expect(readNamedObjectRequestV1('make the sofa slightly brighter')).toMatchObject({ noun: 'sofa', wording: 'make the product slightly brighter', recolor: null });
+    expect(readNamedObjectRequestV1('make the basket pop')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readNamedObjectRequestV1('make the basket pop more')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readNamedObjectRequestV1('make the basket stand out')).toMatchObject({ noun: 'basket', wording: 'make the product pop', source: null, recolor: null });
+    expect(readSubjectBackgroundRequest('make the product pop more', 'local')).toEqual(readSubjectBackgroundRequest('make the product pop', 'local'));
+    expect(readSubjectBackgroundRequest('make the mug pop more', 'local')).toEqual(readSubjectBackgroundRequest('make the mug pop', 'local'));
+  });
+
+  it('reads added everyday nouns across all groups and two-word names', () => {
+    for (const noun of ['bucket', 'pan', 'flowerpot', 'kennel', 'cake', 'briefcase', 'tablet', 'teddy', 'piano', 'truck']) {
+      expect(readNamedObjectRequestV1(`make the ${noun} blue`), noun).toMatchObject({ noun, wording: 'make the product blue', source: null, recolor: { destinationText: 'blue', namesPart: false } });
+      expect(readNamedObjectRequestV1(`darken the ${noun}`), noun).toMatchObject({ noun, wording: 'darken the product', source: null, recolor: null });
+    }
+    expect(readNamedObjectRequestV1('make the frying pan blue')).toMatchObject({ noun: 'pan', wording: 'make the product blue', source: null, recolor: { destinationText: 'blue' } });
+    expect(readNamedObjectRequestV1('darken the frying pan')).toMatchObject({ noun: 'pan', wording: 'darken the product', recolor: null });
+    expect(readNamedObjectRequestV1('make the rocking chair blue')).toMatchObject({ noun: 'chair', wording: 'make the product blue', source: null });
+    expect(readNamedObjectRequestV1('make the ice bucket blue')).toMatchObject({ noun: 'bucket', wording: 'make the product blue', source: null });
+    expect(readNamedObjectRequestV1('make the flowerpot pop')).toMatchObject({ noun: 'flowerpot', wording: 'make the product pop', source: null, recolor: null });
+    for (const noun of ['trash can', 'watering can', 'bird feeder', 'fish tank', 'washing machine', 'coffee machine', 'coffee maker', 'cutting board', 'record player', 'teddy bear']) {
+      expect(readNamedObjectRequestV1(`make the ${noun} blue`), noun).toMatchObject({ noun, wording: 'make the product blue', source: null, recolor: { destinationText: 'blue', namesPart: false } });
+      expect(readNamedObjectRequestV1(`darken the ${noun}`), noun).toMatchObject({ noun, wording: 'darken the product', source: null, recolor: null });
+    }
+    expect(readNamedObjectRequestV1('make the red trash can blue')).toMatchObject({ noun: 'trash can', wording: 'make the red product blue', source: expect.any(Array) });
+    expect(readNamedObjectRequestV1('make the brown teddy bear blue')).toMatchObject({ noun: 'teddy bear', wording: 'make the brown product blue', source: expect.any(Array) });
   });
 
   it.each([
     'make the chair red and blue', 'make the chair blue but not the handle', 'make the chair blue, keep the handle silver', 'make the bowl lid blue', 'make the left chair blue',
     'brighten the matte bowl', 'brighten the strong chair', 'brighten the chair a lot', 'brighten the chair and add a plant', 'make the chairs blue', 'make a chair blue', 'make chair blue',
-    'make the table blue', 'make the shirt blue', 'make the clear bowl blue', 'make the bottle blue', 'make the mug blue', 'make the photo of the chair blue', 'make the chair amazing', 'make the chair blue and warmer', '',
+    'make the table blue', 'make the shirt blue', 'make the clear bowl blue', 'make the bottle blue', 'make the mug blue', 'make the photo of the chair blue', 'make the chair amazing', 'make the chair blue and warmer',
+    'make the orange brighter', 'make the buckets blue', 'make the can blue', 'make the iron blue', 'make the badge blue', 'make the couch blue', '',
   ])('leaves %s to its ordinary reading', words => {
     expect(readNamedObjectRequestV1(words)).toBeNull();
   });
@@ -30,9 +57,13 @@ describe('readNamedObjectRequestV1', () => {
     }
   });
 
-  it('shares no word with main’s subject noun list', () => {
+  it('shares no word with main’s subject noun list, mark-removal nouns, reserved phrases or spelling repairs', () => {
     const mainProduct = new RegExp(`^(?:${SUBJECT_PRODUCT_NOUN_SOURCE})$`, 'u');
+    const subjectPhrase = new RegExp(`^${SUBJECT_PHRASE_V1}$`, 'u');
     expect(EVERYDAY_OBJECT_WORDS.filter(word => mainProduct.test(word) || SUBJECT_NOUN_RE.test(word)
+      || !subjectPhrase.test(`the ${word}`)
+      || readMarkRemovalRequest(`remove the ${word}`) !== null
+      || repairAskSpellingV1(`make the ${word} blue`).repairs.length > 0
       || readSubjectBackgroundRequest(`make the ${word} blue`, 'local') !== null
       || readSubjectBackgroundRequest(`brighten the ${word}`, 'local') !== null)).toEqual([]);
   });

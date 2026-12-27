@@ -254,6 +254,9 @@ interface EncodedCoverage {
  * or RLE is smaller. Returns `null` for an empty selection: there is nothing
  * worth storing and every downstream consumer wants a non-empty rectangle.
  */
+// Cap optimistic RLE so soft/noisy masks switch to raw8 after <= 512 KB instead of growing to 48+ MB.
+const OPTIMISTIC_RLE_CAP_BYTES = 524288;
+
 export function encodeSelectionCoverage(selection: Selection): EncodedCoverage | null {
   const bounds = selection.bounds;
 
@@ -261,25 +264,135 @@ export function encodeSelectionCoverage(selection: Selection): EncodedCoverage |
     return null;
   }
 
-  const raw = new Uint8Array(bounds.w * bounds.h);
+  const { x: bx, y: by, w, h } = bounds;
+  const total = w * h;
+  const src = selection.data;
+  const srcWidth = selection.width;
+  const cap = Math.min((total - 1) & ~1, OPTIMISTIC_RLE_CAP_BYTES);
+  let rle = new Uint8Array(total > 2 ? Math.min(cap, 65536) : 0);
+  let rleCursor = 0;
+  let run = 0;
+  let prev = -1;
+  let bailed = total <= 2;
+  let bailRow = 0;
+  let bailIdx = by * srcWidth + bx;
 
-  for (let row = 0; row < bounds.h; row += 1) {
-    const sourceRow = (bounds.y + row) * selection.width + bounds.x;
-    const targetRow = row * bounds.w;
-
-    for (let column = 0; column < bounds.w; column += 1) {
-      raw[targetRow + column] = Math.round(clamp01(selection.data[sourceRow + column] ?? 0) * 255);
+  if (total > 2) {
+    for (let row = 0; row < h && !bailed; row += 1) {
+      const rowEnd = (by + row) * srcWidth + bx + w;
+      for (let i = rowEnd - w; i < rowEnd; ) {
+        const v = src[i];
+        const start = i;
+        let byte: number;
+        let span: number;
+        if (v === 1 || v === 0) {
+          byte = v === 1 ? 255 : 0;
+          while (i < rowEnd && src[i] === v) i += 1;
+          span = i - start;
+        } else {
+          byte = Math.round(clamp01(v ?? 0) * 255) & 255;
+          span = 1;
+          i += 1;
+        }
+        if (byte === prev && run + span <= MAX_RLE_RUN) {
+          run += span;
+          continue;
+        }
+        let rem = span;
+        if (byte === prev) rem -= MAX_RLE_RUN - run;
+        const needed = rleCursor + ((run > 0 ? 2 : 1) + Math.floor((rem - 1) / MAX_RLE_RUN)) * 2;
+        if (needed > cap) {
+          bailed = true;
+          bailRow = row;
+          bailIdx = start;
+          break;
+        }
+        if (needed > rle.length) {
+          let nextSize = rle.length;
+          while (nextSize < needed) nextSize = Math.min(cap, nextSize * 2);
+          const grown = new Uint8Array(nextSize);
+          grown.set(rle);
+          rle = grown;
+        }
+        if (run > 0) {
+          rle[rleCursor] = prev;
+          rle[rleCursor + 1] = byte === prev ? MAX_RLE_RUN : run;
+          rleCursor += 2;
+        }
+        while (rem > MAX_RLE_RUN) {
+          rle[rleCursor] = byte;
+          rle[rleCursor + 1] = MAX_RLE_RUN;
+          rleCursor += 2;
+          rem -= MAX_RLE_RUN;
+        }
+        prev = byte;
+        run = rem;
+      }
+    }
+    if (!bailed) {
+      const length = rleCursor + 2;
+      rle[rleCursor] = prev;
+      rle[rleCursor + 1] = run;
+      const data = length === rle.length ? rle : rle.slice(0, length);
+      return { bounds: { ...bounds }, data, encoding: 'rle8' };
     }
   }
 
-  const runs = countRuns(raw);
-  const rleBytes = runs * 2;
-
-  if (rleBytes >= raw.byteLength) {
-    return { bounds: { ...bounds }, data: raw, encoding: 'raw8' };
+  const raw = new Uint8Array(total);
+  let out = 0;
+  let runs = (rleCursor >>> 1) + (run > 0 ? 1 : 0);
+  if (total > 2) {
+    for (let j = 0; j < rleCursor; ) {
+      const val = rle[j]!;
+      let count = rle[j + 1]!;
+      j += 2;
+      while (j < rleCursor && rle[j] === val) {
+        count += rle[j + 1]!;
+        j += 2;
+      }
+      if (count === 1) {
+        raw[out] = val;
+      } else if (val !== 0) {
+        raw.fill(val, out, out + count);
+      }
+      out += count;
+    }
+    if (run > 0) {
+      if (prev !== 0) raw.fill(prev, out, out + run);
+      out += run;
+    }
   }
 
-  return { bounds: { ...bounds }, data: encodeRle8(raw, runs), encoding: 'rle8' };
+  for (let row = bailRow; row < h; row += 1) {
+    const rowStart = (by + row) * srcWidth + bx;
+    const rowEnd = rowStart + w;
+    let i = row === bailRow ? bailIdx : rowStart;
+    if (runs * 2 >= total) {
+      for (; i < rowEnd; i += 1) {
+        raw[out] = Math.round(clamp01(src[i] ?? 0) * 255);
+        out += 1;
+      }
+    } else {
+      for (; i < rowEnd; i += 1) {
+        const byte = Math.round(clamp01(src[i] ?? 0) * 255) & 255;
+        raw[out] = byte;
+        out += 1;
+        if (byte === prev && run < MAX_RLE_RUN) {
+          run += 1;
+        } else {
+          runs += 1;
+          run = 1;
+          prev = byte;
+        }
+      }
+    }
+  }
+
+  if (runs * 2 < total) {
+    return { bounds: { ...bounds }, data: encodeRle8(raw, runs), encoding: 'rle8' };
+  }
+
+  return { bounds: { ...bounds }, data: raw, encoding: 'raw8' };
 }
 
 /**
@@ -464,31 +577,6 @@ export function savedSelectionToSelection(
 
   const selection = createSelectionFromNormalizedMask(width, height, data, record.feather);
   return selection.bounds ? selection : null;
-}
-
-function countRuns(raw: Uint8Array): number {
-  if (raw.byteLength === 0) {
-    return 0;
-  }
-
-  let runs = 1;
-  let run = 1;
-  let previous = raw[0] ?? 0;
-
-  for (let index = 1; index < raw.byteLength; index += 1) {
-    const value = raw[index] ?? 0;
-
-    if (value === previous && run < MAX_RLE_RUN) {
-      run += 1;
-      continue;
-    }
-
-    runs += 1;
-    run = 1;
-    previous = value;
-  }
-
-  return runs;
 }
 
 function encodeRle8(raw: Uint8Array, runs: number): Uint8Array {

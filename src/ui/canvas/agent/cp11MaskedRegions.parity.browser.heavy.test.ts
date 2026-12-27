@@ -24,10 +24,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 async function qualify(page: Page, fallback: boolean) {
   return page.evaluate(async fallback => {
     // Fetch independent module roots together; every case still owns a fresh browser realm.
-    const [docs, layers, engine, store, native, compiler, canonical, maskDigest] = await Promise.all([
+    const [docs, layers, engine, registry, store, native, compiler, canonical, maskDigest] = await Promise.all([
       (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
       (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
       (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+      (0, eval)('import("/src/engine/ops/registry.ts")') as Promise<typeof import('@/engine/ops/registry')>,
       (0, eval)('import("/src/state/editorStore.ts")') as Promise<typeof import('@/state/editorStore')>,
       (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as Promise<typeof import('./creativePartnerCandidateAdapter')>,
       (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler')>,
@@ -205,7 +206,7 @@ async function qualify(page: Page, fallback: boolean) {
       const globalEffects = (changed: boolean): Effect[] => [
         { id: 'oracle-exposure', type: 'exposure', params: { exposure: changed ? -0.2 : 0.8, blackLevel: 0 }, enabled: true, opacity: 1 },
         { id: 'oracle-temperature', type: 'color-temperature', params: { temperature: changed ? -0.04 : 0.18, tint: 0.03 }, enabled: true, opacity: 1 },
-        { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03, edgeSafe: 1 }, enabled: true, opacity: 1 },
+        { id: 'oracle-sharpen', type: 'sharpen', params: registry.withNewOpVersionedParams('sharpen', { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }), enabled: true, opacity: 1 },
       ];
       const localEffects = (regionId: string): Effect[] => {
         const local = localValues[regionId]!;

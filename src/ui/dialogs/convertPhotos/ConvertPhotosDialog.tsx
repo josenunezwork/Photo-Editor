@@ -12,6 +12,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { readDroppedPhotos, type DroppedPhotos } from '@/ui/dialogs/convertPhotosState';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from '@/ui/dialogs/exportByteLimitModel';
 import { QUIET_LINK_CLASS } from '@/ui/dialogs/exportPreviewStatus';
+import { LEAVE_QUESTION_COPY, useLeaveQuestion } from '@/ui/dialogs/useLeaveQuestion';
 import { ConvertPhotos } from '@/ui/icons/glyphs/file';
 import { BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -53,9 +54,10 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const [dragging, setDragging] = useState(false);
   const [lookedAt, setLookedAt] = useState<number | null>(null);
   const [saving, setSaving] = useState<Saving | null>(null);
+  const [allSaved, setAllSaved] = useState(false);
   const [receipt, setReceipt] = useState('');
   const [receiptIsError, setReceiptIsError] = useState(false);
-  const clearReceipt = () => { setReceipt(''); setReceiptIsError(false); };
+  const clearReceipt = () => { setReceipt(''); setReceiptIsError(false); setAllSaved(false); };
   const aiMark = useStore(aiMarkChoice, (choice) => choice.on);
   const picker = useRef<HTMLInputElement>(null);
   /** Where the keyboard starts: Choose Photos, or the format once there are photos. */
@@ -83,6 +85,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     setNote(read.note);
     setReceipt('');
     setReceiptIsError(false);
+    setAllSaved(false);
   }, [session]);
 
   const take = useCallback((drop: DroppedPhotos) => {
@@ -167,11 +170,12 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     let saved = 0;
     let total = 0;
     let folder: FileSystemDirectoryHandle | null = null;
-    clearReceipt();
     setSaving({ stop, saved, total });
     try {
       // Before anything else: a folder can only be asked for within the click itself.
       folder = kind === 'folder' ? await window.showDirectoryPicker!({ mode: 'readwrite' }) : null;
+      setReceipt('');
+      setReceiptIsError(false);
       session.follow(plan);
       await session.answers(stop.signal);
       const ready = session.photos().flatMap((photo) => photo.made ? [{ file: photo.file, made: photo.made }] : []);
@@ -187,6 +191,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
           setReceiptIsError(true);
         } else if (result.saved > 0) {
           setReceipt(COPY.savedTo(result.saved, folder.name));
+          if (result.saved === total && session.photos().every((photo) => !photo.failure)) setAllSaved(true);
         } else {
           setReceipt(COPY.nothing);
         }
@@ -198,6 +203,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         if (file && !stop.signal.aborted) {
           downloadBlob(file.blob, file.name);
           setReceipt(COPY.saved(file.name));
+          if (session.photos().every((photo) => !photo.failure)) setAllSaved(true);
           return;
         }
       }
@@ -241,8 +247,16 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     </>}
   </>;
 
-  return <Dialog dismissable={photos.length === 0} escapeDismissable={!shown && !saving} footer={photos.length > 0 ? footer : undefined} icon={ConvertPhotos} initialFocusRef={start as RefObject<HTMLElement>}
-    onOpenChange={(open) => { if (!open) onClose(); }} open subtitle={COPY.subtitle} title={COPY.title}
+  const leave = useLeaveQuestion({
+    open: true,
+    hasWork: photos.length > 0 && !allSaved && !saving,
+    title: LEAVE_QUESTION_COPY.saveTitle,
+    body: LEAVE_QUESTION_COPY.body([countNoun(photos.length, 'photo')]),
+    onLeave: onClose,
+  });
+
+  return <><Dialog dismissable={photos.length === 0} escapeDismissable={!shown && !saving} footer={photos.length > 0 ? footer : undefined} icon={ConvertPhotos} initialFocusRef={start as RefObject<HTMLElement>}
+    onOpenChange={(open) => { if (!open) { if (saving) onClose(); else leave.ask(); } }} open subtitle={COPY.subtitle} title={COPY.title}
     surfaceClassName="h-[min(760px,92dvh)] [&>div:nth-child(2)]:flex [&>div:nth-child(2)]:flex-1 [&>div:nth-child(2)]:overflow-hidden" surfaceWidthClass="w-[min(1080px,calc(100vw-24px))]">
     <input accept={PHOTO_FILES} aria-label={COPY.choose} hidden multiple onChange={(event) => {
       const chosen = Array.from(event.target.files ?? []);
@@ -282,5 +296,5 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         </section>
       </div>
     </div>
-  </Dialog>;
+  </Dialog>{leave.question}</>;
 }

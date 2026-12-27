@@ -157,7 +157,7 @@ export interface CanvasInteractionResult {
   /** The Color Picker's live swatch beside the pointer; filled and placed by the hook. */
   readonly pickerLoupeRef: MutableRefObject<HTMLDivElement | null>;
   readonly clearPointerCursor: () => void;
-  readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
+  readonly commitCrop: (rect: RectShape, options?: { angle?: number; tip?: number; constrain?: boolean }) => void;
   /**
    * Finish or abandon a Free Transform without a keyboard. Enter and Escape
    * were the only routes, and the three commits and the cancel restore are all
