@@ -94,10 +94,6 @@ export function compileMeasuredDirectWordsForPhoto(
   return compileDirectWords(words, size, photoStatistics, undefined, undefined, evidence) ?? [];
 }
 
-/**
- * Holds a measured correction inside what this photo can take before its highlights clip or its shadows crush. A photo
- * whose tones could not be read has no such limit, so it gets no correction.
- */
 /** The brightest a channel may get. */
 const TOP_BYTE = 254.2;
 /** Past this a tint would cost so much light that the photo would stand out as the dark one. */
@@ -132,6 +128,10 @@ function safeMeasuredOperations(operations: Operations, stats: PhotoStatistics |
   return [...frame, ...(stats && wholeCast(values, stats) || safeValues(values, stats))];
 }
 
+/**
+ * Holds a measured correction inside what this photo can take before its highlights clip or its shadows crush. A photo
+ * whose tones could not be read has no such limit, so it gets no correction.
+ */
 function safeValues(operations: Operations, stats: PhotoStatistics | null): Operations {
   if (!stats) return [];
   let highlight = stats.safeHighlightByte;

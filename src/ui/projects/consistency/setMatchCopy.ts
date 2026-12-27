@@ -19,6 +19,9 @@ export const SET_MATCH_COPY = {
       : `${names(titles)} ${many ? 'were' : 'was'} left alone: ${many ? 'they' : 'it'} ${kind ? WHY[kind]!(many) : `${many ? 'are' : 'is'} too far off to match safely`}.`;
   }).join(' '),
   later: (count: number) => count > 0 ? `Ask again for the other ${countNoun(count, 'photo')}.` : '',
+  /** Photos that could not be opened or measured. */
+  unread: (count: number) => count > 0 ? `${countNoun(count, 'photo')} could not be read, so nothing was changed there.` : '',
+  fewRead: (read: number, total: number) => `Only ${read} of ${countNoun(total, 'photo')} could be read, too few to compare. Nothing was changed.`,
   alike: 'These photos already look alike.',
   few: 'A set needs four photos or more. For fewer, name the one to follow: “match them to the first photo”.',
   mixed: 'These photos stand on different backgrounds, so there is no one look to match. Name one photo to follow, or ask for “white background” first.',

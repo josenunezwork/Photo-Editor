@@ -38,7 +38,9 @@ export async function matchProjectPhotos(project: LibraryProject, refIds: readon
   const photos = await measurePhotos(project, refIds);
   if (!photos) return { line: COPY.failed, mixed: false };
   const match = matchSet(photos, lead === null ? { kind: 'set' } : { kind: 'photo', refId: lead }, wants, words, COPY.label);
-  const note = matchNote(project, match);
+  const missing = refIds.length - photos.length;
+  if ('none' in match && match.none === 'few' && missing > 0) return { line: COPY.fewRead(photos.length, refIds.length), mixed: false };
+  const note = [matchNote(project, match), COPY.unread(missing)].filter(Boolean).join(' ');
   if ('none' in match) return { line: match.none === 'alike' ? [COPY.alike, note].filter(Boolean).join(' ') : match.none === 'mixed' && lead !== null ? COPY.mixedPattern : COPY[match.none], mixed: match.none === 'mixed' || match.none === 'few' };
   return { refIds: match.refIds, intent: match.intent, note };
 }
