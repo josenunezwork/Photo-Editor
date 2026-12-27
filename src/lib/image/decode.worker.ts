@@ -1,8 +1,8 @@
-import type { DecodedImagePayload, DecodeWorkerEnd, ForeignImageDecodeReply, ForeignImageDecodeRequest, ImageDecodeRequest } from './decodeWorkerClient';
+import type { CollageDecodeReply, CollageDecodeRequest, DecodedImagePayload, DecodeWorkerEnd, ForeignImageDecodeReply, ForeignImageDecodeRequest, ImageDecodeRequest } from './decodeWorkerClient';
 import { decodeImageSurface } from './decodeImageSurface';
 
 const scope = globalThis as unknown as {
-  onmessage: ((event: MessageEvent<ImageDecodeRequest | ForeignImageDecodeRequest | DecodeWorkerEnd>) => void) | null;
+  onmessage: ((event: MessageEvent<ImageDecodeRequest | ForeignImageDecodeRequest | CollageDecodeRequest | DecodeWorkerEnd>) => void) | null;
   postMessage(message: unknown, transfer?: Transferable[]): void;
   close(): void;
 };
@@ -10,13 +10,15 @@ const scope = globalThis as unknown as {
 scope.onmessage = (event) => {
   const request = event.data;
   if (request === 'end') { scope.close(); return; }
-  // The HEIC job is imported on first use, so a JPEG or PNG decode never fetches the HEIC decoder's wrapper.
-  const decoded: Promise<DecodedImagePayload | ForeignImageDecodeReply> = 'foreign' in request
-    ? import('./foreignImageDecode').then(({ decodeForeignImageForOpen }) => decodeForeignImageForOpen(request))
-    // Bytes the caller already read arrive with the request, so the file is not read a second time.
-    : decodeImageSurface(request, request.bytes);
+  // The HEIC and collage jobs are imported on first use, so a JPEG or PNG open never fetches them.
+  const decoded: Promise<DecodedImagePayload | ForeignImageDecodeReply | CollageDecodeReply> = 'collage' in request
+    ? import('./collageDecode').then(({ decodeCollageInWorker }) => decodeCollageInWorker(request))
+    : 'foreign' in request
+      ? import('./foreignImageDecode').then(({ decodeForeignImageForOpen }) => decodeForeignImageForOpen(request))
+      // Bytes the caller already read arrive with the request, so the file is not read a second time.
+      : decodeImageSurface(request, request.bytes);
   void decoded.then(payload => {
-    const transfer: Transferable[] = 'png' in payload
+    const transfer: Transferable[] = 'png' in payload || 'thumb' in payload
       ? []
       : 'pixels' in payload
         ? [payload.pixels.data.buffer as ArrayBuffer]
