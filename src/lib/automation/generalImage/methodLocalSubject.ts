@@ -55,6 +55,10 @@ export { SOURCE_CUTOUT_MIN_TRANSPARENT, SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceH
 
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
 export const LOCAL_OBJECT_ROUTE = 'local-object-model';
+/** The outline a person showed in Review for this very photo; it is never read as found by the app alone. */
+export const PERSON_OUTLINE_ROUTE = 'person-outline';
+/** An outline that was seen as a shape, not worked out from the backdrop's color: a second witness beside the colors. */
+export const outlineWasSeen = (route: string | undefined): boolean => route === LOCAL_OBJECT_ROUTE || route === PERSON_OUTLINE_ROUTE;
 export const CAPABILITY_SUBJECT_ROUTE = 'capability-subject-mask';
 export const CAPABILITY_MAX_PRODUCT_SET_PIECES = 16;
 export const CAPABILITY_SUBJECT_MIN_COVERAGE = 0.005;
@@ -483,7 +487,7 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const sanity = admitted.route === 'plain-background' ? judgeOnStudioBackdrop(maskSanity(alpha, { width, height })) : maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
-  const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
+  const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour' || admitted.route === PERSON_OUTLINE_ROUTE;
   const counted = !setAsideCornerMarks || !sanity.sane || (clipped && !anchorClipped) || !(clipped || !verifiedPair) ? null
     : setAsideCornerMarkPieces(alpha, width, height);
   const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
@@ -904,6 +908,19 @@ export function assessCapabilitySubjectMatte(
 export function admittedMatteConfidence(measures: SubjectMatteMeasures): number {
   const floor = SUBJECT_MATTE_ADMISSION.minimumEdgeAgreement;
   return 0.95 + 0.04 * Math.max(0, Math.min(1, (measures.edgeAgreement - floor) / (1 - floor)));
+}
+
+/**
+ * An outline handed in for one photo, by a person in Review or by an agent on the command line: it is an answer, so it
+ * is judged here and never quietly replaced by another route's. A person may show two pieces of one product.
+ */
+export function admitSuppliedOutline(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, supplied: Uint8Array,
+  maximumPieces: 1 | 2 = 1): { readonly measures: SubjectMatteMeasures; readonly reason: string | null; readonly confidence: number } {
+  const working = localMethodWorkingSource(source);
+  const small = resampleAlphaArea(supplied, source.width, source.height, working.width, working.height);
+  const { pieces } = consolidateSubjectMatte(small, working.width, working.height);
+  const { measures, reason } = assessSubjectMatte(working, small, { pieces: pieces === maximumPieces ? 1 : pieces });
+  return { measures: { ...measures, pieces }, reason, confidence: admittedMatteConfidence(measures) };
 }
 export { estimateStudioSweepField };
 

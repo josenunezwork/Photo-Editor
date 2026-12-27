@@ -1,9 +1,11 @@
+import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 import type { VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/model/VectorContent';
 
 import { fitCalmCurve } from './paintByNumbersCurves';
 import { traceBorders } from './paintByNumbersFields';
-import { joinThrough } from './paintByNumbersLines';
+import { joinThroughAcrossStrength } from './paintByNumbersLines';
 import { oklabDistSq, segmentPaintByNumbers } from './paintByNumbersRegions';
+import { straightenTrackedLines } from './paintByNumbersStraight';
 import { PaintByNumbersCancelledError, type PaintByNumbersOptions, type PaintByNumbersResult, type PaintByNumbersSubjectGuide, type FieldNumberPlacement } from './paintByNumbersTypes';
 
 interface Pt { readonly x: number; readonly y: number }
@@ -11,7 +13,7 @@ interface Chain { readonly closed: boolean; readonly isFrame: boolean; readonly 
 const r2 = (v: number) => Math.round(v * 100) / 100 || 0;
 const GLYPHS = ['21 41 53 57 49 29 17 13 21', '22 31 39;29 59', '12 21 31 51 63 55 19 69', '12 21 41 62 54 35 56 68 49 29 18', '59 51 17 67', '51 11 15 34 54 67 59 39 19', '51 41 21 15 18 39 59 67 55 35 16', '11 61 29', '35 14 12 21 31 41 52 54 35;35 16 18 29 39 59 68 56 35', '54 45 25 13 21 31 51 65 58 39 19'];
 
-function fitPaintBorderCurve(raw: readonly Pt[], closed: boolean, lineW: number, detailNorm: number, w: number, h: number): VectorSubpath | null {
+function fitPaintBorderCurve(raw: readonly Pt[], closed: boolean, lineW: number, detailNorm: number, w: number, h: number, corners?: readonly number[]): VectorSubpath | null {
   const minBend = Math.max(lineW * 3, 4.5 - detailNorm * 1.4);
   const fitTol = Math.max(0.85, 1.55 - detailNorm * 0.45);
   return fitCalmCurve(raw, closed, {
@@ -19,6 +21,7 @@ function fitPaintBorderCurve(raw: readonly Pt[], closed: boolean, lineW: number,
     fitTolPx: fitTol,
     cornerAngleRad: (58 * Math.PI) / 180,
     bounds: { width: w, height: h },
+    ...(corners?.length ? { corners } : {}),
   });
 }
 
@@ -67,12 +70,42 @@ export function buildPaintByNumbers(
     return samples > 0 && hits / samples >= 0.45;
   };
   const outerSubs: VectorSubpath[] = []; const innerSubs: VectorSubpath[] = [];
-  const lines = joinThrough(chains.filter((ch) => !ch.isFrame).map((ch) => {
+  const lines = joinThroughAcrossStrength(chains.filter((ch) => !ch.isFrame).map((ch) => {
     const sal = ch.meanGrad * 0.65 + Math.sqrt(ch.colorJumpSq) * 0.35;
     return { points: ch.points, closed: ch.closed, strong: ch.isThing || (sal >= 0.06 && hugsSub(ch.points)) || (sal >= strong && ch.points.length >= 14) };
   }));
-  for (const line of lines) {
-    const sub = fitPaintBorderCurve(line.points, line.closed, line.strong ? outerW : innerW, t, w, h); if (sub) (line.strong ? outerSubs : innerSubs).push(sub);
+  const [sL, sA, sB] = [page.original.L, page.original.a, page.original.b].map((v) => boxBlurSeparable(boxBlurSeparable(v, w, h, 1), w, h, 1)) as [Float32Array, Float32Array, Float32Array];
+  const edge = new Float32Array(w * h);
+  for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
+    const i = y * w + x;
+    const dl = ((sL[i + 1]! + sL[i + 1 - w]!) - (sL[i - 2]! + sL[i - 2 - w]!)) ** 2 + ((sL[i + w]! + sL[i + w - 1]!) - (sL[i - 2 * w]! + sL[i - 2 * w - 1]!)) ** 2;
+    const da = ((sA[i + 1]! + sA[i + 1 - w]!) - (sA[i - 2]! + sA[i - 2 - w]!)) ** 2 + ((sA[i + w]! + sA[i + w - 1]!) - (sA[i - 2 * w]! + sA[i - 2 * w - 1]!)) ** 2;
+    const db = ((sB[i + 1]! + sB[i + 1 - w]!) - (sB[i - 2]! + sB[i - 2 - w]!)) ** 2 + ((sB[i + w]! + sB[i + w - 1]!) - (sB[i - 2 * w]! + sB[i - 2 * w - 1]!)) ** 2;
+    edge[i] = Math.sqrt(dl + (da + db) * 6);
+  }
+  const clear = w >= 5 && h >= 5 ? (p: Pt) => edge[Math.max(2, Math.min(h - 3, Math.round(p.y))) * w + Math.max(2, Math.min(w - 3, Math.round(p.x)))]! : () => 1;
+  const keepOut = page.numbers.map((num) => ({
+    x: num.x,
+    y: num.y,
+    r: Math.min(Math.max(0, num.radius - 0.3), num.fontSize * (num.colorNumber >= 10 ? 0.72 : 0.5) + outerW * 0.55 + 0.8),
+  }));
+  const finalized = straightenTrackedLines(lines, long, clear, { width: w, height: h }, keepOut);
+  const shiftAnchor = (a: VectorSubpath['anchors'][number], target: Pt, isTail: boolean) => {
+    const dx = r2(target.x) - a.x; const dy = r2(target.y) - a.y;
+    const hKey = isTail ? 'hIn' : 'hOut'; const hPt = a[hKey];
+    return { ...a, x: r2(target.x), y: r2(target.y), ...(hPt ? { [hKey]: { x: r2(hPt.x + dx), y: r2(hPt.y + dy) } } : {}) };
+  };
+  for (const { strong: isStrong, closed, points, corners, headShift, tailShift } of finalized) {
+    const sub = fitPaintBorderCurve(points, closed, isStrong ? outerW : innerW, t, w, h, corners);
+    if (!sub) continue;
+    if (!sub.closed && (headShift || tailShift) && sub.anchors.length >= 2) {
+      const anchors = [...sub.anchors];
+      if (headShift) anchors[0] = shiftAnchor(anchors[0]!, headShift, false);
+      if (tailShift) anchors[anchors.length - 1] = shiftAnchor(anchors.at(-1)!, tailShift, true);
+      (isStrong ? outerSubs : innerSubs).push({ closed: false, anchors });
+    } else {
+      (isStrong ? outerSubs : innerSubs).push(sub);
+    }
   }
   if (!subjectOnly) { const pad = r2(outerW * 0.5); outerSubs.push({ closed: true, anchors: [{ x: pad, y: pad }, { x: r2(w - pad), y: pad }, { x: r2(w - pad), y: r2(h - pad) }, { x: pad, y: r2(h - pad) }] }); }
   const toContent = (subs: VectorSubpath[], pfx: string, width: number): VectorContent => ({

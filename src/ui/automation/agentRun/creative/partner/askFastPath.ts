@@ -2,6 +2,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { readColourCastRequest, readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -90,6 +91,10 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   if (readSubjectCorrectionV1(words)?.replacement || readBackgroundFrameCompoundV1(words)) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
   if (compound.unboundProtection || compound.exclusion) return { kind: 'admit-first' };
+  // What is wrong with the light or color is measured on the photo, and only the session sees which side lies in shade.
+  // Read without that, these words could only end in a question or a fixed step.
+  if ([words, ...compound.steps].some(said => readMeasuredWish(said) === 'even'
+    || photoStatistics === null && (readMeasuredWish(said) !== null || readColourCastRequest(said) !== null))) return { kind: 'admit-first' };
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
     return { kind: 'admit-first' };
   }
