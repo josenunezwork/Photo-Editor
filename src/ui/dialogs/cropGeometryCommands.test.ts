@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommandExecution';
-import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommandParameters';
 import { historyRecordedWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { CROP_PREVIEW_AUTOMATION_NOTE, STRAIGHTEN_PREVIEW_AUTOMATION_NOTE, cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';

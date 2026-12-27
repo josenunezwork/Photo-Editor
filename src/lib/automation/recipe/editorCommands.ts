@@ -57,16 +57,16 @@ function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSi
  * and no identifiers — a parameter answers *what*, never *may I*, and never *where*.
  */
 export type EditorCommandParamSpec = (
-  | { readonly kind: 'boolean'; readonly name: string }
+  | { readonly about?: string; readonly default?: boolean; readonly kind: 'boolean'; readonly name: string }
   /** Canonical lowercase `#rrggbb`. Shorthand and uppercase are refused, not repaired. */
-  | { readonly kind: 'color'; readonly name: string }
-  | { readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
-  | { readonly kind: 'number'; readonly integer: boolean; readonly max: number; readonly min: number; readonly name: string }
+  | { readonly about?: string; readonly default?: string; readonly kind: 'color'; readonly name: string }
+  | { readonly about?: string; readonly default?: string; readonly kind: 'enum'; readonly name: string; readonly options: readonly string[] }
+  | { readonly about?: string; readonly default?: number; readonly integer: boolean; readonly kind: 'number'; readonly max: number; readonly min: number; readonly name: string; readonly unit?: string }
   /**
    * What a layer says, is called, or holds as a code (docs/adr/2140-draft-adr-a-program-may-give-words-to-the-layer-menu.md). It is never read as a path, a command
    * or an address to open. `minLength` counts without the blanks around it.
    */
-  | { readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string }
+  | { readonly about?: string; readonly default?: string; readonly kind: 'text'; readonly maxLength: number; readonly minLength: number; readonly multiline: boolean; readonly name: string }
 ) & { readonly optional?: true };
 
 export type EditorCommandParamValue = boolean | number | string;

@@ -1,3 +1,4 @@
+import { ADJUSTMENT_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/adjustments';
 import { LOOK_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/look';
 import { SELECTION_COMMAND_VALUES } from '@/lib/automation/recipe/commandValues/sel';
 import {
@@ -134,11 +135,34 @@ function answerQuery(commands: readonly AutomationEditorCommand[], query: string
 
 /** The values a command takes, as a program must give them. */
 function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
-  return specs.map((spec) => spec.name + ' (' + (
-    spec.kind === 'number' ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max
+  return specs.map((spec) => {
+    const shape = spec.kind === 'number'
+      ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max + (spec.unit ? ' ' + spec.unit : '')
       : spec.kind === 'enum' ? 'one of ' + spec.options.join(', ')
-        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters' : 'true or false'
-  ) + ')').join(', ');
+        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters'
+          : spec.kind === 'text' ? 'text of ' + spec.minLength + ' to ' + spec.maxLength + ' characters'
+            : 'true or false';
+    const notes = [shape, ...(spec.about ? [spec.about] : []), ...(spec.default !== undefined ? ['default ' + String(spec.default)] : spec.optional ? ['may be left out'] : [])];
+    return spec.name + ' (' + notes.join('; ') + ')';
+  }).join(', ');
+}
+
+function parameterRequirementLead(title: string, specs: readonly EditorCommandParamSpec[], opensWindow: boolean): string {
+  const hasDefaults = specs.some((spec) => spec.default !== undefined);
+  const allHaveDefaults = hasDefaults && specs.every((spec) => spec.default !== undefined);
+  if (!hasDefaults) {
+    return opensWindow
+      ? title + ' runs without a window when you give all of these values: ' + describeParameters(specs) + '.'
+      : title + ' needs all of these values: ' + describeParameters(specs) + '.';
+  }
+  if (allHaveDefaults) {
+    return opensWindow
+      ? title + ' runs without a window with these values (each has a default and may be left out): ' + describeParameters(specs) + '.'
+      : title + ' takes these values (each has a default and may be left out): ' + describeParameters(specs) + '.';
+  }
+  return opensWindow
+    ? title + ' runs without a window when you give every value without a default (any with a default may be left out): ' + describeParameters(specs) + '.'
+    : title + ' needs every value without a default (any with a default may be left out): ' + describeParameters(specs) + '.';
 }
 
 export function listAutomationEditorCommands(
@@ -237,7 +261,7 @@ export function prepareEditorCommandExecution(
       } else {
         errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
           // A command with a window lists its values in the sentence below.
-          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
+          + (found.descriptor.requiresInput ? '' : ' ' + parameterRequirementLead(found.descriptor.title, specs, false)));
         refusals.push(parsed.code);
       }
     }
@@ -245,7 +269,7 @@ export function prepareEditorCommandExecution(
 
   if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
     errors.push(found.descriptor.parameters
-      ? found.descriptor.title + ' runs without a window when you give all of these values: ' + describeParameters(found.descriptor.parameters) + '.'
+      ? parameterRequirementLead(found.descriptor.title, found.descriptor.parameters, true)
       : found.descriptor.title + ' takes no values: it opens a window that only a person can fill in. Nothing was changed. Look for another command that does the same, or leave this step to the person (allowUi: true only when one sits there).');
     refusals.push('input-required');
   }
@@ -291,9 +315,9 @@ export const AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA = {
   additionalProperties: false,
   properties: {
     id: { type: 'string', minLength: 1 },
-    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one of them is supplied.' },
+    allowUi: { type: 'boolean', default: false, description: 'Allow a command that opens a visible dialog for human completion. Not needed when the command declares parameters and every one without a default is supplied.' },
     confirmed: { type: 'boolean', default: false, description: 'Required for destructive or external side effects. Parameters never substitute for it.' },
-    parameters: { type: 'object', description: 'Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped.' },
+    parameters: { type: 'object', description: 'Scalar values for a command whose preview reports a parameters schema. Every declared parameter without a default is required (any that is optional or has a default may be left out), and an out-of-range value is refused rather than clamped.' },
   },
 } as const;
 /**
@@ -328,6 +352,7 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // needs `allowUi` and a human; with them, the Color Range contract applies unchanged — supply
   // every declared parameter, and an out-of-range value is refused rather than clamped.
   ...photoActionCommandParameters(),
+  ...ADJUSTMENT_COMMAND_VALUES,
   ...LOOK_COMMAND_VALUES,
   ...LAYER_COMMAND_VALUES,
   ...SELECTION_COMMAND_VALUES,
