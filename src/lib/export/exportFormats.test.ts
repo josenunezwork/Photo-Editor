@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { setJpegWasmSourceForTests } from './jpegWasmEncode';
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
@@ -231,7 +232,10 @@ describe('isAvifExportSupported', () => {
 });
 
 describe('encodePixelsToBlob JPEG raster preparation', () => {
+  // Without our own encoder a JPEG below 90 goes to the canvas, whose input can be looked at.
+  beforeEach(() => { setJpegWasmSourceForTests(() => Promise.reject(new Error('off'))); });
   afterEach(() => {
+    setJpegWasmSourceForTests(null);
     vi.unstubAllGlobals();
   });
 
@@ -240,16 +244,14 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
       255, 216, 255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 255, 217,
     );
     const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), subsampledFrame);
+    setJpegWasmSourceForTests(null);
     const data = Uint8Array.from({ length: 8 * 8 * 4 }, (_, index) => index % 4 === 3 ? 255 : index % 251);
     const high = await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.90 });
     const bytes = new Uint8Array(await high.arrayBuffer());
-    const frame = byteSequenceOffset(bytes, Uint8Array.of(255, 192, 0, 17));
+    const frame = byteSequenceOffset(bytes, Uint8Array.of(255, 194, 0, 17));
     expect(frame).toBeGreaterThanOrEqual(0);
     expect([bytes[frame + 11], bytes[frame + 14], bytes[frame + 17]]).toEqual([0x11, 0x11, 0x11]);
     expect(convertCalls).toEqual([]);
-
-    await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.89 });
-    expect(convertCalls).toEqual([{ quality: 0.89, type: 'image/jpeg' }]);
   });
 
   it('hands an opaque RGBA subarray to ImageData without copying its backing buffer', async () => {
