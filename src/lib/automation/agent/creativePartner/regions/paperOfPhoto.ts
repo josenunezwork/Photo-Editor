@@ -252,21 +252,27 @@ const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT 
 function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Beside, width: number, height: number): Uint8Array {
   const out = new Uint8Array(silhouette.length);
   // Read over a few pixels on the same side of every edge: a photo's own noise in color is as large as what sets a cup's shade apart from a shadow.
-  const color = (i: number) => {
-    const x = i % width, y = (i - x) / width; let red = 0, green = 0, blue = 0;
-    for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) {
-      const at = v * width + u;
-      if (at !== i && (sharp[at] || silhouette[at] !== silhouette[i])) continue;
-      red += roots[at * 3]! ** 2; green += roots[at * 3 + 1]! ** 2; blue += roots[at * 3 + 2]! ** 2;
+  const sums = [0, 1].map(side => {
+    const table = new Float64Array((width + 1) * (height + 1) * 3);
+    for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, line = [0, 0, 0]; x < width; x += 1, i += 1) for (let c = 0; c < 3; c += 1) {
+      if (silhouette[i] === side && !sharp[i]) line[c]! += roots[i * 3 + c]! ** 2;
+      table[((y + 1) * (width + 1) + x + 1) * 3 + c] = table[(y * (width + 1) + x + 1) * 3 + c]! + line[c]!;
     }
-    const mean = Math.max(1e-4, (red + green + blue) / 3);
-    return [red / mean - 1, green / mean - 1];
+    return table;
+  });
+  let red = 0, green = 0;
+  const color = (i: number) => {
+    const x = i % width, y = (i - x) / width, table = sums[silhouette[i]!]!, left = Math.max(0, x - 2), right = Math.min(width, x + 3);
+    const a = (Math.min(height, y + 3) * (width + 1) + right) * 3, b = a - (right - left) * 3, c = (Math.max(0, y - 2) * (width + 1) + right) * 3, d = c - (right - left) * 3;
+    const own = sharp[i] ? 1 : 0, sum = (k: number) => table[a + k]! - table[b + k]! - table[c + k]! + table[d + k]! + own * roots[i * 3 + k]! ** 2;
+    const r = sum(0), g = sum(1), mean = Math.max(1e-4, (r + g + sum(2)) / 3);
+    red = r / mean - 1; green = g / mean - 1;
   };
   // The paper's own shadow outside the outline says its color: gray beside the paper, unless a channel was too bright for the camera.
-  const clear: number[][] = [];
-  for (let i = 0; i < silhouette.length; i += 3) if (!silhouette[i] && level[i]! < 0.88 && level[i]! > 0.45 && tint[i]! < 0.16) clear.push(color(i));
-  const [r, g] = clear.length < 40 ? [0, 0] : [0, 1].map(c => middle(clear.map(one => one[c]!))) as [number, number];
-  const off = Float32Array.from(level, (_, i) => { if (!silhouette[i]) return 0; const [x, y] = color(i) as [number, number]; return Math.hypot(x - r, y - g, x - r + y - g) * Math.min(1, level[i]! * 3); });
+  const clear: number[][] = [[], []];
+  for (let i = 0; i < silhouette.length; i += 3) if (!silhouette[i] && level[i]! < 0.88 && level[i]! > 0.45 && tint[i]! < 0.16) { color(i); clear[0]!.push(red); clear[1]!.push(green); }
+  const [r, g] = clear[0]!.length < 40 ? [0, 0] : clear.map(middle) as [number, number], off = new Float32Array(silhouette.length);
+  for (let i = 0; i < off.length; i += 1) if (silhouette[i]) { color(i); off[i] = Math.hypot(red - r, green - g, red - r + green - g) * Math.min(1, level[i]! * 3); }
   let near = SHADOW_NEAR;
   const like = (i: number, lightest = SHADOW_LEVEL) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near;
   const rest: number[] = [];
@@ -280,8 +286,13 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
   // Where it runs out it is as light as the paper and says little of its color: so far the way in from the paper may lead over anything smooth and nearly gray.
-  let way = widened(silhouette.map(on => on ? 0 : 1), 1, width, height).map((on, i) => on && silhouette[i] && !sharp[i] && off[i]! < near * 3 ? 1 : 0);
-  for (let step = 1; step < RUN_OUT; step += 1) way = widened(way, 1, width, height).map((on, i) => on && silhouette[i] && !sharp[i] && off[i]! < near * 3 ? 1 : 0);
+  const way = new Uint8Array(silhouette.length);
+  for (let step = 0, rim: number[] | null = null; step < RUN_OUT; step += 1) {
+    const next: number[] = [], enter = (i: number) => { if (silhouette[i] && !way[i] && !sharp[i] && off[i]! < near * 3) { way[i] = 1; next.push(i); } };
+    if (rim) for (const at of rim) for (const by of [-width - 1, -width, 1 - width, -1, 1, width - 1, width, width + 1]) enter(at + by);
+    else widened(silhouette.map(on => on ? 0 : 1), 1, width, height).forEach((on, i) => { if (on) enter(i); });
+    rim = next;
+  }
   // Its steep parts cut it into pieces: first the dark ones, then what runs out as softly right beside them.
   for (let pass = 0; pass < 3; pass += 1) {
     const beside = widened(out, 5, width, height), found: number[][] = [];
@@ -298,6 +309,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
       }
       if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.15 : 0.3) && soft > rim * SHADOW_SOFT) found.push(list);
     }
+    if (!pass && !found.length) return out;
     for (const list of found) for (const at of list) out[at] = 1;
     // Its steep sides, and the slivers close beside it.
     const close = widened(out, 3, width, height), about = widened(out, 12, width, height);
