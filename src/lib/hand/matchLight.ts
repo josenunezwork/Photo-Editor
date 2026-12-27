@@ -129,8 +129,8 @@ function evenByDepth(logs: readonly Float32Array[], gain: readonly Float32Array[
     return left.filter((list) => list.length > 30).map((list) => list.sort((p, q) => p - q)[list.length >> 1]!);
   });
   if (all.some((rings) => rings.length <= RIM + 2)) return;
-  const last = Math.min(all[0]!.length - 1, RIM + RING), core = all.map((rings) => rings[last]!), keep = agreed(logs, clean, gain, depth, at, w, last);
-  // What is left in the middle was read off a rim that is darker than the middle, and is a pale trace if it stays; unless a fold runs through, and nobody knows what lay there.
+  const last = Math.min(all[0]!.length - 1, RIM + RING), core = all.map((rings) => rings[last]!), sides = agreed(logs, clean, gain, depth, at, w, last), keep = core.map((v, c) => (v < 0 ? Math.min(0, Math.max(v, sides[c]!)) : Math.max(0, Math.min(v, sides[c]!))));
+  // What is left in the middle was read off a rim that is darker than the middle, and is a pale trace if it stays; unless a fold runs through, and nobody knows what lay there. Never more than was read.
   all.forEach((rings, c) => depth.forEach((d, i) => { if (d >= 0) gain[c]![at[i]!]! += rings[Math.min(d, last)]! - (d > RIM ? core[c]! - keep[c]! : 0); }));
 }
 
