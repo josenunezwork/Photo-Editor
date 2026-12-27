@@ -114,10 +114,10 @@ export function convolveRegion(
   }
 
   const src = source.data;
-  const srcStride = source.width * 4;
+  const srcAt = (x: number, y: number): number => ((y - source.y) * source.width + x - source.x) * 4;
   const rowBytes = rw * 4;
   for (let row = 0; row < rh; row += 1) {
-    const srcStart = (ry + row - source.y) * srcStride + (rx - source.x) * 4;
+    const srcStart = srcAt(rx, ry + row);
     output.set(src.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
   }
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
@@ -125,14 +125,11 @@ export function convolveRegion(
 
   const weights = kernelWeights(kernel);
   const tapCount = radius * 2 + 1;
-  const fullWeights = new Float64Array(tapCount);
-  for (let offset = -radius; offset <= radius; offset += 1) {
-    fullWeights[offset + radius] = weights[Math.abs(offset)]!;
-  }
+  const fullWeights = Float64Array.from({ length: tapCount }, (_, tap) => weights[Math.abs(tap - radius)]!);
 
   // Tile large sparse rects into 64 px blocks so uncovered regions skip edgeMask evaluation and horizontal passes.
   const stride = edgeMask ? 5 : 4;
-  const blockSize = rw <= 128 && rh <= 128 ? Math.max(rw, rh) : 64;
+  const blockSize = Math.max(rw, rh) <= 128 ? 128 : 64;
   let maskWin: Float32Array | null = null;
   let across: Float32Array | null = null;
 
@@ -146,25 +143,19 @@ export function convolveRegion(
       let cy1 = by0;
       for (let row = by0; row < by1; row += 1) {
         const covRow = row * rw;
-        const srcRow = (ry + row - source.y) * srcStride + (rx - source.x) * 4;
+        const srcRow = srcAt(rx, ry + row);
         for (let col = bx0; col < bx1; col += 1) {
-          const raw = coverage[covRow + col] ?? 0;
-          if (!(raw > 0) || src[srcRow + col * 4 + 3] === 0) continue;
-          if (col < cx0) cx0 = col;
-          if (col + 1 > cx1) cx1 = col + 1;
-          if (row < cy0) cy0 = row;
-          if (row + 1 > cy1) cy1 = row + 1;
+          if (!(coverage[covRow + col]! > 0) || src[srcRow + col * 4 + 3] === 0) continue;
+          cx0 = Math.min(cx0, col);
+          cx1 = Math.max(cx1, col + 1);
+          cy0 = Math.min(cy0, row);
+          cy1 = row + 1;
         }
       }
-      if (cx1 <= cx0 || cy1 <= cy0) continue;
+      if (cx1 <= cx0) continue;
 
       const bw = cx1 - cx0;
-      const nx0 = Math.max(0, rx + cx0 - radius);
-      const ny0 = Math.max(0, ry + cy0 - radius);
-      const nx1 = Math.min(width, rx + cx1 + radius);
-      const ny1 = Math.min(height, ry + cy1 + radius);
-      const nw = nx1 - nx0;
-      const nh = ny1 - ny0;
+      const { x: nx0, y: ny0, w: nw, h: nh } = convolveSourceRect({ x: rx + cx0, y: ry + cy0, w: bw, h: cy1 - cy0 }, width, height, radius);
 
       if (edgeMask) {
         const maskLen = nw * nh;
@@ -173,8 +164,7 @@ export function convolveRegion(
           const y = ny0 + row;
           const rowOffset = row * nw;
           for (let col = 0; col < nw; col += 1) {
-            const m = edgeMask(nx0 + col, y);
-            maskWin[rowOffset + col] = m <= 0 ? 0 : m >= 1 ? 1 : m;
+            maskWin[rowOffset + col] = Math.min(1, Math.max(0, edgeMask(nx0 + col, y)));
           }
         }
       }
@@ -184,16 +174,14 @@ export function convolveRegion(
 
       // Across: alpha-weighted colour and alpha (plus edge-mask weight when edge-kept), for the rows the vertical pass reads.
       for (let row = 0; row < nh; row += 1) {
-        const start = ((ny0 + row - source.y) * source.width - source.x) * 4;
+        const start = srcAt(0, ny0 + row);
         const maskRow = row * nw - nx0;
         const acrossRowOffset = row * bw * stride;
         for (let col = 0; col < bw; col += 1) {
           const x = rx + cx0 + col;
-          const interiorX = x - radius >= 0 && x + radius < width;
           let r = 0, g = 0, b = 0, a = 0, mSum = 0;
           for (let t = 0; t < tapCount; t += 1) {
-            const rawX = x + t - radius;
-            const tx = interiorX ? rawX : rawX < 0 ? 0 : rawX >= width ? width - 1 : rawX;
+            const tx = Math.min(width - 1, Math.max(0, x + t - radius));
             const m = maskWin ? maskWin[maskRow + tx]! : 1;
             if (m === 0) continue;
             const tap = start + tx * 4;
@@ -218,21 +206,15 @@ export function convolveRegion(
         const y = ry + row;
         const covRow = row * rw;
         const outRow = row * rowBytes;
-        const srcRow = (y - source.y) * srcStride + (rx - source.x) * 4;
-        const interiorY = y - radius >= 0 && y + radius < height;
+        const srcRow = srcAt(rx, y);
         for (let col = cx0; col < cx1; col += 1) {
-          const rawCoverage = coverage[covRow + col] ?? 0;
-          const amount = (rawCoverage >= 1 ? 1 : rawCoverage > 0 ? rawCoverage : 0) * clampedOpacity;
+          const amount = Math.min(1, coverage[covRow + col] ?? 0) * clampedOpacity;
           const self = srcRow + col * 4;
-          const selfAlpha = src[self + 3]!;
           // Nothing of a clear texel is visible; its stored colour is not image content.
-          if (!(amount > 0) || selfAlpha === 0) continue;
-          const localCol = col - cx0;
+          if (!(amount > 0) || src[self + 3] === 0) continue;
           let r = 0, g = 0, b = 0, a = 0, mSum = 0;
           for (let t = 0; t < tapCount; t += 1) {
-            const rawY = y + t - radius;
-            const ty = interiorY ? rawY : rawY < 0 ? 0 : rawY >= height ? height - 1 : rawY;
-            const tap = ((ty - ny0) * bw + localCol) * stride;
+            const tap = ((Math.min(height - 1, Math.max(0, y + t - radius)) - ny0) * bw + col - cx0) * stride;
             const weight = fullWeights[t]!;
             r += across[tap]! * weight;
             g += across[tap + 1]! * weight;
@@ -243,15 +225,14 @@ export function convolveRegion(
           const invM = maskWin ? (mSum > 1e-4 ? 1 / mSum : 0) : 1;
           const alphaNorm = a * invM;
           const target = outRow + col * 4;
-          const ownR = src[self]!;
-          const ownG = src[self + 1]!;
-          const ownB = src[self + 2]!;
-          const filtR = Math.min(255, Math.max(0, ownR + gain * (r * invM - ownR * alphaNorm)));
-          const filtG = Math.min(255, Math.max(0, ownG + gain * (g * invM - ownG * alphaNorm)));
-          const filtB = Math.min(255, Math.max(0, ownB + gain * (b * invM - ownB * alphaNorm)));
-          output[target] = Math.round(ownR + (filtR - ownR) * amount);
-          output[target + 1] = Math.round(ownG + (filtG - ownG) * amount);
-          output[target + 2] = Math.round(ownB + (filtB - ownB) * amount);
+          const mixed = (channel: number, blurred: number): number => {
+            const own = src[self + channel]!;
+            const filtered = Math.min(255, Math.max(0, own + gain * (blurred * invM - own * alphaNorm)));
+            return Math.round(own + (filtered - own) * amount);
+          };
+          output[target] = mixed(0, r);
+          output[target + 1] = mixed(1, g);
+          output[target + 2] = mixed(2, b);
         }
       }
     }
