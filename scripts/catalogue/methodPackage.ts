@@ -42,7 +42,7 @@ export async function packageMethodCatalogue(options: MethodArtifactOptions & { 
   const byName = await namedLookAccepts(input.photos);
   if (!input.written && !byName.size) throw new Error('There are no written photos to package. Review the photos that need a check.');
   const skus = await sourceSkus(options.skuMap, input.photos, byName);
-  const writer = new StreamingZipWriter({ label: 'catalogue ZIP', limits: DEFAULT_ARCHIVE_LIMITS });
+  const writer = new StreamingZipWriter({ label: 'catalog ZIP', limits: DEFAULT_ARCHIVE_LIMITS });
   const photos = [];
   const dimensions: Record<string, number> = {};
   for (const { source, row, run } of input.photos) {

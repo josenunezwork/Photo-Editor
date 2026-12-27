@@ -73,13 +73,13 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
   const onAbort = () => {
     for (const cancel of [...activeCancels]) cancel();
     activeCancels.clear();
-    while (slotWaiters.length) slotWaiters.shift()!.reject(new Error('Measurement cancelled.'));
+    while (slotWaiters.length) slotWaiters.shift()!.reject(new Error('Measurement canceled.'));
     terminatePool();
   };
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
   const acquireSlot = (): Promise<WorkerSlot> => {
-    if (options.signal?.aborted) return Promise.reject(new Error('Measurement cancelled.'));
+    if (options.signal?.aborted) return Promise.reject(new Error('Measurement canceled.'));
     const available = freeSlots.pop();
     if (available) return Promise.resolve(available);
     return new Promise((resolve, reject) => { slotWaiters.push({ resolve, reject }); });
@@ -87,7 +87,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
   const releaseSlot = (slot: WorkerSlot) => {
     while (slotWaiters.length) {
       const waiter = slotWaiters.shift()!;
-      if (options.signal?.aborted) { waiter.reject(new Error('Measurement cancelled.')); continue; }
+      if (options.signal?.aborted) { waiter.reject(new Error('Measurement canceled.')); continue; }
       waiter.resolve(slot);
       return;
     }
@@ -97,7 +97,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
   const runOnWorker = async (file: File, ref: LibraryDocumentRef): Promise<PhotoMeasurements> => {
     const slot = await acquireSlot();
     try {
-      if (options.signal?.aborted) throw new Error('Measurement cancelled.');
+      if (options.signal?.aborted) throw new Error('Measurement canceled.');
       slot.worker ??= options.workerFactory();
       const activeWorker = slot.worker;
       return await new Promise<PhotoMeasurements>((resolve, reject) => {
@@ -107,7 +107,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
           activeWorker.onmessage = null;
           activeWorker.onerror = null;
         };
-        const abort = () => { finish(); reject(new Error('Measurement cancelled.')); };
+        const abort = () => { finish(); reject(new Error('Measurement canceled.')); };
         const timeout = setTimeout(() => {
           finish();
           activeWorker.terminate();

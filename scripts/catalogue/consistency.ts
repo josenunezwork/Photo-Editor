@@ -646,7 +646,7 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
   } else flags.push({ metric: 'subject-unmeasurable', measured: null, target: null, tolerance: 0, reason: m.reasons.join('; ') });
   if (m.clippedBackdrop && target.scope === 'product-groups') flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: CLIPPED_BACKDROP });
   else if (m.whiteBalance && target.whiteBalance) add('white-balance-against-set', m.whiteBalance, target.whiteBalance, 0.04, m.whiteBalance.some((v, i) => Math.abs(v - target.whiteBalance![i]!) > 0.04));
-  else flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: 'No near-neutral pale background reference; product colour is not a grey card' });
+  else flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: 'No near-neutral pale background reference; product color is not a gray card' });
   if (m.whiteBalance) add('neutral-cast', m.whiteBalance, [0, 0], 0.04, m.whiteBalance.some(v => Math.abs(v) > 0.04));
   const exposureTarget = m.exposureBasis === 'frame' ? target.frameExposure ?? null : target.exposure;
   if (m.exposure !== null && exposureTarget !== null) add('exposure-against-set', m.exposure, exposureTarget, 0.2, Math.abs(m.exposure - exposureTarget) > 0.2);
@@ -843,10 +843,10 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
         ? { confidence: 'medium', applied: true, reason: 'Plain background field flattened to white with contact shadows and original edges preserved' }
         : { confidence: 'unavailable', applied: false, reason: 'Original background retained: ' + (measurement.reasons.join('; ') || 'cutout not admitted') },
     framing: full
-      ? { confidence: 'high', applied: true, reason: 'Centred cutout at target margin' }
+      ? { confidence: 'high', applied: true, reason: 'Centered cutout at target margin' }
       : plainField
         ? (cropped
-          ? { confidence: 'high', applied: true, reason: 'Centred subject at target margin on normalized white field' }
+          ? { confidence: 'high', applied: true, reason: 'Centered subject at target margin on normalized white field' }
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
     whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: keepTone ? KEEP_TONE_REASON : balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },

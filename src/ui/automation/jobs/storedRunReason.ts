@@ -114,21 +114,28 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
   // Above "The automation job could not *.", which the first row would also match.
   { stored: ['The automation job could not cancel the batch.', 'The automation job could not cancel the uncertain batch.'],
     says: 'Canceling this run could not be saved on this device.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['The automation job was cancelled.', 'Cancelled by *.', 'Cancelled before the next target.', 'Cancelled at a confirmed target boundary.',
-    'Cancelled at a completed target boundary.', 'Cancelled at a completed target boundary while the worker lease expired.',
-    // The last one is also stored when a cancel beats a failure or a pause, so it never says the run was nearly finished.
-    'Cancelled at a method target boundary.', 'Cancelled before automation completion was committed.'],
+  // Both spellings: runs stored before the respelling keep theirs. The method boundary sentence is also stored when a
+  // cancel beats a failure or a pause, so this row never says the run was nearly finished.
+  { stored: ['The automation job was canceled.', 'The automation job was cancelled.', 'Canceled by *.', 'Cancelled by *.',
+    'Canceled before the next target.', 'Cancelled before the next target.', 'Canceled at a confirmed target boundary.',
+    'Cancelled at a confirmed target boundary.', 'Canceled at a completed target boundary.',
+    'Cancelled at a completed target boundary.', 'Canceled at a completed target boundary while the worker lease expired.',
+    'Cancelled at a completed target boundary while the worker lease expired.', 'Canceled at a method target boundary.',
+    'Cancelled at a method target boundary.', 'Canceled before automation completion was committed.',
+    'Cancelled before automation completion was committed.'],
     says: 'This run was canceled.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['Cancelled at the final target boundary.'],
+  { stored: ['Canceled at the final target boundary.', 'Cancelled at the final target boundary.'],
     says: 'This run was canceled just before it was recorded as finished.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['Cancelled while the worker lease expired; any running effects are not confirmed.'],
+  { stored: ['Canceled while the worker lease expired; any running effects are not confirmed.',
+    'Cancelled while the worker lease expired; any running effects are not confirmed.'],
     says: 'This run was canceled, but the step it was on could not be confirmed.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.'],
+  { stored: ['Canceled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.',
+    'Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.'],
     says: 'This run was canceled, but the record of which photos are done could not be read.',
     photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['Cancellation was requested while target completion remained uncertain.'],
     says: 'The run was canceled while it was working on a photo.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['* was cancelled before it committed.'],
+  { stored: ['* was canceled before it committed.', '* was cancelled before it committed.'],
     says: '* was canceled before it finished.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['The project batch cancellation ledger contains corrupt targets.', 'The project batch cancellation report could not be built.',
     'The corrupt project batch cancellation report could not be built.', 'The project batch cancellation ledger is unavailable.',
@@ -434,18 +441,20 @@ const REPORT_PLACEHOLDERS = new Set(['Reason unavailable', 'Failure reason unava
 export const REPORT_LINES: readonly { readonly stored: string; readonly says: (...filled: string[]) => string | null }[] = [
   // The name may hold brackets of its own; only the last pair is the id.
   { stored: 'Project: * (*)', says: (name, rest) => `Project: ${`${name!} (${rest!})`.replace(/ \([^()]*\)$/u, '')}` },
-  { stored: 'Cancelled outcome: # processed; # skipped; # remaining; # uncertain; browser download requests initiated: #.',
-    says: (processed, skipped, remaining, uncertain, downloads) => `When this run was canceled: ${[`${processed!} processed`, `${skipped!} skipped`,
-      `${remaining!} left`, ...(uncertain === '0' ? [] : [`${uncertain!} that may or may not be finished`])].join(', ')}. Downloads requested: ${downloads!}.` },
-  { stored: 'Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
-    says: cause => withCause('This run was canceled. Its photo and download counts are not available', cause!) },
+  ...['Canceled', 'Cancelled'].flatMap(word => [
+    { stored: `${word} outcome: # processed; # skipped; # remaining; # uncertain; browser download requests initiated: #.`,
+      says: (processed?: string, skipped?: string, remaining?: string, uncertain?: string, downloads?: string) => `When this run was canceled: ${[`${processed!} processed`,
+        `${skipped!} skipped`, `${remaining!} left`, ...(uncertain === '0' ? [] : [`${uncertain!} that may or may not be finished`])].join(', ')}. Downloads requested: ${downloads!}.` },
+    { stored: `${word} outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.`,
+      says: (cause?: string) => withCause('This run was canceled. Its photo and download counts are not available', cause!) },
+    { stored: `${word}: *`, says: (time?: string) => withTime('Canceled', time!) },
+  ]),
   { stored: 'Skipped and uncertain reasons are unavailable *.',
     says: cause => withCause('Why photos were skipped or may not be finished is not available', cause!) },
   { stored: 'Processed: #; skipped: #; browser download requests initiated: #.',
     says: (processed, skipped, downloads) => `${processed!} processed, ${skipped!} skipped. Downloads requested: ${downloads!}.` },
   ...['target', 'targets'].map(noun => ({ stored: `Partial outcome: # completed ${noun}; skipped: unknown; browser download requests initiated: #.`,
     says: (completed?: string, downloads?: string) => `Before this run stopped: ${completed!} processed. How many were skipped is not known. Downloads requested: ${downloads!}.` })),
-  { stored: 'Cancelled: *', says: time => withTime('Canceled', time!) },
   { stored: 'Completed: *', says: time => withTime('Ended', time!) },
   { stored: 'Outputs are not retained; this record cannot confirm local filesystem persistence.',
     says: () => 'Exported files are not kept here, and this report cannot confirm that they were saved on this computer.' },
@@ -464,7 +473,7 @@ function withTime(label: string, stored: string): string | null {
   return Number.isNaN(at) ? null : `${label}: ${exactTimeText(at)}`;
 }
 
-// Longest first: "Cancelled: *" and the short persistence line would otherwise take lines that say more.
+// Longest first: "Canceled: *" and the short persistence line would otherwise take lines that say more.
 const REPORT_ROWS = [...REPORT_LINES].sort((a, b) => b.stored.length - a.stored.length)
   .map(({ stored, says }) => ({ match: new RegExp(wholeText(stored).source.replaceAll('#', '([0-9]+)'), 'u'), says }));
 

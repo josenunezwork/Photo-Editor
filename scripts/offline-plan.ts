@@ -100,7 +100,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
   'blob-ai-mark-lazy/*': background('reading the AI note of a whole file'),
-  'lut-lazy/*': background('loading a .cube colour lookup'),
+  'lut-lazy/*': background('loading a .cube color lookup'),
   // The filters that rewrite a layer's pixels. Adjustments, blurs and everything else drawn by the graphics card is installed.
   'photo-action-preview-lazy/*': background('the filters’ windows and their live preview'),
   'worker-lazy/wholeLayerFilter.worker.js': background('the filters'),
@@ -116,9 +116,9 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'mask-reuse-lazy/*': background('reusing a mask and the notice while one is on view'),
   'gradient-ramp-lazy/*': background('gradient ramps, moving a drawn gradient and dragging its stops'),
   'palette-extraction-lazy/*': background('extracting a palette'),
-  'color-comparison-lazy/*': background('comparing colours'),
+  'color-comparison-lazy/*': background('comparing colors'),
   'channel-mixer-review-lazy/*': background('the Channel Mixer review'),
-  'effect-color-review-lazy/*': background('the effect colour review'),
+  'effect-color-review-lazy/*': background('the effect color review'),
   'effect-settings-reuse-lazy/*': background('reusing effect settings'),
   'blend-if-review-lazy/*': background('the Blend If review'),
   'layer-clipping-lazy/*': background('layer clipping'),
@@ -151,7 +151,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'project-automation-lazy/*': background('running a recipe on a project, and the desktop app’s scheduled runs'),
   'project-method-lazy/*': background('project Methods'),
   'project-methods-lazy/*': background('project Methods'),
-  'catalogue-check-lazy/*': background('the catalogue check'),
+  'catalogue-check-lazy/*': background('the catalog check'),
   'marketplace-batch-lazy/*': background('marketplace batches'),
   'automation-panel-lazy/*': background('the Automation panel'),
   'automation-jobs-dialog-lazy/*': background('Jobs'),
@@ -229,7 +229,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'icon-maskable-512.png': unused('nothing: the browser’s own install prompt'),
   'og-image.jpg': unused('nothing: link previews on other sites'),
   'og-image.svg': unused('nothing: link previews on other sites'),
-  'litert-wasm/NOTICE.txt': unused('nothing: the runtime’s licence text'),
+  'litert-wasm/NOTICE.txt': unused('nothing: the runtime’s license text'),
 };
 
 /** Blocking scripts index.html names in its head: copied from public/ as they are, outside every chunk root. */

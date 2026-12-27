@@ -52,7 +52,7 @@ export type LabRenderModelV1 = 'lab-coverage-model' | 'shipped-renderer';
 export const BLIND_REVIEW_ADMISSIBILITY_V1: Readonly<Record<LabRenderModelV1, string>> = Object.freeze({
   'lab-coverage-model':
     'NOT ADMISSIBLE as evidence about design quality. These images come from the offline lab '
-    + 'rasterizer, which paints letterforms as coverage bars rather than glyphs. Layout, colour, '
+    + 'rasterizer, which paints letterforms as coverage bars rather than glyphs. Layout, color, '
     + 'hierarchy and spacing are faithful to the compiled plan; typography and craft are not '
     + 'representable. Use this pack to rehearse the protocol, never to make a claim.',
   'shipped-renderer':
@@ -147,8 +147,8 @@ export const LAB_REVIEW_DIMENSIONS_V1: readonly BlindReviewDimensionV1[] = Objec
   }),
   Object.freeze({
     id: 'colour' as const, label: 'Colour',
-    question: 'Is the colour doing work, and does it belong to this brand?',
-    anchorLow: '1 — arbitrary or off-brand; colour applied, not used',
+    question: 'Is the color doing work, and does it belong to this brand?',
+    anchorLow: '1 — arbitrary or off-brand; color applied, not used',
     anchorMid: '3 — on-brand and safe',
     anchorHigh: '5 — on-brand and specific; the palette carries meaning',
   }),
@@ -156,7 +156,7 @@ export const LAB_REVIEW_DIMENSIONS_V1: readonly BlindReviewDimensionV1[] = Objec
     id: 'craft' as const, label: 'Craft',
     question: 'Alignment, spacing, edges, optical corrections: does it hold up close?',
     anchorLow: '1 — visible misalignments and collisions',
-    anchorMid: '3 — mechanically correct; no optical judgement visible',
+    anchorMid: '3 — mechanically correct; no optical judgment visible',
     anchorHigh: '5 — optically corrected; holds up at any size',
   }),
   Object.freeze({

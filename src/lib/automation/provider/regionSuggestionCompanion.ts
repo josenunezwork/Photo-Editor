@@ -325,7 +325,7 @@ function closedError(value: unknown): LocalPlanningFailureError {
 export async function requestRegionSuggestions(request: RegionSuggestionCompanionRequestV1, options: { documentRef?: Pick<Document, 'querySelector'>; fetcher?: typeof fetch; locationRef?: Pick<Location, 'origin'>; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<RegionSuggestionArtifactV1> {
   const parsed = await parseRegionSuggestionCompanionRequest(request); if (!parsed) throw new LocalPlanningFailureError('invalid-plan');
   const documentRef = options.documentRef ?? document; const token = nonce(documentRef); if (!token) throw new LocalPlanningFailureError('provider-unavailable');
-  if (options.signal?.aborted) throw options.signal.reason ?? new DOMException('Local companion request was cancelled.', 'AbortError');
+  if (options.signal?.aborted) throw options.signal.reason ?? new DOMException('Local companion request was canceled.', 'AbortError');
   const controller = new AbortController();
   let timeoutExpired = false;
   let endReason: unknown;
@@ -349,7 +349,7 @@ export async function requestRegionSuggestions(request: RegionSuggestionCompanio
   const timer = setTimeout(timeout, options.timeoutMs ?? 45_000);
   const abort = () => {
     controller.abort();
-    endRequest(options.signal?.reason ?? new DOMException('Local companion request was cancelled.', 'AbortError'));
+    endRequest(options.signal?.reason ?? new DOMException('Local companion request was canceled.', 'AbortError'));
   };
   options.signal?.addEventListener('abort', abort, { once: true });
   try {
@@ -382,7 +382,7 @@ export async function requestRegionSuggestions(request: RegionSuggestionCompanio
     return artifact;
   } catch (error) {
     if (error instanceof LocalPlanningFailureError) throw error;
-    if (options.signal?.aborted) throw options.signal.reason ?? new DOMException('Local companion request was cancelled.', 'AbortError');
+    if (options.signal?.aborted) throw options.signal.reason ?? new DOMException('Local companion request was canceled.', 'AbortError');
     if (timeoutExpired) throw new LocalPlanningFailureError('timeout');
     throw new LocalPlanningFailureError('provider-request-failed');
   } finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }

@@ -906,7 +906,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     passed: framingPassed,
     value: Number(fillLongest.toFixed(4)),
     limit: expected ? 'segmentation=ok, approvedBoundsError<=0.025, sourceBorder<=0.025, outputClipped=0'
-      : `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025${expectedSubjectCenterY !== 0.5 ? ` (target Y=${expectedSubjectCenterY.toFixed(3)})` : ''}, sourceBorder<=0.025, outputClipped=0`,
+      : `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, center<=0.025${expectedSubjectCenterY !== 0.5 ? ` (target Y=${expectedSubjectCenterY.toFixed(3)})` : ''}, sourceBorder<=0.025, outputClipped=0`,
     detail: framingDetailParts.join(','),
   });
 

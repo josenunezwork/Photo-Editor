@@ -116,7 +116,7 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
     if (legacy) {
       const { pid } = JSON.parse(legacy.toString('utf8')) as { pid?: unknown };
       if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 1 || pidAlive(pid)) {
-        throw new Error('Output is locked by a legacy catalogue process');
+        throw new Error('Output is locked by a legacy catalog process');
       }
     }
     // Every contender claims its own file before listing the directory. A contender can

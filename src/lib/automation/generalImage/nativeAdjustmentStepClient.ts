@@ -20,14 +20,14 @@ export function createGeneralImageNativeAdjustmentClient(request: (path: string,
       const sent = admitted(parseGeneralImageNativeAdjustmentBaseRequest(input));
       const result = admitted(parseGeneralImageNativeAdjustmentBaseAttestation(await request('native-adjustment/attest-base', sent, signal)));
       for (const key of Object.keys(sent) as (keyof typeof sent)[]) if (key !== 'candidate' && !same(sent[key], result[key])) throw new Error('The image worker returned a substituted native attestation.');
-      if (signal.aborted) throw new DOMException('Native attestation cancelled.', 'AbortError');
+      if (signal.aborted) throw new DOMException('Native attestation canceled.', 'AbortError');
       attestations.set(result, owner); return result;
     },
     async consumeNativeAdjustmentBase(input: GeneralImageNativeAdjustmentBaseConsumeRequest, signal: AbortSignal): Promise<GeneralImageNativeAdjustmentBaseConsumption> {
       const sent = admitted(parseGeneralImageNativeAdjustmentBaseConsumeRequest(input));
       const result = admitted(parseGeneralImageNativeAdjustmentBaseConsumption(await request('native-adjustment/consume-base', sent, signal)));
       for (const key of Object.keys(sent) as (keyof typeof sent)[]) if (!same(sent[key], result[key])) throw new Error('The image worker returned a substituted native consumption.');
-      if (signal.aborted) throw new DOMException('Native attestation cancelled.', 'AbortError');
+      if (signal.aborted) throw new DOMException('Native attestation canceled.', 'AbortError');
       consumptions.set(result, owner); return result;
     },
   };

@@ -583,7 +583,7 @@ describe('AutomationJobsDatabase', () => {
       id: 'report:paused-ledger-cancel',
       name: 'Project Batch Cancellation Report',
       metrics: { processed: 1, skipped: 4, exported: 1 },
-      summary: expect.stringContaining('Cancelled outcome: 1 processed; 4 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 1.'),
+      summary: expect.stringContaining('Canceled outcome: 1 processed; 4 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 1.'),
     });
     if (report?.kind !== 'report') throw new Error('expected cancellation report');
     expect(report.summary).toContain('Skip one. | Skip two. | Skip three. | Additional reasons omitted.');
@@ -610,7 +610,7 @@ describe('AutomationJobsDatabase', () => {
     await database.requestControl('paused-before-progress', 'pause', 'operator');
     await database.requestControl('paused-before-progress', 'cancel', 'operator');
     expect(await reportSummary('paused-before-progress')).toContain(
-      'Cancelled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
+      'Canceled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
     );
 
     await submitBatch('resumed-unreclaimed');
@@ -619,7 +619,7 @@ describe('AutomationJobsDatabase', () => {
     expect((await database.load('resumed-unreclaimed')).job?.status).toBe('queued');
     await database.requestControl('resumed-unreclaimed', 'cancel', 'operator');
     expect(await reportSummary('resumed-unreclaimed')).toContain(
-      'Cancelled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
+      'Canceled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
     );
 
     await submitBatch('safe-interrupted');
@@ -636,7 +636,7 @@ describe('AutomationJobsDatabase', () => {
     });
     await database.requestControl('safe-interrupted', 'cancel', 'operator');
     expect(await reportSummary('safe-interrupted')).toContain(
-      'Cancelled outcome: 1 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
+      'Canceled outcome: 1 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
     );
   });
 
@@ -672,7 +672,7 @@ describe('AutomationJobsDatabase', () => {
     expect(report).toMatchObject({
       kind: 'report',
       metrics: { processed: 0, skipped: 0, exported: 1 },
-      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 1.'),
+      summary: expect.stringContaining('Canceled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 1.'),
     });
     expect(report?.kind === 'report' ? report.summary : '').toContain('Uncertain reasons: Lease expired; targ…');
     expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
@@ -710,7 +710,7 @@ describe('AutomationJobsDatabase', () => {
     expect(raced?.artifacts.filter((artifact) => artifact.id === 'report:cancel-claim-race')).toHaveLength(1);
     expect(raced?.artifacts.find((artifact) => artifact.id === 'report:cancel-claim-race')).toMatchObject({
       kind: 'report',
-      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
+      summary: expect.stringContaining('Canceled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
     });
 
     await database.submit({ id: 'cancel-active-expiry', dedupeKey: 'cancel-active-expiry', plan: projectBatchPlan(2) });
@@ -727,7 +727,7 @@ describe('AutomationJobsDatabase', () => {
     });
     expect(expired?.artifacts.find((artifact) => artifact.id === 'report:cancel-active-expiry')).toMatchObject({
       kind: 'report',
-      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 0.'),
+      summary: expect.stringContaining('Canceled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 0.'),
     });
     expect((await database.listItems('cancel-active-expiry')).items[0]).toMatchObject({ status: 'uncertain' });
   });
@@ -759,7 +759,7 @@ describe('AutomationJobsDatabase', () => {
       kind: 'report',
       name: 'Project Batch Cancellation Report',
       metrics: { processed: 0, skipped: 0, exported: 0 },
-      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
+      summary: expect.stringContaining('Canceled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
     });
     expect(reports[0]?.kind === 'report' ? reports[0].summary : '').not.toContain('Stale cancellation counts.');
   });
@@ -802,7 +802,7 @@ describe('AutomationJobsDatabase', () => {
     expect(report).toMatchObject({
       kind: 'report',
       name: 'Project Batch Cancellation Report',
-      summary: expect.stringContaining('Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable for this legacy record.'),
+      summary: expect.stringContaining('Canceled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable for this legacy record.'),
     });
     expect(report?.kind === 'report' ? report.summary : '').toContain(
       'Skipped and uncertain reasons are unavailable for this legacy record.',
@@ -1070,7 +1070,7 @@ describe('AutomationJobsDatabase', () => {
       batchSummary: { activeOrdinal: null, resumeSafety: 'safe' },
       outcome: { kind: 'cancelled' },
     });
-    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Cancelled at a completed target boundary while the worker lease expired.' });
+    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Canceled at a completed target boundary while the worker lease expired.' });
     expect(cancelled?.steps.some((step) => step.status === 'uncertain')).toBe(false);
   });
 
@@ -1096,7 +1096,7 @@ describe('AutomationJobsDatabase', () => {
     expect((await database.claim('job-claim-cancel-safe-other', 'worker-b', 1_000)).status).toBe('claimed');
     const cancelled = (await database.load('claim-cancel-safe')).job;
     expect(cancelled).toMatchObject({ status: 'cancelled', batchSummary: { activeOrdinal: null, resumeSafety: 'safe' } });
-    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Cancelled at a completed target boundary while the worker lease expired.' });
+    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Canceled at a completed target boundary while the worker lease expired.' });
     expect(cancelled?.steps.some((step) => step.status === 'uncertain')).toBe(false);
   });
 

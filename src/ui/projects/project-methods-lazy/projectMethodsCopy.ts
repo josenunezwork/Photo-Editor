@@ -144,7 +144,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
    * Stored with a method and compared when it is read back, so its spelling stays; the box shows `requestPlaceholder`.
    * Neither spelling is typed words: read as typed it would fill the box, and the image engine would be sent it.
    */
-  requestDefault: 'White background, product centred, same margin on every photo',
+  requestDefault: 'White background, product centered, same margin on every photo',
+  /** Saved Looks can hold the suggestion as it was spelled before; it still counts as not typed. */
+  requestDefaultBefore: 'White background, product centred, same margin on every photo',
   requestPlaceholder: 'White background, product centered, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
   engineTitle: 'Image Engine',

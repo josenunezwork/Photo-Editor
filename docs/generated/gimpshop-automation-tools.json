@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-26T10:00:44.245Z",
+  "generatedAt": "2026-12-27T00:07:00.898Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -11526,7 +11526,7 @@
       "id": "product-cleanup-white-bg",
       "name": "Product Cleanup White BG",
       "loop": "product-cleanup",
-      "description": "Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original colour, lettering and texture. Photos without a confident cutout need a check.",
+      "description": "Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original color, lettering and texture. Photos without a confident cutout need a check.",
       "tags": [
         "product",
         "catalog",

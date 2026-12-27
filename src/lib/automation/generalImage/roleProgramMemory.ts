@@ -1402,7 +1402,7 @@ export function createProgramMemoryStore(
 
     async admitCatalogueMethod(input) {
       if (!input.qualified) {
-        return Object.freeze({ status: 'rejected' as const, reason: 'Catalogue method must be qualified before entering program memory.' });
+        return Object.freeze({ status: 'rejected' as const, reason: 'Catalog method must be qualified before entering program memory.' });
       }
       let roleProgram: RoleProgram;
       let methodId = input.methodId;
@@ -1416,7 +1416,7 @@ export function createProgramMemoryStore(
           return Object.freeze({ status: 'rejected' as const, reason: 'Legacy v1-v5 methods stay strictly read-only.' });
         }
         if (input.methodVersion.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) {
-          return Object.freeze({ status: 'rejected' as const, reason: 'Only v6 catalogue methods unify into role-bound program memory.' });
+          return Object.freeze({ status: 'rejected' as const, reason: 'Only v6 catalog methods unify into role-bound program memory.' });
         }
         try {
           roleProgram = compileMethodV6ToRoleProgram(input.methodVersion.definition, {

@@ -45,7 +45,7 @@ export const DELIVERY_POINTS_PER_INCH = 72 as const;
  * step that this build does not perform.
  */
 export const DELIVERY_COLOR_PROFILE_CLAIM_V1 =
-  'sRGB IEC61966-2.1, labelled RGB. No CMYK conversion, no ICC device link, no spot colours, no PDF/X conformance.' as const;
+  'sRGB IEC61966-2.1, labeled RGB. No CMYK conversion, no ICC device link, no spot colors, no PDF/X conformance.' as const;
 
 export type DeliverableClassIdV1 =
   | 'poster-a2-300'

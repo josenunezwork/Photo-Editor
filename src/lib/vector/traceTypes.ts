@@ -66,7 +66,7 @@ export interface TraceRunControl {
 /** Thrown when a trace job is cancelled before completion. */
 export class TraceCancelledError extends Error {
   constructor() {
-    super('Trace cancelled');
+    super('Trace canceled');
     this.name = 'TraceCancelledError';
   }
 }

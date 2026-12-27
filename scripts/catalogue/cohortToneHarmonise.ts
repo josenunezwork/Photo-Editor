@@ -144,7 +144,7 @@ export function harmoniseCatalogueTone({ source, draft, permission, protectedPix
   const size = width * height;
   if (draft.width !== width || draft.height !== height || source.data.length !== 4 * size
     || draft.data.length !== source.data.length || permission.length !== size
-    || (protectedPixels && protectedPixels.length !== size)) throw new Error('Tone harmonisation requires matching raster grids.');
+    || (protectedPixels && protectedPixels.length !== size)) throw new Error('Tone harmonization requires matching raster grids.');
 
   const src = source.data, fill = draft.data;
   const writable = (p: number) => permission[p] === 255 && !protectedPixels?.[p]

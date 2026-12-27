@@ -88,7 +88,7 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
   for (const name of tree ? tree.folders.map(({ folder }) => folder === '.' ? '' : folder) : ['']) {
     const folder = refuseHeldOutPath(join(root, name));
     const report = await readJson(join(folder, 'report.json')), run = await readJson(join(folder, 'release-run.json'));
-    if (!isRecord(report) || report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows) || !isRecord(run) || typeof run.input !== 'string') throw new Error('Not a catalogue release: ' + folder);
+    if (!isRecord(report) || report.schema !== 'catalogue-release-v1' || !Array.isArray(report.rows) || !isRecord(run) || typeof run.input !== 'string') throw new Error('Not a catalog release: ' + folder);
     if (report.complete !== true) throw new Error(NOT_FINISHED);
     const input = refuseHeldOutPath(run.input);
     inputs.push(input);

@@ -1008,9 +1008,9 @@ export function judgeProfile(
   const dx = Math.abs(m.centreOffset.x - (context.expectedCentre?.x ?? 0));
   const dy = Math.abs(m.centreOffset.y - (context.expectedCentre?.y ?? 0));
   const offset = context.layoutMode === 'groundline' ? dx : Math.max(dx, dy);
-  const centreReference = context.expectedCentre ? 'the approved placement' : 'the canvas centre';
+  const centreReference = context.expectedCentre ? 'the approved placement' : 'the canvas center';
   rules.push(rule('centre', m.bbox && offset <= profile.centreTolerance ? 'pass' : 'warn', offset,
-    `bbox centre within ${profile.centreTolerance.toString()} of ${centreReference}${context.layoutMode === 'groundline' ? ' (horizontal only)' : ''}`));
+    `bbox center within ${profile.centreTolerance.toString()} of ${centreReference}${context.layoutMode === 'groundline' ? ' (horizontal only)' : ''}`));
 
   const halo = m.haloOuter.residualP95, edge = profile.edge;
   rules.push(rule('halo', halo > edge.haloP95Max ? edge.haloSeverity : halo > edge.haloWarnP95 ? 'warn' : 'pass', halo,
@@ -1094,7 +1094,7 @@ function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, r
     const pile = contrast.colourOverlap >= s.colourOverlapWarn && contrast.ringGradient >= s.texturedRingGradient;
     rules.push(rule('subjectContrast', ratio < s.edgeRatioFail ? 'fail' : ratio < s.edgeRatioWarn || pile ? 'warn' : 'pass', ratio,
       `outline edge ratio >= ${s.edgeRatioWarn.toString()} (warn below), >= ${s.edgeRatioFail.toString()} (fail below: a piece cut from texture); `
-      + `colour overlap with textured surroundings < ${s.colourOverlapWarn.toString()} (warn at or above; overlap ${contrast.colourOverlap.toFixed(3)})`));
+      + `color overlap with textured surroundings < ${s.colourOverlapWarn.toString()} (warn at or above; overlap ${contrast.colourOverlap.toFixed(3)})`));
   }
   rules.push(rule('segmentation', src.segmentation.status === 'ok' ? 'pass' : 'fail', null,
     src.segmentation.status === 'ok' ? 'segmentation confident' : `segmentation uncertain: ${src.segmentation.reason ?? 'no reason given'}`));

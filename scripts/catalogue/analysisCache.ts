@@ -144,7 +144,7 @@ export async function unpackCachedAnalysis(packed: PackedAnalysis): Promise<Cach
         let offset = 0;
         while (offset < chunk.byteLength) {
           const part = parts[partIndex];
-          if (!part) throw new Error('Catalogue analysis decompressed past its recorded length');
+          if (!part) throw new Error('Catalog analysis decompressed past its recorded length');
           const count = Math.min(part.byteLength - partOffset, chunk.byteLength - offset);
           part.set(chunk.subarray(offset, offset + count), partOffset);
           offset += count;
@@ -157,7 +157,7 @@ export async function unpackCachedAnalysis(packed: PackedAnalysis): Promise<Cach
       },
     }));
   }
-  if (partIndex !== parts.length) throw new Error('Catalogue analysis was truncated');
+  if (partIndex !== parts.length) throw new Error('Catalog analysis was truncated');
   return analysis;
 }
 

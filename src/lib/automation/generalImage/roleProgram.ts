@@ -657,7 +657,7 @@ export function compileMethodV6ToRoleProgram(
     const [r, g, b] = parseHexBackgroundColor(artifact.targetProfile.background);
     bgTuple = [r, g, b];
   } catch {
-    throw new Error('Method background colour must be a #RRGGBB hex value.');
+    throw new Error('Method background color must be a #RRGGBB hex value.');
   }
   const cloneRgb = (): Rgb => [bgTuple[0], bgTuple[1], bgTuple[2]];
   const logosPolicy = artifact.logos?.policy ?? 'keep';

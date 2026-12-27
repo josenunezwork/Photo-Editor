@@ -83,8 +83,8 @@ const NOT_STORED: Readonly<Record<string, readonly string[]>> = {
     'Partial outcome: * completed target*; skipped: unknown; browser download requests initiated: *.',
     'Failure reason unavailable',
     'Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.',
-    'Cancelled outcome: * processed; * skipped; * remaining; * uncertain; browser download requests initiated: *.',
-    'Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
+    'Canceled outcome: * processed; * skipped; * remaining; * uncertain; browser download requests initiated: *.',
+    'Canceled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
     'Skipped and uncertain reasons are unavailable *.',
   ],
   'Kept in the logo record, and in brackets in a report, where storedRunReportText leaves them out.': [
@@ -161,12 +161,14 @@ describe('stored run reasons', () => {
   });
 
   it('does not call a run nearly finished when it may have been failing or pausing', () => {
+    expect(storedRunReason('Canceled before automation completion was committed.', 'note').text).toBe('This run was canceled.');
+    // Runs stored before the respelling.
     expect(storedRunReason('Cancelled before automation completion was committed.', 'note').text).toBe('This run was canceled.');
   });
 
   it('says a canceled run was canceled, and never that its photos were left alone', () => {
     const rows = IN_PLAIN_WORDS.filter(row => row.stored.some(text => /cancel/iu.test(text)));
-    expect(rows.flatMap(row => row.stored)).toHaveLength(26);
+    expect(rows.flatMap(row => row.stored)).toHaveLength(38);
     expect(AS_STORED.filter(text => /cancel/iu.test(text))).toEqual([]);
     for (const text of rows.flatMap(row => row.stored)) {
       const stored = text.replaceAll('*', 'x');
@@ -261,7 +263,7 @@ describe('storedRunReason', () => {
 
   it('has a line for each count, notice and time the writers store', () => {
     for (const { stored } of REPORT_LINES) {
-      const line = stored.replaceAll('#', '1').replace(/^(Cancelled|Completed): \*$/u, '$1: 2026-12-22T10:00:00.000Z')
+      const line = stored.replaceAll('#', '1').replace(/^(Canceled|Cancelled|Completed): \*$/u, '$1: 2026-12-22T10:00:00.000Z')
         .replace('unavailable *', 'unavailable for this legacy record').replaceAll('*', '1');
       expect(storedRunReportText(line)).not.toBe(line);
     }

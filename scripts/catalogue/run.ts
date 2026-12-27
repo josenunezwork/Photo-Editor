@@ -891,7 +891,7 @@ const CLEANUP_STAGE_MS = 20_000;
 function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
   return new Promise<void>((accept, reject) => {
     const timer = setTimeout(() => {
-      const error = new Error(`Catalogue cleanup: ${stage} did not settle within ${timeoutMs / 1000} s`);
+      const error = new Error(`Catalog cleanup: ${stage} did not settle within ${timeoutMs / 1000} s`);
       log(error.message + '.');
       reject(error);
     }, timeoutMs);
@@ -1036,12 +1036,12 @@ export async function runCatalogue(
     const marker = await readJson(join(root, 'catalogue.json')).catch(error => { if (!missing(error)) throw error; });
     if (!marker) {
       if ((await readdir(root)).some(name => name !== '.batch-locks' && name !== 'catalogue.lock' && name !== '.batch-pending')) {
-        throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
+        throw new CatalogueUsageError('Output is not a catalog for this assets root; use a fresh --out');
       }
       return null;
     }
     if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) {
-      throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
+      throw new CatalogueUsageError('Output is not a catalog for this assets root; use a fresh --out');
     }
     return marker;
   }
@@ -1341,7 +1341,7 @@ export async function runCatalogue(
         targetNeutralPoint: plan.targetNeutralPoint,
         referenceCount: plan.referenceCount,
         backdropTarget: plan.backdropTarget,
-        backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation colour.',
+        backdropOutput: 'Source backdrop matching applies where retained. Replacement backgrounds use the presentation color.',
         groups: Object.fromEntries(plan.groups),
         productGroups: Object.fromEntries(measured.map(sample => [sample.id, sample.productGroup])),
         ...approvalReport(),
@@ -1571,7 +1571,7 @@ export async function runCatalogue(
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
     await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped) + '\n## This run\n\n```text\n' + tallyText(tally) + '\n```\n');
     await atomic(root, 'preflight.json', ready.rows);
-    await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => {
+    await writeBatchTriage(root, 'Catalog Preparation', result.rows.map(row => {
       const snapshot = result.listingSnapshots[row.listingSnapshotSha256];
       const sku = typeof snapshot?.sku === 'string' && snapshot.sku.trim() ? snapshot.sku.trim() : row.listingId;
       const url = typeof row.url === 'string' && row.url.trim() ? row.url.trim() : null;
@@ -1621,8 +1621,8 @@ export async function runCatalogue(
     const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
     try { await cleanupStage('batch lock release', release, log); } catch (error) { cleanupErrors.push(error); }
     if (cleanupErrors.length) {
-      if (primaryFailure) log('Catalogue cleanup failed: ' + cleanupErrors.map(message).join('; '));
-      else cleanupFailure = new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
+      if (primaryFailure) log('Catalog cleanup failed: ' + cleanupErrors.map(message).join('; '));
+      else cleanupFailure = new AggregateError(cleanupErrors, 'Catalog cleanup failed');
     }
   }
   // Thrown after the finally block (not inside it): a cleanup failure surfaces only when the run itself succeeded.
