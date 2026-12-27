@@ -155,6 +155,6 @@ const work = async () => {
     } catch (error) { console.log(`${task.id}: NOT RUN ${String(error).slice(0, 300)}`); }
   }
 };
-await Promise.all(Array.from({ length: Math.min(3, Number(option('--at-once', '3'))) }, work));
+await Promise.all(Array.from({ length: Math.min(process.argv.includes('--prove') ? 8 : 3, Number(option('--at-once', '3'))) }, work));
 await bench.close();
 if (results.length > 0) console.log(`\n${table(results.sort((a, b) => chosen.findIndex((t) => t.id === a.id) - chosen.findIndex((t) => t.id === b.id)))}`);

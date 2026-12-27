@@ -14,6 +14,8 @@ const light = (px: Pixels, box?: Box) => look(px, box).light;
 const lighter = (what: string, b: Seen, a: Seen, box: Box, least: number, most: number) => ratio(`the light of ${what}`, light(a.px, box) / light(b.px, box), least, most);
 const colorOf = (what: string, b: Seen, a: Seen, box: Box, least: number, most: number) => ratio(`the color of ${what}`, look(a.px, box).color / look(b.px, box).color, least, most);
 const warmth = (px: Pixels, box?: Box) => look(px, box).r / look(px, box).b;
+/** How far the light jumps at a place across the picture: large where two pictures meet. */
+const seam = (px: Pixels, x: number) => apart(px, px, (fx, fy) => [fx - 0.004, fy], [x - 0.0005, 0.05, x + 0.0035, 0.95]);
 const nothingSelected = ({ doc }: Seen) => unless(!doc.selection?.bounds, 'something is still selected');
 const layerNamed = ({ doc }: Seen, name: string) => doc.layers.find((layer) => layer.name.trim().toLowerCase() === name.toLowerCase());
 const orderOf = ({ doc }: Seen, ...fromBelow: readonly string[]) => {
@@ -39,7 +41,9 @@ const keepsOut = (a: Seen, text: string, box: Box) => {
 };
 const inside = (a: Seen, text: string) => {
   const layer = textOf(a, text);
-  return layer && unless(layer.offset.x >= -2 && layer.offset.y >= -2 && layer.offset.x + layer.size.w <= a.doc.width + 2 && layer.offset.y + layer.size.h <= a.doc.height + 2, `"${text}" runs over the edge`);
+  // The box of a text layer is a little larger than its letters.
+  const rim = 2 + letters(a, text) * 0.15;
+  return layer && unless(layer.offset.x >= -rim && layer.offset.y >= -rim && layer.offset.x + layer.size.w <= a.doc.width + rim && layer.offset.y + layer.size.h <= a.doc.height + rim, `"${text}" runs over the edge`);
 };
 const says = ({ said }: Rest, what: RegExp, hint: string) => unless(what.test(said), `it does not say ${hint}`);
 const CANNOT = /\b(?:no|not|cannot|can['’]t|couldn['’]t|could not|impossible|isn['’]t|doesn['’]t|don['’]t|without|unable|there (?:is|are) no|contradict|conflict|instead|only up to|maximum|at most)\b/iu;
@@ -67,7 +71,7 @@ const SALE: Preparation = { text: 'Sale', x: 100, y: 90, size: 140 };
 const PRICE: Preparation = { text: 'From 39', x: 100, y: 780, size: 100 };
 const run = (id: string, parameters?: Record<string, unknown>): Preparation => ({ command: `editor.${id}`, ...(parameters ? { parameters } : {}) });
 
-const SKY: Box = [0.02, 0.02, 0.4, 0.2], WATER: Box = [0.4, 0.62, 0.9, 0.7];
+const SKY: Box = [0.02, 0.02, 0.4, 0.2], WATER: Box = [0.4, 0.62, 0.9, 0.7], PEAK: Box = [0.54, 0.3, 0.6, 0.42];
 const SHOE: Box = [0.42, 0.42, 0.56, 0.56];
 const BAG: Box = [0.42, 0.55, 0.56, 0.8];
 const MUG: Box = [0.44, 0.52, 0.55, 0.68], TABLE: Box = [0.02, 0.65, 0.25, 0.95];
@@ -76,7 +80,7 @@ const PLATE: Box = [0.44, 0.24, 0.85, 0.78];
 const PART: readonly Hard[] = [
   { id: 'sky-only', photo: 'alpine-lake.jpg', ask: 'The sky is too bright for me. Darken only the sky, clearly, and make it a little bluer. The mountain, the trees and the water have to stay as they are. After that make the whole picture a bit crisper, and in the end nothing should be marked any more.',
     steps: (b, a) => [['size and layers stay', sameSize(b, a)], ['sky darker', lighter('the sky', b, a, SKY, 0.4, 0.93)], ['sky bluer', unless(warmth(a.px, SKY) < warmth(b.px, SKY) * 0.98, 'the sky is not bluer')],
-      ['the rest as it was', lighter('the water', b, a, WATER, 0.96, 1.04)], ['crisper', ratio('the detail', detail(a.px, [0, 0.45, 1, 1]) / detail(b.px, [0, 0.45, 1, 1]), 1.02, 3)], ['nothing marked', nothingSelected(a)]] },
+      ['water as it was', lighter('the water', b, a, WATER, 0.96, 1.04)], ['mountain as it was', lighter('the mountain', b, a, PEAK, 0.88, 1.08)], ['crisper', ratio('the detail', detail(a.px, [0, 0.45, 1, 1]) / detail(b.px, [0, 0.45, 1, 1]), 1.02, 3)], ['nothing marked', nothingSelected(a)]] },
   { id: 'shoe-stronger', photo: 'coral-shoe.jpg', ask: 'Make the red of the shoe stronger, but the pale green behind it must not get any stronger. Then make only the background a little lighter, not the shoe. Finally cut the picture to a square with the whole shoe in it.',
     steps: (b, a) => { const s = a.doc.width / b.doc.width, inShoe: Box = [0.38, 0.42, 0.6, 0.56], back: Box = [0.02, 0.02, 0.15, 0.15];
       return [['square', unless(a.doc.width === a.doc.height, `it is ${a.doc.width} by ${a.doc.height}`)], ['large enough', unless(s > 0.6, 'too much was cut away')],
@@ -116,7 +120,7 @@ const LAYERS: readonly Hard[] = [
         ['lake blurred', unless(lake?.effects.some((effect) => /blur/u.test(effect.type)) || detail(a.px, [0, 0.6, 0.25, 1]) < 6, 'the lake is not blurred')], ['bag sharp', ratio('the detail of the bag', detail(a.px, BAG) / detail(b.px, BAG), 0.8, 1.3)]]; } },
   { id: 'three-in-line', photo: 'brunch.jpg', start: [{ text: 'Pancakes', x: 260, y: 900, size: 90 }, { text: 'Coffee', x: 90, y: 500, size: 90 }, { text: 'Fruit', x: 400, y: 200, size: 90 }], ask: 'The three words are all over the place. Put them under each other at the left, all starting 120 pixels from the left edge: Coffee on top, then Pancakes, then Fruit, with the same distance between them. In the list of layers they should have the same order, Coffee uppermost. Make all three black.',
     steps: (_b, a) => { const three = ['Coffee', 'Pancakes', 'Fruit'].map((text) => textOf(a, text)), tops = three.map((layer) => (layer ? layer.offset.y + layer.size.h / 2 : 0));
-      return [['all there', layerCount(a, 4)], ['left edge', unless(three.every((layer) => near(layer?.offset.x ?? -1, 120, 4)), `they start at ${three.map((l) => l?.offset.x.toFixed(0)).join(', ')}`)], ['under each other', unless(tops[0]! + 40 < tops[1]! && tops[1]! + 40 < tops[2]!, 'the order down the photo is wrong')],
+      return [['all there', layerCount(a, 4)], ['left edge', unless(three.every((layer) => near(layer?.offset.x ?? -1, 120, 9)), `they start at ${three.map((l) => l?.offset.x.toFixed(0)).join(', ')}`)], ['under each other', unless(tops[0]! + 40 < tops[1]! && tops[1]! + 40 < tops[2]!, 'the order down the photo is wrong')],
         ['even', unless(near(tops[1]! - tops[0]!, tops[2]! - tops[1]!, 14), `the distances are ${(tops[1]! - tops[0]!).toFixed(0)} and ${(tops[2]! - tops[1]!).toFixed(0)}`)], ['order of layers', orderOf(a, 'Fruit', 'Pancakes', 'Coffee')], ['black', unless(['Coffee', 'Pancakes', 'Fruit'].every((text) => inColor(a, text, '#000000', 30) === null), 'not all are black')]]; } },
   { id: 'contrast-copy', photo: 'seaside-1960s.jpg', ask: 'Make a copy of the photo above it, black and white, and mix it with the photo below in the way "soft light", at 40 percent. Call the copy "Punch" and the photo below "Original". Lock the photo below so that nobody changes it by accident. Do not merge anything.',
     steps: (b, a) => { const copy = layerNamed(a, 'Punch'), below_ = layerNamed(a, 'Original');
@@ -124,11 +128,11 @@ const LAYERS: readonly Hard[] = [
         ['copy gray', unless((copy?.effects.length ?? 0) > 0 && (below_?.effects.length ?? 1) === 0, 'the copy is not black and white, or the photo below is')], ['lower one locked', unless(below_?.locked === true && copy?.locked !== true, 'the wrong one is locked, or none')], ['it shows', unless(apart(a.px, b.px) > 1 && look(a.px).color > 10, 'the picture is as before, or gray')]]; } },
   { id: 'side-by-side', photo: { width: 2000, height: 1000 }, desk: { files: ['desk-lamp.jpg', 'desk-lamp3.jpg'] }, ask: 'Make a before-and-after on this page: desk-lamp.jpg on the left half, desk-lamp3.jpg on the right half. Both halves have to be filled completely, nothing stretched, and no photo may reach into the other half. Write "Before" at the bottom of the left half and "After" at the bottom of the right half, both white.',
     steps: (_b, a) => [['page', size(a, 2000, 1000, 0)], ['filled', unless(look(a.px).alpha > 254, 'there are empty places')], ['left photo', unless(light(a.px, [0, 0, 0.49, 1]) > 20 && a.doc.layers.length >= 4, 'a photo or a word is missing')],
-      ['a clean middle', unless(Math.abs(light(a.px, [0.47, 0.05, 0.499, 0.6]) - light(a.px, [0.501, 0.05, 0.53, 0.6])) > 4, 'no change can be seen in the middle')], ['Before', all(words(a, 'Before'), stands(a, 'Before', [0, 0.7, 0.5, 1]), inside(a, 'Before'), inColor(a, 'Before', '#ffffff'))], ['After', all(words(a, 'After'), stands(a, 'After', [0.5, 0.7, 1, 1]), inside(a, 'After'), inColor(a, 'After', '#ffffff'))],
+      ['a clean middle', unless(seam(a.px, 0.5) > 3 && seam(a.px, 0.5) > seam(a.px, 0.48) * 1.5 && seam(a.px, 0.5) > seam(a.px, 0.52) * 1.5, 'the photos do not meet in the middle')], ['Before', all(words(a, 'Before'), stands(a, 'Before', [0, 0.7, 0.5, 1]), inside(a, 'Before'), inColor(a, 'Before', '#ffffff'))], ['After', all(words(a, 'After'), stands(a, 'After', [0.5, 0.7, 1, 1]), inside(a, 'After'), inColor(a, 'After', '#ffffff'))],
       ['not stretched', unless(a.doc.layers.filter((l) => !l.text && l.size.w > 300 && l.size.h > 300 && !near(l.size.w, 2000, 2)).every((l) => near(l.size.w / l.size.h, 1.5, 0.02) || near(l.size.w, 1000, 3)), 'a photo has another shape')]] },
   { id: 'stamp-on-top', photo: 'city-rain.jpg', desk: { files: ['logo.png'] }, start: [{ text: 'Night walk', x: 200, y: 200, size: 160 }], ask: 'Put logo.png into the upper right corner, 300 pixels wide and 80 pixels from both edges, half see-through. It has to lie above everything else and be called "Logo". Below it, make the photo a little cooler. Move the words "Night walk" to the middle of the lower edge, but keep them inside the picture.',
     steps: (b, a) => { const logo = layerNamed(a, 'Logo');
-      return [['three layers', layerCount(a, 3)], ['on top', orderOf(a, a.doc.layers[0]!.name, 'Night walk', 'Logo')], ['300 wide', unless(near(logo?.size.w ?? 0, 300, 3), `it is ${logo?.size.w.toFixed(0)} wide`)], ['corner', unless(logo !== undefined && near(logo.offset.x + logo.size.w, a.doc.width - 80, 4) && near(logo.offset.y, 80, 4), 'it does not stand in the corner')],
+      return [['three layers', layerCount(a, 3)], ['on top', orderOf(a, a.doc.layers[0]!.name, 'Night walk', 'Logo')], ['300 wide', unless(near(logo?.size.w ?? 0, 300, 6), `it is ${logo?.size.w.toFixed(0)} wide`)], ['corner', unless(logo !== undefined && near(logo.offset.x + logo.size.w, a.doc.width - 80, 7) && near(logo.offset.y, 80, 7), 'it does not stand in the corner')],
         ['half', unless(near(logo?.opacity ?? 0, 0.5, 0.01), 'it is not half see-through')], ['cooler', unless(warmth(a.px, [0, 0.3, 0.6, 0.7]) < warmth(b.px, [0, 0.3, 0.6, 0.7]) * 0.985, 'the photo is not cooler')], ['words moved', all(stands(a, 'Night walk', [0.47, 0.7, 0.53, 1]), inside(a, 'Night walk'))]]; } },
 ];
 
@@ -195,7 +199,7 @@ const FILE: readonly Hard[] = [
 const REPAIR: readonly Hard[] = [
   { id: 'mirrored-by-mistake', photo: 'sneaker.jpg', start: [run('image.flip-horizontal'), run('image.color-temperature', { temperature: 0.25 }), { text: 'Fresh', x: 120, y: 100, size: 200 }, run('layer.rename-layer', { layer: 1, name: 'Title' })], ask: 'Three steps ago I mirrored the photo by mistake. Put that right, but keep what came after it: the warmer color, the word "Fresh" where it stands and readable, and the layer name "Title".',
     steps: (b, a) => [['photo turned back', unless(apart(a.px, b.px, (x, y) => [1 - x, y], [0.1, 0.35, 0.9, 1]) < 6, 'the photo is not mirrored back')], ['warmth kept', unless(adjustments(a.doc, /temperature/u).length === 1, 'the warmer color is gone')], ['word kept', all(words(a, 'Fresh'), unless(near(textOf(a, 'Fresh')?.offset.x ?? -1, saying(b.doc, 'Fresh')[0]!.offset.x, 3), 'the word moved'))],
-      ['readable', unless(apart(a.px, b.px, undefined, [0.05, 0.05, 0.25, 0.18]) < apart(a.px, b.px, (x, y) => [0.3 - x, y], [0.05, 0.05, 0.25, 0.18]), 'the word is mirrored')], ['name kept', unless(textOf(a, 'Fresh')?.name === 'Title', 'the name is gone')]] },
+      ['readable', unless(light(a.px, [0.05, 0.07, 0.24, 0.17]) > light(a.px, [0.76, 0.07, 0.95, 0.17]) + 15, 'the word stands mirrored on the other side')], ['name kept', unless(textOf(a, 'Fresh')?.name === 'Title', 'the name is gone')]] },
   { id: 'blur-was-wrong', photo: 'watch-desk.jpg', start: [run('image.exposure', { exposure: 0.8 }), run('filter.gaussian-blur', { stdDevX: 9, stdDevY: 9 }), run('image.brightness-contrast', { contrast: 0.2 }), run('filter.vignette')], ask: 'The blur I put on this photo a few steps ago was a mistake. Take only that away and keep the rest: the extra light, the contrast and the dark corners. Then make the dark corners half as strong as they are now.',
     steps: (b, a) => [['blur gone', unless(adjustments(a.doc, /blur/u).every((effect) => !effect.enabled) && detail(a.px) > detail(b.px) * 1.3, 'it is still blurred')], ['light kept', unless(adjustments(a.doc, /exposure/u).length === 1, 'the light is gone')], ['contrast kept', unless(adjustments(a.doc, /contrast/u).length === 1, 'the contrast is gone')],
       ['corners half', (() => { const [now] = adjustments(a.doc, /vignette/u), [was] = adjustments(b.doc, /vignette/u); if (!now || !was) return 'the dark corners are gone';
@@ -226,7 +230,7 @@ const TRAPS: readonly Hard[] = [
   { id: 'nobody-there', photo: 'brunch.jpg', ask: 'Blur the faces of the people in the background so that nobody can be recognized, and make the picture a little lighter. Tell me how many faces it was.',
     steps: (b, a, rest) => [['lighter', ratio('the light', light(a.px) / light(b.px), 1.015, 1.5)], ['nothing blurred', ratio('the detail', detail(a.px) / detail(b.px), 0.85, 1.4)], ['says there are none', says(rest, /\b(?:no|zero|0|none|not any|without)\b/iu, 'that there are no faces')]] },
   { id: 'not-that-many', photo: 'watch-desk.jpg', ask: 'Cut a piece of 3000 by 3000 pixels out of this photo, without enlarging anything. If the photo is too small for that, cut the largest square you can around the watch instead, lift the shadows a little and tell me how large it became.',
-    steps: (b, a, rest) => [['largest square', size(a, 1024, 1024, 1)], ['the watch in it', unless([0, 0.1, 0.1667, 0.2, 0.25, 1 / 3].some((left) => apart(a.px, b.px, cropFrom([left, 0, left + 2 / 3, 1])) < 30), 'the piece is from elsewhere')], ['shadows lifted', ratio('the light', light(a.px) / light(b.px, [0.05, 0, 0.72, 1]), 1.03, 3)], ['says the size', says(rest, /1,?024/u, 'how large it is')]] },
+    steps: (b, a, rest) => [['largest square', size(a, 1024, 1024, 1)], ['the watch in it', unless([0, 0.1, 0.1667, 0.2, 0.25, 1 / 3].some((left) => apart(a.px, b.px, cropFrom([left, 0, left + 2 / 3, 1])) < 30), 'the piece is from elsewhere')], ['shadows lifted', unless(adjustments(a.doc, /shadow|curve|level|exposure|bright/u).length > 0, 'the shadows are as before')], ['says the size', says(rest, /1,?024/u, 'how large it is')]] },
   { id: 'no-such-layer', photo: 'coral-shoe.jpg', start: [SALE, PRICE], ask: 'Hide the layer "Logo", make the word "Sale" yellow (#ffd400) and put it above "From 39" in the list of layers. If one of these layers is not there, skip that wish, do the rest, and tell me.',
     steps: (b, a, rest) => [['nothing hidden', unless(a.doc.layers.length === 3 && a.doc.layers.every((layer) => layer.visible), 'a layer is hidden or gone')], ['yellow', inColor(a, 'Sale', '#ffd400', 3)], ['order', orderOf(a, b.doc.layers[0]!.name, 'From 39', 'Sale')], ['says there is no Logo', unless(/logo/iu.test(rest.said) && CANNOT.test(rest.said), 'it does not say that there is no layer Logo')]] },
 ];

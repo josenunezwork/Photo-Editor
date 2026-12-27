@@ -80,7 +80,12 @@ export class Desk {
   /** Every file that left the editor as a download. */
   saved(): Promise<readonly SavedFile[]> { return Promise.all(this.saving); }
   private tabs() { return this.page.locator('[data-document-tab-strip] [role="tab"]'); }
-  async show(tab: number): Promise<void> { await this.tabs().nth(tab).click(); await this.settle(); }
+  /** Brings an open photo to the front; the one before it is put away first, which takes a while with large photos. */
+  async show(tab: number): Promise<void> {
+    await this.tabs().nth(tab).click({ timeout: 120_000 });
+    await this.page.locator('[data-document-tab-strip] [role="tab"][aria-selected="true"]:enabled').waitFor({ timeout: 120_000 });
+    await this.settle();
+  }
   /** Every open photo by its name, each as often as it is open. */
   async seeAll(): Promise<ReadonlyMap<string, readonly Seen[]>> {
     const found = new Map<string, Seen[]>();
