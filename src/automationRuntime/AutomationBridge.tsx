@@ -232,6 +232,7 @@ export interface GimpshopAutomationApi {
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
     outcome: import('@/lib/automation/recipe/editorCommands').EditorCommandOutcomeV1;
+    reason?: string;
     receipt: unknown;
     status: AutomationEditorStatus;
     statusBefore: AutomationEditorStatus;

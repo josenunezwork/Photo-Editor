@@ -47,6 +47,8 @@ done.outcome; // 'completed'
 await editor.runEditorCommand({ id: 'editor.edit.undo' });
 ```
 
+A search puts the best named command first. When no command has all the words, you get those that have most of them.
+
 Find, read, run: this works for every command of the menus. What you read in the second step:
 
 | Field | Means |
@@ -63,7 +65,7 @@ What you get back in `outcome`:
 | `completed` | The change is there |
 | `invoked` | It started and something changed, but the editor cannot say whether it has finished |
 | `opened-ui` | A window is open and waits for a person |
-| `unverified` | It ran, and the editor saw no change. Look before you go on |
+| `unverified` | It ran, and the editor saw no change. `reason` says why, when the editor knows. Look before you go on |
 
 A refused command throws an error. Its message says why, and its `code` is one of a fixed list, such as `params-invalid`,
 `input-required` or `command-disabled`.
@@ -181,6 +183,8 @@ browser take none.
 - **One list declares every command:** `src/lib/automation/recipe/commandManifest.ts`. The page's functions, the events, the
   box, the endpoint and the agent kit all come from it. A new menu command reaches programs by itself, and
   `npm run agent:parity:check` asks for a decision about it.
+- **How well a program manages:** `scripts/agent-exam/run.ts` gives sixty wishes to an AI program that has only these commands, and
+  looks at the photo afterwards. It is run by hand; how, stands at its top.
 - **Do not edit what is generated:** `docs/generated/` and `automation-agent-kit/`. Run `npm run automation:manifest` and
   `npm run automation:agent-kit`; `npm run automation:artifacts:check` compares.
 - **Why it is built this way:** [the endpoint for other programs](adr/0015-mcp-companion-endpoint.md),

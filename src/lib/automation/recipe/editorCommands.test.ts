@@ -121,6 +121,16 @@ describe('editor automation commands', () => {
     expect(listAutomationEditorCommands(sources, { includeDisabled: false }).commands).toHaveLength(1);
   });
 
+  it('puts the best named command first, and finds the nearest when no command has every word', () => {
+    const named = (group: string, title: string, keywords = '') => command({ automation: editorCommandAutomationMeta(group, title), group, keywords, title });
+    const sources = [named('File', 'Try Sample', 'text demo'), named('Layer', 'Add Text Layer'), named('Layer', 'Rename Layer')];
+    const found = (query: string) => listAutomationEditorCommands(sources, { query }).commands.map(({ title }) => title);
+
+    expect(found('text')).toEqual(['Add Text Layer', 'Try Sample']);
+    expect(found('layer properties')).toEqual(['Add Text Layer', 'Rename Layer']);
+    expect(found('email')).toEqual([]);
+  });
+
   it('blocks disabled, dialog, and confirmation-gated execution until explicitly allowed', () => {
     const dialog = command({
       automation: editorCommandAutomationMeta('File', 'Export As', { requiresInput: true }),

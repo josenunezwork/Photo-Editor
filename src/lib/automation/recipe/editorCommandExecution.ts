@@ -98,15 +98,35 @@ export function editorCommandDescriptor(source: EditorCommandSource): Automation
   };
 }
 
-function matchesQuery(command: AutomationEditorCommand, query: string): boolean {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-
-  if (tokens.length === 0) {
-    return true;
+/** How well a command answers the words: its name before its menu and its keywords. 0 when it has none of them. */
+function queryFit(command: AutomationEditorCommand, tokens: readonly string[]): { readonly found: number; readonly fit: number } {
+  const title = command.title.toLowerCase(), names = title.split(/[^a-z0-9]+/);
+  const rest = [command.id, command.group, command.keywords ?? ''].join(' ').toLowerCase();
+  let found = 0, fit = title === tokens.join(' ') ? 1 : 0;
+  for (const token of tokens) {
+    const worth = names.includes(token) ? 3 : title.includes(token) ? 2 : rest.includes(token) ? 1 : 0;
+    found += worth > 0 ? 1 : 0;
+    fit += worth;
   }
+  return { found, fit };
+}
 
-  const haystack = [command.id, command.title, command.group, command.keywords ?? ''].join(' ').toLowerCase();
-  return tokens.every((token) => haystack.includes(token));
+/** The commands that have every word, best named first; when none has, those that have most of them. */
+function answerQuery(commands: readonly AutomationEditorCommand[], query: string): readonly AutomationEditorCommand[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return commands;
+  const rated = commands.map((command) => ({ command, ...queryFit(command, tokens) }));
+  const most = rated.reduce((best, { found }) => Math.max(best, found), 0);
+  return most === 0 ? [] : rated.filter(({ found }) => found === most).sort((a, b) => b.fit - a.fit).map(({ command }) => command);
+}
+
+/** The values a command takes, as a program must give them. */
+function describeParameters(specs: readonly EditorCommandParamSpec[]): string {
+  return specs.map((spec) => spec.name + ' (' + (
+    spec.kind === 'number' ? (spec.integer ? 'whole number ' : 'number ') + spec.min + ' to ' + spec.max
+      : spec.kind === 'enum' ? 'one of ' + spec.options.join(', ')
+        : spec.kind === 'color' ? 'color such as #1f3a5f, in small letters' : 'true or false'
+  ) + ')').join(', ');
 }
 
 export function listAutomationEditorCommands(
@@ -118,11 +138,10 @@ export function listAutomationEditorCommands(
   const query = request.query ?? '';
   const includeDisabled = request.includeDisabled ?? true;
   const limit = Math.max(1, Math.min(500, Math.round(request.limit ?? 60)));
-  const filtered = descriptors.filter((command) => (
+  const filtered = answerQuery(descriptors.filter((command) => (
     (includeDisabled || command.enabled)
     && (group.length === 0 || command.group.toLowerCase() === group)
-    && matchesQuery(command, query)
-  ));
+  )), query);
 
   return {
     commands: filtered.slice(0, limit),
@@ -182,7 +201,8 @@ export function prepareEditorCommandExecution(
     const specs = found.descriptor.parameters;
 
     if (!specs) {
-      errors.push(found.descriptor.title + ' does not accept parameters. Run it with allowUi so a human can complete it.');
+      // A command with a window says so below, whether or not values came with it.
+      if (!found.descriptor.requiresInput) errors.push(found.descriptor.title + ' takes no values, and nothing was changed. Without parameters it runs with its starting settings; some adjustments start at 0 and change nothing until a person moves a slider, so look at the photo afterwards.');
       refusals.push('params-not-declared');
     } else {
       const parsed = parseEditorCommandParameters(specs, request.parameters);
@@ -190,20 +210,24 @@ export function prepareEditorCommandExecution(
       if (parsed.ok) {
         parameters = parsed.value;
       } else {
-        errors.push(found.descriptor.title + ' refused the supplied parameters (' + parsed.code + '). Preview the command to read its parameters schema; values are never clamped.');
+        errors.push('Nothing was changed: a value is missing, unknown or outside its limits; none is corrected.'
+          // A command with a window lists its values in the sentence below.
+          + (found.descriptor.requiresInput ? '' : ' ' + found.descriptor.title + ' needs all of these values: ' + describeParameters(specs) + '.'));
         refusals.push(parsed.code);
       }
     }
   }
 
   if (found.descriptor.requiresInput && parameters === null && request.allowUi !== true) {
-    errors.push(found.descriptor.title + ' opens a visible dialog. Set allowUi to true only when a human can complete it.');
+    errors.push(found.descriptor.parameters
+      ? found.descriptor.title + ' runs without a window when you give all of these values: ' + describeParameters(found.descriptor.parameters) + '.'
+      : found.descriptor.title + ' takes no values: it opens a window that only a person can fill in. Nothing was changed. Look for another command that does the same, or leave this step to the person (allowUi: true only when one sits there).');
     refusals.push('input-required');
   }
   // Deliberately independent of `parameters`: knowing *what* to run has never
   // been permission to run it.
   if (found.descriptor.requiresConfirmation && request.confirmed !== true) {
-    errors.push(found.descriptor.title + ' has a ' + found.descriptor.sideEffect + ' side effect. Preview it, then set confirmed to true.');
+    errors.push(found.descriptor.title + (found.descriptor.sideEffect === 'destructive' ? ' deletes, cuts or flattens something' : ' reaches outside the editor') + ', so the person must say yes first. Nothing was changed. Ask them, then run it with confirmed: true.');
     refusals.push('confirmation-required');
   }
 
