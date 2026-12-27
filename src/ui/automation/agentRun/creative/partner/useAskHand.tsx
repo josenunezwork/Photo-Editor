@@ -8,9 +8,12 @@ import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askHandName, createAskHand, type AskHandHost, type AskHandMemory } from './askHandControl';
 import { ASK_HAND_COPY as COPY } from './askHandCopy';
+import { createAskNumbers } from './askNumbersControl';
+import { ASK_NUMBERS_COPY } from './askNumbersCopy';
 import type { AskMessage } from './askPresentationTypes';
 import { nextAskMessageId, settleAskMessages } from './askSessionMessages';
 import { askTurnKey } from './askTurnFate';
@@ -18,6 +21,8 @@ import { recordAskKeepCommand, rememberAskKeepReceipt } from './host/askDocument
 
 const AskHandTurn = retryableSurface(async () => ({ default: (await import('./AskHandTurn')).AskHandTurn }), 'Ask by hand', 'inline');
 const AskHandOnPhoto = retryableSurface(async () => ({ default: (await import('./AskHandTurn')).AskHandOnPhoto }), 'Strokes on the photo', 'inline');
+const AskNumbersTurn = retryableSurface(async () => ({ default: (await import('./AskNumbers')).AskNumbersTurn }), 'Numbered places', 'inline');
+const AskNumbersOnPhoto = retryableSurface(async () => ({ default: (await import('./AskNumbers')).AskNumbersOnPhoto }), 'Numbers on the photo', 'inline');
 
 /** The canvas has drawn the kept photo before Ask reads it again. */
 const TAKE_UP_AFTER_MS = 250;
@@ -71,6 +76,10 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     },
   };
   const [hand] = useState(() => createAskHand(() => hostRef.current)), view = useSyncExternalStore(hand.subscribe, hand.getView);
+  // Without a model a person clicks the place that the app found (`askNumbersControl.ts`).
+  const [numbers] = useState(() => createAskNumbers(() => ({ ...hostRef.current, onStep: (command) => { handSteps.add(command); } }))), found = useSyncExternalStore(numbers.subscribe, numbers.getView);
+  useEffect(() => numbers.leave, [numbers, photo, onePhoto]);
+  const numbered = (words: string): boolean => onePhoto && provider === null && !view.rows && generalImageConnection.get().phase !== 'connected' && numbers.takes(words);
   useEffect(() => {
     if (photo.hand) void hand.enter(photo.hand);
     return () => { photo.hand = hand.leave(); };
@@ -139,19 +148,22 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     event.preventDefault();
     event.stopPropagation();
   };
-  const reply: ReactNode = mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
+  const pointing = !mine && found.turn !== null && found.turn.id === latest?.id && found.turn.words === latest.text, looking = pointing && found.show === 'looking';
+  const reply: ReactNode = pointing && !looking ? <Suspense fallback={null}><AskNumbersTurn numbers={numbers} view={found} /></Suspense> : mine && !working && (view.show !== 'ended' && view.show !== 'away' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {
     /** Whether Send leads to the hand for these words. */
-    takes: (words: string): boolean => hand.takes(words, provider),
+    takes: (words: string): boolean => hand.takes(words, provider) || numbered(words),
     /** Words about the strokes on the photo, or a new wish for the hand; false leaves them to the rest of Ask. */
-    hears: (words: string): boolean => hand.hears(words, provider),
-    start: (words: string): void => { if (provider) hand.start(words, provider); },
+    hears: (words: string): boolean => numbers.hears(words) || hand.hears(words, provider),
+    start: (words: string): void => { if (provider) hand.start(words, provider); else if (numbered(words)) numbers.start(words); },
     /** The turn stands under the person's words, so Ask's own line, offers and refusals from before step aside. */
-    turn: mine ? { reply, strokes: onPhoto, undoes: onPhoto || view.show === 'kept' } : null,
+    turn: pointing ? { reply, strokes: found.show === 'open', undoes: true } : mine ? { reply, strokes: onPhoto, undoes: onPhoto || view.show === 'kept' } : null,
     /** Discard was a slip: Ask's own Bring Back, on the discarded turn. */
     discarded: mine && view.show === 'away' ? { onBringBack: () => { void hand.bringBack(); } } : null,
-    running: working ? { id: view.turn!.id, text: view.turn!.words, line: COPY.working[view.stage ?? 'looking'], onStop: hand.stop } : null,
-    onPhoto: onPhoto ? <Suspense fallback={null}><AskHandOnPhoto hand={hand} view={view} /></Suspense> : null,
+    running: working ? { id: view.turn!.id, text: view.turn!.words, line: COPY.working[view.stage ?? 'looking'], onStop: hand.stop }
+      : looking ? { id: found.turn!.id, text: found.turn!.words, line: ASK_NUMBERS_COPY.fault[found.what].looking, onStop: numbers.close } : null,
+    onPhoto: onPhoto ? <Suspense fallback={null}><AskHandOnPhoto hand={hand} view={view} /></Suspense>
+      : found.show === 'open' ? <Suspense fallback={null}><AskNumbersOnPhoto numbers={numbers} view={found} /></Suspense> : null,
     onKeyDownCapture,
   };
 }
