@@ -16,8 +16,9 @@ import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/mod
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
+import { shouldYieldAskSlice } from '@/lib/shell/askIdleScheduler';
 import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
+import { taskTurn } from './taskTurn';
 
 const STRIP_CHECK_PIXELS = 262_144;
 
@@ -53,7 +54,7 @@ async function runRowSlicesAsync<T>(
   shouldContinue?: () => boolean,
 ): Promise<T | null> {
   if (width * height > STRIP_CHECK_PIXELS) {
-    await yieldToAskInput(undefined, { preferMessageChannel: true });
+    await taskTurn();
     if (shouldContinue && !shouldContinue()) return null;
   }
   let sliceStart = performance.now();
@@ -63,7 +64,7 @@ async function runRowSlicesAsync<T>(
     const endRow = Math.min(height, y + rowsPerStep);
     runRows(prepared, y, endRow);
     if (endRow < height && shouldYieldAskSlice(sliceStart)) {
-      await yieldToAskInput(undefined, { preferMessageChannel: true });
+      await taskTurn();
       if (shouldContinue && !shouldContinue()) return null;
       sliceStart = performance.now();
     }

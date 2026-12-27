@@ -96,8 +96,6 @@ export function shouldYieldAskSlice(sliceStartMs: number, options?: AskSliceBudg
 export interface YieldToAskInputOptions {
   readonly background?: boolean;
   readonly preferSchedulerYield?: boolean;
-  /** Yields a normal task turn via `MessageChannel` to avoid `setTimeout(0)` 4 ms clamping and 1 s hidden-tab throttling. */
-  readonly preferMessageChannel?: boolean;
 }
 
 /**
@@ -110,27 +108,8 @@ export async function yieldToAskInput(
   options?: YieldToAskInputOptions,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
-  if (options?.preferMessageChannel === true && typeof MessageChannel !== 'undefined') {
-    return new Promise<boolean>(resolve => {
-      let settled = false;
-      const channel = new MessageChannel();
-      const finish = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener('abort', onAbort);
-        channel.port1.onmessage = null;
-        channel.port1.close();
-        channel.port2.close();
-        resolve(ok);
-      };
-      const onAbort = () => finish(false);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      channel.port1.onmessage = () => finish(!signal?.aborted);
-      channel.port2.postMessage(null);
-    });
-  }
   const background = options?.background === true;
-  const taskScheduler = !background && options?.preferSchedulerYield !== false && options?.preferMessageChannel !== true && !isAskUserTyping()
+  const taskScheduler = !background && options?.preferSchedulerYield !== false && !isAskUserTyping()
     ? readTaskScheduler()
     : null;
 

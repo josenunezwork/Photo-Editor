@@ -1,6 +1,6 @@
 import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { photoNameList } from '@/ui/projects/photoNameList';
+import { onlySoManyPhotosHere, photoNameList } from '@/ui/projects/photoNameList';
 import type { ConsistencyKind } from './consistencyFindings';
 
 const WHY: Partial<Record<ConsistencyKind, (many: boolean) => string>> = {
@@ -31,6 +31,6 @@ export const SET_MATCH_COPY = {
   few: 'A set needs four photos or more. For fewer, name the one to follow: “match them to the first photo”.',
   mixed: 'These photos stand on different backgrounds, so there is no one look to match. Name one photo to follow, or ask for “white background” first.',
   mixedPattern: 'That photo has a busy background, so the others cannot follow it. Name one on a plain background.',
-  noPattern: (count: number) => `There ${count === 1 ? 'is' : 'are'} only ${countNoun(count, 'photo')} here.`,
+  noPattern: onlySoManyPhotosHere,
   failed: 'The photos could not be measured. Nothing was changed.',
 } as const;

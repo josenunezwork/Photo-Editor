@@ -36,7 +36,7 @@ import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
-import { SET_MATCH_COPY } from '@/ui/projects/consistency/setMatchCopy';
+import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -854,7 +854,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // A named reference photo outside this set is refused before the lifecycle moment, keeping any open set intact.
       const refTarget = compiled.referenceLook?.target;
       if (refTarget && typeof refTarget === 'object' && (refTarget.ordinal < 1 || refTarget.ordinal > targetCount)) {
-        reply(SET_MATCH_COPY.noPattern(targetCount), false);
+        reply(onlySoManyPhotosHere(targetCount), false);
         return;
       }
       // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and

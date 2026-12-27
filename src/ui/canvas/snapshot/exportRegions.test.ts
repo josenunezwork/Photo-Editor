@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
-import * as askIdleScheduler from '@/lib/shell/askIdleScheduler';
+import * as taskTurns from './taskTurn';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask, type RectShape, type Selection } from '@/model/Selection';
@@ -713,15 +713,13 @@ describe('selected composite word-copy and strip-yielding copy', () => {
       return clock;
     });
     let pauses = 0;
-    const yieldSpy = vi.spyOn(askIdleScheduler, 'yieldToAskInput').mockImplementation(async () => {
+    vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
       pauses += 1;
       // Simulate an edit/selection change happening while the copy is paused between strips.
       document.selection = null;
-      return true;
     });
 
     const copied = await clipboardCopyPixels(compositor, document, 'selection');
-    expect(yieldSpy).toHaveBeenCalledWith(undefined, { preferMessageChannel: true });
     expect(pauses).toBeGreaterThanOrEqual(2);
     expect(copied).not.toBeNull();
     expect(copied!.region).toEqual({ x: 0, y: 0, w: width, h: height });
@@ -757,13 +755,11 @@ describe('selected composite word-copy and strip-yielding copy', () => {
       return clock;
     });
     let pauses = 0;
-    const yieldSpy = vi.spyOn(askIdleScheduler, 'yieldToAskInput').mockImplementation(async () => {
+    vi.spyOn(taskTurns, 'taskTurn').mockImplementation(async () => {
       pauses += 1;
-      return true;
     });
 
     const full = await selectedLayerPixelsToClipboardBufferAsync(layer, source, selection);
-    expect(yieldSpy).toHaveBeenCalledWith(undefined, { preferMessageChannel: true });
     expect(pauses).toBeGreaterThanOrEqual(2);
     expect(full?.data).toEqual(referenceSelectedLayerPixels(source, selection, { x: 0, y: 0, w: width, h: height }).data);
 
@@ -774,10 +770,4 @@ describe('selected composite word-copy and strip-yielding copy', () => {
     expect(pauses).toBe(2);
   });
 
-  it('yields via MessageChannel and respects AbortSignal when preferMessageChannel is set', async () => {
-    await expect(askIdleScheduler.yieldToAskInput(undefined, { preferMessageChannel: true })).resolves.toBe(true);
-    const controller = new AbortController();
-    controller.abort();
-    await expect(askIdleScheduler.yieldToAskInput(controller.signal, { preferMessageChannel: true })).resolves.toBe(false);
-  });
 });
