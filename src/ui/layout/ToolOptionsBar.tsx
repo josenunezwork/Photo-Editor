@@ -245,7 +245,7 @@ export function ToolOptionsBar() {
   const putTextOnPath = () => inlineTextDraftAdmission(actions).runEdit(() => {
     void import('@/lib/text/textOnPath').then((onPath) => {
       const path = drawnPath ? drawnPath.read() : pathLayer && onPath.pathOnPhoto(pathLayer);
-      const added = path && onPath.putTextOnPath(path, foregroundColor);
+      const added = path && onPath.putTextOnPath(path, foregroundColor, !drawnPath);
       if (!added) return;
       drawnPath?.clear();
       // Its words are chosen, so typing replaces them.
@@ -1451,7 +1451,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
-          {activeTool === 'pen' ? textOnPathButton : null}
+          {activeTool === 'pen' || framedShape ? textOnPathButton : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">
