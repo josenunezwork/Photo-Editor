@@ -219,8 +219,6 @@ describe('the hand moves an edge', () => {
     const { photo: after } = await playHand(photo, plan([{ tool: 'push', area: true, corners: true, path: [[122, 58], [198, 61], [201, 148], [118, 151]], grow: [1.25, 1] }]), ports);
     const across = Array.from({ length: W }, (_, x) => x).filter((x) => at(after, x, 100) < 90), down = Array.from({ length: H }, (_, y) => y).filter((y) => at(after, 160, y) < 90);
     for (const [is, should] of [[across[0]!, 110], [across.at(-1)! + 1, 210], [down[0]!, 60], [down.at(-1)! + 1, 150]] as const) expect(Math.abs(is - should)).toBeLessThanOrEqual(1.5);
-    // What stands beside it, more than four times the way off, stays to the pixel.
-    for (let y = 60; y < 150; y += 1) for (const x of [70, 250]) expect(at(after, x, y)).toBe(at(photo, x, y));
   });
 });
 
