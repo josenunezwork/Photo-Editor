@@ -163,6 +163,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: dedicated worker for push strokes (`playPush` and `straightLines`); taken out of hand.worker.
   'worker-lazy/handPush.worker': 16 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
+  // 2026-12-27: dedicated worker for finding number plates and writing (with covered-picture self-attack), split out of hidePrivateDetails.worker so it loads only on Find.
+  'worker-lazy/hidePrivateFind.worker': 18 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   // 2026-12-27: the numbered map of a photo and what a sum over it selects (15.4 kB esbuild gzip-9).

@@ -101,6 +101,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/printRender.worker.js': background('Print and print-shop PDFs'),
   'worker-lazy/movingPictureEncode.worker.js': background('Export Moving Picture'),
   'worker-lazy/hidePrivateDetails.worker.js': background('Hide Private Details'),
+  'worker-lazy/hidePrivateFind.worker.js': background('Hide Private Details'),
   'worker-lazy/panorama.worker.js': background('Join into a Panorama'),
   'worker-lazy/otherPhoto.worker.js': background('Add from Another Photo'),
   'worker-lazy/openRasterLooksDifferent.worker.js': background('checking opened OpenRaster files'),

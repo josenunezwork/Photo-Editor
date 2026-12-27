@@ -41,6 +41,8 @@ export interface HidePrivateRegion {
   readonly contours?: HidePrivateContours;
   /** Per-region random seed for fresh block disorder so nothing can be inverted back. */
   readonly seed: number;
+  /** True when the finder was not sure and wants the person to check this place before hiding it. */
+  readonly unsure?: boolean;
 }
 
 /** Name of the single layer created on Keep. */

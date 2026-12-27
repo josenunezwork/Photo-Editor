@@ -9,6 +9,7 @@ export const HIDE_PRIVATE_COPY = {
   ),
   stageHintIdle: 'Click a thing to hide it, or drag a box',
   stageHintSuggested: 'Click a dashed box to hide it, or press Hide All',
+  stageHintUnsure: 'Click a dashed box to hide it',
   stageHintHidden: 'Click a hidden area to show it again',
   nothingThere: 'Nothing found there. Drag a box over it.',
   findSection: 'Find on this device',
@@ -16,9 +17,14 @@ export const HIDE_PRIVATE_COPY = {
   hideAllButton: 'Hide All',
   clearButton: 'Clear',
   checkYourself: 'Look for yourself. It can miss some.',
-  found: (faces: number, plates: number, lines: number): string => {
+  found: (faces: number, plates: number, lines: number, toCheck = 0, checkedHidden = 0): string => {
     const things = [...count(faces, 'face', 'faces'), ...count(plates, 'number plate', 'number plates'), ...count(lines, 'line of writing', 'lines of writing')];
-    return things.length > 0 ? `Found ${things.join(', ')}.` : 'Nothing found.';
+    const check = count(toCheck, 'place to check', 'places to check')[0];
+    if (things.length > 0 && check) return `Found ${things.join(', ')}. ${check}.`;
+    if (things.length > 0) return `Found ${things.join(', ')}.`;
+    if (check) return `${check}.`;
+    if (checkedHidden > 0) return `${count(checkedHidden, 'place hidden', 'places hidden')[0]!}.`;
+    return 'Nothing found.';
   },
   noFaceFinder: 'Faces could not be checked automatically — drag a box over any faces.',
   styleSection: 'Style',
@@ -37,6 +43,7 @@ export const HIDE_PRIVATE_COPY = {
   keep: 'Keep',
   keepDisabledReason: 'Click or drag over something to hide first.',
   keepSuggestedReason: 'Click a dashed box or press Hide All first.',
+  keepUnsureReason: 'Click a dashed box or drag over something to hide first.',
   loadingPhoto: 'Reading photo…',
   finding: 'Looking…',
   hiding: 'Hiding…',
