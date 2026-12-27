@@ -780,6 +780,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/values/spokenWords.ts',
   'src/lib/command/values/startValues.ts',
   'src/lib/command/values/tableValues.ts',
+  'src/lib/command/values/textLayerWishes.ts',
   'src/lib/library/projectAskFixNote.ts',
   'src/lib/library/providerKeyMigration.ts',
   'src/lib/referenceImages/encodedImage.ts',

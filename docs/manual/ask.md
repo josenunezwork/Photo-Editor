@@ -42,6 +42,7 @@ moods.
 | Shape | "crop to a square", "crop to 4:5", "rotate it 3 degrees" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
 | The main thing in the photo | "brighten the subject", "make the subject pop" |
+| Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence. A mood changes light and color; it does not add a sun or rain.
 

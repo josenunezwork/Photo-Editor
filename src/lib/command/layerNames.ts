@@ -4,6 +4,7 @@ import type { Layer } from '@/model/Layer';
 import type { PaletteCommand } from './commandPaletteCore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { readLayerWish, withLayerNames, withVerbFirst } from './values/layerValues';
+import { isBakedInPhotoText, readTextLayerEdits, textLayerPreview, textLayersCalled } from './values/textLayerWishes';
 import { amountsInFigures } from './values/spokenFigures';
 
 /**
@@ -28,7 +29,7 @@ const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]
 const holds = (text: string, said: string): boolean => ` ${words(text).join(' ')} `.includes(` ${words(said).join(' ')} `);
 
 /** The layers that fit best, from the top; a whole name comes before a part of one, and a name before what a text says. */
-function layersCalled(page: LayerPage, said: string, saidLayer: boolean): Layer[] {
+function layersCalled(page: LayerPage, said: string, saidLayer: boolean, bakedInPhoto = false): Layer[] {
   const fromTop = [...page.layers].reverse();
   const plain = words(said).join(' ');
   if (!plain || !saidLayer && OF_THE_PHOTO.test(plain)) return [];
@@ -37,10 +38,11 @@ function layersCalled(page: LayerPage, said: string, saidLayer: boolean): Layer[
   const texts = open.filter(layer => layer.text);
   const readings: readonly (() => Layer[])[] = [
     () => open.filter(layer => words(layer.name.replace(/\.\w{3,4}$/u, '')).join(' ') === plain && !(TEXT_WORDS.test(plain) && texts.length > 1)),
-    () => TEXT_WORDS.test(plain) ? texts : [],
+    () => !bakedInPhoto && TEXT_WORDS.test(plain) ? texts : [],
     () => open.filter(layer => holds(layer.name, plain)),
     () => open.filter(layer => layer.text && holds(layer.text.content, plain)),
-    () => HEADLINE_WORDS.test(plain) && texts.length === 1 ? texts : [],
+    () => !bakedInPhoto && HEADLINE_WORDS.test(plain) && texts.length === 1 ? texts : [],
+    () => !bakedInPhoto ? textLayersCalled(page, plain) : [],
     () => saidLayer && /^(?:photo|image|picture|background)$/u.test(plain) && fromTop.at(-1)?.type === 'raster' ? fromTop.slice(-1) : [],
   ];
   for (const fits of readings) { const found = fits(); if (found.length > 0) return found; }
@@ -50,9 +52,10 @@ function layersCalled(page: LayerPage, said: string, saidLayer: boolean): Layer[
 interface Mention { readonly layers: readonly Layer[]; readonly verb: string; /** What follows the name. */ readonly rest: string; readonly sentence: string }
 
 function readMention(page: LayerPage, sentence: string): Mention | null {
+  const bakedInPhoto = isBakedInPhotoText(sentence);
   const effect = EFFECT_ON.exec(sentence);
   if (effect) {
-    const layers = layersCalled(page, effect[2]!.replace(/ layer$/u, ''), / layer$/u.test(effect[2]!));
+    const layers = layersCalled(page, effect[2]!.replace(/ layer$/u, ''), / layer$/u.test(effect[2]!), bakedInPhoto);
     if (layers.length > 0) return { layers, verb: 'effect', rest: '', sentence: `${sentence.slice(0, -effect[2]!.length).replace(/(?:the|my|our) $/u, '')}this layer` };
   }
   const start = VERB.exec(sentence);
@@ -63,7 +66,7 @@ function readMention(page: LayerPage, sentence: string): Mention | null {
     if (!AFTER_NAME.test(rest)) continue;
     const name = said.slice(0, length).join(' ');
     const saidLayer = / layer$/u.test(name);
-    const layers = layersCalled(page, saidLayer ? name.replace(/ layer$/u, '') : name, saidLayer);
+    const layers = layersCalled(page, saidLayer ? name.replace(/ layer$/u, '') : name, saidLayer, bakedInPhoto);
     // A look is an effect put on the layer: "make the logo look like a sticker".
     const look = start[1] === 'make' ? /^look like (.+)$/u.exec(rest)?.[1] : undefined;
     if (layers.length > 0) return { layers, verb: start[1]!, rest, sentence: look ? `put ${look} on this layer` : `${start[0].replace(/(?:the|my|our) $/u, '')}this layer ${rest}`.trim() };
@@ -134,7 +137,7 @@ function readAction(page: LayerPage, layer: Layer, { verb, rest, sentence }: Men
 }
 
 /** The words on the photo tell a person more than "Text 3" does. */
-const shownName = (layer: Layer): string => /^Text(?: \d+)?$/u.test(layer.name) && layer.text?.content.trim() ? layer.text.content.trim().replace(/\s+/gu, ' ') : layer.name;
+const shownName = (layer: Layer): string => layer.text?.content.trim() ? textLayerPreview(layer) : layer.name;
 const quoted = (layer: Layer): string => { const name = shownName(layer); return `“${name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name}”`; };
 /** Two layers may share one name; then where they lie tells them apart. */
 function nameAmong(layer: Layer, layers: readonly Layer[]): string {
@@ -155,22 +158,36 @@ export function readLayerCommandId(id: string): Readonly<{ commandId: string; la
   return at < 0 ? { commandId: id, layerId: null } : { commandId: id.slice(0, at), layerId: id.slice(at + ON_LAYER.length) };
 }
 /** What Ask says over the buttons for a named layer; null when these are not for one. */
-export function layerCommandLine(commands: readonly PaletteCommand[]): string | null {
+export function layerCommandLine(commands: readonly PaletteCommand[], held = false): string | null {
   const layers = new Set(commands.map(({ id }) => readLayerCommandId(id).layerId));
   if (layers.size === 0 || layers.has(null)) return null;
-  return layers.size > 2 ? 'Which one?' : commands[0]!.enabled ? 'One press does it.' : 'This can’t be done yet.';
+  if (layers.size > 2) return 'Which one?';
+  if (commands.some(command => command.enabled)) return 'One press does it.';
+  if (held) return 'Done.';
+  return commands.every(command => command.alreadySatisfied) ? 'Nothing to change.' : 'This can’t be done yet.';
 }
 
-function onLayer(command: PaletteCommand, page: LayerPage, layer: Layer, title: string, already?: string): PaletteCommand {
+function onLayer(command: PaletteCommand, page: LayerPage, layer: Layer, title: string, already?: string, blocked?: string): PaletteCommand {
   // The menu speaks for the active layer; about any other one only its lock is known before it is chosen.
   const locked = !FREE_WHEN_LOCKED.test(command.id) && layerHasLockedAncestry(page, layer);
-  const state = already ? { enabled: false, disabledReason: already } : locked ? { enabled: false, disabledReason: `${quoted(layer)} is locked. Unlock it first.` }
-    : layer.id === page.activeLayerId ? { enabled: command.enabled, disabledReason: command.disabledReason } : { enabled: true, disabledReason: undefined };
+  const state = already ? { enabled: false, disabledReason: already, alreadySatisfied: true }
+    : blocked ? { enabled: false, disabledReason: blocked, alreadySatisfied: false }
+    : locked ? { enabled: false, disabledReason: `${quoted(layer)} is locked. Unlock it first.`, alreadySatisfied: false }
+    : layer.id === page.activeLayerId ? { enabled: command.enabled, disabledReason: command.disabledReason, alreadySatisfied: command.alreadySatisfied }
+    : { enabled: true, disabledReason: undefined, alreadySatisfied: false };
   return { ...command, ...state, id: `${command.id}${ON_LAYER}${layer.id}`, title };
 }
 
 /** The buttons for the layers a sentence names, or none when it names no layer or nothing the menu does to one. */
 export function namedLayerCommands(commands: readonly PaletteCommand[], page: LayerPage, text: string, read: (sentence: string) => readonly PaletteCommand[]): PaletteCommand[] {
+  const textEdits = readTextLayerEdits(page, text);
+  const changeText = textEdits.length > 0 ? commands.find(({ id }) => id === 'editor.layer.change-text') : undefined;
+  if (changeText) {
+    const offered = textEdits.slice(0, 3).map(edit => onLayer(changeText, page, edit.layer, edit.title, edit.already, edit.blocked));
+    const only = textEdits.length === 1 ? textEdits[0]!.layer : null;
+    const unlock = only?.locked && offered[0]?.enabled === false ? commands.find(({ id }) => id === 'editor.layer.toggle-layer-lock') : undefined;
+    return unlock ? [...offered, onLayer(unlock, page, only!, `Unlock ${quoted(only!)}`)] : offered;
+  }
   const spoken = withLayerNames(page, stripConversationalEdgesV1(text));
   const wish = readLayerWish(amountsInFigures(spoken)), wished = wish ? layersCalled(page, wish.name, false) : [];
   const setting = wish && commands.find(({ id }) => id === wish.id);
