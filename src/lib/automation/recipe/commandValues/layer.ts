@@ -1,0 +1,55 @@
+import { AGENT_RECIPE_ACTION_LIMITS_V1 } from '@/lib/automation/agent/recipe/agentRecipeActionLimits';
+import type { EditorCommandParamSpec } from '@/lib/automation/recipe/editorCommands';
+import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
+import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
+import type { TextAlign } from '@/model/Layer';
+import type { QrContentType } from '@/model/VectorCode';
+
+const FILLS: readonly LayerFill[] = ['transparent', 'white', 'foreground', 'background'];
+const ALIGNS: readonly TextAlign[] = ['left', 'center', 'right', 'justify'];
+const PLACES: readonly CanvasAnchor[] = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+/** The kinds with one field. A network's password would have to stand in the layer's name, and a contact card has five. */
+const CODE_HOLDS: readonly QrContentType[] = ['url', 'text', 'email', 'phone'];
+
+/**
+ * The windows of these three load on demand, and this table must not load them. `layerCommandRun.test.ts` holds the
+ * choices and limits to what the windows have.
+ */
+const BADGE_DESIGN_IDS = ['circle', 'burst', 'seal', 'ring', 'pill', 'price-tag', 'block', 'pill-line', 'ribbon', 'strip', 'flag', 'price-tag-line'];
+const WORDS_ARRANGEMENT_IDS = ['cover', 'headline', 'story', 'film', 'quote', 'poster', 'shop', 'caption'];
+const LONGEST_WORDS = { title: 120, second: 160, small: 80 };
+const SMALLEST_CODE = 48;
+
+const LONGEST_NAME = 120;
+const LONGEST_BADGE = 40;
+/** The whole of it stands in the layer's name, and a longer one makes a code that few phones read. */
+const LONGEST_CODE = 300;
+
+const line = (name: string, maxLength: number, minLength = 1): EditorCommandParamSpec => ({ kind: 'text', maxLength, minLength, multiline: false, name });
+const oneOf = (name: string, options: readonly string[]): EditorCommandParamSpec => ({ kind: 'enum', name, options });
+const whole = (name: string, min: number, max: number): EditorCommandParamSpec => ({ integer: true, kind: 'number', max, min, name });
+const color = (name: string): EditorCommandParamSpec => ({ kind: 'color', name });
+
+/** 0 is the chosen layer; 1 is the top row of the Layers panel with every group open. */
+const LAYER = whole('layer', 0, 100_000);
+
+export const LAYER_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
+  'editor.layer.new-layer': [line('name', LONGEST_NAME), oneOf('fill', FILLS)],
+  'editor.layer.new-group': [line('name', LONGEST_NAME)],
+  'editor.layer.rename-layer': [LAYER, line('name', LONGEST_NAME)],
+  'editor.layer.ungroup-layer': [LAYER],
+  'editor.layer.add-text-layer': [
+    { kind: 'text', maxLength: AGENT_RECIPE_ACTION_LIMITS_V1.maxTextCharacters, minLength: 1, multiline: true, name: 'words' },
+    whole('size', AGENT_RECIPE_ACTION_LIMITS_V1.minFontSize, AGENT_RECIPE_ACTION_LIMITS_V1.maxFontSize),
+    color('color'), oneOf('align', ALIGNS), oneOf('place', PLACES), oneOf('font', TEXT_FONT_OPTIONS.map(({ label }) => label)),
+  ],
+  'editor.layer.words-on-photo': [
+    line('title', LONGEST_WORDS.title, 0), line('second', LONGEST_WORDS.second, 0), line('small', LONGEST_WORDS.small, 0),
+    oneOf('arrangement', WORDS_ARRANGEMENT_IDS), oneOf('weight', ['light', 'strong']), whole('size', 50, 180),
+    oneOf('color', ['auto', 'white', 'black']), oneOf('standsOn', ['dark', 'light']),
+  ],
+  'editor.layer.add-badge': [line('words', LONGEST_BADGE), oneOf('design', BADGE_DESIGN_IDS), oneOf('colors', ['photo', 'current'])],
+  'editor.layer.add-qr-code': [
+    oneOf('holds', CODE_HOLDS), line('content', LONGEST_CODE), whole('width', SMALLEST_CODE, 100_000), color('foreground'), color('background'),
+  ],
+};

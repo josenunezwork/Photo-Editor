@@ -181,6 +181,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
     'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
     'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/addWords.ts',
     'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
@@ -234,6 +235,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/codes/qrEncode.ts',
     'src/ui/dialogs/codes/CodeDialog.tsx',
     'src/ui/dialogs/codes/CodeOnPhoto.tsx',
+    'src/ui/dialogs/codes/addCode.ts',
     'src/ui/dialogs/codes/codeCopy.ts',
     'src/ui/dialogs/codes/codePlace.ts',
     'src/ui/dialogs/codes/readCodeLogo.ts',
