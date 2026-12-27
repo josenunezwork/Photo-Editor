@@ -130,7 +130,8 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const resultBar = host.querySelector<HTMLElement>(RESULT_BAR);
       const engineOnPhoto = host.querySelector(ENGINE_ON_PHOTO) !== null;
       askOpen = draft !== null || engineOnPhoto || (ask !== null && ask.getClientRects().length > 0);
-      const ruler = askOpen ? host.querySelector<HTMLElement>(RULER) : null;
+      const ruler = host.querySelector<HTMLElement>(RULER);
+      const rulerLeft = ruler && ruler.getClientRects().length > 0 ? VERTICAL_RULER_WIDTH_PX : 0;
       const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)];
       const elements = new Set<Element>(seats);
       if (draft) elements.add(draft);
@@ -175,10 +176,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         const rowSeats = rowElements.map(seat => seat.getBoundingClientRect());
         const viewBarIndex = rowElements.findIndex(seat => seat.matches(VIEW_BAR));
         const viewBar = viewBarIndex >= 0 ? rowSeats[viewBarIndex]! : null;
-        const leftInset = ruler ? VERTICAL_RULER_WIDTH_PX : 0;
         if (draft) {
           const height = draft.getBoundingClientRect().height;
-          const { seat, yieldViewBar: yields } = draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar, leastRow);
+          const { seat, yieldViewBar: yields } = draftSeatYielding(canvas, rulerLeft, height, rowSeats, viewBar, leastRow);
           css('--canvas-draft-bottom', seat.bottom);
           css('--canvas-draft-x', seat.centerX);
           css('--canvas-draft-width', seat.width);
@@ -186,13 +186,13 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
           if (yields) viewBarYields = rowElements[viewBarIndex] ?? null;
         }
         const height = onlyPill ? DRAFT_BAR_ROW_HEIGHT : roomHeight || DRAFT_BAR_ROW_HEIGHT;
-        const bar = canvasDraftRect(canvas, draftSeatYielding(canvas, leftInset, height, rowSeats, viewBar, leastRow).seat, height);
+        const bar = canvasDraftRect(canvas, draftSeatYielding(canvas, rulerLeft, height, rowSeats, viewBar, leastRow).seat, height);
         const photo = state.document;
         if (photo) {
-          const size = { ...state.canvasSize, width: canvas.width, height: canvas.height };
+          const size = { ...state.canvasSize, width: canvas.width, height: canvas.height, fitInsets: { top: 0, bottom: 0, left: rulerLeft } };
           const topFor = (bottom: number) => resultSize ? fitTopForResultBar(photo, size, bottom, resultSize, shrinks) : 0;
           nextTop = topFor(bottomInset);
-          const fitted = fitViewport(photo, { ...size, fitInsets: { top: nextTop, bottom: bottomInset } });
+          const fitted = fitViewport(photo, { ...size, fitInsets: { top: nextTop, bottom: bottomInset, left: rulerLeft } });
           if (seatsTouch(bar, photoSeatRect(canvas, fitted, photo.width, photo.height))) {
             nextDraftBottom = canvas.bottom - bar.top + CANVAS_SEAT_GAP;
             // The photo moves for this device draft anyway, so it takes back the room an engine result had at the top.
@@ -206,7 +206,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       // A draft that is there at once (a reopened project) has its bar on the photo already: the room cannot wait.
       const barWaits = resultBar !== null && nextTop > target.top;
       draftBottom = nextDraftBottom;
-      const next: CanvasFitInsets = { top: nextTop, bottom: Math.max(bottomInset, nextDraftBottom) };
+      const next: CanvasFitInsets = rulerLeft > 0
+        ? { top: nextTop, bottom: Math.max(bottomInset, nextDraftBottom), left: rulerLeft }
+        : { top: nextTop, bottom: Math.max(bottomInset, nextDraftBottom) };
 
       if (sameCanvasInsets(target, next)) {
         publish(from);
@@ -223,7 +225,11 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const animate = (now: number) => {
         const progress = Math.min(1, (now - start) / DRAFT_EASE_MS);
         const eased = 1 - (1 - progress) ** 3;
-        publish({ top: from.top + (next.top - from.top) * eased, bottom: from.bottom + (next.bottom - from.bottom) * eased });
+        publish({
+          top: from.top + (next.top - from.top) * eased,
+          bottom: from.bottom + (next.bottom - from.bottom) * eased,
+          ...(next.left ? { left: next.left } : {}),
+        });
         if (progress < 1) motionFrame = requestAnimationFrame(animate);
       };
       motionFrame = requestAnimationFrame(animate);
