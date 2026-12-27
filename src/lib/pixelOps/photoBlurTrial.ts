@@ -4,7 +4,9 @@
  */
 import { readBlur, type BlurReading } from '@/lib/photoBlurReading';
 import { photoBlurReach, type PhotoBlur } from '@/lib/photoBlurShape';
+import { encodeNoiseProfile, measurePhotoNoise, NOISE_KNOTS } from '@/lib/photoNoise';
 import { photoDeblur } from './photoDeblur';
+import { photoDenoise } from './photoDenoise';
 import type { RgbaImage } from './rgbaImage';
 
 /**
@@ -67,8 +69,24 @@ async function tryBlur(parts: readonly RgbaImage[], { blur: read, sure, other }:
   return null;
 }
 
+/** Tone noise in the middle tones, as a variance of Y, from which grain hides a blur: about one and a quarter steps of 255. */
+const HIDES_BLUR = 5 ** 2;
+
+/** The parts without their grain: of twenty soft photos with strong grain, thirteen passed for sharp ones before. */
+async function withoutGrain(parts: readonly RgbaImage[], pause: () => Promise<void>): Promise<readonly RgbaImage[]> {
+  const width = parts[0]?.width ?? 0, height = parts.reduce((sum, part) => sum + part.height, 0), data = new Uint8ClampedArray(width * height * 4);
+  let at = 0;
+  for (const part of parts) { data.set(part.data, at); at += part.data.length; }
+  const noise = measurePhotoNoise({ width, height, data });
+  if (!(noise[(NOISE_KNOTS - 1) / 2]! > HIDES_BLUR)) return parts;
+  const clean: RgbaImage[] = [];
+  for (const part of parts) { await pause(); clean.push(photoDenoise(part, { patchRadius: 2, searchRadius: 5, strength: 1, noise: encodeNoiseProfile(noise) })); }
+  await pause();
+  return clean;
+}
+
 /** Reads the blur from the parts with the strongest edges, strongest first, and tries it. 'sharp': there is none to undo. 'rims': whatever is undone spoils the photo. */
 export async function findBlurToUndo(parts: readonly RgbaImage[], sharpness: number | null, pause: () => Promise<void>): Promise<BlurToUndo | 'sharp' | 'rims'> {
-  const read = await readBlur(parts, sharpness, pause);
-  return read ? await tryBlur(parts, read, pause) ?? 'rims' : 'sharp';
+  const clean = await withoutGrain(parts, pause), read = await readBlur(clean, sharpness, pause);
+  return read ? await tryBlur(clean, read, pause) ?? 'rims' : 'sharp';
 }
