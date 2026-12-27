@@ -4202,18 +4202,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   } = gradientEdit;
 
   const commitCrop = useCallback(
-    (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => {
+    (rect: RectShape, options?: { angle?: number; tip?: number; constrain?: boolean }) => {
       const currentDocument = useEditorStore.getState().document;
 
       if (!currentDocument) {
         return;
       }
 
-      const angle = options?.angle ?? 0;
+      const angle = options?.angle ?? 0, tip = options?.tip ?? 0;
       if (!rectHasArea(rect)) return;
-      const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false);
-      if (cropCoversPhoto(crop, currentDocument, angle)) return;
-      const operation: Extract<DocumentGeometryOperation, { kind: 'crop' }> = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
+      const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false, tip);
+      if (cropCoversPhoto(crop, currentDocument, angle, tip)) return;
+      const operation: Extract<DocumentGeometryOperation, { kind: 'crop' }> = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}), ...(tip ? { tip } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
       // The painted frame stays until the cropped photo is in the store, where
@@ -4221,13 +4221,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const applying = { source: currentDocument, rect: crop };
       interactionRef.current = null;
       setInteraction((current) => (current?.type === 'crop'
-        ? { ...current, rect, angle, constrain: options?.constrain, drag: undefined, turn: undefined, applying }
+        ? { ...current, rect, angle, tip: tip || undefined, constrain: options?.constrain, drag: undefined, turn: undefined, applying }
         : null));
       void Promise.resolve(executeManualDocumentGeometry(operation)).catch(() => undefined).then((committed) => {
         const { document: cropped, resourceBridge } = useEditorStore.getState();
         const command = committed ? commandPublishedForWitness(committed) : null;
         if (command && cropped) {
-          attachHistoryRecordedWitnessV1(command, { ...operation, of: { width: currentDocument.width, height: currentDocument.height } }, currentDocument, cropped);
+          if (!tip) attachHistoryRecordedWitnessV1(command, { ...operation, of: { width: currentDocument.width, height: currentDocument.height } }, currentDocument, cropped);
           // The cut masks were stamped once more after the step was published; the next step is not what wrote them.
           refreshMaskTokens(cropped, resourceBridge);
         }
@@ -4688,7 +4688,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const crop = interactionRef.current;
       if (!document || crop.drawHorizon) return;
       // Inside the box only: beside it, or on a line being traced, a double-click means something else.
-      const cropRect = cropOutputRect(crop.rect, document, crop.angle ?? 0, crop.constrain !== false);
+      const cropRect = cropOutputRect(crop.rect, document, crop.angle ?? 0, crop.constrain !== false, crop.tip);
       if (hitCropTarget(cropRect, screenToDocument(getLocalPoint(event.clientX, event.clientY)), viewport.zoom)) commitCropPreview();
       return;
     }
@@ -5038,8 +5038,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
         return;
       }
-      const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) : null;
+      const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false, interaction.tip);
+      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey, interaction.tip) : null;
 
       if (target && target !== 'draw') {
         const started = startRectPointer(event, {
@@ -5650,7 +5650,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       startRectPointer(event, {
         type: activeTool,
         // Redrawing the box keeps the photo as turned as it was.
-        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain, angle: interaction?.type === 'crop' ? interaction.angle : undefined } : {}),
+        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain, angle: interaction?.type === 'crop' ? interaction.angle : undefined, tip: interaction?.type === 'crop' ? interaction.tip : undefined } : {}),
         start,
         current: docPoint,
         rect,
@@ -5971,9 +5971,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? (() => {
             // Draw Horizon: a press anywhere draws the line, so no resize cursor.
           if (interaction.drawHorizon) return 'draw';
-          const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
+          const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false, interaction.tip);
           if (!rectHasArea(cropRect)) return null;
-          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) ?? cropTurnCursor(docPoint, document);
+          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey, interaction.tip) ?? cropTurnCursor(docPoint, document);
         })()
       : null;
 
@@ -6252,13 +6252,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const { baseRect, kind, start } = interaction.drag;
       const dx = docPoint.x - start.x;
       const dy = docPoint.y - start.y;
-      const angle = interaction.constrain === false ? 0 : interaction.angle ?? 0;
+      const angle = interaction.constrain === false ? 0 : interaction.angle ?? 0, tip = interaction.constrain === false ? 0 : interaction.tip ?? 0;
       const dragOptions = document && {
-        ratio: sessionCropRatio(toolOptions.cropAspectRatio, document), shiftKey: event.shiftKey, altKey: event.altKey, size: document, angle,
+        ratio: sessionCropRatio(toolOptions.cropAspectRatio, document), shiftKey: event.shiftKey, altKey: event.altKey, size: document, angle, tip,
       };
       const guides = edgeSnapGuides(event);
       const slide = (from: RectShape, x: number, y: number) => (
-        !document ? from : angle ? slideRotatedCrop(from, x, y, document, angle) : moveRectWithinBounds(from, x, y, document)
+        !document ? from : angle || tip ? slideRotatedCrop(from, x, y, document, angle, tip) : moveRectWithinBounds(from, x, y, document)
       );
       let rect = interaction.rect;
       // Snap before the ratio and bounds rules, so a locked ratio stays exact.
@@ -6944,7 +6944,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (interaction.horizon?.pointerId === event.pointerId) {
         // Too short to be a line: the mode stays on for another try.
         const { proposed } = interaction.horizon;
-        setInteraction(proposed === undefined ? { ...interaction, horizon: undefined } : { ...interaction, angle: proposed, horizon: undefined, drawHorizon: false });
+        setInteraction(proposed === undefined ? { ...interaction, horizon: undefined } : { ...interaction, angle: proposed, tip: undefined, horizon: undefined, drawHorizon: false });
       }
       if (interaction.turn?.pointerId === event.pointerId) setInteraction({ ...interaction, turn: undefined });
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
@@ -7366,15 +7366,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false);
+        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false, interaction.drawHorizon ? 0 : interaction.tip);
 
         if (!rectHasArea(rect)) {
           return;
         }
 
         const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
-        const nextRect = interaction.angle && interaction.constrain !== false
-          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle)
+        const nextRect = (interaction.angle || (!interaction.drawHorizon && interaction.tip)) && interaction.constrain !== false
+          ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle ?? 0, interaction.drawHorizon ? 0 : interaction.tip)
           : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
         setInteraction({
           ...interaction,
