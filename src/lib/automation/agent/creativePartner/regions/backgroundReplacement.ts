@@ -203,7 +203,7 @@ export function readBackgroundFrameCompoundV1(wording: string): BackgroundFrameC
       if (resolved && (margin === null || (margin >= 2 && margin <= 35))) {
         const marginPart = margin !== null ? ` with ${margin}% margin` : '';
         return {
-          frameWording: `center the product on pure white at ${w} x ${w}${marginPart}`,
+          frameWording: `center the product on pure white at ${w} × ${w}${marginPart}`,
           backgroundWording: resolved.isWhiteStudio ? 'white background' : `${colorName} background`,
         };
       }
@@ -260,7 +260,7 @@ export function readBackgroundFrameCompoundV1(wording: string): BackgroundFrameC
     const marginPart = marginPercent !== null ? ` with ${marginPercent}% margin` : '';
     return {
       backgroundWording,
-      frameWording: `center the product on pure white at ${squarePixels} x ${squarePixels}${marginPart}`,
+      frameWording: `center the product on pure white at ${squarePixels} × ${squarePixels}${marginPart}`,
     };
   }
   if (square) {

@@ -117,7 +117,7 @@ describe('askCutoutRoute', () => {
     });
     expect(readBackgroundFrameCompoundV1('Make it 1000 × 1000 on white with 10% margins')).toEqual({
       backgroundWording: 'white background',
-      frameWording: 'center the product on pure white at 1000 x 1000 with 10% margin',
+      frameWording: 'center the product on pure white at 1000 × 1000 with 10% margin',
     });
     expect(readBackgroundFrameCompoundV1('square')).toBeNull();
   });
