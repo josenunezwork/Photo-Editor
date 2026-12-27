@@ -34,6 +34,14 @@ it('opens the hole the close look filled, where color and edge show the ground i
   expect(thingFromCloseLook(filled, filled, mask(whole))).toEqual(mask(whole));
 });
 
+it('leaves a large opening open whatever light falls through it', () => {
+  const lit = Uint8Array.from(photo.data);
+  for (let i = 0; i < W * H; i += 1) if (loop(i % W, Math.floor(i / W))) lit.set([240, 200, 60], i * 4);
+  seen = { width: W, height: H, data: lit };
+  const filled = mask((x, y) => cup(x, y) || ear(x, y));
+  expect(thingFromCloseLook(mask(whole), filled, filled)).toEqual(mask(whole));
+});
+
 it('takes the redrawn line only where it is the sharper one', () => {
   const thing = mask((x, y) => whole(x, y) && !corner(x, y)), redrawn = mask((x, y) => whole(x, y) && !box(90, 80, 100, 90)(x, y));
   expect(sharperStretches(thing, redrawn, photo)).toEqual(mask(whole));
