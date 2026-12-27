@@ -24,7 +24,7 @@ export function AskNumbersTurn({ numbers, view }: AskNumbersProps) {
   // Undo and Redo go on telling the truth about the photo after the numbers are gone.
   if (show === 'ended' && rows.some((row) => row.command)) return <AskReply line={count ? fault.done(count) : COPY.untouched} />;
   if (show === 'ended') return note ? <AskReply line={note} action={again ? act(COPY.again, numbers.retry) : null} /> : null;
-  const line = note ?? (count === 0 ? rows.length === 1 ? fault.one : COPY.which : count === rows.length ? fault.done(count) : `${fault.done(count)} ${COPY.more}`);
+  const line = note ?? (rows.length === 0 ? fault.none : count === 0 ? rows.length === 1 ? fault.one : COPY.which : count === rows.length ? fault.done(count) : `${fault.done(count)} ${COPY.more}`);
   return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, numbers.close)}{act(fault.byHand, numbers.byHand)}</div>} />;
 }
 
@@ -55,7 +55,7 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
   useEffect(() => {
     const { viewport: v, canvasSize: c } = useEditorStore.getState();
     const seen = rows.some(({ place }) => { const m = boxOf(place.outline), x = v.panX + m.x * v.zoom, y = v.panY + m.y * v.zoom; return x >= 0 && y >= 0 && x <= c.width && y <= c.height; });
-    if (!seen) show(0);
+    if (!seen && rows.length) show(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the numbers appear.
   }, []);
 
@@ -94,7 +94,7 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
   const seats = seatNumbers(waiting.map(({ line }) => line), !foot, { width: size.width, height: size.height - DOCK });
   // The smaller of two places that share ground lies on top, so that both can be clicked.
   const areas = waiting.map((one) => { const b = boxOf(one.line); return { ...one, area: (b.right - b.left) * (b.bottom - b.top) }; }).sort((a, b) => b.area - a.area);
-  const newest = rows.findIndex((row) => row.command !== null && row.command === history.undoStack.at(-1)), at = busy ?? newest;
+  const newest = rows.findIndex((row) => row.command !== null && row.command === history.undoStack.at(-1)), at = busy === null || busy < 0 ? newest : busy;
   const own = at < 0 ? null : boxOf(onScreen(rows[at]!.place.outline)), wide = foot ? 420 : 232;
   // The bar stands below its place, or above it, wherever it covers fewest numbers.
   const bar = own && [own.bottom + GAP + (foot ? 20 : 0), own.top - GAP - BAR_HEIGHT, own.bottom + GAP + 44, own.top - GAP - BAR_HEIGHT - 44].map((top) => {
@@ -102,13 +102,18 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
     const covers = seats.filter((p) => Math.abs(p.x - x) < wide / 2 + 14 && p.y > y - 14 && p.y < y + BAR_HEIGHT + 14).length;
     return { x, y, cost: covers * 1000 + Math.abs(top - y) };
   }).reduce((best, one) => (one.cost < best.cost ? one : best));
-  const passes = moving || tool === 'hand' || tool === 'zoom' || left === 0;
+  const passes = moving || tool === 'hand' || tool === 'zoom' || left === 0 && rows.length > 0;
   const keepsKeys = (event: KeyboardEvent) => { if (event.key === ' ' || event.key === 'Enter') event.stopPropagation(); };
 
   return createPortal(
     <div ref={root} role="group" aria-label={COPY.group(rows.length)} tabIndex={-1} data-ask-numbers="true"
-      className={`absolute inset-0 z-[8] overflow-clip outline-none animate-fade-in motion-reduce:animate-none ${passes ? 'pointer-events-none' : 'pointer-events-auto'}`}
-      onPointerDown={(event) => { if (event.button === 0) event.stopPropagation(); }} onContextMenu={(event) => event.preventDefault()}>
+      className={`absolute inset-0 z-[8] overflow-clip outline-none animate-fade-in motion-reduce:animate-none ${passes ? 'pointer-events-none' : 'pointer-events-auto'} ${busy === null ? what === 'stain' ? 'cursor-crosshair' : '' : 'cursor-progress'}`}
+      onPointerDown={(event) => { if (event.button === 0) event.stopPropagation(); }} onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || what !== 'stain') return;
+        const seat = event.currentTarget.getBoundingClientRect(), x = (event.clientX - seat.left - viewport.panX) / viewport.zoom, y = (event.clientY - seat.top - viewport.panY) / viewport.zoom;
+        if (x >= 0 && y >= 0 && x < photo.width && y < photo.height) numbers.point({ x, y });
+      }}>
       <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" fill="none" strokeLinejoin="round" strokeLinecap="round">
         {areas.map(({ at: i, line }) => {
           const d = `M${line.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}${foot ? '' : 'Z'}`, lit = near === i || busy === i;

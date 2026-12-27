@@ -6,7 +6,7 @@ interface FaultCopy {
 }
 
 const FAULTS: Readonly<Record<HandFault, FaultCopy>> = {
-  stain: { name: 'Stain', looking: 'Looking for the stain…', one: 'Is this the stain? Click it.', none: 'No stain found. Brush over it with the Healing Brush.', step: 'Clean Stain', done: (n) => (n === 1 ? 'Stain cleaned.' : `Cleaned ${n} places.`), several: 'Stains cleaned.', byHand: 'Use the Healing Brush' },
+  stain: { name: 'Stain', looking: 'Looking for the stain…', one: 'Is this the stain? Click it.', none: 'No stain found. Click it on your photo.', step: 'Clean Stain', done: (n) => (n === 1 ? 'Stain cleaned.' : `Cleaned ${n} places.`), several: 'Stains cleaned.', byHand: 'Use the Healing Brush' },
   'dark face': { name: 'Face', looking: 'Looking for the face…', one: 'Is this the face? Click it.', none: 'No dark face found. Brush over it with Dodge.', step: 'Brighten Face', done: (n) => (n === 1 ? 'Face brightened.' : `Brightened ${n} faces.`), several: 'Faces brightened.', byHand: 'Use the Dodge brush' },
   'missing shadow': { name: 'Place', looking: 'Looking for the missing shadow…', one: 'Is this the place? Click it.', none: 'No place for a shadow found. Brush it in with Burn.', step: 'Add Shadow', done: (n) => (n === 1 ? 'Shadow added.' : `Added ${n} shadows.`), several: 'Shadows added.', byHand: 'Use the Burn brush' },
 };
@@ -18,8 +18,9 @@ export const ASK_NUMBERS_COPY = Object.freeze({
   untouched: 'Your photo is as it was.',
   unread: 'Your photo couldn’t be read just now.',
   unchanged: 'Nothing changed there. Try another one.',
+  noRim: 'No stain found there. Click its middle, or brush over it.',
   draftFirst: 'Keep or discard the draft on your photo first.',
-  group: (count: number) => (count === 1 ? '1 place found. Press 1 to choose it, or Escape to cancel.' : `${count} places found. Press 1 to ${count} to choose one, or Escape to cancel.`),
+  group: (count: number) => (count === 0 ? 'No stain found. Click it on your photo, or press Escape to cancel.' : count === 1 ? '1 place found. Press 1 to choose it, or Escape to cancel.' : `${count} places found. Press 1 to ${count} to choose one, or Escape to cancel.`),
   number: (name: string, at: number, of: number, where: string) => `${name} ${at} of ${of}, ${where}`,
   cancel: 'Cancel',
   done: 'Done',

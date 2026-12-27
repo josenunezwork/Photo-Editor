@@ -1,6 +1,7 @@
 import { lightSaid, placeNamed } from '@/lib/automation/agent/creativePartner/hand/placeWords';
 import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 import type { OfferedPlace } from '@/lib/hand/placesStain';
+import type { HandPoint } from '@/lib/hand/snapPath';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import type { AskHandHost } from './askHandControl';
@@ -14,7 +15,7 @@ export interface AskNumbersView {
   readonly what: HandFault;
   readonly show: 'looking' | 'open' | 'ended';
   readonly rows: readonly AskNumber[];
-  /** The place that is being worked on. */
+  /** The place that is being worked on; -1 while the one a person pointed at is looked for. */
   readonly busy: number | null;
   readonly note: string | null;
   readonly again: boolean;
@@ -77,7 +78,7 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     const places = await load().then((door) => door.findNumberedPlaces(what, mine.signal)).catch(() => null);
     if (work !== mine) return;
     if (!places) { end(COPY.unread, true); return; }
-    if (!places.length) { byHand(); return; }
+    if (!places.length && what !== 'stain') { byHand(); return; }
     const said = lightSaid(words);
     set({ show: 'open', rows: places.map(({ place, lightFrom }) => ({ place, size: 0, lightFrom: said ?? lightFrom, command: null })) });
   }
@@ -104,6 +105,17 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
     const then = next;
     next = null;
     if (then !== null) void mend(then);
+  }
+  /** The person points at a stain that has no number: it gets one, and is mended at once. */
+  async function point(at: HandPoint): Promise<void> {
+    if (view.show !== 'open' || view.what !== 'stain' || view.busy !== null) return;
+    const mine = new AbortController();
+    work = mine;
+    set({ busy: -1, note: null });
+    const place = await load().then((door) => door.findPointedStain(at, mine.signal)).catch(() => null);
+    if (work !== mine) return;
+    set({ busy: null, ...(place ? { rows: [...view.rows, { place, size: 0, lightFrom: 'above' as const, command: null }] } : { note: mine.signal.aborted ? null : COPY.noRim }) });
+    if (place) await mend(view.rows.length - 1);
   }
   /** The place that was mended last: its size and its light can still be changed. */
   const newest = (): number => { const top = now().history.undoStack.at(-1); return top ? view.rows.findIndex((row) => row.command === top) : -1; };
@@ -144,6 +156,7 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
       return true;
     },
     press: (at: number): void => { void mend(at); },
+    point: (at: HandPoint): void => { void point(at); },
     resize,
     lightFrom: (lightFrom: HandLightFrom): void => { const at = newest(); if (at >= 0) void mend(at, { lightFrom }); },
     undo: (): void => { if (view.busy === null && newest() >= 0) now().undo(); },
