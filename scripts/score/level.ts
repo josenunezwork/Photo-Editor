@@ -189,7 +189,8 @@ async function pressLensAuto(page: Page): Promise<string | null> {
     const text = document.querySelector('[data-lens-correction-auto-row="true"] [role="status"]')?.textContent ?? '';
     return /No bend found|Could not read/u.test(text) ? { text } : false;
   }, before, { timeout: 25_000 });
-  return (await handle.jsonValue()).text;
+  const told = await handle.jsonValue();
+  return told ? told.text : null;
 }
 
 interface Result { readonly case: Case; readonly index: number; readonly answer: string | null; readonly alike: number; readonly stand: Stand | null; readonly kept: number; readonly empty: boolean; readonly corner: number; readonly seconds: number }
