@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Compositor } from '@/engine/Compositor';
 import { rectPathWithRadius } from '@/lib/vector/rectCorners';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
 
-import { buildLayerStageDocuments, canCompareBeforeAfter } from './movingPictureSources';
+import { buildLayerStageDocuments, canCompareBeforeAfter, captureMovingPictureSources } from './movingPictureSources';
 
 describe('buildLayerStageDocuments', () => {
   it('builds bottom-to-top cumulative layer stages only when at least two visible layers exist', () => {
@@ -116,5 +117,28 @@ describe('canCompareBeforeAfter', () => {
       ],
     });
     expect(canCompareBeforeAfter(rasterStack)).toBe(true);
+  });
+});
+
+describe('captureMovingPictureSources', () => {
+  it('reads the stages as large as a reused, larger finished picture', async () => {
+    const doc = createDocument({
+      name: 'layered',
+      width: 400,
+      height: 400,
+      layers: [
+        createRasterLayer({ name: 'Bottom', width: 400, height: 400 }),
+        createRasterLayer({ name: 'Top', width: 400, height: 400 }),
+      ],
+    });
+    const compositor = {
+      captureCompositeSampleAsync: (_: unknown, edge: number) => Promise.resolve({
+        width: edge, height: edge, data: new Uint8ClampedArray(edge * edge * 4).fill(255),
+      }),
+    } as unknown as Compositor;
+    const capture = { compositor, document: doc, undoStack: [], includeBefore: false, signal: new AbortController().signal };
+    const zoomed = await captureMovingPictureSources({ ...capture, maxEdge: 112, includeStages: false });
+    const builtUp = await captureMovingPictureSources({ ...capture, maxEdge: 100, includeStages: true, existing: zoomed });
+    expect(builtUp!.stages.map((stage) => stage.width)).toEqual([112, 112]);
   });
 });

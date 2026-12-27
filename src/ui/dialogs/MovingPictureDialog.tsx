@@ -1066,11 +1066,10 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
           <button
             className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric min-w-[12.5rem]`}
             data-moving-picture-size-state={footerState.sizeState}
-            disabled={!footerState.canSave}
             form={formId}
             ref={submitRef}
             type="submit"
-            {...busyRefusal(footerState.busy)}
+            {...busyRefusal(footerState.busy || !footerState.canSave)}
           >
             <SteadyLabel
               busy={footerState.busy}

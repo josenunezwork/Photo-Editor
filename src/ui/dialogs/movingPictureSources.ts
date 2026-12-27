@@ -377,6 +377,8 @@ export async function captureMovingPictureSources(params: {
   const canReuseExisting = existing !== undefined
     && existing !== null
     && existing.sourceLongEdge >= maxEdge - 2;
+  // Every picture has to be as large as `after`, or it is drawn too small beside it. A reused one may be larger than asked.
+  const readEdge = canReuseExisting ? existing.sourceLongEdge : maxEdge;
 
   let after: RgbaFrame;
   let autoFocus: FocalPoint;
@@ -399,7 +401,7 @@ export async function captureMovingPictureSources(params: {
   const before = includeBefore && hasBefore
     ? (canReuseExisting && existing.before
         ? existing.before
-        : await captureBeforeFrame(compositor, doc, undoStack, after.width, after.height, maxEdge, stageDocs, signal))
+        : await captureBeforeFrame(compositor, doc, undoStack, after.width, after.height, readEdge, stageDocs, signal))
     : (canReuseExisting ? existing.before : null);
   if (signal.aborted) return null;
 
@@ -412,7 +414,7 @@ export async function captureMovingPictureSources(params: {
         capturedStages.push(after);
         continue;
       }
-      const stageSample = await readSample(compositor, stageDocs[i]!, maxEdge, signal);
+      const stageSample = await readSample(compositor, stageDocs[i]!, readEdge, signal);
       if (!stageSample || signal.aborted) return null;
       capturedStages.push(sampleToRgbaFrame(stageSample));
     }

@@ -106,14 +106,17 @@ export function MultiPhotoPickStage({
   };
 
   // After photos came from disk, Enter should go on: the main button takes the focus. A pressed button that went away
-  // with its photo gives the focus back to choosing.
+  // with its photo gives the focus back to choosing. A frame later, because the footer enables its button after this.
   useEffect(() => {
     const fromFiles = pendingFocusRef.current;
     pendingFocusRef.current = false;
     const active = document.activeElement;
-    if (!fromFiles && active && active !== document.body) return;
-    if (photos.length >= minPhotos && submitRef?.current) submitRef.current.focus();
-    else chooseRef.current?.focus();
+    if (!fromFiles && active && active !== document.body) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      if (photos.length >= minPhotos && submitRef?.current) submitRef.current.focus();
+      else chooseRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [chooseRef, minPhotos, photos.length, submitRef]);
 
   return (
