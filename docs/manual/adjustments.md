@@ -107,7 +107,7 @@ Left is dark, right is bright. Click the line to add a point; pull it up for lig
 
 ### Color tables from elsewhere
 
-**Import 3D LUT…**, at the foot of the **Add** list, loads a `.cube` file of up to 2 MB from another program or a camera maker.
+**Import LUT File…**, at the foot of the **Add** list, loads a `.cube` file of up to 2 MB from another program or a camera maker.
 It becomes an adjustment like the others.
 
 ## The same on other photos

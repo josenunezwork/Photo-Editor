@@ -671,7 +671,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     ],
   },
   '3d-lut': {
-    label: '3D LUT',
+    label: 'LUT File',
     category: 'Color',
     // The binary payload is document-owned and intentionally not a ParamValue.
     // These references are set only by the local file-picker import command.

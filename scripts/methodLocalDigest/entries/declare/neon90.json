@@ -1,0 +1,6 @@
+{
+  "lane": "neon90",
+  "files": ["src/engine/ops/registry.ts"],
+  "kind": "equivalent",
+  "reason": "Only renamed the 3D LUT display label on line 674; no shader, parameter, or pixel behavior changed."
+}
