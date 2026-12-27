@@ -163,7 +163,7 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
       // Where the ground itself changes as much as a mark does, marks cannot be told from it: then the whole outline is filled.
       if (ringSmPeak < 1.8 && maxInSym > Math.max(0.68, 2.5 * quantile(rSym, 0.95))) {
         const smCut = Math.max(0.21, 3.2 * median(rSm)), rawCut = Math.max(0.30, 3.4 * median(rRaw)), fg = new Uint8Array(n), seen = new Uint8Array(n), kept = new Uint8Array(n);
-        let fgCount = 0, compCount = 0, largestComp = 0, keptCount = 0;
+        let fgCount = 0, compCount = 0, largestComp = 0, keptCount = 0, merged = false;
         for (let i = 0; i < n; i += 1) if (inside[i]) { const dS = diff3(smIn, localBg, i); if (dS > smCut || (diff3(raw, localBg, i) > rawCut && dS > smCut * 0.65)) { fg[i] = 1; fgCount += 1; } }
         const tintCut = Math.max(0.2, 1.6 * quantile(rTint, 0.995)), stayReach = Math.max(8, Math.round((16 * fine) / k)), minArea = Math.max(2, Math.round((14 * fine * fine) / (k * k)));
         for (let i = 0; i < n; i += 1) if (fg[i] && !seen[i]) {
@@ -175,13 +175,16 @@ export function withWhatIsLeft(photo: HandPhoto, cover: HandCover, fine: number,
             const vis = new Uint8Array(n), oq = [...q];
             for (const c of q) vis[c] = 1;
             for (let at = 0; at < oq.length && !grazed; at += 1) if (initAway[oq[at]!]! > stayReach) grazed = true; else nbrs(oq[at]!, w, n, (nb) => { if (!inside[nb] && !vis[nb] && diff3(smIn, localBg, nb) > Math.max(smCut * 0.9, peakSm * 0.45)) { vis[nb] = 1; oq.push(nb); } });
+            // A thing whose color ends inside, but that runs together with what lies outside, cannot be taken out of it alone.
+            const atRim = (c: number) => { let rim = false; nbrs(c, w, n, (nb) => { if (!inside[nb]) rim = true; }); return rim; };
+            if (grazed && q.filter((c) => tintOff(c) > 3 * tintCut).length >= minArea && !q.some((c) => tintOff(c) > 1.5 * tintCut && atRim(c))) merged = true;
           }
           if (grazed) continue;
           compCount += 1; largestComp = Math.max(largestComp, q.length); keptCount += q.length;
           for (const c of q) kept[c] = 1;
         }
         const cleanShare = 1 - fgCount / insideCells;
-        if (cleanShare >= 0.56 && keptCount > 0 && largestComp / insideCells < 0.30 && (compCount >= 2 || (cleanShare >= 0.78 && largestComp / insideCells < 0.20))) {
+        if (!merged && cleanShare >= 0.56 && keptCount > 0 && largestComp / insideCells < 0.30 && (compCount >= 2 || (cleanShare >= 0.78 && largestComp / insideCells < 0.20))) {
           closeSmallHoles(kept, inside, w, h, Math.max(48, Math.round(((22 * fine) / k) ** 2)));
           core = kept; split = true; gRef = localBg; sm = blurMasked(core, 2.1);
         }
