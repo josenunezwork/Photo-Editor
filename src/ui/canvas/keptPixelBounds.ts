@@ -22,9 +22,14 @@ function reachesEverySide({ data, height, width }: PixelBuffer): boolean {
   return seen(0, 1, width) && seen((height - 1) * width, 1, width) && seen(0, width, height) && seen(width - 1, width, height);
 }
 
-/** Puts a merged picture on its layer. When it fills the frame, nobody has to wait for the graphics card to measure its box. */
+/** Puts a merged picture on its layer. */
 export function uploadMergedPixels(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
   compositor.uploadPixelsToLayer(layerId, pixels.width, pixels.height, pixels.data);
+  noteFullFrame(compositor, layerId, pixels);
+}
+
+/** For pixels just put on a layer: when they fill the frame, nobody has to wait for the graphics card to measure their box. */
+export function noteFullFrame(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
   const known = keptBy.get(compositor);
   const texture = known && reachesEverySide(pixels) && compositor.resources.getTexture(layerId);
   if (!texture) return;

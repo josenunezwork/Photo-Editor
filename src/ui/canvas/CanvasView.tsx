@@ -3026,7 +3026,7 @@ export function CanvasView() {
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
-        && !documentTrimmedHidden()
+        && !documentTrimmedHidden() && !compositor.detailDraftIsDrawing()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 

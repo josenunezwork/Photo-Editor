@@ -255,8 +255,10 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     const upload = buildCreativeRegionMaskResourceV1(currentMask, id, maximumPixels);
     if (!upload) throw new Error('cp-mask-upload-unavailable');
     bridge.uploadMask(id, width, height, upload.data);
-    if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels)
-      || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
+    // The card compares every pixel itself where it can: reading a large mask back stood the window still for up to half a second.
+    const matches = bridge.layerMaskMatchesAlpha8?.(id, width, height, bytes)
+      ?? (!!bridge.readMaskPixels && creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels));
+    if (!matches || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
     proveInstallation();
     phase = 'installed';
   };

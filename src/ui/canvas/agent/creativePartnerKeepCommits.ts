@@ -17,6 +17,7 @@ import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore
 import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText, type RescaledGeometryTextLayer } from '@/state/textUniformScale';
 import type { Command, HistoryState } from '@/state/history';
+import { prepareLayerExchange } from '@/ui/canvas/pixelOps/preparedLayerExchange';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import {
@@ -173,6 +174,7 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   }
 
   // Read and checked without holding the window still: a large photo takes the graphics card half a second each time.
+  await renderer.whenGpuIdle?.(signal);
   const sourcePixels = await renderer.readLayerPixelsSrgbAsync(baseLayer, signal);
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
@@ -183,20 +185,27 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'publication-refused' };
   }
 
+  const backupId = createId('op-backup');
+  const finalId = createId('op-final');
+  const result = { width: sourcePixels.width, height: sourcePixels.height, data: output };
+  const prepared = await prepareLayerExchange(renderer, baseLayer.id, backupId, finalId, result, signal);
+  if (signal.aborted) { prepared?.discard(); return { code: 'refused', reason: 'cancelled' }; }
+
   if (lookMasks && !(lookMasks.prepareAsync ? await lookMasks.prepareAsync(signal) : lookMasks.prepare())) {
+    prepared?.discard();
     return lookMasks.isBlocked() ? { code: 'uncertain' } : { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
   }
-  const refuse = (reason: 'cancelled' | 'stale-source' | 'publication-refused') =>
-    !lookMasks || lookMasks.rollbackUnpublished() ? { code: 'refused' as const, reason } : { code: 'uncertain' as const };
+  const refuse = (reason: 'cancelled' | 'stale-source' | 'publication-refused') => {
+    prepared?.discard();
+    return !lookMasks || lookMasks.rollbackUnpublished() ? { code: 'refused' as const, reason } : { code: 'uncertain' as const };
+  };
 
   if (!guard.current()) {
     return refuse('stale-source');
   }
 
   const label = hasModelAdjustments || deblur ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
-  const backupId = createId('op-backup');
-  const finalId = createId('op-final');
-  const copies = keepCopiesV1(finalId, copyLayerChecked);
+  const copies = keepCopiesV1(finalId, prepared?.copyLayer ?? copyLayerChecked);
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
 
   let witness;
@@ -208,11 +217,11 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       expectedDocumentId: beforeDocument.id,
       expectedRevision: beforeDocument.revision + 1,
       original: null,
-      expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
+      expected: result,
       copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
-      uploadAndVerify: () => renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
+      uploadAndVerify: prepared?.uploadAndVerify ?? (() => renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output)),
       verifyRollback: () => renderer.verifyLayerMatchesBackupBitExact(baseLayer.id, backupId),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
@@ -291,7 +300,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'stale-source' };
   }
 
-  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  await renderer.whenGpuIdle?.(signal);
+  const sourcePixels = await renderer.readLayerPixelsSrgbAsync(baseLayer, signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
 
   const working = await context.getWorking(signal);
@@ -310,6 +321,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
         selection: null,
         layers: [{ ...baseLayer, effects: [] }],
       };
+      await renderer.whenGpuIdle?.(signal);
       const workingSample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
       if (workingSample.width > 0 && workingSample.height > 0 && workingSample.data.length === workingSample.width * workingSample.height * 4) {
         sweep = estimateStudioSweepField({ width: workingSample.width, height: workingSample.height, data: workingSample.data });
@@ -433,7 +445,13 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   }
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
-  const copies = keepCopiesV1(finalId, copyLayerChecked);
+  const result = { width: rendered.width, height: rendered.height, data: rendered.rgba };
+  const prepared = await prepareLayerExchange(renderer, baseLayer.id, backupId, finalId, result, signal);
+  if (signal.aborted || !guard.current()) {
+    prepared?.discard();
+    return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'stale-source' };
+  }
+  const copies = keepCopiesV1(finalId, prepared?.copyLayer ?? copyLayerChecked);
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
   // A background kept earlier is drawn into these pixels, so its own layer goes: its mask lies where the product was.
   const layersChange = hasModelAdjustments || areasMoved || afterModelDocument.layers.length !== beforeDocument.layers.length;
@@ -446,8 +464,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       expectedDocumentId: beforeDocument.id,
       expectedRevision: beforeDocument.revision + 1,
       original: sourcePixels,
-      expected: { width: rendered.width, height: rendered.height, data: rendered.rgba },
+      expected: result,
       copyLayer: copies.copyLayer,
+      uploadAndVerify: prepared?.uploadAndVerify,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, rendered.width, rendered.height, rendered.rgba),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,

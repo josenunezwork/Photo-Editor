@@ -29,10 +29,11 @@ import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutou
 import { srgbToLinear } from '@/lib/color/color';
 import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { layerWithMappedAreas } from '@/lib/layer/layerSetTransform';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
+import { noteFullFrame } from '@/ui/canvas/keptPixelBounds';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 /** Draft size for noise reduction: about twice a desktop view of the photo, so fine texture that Keep leaves also shows in the draft. */
@@ -175,10 +176,14 @@ export function denoiseFilterStrengthHV1(denoisePermille: number): number {
   return Math.max(2, Math.min(64, Math.round((Math.max(0, Math.min(1000, denoisePermille)) / 1000) * 64)));
 }
 
-/** Tells two readings of the photo's pixels apart (FNV-1a over whole pixels). */
-function sumOfPixels(pixels: Uint8Array): number {
+/** Tells two readings of the photo's pixels apart (FNV-1a over whole pixels), in parts: a large photo takes a tenth of a second. */
+async function sumOfPixels(pixels: Uint8Array): Promise<number> {
+  const PART = 2_000_000, all = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2);
   let sum = 0x811c9dc5;
-  for (const pixel of new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >> 2)) sum = Math.imul(sum ^ pixel, 0x01000193);
+  for (let from = 0; from < all.length; from += PART) {
+    if (from > 0) await new Promise(resolve => { setTimeout(resolve, 0); });
+    for (const pixel of all.subarray(from, from + PART)) sum = Math.imul(sum ^ pixel, 0x01000193);
+  }
   return sum >>> 0;
 }
 
@@ -211,7 +216,7 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
   return {
     async run(pixels, width, height, h, signal, deblur) {
       if (disposed || signal.aborted) return null;
-      const key = deblur ? JSON.stringify([width, height, h, deblur, sumOfPixels(pixels)]) : null;
+      const key = deblur ? JSON.stringify([width, height, h, deblur, await sumOfPixels(pixels)]) : null;
       if (key !== null && undone?.key === key) return undone.output;
       const host = await ensureHost();
       // Loaded with the host, because a plain import would tie Ask's own chunk to a menu's.
@@ -321,6 +326,9 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     selection: null,
     layers: [{ ...baseLayer, effects: [], offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined }],
   };
+  // The picture is asked for once the card has drawn what it was given before, and the window lives until then.
+  await renderer.whenGpuIdle(signal);
+  if (signal.aborted) return null;
   renderer.invalidate();
   // What a blur took is finer than a reduced picture can show, so that draft is made of every pixel, as Keep reads them.
   const sample = deblur ? await renderer.readLayerPixelsSrgbAsync(baseLayer, signal)
@@ -340,8 +348,11 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   const denoised = await runDenoise(sample.data, sample.width, sample.height, h, signal, deblur);
   if (!denoised || signal.aborted || denoised.length !== sample.width * sample.height * 4) return null;
 
+  // In parts, and checked behind a fence: put on whole, a large photo holds the window until the card has taken it.
   const previewLayerId = createId('cp-denoise-preview');
-  renderer.uploadPixelsToLayer(previewLayerId, sample.width, sample.height, denoised);
+  const previewLayer = createRasterLayer({ id: previewLayerId, name: baseLayer.name, width: sample.width, height: sample.height });
+  if (!(await renderer.installLayerPixelsCheckedAsync(previewLayer, sample.width, sample.height, denoised, { signal }))) return null;
+  noteFullFrame(renderer, previewLayerId, { width: sample.width, height: sample.height, data: denoised });
   const previewDocument: Document = {
     ...compiledDocument,
     activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
@@ -695,6 +706,8 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     selection: null,
     layers: [{ ...baseLayer, effects: [] }],
   };
+  await renderer.whenGpuIdle(signal);
+  if (signal.aborted) return null;
   renderer.invalidate();
   const sample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
   if (signal.aborted || sample.width < 1 || sample.height < 1 || sample.data.length !== sample.width * sample.height * 4) {

@@ -68,6 +68,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   'menu-rare-filter-run': [
     'src/ui/canvas/pixelOps/lockedTransparency.ts',
+    'src/ui/canvas/pixelOps/preparedLayerExchange.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterSelection.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',

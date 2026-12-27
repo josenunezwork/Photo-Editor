@@ -37,7 +37,7 @@ describe('Ask noise reduction', () => {
     photo.effects = [{ id: 'blur', type: 'gaussian-blur', enabled: true, params: { stdDevX: 20, stdDevY: 10 } }];
     const document = createDocument({ name: 'Photo', width: 4000, height: 3000, layers: [photo] });
     const renderer = {
-      invalidate: vi.fn(), uploadPixelsToLayer: vi.fn(),
+      invalidate: vi.fn(), whenGpuIdle: () => Promise.resolve(), installLayerPixelsCheckedAsync: () => Promise.resolve(true),
       captureCompositeSample: () => ({ width: 1000, height: 750, data: new Uint8Array(1000 * 750 * 4) }),
     } as unknown as Compositor;
     const draft = await prepareDenoisePreviewDocumentV1({
@@ -93,7 +93,7 @@ describe('Ask subject composition', () => {
     useEditorStore.setState({ resourceBridge: bridge });
     const installLayerPixelsChecked = vi.fn(() => false);
     const renderer = {
-      isContextLost: () => false, readLayerPixelsSrgb: () => ({ width, height, data }),
+      isContextLost: () => false, readLayerPixelsSrgbAsync: async () => ({ width, height, data }),
       installLayerPixelsChecked, invalidate: vi.fn(),
     } as unknown as Compositor;
     const frameSubject = { kind: 'frame-subject', square: 1, marginPermille: 75 } as const;

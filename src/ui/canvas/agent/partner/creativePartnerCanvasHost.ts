@@ -2785,6 +2785,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async captureBeforeImage(signal) {
       if (disposed || recovering) return refused('recovery-required');
+      // The photo is read once the card is done with the draft it was just given; the window lives until then.
+      await read()?.renderer.whenGpuIdle?.(signal);
       if (signal?.aborted) return refused('cancelled');
       const live = read();
       if (!live) return refused('stale-source');
@@ -2804,7 +2806,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         // The store's document is the committed photo; a draft or audition lives only in the
         // speculative slot, so this composite is the photo without it.
         live.renderer.invalidate();
-        sample = live.renderer.captureCompositeSample(live.document, edge);
+        const taken = typeof live.renderer.captureCompositeSampleAsync === 'function'
+          ? await live.renderer.captureCompositeSampleAsync(live.document, edge, signal)
+          : live.renderer.captureCompositeSample(live.document, edge);
+        if (!taken) return refused(signal?.aborted ? 'cancelled' : 'proof-unavailable');
+        sample = taken;
       } catch { return refused('proof-unavailable'); }
       finally { ports.markDirty(); }
       if (!Number.isSafeInteger(sample.width) || !Number.isSafeInteger(sample.height) || sample.width < 1 || sample.height < 1
