@@ -17,6 +17,7 @@ import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs
 import { PhotoSheetFooter, PhotoSheetTrouble } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog, Slider } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { SwitchFace } from '@/ui/primitives/Switch';
@@ -314,13 +315,36 @@ function ColorOldPhotoSheet() {
   /** Switches the offered material for the active thing and refreshes its 6 preview pictures immediately. */
   const handleSelectMaterial = useCallback((material: HandNatural) => {
     const session = sessionRef.current;
-    if (!session || !active || active.material === material) return;
+    setShowAllMaterials(false);
+    if (!session || !active || (active.material === material && !active.customHex)) return;
     const stop = new AbortController();
     setActive((prev) => (prev ? { ...prev, material, customHex: null } : null));
     void session.previewsFor(active.cover, material, stop.signal).then((previews) => {
       if (!stop.signal.aborted) setActive((prev) => (prev && prev.material === material ? { ...prev, previews } : prev));
     }).catch(() => undefined);
   }, [active]);
+
+  /** Re-renders visible layers below `targetArea` when an upper layer is hidden, shown, or removed so `coverUnder` edges stay exact. */
+  const rerenderBelow = useCallback(async (targetArea: number, nextThings: readonly ColoredThing[]) => {
+    const session = sessionRef.current, layers = layersRef.current, isOpen = () => layersRef.current === layers;
+    if (!session || !layers) return;
+    const all = largestFirst(nextThings), alive = new AbortController().signal;
+    const below = all.filter((one) => one.visible && one.area > targetArea);
+    if (!below.length) return;
+    setRendering((c) => c + 1);
+    try {
+      for (const one of below) {
+        const idx = all.indexOf(one);
+        const patch = await session.renderThing(one.cover, all.slice(idx + 1).filter((t) => t.visible).map((t) => t.cover), one.material, one.hex, alive).catch(() => null);
+        if (!isOpen()) return;
+        await layers.layPreview(one.id, one.name, patch, alive);
+        if (!isOpen()) return;
+        setRenderTick((n) => n + 1);
+      }
+    } finally {
+      setRendering((c) => Math.max(0, c - 1));
+    }
+  }, []);
 
   /** Opens an existing colored thing from the list so the person can change its color, material, or strength. */
   const handlePickExisting = useCallback((thing: ColoredThing) => {
@@ -330,6 +354,7 @@ function ColorOldPhotoSheet() {
     const stop = new AbortController();
     void session.previewsFor(thing.cover, mat, stop.signal).then((previews) => {
       if (stop.signal.aborted) return;
+      setShowAllMaterials(false);
       setActive({
         thingId: thing.id,
         cover: thing.cover,
@@ -342,11 +367,22 @@ function ColorOldPhotoSheet() {
   }, []);
 
   const handleRemoveThing = useCallback((id: string) => {
+    const removed = things.find((t) => t.id === id);
+    const nextThings = things.filter((t) => t.id !== id);
     layersRef.current?.removePreview(id);
-    setThings((prev) => prev.filter((t) => t.id !== id));
+    setThings(nextThings);
     setActive((prev) => (prev?.thingId === id ? null : prev));
     setRenderTick((n) => n + 1);
-  }, []);
+    if (removed) void rerenderBelow(removed.area, nextThings);
+  }, [rerenderBelow, things]);
+
+  const handleToggleVisible = useCallback((id: string) => {
+    const target = things.find((t) => t.id === id);
+    if (!target) return;
+    const nextThings = things.map((t) => (t.id === id ? { ...t, visible: !t.visible } : t));
+    setThings(nextThings);
+    void rerenderBelow(target.area, nextThings);
+  }, [rerenderBelow, things]);
 
   // Cmd/Ctrl+Z while the window is open removes the last colored part cleanly.
   useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
@@ -411,7 +447,7 @@ function ColorOldPhotoSheet() {
   const activeThing = active?.thingId ? things.find((t) => t.id === active.thingId) ?? null : null;
   const hasAnyChange = removePaperTone || things.some((t) => t.visible && t.strength > 0);
   const canKeep = ready && trouble === null && keepingShare === null && rendering === 0 && hasAnyChange;
-  const materialButtons = showAllMaterials ? MATERIAL_CATALOG.map((m) => m.id) : (active ? [...new Set([active.material, ...active.suggestions])] : []);
+  const materialButtons = showAllMaterials ? MATERIAL_CATALOG.map((m) => m.id) : (active ? [...new Set([active.material, ...active.suggestions])].slice(0, 4) : []);
   const customColorValue = active?.customHex ?? activeThing?.hex ?? (active ? materialEntry(active.material).swatches[2].hex : '#9c6a3e');
 
   return <>
@@ -435,7 +471,7 @@ function ColorOldPhotoSheet() {
       subtitle={COPY.subtitle}
       surfaceClassName="!z-[51]"
       surfaceStyle={surfaceStyle}
-      surfaceWidthClass="w-[min(392px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(372px,calc(100vw-24px))]"
       title={COPY.title}
       tone="tool"
     >
@@ -457,7 +493,10 @@ function ColorOldPhotoSheet() {
 
         {ready && !active ? (
           <div className="rounded-floating bg-control-fill px-3 py-3 text-[12px] leading-5 text-secondary">
-            <p>{busyTouch && !isAsked ? COPY.finding : COPY.prompt}</p>
+            <p className="flex items-center gap-2">
+              {busyTouch && !isAsked ? <BusyMark size={12} /> : null}
+              <span>{busyTouch && !isAsked ? COPY.finding : COPY.prompt}</span>
+            </p>
             {hasColor ? <p className="mt-1.5 text-primary">{COPY.hasColor}</p> : null}
             {statusNote ? <p className="mt-1.5 text-primary" role="status">{statusNote}</p> : null}
           </div>
@@ -471,7 +510,7 @@ function ColorOldPhotoSheet() {
                 return (
                   <button
                     aria-pressed={isSelected}
-                    className={`focus-ring mo-press h-6 rounded px-2 text-[12px] leading-4 ${isSelected ? 'bg-action text-on-action font-medium' : 'bg-control-fill text-primary hover:bg-button-fill'}`}
+                    className={`${choiceCard(isSelected)} h-6 rounded px-2 text-[12px] leading-4 text-primary ${isSelected ? 'font-medium' : ''}`}
                     data-material={id}
                     key={id}
                     onClick={() => handleSelectMaterial(id)}
@@ -490,7 +529,7 @@ function ColorOldPhotoSheet() {
               >
                 {showAllMaterials ? COPY.lessMaterials : COPY.moreMaterials}
               </button>
-              <label className={`focus-ring ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded px-2 text-[12px] leading-4 ${active.customHex ? 'bg-action text-on-action font-medium' : 'bg-control-fill text-primary hover:bg-button-fill'}`}>
+              <label className={`${choiceCard(Boolean(active.customHex))} ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded px-2 text-[12px] leading-4 text-primary ${active.customHex ? 'font-medium' : ''}`}>
                 <span className="h-3 w-3 rounded-full border border-[var(--tile-edge)]" style={{ backgroundColor: customColorValue }} />
                 <span>{COPY.anyColor}</span>
                 <input
@@ -549,14 +588,17 @@ function ColorOldPhotoSheet() {
               </div>
             ) : null}
 
-            <p className="text-[11px] leading-4 text-secondary">{busyTouch ? COPY.finding : statusNote ?? COPY.hint}</p>
+            <p className="flex items-center gap-1.5 text-[11px] leading-4 text-secondary">
+              {busyTouch ? <BusyMark size={12} /> : null}
+              <span>{busyTouch ? COPY.finding : statusNote ?? COPY.hint}</span>
+            </p>
           </section>
         ) : null}
 
         {ready && things.length > 0 ? (
           <section className="flex flex-col gap-1 border-t border-hairline pt-2.5" data-color-old-photo-list="">
             <span className="text-[11px] font-medium uppercase tracking-wide text-secondary">{COPY.coloredThings}</span>
-            <ul className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+            <ul className="max-h-28 space-y-1 overflow-y-auto pr-0.5">
               {things.map((thing) => {
                 const isCurrent = active?.thingId === thing.id;
                 return (
@@ -569,7 +611,7 @@ function ColorOldPhotoSheet() {
                     <button
                       aria-label={thing.visible ? COPY.hidePart : COPY.showPart}
                       className="focus-ring rounded p-1 text-secondary hover:bg-button-fill hover:text-primary"
-                      onClick={() => setThings((prev) => prev.map((t) => (t.id === thing.id ? { ...t, visible: !t.visible } : t)))}
+                      onClick={() => handleToggleVisible(thing.id)}
                       type="button"
                     >
                       {thing.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -605,12 +647,12 @@ function ColorOldPhotoSheet() {
               <SwitchFace on={restEnabled} />
             </button>
             {restEnabled ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-1">
                   {(['fit', 'warm', 'cool'] as const).map((mood) => (
                     <button
                       aria-pressed={restMood === mood}
-                      className={`focus-ring h-6 rounded px-2 text-[11px] leading-4 ${restMood === mood ? 'bg-action text-on-action font-medium' : 'bg-control-fill text-primary hover:bg-button-fill'}`}
+                      className={`${choiceCard(restMood === mood)} h-6 rounded px-2 text-[11px] leading-4 text-primary ${restMood === mood ? 'font-medium' : ''}`}
                       data-rest-mood={mood}
                       key={mood}
                       onClick={() => setRestMood(mood)}
@@ -620,10 +662,13 @@ function ColorOldPhotoSheet() {
                     </button>
                   ))}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <Slider ariaLabel={COPY.restOfPhoto} defaultValue={75} label={COPY.restOfPhoto} max={100} min={0} onChange={(v) => setRestStrength(Math.round(v))} step={1} value={restStrength} valueText={`${String(restStrength)}%`} />
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[12px] leading-4 text-secondary">{COPY.strength}</span>
+                  <div className="min-w-0 flex-1">
+                    <Slider ariaLabel={COPY.restOfPhoto} defaultValue={75} label={COPY.restOfPhoto} max={100} min={0} onChange={(v) => setRestStrength(Math.round(v))} step={1} value={restStrength} valueText={`${String(restStrength)}%`} />
+                  </div>
+                  <span className="numeric w-8 text-right text-[12px] text-secondary">{restStrength}%</span>
                 </div>
-                <span className="numeric w-8 text-right text-[11px] text-secondary">{restStrength}%</span>
               </div>
             ) : null}
           </section>

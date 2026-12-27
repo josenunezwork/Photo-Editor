@@ -237,16 +237,10 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
   const baseSampleKey = `color-old-photo:${seen.document.id}:${seen.document.revision}`;
   let finderRgba: Uint8Array = rgba;
   let hasFinderCopy = false;
-  const rawFrame = () => ({ width: workWidth, height: workHeight, data: new Uint8ClampedArray(rgba) });
   const frame = () => ({ width: workWidth, height: workHeight, data: new Uint8ClampedArray(finderRgba) });
   const sampleKey = () => (hasFinderCopy ? `${baseSampleKey}:finder` : baseSampleKey);
-  const rawWarmAbort = new AbortController();
-  const rawPriorsAbort = new AbortController();
-  sessionAbort.signal.addEventListener('abort', () => {
-    rawWarmAbort.abort();
-    rawPriorsAbort.abort();
-  }, { once: true });
-  void warmAskObjectSelector({ sampleKey: baseSampleKey, read: async () => rawFrame(), signal: rawWarmAbort.signal }).catch(() => false);
+  const rawAbort = new AbortController();
+  sessionAbort.signal.addEventListener('abort', () => rawAbort.abort(), { once: true });
 
   let worker: Worker;
   try {
@@ -311,46 +305,34 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
     await ask({ id: nextId++, kind: 'update-priors', person: priors.person, sky: priors.sky }, [], sessionAbort.signal).catch(() => undefined);
   };
 
-  const applyFinderCopy = async (pixels: ArrayBuffer) => {
-    if (sessionAbort.signal.aborted) return;
-    rawWarmAbort.abort();
-    rawPriorsAbort.abort();
-    finderRgba = new Uint8Array(pixels);
-    hasFinderCopy = true;
-    void warmAskObjectSelector({ sampleKey: sampleKey(), read: async () => frame(), signal: sessionAbort.signal }).catch(() => false);
-    await updatePriors(await readLocalPriors(finderRgba, workWidth, workHeight, sessionAbort.signal));
-  };
-
-  const priorsReady = initReply.hasSureFading
-    ? (() => {
-        rawWarmAbort.abort();
-        return ask({ id: nextId++, kind: 'prepare-finder' }, [], sessionAbort.signal)
-          .then(async (reply) => {
-            if (sessionAbort.signal.aborted) return;
-            if (reply.kind === 'prepared-finder' && reply.pixels) {
-              await applyFinderCopy(reply.pixels);
-              return;
-            }
-            void warmAskObjectSelector({ sampleKey: baseSampleKey, read: async () => rawFrame(), signal: sessionAbort.signal }).catch(() => false);
-            await updatePriors(await readLocalPriors(rgba, workWidth, workHeight, sessionAbort.signal));
-          })
-          .catch(() => undefined);
-      })()
-    : (() => {
-        // Clean photos start local priors immediately in parallel with the worker's scratch check so startup never stalls.
-        const rawPriors = readLocalPriors(rgba, workWidth, workHeight, rawPriorsAbort.signal);
-        const finderCheck = ask({ id: nextId++, kind: 'prepare-finder' }, [], sessionAbort.signal).catch(() => null);
-        return finderCheck
-          .then(async (reply) => {
-            if (sessionAbort.signal.aborted) return;
-            if (reply && reply.kind === 'prepared-finder' && reply.pixels) {
-              await applyFinderCopy(reply.pixels);
-              return;
-            }
-            await updatePriors(await rawPriors);
-          })
-          .catch(() => undefined);
-      })();
+  // Clean photos warm SAM2 and local priors in parallel with the worker's scratch check; faded prints wait for the
+  // finder copy first so SAM2 never encodes the faded frame twice.
+  const warmAndReadRaw = !initReply.hasSureFading;
+  const rawFrame = () => ({ width: workWidth, height: workHeight, data: new Uint8ClampedArray(rgba) });
+  const rawPriors = warmAndReadRaw ? readLocalPriors(rgba, workWidth, workHeight, rawAbort.signal) : null;
+  if (warmAndReadRaw) {
+    void warmAskObjectSelector({ sampleKey: baseSampleKey, read: async () => rawFrame(), signal: rawAbort.signal }).catch(() => false);
+  }
+  const priorsReady = ask({ id: nextId++, kind: 'prepare-finder' }, [], sessionAbort.signal)
+    .catch(() => null)
+    .then(async (reply) => {
+      if (sessionAbort.signal.aborted) return;
+      if (reply && reply.kind === 'prepared-finder' && reply.pixels) {
+        rawAbort.abort();
+        finderRgba = new Uint8Array(reply.pixels);
+        hasFinderCopy = true;
+        void warmAskObjectSelector({ sampleKey: sampleKey(), read: async () => frame(), signal: sessionAbort.signal }).catch(() => false);
+        await updatePriors(await readLocalPriors(finderRgba, workWidth, workHeight, sessionAbort.signal));
+        return;
+      }
+      if (rawPriors) {
+        await updatePriors(await rawPriors);
+        return;
+      }
+      void warmAskObjectSelector({ sampleKey: baseSampleKey, read: async () => rawFrame(), signal: sessionAbort.signal }).catch(() => false);
+      await updatePriors(await readLocalPriors(rgba, workWidth, workHeight, sessionAbort.signal));
+    })
+    .catch(() => undefined);
 
   const docW = seen.document.width, docH = seen.document.height;
   const toWork = (p: HandPoint): HandPoint => ({ x: p.x * workWidth / docW, y: p.y * workHeight / docH });

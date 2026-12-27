@@ -67,19 +67,28 @@ function bridgeScratches(photo: HandPhoto, lines: readonly FoundLine[]): HandPho
     bF[i] = data[i * 4 + 2]!;
   }
   const known = Uint8Array.from(mask, (v) => (v ? 0 : 1));
+  const acc = [0, 0, 0, 0];
+  const accumulateNeighbors = (idx: number, onlyKnown: boolean): number => {
+    const x = idx % width, y = (idx - x) / width;
+    let sr = 0, sg = 0, sb = 0, count = 0;
+    const add = (j: number) => {
+      if (onlyKnown && !known[j]) return;
+      sr += rF[j]!; sg += gF[j]!; sb += bF[j]!; count += 1;
+    };
+    if (x > 0) add(idx - 1);
+    if (x < width - 1) add(idx + 1);
+    if (y > 0) add(idx - width);
+    if (y < height - 1) add(idx + width);
+    acc[0] = sr; acc[1] = sg; acc[2] = sb; acc[3] = count;
+    return count;
+  };
   let remaining = marked;
   for (let ring = 0; ring < 30 && remaining.length > 0; ring += 1) {
-    const next: number[] = [];
-    const filled: number[] = [];
+    const next: number[] = [], filled: number[] = [];
     for (const idx of remaining) {
-      const x = idx % width, y = (idx - x) / width;
-      let sr = 0, sg = 0, sb = 0, count = 0;
-      if (x > 0 && known[idx - 1]) { sr += rF[idx - 1]!; sg += gF[idx - 1]!; sb += bF[idx - 1]!; count += 1; }
-      if (x < width - 1 && known[idx + 1]) { sr += rF[idx + 1]!; sg += gF[idx + 1]!; sb += bF[idx + 1]!; count += 1; }
-      if (y > 0 && known[idx - width]) { sr += rF[idx - width]!; sg += gF[idx - width]!; sb += bF[idx - width]!; count += 1; }
-      if (y < height - 1 && known[idx + width]) { sr += rF[idx + width]!; sg += gF[idx + width]!; sb += bF[idx + width]!; count += 1; }
+      const count = accumulateNeighbors(idx, true);
       if (count > 0) {
-        rF[idx] = sr / count; gF[idx] = sg / count; bF[idx] = sb / count;
+        rF[idx] = acc[0]! / count; gF[idx] = acc[1]! / count; bF[idx] = acc[2]! / count;
         filled.push(idx);
       } else {
         next.push(idx);
@@ -90,16 +99,11 @@ function bridgeScratches(photo: HandPhoto, lines: readonly FoundLine[]): HandPho
   }
   for (let pass = 0; pass < 36; pass += 1) {
     for (const idx of marked) {
-      const x = idx % width, y = (idx - x) / width;
-      let sr = 0, sg = 0, sb = 0, count = 0;
-      if (x > 0) { sr += rF[idx - 1]!; sg += gF[idx - 1]!; sb += bF[idx - 1]!; count += 1; }
-      if (x < width - 1) { sr += rF[idx + 1]!; sg += gF[idx + 1]!; sb += bF[idx + 1]!; count += 1; }
-      if (y > 0) { sr += rF[idx - width]!; sg += gF[idx - width]!; sb += bF[idx - width]!; count += 1; }
-      if (y < height - 1) { sr += rF[idx + width]!; sg += gF[idx + width]!; sb += bF[idx + width]!; count += 1; }
+      const count = accumulateNeighbors(idx, false);
       if (count > 0) {
-        rF[idx] = rF[idx]! + 1.45 * (sr / count - rF[idx]!);
-        gF[idx] = gF[idx]! + 1.45 * (sg / count - gF[idx]!);
-        bF[idx] = bF[idx]! + 1.45 * (sb / count - bF[idx]!);
+        rF[idx] = rF[idx]! + 1.45 * (acc[0]! / count - rF[idx]!);
+        gF[idx] = gF[idx]! + 1.45 * (acc[1]! / count - gF[idx]!);
+        bF[idx] = bF[idx]! + 1.45 * (acc[2]! / count - bF[idx]!);
       }
     }
   }
