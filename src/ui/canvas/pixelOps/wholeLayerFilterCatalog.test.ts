@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { PHOTO_LAYER_FILTERS, PHOTO_LAYER_NEWER_FILTERS } from './photoLayerFilterRegistry';
+import { PHOTO_NOISE_FILTERS } from './photoNoiseFilterRegistry';
 import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
 import { CORE_NEWER_FILTERS, CORE_WHOLE_LAYER_FILTERS } from './wholeLayerFilterCoreRegistry';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
-import { NEWER_KERNELS, PHOTO_LAYER_FILTER_METHODS } from './wholeLayerFilterWorkerProtocol';
+import { NEWER_KERNELS, PHOTO_LAYER_FILTER_METHODS, PHOTO_NOISE_FILTER_METHODS } from './wholeLayerFilterWorkerProtocol';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { historyIconForCommand } from '@/state/history';
 
@@ -58,14 +59,20 @@ describe('the whole-layer filter tables agree', () => {
     expect(WHOLE_LAYER_FILTER_CATALOG.quantizeColors.successMsg).not.toMatch(/\d/);
   });
 
-  it('partitions every worker method cleanly between the two filter workers', () => {
+  it('partitions every worker method cleanly across the filter workers', () => {
+    const noiseKeys = Object.keys(PHOTO_NOISE_FILTERS).sort();
     const photoKeys = [...Object.keys(PHOTO_LAYER_FILTERS), ...Object.keys(PHOTO_LAYER_NEWER_FILTERS)].sort();
     const coreKeys = [...Object.keys(CORE_WHOLE_LAYER_FILTERS), ...Object.keys(CORE_NEWER_FILTERS)].sort();
+    expect([...PHOTO_NOISE_FILTER_METHODS].sort()).toEqual(noiseKeys);
     expect([...PHOTO_LAYER_FILTER_METHODS].sort()).toEqual(photoKeys);
-    for (const key of coreKeys) expect(PHOTO_LAYER_FILTER_METHODS.has(key), `${key} in photo set`).toBe(false);
+    for (const key of coreKeys) {
+      expect(PHOTO_LAYER_FILTER_METHODS.has(key), `${key} in photo set`).toBe(false);
+      expect(PHOTO_NOISE_FILTER_METHODS.has(key), `${key} in noise set`).toBe(false);
+    }
+    for (const key of noiseKeys) expect(PHOTO_LAYER_FILTER_METHODS.has(key), `${key} in photo set`).toBe(false);
     const allMain = [...Object.keys(PHOTO_LAYER_FILTERS), ...Object.keys(CORE_WHOLE_LAYER_FILTERS)].sort();
     expect(allMain).toEqual(Object.keys(WHOLE_LAYER_FILTERS).sort());
-    const allNewer = [...Object.keys(PHOTO_LAYER_NEWER_FILTERS), ...Object.keys(CORE_NEWER_FILTERS)].sort();
+    const allNewer = [...noiseKeys, ...Object.keys(PHOTO_LAYER_NEWER_FILTERS), ...Object.keys(CORE_NEWER_FILTERS)].sort();
     expect(allNewer).toEqual(Object.values(NEWER_KERNELS).sort());
   });
 });

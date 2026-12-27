@@ -106,4 +106,44 @@ describe('resolveAskBackReferenceV1', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'a touch less', before, after, targetForRegion })?.text)
       .toBe('A little less blur on the background (6.4 px).');
   });
+
+  it('describes JPEG square repair cleanly across blocks wording, clean photos, compound requests, and follow-ups', () => {
+    const base = { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] };
+    const denoise500 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 500 }],
+    };
+    const denoise750 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 750 }],
+    };
+    const denoise375 = {
+      ...base,
+      operations: [{ kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 375 }],
+    };
+    const compound = {
+      ...base,
+      operations: [
+        { kind: 'exposure' as const, instanceId: 'e-1', scope: { kind: 'whole-photo' as const }, exposureMilliEv: 450 },
+        { kind: 'denoise' as const, instanceId: 'd-1', scope: { kind: 'whole-photo' as const }, denoisePermille: 500 },
+      ],
+    };
+
+    // "blocks" is never rewritten to "blacks".
+    for (const phrase of ['remove the jpeg blocks', 'fix the jpeg blocks', 'compression blocks', 'jpeg blocks']) {
+      expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: base, after: denoise500, jpegGridDetected: true })?.text, phrase)
+        .toBe('Cleaned up JPEG squares');
+    }
+    // Clean photo does not falsely claim JPEG squares were cleaned.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts', before: base, after: denoise500, jpegGridDetected: false })?.text)
+      .toBe('No JPEG squares found; reduced noise, 50%');
+    // Compound request names JPEG cleanup alongside brightness.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the jpeg artifacts and make it brighter', before: base, after: compound, jpegGridDetected: true })?.text)
+      .toBe('Brighter and cleaned up JPEG squares');
+    // Follow-ups carry the JPEG cleanup wording across turns on the same draft.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: denoise500, after: denoise750, jpegRepairDraft: true, jpegGridDetected: true })?.text)
+      .toBe('Cleaned up JPEG squares, 75%');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a bit less', before: denoise500, after: denoise375, jpegRepairDraft: true, jpegGridDetected: true })?.text)
+      .toBe('A little less JPEG cleanup');
+  });
 });

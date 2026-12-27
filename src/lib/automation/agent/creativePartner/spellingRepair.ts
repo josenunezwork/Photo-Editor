@@ -95,6 +95,9 @@ const VALID_NON_TARGET_VOCABULARY = [
   'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
   'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
   'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness', 'squared', 'squares',
+  'block', 'blocks', 'blocky', 'blockiness', 'jpeg', 'jpegs', 'jpg', 'jpgs',
+  'artifact', 'artifacts', 'artefact', 'artefacts', 'compression',
+  'pixelated', 'pixellated', 'pixelation', 'pixellation', 'deblock', 'unpixelate',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([

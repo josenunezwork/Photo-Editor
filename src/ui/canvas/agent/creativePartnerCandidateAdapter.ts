@@ -185,6 +185,8 @@ export interface CreativePartnerCandidateAdapterV1 {
     floorShadow?: FloorShadowParams | null;
   }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   adoptLocalMarkedRegion?(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; alpha8: Uint8Array }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
+  /** Last whole-photo 8×8 JPEG grid measurement for the active denoise draft, or null when unmeasured. */
+  hasDetectedJpegGrid?(): boolean | null;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   /** The photo's own mask hides part of it: only looks, cropping and turning can be drafted. */
   readonly maskHidesPhoto: boolean;
@@ -757,6 +759,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           denoisePermille: c.split.denoise.denoisePermille,
           signal,
           runDenoise: denoiseRunner.run,
+          preparePreview: denoiseRunner.preparePreview,
         });
         if (!denoisedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
         preparedLayerIds.push(denoisedPreview.previewLayerId);
@@ -1652,6 +1655,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     // ── 7. Preview Cleanup ───────────────────────────────────────────────────
 
     dismissPreview() { dropAudition(); return !active || clear(active); },
+    hasDetectedJpegGrid: () => denoiseRunner.hasDetectedJpegGrid(),
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),
     audition(graph, presentation, lightMask) {

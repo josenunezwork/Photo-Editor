@@ -1,4 +1,5 @@
 import PhotoLayerFilterWorker from './photoLayerFilter.worker?worker';
+import PhotoNoiseFilterWorker from './photoNoiseFilter.worker?worker';
 import WholeLayerFilterWorker from './wholeLayerFilter.worker?worker';
 
 import { WholeLayerFilterWorkerHost, type WholeLayerFilterWorkerFactory } from './wholeLayerFilterWorkerHost';
@@ -21,6 +22,7 @@ export const createWholeLayerFilterWorker: WholeLayerFilterWorkerFactory = (kind
   if (typeof Worker === 'undefined') {
     throw new Error('This browser has no Worker support.');
   }
+  if (kind === 'noise') return new PhotoNoiseFilterWorker();
   return kind === 'photo' ? new PhotoLayerFilterWorker() : new WholeLayerFilterWorker();
 };
 
