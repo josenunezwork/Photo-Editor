@@ -4,6 +4,7 @@ import type { LocalMethodCapabilitySessionHandle, LocalMethodSource } from '@/li
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { unpackPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
 import { readVerifiedPhotoPrepClassical, type ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
+import { readShownOutline } from '@/lib/library/shownOutlineStore';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type { ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerTask } from './projectMethodBatchProtocol';
 import { encodeHeldPicture, encodeStoredCandidate } from './projectMethodCandidateCodec';
@@ -13,6 +14,7 @@ import { prepareProjectMethodItemWithContext } from './projectMethodPrepareItem'
 import { ProjectMethodSourceError, type ProjectMethodSourceInput } from './projectMethodSourceReader';
 import { projectMethodSource } from './projectMethodTypes';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
+import { shownOutlineEvidence } from './shownOutlineEvidence';
 import type { AutomationJobPlan } from './types';
 
 type ProjectMethodParsedPlan = Awaited<ReturnType<typeof readProjectMethodPlan>>;
@@ -106,7 +108,12 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
   const readClassical = services.readClassical?.(expected, source);
   const photoAnalysis = new LocalMethodPhotoAnalysis(expected);
   const hostSubject = services.subjectEvidence;
-  const subjectEvidence = hostSubject !== undefined ? hostSubject ? (photo: typeof source) => hostSubject(photo, readClassical) : undefined
+  // A person who showed this photo's outline is not asked again: it stands before every route that would look for one.
+  const { target: planTarget } = job.plan;
+  const shown = artifact && planTarget.kind === 'project' && methodRequiresSubject(artifact)
+    ? await readShownOutline({ projectId: planTarget.projectId, projectCreatedAt: scope.projectCreatedAt, photoId: target.documentRefId }, expected) : null;
+  const subjectEvidence = shown ? async (photo: typeof source) => shownOutlineEvidence(photo, expected.pixelDigest, shown)
+    : hostSubject !== undefined ? hostSubject ? (photo: typeof source) => hostSubject(photo, readClassical) : undefined
     : job.useBrowserSubject && artifact && methodRequiresSubject(artifact)
     ? async (photo: typeof source) => (await resolveMethodSubject(artifact, photo, {
       capabilitySessions, segmenter, readClassical, photoAnalysis, getObjectModel: services.getObjectModel,

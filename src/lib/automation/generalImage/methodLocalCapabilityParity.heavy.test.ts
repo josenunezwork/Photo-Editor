@@ -21,12 +21,14 @@ const SMB_ROOT = [
 ].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 // Re-pinned after a1e2f31bf5 (cx/mtcedge, declared identity-change: soft shade under the matte edge), as in methodLocalRunner.test.ts.
+// Two of them again after 5d8e607095 (declared by shopmend: the faint end of a kept shadow runs out evenly): 51 nearly white
+// pixels by at most 6 steps in one photo, one pixel by 3 in the other, looked at enlarged.
 const EXPECTED_MAIN_LOCKER_DIGESTS: Readonly<Record<string, string>> = {
   '01-61362GY-A_f1.jpg': '8d2625b628f0101257fb26fbc09f9d8d97a47092fcb9b2bd7eeddd31d2606c36',
   '06-66016TN-A_f.jpg': 'cf18eb0adb6cd8e4ec3a3bd7dd570c601e104e5c08f975b701ad019a982074c4',
   '10-54368TN-A_f.jpg': '8894119cc377de0c54930946c25e08cce3c928a5deaa8366e025cf34732c098e',
-  '29-41361SW_f.jpg': '54420b2a615069e0e0b528ac2bd3d6fe7b30754253081d5c098dc2fcafc28f5a',
-  '34-46368WF_f.jpg': 'bae03e9658b599ee1615344dac572436e5b03130522f4dd1d3b413250e18d084',
+  '29-41361SW_f.jpg': '2a1bd4edf6b8c26feaf7dd9c969b177b55704a2b000f6abb8b876f7360a5e787',
+  '34-46368WF_f.jpg': 'ae7ab497bb66acdeabff761229d5887c8a10d99932d35fd42ef3819cffd36bb6',
   '78-66165gy-u_f.jpg': '934a524c2a21a293b4e1d1b1e8aa946757c5570ef1d04c23956e3c65c084e22d',
   '79-92368gy-u_f2.jpg': 'b2b6a553a5b2b528075bb980f67601d0617a40b7f5da8db774cf26c877858453',
 };

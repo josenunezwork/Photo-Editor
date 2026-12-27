@@ -1,5 +1,6 @@
 import { feelFor, LEAST_SURE } from './feel';
-import { rounded, type HandTask } from './play';
+import { OUTSIDE, rounded } from './patch';
+import type { HandTask } from './play';
 import { rimOf, type HandRim } from './rim';
 import { coverOfPen } from './pens';
 import { coverInside, rectAround, steadied, thinEnds, type HandCover } from './shape';
@@ -30,4 +31,4 @@ export async function strokeCover({ photo, stroke, scale, thing, ports, signal }
   };
 }
 
-export const OUTSIDE = 'The path lies outside the photo.';
+export { OUTSIDE };

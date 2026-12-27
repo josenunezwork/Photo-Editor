@@ -151,6 +151,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/hand.worker': 57 * KB,
   // 2026-12-26: dedicated worker for close-ups and for how much a healed line still shows; taken out of hand.worker.
   'worker-lazy/handLook.worker': 7 * KB,
+  // 2026-12-26: dedicated worker for push strokes (`playPush` and `straightLines`); taken out of hand.worker.
+  'worker-lazy/handPush.worker': 16 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
@@ -178,6 +180,9 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
   'worker-lazy/projectMethodResultMeasure.worker': 6 * KB,
   'worker-lazy/projectMethodSampleSubject.worker': 105 * KB,
+  // 2026-12-27: dedicated worker for the outline a person shows of a held photo's product, and for the last edge check it
+  // makes there at full size (30.80 kB esbuild gzip-9).
+  'worker-lazy/showProduct.worker': 34 * KB,
   // 2026-12-25: raised from 340 kB; Shadows-Highlights finds the light of the area round a pixel here (341.04 kB measured).
   'worker-lazy/projectMethodSampleTrial.worker': 354 * KB,
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
@@ -186,7 +191,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-25: raised from 10 kB; Refine Edge's hair brush does its arithmetic here (10.40 kB measured).
   'worker-lazy/refinement.worker': 13 * KB,
   // 2026-12-26: raised from 47 kB; Restore Old Photo follows a stain's true outline here (52.8 kB esbuild minified gzip-6).
-  'worker-lazy/restoreOldPhoto.worker': 54 * KB,
+  // 2026-12-27: raised from 54 kB; Restore Old Photo detects torn corners and refines their high-res fill mask here (56.38 kB Vite Rollup+esbuild IIFE pako-6 vs 53.79 kB baseline).
+  'worker-lazy/restoreOldPhoto.worker': 59 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

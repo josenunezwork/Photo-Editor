@@ -14,7 +14,11 @@ import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalIma
 import { askEditorCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
+import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { readCommandFollowUp, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { leavesItBe, sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
+import { hasOwnVerb, onlyAsksForTheRest } from '@/lib/command/steps/splitWishes';
+import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandExecution';
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { meansOneCommand, settleOffer, surelyMeansACommand, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
@@ -106,7 +110,8 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
  * tool it names outright: any tool offered here keeps the image engine's Send card from opening. `job`: the words that
  * belong to one job, when the message names several.
  */
-export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string, job = message): PaletteCommand[] {
+export function askToolsFor(commands: readonly PaletteCommand[], ...said: readonly [part: string, message: string, job?: string]): PaletteCommand[] {
+  const [part, message, job = message] = said.map(words => words === undefined ? undefined : withPartsInFigures(words)) as [string, string, string?];
   const byFigures = commandForFigures(commands, part);
   if (byFigures) return [byFigures];
   const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
@@ -149,31 +154,57 @@ export interface AskToolOffer {
   readonly numbered: boolean;
   /** Pieces no command answers, in the person's words. */
   readonly missed: readonly string[];
+  /** The words are of this message, not of an earlier one that is still open. */
+  readonly answersMessage: boolean;
+  /** The button to press two times, by its title: "rotate it left, then again". */
+  readonly twice?: string;
   /** The buttons and `missed` account for the whole message, so there is nothing to ask back. */
   readonly complete: boolean;
   /** It goes on from the last command, so what Ask says of its own drafts ("nothing to repeat") does not apply. */
   readonly followsUp?: true;
+  /** "Never mind" after this button, which nobody pressed: it goes away, and there is nothing to undo. */
+  readonly takesAway?: PressedCommand;
 }
 
 /**
  * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
-export function readAskToolOffer(commands: readonly PaletteCommand[], open: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], message: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
+  const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);
   // The reader of layer names takes a sentence only when it understands all of it.
   const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
+  const full = !drafted && last ? sayFollowUpInFull(message, last.words) : null;
+  const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
   const offer = (found: readonly (readonly [PaletteCommand, string])[], complete: boolean, numbered = false, missed: readonly string[] = []): AskToolOffer => ({
-    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed });
-  const ofMessage = !drafted && message.length > 0 && wordingsOfLatest(open, message).length > 0;
-  const followed = ofMessage && last ? withoutLearnedReader(() => readCommandFollowUp(commands, message, last, words => askEditorCommandsByName(commands, words, true))) : null;
-  if (followed) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
+    commands: [...new Map(found.map(([command]) => [command.id, command])).values()], words: new Map(found.map(([command, said]) => [command.id, said])), complete, numbered, missed, answersMessage: drafted || ofMessage });
+  if (full && last && full === stripConversationalEdgesV1(last.words)) return { ...offer(commands.filter(({ id }) => id === last.id).map(command => [command, full]), true), followsUp: true };
+  if (full === 'undo that' && last?.offeredUnder && leavesItBe(message)) return { ...offer([], true), takesAway: last };
+  // The menu names Undo after the step it takes back ("Undo Crop"), so it is found by its id.
+  if (full === 'undo that') return { ...offer(commands.filter(({ id }) => id === 'editor.edit.undo').map(command => [command, full]), true), followsUp: true };
+  const byName = (words: string) => askEditorCommandsByName(commands, words, true);
+  const followed = ofMessage && last ? withoutLearnedReader(() => {
+    const goesOn = readCommandFollowUp(commands, full ?? message, last, byName, command => (editorCommandDescriptor(command).parameters?.length ?? 0) > 0);
+    if (goesOn || !full) return goesOn;
+    const found = askToolsFor(commands, full, full), withoutFigures = (words: string) => stripConversationalEdgesV1(words).replace(/\d+(?:\.\d+)?/gu, '#');
+    // The learned reader may have found the button; the same words with another figure are for it again.
+    return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === last.id) : found, words: full };
+  }) : null;
+  if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
   const several = ofMessage || drafted && open.length > 0 ? readAskJobs(message, words => askToolsFor(commands, words, message, words), (command, words) => isForNamedLayer(command) || commandKnowsAWord(commands, command, words), drafted ? open : null) : null;
   const jobs = several?.jobs.map(job => [job.command, job.words] as const) ?? [];
+  if (several?.twice && jobs.length > 0 && several.missed.length === 0) return { ...offer(jobs, true, several.ordered), twice: several.twice };
   if (several && jobs.length > 1 && several.missed.length === 0) return offer(jobs, true, several.ordered);
+  // An amount or a place that settles the command was read with every word around it.
+  const byAmount = ofMessage && last === null && jobs.length < 2 && (jobs.length === 0 || several?.missed.length === 0) ? commandForFigures(commands, message) : null;
+  if (byAmount && (jobs[0]?.[0] ?? byAmount).id === byAmount.id) return offer([[byAmount, message]], true);
   const whole = ofMessage ? read(message).slice(0, 3) : [];
-  if (whole[0] && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
-  if (several && jobs.length > 0) return offer(jobs, jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
+  // One of several jobs is no answer to all of them: the part that is not understood is named beside it.
+  const onlyAPart = several !== null && several.missed.length > 0 && jobs.length > 0 && [...several.missed, ...jobs.map(([, words]) => words)].every(hasOwnVerb) && (whole.length === 0 || jobs.some(([command]) => command.id === whole[0]!.id)) && jobs.every(([command, words]) => knowsAll(command, words));
+  if (whole[0] && !onlyAPart && knowsAll(whole[0], message)) return offer(whole.map(command => [command, message]), true);
+  if (several && jobs.length > 0) return offer(jobs, onlyAPart && jobs.length > 1 || drafted && several.missed.length === 0 || jobs.every(([command, words]) => knowsAll(command, words) && (isForNamedLayer(command) || saysCommandName(commands, command, words))), several.ordered, several.missed);
   // These wordings are the message with some of its words left out, and a figure may be among those.
   return offer(open.flatMap(words => read(words).map(command => [command, ofMessage ? message : words] as const)).slice(0, 3), false);
 }

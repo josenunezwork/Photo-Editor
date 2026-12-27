@@ -37,11 +37,12 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
     anchorClipped ? 'cut edges flush' : '',
     dimensionText(width, height),
   ].filter(Boolean).join(', '),
-  sheetCounts: (kept: number, ready: number, checks: number, leftOut = 0) => [
+  sheetCounts: (kept: number, ready: number, checks: number, leftOut = 0, shown = 0) => [
     kept ? countNoun(kept, 'kept result') : '',
     ready ? `${countText(ready)} ready` : '',
     checks ? (checks === 1 ? '1 needs you' : `${checks} need you`) : '',
     leftOut ? `${countText(leftOut)} left out` : '',
+    shown ? `${countText(shown)} with the outline shown by you` : '',
   ].filter(Boolean).join(' · ') || '0 kept results',
   sheetChecksHeading: (count: number) => `Need you (${count})`,
   sheetPage: (page: number, total: number) => `Page ${page} of ${total}`,

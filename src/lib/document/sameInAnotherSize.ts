@@ -14,6 +14,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 
 import { areaOf, arrangements, bottom, boxOfPieces, common, evenMap, hasWords, linedUp, mapped, placedAt, right, shareOf, type Item, type Piece, type Place } from './arrangeInSize';
 import type { FrameSize } from './canvasFrame';
+import { planCollage } from './collageInSize';
 import { scaledStyles } from './documentGeometry';
 import { bandScale, canWiden, edgeBands, onBand, runsAcross, stripMap, widenedInPlace } from './edgeBands';
 import { groundRoom, type GroundLook, type GroundRoom } from './groundRoom';
@@ -178,6 +179,8 @@ function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen:
 
 /** Layers on the canvas in their new places. `boxOf` is what a person sees of a layer; null for one that shows nothing. `look` is a photo they lie on. */
 export function planAnotherSize(document: Document, target: FrameSize, fit: GroundFit, boxOf: (layer: Layer) => ContentBox | null, look: GroundLook | null = null): AnotherSizePlan {
+  const collage = planCollage(document, target);
+  if (collage) return collage;
   const all = units(document, boxOf);
   const visible = all.filter(({ box }) => box !== null);
   const above = visible.findIndex(({ box }) => !covers(box!, document));

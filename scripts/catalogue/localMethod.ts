@@ -21,7 +21,7 @@ import { answerSmallPhoto, CATALOGUE_RELEASE_MIN_EDGE, finishSmallReleasePhoto, 
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
-  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
+  admitSuppliedOutline, methodRequiresSubject,
   type LocalMethodMarkEvidence,
 } from '@/lib/automation/generalImage/methodLocalSubject';
 import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -127,14 +127,11 @@ export async function resolveCatalogueSubject(
       const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
       const route = 'supplied-matte';
       if (supplied === 'wrong-size') return { evidence: { ...bound, route, refusalReason: 'supplied-matte-size-mismatch' }, record: { route, classicalReason: null, attempts: [] } };
-      const working = localMethodWorkingSource(source);
-      const small = resampleAlphaArea(supplied, source.width, source.height, working.width, working.height);
-      const { pieces } = consolidateSubjectMatte(small, working.width, working.height);
-      const { measures, reason } = assessSubjectMatte(working, small, { pieces });
+      const { measures, reason, confidence } = admitSuppliedOutline(source, supplied);
       // A supplied matte is the agent's explicit answer: when it fails, the row stops rather than quietly using another.
       const record = { route, classicalReason: null, attempts: [{ route, reason, measures }] };
       return { evidence: { ...bound, route, ...(reason ? { refusalReason: 'supplied-matte: ' + reason }
-        : { alpha: supplied, confidence: admittedMatteConfidence(measures) }) }, record };
+        : { alpha: supplied, confidence }) }, record };
     }
   }
   const { segmenter, objectModel } = support;
