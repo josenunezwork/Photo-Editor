@@ -25,8 +25,8 @@ export const sharpensAsMeasured = (operation: Operation): boolean => operation.k
  * Ask's first sharpening of the whole photo, as the photo needs it. "Make it sharp" is one fixed step for every photo,
  * which gives a sharp one rims and rough skin, and draws the edges of a soft one harder without bringing detail back. The
  * brief names the same operation as the draft, or Keep could not prove it. Grain would be sharpened with the rest, so it is
- * taken out first, as a step of its own that the person sees and can drop. Every other request, and a second sharpening,
- * comes back as it is.
+ * taken out first, as a step of its own that the person sees and can drop. Asked again, a sharp photo takes the small step
+ * once more. Every other request comes back as it is.
  */
 export async function withMeasuredSharpening<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>>(
   read: T, before: CreativeAssignmentGraphV1, words: string, softnessOf: () => Promise<PhotoSoftness | null>,
@@ -34,12 +34,14 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   const { graph, brief } = read;
   // In "it's a bit blurry" the little word is about the photo, not about the step.
   const complains = complainsOfLostFocus(words);
-  const first = (operation: Operation) => operation.kind === 'sharpen' && (complains || sharpensAsMeasured(operation));
   const whole = ({ scope }: Pick<CreativeAssignmentGraphV1['operations'][number], 'scope'>) => scope.kind === 'whole-photo';
-  if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || before.operations.some(({ kind }) => kind === 'sharpen')) return read;
+  const earlier = before.operations.find(({ kind }) => kind === 'sharpen'), had = earlier?.kind === 'sharpen' && whole(earlier) && !earlier.blurMilliPixels ? earlier.scalePermille : 0;
+  const first = (operation: Operation) => operation.kind === 'sharpen' && (had ? operation.scalePermille === had + SOFT_PERMILLE : complains || sharpensAsMeasured(operation));
+  if (OWN_AMOUNT.test(words) && !complains || !graph.operations.some((operation) => first(operation) && whole(operation)) || earlier && !had) return read;
   const softness = await softnessOf();
   if (!softness) return read;
   const { sharpness, grain, blur: found } = softness;
+  if (had && (typeof found === 'object' || sharpness === null || sharpness <= SOFT)) return read;
   let measured: Readonly<{ scalePermille: number; blurMilliPixels?: number; blurDegrees?: number; blurHeldBack?: 1 }>;
   if (typeof found === 'object') {
     const { blur, amount, heldBack } = found, scalePermille = Math.round(SOFT_PERMILLE * amount);
@@ -48,9 +50,9 @@ export async function withMeasuredSharpening<T extends Readonly<{ graph: Creativ
   } else {
     const soft = found !== 'rims' && (complains || sharpness === null || sharpness <= SOFT);
     if (soft && !grain) return read;
-    measured = { scalePermille: soft ? SOFT_GRAINY_PERMILLE : SHARP_PERMILLE };
+    measured = { scalePermille: had + (soft ? SOFT_GRAINY_PERMILLE : SHARP_PERMILLE) };
   }
-  const cleans = grain && graph.operations.length < CREATIVE_ASSIGNMENT_LIMITS_V1.operations && brief.clauses.length < CREATIVE_ASSIGNMENT_LIMITS_V1.clauses
+  const cleans = grain && !had && graph.operations.length < CREATIVE_ASSIGNMENT_LIMITS_V1.operations && brief.clauses.length < CREATIVE_ASSIGNMENT_LIMITS_V1.clauses
     && graph.regions.length === 0 && graph.protection === null && graph.operations.every((operation) => whole(operation) && !KEEPS_ITS_GRAIN.has(operation.kind));
   const clean = { kind: 'denoise', denoisePermille: CLEAN_PERMILLE } as const;
   const operations = graph.operations.map((operation) => (first(operation) && whole(operation) ? { ...operation, ...measured } : operation));

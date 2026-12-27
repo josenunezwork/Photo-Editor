@@ -53,8 +53,9 @@ export type BlurToUndo = Readonly<{ blur: PhotoBlur; amount: number; heldBack: b
 
 /**
  * A photo that was mended once and saved keeps a little softness that reads like a small blur. Undoing that as well leaves it
- * sharper than any camera makes it, a truly soft one never. So for a small blur the sharpness before and after count
- * together: of fifty photos mended once, two thirds passed this and one soft photo in twenty.
+ * sharper than any camera makes it, a truly soft one hardly ever. So for a small blur the sharpness before and after count
+ * together. Of 51 photos mended once, 36 are left alone when asked again; most others had a strong blur, and are still a
+ * little soft. One of twenty slightly soft photos is taken for a mended one.
  */
 const SMALL_RADIUS = 1.45, SMALL_LENGTH = 3.5, SHARP_TOGETHER = 1.03;
 function wasMended(parts: readonly RgbaImage[], sharpness: number | null, { blur, amount }: BlurToUndo): boolean {
