@@ -1,27 +1,17 @@
-import type { ButtonHTMLAttributes, MouseEvent } from 'react';
+import type { ComponentProps, MouseEvent } from 'react';
 
 import { openDocumentTabs } from '@/lib/document/documentTabLabels';
 import { countText, shortenName } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { peekPublishedCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { ExportAllSizesButton } from '@/ui/canvas/another-size-lazy/ExportAllSizesButton';
 import { Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import type { ExportFileDescriptor } from './exportFormatSetModel';
-import { exportRunSettings, type rememberExportRun } from './lastExportFiles';
+import { exportRunSettings } from './lastExportFiles';
 
-export interface ExportOpenPhotosButtonProps {
-  asSetHere: Omit<Parameters<typeof rememberExportRun>[3], 'repeated' | 'withSizes'>;
-  disabledReason: string | null;
-  /** Holds back a press that would lose a size still being typed. */
-  guard: { readonly press: ButtonHTMLAttributes<HTMLButtonElement>; readonly admit: (event: MouseEvent<HTMLButtonElement>) => boolean };
-  onClose: () => void;
-  quality: number;
-  /** The photo the dialog shows, while it is still the one that is open. */
-  source: () => { readonly summary: { readonly documentId: string | null; readonly documentName: string }; readonly expectation: { readonly replacementEpoch: number } } | null;
-  targets: readonly ExportFileDescriptor[];
-}
+export type ExportOpenPhotosButtonProps = Omit<ComponentProps<typeof ExportAllSizesButton>, 'remember'>;
 
 function openPhotosTooltip(titles: readonly string[]): string {
   const shown = titles.slice(0, 3).map((title) => shortenName(title, 28)).join(', ');
@@ -37,8 +27,7 @@ export function ExportOpenPhotosButton({ asSetHere, disabledReason, guard, onClo
   const tabs = useDocumentTabsStore((state) => state.tabs);
   const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
   const document = useEditorStore((state) => state.document);
-  const first = targets[0];
-  if (!first) return null;
+  if (targets.length === 0) return null;
   const titles = openDocumentTabs(tabs, activeTabId, document).map(({ title }) => title);
   if (titles.length < 2) return null;
 

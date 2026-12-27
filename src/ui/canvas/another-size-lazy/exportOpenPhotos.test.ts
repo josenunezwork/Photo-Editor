@@ -313,7 +313,7 @@ describe('exportOpenPhotos', () => {
   });
 
   it('routes export-all search phrases to Export Image first', () => {
-    for (const phrase of ['export all', 'export all open photos', 'export all photos', 'save all as jpeg']) {
+    for (const phrase of ['export all', 'export all open photos', 'export all photos', 'export open photos', 'export every photo', 'save all as jpeg', 'save all as jpg']) {
       const targets = SEARCH_ONLY_PHRASES[phrase];
       expect(Array.isArray(targets) ? targets[0] : targets, phrase).toBe('File > Export Image');
     }
