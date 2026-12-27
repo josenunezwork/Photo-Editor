@@ -95,6 +95,9 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
+/** What the app looks for by itself over the whole photo: "what" and the number of a place in place of a tool and a path (`offerPlaces.ts`). */
+export const HAND_FAULTS = ['stain', 'glare', 'dark face', 'missing shadow'] as const;
+export type HandFault = (typeof HAND_FAULTS)[number];
 const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'natural', 'even', 'keep', 'lightFrom', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign', 'use', 'box'] as const;
 /** What a stroke with one of the app's own tools may say: no more than a person sets there. */
 const EXACT_FIELDS: ReadonlySet<string> = new Set(['tool', 'seen', 'use', 'box', 'amount']);
