@@ -14,8 +14,8 @@ const MOST_STRAY = 0.02;
 const QUIET = 0.0012, QUIET_HUE = 0.0026, QUIET_STEP = 0.0012, QUIET_GRAIN = 1.5;
 /** Half the length a step is meaned along, how far a ramp is told from it, and the times a step must outdo the slope of the light round it. */
 const ALONG = 4, FAR = 3, OVER_SLOPE = 1.5;
-/** A step of so many noises, or grain so many times the paper's, stops the paper; a line of fewer cells does not. Half the widest gap in a line that is still held shut. */
-const WALL = 4, WOVEN = 2.6, SPECK = 24, SEAL = 4;
+/** A step of so many noises, or grain so many times the paper's, stops the paper; a line of fewer cells does not. Half the widest gap in a line that is still held shut, at first and at the second try. */
+const WALL = 4, WOVEN = 2.6, SPECK = 24, SEAL = 4, WIDE_SEAL = 9;
 /** Shade: so many noises below the paper's light, its hue off by no more than this share of that depth. */
 const SHADE = 10, DRIFT = 0.6;
 /** An edge in shade has this share of the strongest step within so many cells. Below the product means under every grain of `FIRM`, and under every edge where the light rises by `RISE` noises on the way up. */
@@ -278,6 +278,14 @@ export interface PaleOutline { readonly width: number; readonly height: number; 
  * answer; null when the photo shows something else, or when this outline is not surely the better one.
  */
 export function outlinePaleOnPaper(photo: Photo, found: Uint8Array | null, width: number, height: number): PaleOutline | null {
+  // Where a shadow fades out along the foot, its light is the product's own for a while, and the gap in the edge is wide.
+  const first = outlineSealed(photo, found, width, height, SEAL);
+  return first === 'leaks' ? outlineHeld(outlineSealed(photo, found, width, height, WIDE_SEAL)) : outlineHeld(first);
+}
+
+const outlineHeld = (outline: PaleOutline | 'leaks' | null): PaleOutline | null => outline === 'leaks' ? null : outline;
+
+function outlineSealed(photo: Photo, found: Uint8Array | null, width: number, height: number, seal: number): PaleOutline | 'leaks' | null {
   const { w, h, n, rgb } = toGrid(photo);
   if (w < 64 || h < 64) return null;
   const old = new Uint8Array(n), byFrame = (i: number): boolean => i < w || i >= n - w || i % w === 0 || i % w === w - 1;
@@ -307,8 +315,8 @@ export function outlinePaleOnPaper(photo: Photo, found: Uint8Array | null, width
     // A speck that is part of no line is grain, or one of the squares a photo is stored in.
     for (const cells of piecesOf(i => walls[i]! > 0, w, n, true)) if (cells.length < SPECK) for (const i of cells) walls[i] = 0;
     // A wide body that no gap lets through, which then creeps back up to the walls but not across them.
-    const sealed = boxMean(walls, w, h, SEAL), body = reach(i => byFrame(i) && !(sealed[i]! > 0), i => sealed[i]! > 0, w, n);
-    return reach(i => body[i] === 1, i => walls[i]! > 0, w, n, SEAL + 1);
+    const sealed = boxMean(walls, w, h, seal), body = reach(i => byFrame(i) && !(sealed[i]! > 0), i => sealed[i]! > 0, w, n);
+    return reach(i => body[i] === 1, i => walls[i]! > 0, w, n, seal + 1);
   };
   const first = flood(), shut = boxMean(Float32Array.from(first, v => 1 - v), w, h, Math.round(Math.max(w, h) * CLEAR)), paper = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) if (shut[i]! < 0.02) paper[i] = 1;
@@ -387,6 +395,7 @@ export function outlinePaleOnPaper(photo: Photo, found: Uint8Array | null, width
     if (old[i] && !seed[i]) { if (reached[i] || shaded[i]) wrong += 1; else lacks += 1; } else if (!old[i] && seed[i] && !reached[i]) wrong += 1;
   }
   const held = onEdge(seed, nearEdge, w, h);
-  if (area < n * LEAST_AREA || area > n * MOST_AREA || lacks > area * MAY_LACK || held < ON_EDGE || wrong < area * WRONG) return null;
+  if (area < n * LEAST_AREA || lacks > area * MAY_LACK || held < ON_EDGE) return 'leaks';
+  if (area > n * MOST_AREA || wrong < area * WRONG) return null;
   return { width: w, height: h, seed, onEdge: held };
 }
