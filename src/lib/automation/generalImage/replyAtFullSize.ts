@@ -18,7 +18,7 @@ const CARRY = Object.freeze({
   alike: 0.6,
   /** Reach, in cells, of one color rule, and of the seam, which has to see both sides of an edge. */
   reach: 1.6,
-  seamReach: 3.5,
+  seamReach: 5,
   /** Variance (three channels together) from which a place has edges that can tell something. */
   edges: 60,
   /** A rule leaves contrasts below this many levels as the photo has them. */
@@ -35,9 +35,13 @@ const CARRY = Object.freeze({
   sameColor: 5,
   /** Agreement from which a place is the photo's own. */
   own: 0.55,
-  /** Levels of light between rule and reply from which a pixel is not the photo's after all, so nothing taken away shines through. */
-  missed: 14,
-  missedWhole: 30,
+  /**
+   * Levels of light between rule and reply from which a pixel is not the photo's after all, so nothing taken away shines
+   * through: few where one of the two is plain, more where both are full of detail, which a model never repeats exactly.
+   */
+  missed: 2.5,
+  missedMost: 14,
+  missedPerDetail: 1.2,
   /** What is new was painted small: this much of its finest detail is added before it is enlarged. */
   crisp: 0.6,
   /** Grain is taken from the plainest square of the photo with this side; below `leastGrain` levels the photo has none to speak of. */
@@ -58,7 +62,7 @@ const ramp = (value: number, from: number, to: number): number => { const t = wi
 /** Three box passes along both axes, near a Gaussian of `sigma`; the border repeats. */
 function smooth(field: Field, width: number, height: number, sigma: number): Field {
   const radius = Math.max(1, Math.round(Math.sqrt(sigma * sigma + 0.25) - 0.49)), span = 2 * radius + 1;
-  let from = field, to = new Float32Array(field.length);
+  let from = field, to: Field = new Float32Array(field.length);
   const spare = new Float32Array(field.length), sums = new Float64Array(width);
   for (let round = 0; round < 3; round += 1) {
     for (let y = 0; y < height; y += 1) {
@@ -293,6 +297,11 @@ function readReply({ before, after }: Pick<OwnDetailJob, 'before' | 'after'>): C
       ownSide[i] = ramp(on, 0.35, 0.65);
     }
   }
+  const detail = [own, planes.slice(3)].map(three => {
+    const plane = light(three), level = smooth(plane, w, h, 2), square = smooth(plane.map(value => value * value), w, h, 2);
+    return square.map((value, i) => value - level[i]! ** 2);
+  }) as [Field, Field];
+  const allowed = detail[0].map((value, i) => within(CARRY.missed + CARRY.missedPerDetail * Math.sqrt(Math.max(0, Math.min(value, detail[1][i]!))), CARRY.missed, CARRY.missedMost));
   /** What the rules make of the photo, and which of its pixels they get right enough to stay. */
   const readRules = (): Field => {
     for (let y = 0, i = 0; y < h; y += 1) {
@@ -306,7 +315,7 @@ function readReply({ before, after }: Pick<OwnDetailJob, 'before' | 'after'>): C
         missed[i] = Math.abs(light - light2);
       }
     }
-    return smooth(missed, w, h, 1).map((lost, i) => ownSide[i]! * (1 - ramp(lost, CARRY.missed, CARRY.missedWhole)));
+    return smooth(missed, w, h, 1).map((lost, i) => ownSide[i]! * (1 - ramp(lost, allowed[i]!, allowed[i]! * 2)));
   };
   let stays = readRules();
   if (isOwn.includes(0)) {
