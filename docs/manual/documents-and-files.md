@@ -26,7 +26,7 @@ a tab of its own. Project files and several pictures at once always open as tabs
 | DNG, NEF, ARW | [Camera RAW](#camera-raw) |
 | SVG | Opens as a shape that stays sharp at any size. A drawing with parts that shapes cannot hold comes in as a picture, and a message says why |
 | PSD, PSB | [Photoshop files](#photoshop-files) |
-| ORA | Layers from GIMP or Krita |
+| ORA | Layers from GIMP or Krita. If the opened layers look different from the file’s finished picture, a message offers to open that picture in a tab of its own |
 | `.gates`, or `.gimpshop` from an earlier version | A project file of this app, with everything still changeable |
 | `.gatesproject`, or `.gimpshoproj` from an earlier version | A whole project with all its photos. It goes to **Projects** |
 

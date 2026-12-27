@@ -654,6 +654,18 @@ function NotificationToast({
   }, [notification.id]);
   const detailCount = notification.details?.length ?? 0;
   const second = notification.action?.second;
+  const detailsButton = detailCount > 0 && onShowDetails ? (
+    <button
+      aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
+      className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      onClick={() => onShowDetails(notification.id)}
+      type="button"
+    >
+      {NOTIFICATION_CENTER_COPY.details}
+    </button>
+  ) : null;
+  const actionChars = (notification.action?.label.length ?? 0) + (detailsButton ? NOTIFICATION_CENTER_COPY.details.length : 0);
+  const stackActions = Boolean(second || (actionChars > 0 && notification.message.length + actionChars > 96));
   const actions = (
     <>
       {notification.action ? (
@@ -685,25 +697,16 @@ function NotificationToast({
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} ref={cardRef} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
-      {second ? (
-        // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.
+      {stackActions ? (
+        // Two buttons, or a long message beside an action button, would squeeze text into a scrolling column, so actions sit under it.
         <div className="grid min-w-0 gap-1.5 py-1.5">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
-          <div className="flex flex-wrap gap-1.5">{actions}</div>
+          <div className="flex flex-wrap gap-1.5">{detailsButton}{actions}</div>
         </div>
       ) : <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>}
       {notification.tone !== 'success' ? <RepeatCount className="shrink-0" count={notification.count ?? 1} /> : null}
-      {detailCount > 0 && onShowDetails ? (
-        <button
-          aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}
-          className="btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-          onClick={() => onShowDetails(notification.id)}
-          type="button"
-        >
-          {NOTIFICATION_CENTER_COPY.details}
-        </button>
-      ) : null}
-      {second ? null : actions}
+      {stackActions ? null : detailsButton}
+      {stackActions ? null : actions}
       <Tooltip content="Dismiss">
         <IconButton
           className="pointer-events-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"

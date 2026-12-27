@@ -114,7 +114,7 @@ import {
   withoutProjectFileExtension,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, announceOpenRasterOpened, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
 import { inOpeningTurn, startScreenShows } from './openingTurn';
@@ -1032,7 +1032,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openOpenRaster = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, openFinishedPicture?: (pngFile: File) => void) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -1112,10 +1112,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
           }
-          showInstalledDocumentToast(
-            warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-            warningSummary ? 'info' : 'success',
-          );
+          announceOpenRasterOpened({
+            documentId: runtimeProject.document.id, revision: runtimeProject.document.revision, fileName: file.name, warningSummary,
+            mergedBytes: project.files['mergedimage.png'], options, showToast: showInstalledDocumentToast, compositor: compositorRef.current, openFinishedPicture,
+          });
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -2252,7 +2252,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const publicationEffects: OpenPublicationEffect[] = [];
     const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
-      await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+      await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, (pngFile) => { void openImageInDocumentTab(pngFile, 'open', { recordRecent: false }); });
     }, {
       origin: { kind: 'opened-file', name: file.name },
       onFailure: options.onOpenFailure,
@@ -2262,7 +2262,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return refused.size ? openWhatFits(file, 'openraster', refused.size) : opened;
-  }, [openOpenRaster, openWhatFits, runAsNewDocumentTab]);
+  }, [openImageInDocumentTab, openOpenRaster, openWhatFits, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -4170,6 +4170,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (cancelled) break;
       const batchOptions: BatchOpenFileOptions = {
         ...options,
+        checkOpenRasterAppearance: false,
         goToOpenTab: true,
         onOpenFailure: (error) => {
           if (error instanceof PhotoDisplayRefusal) {

@@ -235,6 +235,8 @@ export interface OpenImageFileOptions {
   placeWithin?: number;
   /** Place only, and only for a person's own pick, drop or paste: the id of the frame to fill, or `next` for the next empty one. */
   intoFrame?: string;
+  /** Explicit override for the OpenRaster appearance-mismatch check (only single interactive opens run it). */
+  checkOpenRasterAppearance?: boolean;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
