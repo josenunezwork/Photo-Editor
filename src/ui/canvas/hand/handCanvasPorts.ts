@@ -8,6 +8,7 @@ import type { OfferedPlace } from '@/lib/hand/placesStain';
 import type { HandAnswer, HandWork } from '@/lib/hand/play';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { HandThing } from '@/lib/hand/thing';
+import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import type { HairStroke } from '@/lib/selection/hairBand';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
@@ -179,9 +180,9 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
       if (data.kind === 'progress') return;
       if (data.kind === 'view') {
         const seen = data.view.slice();
-        void import('@/ui/canvas/pixelOps/fillIdea').then(({ fillIdea }) => fillIdea(data.view, 'if-here', signal, onModelMissing)).catch(() => null).then((made) => {
-          // Where a whole thing stood, a picture that goes on with its shadow looks burnt.
-          const picture = made && !isDarkIdea(seen, made) ? made : null;
+        void import('@/ui/canvas/pixelOps/fillIdea').then(({ answerFillView }) => answerFillView(data, 'if-here', signal, onModelMissing)).catch(() => null).then((answer) => {
+          // Where a whole thing stood, a picture of the small model that goes on with its shadow looks burnt.
+          const made = answer?.picture, picture = made && (data.isLarge || !isDarkIdea(seen, made)) ? made : null;
           if (!done) activeWorker.postMessage({ kind: 'idea', picture } satisfies SelectionFillIdea, picture ? [picture.buffer] : []);
         });
         return;
@@ -191,7 +192,7 @@ function runPooledFill({ pixels, state, width, height, isThing = false }: Extrac
     };
     const pBuf = ownBuffer(pixels) ?? pixels.slice().buffer;
     const sBuf = ownBuffer(state) ?? state.slice().buffer;
-    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing };
+    const req: SelectionFillWorkerRequest = { kind: 'texture', width, height, pixels: pBuf, state: sBuf, takesIdea: isThing, isLarge: isThing && fillsLarge() };
     try { activeWorker.postMessage(req, [pBuf, sBuf]); } catch { finish(null, false); }
   });
 }
@@ -478,7 +479,7 @@ function run<T>(
 export const handCanvasPorts: HandCanvasPorts = {
   look: async (photo, signal) => (photo.width * photo.height <= LOOK_HERE ? lookAt(photo) : (await askLook((id) => ({ kind: 'look', id, photo }), signal))?.look ?? null),
   find: async (...asked) => (await import('./handThings')).findHandThings(...asked).catch(() => []),
-  play: (photo, plan, things, signal, onStroke, onModelMissing) => run((req) => ({ kind: 'play', req, photo, plan, things }), signal, (from) => {
+  play: (photo, plan, things, signal, onStroke, onModelMissing) => run((req) => ({ kind: 'play', req, photo, plan, things, isLarge: fillsLarge() }), signal, (from) => {
     if (from.kind === 'stroke') onStroke?.(from.index);
     return from.kind === 'played' ? from.works : undefined;
   }, onModelMissing),

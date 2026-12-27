@@ -51,3 +51,20 @@ it('gives nothing when the model does, so that the usual fill takes over', async
   expect(await fillLarge(image, roles, () => Promise.resolve(null))).toBeNull();
   expect(image.data).toEqual(before);
 });
+
+it('asks again without what the mark left of the thing, when the model drew it on into the hole', async () => {
+  // A white cup whose handle lies outside the mark.
+  const { image, roles } = barOver(700, 600, { x0: 200, y0: 200, x1: 360, y1: 360 });
+  for (let y = 250; y < 310; y += 1) for (let x = 360; x < 385; x += 1) image.data.fill(255, (y * 700 + x) * 4, (y * 700 + x) * 4 + 3);
+  // A model that carries on whatever white it is shown, 60 pixels to the left.
+  const carriesOn = async (view: Uint8ClampedArray<ArrayBuffer>) => {
+    const out = await gray(view);
+    for (let k = 0; k < view.length; k += 4) if (view[k + 3] === 255 && view[k]! > 200) for (let back = 0; back < 60; back += 1) out.fill(255, k - back * 4, k - back * 4 + 3);
+    return out;
+  };
+  const filled = (await fillLarge(image, roles, carriesOn))!;
+  const brightest = (x0: number, x1: number): number => { let most = 0; for (let y = 200; y < 360; y += 1) for (let x = x0; x < x1; x += 1) most = Math.max(most, filled[(y * 700 + x) * 4]!); return most; };
+  expect(brightest(200, 360)).toBeLessThan(180);
+  // What was not marked stays.
+  expect(brightest(362, 383)).toBe(255);
+});

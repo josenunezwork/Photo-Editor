@@ -12,3 +12,6 @@ export const turnLargeFillOff = (): void => { isOff = true; };
 
 /** Whether fills ask the large model first. */
 export const fillsLarge = (): boolean => !isOff && typeof navigator !== 'undefined' && 'gpu' in navigator && largeFillYes.allowed();
+
+/** How much around a hole it wants to see: 512 pixels each way at least, and as much again as a long hole is long. */
+export const largeMargin = (width: number, height: number): number => Math.max(Math.ceil((512 - Math.min(width, height)) / 2), Math.min(1024, Math.ceil(Math.max(width, height) / 2)));

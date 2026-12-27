@@ -1,4 +1,4 @@
-import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
+import { fillsLarge, largeMargin } from '@/lib/segmentation/largeFillChoice';
 
 /** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
 export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing';
@@ -9,8 +9,7 @@ export const SOLID_ALPHA = 250;
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
 export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
   const long = Math.max(width, height), most = kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * long)));
-  // The large model looks at 512 pixels each way at least, and at as much again as a long hole is long.
-  return kind === 'texture' && fillsLarge() ? Math.max(most, Math.ceil((512 - Math.min(width, height)) / 2), Math.min(1024, Math.ceil(long / 2))) : most;
+  return kind === 'texture' && fillsLarge() ? Math.max(most, largeMargin(width, height)) : most;
 }
 
 export interface SelectionFillWorkerRequest {
