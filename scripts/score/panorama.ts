@@ -118,7 +118,8 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
   await dialog.waitFor({ timeout: 30_000 });
 
   // Feed all view JPEG files into the file picker input.
-  await dialog.locator('input[type="file"]').setInputFiles(world.files.map((f) => f.path));
+  const timeoutMs = one.large ? 180_000 : 90_000;
+  await dialog.locator('input[type="file"]').setInputFiles(world.files.map((f) => f.path), { timeout: timeoutMs });
   const joinBtn = dialog.locator('[data-panorama-join]');
   await joinBtn.waitFor({ state: 'visible', timeout: 45_000 });
   await page.waitForFunction(() => {
@@ -127,12 +128,11 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
   }, undefined, { timeout: 45_000 });
 
   const t0 = Date.now();
-  await joinBtn.click();
+  await joinBtn.click({ timeout: timeoutMs });
 
   // Wait for either preview (Create Panorama enabled) or an error alert in the dialog.
   const createBtn = dialog.locator('[data-panorama-create]');
   const alertEl = dialog.locator('[role="alert"]');
-  const timeoutMs = one.large ? 180_000 : 90_000;
   let answer: string | null = null;
   let excludedText: string | null = null;
   let sizeText: string | null = null;
@@ -171,7 +171,7 @@ async function runCaseInWindow(page: Page, one: PanoramaCase, index: number, mak
     return Boolean(btn && !btn.disabled);
   }, undefined, { timeout: 30_000 });
   const tCreateStart = Date.now();
-  await createBtn.click();
+  await createBtn.click({ timeout: timeoutMs });
 
   // Wait for dialog to close (document created) or an error alert during build.
   const buildOutcome = await Promise.race([

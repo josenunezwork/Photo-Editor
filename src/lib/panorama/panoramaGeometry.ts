@@ -532,8 +532,9 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
   // - Single-row pans (n >= 3): constrain world-down orthogonal to the principal horizontal axis of centered optical
   //   axes `(z_i - z_mean)`, scaled smoothly by horizontal span so wide pans remove uniform roll without tilting
   //   pitched-up skyline pans or amplifying single-shot pitch jitter.
-  // - Multi-row grids (n >= 4): constrain world-down orthogonal to same-row horizontal steps (len >= 0.25 rad),
-  //   ramping smoothly so narrower-focal 2x2 grids (e.g. 50 mm or 35 mm upright) level cleanly too.
+  // - Multi-row grids (n >= 4): constrain world-down orthogonal to both same-row horizontal steps `h` and
+  //   perpendicular-to-column axes `v × mz` (strictly rejecting diagonals), weighted directly by `len^2`
+  //   (inverse angular variance) so both grid axes balance handheld pitch/yaw jitter without overfitting short rows.
   if (n >= 3) {
     const meanZx = (mzX * mzLen) / n;
     const meanZy = (mzY * mzLen) / n;
@@ -542,7 +543,7 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
     const H = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     let maxHorizSq = 0;
     let maxVert = 0;
-    let sumHSteps = 0;
+    let sumGridWeight = 0;
     for (let i = 0; i < n; i += 1) {
       const Ri = rotations[i]!;
       const czx = Ri[2] - meanZx;
@@ -561,13 +562,26 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
         if (h2 > maxHorizSq) maxHorizSq = h2;
         const len = Math.hypot(dx, dy, dzv);
         if (len >= 0.25 && absDown <= 0.28 * len) {
-          const t = Math.min(1, (len - 0.22) / 0.28);
-          const w = t * t;
-          sumHSteps += w;
+          const w = len * len;
+          sumGridWeight += w;
           const ux = dx / len, uy = dy / len, uz = dzv / len;
           H[0] = H[0]! + w * ux * ux; H[1] = H[1]! + w * ux * uy; H[2] = H[2]! + w * ux * uz;
           H[3] = H[3]! + w * uy * ux; H[4] = H[4]! + w * uy * uy; H[5] = H[5]! + w * uy * uz;
           H[6] = H[6]! + w * uz * ux; H[7] = H[7]! + w * uz * uy; H[8] = H[8]! + w * uz * uz;
+        } else if (len >= 0.25 && absDown >= 0.96 * len) {
+          // Vertical column step: world-down aligns with `v`, so it is orthogonal to `v × mz` (pure roll, zero pitch bias).
+          let nx = dy * mzZ - dzv * mzY;
+          let ny = dzv * mzX - dx * mzZ;
+          let nz = dx * mzY - dy * mzX;
+          const nLen = Math.hypot(nx, ny, nz);
+          if (nLen > 1e-6) {
+            nx /= nLen; ny /= nLen; nz /= nLen;
+            const w = len * len;
+            sumGridWeight += w;
+            H[0] = H[0]! + w * nx * nx; H[1] = H[1]! + w * nx * ny; H[2] = H[2]! + w * nx * nz;
+            H[3] = H[3]! + w * ny * nx; H[4] = H[4]! + w * ny * ny; H[5] = H[5]! + w * ny * nz;
+            H[6] = H[6]! + w * nz * nx; H[7] = H[7]! + w * nz * ny; H[8] = H[8]! + w * nz * nz;
+          }
         }
       }
     }
@@ -580,7 +594,7 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
       if (alongDown < 0.5) {
         // Confidence ramps smoothly with yaw span: narrow pans are sensitive to handheld pitch jitter,
         // while wider pans pin down the pan direction cleanly.
-        const spanConf = Math.max(0, Math.min(1, (horizSpan - 0.52) / 0.55));
+        const spanConf = Math.max(0, Math.min(1, (horizSpan - 0.52) / 0.50));
         const wPan = 10 * n * spanConf * spanConf;
         if (wPan > 0.05) {
           C[0] = C[0]! + wPan * px * px; C[1] = C[1]! + wPan * px * py; C[2] = C[2]! + wPan * px * pz;
@@ -588,10 +602,9 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
           C[6] = C[6]! + wPan * pz * px; C[7] = C[7]! + wPan * pz * py; C[8] = C[8]! + wPan * pz * pz;
         }
       }
-    } else if (n >= 4 && horizSpan >= 0.25 && sumHSteps > 0.01) {
-      const spanConf = Math.max(0, Math.min(1, (horizSpan - 0.20) / 0.24));
-      const scaleRow = (10.0 * n * spanConf * spanConf) / sumHSteps;
-      for (let k = 0; k < 9; k += 1) C[k] = C[k]! + scaleRow * H[k]!;
+    } else if (n >= 4 && horizSpan >= 0.25 && sumGridWeight > 0.01) {
+      const scaleGrid = 11;
+      for (let k = 0; k < 9; k += 1) C[k] = C[k]! + scaleGrid * H[k]!;
     }
   }
 

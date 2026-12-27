@@ -404,6 +404,15 @@ describe('joining photos into a panorama', () => {
     ]);
     expect(grid50.worldDownErrDeg).toBeLessThan(1.0);
 
+    // Handheld 2x2 upright 35 mm grid whose rows have ~1.8 deg pitch jitter (~4 deg row chord) must not tilt past 1.2 deg.
+    const jitteredGrid = solveSynthetic(300, 450, 437.5, [
+      { yaw: -12.8, pitch: -16.5, roll: 0.5 },
+      { yaw: 12.7, pitch: -18.5, roll: 0.5 },
+      { yaw: -12.8, pitch: 18.0, roll: 2.2 },
+      { yaw: 11.6, pitch: 16.3, roll: 1.0 },
+    ]);
+    expect(jitteredGrid.rollErrDeg).toBeLessThan(1.2);
+
     // 5-view skyline pan pitched uniformly 15 deg up with -2.4 deg roll must stay vertical (no 15 deg lean).
     const skyline = solveSynthetic(400, 300, 360, [
       { yaw: -40, pitch: 15, roll: -2.4 },

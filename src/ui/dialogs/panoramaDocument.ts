@@ -59,22 +59,9 @@ const PROGRESS_INTERVAL_MS = 60;
 function yieldToFrame(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timerId);
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timerId);
-      reject(new DOMException('Cancelled', 'AbortError'));
-    };
+    const onAbort = () => { clearTimeout(timerId); reject(new DOMException('Cancelled', 'AbortError')); };
+    const timerId = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, 0);
     signal.addEventListener('abort', onAbort, { once: true });
-    const timerId = setTimeout(finish, 0);
   });
 }
 
