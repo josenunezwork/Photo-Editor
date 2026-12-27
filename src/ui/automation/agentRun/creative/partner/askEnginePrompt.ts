@@ -12,6 +12,7 @@ import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/ag
 import { asksForNewPicture, continuesRequest } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import { meansOneCommand, surelyMeansACommand } from '@/lib/command/learned/learnedCommands';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { isAskEditStep } from './askEditStep';
 
@@ -76,7 +77,7 @@ export function isNonPhotoRequest(text: string): boolean {
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
-  return ordersTheAppItself(words) && askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
+  return (ordersTheAppItself(words) || surelyMeansACommand(words)) && askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
 }
 
 /**
@@ -84,7 +85,10 @@ export function answerWithoutAnEdit(words: string, hint: string | null, commands
  * tool it names outright: any tool offered here keeps the image engine's Send card from opening.
  */
 export function askToolsFor(commands: readonly PaletteCommand[], part: string, message: string): PaletteCommand[] {
-  return askEditorCommands(commands, part, ![part, message].some(said => asksForNewPicture(said) || continuesRequest(said)));
+  const picture = [part, message].some(said => asksForNewPicture(said) || continuesRequest(said));
+  if (!meansOneCommand(message)) return askEditorCommands(commands, part, !picture);
+  const offered = askEditorCommands(commands, message, !picture || surelyMeansACommand(message));
+  return offered.length > 0 ? offered : askEditorCommands(commands, part, !picture);
 }
 
 /**

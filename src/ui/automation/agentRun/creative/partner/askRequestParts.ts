@@ -1,3 +1,4 @@
+import { meansOneCommand } from '@/lib/command/learned/learnedCommands';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /** Pairs that name one look, not two changes. */
@@ -13,7 +14,8 @@ const MAX_PARTS = 4;
  */
 export function askRequestParts(words: string): readonly string[] | null {
   const spoken = stripConversationalEdgesV1(words).trim().replace(/[.!?]+$/u, '');
-  if (!spoken) return null;
+  // "Mix the red and blue channels" is one job of the app, whatever joins its words.
+  if (!spoken || meansOneCommand(words)) return null;
   const kept: string[] = [];
   const masked = spoken.replace(ONE_LOOK, match => { kept.push(match); return `\u0000${(kept.length - 1).toString()}\u0000`; });
   const pieces = masked.split(JOINERS);
