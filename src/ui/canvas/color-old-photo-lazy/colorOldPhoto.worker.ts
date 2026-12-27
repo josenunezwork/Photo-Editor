@@ -18,6 +18,7 @@ let workRaw: HandPhoto | null = null;
 let workNeutral: HandPhoto | null = null;
 let hints: ClickedThingHints = {};
 let paperRemoved = false;
+let hasColor = false;
 
 const activePhoto = (): HandPhoto | null => (paperRemoved ? workNeutral : workRaw);
 
@@ -49,15 +50,16 @@ scope.onmessage = ({ data: req }) => {
       workRaw = { width: req.width, height: req.height, data: new Uint8ClampedArray(req.pixels) };
       const inspected = inspectOldPaperTone(workRaw);
       workNeutral = inspected.neutral;
-      paperRemoved = inspected.hasPaperTone;
+      hasColor = inspected.hasColor;
+      paperRemoved = inspected.hasPaperTone && !hasColor;
       hints = { person: req.person, sky: req.sky };
-      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: inspected.hasPaperTone });
+      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: inspected.hasPaperTone, hasColor });
       return;
     }
 
     if (req.kind === 'update-priors') {
       hints = { person: req.person, sky: req.sky };
-      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: paperRemoved });
+      scope.postMessage({ id: req.id, kind: 'inited', hasPaperTone: paperRemoved, hasColor });
       return;
     }
 
@@ -146,7 +148,8 @@ scope.onmessage = ({ data: req }) => {
 
     if (req.kind === 'render-full') {
       const fullRaw: HandPhoto = { width: req.fullWidth, height: req.fullHeight, data: new Uint8ClampedArray(req.fullPixels) };
-      const fullBase = req.removePaperTone ? inspectOldPaperTone(fullRaw).neutral : fullRaw;
+      // As in the preview: a color is laid over the light alone, whatever colors the photo has.
+      const fullBase = inspectOldPaperTone(fullRaw).neutral;
       const visibleThings = req.things.filter((t) => t.visible && t.strength > 0.005);
       const totalSteps = visibleThings.length + (req.restEnabled && req.restStrength > 0.005 ? 1 : 0);
       let done = 0;

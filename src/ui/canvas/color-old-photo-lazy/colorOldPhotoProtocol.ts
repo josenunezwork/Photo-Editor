@@ -69,7 +69,6 @@ export type ColorOldPhotoWorkerRequest =
       readonly fullWidth: number;
       readonly fullHeight: number;
       readonly fullPixels: ArrayBuffer;
-      readonly removePaperTone: boolean;
       readonly things: readonly ColorThingSpec[];
       readonly restEnabled: boolean;
       readonly restMood: RestMood;
@@ -77,7 +76,7 @@ export type ColorOldPhotoWorkerRequest =
     };
 
 export type ColorOldPhotoWorkerResponse =
-  | { readonly id: number; readonly kind: 'inited'; readonly hasPaperTone: boolean }
+  | { readonly id: number; readonly kind: 'inited'; readonly hasPaperTone: boolean; readonly hasColor: boolean }
   | {
       readonly id: number;
       readonly kind: 'segmented';

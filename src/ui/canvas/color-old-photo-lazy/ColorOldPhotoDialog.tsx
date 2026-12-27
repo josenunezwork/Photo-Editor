@@ -81,6 +81,7 @@ function ColorOldPhotoSheet() {
   const [ready, setReady] = useState(false);
   const [hasPaperTone, setHasPaperTone] = useState(false);
   const [removePaperTone, setRemovePaperTone] = useState(false);
+  const [hasColor, setHasColor] = useState(false);
   const [things, setThings] = useState<readonly ColoredThing[]>([]);
   const [active, setActive] = useState<ActiveSelection | null>(null);
   const [showAllMaterials, setShowAllMaterials] = useState(false);
@@ -116,7 +117,9 @@ function ColorOldPhotoSheet() {
       sessionRef.current = result;
       layersRef.current = createColorOldPhotoLayers(actions, result.photo, result.workWidth, result.workHeight, resourceBridge, setTrouble);
       setHasPaperTone(result.hasPaperTone);
-      setRemovePaperTone(result.hasPaperTone);
+      setHasColor(result.hasColor);
+      setRemovePaperTone(result.hasPaperTone && !result.hasColor);
+      setRestEnabled(!result.hasColor);
       setReady(true);
     });
     return () => {
@@ -381,7 +384,6 @@ function ColorOldPhotoSheet() {
         setKeepingShare(0.05);
         fullPatches = await session.renderFull(
           {
-            removePaperTone,
             things: largestFirst(things).map((t) => ({ id: t.id, cover: t.cover, material: t.material, hex: t.hex, strength: t.strength / 100, visible: t.visible })),
             restEnabled: state.restVisible,
             restMood,
@@ -455,6 +457,7 @@ function ColorOldPhotoSheet() {
         {ready && !active ? (
           <div className="rounded-floating bg-control-fill px-3 py-3 text-[12px] leading-5 text-secondary">
             <p>{busyTouch && !isAsked ? COPY.finding : COPY.prompt}</p>
+            {hasColor ? <p className="mt-1.5 text-primary">{COPY.hasColor}</p> : null}
             {statusNote ? <p className="mt-1.5 text-primary" role="status">{statusNote}</p> : null}
           </div>
         ) : null}

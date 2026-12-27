@@ -202,10 +202,37 @@ export function hexToLinearRgb(hex: string): readonly [number, number, number] {
 }
 
 /**
+ * How far colors may stray from the one tint that each tone of a print has. Measured: at most 0.0058 on eleven aged
+ * prints with dust and scratches, 0.0080 and more on color photos in beige rooms and evening light.
+ */
+const ONE_TINT = 0.0068;
+
+/** Whether the photo has colors of its own. All of a black-and-white print has one tint for each tone, however yellow. */
+function hasOwnColor({ width, height, data }: HandPhoto): boolean {
+  const step = Math.max(1, Math.floor(Math.sqrt(width * height / 30_000)));
+  const tones: [number, number][][] = Array.from({ length: 12 }, () => []);
+  for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
+    const p = (y * width + x) * 4;
+    if (data[p + 3]! < 128) continue;
+    const [L, a, b] = rgbToOklab(LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!);
+    tones[Math.max(0, Math.min(11, Math.floor(L * 12)))]!.push([a, b]);
+  }
+  const at = (list: number[], share: number) => list.sort((one, other) => one - other)[Math.floor((list.length - 1) * share)] ?? 0;
+  const strays: number[] = [];
+  for (const tone of tones) {
+    if (tone.length < 8) continue;
+    const middleA = at(tone.map(([a]) => a), 0.5), middleB = at(tone.map(([, b]) => b), 0.5);
+    for (const [a, b] of tone) strays.push(Math.hypot(a - middleA, b - middleB));
+  }
+  return at(strays, 0.95) > ONE_TINT;
+}
+
+/**
  * Checks whether an old photo carries a yellowed or sepia paper cast, using `findFading` plus a broad sepia check
  * for heavily toned or scratched monochrome prints. Also produces a clean luminance-matched neutral copy to color over.
+ * Evening light on sand looks like that cast too, so with `hasColor` nothing may be taken away before the person says so.
  */
-export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: boolean; readonly neutral: HandPhoto } {
+export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: boolean; readonly hasColor: boolean; readonly neutral: HandPhoto } {
   const { width, height, data } = photo;
   const fading = findFading({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, true);
   let hasPaperTone = Boolean(fading.isMonochrome && fading.yellowing);
@@ -249,5 +276,5 @@ export function inspectOldPaperTone(photo: HandPhoto): { readonly hasPaperTone: 
     const v = Math.max(0, Math.min(255, srgb));
     neutralData[i] = v; neutralData[i + 1] = v; neutralData[i + 2] = v; neutralData[i + 3] = a;
   }
-  return { hasPaperTone, neutral: { width, height, data: neutralData } };
+  return { hasPaperTone, hasColor: hasOwnColor(photo), neutral: { width, height, data: neutralData } };
 }

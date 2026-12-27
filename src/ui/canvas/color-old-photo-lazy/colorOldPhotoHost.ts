@@ -162,6 +162,8 @@ export interface ColorOldPhotoSession {
   readonly workWidth: number;
   readonly workHeight: number;
   readonly hasPaperTone: boolean;
+  /** The photo has colors of its own: what is not clicked keeps them until the person says otherwise. */
+  readonly hasColor: boolean;
   segmentAt: (
     docPoint: HandPoint,
     options: {
@@ -195,7 +197,6 @@ export interface ColorOldPhotoSession {
   ) => Promise<HandPatch | null>;
   renderFull: (
     options: {
-      readonly removePaperTone: boolean;
       readonly things: readonly ColorThingSpec[];
       readonly restEnabled: boolean;
       readonly restMood: RestMood;
@@ -305,6 +306,7 @@ export async function openColorOldPhotoSession(signal: AbortSignal): Promise<Col
     workWidth,
     workHeight,
     hasPaperTone: initReply.hasPaperTone,
+    hasColor: initReply.hasColor,
 
     async segmentAt(docPoint, { baseCover, combine, existingCovers, wantsMore, guess, onDownload, signal: segSignal }) {
       await priorsReady;

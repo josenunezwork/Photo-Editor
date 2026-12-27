@@ -38,6 +38,13 @@ describe('color an old photo helpers', () => {
 
     const cleanGray = makePhoto((x) => { const v = 50 + x; return [v, v, v]; });
     expect(inspectOldPaperTone(cleanGray).hasPaperTone).toBe(false);
+
+    // A dog on a beach in the evening: every color is a brown, and still they are the photo's own.
+    const evening = makePhoto((x, y) => {
+      const light = 0.7 + 0.3 * (y / H), [r, g, b] = x < 50 ? [214, 180, 142] : x < 110 ? [226, 158, 82] : [186, 170, 152];
+      return [Math.round(r! * light), Math.round(g! * light), Math.round(b! * light)];
+    });
+    expect([inspected.hasColor, inspectOldPaperTone(cleanGray).hasColor, inspectOldPaperTone(evening).hasColor]).toEqual([false, false, true]);
   });
 
   it('segments a touched thing, guesses skin from person priors, combines masks, and renders six preview pictures', () => {
