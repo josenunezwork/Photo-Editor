@@ -11,8 +11,8 @@
  * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and
  * every hole open. Where the outline is marked unsure (hair, a shadow in the same tone) 10 pixels round it are not counted.
  *
- * The lines themselves: every thing of `work 2`, `count 2` and `count 3` was drawn without having seen any selection of the
- * app; the others are older. Twelve things drawn twice lie 0.7 pixels apart on average (the worst one 1.4) and share 99 % of
+ * The lines themselves: every thing that is clicked or ringed in `count`, and all of `work 2`, `count 2` and `count 3`, was
+ * drawn without having seen any selection of the app; the others are older. Twelve things drawn twice lie 0.7 pixels apart on average (the worst one 1.4) and share 99 % of
  * their area, but 8 % of the edge lies further than 2 pixels apart (the worst one 24 %). So a case with only its edge off, by
  * less than a quarter of it, may be the line's fault; a part missing or too much is not.
  */
