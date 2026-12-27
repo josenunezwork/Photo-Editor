@@ -3,6 +3,7 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { findSpecks, type SpeckFind } from '@/lib/specks/findSpecks';
 import { USUAL_SPECK_AMOUNT, leastSpeckScore } from '@/lib/specks/speckAmount';
 
+import { bridgeLines } from './bridgeLines';
 import { findDust } from './findDust';
 import { findFading } from './findFading';
 import { findHairs } from './findHairs';
@@ -28,7 +29,7 @@ const DRAWN = 0.8;
 
 /** What tells dust from the odd speck: this many plain ones. A dusty desk has fifteen of its own. */
 const PLAIN_SPECK = 0.6;
-const DUSTY = { alone: 20, besideDamage: 8, onScratched: 10, perhaps: 12 } as const;
+const DUSTY = { alone: 20, besideDamage: 8, onScratched: 6, perhaps: 12 } as const;
 /** Lashes and threads look much like hairs on the print, so only the plainest hairs are cleaned, and more of the light ones from a print that is both dusty and scratched. */
 const PLAIN_HAIR = { usual: 0.75, onScratched: 0.6 } as const;
 
@@ -145,16 +146,16 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isPlainlyDusty));
   // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
   const hasScratch = (speaks && all.some(({ isFold, isPlain, certainty, among, weighed }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among || weighed >= LINE.weighed))) || ((others || isPlainlyDusty) && isPair);
-  // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them.
-  const ownDust = hasScratch ? findDust(look, up) : [], isDusty = isPlainlyDusty || ownDust.length >= DUSTY.onScratched, isDamaged = others || isDusty || isScratched;
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
-  const isDeep = all.some(({ isPlain }) => isPlain);
-  const isTaken = (line: FoundLine): boolean => (hasScratch && !line.isFold ? line.weighed >= LINE.weighed || (line.among >= LINE.among && lengthOf(line.points) < LINE.short * Math.max(look.width, look.height)) : line.certainty >= LINE.besideDamage && !(isDamaged && isDoubtful(line))) || (isDeep && Boolean(line.isDeep));
+  const isDamagedSoFar = others || isPlainlyDusty || isScratched, isDeep = all.some(({ isPlain }) => isPlain);
+  const isTaken = (line: FoundLine): boolean => (hasScratch && !line.isFold ? line.weighed >= LINE.weighed || (line.among >= LINE.amongShort && lengthOf(line.points) < LINE.short * Math.max(look.width, look.height)) : line.certainty >= LINE.besideDamage && !(isDamagedSoFar && isDoubtful(line))) || (isDeep && Boolean(line.isDeep));
   const taken = all.filter(isTaken);
+  // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them, with its scratches bridged.
+  const bridged = hasScratch ? bridgeLines(look, taken) : look, ownDust = hasScratch ? findDust(bridged, up) : [], isDusty = isPlainlyDusty || ownDust.length >= DUSTY.onScratched, isDamaged = isDamagedSoFar || isDusty;
   // Its hairs are found by another look, and what is known already is left out.
-  const hairs = hasScratch && isDusty ? findHairs(look).filter(({ points }) => !taken.some((line) => points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR)))) : [], found = [...taken, ...hairs].map(onPage);
+  const hairs = hasScratch && isDusty ? findHairs(bridged).filter(({ points }) => !taken.some((line) => points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR)))) : [], found = [...taken, ...hairs].map(onPage);
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
     ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch && isLight(page, find) ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];

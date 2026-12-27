@@ -596,7 +596,7 @@ export function findLines(image: RestoreImage, least = 0.5, isOldPrint = false):
  * lines have over `besideDamage` adds up to `together`. Of 28 clean photos, as they are and with grain, none has either.
  * These belong to the weights in `certaintyOf`: whoever fits those anew fits these anew.
  */
-export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35, among: 0.5, atOdds: 0.15, weighed: 0.5, short: SHORTEST } as const;
+export const LINE = { alone: 0.832, fold: 0.69, long: 0.2, together: 0.6, besideDamage: 0.5, wide: 0.6, faint: 0.35, among: 0.5, atOdds: 0.15, weighed: 0.5, short: SHORTEST, amongShort: 0.7 } as const;
 
 /** So many lines that all look like scratches make a scratched print as well: each alone may be a wire. Of the same clean photos none has them. */
 const SEVERAL = { lines: 3, among: 0.82, long: 0.1 } as const;
