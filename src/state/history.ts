@@ -140,12 +140,16 @@ const ADJUSTMENT_LABEL_TERMS = [
   'hue',
   'desaturate',
   'retinex',
+  'even out light',
   'lighting',
   'equalize',
   'denoise',
+  'smooth out noise',
   'canny',
+  'thin outlines',
   'crosshatch',
   'stipple',
+  'pen dots',
   'low poly',
   'pixel art',
   'median',
@@ -155,10 +159,12 @@ const ADJUSTMENT_LABEL_TERMS = [
   'mosaic',
   'quantize',
   'reduce colors',
+  'fewer colors',
   'pixel sort',
   'kuwahara',
   'diffusion',
   'edge-preserving',
+  'smooth, keep edges',
   '3d lut',
   'filter',
   'tone',
@@ -208,9 +214,9 @@ const PAINT_LABEL_TERMS = [
   'sharpen stroke',
   'delete selected pixels',
 ] as const;
-// Image → Artistic → Painterly is a filter; PAINT's bare 'paint' would otherwise claim it.
-// Adjustments whose own names hold an earlier family's word ('paint', 'mask', 'select').
-const NAMED_ADJUSTMENT_LABEL = /^painterly\b|\b(?:oil paint|unsharp mask|selective color)\b/;
+// Filter → Make It Art → Brush Painting (and older Painterly) is a filter; PAINT's bare 'brush'/'paint' would otherwise claim it.
+// Adjustments whose own names hold an earlier family's word ('brush', 'paint', 'mask', 'select').
+const NAMED_ADJUSTMENT_LABEL = /^(?:painterly|brush painting)\b|\b(?:oil paint|unsharp mask|selective color)\b/;
 // The letters selected inside a text edit, not a photo selection.
 const SELECTED_TEXT_LABEL = /\bselected text\b/;
 // Checked before ADJUSTMENT ('invert') and TRANSFORM ('move', 'transform'), which would otherwise claim them.

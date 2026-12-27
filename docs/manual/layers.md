@@ -36,13 +36,13 @@ from any of them moves them all, and a click on one chooses that one alone.
 
 | Kind | How to get one |
 | --- | --- |
-| Pixels | **New layer**, or drop a photo on the open one. **Layer ▸ Add from Another Photo…** takes only what you click in it and fits its light to your photo |
-| Adjustment | **New adjustment layer** at the foot of the panel, or **Layer ▸ New Adjustment Layer** |
+| Pixels | **New layer**, or drop a photo on the open one. **Layer ▸ Add to Photo ▸ Add from Another Photo…** takes only what you click in it and fits its light to your photo |
+| Adjustment | **New adjustment layer** at the foot of the panel, or **Layer ▸ Add to Photo** |
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
-| Badge | **Layer ▸ Add Badge…**: a price, a discount or a "New" |
-| QR code or barcode | **Layer ▸ Add QR Code…** |
-| Frame | **Layer ▸ New Frame**: a shape that a photo fills. Drop a photo on it; double-click to move the photo inside |
+| Badge | **Layer ▸ Add to Photo ▸ Add Badge…**: a price, a discount or a "New" |
+| QR code or barcode | **Layer ▸ Add to Photo ▸ Add QR Code…** |
+| Frame | **Layer ▸ Add to Photo** (Rectangle, Rounded, or Circle Frame): a shape that a photo fills. Drop a photo on it; double-click to move the photo inside |
 | Group | The folder button: a new empty group, or a group of the chosen layers |
 
 ⌘J puts a copy of the selected area on its own layer, or copies the whole layer when nothing is selected. ⇧⌘J cuts the
@@ -120,7 +120,7 @@ Words behind a person’s head, or a product in front of a new sign:
 ![A running shoe stands in front of the word VITAL; the Layers panel has the word in a group with a mask in the shape of the shoe](../screenshots/layers-put-behind.webp)
 
 1. Place the words or the picture over the photo and choose their layer.
-2. **Layer ▸ Put Behind…**
+2. **Layer ▸ Masks ▸ Put Behind…**
 3. Click what should stand in front. Do it again for a second thing.
 
 The layer goes into a group whose mask holds back what stands in front, so you can still move and edit it. If an edge is
@@ -134,7 +134,7 @@ photo. **Add layer style** adds a single one with its own sliders.
 
 - **Layer Styles** in a row’s right-click menu adds a soft shadow, stroke or outer glow, or copies styles between layers. Click **fx** on a row to open its styles again.
 - **Style Selected Layers…**, under **Layer tools**, gives several layers the same style.
-- **Layer ▸ Add Contact Shadow** draws a soft shadow where a cut-out product touches the ground.
+- **Layer ▸ Add to Photo ▸ Add Contact Shadow** draws a soft shadow where a cut-out product touches the ground.
 
 A group has no styles of its own; merge it first, or give the style to a layer inside.
 
@@ -147,9 +147,10 @@ the brightness of what lies below. Pull the two halves of a handle apart for a s
 ## Smart Objects
 
 Scaling, turning and adjusting never wear a layer out here, so you do not need a Smart Object for that. **Convert to
-Smart Object** (find it with ⌘K, or in Pro under **Layer ▸ Specialist Tools**) adds one thing: no tool can paint on the
-layer’s pixels. **Edit Contents** opens them in a tab of their own, and **Commit Contents…** puts the result back. To
-change the picture and keep place, mask and styles, use **File ▸ Replace Contents…**.
+Smart Object** (find it with ⌘K, or in Pro under **Layer ▸ Groups & Merge**) adds one thing: no tool can paint on the
+layer’s pixels. On a Smart Object, **Layer ▸ Smart Objects & Text** holds **Edit Contents** (which opens it in a tab of
+its own) and **Commit Contents…** (which puts the result back). To change the picture and keep place, mask and styles,
+use **File ▸ Replace Contents…**.
 
 ## Merge layers
 
@@ -160,11 +161,11 @@ change the picture and keep place, mask and styles, use **File ▸ Replace Conte
 | **Stamp Visible**, ⌥⇧⌘E | A new layer that shows everything, and all the others stay |
 | **Flatten Image** (Image menu) | One layer, for good. Export does not need it |
 
-**Layer ▸ Line Up Photos…** turns, moves, scales and tilts two or more chosen photos of the same place so what did not
+**Layer ▸ Groups & Merge ▸ Line Up Photos…** turns, moves, scales and tilts two or more chosen photos of the same place so what did not
 change sits together, with a sliding line to compare them, an optional crop to what they share, optional light and color
 matching, and manual point pairs when too little matches on its own.
 
-**Photographic Merge…**, under **Layer tools** (and in **Layer ▸ Selected Layers**), lines up two to eight photos of the
+**Photographic Merge…**, under **Layer tools** (and in **Layer ▸ Groups & Merge**), lines up two to eight photos of the
 same view automatically—from a tripod or by hand—and joins them into one layer: **Exposure Fusion** for a dark, a middle
 and a bright shot, **Focus Stack** for shots sharp in different places, **Take People Away** (three or more shots) to
 remove what moved, and **Less Noise** (four or more shots) to average grain away into one clean photo.

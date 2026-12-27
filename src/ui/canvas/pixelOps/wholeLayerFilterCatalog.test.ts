@@ -38,8 +38,8 @@ describe('the whole-layer filter tables agree', () => {
   });
 
   it('says the plain words the menu row shows, never the algorithm name behind them', () => {
-    // A person who picks Remove Specks… must not read "Median filter" in History or in the toast.
-    const algorithm = /adaptive|CLAHE|quanti[sz]|superpixel|XDoG|non-local|retinex|MSRCR|anisotropic|voronoi|kuwahara|variation|median/iu;
+    // Standard photo-editor names like Median stay; raw algorithm names never appear in History or toasts.
+    const algorithm = /adaptive|CLAHE|quanti[sz]|superpixel|XDoG|non-local|retinex|MSRCR|anisotropic|voronoi|kuwahara|variation/iu;
     for (const [method, entry] of Object.entries(WHOLE_LAYER_FILTER_CATALOG)) {
       expect([entry.label, entry.successMsg, entry.noLayerMsg].join(' '), method).not.toMatch(algorithm);
       expect(historyIconForCommand({ label: entry.label, do: () => {}, undo: () => {} }), `${method} icon`).toBe('adjustment');

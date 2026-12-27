@@ -53,6 +53,16 @@ const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Try Sample', 'Samples',
   'Cut Pixels at Scale', 'Copy Merged at Scale', 'Share Details', 'Color Palette',
+  'Cut Pixels at 75%', 'Cut Pixels at 50%', 'Cut Pixels at 25%',
+  'Copy Merged at 75%', 'Copy Merged at 50%', 'Copy Merged at 25%',
+  'Convert to Smart Object', 'Edit Contents', 'Commit Contents…', 'Rasterize Smart Object',
+  'Vector Path to Selection', 'Rasterize Vector Layer',
+  'Center Text in Canvas', 'Center Text Horizontally', 'Center Text Vertically',
+  'Fit Text to Canvas', 'Fit Text to Selection', 'Fit Text to Canvas Width', 'Fit Text to Selection Width',
+  'Text to Selection', 'Add Text to Selection', 'Subtract Text from Selection', 'Intersect Text with Selection',
+  'Rasterize Text Layer',
+  'Copy Layer Stack Summary', 'Copy Layer Position CSS', 'Copy Layer Position HTML', 'Copy Layer Position HTML and CSS',
+  'Copy Text Content', 'Copy Text CSS', 'Copy Text HTML', 'Copy Text HTML and CSS', 'Copy Text SVG',
 ]);
 
 function essentialsPaletteOnlyRow(label: string): boolean {
@@ -71,25 +81,29 @@ function tidySeparators(items: DropdownItem[]): DropdownItem[] {
 export function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMode): WorkspaceMenu {
   const essentials = experienceMode === 'essentials';
   const moved: DropdownItem[] = [];
+  let changed = false;
   const visit = (items: DropdownItem[]): DropdownItem[] => {
     let removed = false;
     const out: DropdownItem[] = [];
     for (const item of items) {
       if (essentials && essentialsPaletteOnlyRow(item.label)) {
-        moved.push(item);
+        if (!item.menuOnly) moved.push(item);
         removed = true;
+        changed = true;
         continue;
       }
       const plain = item.children ? undefined : plainMenuLabel(item.label);
       if (plain) {
-        moved.push(item);
-        out.push({ ...item, ...plain, menuOnly: true, originalLabel: item.label });
+        if (!item.menuOnly) moved.push(item);
+        out.push({ ...item, ...plain, menuOnly: true, originalLabel: item.originalLabel ?? item.label });
+        changed = true;
         continue;
       }
       const children = item.children ? visit(item.children) : undefined;
       // Every row of the submenu went to the palette, so nothing is left to open.
       if (children?.length === 0) {
         removed = true;
+        changed = true;
         continue;
       }
       out.push(children ? { ...item, children } : item);
@@ -97,5 +111,7 @@ export function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMod
     return removed ? tidySeparators(out) : out;
   };
   const items = visit(menu.items);
-  return moved.length ? { ...menu, items, paletteOnly: [...(menu.paletteOnly ?? []), ...moved] } : menu;
+  return changed || moved.length > 0
+    ? { ...menu, items, ...(moved.length > 0 ? { paletteOnly: [...(menu.paletteOnly ?? []), ...moved] } : {}) }
+    : menu;
 }

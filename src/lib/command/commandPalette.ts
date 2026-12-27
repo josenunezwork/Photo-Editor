@@ -1,7 +1,7 @@
 import { commandPhraseRank } from './commandAliases';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
-import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY, commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY, commandPaletteDisplayTitle, commandPaletteVisualGroup } from '@/lib/command/commandPaletteCopy';
 import {
   fuzzyMatch,
   joinCommandKeywords,
@@ -654,12 +654,13 @@ function commandGroupBreakdown(matches: readonly PaletteCommandMatch[]): Array<{
   const counts = new Map<string, { count: number; firstIndex: number }>();
 
   matches.forEach((match, index) => {
-    const current = counts.get(match.command.group);
+    const group = commandPaletteVisualGroup(match.command);
+    const current = counts.get(group);
 
     if (current) {
       current.count += 1;
     } else {
-      counts.set(match.command.group, { count: 1, firstIndex: index });
+      counts.set(group, { count: 1, firstIndex: index });
     }
   });
 
@@ -739,7 +740,7 @@ export function commandPaletteQueryInsight(
   return {
     groupBreakdown: commandGroupBreakdown(matches),
     matchSource: matchSourceLabel(primary),
-    primaryGroup: primary.command.group,
+    primaryGroup: commandPaletteVisualGroup(primary.command),
     primaryTitle: primary.command.title,
     resultSummary,
   };
@@ -770,7 +771,7 @@ export function commandPaletteKeywordCue(match: PaletteCommandMatch): string | n
 }
 
 export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
-  const parts = [commandPaletteDisplayTitle(match.command), match.command.group];
+  const parts = [commandPaletteDisplayTitle(match.command), commandPaletteVisualGroup(match.command)];
   const keywordCue = commandPaletteKeywordCue(match);
 
   if (keywordCue) {
@@ -963,7 +964,8 @@ export function commandPaletteRecentCommandItems(
     }
 
     const disabledReason = normalizedDisabledReason(command);
-    const ariaParts = ['Recent command ' + commandPaletteDisplayTitle(command), command.group];
+    const visualGroup = commandPaletteVisualGroup(command);
+    const ariaParts = ['Recent command ' + commandPaletteDisplayTitle(command), visualGroup];
 
     if (command.shortcut) {
       ariaParts.push('shortcut ' + command.shortcut);
@@ -975,7 +977,7 @@ export function commandPaletteRecentCommandItems(
 
     items.push({
       ariaLabel: ariaParts.join(', '),
-      caption: command.shortcut ?? command.group,
+      caption: command.shortcut ?? visualGroup,
       command,
       disabledReason,
     });

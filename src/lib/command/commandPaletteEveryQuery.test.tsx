@@ -8,7 +8,8 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { PaletteCommand } from './commandPaletteCore';
 import { commandPaletteDisplayTitle, commandPaletteRowPlace } from './commandPaletteCopy';
-import { searchPaletteCommands } from './commandPaletteSearch';
+import { commandPaletteGroupFilterItems } from './commandPalette';
+import { commandPaletteHomeSection, searchPaletteCommands } from './commandPaletteSearch';
 import { searchPhraseKey } from './searchWishes';
 import { SEARCH_ONLY_PHRASES } from './searchWords';
 
@@ -175,12 +176,20 @@ describe('sixty things a person types into Search Commands', () => {
     }
   });
 
-  it('knows where the menus keep a command, submenu and all', () => {
+  it('knows where the menus keep a command, submenu and all, and groups moved look commands under Filter', () => {
     const place = (title: string, groupNamed = false) => commandPaletteRowPlace(commands.find((command) => command.title === title)!, groupNamed);
     expect(place('Dark')).toBe('View › Appearance');
     expect(place('Dark', true)).toBe('Appearance');
     expect(place('Open')).toBe('File');
     expect(place('Open', true)).toBeNull();
+    expect(place('Levels')).toBe('Filter › Light');
+    expect(place('Levels', true)).toBe('Light');
+    expect(place('Retinex (MSRCR)')).toBe('Filter › Light');
+    expect(place('Retinex (MSRCR)', true)).toBe('Light');
+    const levelsMatch = rows('levels').find((match) => match.command.title === 'Levels')!;
+    expect(commandPaletteHomeSection(levelsMatch)).toBe('Filter');
+    const chips = commandPaletteGroupFilterItems(rows('color'), null);
+    expect(chips.some((chip) => chip.group === 'Filter' && chip.count >= 5)).toBe(true);
   });
 
   it('lists New Collage from Photos for collage, grid, layout, side by side and before and after', () => {

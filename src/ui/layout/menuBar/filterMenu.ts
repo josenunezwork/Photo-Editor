@@ -1,14 +1,10 @@
-import { opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
-import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
-import { openColoringPage } from '@/lib/shell/coloringPageState';
+import { opFindsItsArea } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
-import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
 import type { Layer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { openFindCables } from '@/ui/canvas/findSpecksState';
 import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -19,19 +15,21 @@ export interface FilterMenuContext {
   bakedFilterAvailability: { disabled: boolean; disabledReason: string | undefined };
   bakedFilterRefusal: string | undefined;
   canAddEffect: boolean;
+  chooseByEyeMenuItem: DropdownItem;
+  filterWishGroups: DropdownItem[];
   hasDocument: boolean;
-  opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
   recentFilters: ReturnType<typeof useRecentFilters>;
   setFilterGalleryOpen: (open: boolean) => void;
 }
 
 /**
- * The Filter menu's rows, the repeat rows at its top included.
+ * The Filter menu's rows: everything that changes how the photo looks, grouped by wish.
  * Called inside the menu bar's memo; pass the context as shorthand names only, so lint checks the memo's list.
  */
 export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
   const {
-    actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
+    actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, chooseByEyeMenuItem,
+    filterWishGroups, hasDocument, recentFilters, setFilterGalleryOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
@@ -49,12 +47,9 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
 
   return {
     label: 'Filter',
-    // Denoise lives once, in Image ▸ Repair & Detail beside the other noise removers; the
-    // palette and search still find it from anywhere.
     items: [
       { label: 'All Filters…', commandId: 'editor.filter.all-filters', humanOnly: true, opensDialog: true, sideEffect: 'view', disabled: !canAddEffect, disabledReason: hasDocument ? REPEAT_LAST_FILTER_COPY.noLayer : noDocumentReason, onSelect: () => setFilterGalleryOpen(true) },
-      { label: 'Touch Up Portrait…', commandId: 'editor.filter.touch-up-portrait', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openTouchUpPortrait },
-      { label: 'Background Blur…', commandId: 'editor.filter.background-blur', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openBackgroundBlur },
+      chooseByEyeMenuItem,
       {
         label: repeatLastFilterLabel(lastFilter),
         commandId: 'editor.filter.repeat-last-filter',
@@ -73,28 +68,7 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
         onSelect: () => { repeatLastFilter(actions, filter); },
       })),
       { label: '-' },
-      {
-        commandId: 'editor.filter.find-cables-and-wires',
-        label: 'Find Cables and Wires…',
-        opensDialog: true,
-        sideEffect: 'reversible-edit',
-        disabled: !hasDocument || bakedFilterAvailability.disabled,
-        disabledReason: !hasDocument ? noDocumentReason
-          : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
-        onSelect: () => openFindCables(),
-      },
-      { label: '-' },
-      ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
-      { label: '-' },
-      {
-        label: 'Coloring Page…',
-        commandId: 'editor.filter.coloring-page',
-        opensDialog: true,
-        sideEffect: 'reversible-edit',
-        disabled: !hasDocument,
-        disabledReason: !hasDocument ? noDocumentReason : undefined,
-        onSelect: () => openColoringPage(),
-      },
+      ...filterWishGroups,
     ],
   };
 }
