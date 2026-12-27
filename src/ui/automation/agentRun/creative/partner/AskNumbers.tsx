@@ -23,7 +23,7 @@ export function AskNumbersTurn({ numbers, view }: AskNumbersProps) {
   if (show === 'ended') return note ? <AskReply line={note} action={again ? act(COPY.again, numbers.retry) : null} /> : null;
   const count = rows.filter((row) => isMended(row, history)).length;
   const line = note ?? (count === 0 ? rows.length === 1 ? fault.one : COPY.which : count === rows.length ? fault.done(count) : `${fault.done(count)} ${COPY.more}`);
-  return <AskReply line={line} action={<>{act(count || busy !== null ? COPY.done : COPY.cancel, numbers.close)}{act(fault.byHand, numbers.byHand)}</>} />;
+  return <AskReply line={line} action={<div className="-ml-1.5 flex basis-full gap-1">{act(count || busy !== null ? COPY.done : COPY.cancel, numbers.close)}{act(fault.byHand, numbers.byHand)}</div>} />;
 }
 
 const boxOf = (line: readonly HandPoint[]) => {
@@ -119,10 +119,10 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
         style={{ left: seats[k]!.x, top: seats[k]!.y, background: 'black', color: 'var(--canvas-ink)', borderColor: near === i || busy === i ? 'var(--door)' : 'var(--canvas-ink)', boxShadow: near === i ? '0 0 0 2px var(--door)' : undefined } as CSSProperties}
         onPointerEnter={() => setNear(i)} onPointerLeave={() => setNear(null)} onFocus={() => { setNear(i); show(i); }} onBlur={() => setNear(null)} onKeyDown={keepsKeys}
         onClick={() => { root.current?.focus({ preventScroll: true }); setNear(null); numbers.press(i); }}>{busy === i ? <BusyMark progress={null} /> : i + 1}</button>)}
-      {bar && newest >= 0 && busy === null ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" onKeyDown={keepsKeys}
+      {bar && rows[at]!.command && (busy !== null || !open[at]) ? <div role="group" aria-label={COPY.bar} data-ask-numbers-bar="true" onKeyDown={keepsKeys}
         className="pointer-events-auto absolute z-[1] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-floating border border-border floating-material px-1.5 py-1 text-[12px] text-primary shadow-md shadow-black/30"
         style={{ left: bar.x, top: bar.y }}>
-        {foot ? <><span className="pl-1.5 text-secondary">{COPY.light}</span><ToggleGroup label={COPY.light} value={rows[newest]!.lightFrom} items={COPY.lights} onValueChange={(value) => { root.current?.focus({ preventScroll: true }); numbers.lightFrom(value as HandLightFrom); }} /></> : null}
+        {foot ? <><span className="pl-1.5 text-secondary">{COPY.light}</span><ToggleGroup label={COPY.light} value={rows[at]!.lightFrom} items={COPY.lights} onValueChange={(value) => numbers.lightFrom(value as HandLightFrom)} /></> : null}
         <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(-1)}>{COPY.smaller}</button>
         <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(1)}>{COPY.larger}</button>
         <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => { root.current?.focus({ preventScroll: true }); numbers.undo(); }}>{COPY.undo}</button>
