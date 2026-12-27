@@ -49,10 +49,11 @@ moods.
 | Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
-become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
+become one draft, with one **Keep** and one **Undo**. Or write as you would to a friend, in several sentences: Ask picks out
+the wishes and leaves out the story around them. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
 
-Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
-changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
+Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so: a change
+of light or color is still drafted, and a removal waits for your answer. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
 change.
 
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
