@@ -27,7 +27,7 @@ const ENCODED_STEPS = 16384;
 const ENCODED = Uint8ClampedArray.from({ length: ENCODED_STEPS + 1 }, (_, i) => { const v = i / ENCODED_STEPS; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
 
 /** A wider blur needs more rounds; more than these bring grain and no detail. */
-const roundsFor = (blur: PhotoBlur): number => Math.round(Math.min(32, blur.kind === 'disk' ? 10 * blur.radius : 6 + 2 * blur.length));
+const roundsFor = (blur: PhotoBlur): number => Math.round(Math.min(24, blur.kind === 'disk' ? 7 * blur.radius : 4 + 1.4 * blur.length));
 
 type Spread = readonly Readonly<{ dx: number; dy: number; share: number }>[];
 /** What a point became, as weights per pixel, by how much of each pixel it covers. */

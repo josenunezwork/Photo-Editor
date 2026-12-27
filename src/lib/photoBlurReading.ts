@@ -63,9 +63,9 @@ export function edgeWidths(parts: readonly Pixels[]): (number | null)[] {
 const OWN_WIDTH = 1.85;
 /**
  * How much wider a pixel of radius, or of length along the smear, makes an edge. Set on fifteen photos blurred by a known
- * amount, a tenth too high on purpose: undoing too small a blur leaves a little softness, too large a one draws rims.
+ * amount, a tenth or more too high on purpose: undoing too small a blur leaves a little softness, too large a one draws rims.
  */
-const DISK_WIDTH = 1.37, SMEAR_WIDTH = 0.73;
+const DISK_WIDTH = 1.37, SMEAR_WIDTH = 0.77;
 /** An edge can be wider than the blur made it, because the thing itself is soft there, so that counts little and only up to a point. Narrower it cannot be. */
 const TOO_NARROW = 3, TOO_WIDE_MOST = 0.5;
 /** A smear has a direction to fit with, so it must fit better by this much than a disk does. */

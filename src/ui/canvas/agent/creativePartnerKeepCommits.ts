@@ -172,7 +172,9 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'stale-source' };
   }
 
-  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  // Read and checked without holding the window still: a large photo takes the graphics card half a second each time.
+  const sourcePixels = await renderer.readLayerPixelsSrgbAsync(baseLayer, signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
 
   const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise, deblur);
@@ -205,11 +207,13 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       layerId: baseLayer.id,
       expectedDocumentId: beforeDocument.id,
       expectedRevision: beforeDocument.revision + 1,
-      original: sourcePixels,
+      original: null,
       expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
       copyLayer: copies.copyLayer,
       upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
+      uploadAndVerify: () => renderer.uploadAndVerifyPixelsToLayerChecked(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
+      verifyRollback: () => renderer.verifyLayerMatchesBackupBitExact(baseLayer.id, backupId),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
       commit: () => guard.publish(state => (

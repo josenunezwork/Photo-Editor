@@ -1,3 +1,4 @@
+import { isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import { PHOTO_DEBLUR_METHOD, photoDeblurParams } from '@/lib/photoBlurShape';
 import { blurToUndo } from '@/lib/automation/agent/creativePartner/photoSharpness';
 import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
@@ -223,7 +224,8 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       const steps = [
         // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
         // the closest a smaller picture comes to the kept one.
-        ...(h > 0 ? [{ method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h } }] : []),
+        // In strong grain a larger patch still tells weave from noise, and a wider search finds enough of its like.
+        ...(h > 0 ? [{ method: 'denoiseImage', params: { ...(isGrainyPhoto(measurePhotoNoise({ width, height, data })) ? { patchRadius: 4, searchRadius: 7 } : { patchRadius: 2, searchRadius: 5 }), h } }] : []),
         ...(deblur ? [{ method: PHOTO_DEBLUR_METHOD, params: photoDeblurParams(deblur.blur, deblur.amount) }] : []),
       ];
       for (const step of steps) {
@@ -327,6 +329,8 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   ) {
     return null;
   }
+  // Reading a large photo and handing it on are two steps, with room for a frame between them.
+  if (deblur) await new Promise(resolve => { setTimeout(resolve, 0); });
   const h = denoiseFilterStrengthHV1(denoisePermille);
   const denoised = await runDenoise(sample.data, sample.width, sample.height, h, signal, deblur);
   if (!denoised || signal.aborted || denoised.length !== sample.width * sample.height * 4) return null;
