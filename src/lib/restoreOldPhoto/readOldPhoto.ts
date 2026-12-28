@@ -177,8 +177,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const isPlainlyDusty = plain >= DUSTY.alone || (plain >= DUSTY.besideDamage && (others || speaksScratch));
   const isPair = all.filter(({ certainty, among, isFold, points }) => !isFold && certainty >= PAIR.certainty && among >= PAIR.among && lengthOf(points) >= PAIR.long * Math.max(look.width, look.height)).length >= PAIR.lines;
   const isScratched = speaks || ((seen.length > 0 || isPair) && (others || isPlainlyDusty));
-  // A fold says nothing about hairs: beside it the joint of a floor stays what it is.
-  const hasScratch = (speaksScratch && all.some(({ isFold, isPlain, certainty, among, weighed }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among || weighed >= LINE.weighed))) || ((others || isPlainlyDusty) && isPair);
+  // A fold alone says nothing about hairs: beside it the joint of a floor stays what it is. On a print that has faded as well it speaks for them.
+  const hasScratch = ((speaksScratch || (speaks && others)) && all.some(({ isFold, isPlain, certainty, among, weighed }) => !isFold && (certainty >= LINE.besideDamage || isPlain || among >= MANY.among || weighed >= LINE.weighed))) || ((others || isPlainlyDusty) && isPair);
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
   const isDamagedSoFar = others || isPlainlyDusty || isScratched;
@@ -194,8 +194,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const unknown = pale.filter((line) => partOn(line, usual) < PALE.known), taken = [...usual.filter((line) => !isReplaced(line)), ...longer, ...unknown.filter((line) => line.certainty >= PALE.certainty && line.weighed >= PALE.weighed)];
   // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them, with its scratches bridged.
   const bridged = hasScratch ? bridgeLines(look, taken) : look, ownDust = hasScratch ? findDust(bridged, up) : [], isDusty = isPlainlyDusty || ownDust.filter(({ score }) => score === 1).length >= DUSTY.onScratched, isDamaged = isDamagedSoFar || isDusty;
-  // Its hairs are found by another look, and what is known already is left out.
-  const hairs = hasScratch && isDusty ? findHairs(bridged).filter(({ points }) => !taken.some((line) => points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR)))) : [], found = [...taken, ...hairs].map(onPage);
+  // Its hairs are found by another look, and what is known already is left out. One that only goes over a fold is not known by it.
+  const hairs = hasScratch && isDusty ? findHairs(bridged).filter((hair) => !taken.some((line) => (line.isFold ? partOn(hair, [line]) > PALE.same : hair.points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR))))) : [], found = [...taken, ...hairs].map(onPage);
   const faint = isScratched ? [...all, ...unknown.filter((line) => line.weighed >= MAYBE.like)].filter((line) => !taken.includes(line) && !isReplaced(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
   const cleaned = isDusty || plain >= DUSTY.perhaps
     ? specks.filter((find) => find.score >= (find.kind === 'scratch' ? (isDusty && hasScratch && isLight(page, find) ? PLAIN_HAIR.onScratched : PLAIN_HAIR.usual) : leastSpeckScore(USUAL_SPECK_AMOUNT)) && !found.some((line) => isOnLine(find, line))) : [];
@@ -225,7 +225,8 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   if (faintLines.length) add('faintLines', false, faint.length, along(faint));
   if (tornAreas.length) add('torn', true, tornAreas.length, { areas: tornAreas.map(({ outline }) => outline) });
   if (stains.length) {
-    add('stains', isDamaged, stains.length, { spots: stains.map((stain) => ({ x: (stain.x + stain.width / 2) / page.width, y: (stain.y + stain.height / 2) / page.height, radius: Math.min(stain.width, stain.height) / 2 / page.width })) });
+    // A fold alone does not make a stain of what may be the light of a lamp or an amber glass.
+    add('stains', others || isDusty || speaksScratch, stains.length, { spots: stains.map((stain) => ({ x: (stain.x + stain.width / 2) / page.width, y: (stain.y + stain.height / 2) / page.height, radius: Math.min(stain.width, stain.height) / 2 / page.width })) });
   }
   for (const id of ['contrast', 'faded', 'yellowing'] as const) if (colors[id]) add(id, colors.isSure);
   if (soft) add('soft', isDamaged);
