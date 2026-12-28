@@ -1,4 +1,4 @@
-// What a finder left out of a thing: the saucer under a cup, a side in the dark. It stands beside the thing, differs from
+// What a finder left out of a thing: the cup round its coffee, a side in the dark. It stands beside the thing, differs from
 // the ground, and ends toward the ground in a line of its own; a shadow fades out. Whether it belongs to the thing is not
 // told here: the finder is asked at the piece, and has the thing in its answer when it does.
 

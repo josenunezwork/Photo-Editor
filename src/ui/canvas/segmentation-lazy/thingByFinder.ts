@@ -99,7 +99,7 @@ async function addEnds(photo: PhotoForFinder, alpha: Uint8Array, width: number, 
 
 /** Longest side of the photo in which it is looked at what stands beside a thing. */
 const BESIDE_EDGE = 400;
-/** Adds what the finder leaves out when it is asked at the thing, and has with the thing when it is asked there: the saucer under a cup. */
+/** Adds what the finder leaves out when it is asked at the thing, and has with the thing when it is asked there: the cup, where the click hit the coffee. */
 async function addBeside(photo: PhotoForFinder, alpha: Uint8Array, width: number, height: number, at: { readonly x: number; readonly y: number }, signal: AbortSignal): Promise<void> {
   const look = signal.aborted ? null : await photo.readAt(BESIDE_EDGE);
   if (!look) return;
