@@ -37,7 +37,7 @@ export function folderLight(photos: readonly { readonly id: string; readonly mea
   const match = matchSet(photos.map(({ id, measurement }) => ({ refId: id, sourceKey: id, measurement })), { kind: 'set' }, new Set(['light']), '', '', true);
   if ('none' in match && match.none !== 'alike') return null;
   // Left as it is: its light is past what may be changed safely, or its backdrop is another one.
-  const left = new Map(match.leftOut.filter(({ kind }) => kind !== 'cropped').map(({ refId, kind }) => [refId, kind === 'background' ? 'another-backdrop' : 'far-from-the-set'] as const));
+  const left = new Map(match.leftOut.filter(({ kind }) => kind !== 'cropped').map(({ refId, kind }) => [refId, kind === 'pale' ? 'would-wash-out' : kind === 'background' ? 'another-backdrop' : 'far-from-the-set'] as const));
   return new Map(photos.map(({ id, measurement }) => {
     const wanted = 'none' in match ? [] : match.intent.photoOperations?.[id]?.operations ?? [], operations = policy ? within(wanted, policy) : wanted;
     const far = operations.some(op => op.kind === 'exposure' ? Math.abs(op.exposureMilliEv) > FAR_MILLI_EV : op.kind === 'temperature' && Math.max(Math.abs(op.temperaturePermille), Math.abs(op.tintPermille)) > FAR_CAST_PERMILLE);

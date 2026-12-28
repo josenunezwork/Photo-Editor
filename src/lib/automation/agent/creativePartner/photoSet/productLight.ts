@@ -178,7 +178,16 @@ export function tintIsLight(glint: Rgb, paper: Rgb, untinted: Rgb): boolean | nu
 }
 
 /** The tones after `operations`, as the editor would show them. */
-export const relitTones = (tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] => { const knobs = knobsOf(operations); return tones.map(tone => relit(tone, knobs)); };
+export function relitTones(tones: readonly Rgb[], operations: readonly CreativeAssignmentOperationValueV1[]): Rgb[] {
+  const knobs = knobsOf(operations), curve = operations.find(op => op.kind === 'curves');
+  return tones.map(tone => { const lit = relit(tone, knobs); return curve ? lit.map(value => bent(value / 255, curve) * 255) as Triple : lit; });
+}
+/** A curve that raises shadows and middle comes last, and black and white stay where they are. */
+function bent(value: number, { toePermille, midPermille, shoulderPermille }: Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }>): number {
+  const points = [[0, 0], [0.22, 0.22 + toePermille / 1000], [0.5, 0.5 + midPermille / 1000], [0.78, 0.78 + shoulderPermille / 1000], [1, 1]] as const;
+  const next = Math.max(1, points.findIndex(([x]) => value <= x)), [x0, y0] = points[next - 1]!, [x1, y1] = points[next]!;
+  return clamp(y0 + (value - x0) / (x1 - x0) * (y1 - y0));
+}
 
 /** What a look must win over that of a photo which stands on the set's own paper: that one was most likely never off. */
 const RELIT_COST = 4;
@@ -200,9 +209,8 @@ export function agreedTones(offers: readonly (readonly (readonly Rgb[])[])[]): r
 /** The color a paper must have before `operations`, so that it has the color `wanted` after them. */
 export function beforeOperations(wanted: Rgb, operations: readonly CreativeAssignmentOperationValueV1[]): Rgb {
   if (!operations.length) return wanted;
-  const knobs = knobsOf(operations);
   let color = [...wanted] as Triple;
-  for (let round = 0; round < 24; round += 1) { const now = relit(color, knobs); color = color.map((value, c) => Math.max(8, Math.min(255, value + (wanted[c]! - now[c]!) * 0.8))) as Triple; }
+  for (let round = 0; round < 24; round += 1) { const now = relitTones([color], operations)[0]!; color = color.map((value, c) => Math.max(8, Math.min(255, value + (wanted[c]! - now[c]!) * 0.8))) as Triple; }
   return color;
 }
 

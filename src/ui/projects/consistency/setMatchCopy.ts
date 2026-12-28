@@ -1,10 +1,11 @@
 import type { SetMatchTrait } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { ConsistencyKind } from '@/lib/automation/agent/creativePartner/photoSet/consistencyFindings';
+import type { LeftOutKind } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMatch';
 import { onlySoManyPhotosHere, photoNameList } from '@/ui/projects/photoNameList';
 
-const WHY: Partial<Record<ConsistencyKind, (many: boolean) => string>> = {
+const WHY: Partial<Record<LeftOutKind, (many: boolean) => string>> = {
   scene: many => `${many ? 'have' : 'has'} a busy background`,
+  pale: many => `with more light ${many ? 'their' : 'its'} pale parts would turn plain white`,
   cropped: many => `${many ? 'are' : 'is'} cut off by the edge, so the size stays`,
 };
 
@@ -18,9 +19,10 @@ export const SET_MATCH_COPY = {
     return `This can change each photo’s ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}` : parts[0]!}.`;
   },
   /** Which photos were not matched, and why; empty when none was left out. */
-  leftOut: (photos: readonly { readonly title: string; readonly kind: ConsistencyKind }[]) => [...new Set(photos.map(photo => WHY[photo.kind] ? photo.kind : null))].map(kind => {
+  leftOut: (photos: readonly { readonly title: string; readonly kind: LeftOutKind }[]) => [...new Set(photos.map(photo => WHY[photo.kind] ? photo.kind : null))].map(kind => {
     const titles = photos.filter(photo => (WHY[photo.kind] ? photo.kind : null) === kind).map(photo => photo.title), many = titles.length > 1;
-    return kind === 'cropped' ? `${photoNameList(titles)} ${WHY.cropped!(many)}.`
+    return kind === 'pale' ? `${photoNameList(titles)} ${many ? 'stay' : 'stays'} darker than the others: ${WHY.pale!(many)}.`
+      : kind === 'cropped' ? `${photoNameList(titles)} ${WHY.cropped!(many)}.`
       : `${photoNameList(titles)} ${many ? 'were' : 'was'} left alone: ${many ? 'they' : 'it'} ${kind ? WHY[kind]!(many) : `${many ? 'are' : 'is'} too far off to match safely`}.`;
   }).join(' '),
   later: (count: number) => count > 0 ? `Ask again for the other ${countNoun(count, 'photo')}.` : '',

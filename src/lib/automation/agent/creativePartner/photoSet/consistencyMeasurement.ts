@@ -136,6 +136,18 @@ function inOneLight(photo: Pixels, backdrop: Rgb): Pixels {
 /** Past this the paper is not one surface: a wall and a floor, or light falling through a window. */
 const SMOOTH_NOISE = 0.016;
 
+/** Of the parts that are not cut off yet, how light the lightest are in each channel. Read from the finer photo: a small one averages a rim of china with the paper round it. */
+function lightestParts({ data }: Pixels): Rgb {
+  const levels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let seen = 0;
+  for (let p = 0; p < data.length; p += 4) if (data[p + 3]! >= 128) { seen++; for (let c = 0; c < 3; c++) levels[c]![data[p + c]!]!++; }
+  return levels.map(counts => {
+    let level = 253;
+    for (let past = counts[level]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level--;
+    return level;
+  }) as unknown as Rgb;
+}
+
 /** `fine` is the photo at up to 640 px, for its edges; `coarse` the same photo at up to 320 px, for everything else. */
 export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidth: number, sourceHeight: number): ConsistencyMeasurement {
   const { width, height, data } = coarse, count = width * height;
@@ -180,6 +192,6 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
     } : null,
     cropped,
     sharpness: edgeSteepness(fine),
-    smooth, product: standing,
+    smooth, product: standing, lights: lightestParts(fine),
   };
 }

@@ -15,6 +15,7 @@ import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
 import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tintIsLight, tonesInCommon, type Rgb } from './productLight';
+import { burnsOut, holdLight } from './paleParts';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -30,11 +31,14 @@ const MISSED_SPOTS = 5;
 /** So many products must show tinted light before it is believed of one that shows nothing. */
 const CHANGING_LIGHT = 3;
 
+/** `pale`: more light would turn its light parts plain white, so it stays darker than the others. */
+export type LeftOutKind = ConsistencyKind | 'pale';
+
 export interface SetMatch {
   readonly refIds: readonly string[];
   readonly intent: AskSetCompiledIntent;
   /** Photos of another kind than the set, or with no safe change, and why. */
-  readonly leftOut: readonly { readonly refId: string; readonly kind: ConsistencyKind }[];
+  readonly leftOut: readonly { readonly refId: string; readonly kind: LeftOutKind }[];
   /** Photos past one draft's limit, for a second press. */
   readonly later: number;
 }
@@ -168,7 +172,7 @@ function steadied(photos: readonly ConsistencyPhoto[], { fits }: OneProduct): re
   });
 }
 
-interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: ConsistencyKind | null }
+interface Change { readonly operations: readonly CreativeAssignmentOperationValueV1[]; readonly fill: AskSetBackgroundFillIntent | null; readonly unable: LeftOutKind | null }
 
 /** `folder`: a folder at the command line, to be brought to one light. There a backdrop far from the others is that photo's light, and no draft limits how many change. */
 export function matchSet(measured: readonly ConsistencyPhoto[], target: ConsistencySettings['target'], wants: ReadonlySet<SetMatchTrait>, words: string, summaryLabel: string, folder = false): SetMatchAnswer {
@@ -227,7 +231,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
 
   const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
     const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(refId, photo) || reshaped(photo));
-    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: Rgb | null = null, replace = photo.kind === 'cutout', unable: ConsistencyKind | null = null;
+    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: Rgb | null = null, replace = photo.kind === 'cutout', unable: LeftOutKind | null = null, short = false;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differsBy = (rgb: Rgb, seen = SEEN_TINT) => tintDistance(tintOf(rgb), tintOf(backdrop)) > seen || Math.abs(luma(...rgb) - luma(...backdrop)) > SEEN_LIGHT, differs = differsBy(own);
@@ -236,7 +240,18 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
       if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
       const near = folder || found !== 'background' || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       if (read) operations = read.operations; else if (differs && !sloped && wants.has('light')) operations = lightOf(photo, near);
-      if (sloped || (read ? read.paper : differs && (!operations.length || differsBy(relitTones([own], operations)[0]!, SEEN_TINT * 2)))) paper = beforeOperations(backdrop, operations);
+      if (burnsOut(photo, operations)) {
+        // Its light parts are nearly white already, so what sets the paper apart is mostly the paper's own: its tint is only
+        // taken for light where the product's shine says so, or cream things would come out blue.
+        if (!read && !(photo.product && tintIsLight(photo.product.glint, own, tintLeft(own).to))) { const light = exposureFor(photo, normals); operations = light ? [light] : []; }
+        // Then the paper is lit by itself, and the product keeps its light.
+        if (!read && !sloped && photo.smooth && !one?.unsure.has(refId) && wants.has('background')) operations = operations.filter(op => op.kind === 'temperature');
+        else {
+          const held = holdLight(photo, operations), after = tintOf(relitTones([own], held.operations)[0]!);
+          operations = held.operations; short = held.short || tintDistance(after, tintOf(backdrop)) > SEEN_TINT * 2;
+        }
+      }
+      if (sloped || (read ? read.paper || short : differs && (!operations.length || differsBy(relitTones([own], operations)[0]!, SEEN_TINT * 2)))) paper = beforeOperations(backdrop, operations);
       if (paper && one?.unsure.has(refId)) {
         // Without a sure outline its paper cannot be lit by itself, and the light that suits the product alone would leave that paper tinted.
         if (!operations.length || read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };
@@ -250,6 +265,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
         if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
       } else if (replace) operations = [];
       if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found && (read?.paper || !operations.length)) unable = found; }
+      if (short && !paper) unable = 'pale';
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
     // Cutting a photo out centers it, so that is done to its frame only where the frame is off as well.
@@ -268,7 +284,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
 
   const most = folder ? photos.length : MAX_FIX_PHOTOS;
   const photoOperations: Record<string, MeasuredPhotoCorrection> = {}, photoFills: Record<string, AskSetBackgroundFillIntent> = {};
-  const changed: string[] = [], leftOut: { refId: string; kind: ConsistencyKind }[] = [];
+  const changed: string[] = [], leftOut: { refId: string; kind: LeftOutKind }[] = [];
   for (const { refId, sourceKey, measurement } of others) {
     if (measurement.kind === 'scene') { leftOut.push({ refId, kind: 'scene' }); continue; }
     const { operations, fill, unable } = changeFor(refId, measurement);

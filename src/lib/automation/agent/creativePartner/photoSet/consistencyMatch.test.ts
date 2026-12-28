@@ -8,7 +8,7 @@ import { matchSet, type SetMatch } from './consistencyMatch';
 
 const good: ConsistencyMeasurement = {
   width: 1500, height: 1500, kind: 'plain', backdrop: [240, 240, 239], uneven: 0.01, mean: 0.8, highlight: 0.94, shadow: 0.1,
-  neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: null,
+  neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: null, lights: [240, 240, 239],
 };
 const set = (...changes: Partial<ConsistencyMeasurement>[]): ConsistencyPhoto[] => changes.map((change, i) => ({ refId: `p${i}`, sourceKey: `key${i}`, measurement: { ...good, ...change } }));
 const all = new Set(['light', 'background', 'size'] as const);
@@ -25,6 +25,22 @@ describe('matching a whole set in one draft', () => {
     const { intent } = match(set({}, {}, {}, {}, { ...dark, mean: 0.7, shadow: 0.3 }, { ...dark, mean: 0.4, shadow: 0.02 }));
     expect(Object.keys(intent.photoOperations!)).toEqual(['p4', 'p5']);
     expect(intent.photoOperations!.p4!.operations).toEqual(intent.photoOperations!.p5!.operations);
+  });
+
+  it('never lights a pale thing until its light parts are cut off: its paper is changed instead, or it stays darker and is named', () => {
+    const china = { backdrop: [202, 202, 201] as const, highlight: 0.94, lights: [246, 246, 244] as const }, photos = set({}, {}, {}, {}, china);
+    const whole = match(photos).intent.photoOperations!.p4!.operations;
+    expect(whole).toMatchObject([{ kind: 'crop', redraw: { paper: [240, 240, 239] } }]);
+    expect(whole.some(op => op.kind === 'exposure')).toBe(false);
+    const light = matchSet(photos, { kind: 'set' }, new Set(['light'] as const), '', '') as SetMatch, curve = light.intent.photoOperations!.p4!.operations.find(op => op.kind === 'curves')!;
+    expect(light.leftOut).toEqual([{ refId: 'p4', kind: 'pale' }]);
+    // Shadows and middle go up, white stays white, and the light parts keep nearly half their steps.
+    expect(curve).toMatchObject({ blackPermille: 0, whitePermille: 0 });
+    expect(curve.kind === 'curves' && curve.midPermille > 0 && curve.shoulderPermille > 0 && (220 - curve.shoulderPermille) / 220 >= 0.45).toBe(true);
+    expect(start(light)).toBe(true);
+    cancelAskSetFix();
+    // The same paper round a dark thing is the same paper in less light, and gets that light as before.
+    expect((matchSet(set({}, {}, {}, {}, { ...china, highlight: 0.8, lights: [202, 202, 201] }), { kind: 'set' }, new Set(['light'] as const), '', '') as SetMatch).intent.photoOperations!.p4!.operations.map(op => op.kind)).toContain('exposure');
   });
 
   it('names a photo of another kind and never changes it', () => {
