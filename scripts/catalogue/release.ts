@@ -375,7 +375,7 @@ function smallerRelease(size: ReleasedSize, row: MethodRunRow | undefined, frame
   return { width, height, note: `released in ${of}${how}${spans}${why}`, ...fill, ...review };
 }
 
-const LOGO_KEPT = 'logo kept: removal unsafe', CUT_OFF = 'the photo cuts the product off at the ';
+const LOGO_KEPT = 'logo kept: removal unsafe', LOGO_SEEN = 'something like a logo was in the photo: check that none of it is left', CUT_OFF = 'the photo cuts the product off at the ';
 /**
  * Says at which sides Prepare saw the product run out of its original (`prepareRenderNotes`), whichever stage finished the
  * picture. Not where Method finished it with an outline of its own that stays clear of the border: Prepare's outline, which
@@ -467,8 +467,10 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
     const outlined = draft?.stage === 'outline';
-    const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string } } | undefined;
+    const execution = (outlined ? second : written)?.execution as { catalogueLogo?: { status?: string; logoSeen?: string }; logoSeen?: string } | undefined;
+    const logoSeen = execution?.catalogueLogo?.status === 'kept-no-mark' ? execution.catalogueLogo.logoSeen : execution?.logoSeen;
     const advisory = released || outlined ? [outlined ? MODEL_OUTLINE_NOTE : '', !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? LOGO_KEPT : '',
+      !approved && logoSeen && logoSeen !== 'none' && logoSeen !== 'filled-corner' ? LOGO_SEEN : '',
       cutOffByPhoto(entries, finished ? undefined : written)].filter(Boolean).join('; ') : '';
     return {
       source, status: released ? 'released' : 'held', route: !released ? null : finished ? 'prepare' : 'method',

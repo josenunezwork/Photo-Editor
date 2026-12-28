@@ -331,7 +331,7 @@ const PHOTO_CUTOUT_ROUTES: ReadonlySet<string> = new Set([...OUTLINE_SPECK_ROUTE
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
   /** What a Look that removes or replaces logos saw in a photo no learned logo matched. */
-  readonly logoSeen?: LogoSign | 'none' | 'unsure';
+  readonly logoSeen?: LogoSign | 'none' | 'unsure' | 'filled-corner';
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
@@ -1711,7 +1711,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       // outline is news here: a badge the product's own outline took in.
       const inOutline = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
       const { markNotCheckedReason: _unasked, ...asked } = receipt;
-      receipt = { ...asked, logoSeen: logoSign ?? (inOutline ? 'unsure' : 'none') };
+      receipt = { ...asked, logoSeen: logoSign ?? (inOutline ? 'unsure' : validatedMark.setLearnedLogos && !corners.empty ? 'filled-corner' : 'none') };
       // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and the receipt says what else was seen.
       if (validatedMark.setLearnedLogos ? !corners.empty : logoSign || inOutline) return refuse('logo-uncertain');
     }

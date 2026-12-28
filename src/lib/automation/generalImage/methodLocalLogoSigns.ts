@@ -8,6 +8,8 @@ const HALO = 4;
 const JOIN = 4;
 /** Signs mostly within this many pixels of the product are usually its contact shadow, so they must be plainer. */
 const NEAR = 24;
+/** A sign on the ground that comes this near the product may go on over it: nobody can say that it left with the ground. */
+const REACHES = 40;
 /** How far to each side of a stroke the ground is read. */
 const STROKE_REACH = [4, 7] as const;
 /** The two places on each side of an edge that are compared, and how much of the step either side may change between them. */
@@ -20,6 +22,9 @@ const DRAWN = 0.85;
 const LINE = 8, SMOOTH_LINE = 11;
 /** The product's own flat strokes: contrast, spread within one stroke, and spread around the one ink color. */
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8, AT_OUTLINE = 10;
+
+/** A plate: this even in color, of this share of the photo and at most this share of the product, hard-edged nearly all round, and partly against the ground. */
+const PLATE_EVEN = 4, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
 interface LogoRaster { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
@@ -155,9 +160,48 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   return ink.filter(i => !deep[i] && tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)).length >= same * 0.15;
 }
 
+/** A badge without fine strokes that the outline took in with the product: a flat plate over the product's edge. A real surface shades off somewhere. */
+function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
+  const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0);
+  const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
+  for (let seed = 0; seed < owner.length; seed++) {
+    if (!inside[seed] || owner[seed]) continue;
+    const plate = [seed], rim: number[] = [];
+    owner[seed] = seed + 1;
+    for (let head = 0; head < plate.length; head++) {
+      const i = plate[head]!, x = i % w, y = (i - x) / w;
+      let edge = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !inside[j] || apart(j, seed) > PLATE_EVEN || owner[j] && owner[j] !== seed + 1) { edge = true; continue; }
+        if (!owner[j]) { owner[j] = seed + 1; plate.push(j); }
+      }
+      if (edge) rim.push(i);
+    }
+    // Burned-out white and drowned black are even by themselves.
+    const low = Math.min(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!), high = Math.max(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!);
+    if (plate.length < w * h * PLATE_LEAST || plate.length > product * PLATE_MOST || low >= 240 || high <= 16) continue;
+    let edged = 0, out = 0;
+    for (const i of rim) {
+      const x = i % w, y = (i - x) / w;
+      let step = 0, ground = false;
+      for (let ny = Math.max(0, y - 3); ny <= Math.min(h - 1, y + 3); ny++) for (let nx = Math.max(0, x - 3); nx <= Math.min(w - 1, x + 3); nx++) {
+        const j = ny * w + nx;
+        step = Math.max(step, apart(j, seed));
+        if (!inside[j]) ground = true;
+      }
+      if (step >= PLATE_STEP) edged++;
+      if (ground) out++;
+    }
+    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT) return true;
+  }
+  return false;
+}
+
 /**
  * Looks in one photo for a logo, caption or badge nobody taught the run: on the ground, cut by the frame, or drawn across
- * the product's edge. Null says none was seen there. Print lying wholly on the product is taken for the product's own: a
+ * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out. Null
+ * says none was seen there. Print lying wholly on the product is taken for the product's own: a
  * photo alone cannot tell the two apart. A pale plain disc on rough plaster can also stay unseen.
  */
 export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | null {
@@ -167,11 +211,19 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | 
   const share = (s: Sign) => s.count / ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)), smooth = smoothed(raster);
   const strokes = strokeHeights(raster, halo, null), grain = groundMedian(strokes, halo);
   const smoothStrokes = strokeHeights(smooth, halo, null);
+  let seen: LogoSign | null = null;
+  const reach = dilate(inside, w, h, REACHES);
+  const reaches = (s: Sign, { hits, labels }: { hits: Uint8Array; labels: Int32Array }) => {
+    for (let y = s.y0; y <= s.y1; y++) for (let x = s.x0; x <= s.x1; x++) if (reach[y * w + x] && hits[y * w + x] && labels[y * w + x] === s.id) return true;
+    return false;
+  };
   // Rough plaster is as strong as pale lettering once the grain is gone, but never as dense. A line one stroke high is the edge of a table.
   for (const [heights, dense, line] of [[strokes, 0.08, LINE], [smoothStrokes, 0.16, SMOOTH_LINE]] as const) {
     const least = Math.max(FAINTEST, GRAIN * groundMedian(heights, halo));
-    if (readSigns(raster, heights, least, near, near).signs.some(s => s.drawn / s.count >= DRAWN && share(s) >= dense
-      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line)) return 'on-the-ground';
+    const read = readSigns(raster, heights, least, near, near), drawn = read.signs.filter(s => s.drawn / s.count >= DRAWN && share(s) >= dense
+      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line);
+    if (drawn.some(s => reaches(s, read))) return 'across-the-product';
+    if (drawn.length) seen = 'on-the-ground';
   }
   if (readSigns(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null).signs
     .some(s => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= 0.2 && s.count >= 300)) return 'across-the-product';
@@ -181,8 +233,11 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | 
     const { signs, hits, labels } = readSigns(raster, edges, least, near, near);
     for (const s of signs) {
       const across = s.x1 - s.x0 + 1, down = s.y1 - s.y0 + 1, atFrame = s.x0 < 12 || s.y0 < 12 || s.x1 > w - 13 || s.y1 > h - 13;
-      if (Math.min(across, down) >= w * 0.03 && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame ? 0.6 : 0.8)) return atFrame ? 'at-the-frame' : 'on-the-ground';
+      if (Math.min(across, down) >= w * 0.03 && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame ? 0.6 : 0.8)) {
+        if (reaches(s, { hits, labels })) return 'across-the-product';
+        seen ??= atFrame ? 'at-the-frame' : 'on-the-ground';
+      }
     }
   }
-  return hasDrawnInk(raster, inside) ? 'across-the-product' : null;
+  return hasDrawnInk(raster, inside) || hasPlate(raster, inside) ? 'across-the-product' : seen;
 }

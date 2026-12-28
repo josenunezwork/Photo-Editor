@@ -1,10 +1,10 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
-import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { isRecord } from '@/lib/guards';
 import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
 import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
+import { readSkuNames } from './skuNames';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
@@ -260,37 +260,7 @@ async function readSkuMap(
   releasedSources: ReadonlySet<string>,
 ): Promise<ReadonlyMap<string, string>> {
   const bytes = await readRegularMethodFile(refuseHeldOutPath(resolve(skuMapPath)), MAX_SKU_MAP_BYTES);
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  if (!hasNoDuplicateJsonKeys(text, 2)) {
-    throw new Error('--sku-map requires a JSON object with unique source paths.');
-  }
-  const raw: unknown = JSON.parse(text);
-  if (!isRecord(raw)) {
-    throw new Error('--sku-map requires a JSON object from source paths to SKUs.');
-  }
-  const skus = new Map<string, string>();
-  const seenSkus = new Set<string>();
-  for (const [source, sku] of Object.entries(raw)) {
-    if (!allSources.has(source)) {
-      throw new Error(`Unknown --sku-map source ${JSON.stringify(source)}.`);
-    }
-    if (typeof sku !== 'string' || !/^[a-z\d][a-z\d_-]{0,63}$/iu.test(sku)
-      || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])$/iu.test(sku)) {
-      throw new Error(`Invalid portable SKU for ${JSON.stringify(source)}. Use 1–64 letters, digits, hyphens or underscores.`);
-    }
-    const key = sku.toLowerCase();
-    if (seenSkus.has(key)) {
-      throw new Error(`Duplicate --sku-map SKU ${JSON.stringify(sku)}.`);
-    }
-    seenSkus.add(key);
-    skus.set(source, sku);
-  }
-  for (const source of releasedSources) {
-    if (!skus.has(source)) {
-      throw new Error(`Missing --sku-map SKU for ${JSON.stringify(source)}.`);
-    }
-  }
-  return skus;
+  return readSkuNames(bytes, allSources, releasedSources);
 }
 
 function sourceStem(source: string): string {
