@@ -167,5 +167,8 @@ describe('CanvasView follows the one rule', () => {
     expect(initialize).toContain('settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost())');
     const settle = initialize.slice(initialize.indexOf('const settleReopen'));
     expect(settle).toContain("settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())");
+    expect(initialize).toContain('if (restoreSettled) { pendingCompositor = null; compositorRef.current = compositor; }');
+    expect(initialize).toContain('if (restoreSettled) publishBridge();');
+    expect(settle).toContain('publishBridge();');
   });
 });

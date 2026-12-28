@@ -43,16 +43,17 @@ export function useAskTakesUpPhoto({ session, changed, document, engineKept, dra
   checking: () => boolean;
   admit: () => void;
 }>): void {
+  const resourceBridge = useEditorStore(state => state.resourceBridge);
   useEffect(() => {
     const kept = engineKept ? useEditorStore.getState().history.undoStack.at(-1) : undefined;
     if (kept) engineKeeps.add(kept);
   }, [engineKept, document]);
   useEffect(() => {
     if (!session || !changed || checking()) return undefined;
-    if (session.selectionOnlyChange?.()) { admit(); return undefined; }
+    if (session.selectionOnlyChange?.() || session.contextRestored?.()) { admit(); return undefined; }
     if (!engineKeepMovedLast() && (drafted || !pressedCommandMovedLast())) return undefined;
     const timer = window.setTimeout(admit, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `admit` and `checking` read live refs; the photo, its status and the Keep decide when.
-  }, [session, changed, document, engineKept, drafted]);
+  }, [session, changed, document, engineKept, drafted, resourceBridge]);
 }

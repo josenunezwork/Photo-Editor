@@ -321,7 +321,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
-  let recovering = false;
+  let recovering = false, contextLost = false, contextJustRestored = false, lostBridge: Environment['bridge'] | null = null;
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let refusalCause: AskRefusalCause | null = null;
@@ -355,7 +355,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const sessionId = createId('creative-partner-session');
   const assignmentId = createId('assignment');
 
-  const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  const read = (): Environment | null => { try {
+    const live = ports.readEnvironment(); if (!contextLost) return live;
+    if (!live || (lostBridge !== null && live.bridge === lostBridge)) return null;
+    contextLost = false; lostBridge = null; if (bound && bound.document.id === live.document.id) contextJustRestored = true; return live;
+  } catch { return null; } };
   const photoStatistics = createCreativePartnerPhotoStatistics(read);
   type PhotoSnapshot = NonNullable<ReturnType<typeof photoStatistics.peek>>;
   // Keyed on the cutout's alpha plane, not the cutout: `peekWorking` builds a new wrapper on every call, and Ask reads
@@ -434,7 +438,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const invalidate = () => {
     releaseReviewedPreview();
     if (disposed || publishing || !bound || environmentCurrent()) return;
-    const available = useEditorStore.getState().document !== null;
+    const available = !contextLost && useEditorStore.getState().document !== null;
     if (invalidationAvailable === available) return;
     invalidationAvailable = available;
     admission += 1;
@@ -2070,22 +2074,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Preparing the review in the next microtask observes that settled boundary.
     queueMicrotask(prepareReview);
   });
+  const noteContextLost = (bridge: Environment['bridge'] | null) => {
+    if (contextLost || disposed) return;
+    contextLost = true; contextJustRestored = false; lostBridge = bridge; admission += 1; nativeReview = null;
+    clearProgressive(); discardPrepared(); photoStatistics.invalidate(); notifyInvalidation(); clearRegion(); clearTaste(); dropProtection(); provider.invalidate();
+    if (bound) { invalidationAvailable = false; controller.host.notify({ type: 'source-invalidated', available: false }); }
+  };
   const unsubscribeStore = useEditorStore.subscribe((next, previous) => {
     // Transient pointer/tool/viewport state can temporarily close admission
     // without changing the source. A detached ring must not invalidate itself.
     // Native frame and Keep checks still revalidate the full live environment.
-    if (next.document !== previous.document || next.history !== previous.history
-      || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
-      || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
-    if (next.document !== previous.document || next.history !== previous.history || next.resourceBridge !== previous.resourceBridge
-      || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
+    if (previous.resourceBridge !== null && next.resourceBridge === null) { noteContextLost(previous.resourceBridge); return; }
+    const restored = contextLost && !disposed && read() !== null;
+    if (restored) photoStatistics.invalidate();
+    const changed = restored || next.document !== previous.document || next.history !== previous.history
+      || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch;
+    if (changed || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
+    if (changed) schedulePreparation();
     // Every timed try is spent: the editor's next change is the remaining sign that the photo is free.
     if (waitingFrameId !== null && reviewTimer === null) queueMicrotask(prepareReview);
   });
-  const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
-    recovering = true; photoStatistics.invalidate(); notifyInvalidation();
-    if (!disposed) { clearRegion(); dropProtection(); controller.host.notify({ type: 'source-invalidated', available: false }); }
-  });
+  const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => { noteContextLost(read()?.bridge ?? null); });
 
   const direction = () => {
     const view = controller.client.getView(), raw = rawFrameFor(view.displayedFrame), draft = view.currentDraft;
@@ -2302,7 +2311,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return doc && lightCutoutRefused.has(doc) ? null : subjectBackground?.peekWorking(reliableProductOnly) ?? null;
   };
   const schedulePreparation = () => {
-    if (!preparationEnabled || disposed || recovering) return;
+    if (!preparationEnabled || disposed || recovering || contextLost) return;
     photoStatistics.prepare();
     warmLightCutout();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
@@ -2578,9 +2587,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     }),
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
     async admitSource(expectedDocument, wanted = () => true) {
-      if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
-      if (publishing) return refused('busy');
-      reviewedWork++; admitting++; releaseReviewedPreview();
+      read(); if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
+      if (contextLost || publishing) return refused('busy');
+      contextJustRestored = false; reviewedWork++; admitting++; releaseReviewedPreview();
       try {
       const sequence = ++admission;
       // MAGIC1 S1. A background preparation for exactly this photo is awaited and bound rather than
@@ -2624,7 +2633,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (held) held.bound = true;
       const previousBound = bound;
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null;
-      if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
+      if (previousBound && (previousBound.document !== expectedDocument || previousBound.renderer !== live.renderer)) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
       subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); markedObjectRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
       markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear(); narrowedRegionIds.clear();
@@ -2662,6 +2671,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const photo = (document: Document) => creativePartnerDocumentModelV1({ ...creativePartnerDocumentWithoutSelectionV1(document), revision: 0 });
       return photo(live.document) === photo(bound.document);
     },
+    contextLost: () => !disposed && contextLost, contextRestored: () => !disposed && !recovering && !contextLost && contextJustRestored && !native?.recoveryRequired(),
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
@@ -2761,7 +2771,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (rules.protectLabelColours || rules.protectWhiteBackground) return refused('unsupported');
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
-      if (publishing || currentRegion || preparingReview) return refused('busy');
+      if (read() === null && contextLost || publishing || currentRegion || preparingReview) return refused('busy');
       // How much is read in the photo first; the fixed step, shown until then, would be another picture.
       if (graph.operations.some(sharpensAsMeasured)) return refused('unsupported');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;

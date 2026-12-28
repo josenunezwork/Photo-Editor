@@ -97,6 +97,7 @@ function visible(node: HTMLElement): boolean {
  * CropActionStrip owns field drafts and useCanvasInteraction owns crop geometry.
  */
 export function useCropPreviewEntry(ports: Ports) {
+  useEditorStore((state) => state.resourceBridge);
   // Always read the latest rendered ports so callers that capture `start` before an edit or Undo never see a stale document.
   const portsRef = useRef(ports);
   portsRef.current = ports;

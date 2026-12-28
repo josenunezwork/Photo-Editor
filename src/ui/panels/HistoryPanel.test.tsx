@@ -1485,4 +1485,40 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(bookmarks.className).not.toContain('max-h-');
     localStorage.clear();
   });
+
+  it('skips thumbnail capture while the graphics bridge is lost and retries when it returns', async () => {
+    let lost = true;
+    const captureHistoryThumbnail = vi.fn(async () => (lost ? null : { dataUrl: 'data:image/png;base64,restored-thumb' }));
+    const actions = {
+      captureHistoryThumbnail,
+      previewHistorySnapshot: vi.fn(),
+    } as unknown as CanvasActions;
+    const document = createBlankDocument(8, 8, 'Context restore thumb');
+    useEditorStore.setState({ resourceBridge: {} as never });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    try {
+      const view = render(
+        <CanvasActionsProvider>
+          <ActionsRegistrar actions={actions}>
+            <TooltipProvider><HistoryPanel /></TooltipProvider>
+          </ActionsRegistrar>
+        </CanvasActionsProvider>,
+      );
+      await waitFor(() => expect(captureHistoryThumbnail).toHaveBeenCalledTimes(1));
+
+      // Context lost: must not schedule another doomed readback.
+      act(() => useEditorStore.setState({ resourceBridge: null }));
+      await act(async () => { await Promise.resolve(); });
+      expect(captureHistoryThumbnail).toHaveBeenCalledTimes(1);
+
+      // Context restored: retries and paints the thumbnail.
+      lost = false;
+      act(() => useEditorStore.setState({ resourceBridge: {} as never }));
+      await waitFor(() => expect(captureHistoryThumbnail).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(view.container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,restored-thumb'));
+    } finally {
+      act(() => useEditorStore.setState({ resourceBridge: null }));
+    }
+  });
 });

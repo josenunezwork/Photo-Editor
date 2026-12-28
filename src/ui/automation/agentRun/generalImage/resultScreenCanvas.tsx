@@ -214,9 +214,12 @@ export function ResultScreenCanvas({ layers, frame, split, before, style, onShow
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const lose = (event: Event) => { event.preventDefault(); setLost(true); };
+    const restore = () => { presenterRef.current?.dispose(); presenterRef.current = null; setLost(false); };
     canvas.addEventListener('webglcontextlost', lose);
+    canvas.addEventListener('webglcontextrestored', restore);
     return () => {
       canvas.removeEventListener('webglcontextlost', lose);
+      canvas.removeEventListener('webglcontextrestored', restore);
       presenterRef.current?.dispose();
       presenterRef.current = null;
       if (shownRef.current) { shownRef.current = null; tell.current(null); }
