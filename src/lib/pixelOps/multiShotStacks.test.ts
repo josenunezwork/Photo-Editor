@@ -187,7 +187,27 @@ describe('Take People Away and Less Noise kernels', () => {
     for (let i = 0; i < focusStream.data.length; i += 1) {
       expect(Math.abs(focusStream.data[i]! - focusDirect.data[i]!)).toBeLessThanOrEqual(1);
     }
-    expect(focusStack(frames).data.length).toBe(base.data.length);
+
+    // 4-band focus stack (4x4 checker resolved in band `idx`, flat elsewhere) recovers sharp detail in every band.
+    const focusFrames: RgbaImage[] = [0, 1, 2, 3].map((idx) => {
+      const d = new Uint8ClampedArray(base.data.length);
+      for (let y = 0; y < base.height; y += 1) {
+        for (let x = 0; x < base.width; x += 1) {
+          const p = (y * base.width + x) * 4;
+          const v = Math.floor(x / 16) === idx
+            ? (((Math.floor(x / 4) + Math.floor(y / 4)) & 1) === 0 ? 45 : 210)
+            : 128;
+          d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+        }
+      }
+      return { width: base.width, height: base.height, data: d };
+    });
+    const stacked = focusStack(focusFrames);
+    for (let idx = 0; idx < 4; idx += 1) {
+      const pDark = (20 * base.width + idx * 16 + 4) * 4;
+      const pBright = (20 * base.width + idx * 16 + 8) * 4;
+      expect(Math.abs(stacked.data[pBright]! - stacked.data[pDark]!)).toBeGreaterThan(100);
+    }
   });
 
   it('admits 10-12 dark noisy shots, skips a shaken shot 0, and strongly reduces noise', () => {

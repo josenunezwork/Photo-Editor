@@ -310,21 +310,13 @@ function optimizeNgfLevel(base: NgfLevel, mov: NgfLevel, init: SimParams, maxIte
       if (d <= 0.01) continue;
 
       // Normalized gradient finite differences in `(u, v)` without intermediate array allocation.
-      const gxp = sampleGrayBilinear(gxB, wB, hB, u + 0.5, v);
-      const gyp = sampleGrayBilinear(gyB, wB, hB, u + 0.5, v);
-      const invP = 1 / Math.sqrt(gxp * gxp + gyp * gyp + eps2);
-      const gxm = sampleGrayBilinear(gxB, wB, hB, u - 0.5, v);
-      const gym = sampleGrayBilinear(gyB, wB, hB, u - 0.5, v);
-      const invM = 1 / Math.sqrt(gxm * gxm + gym * gym + eps2);
-      const dU = apx * (gxp * invP - gxm * invM) + apy * (gyp * invP - gym * invM);
-
-      const gxu = sampleGrayBilinear(gxB, wB, hB, u, v + 0.5);
-      const gyu = sampleGrayBilinear(gyB, wB, hB, u, v + 0.5);
-      const invU = 1 / Math.sqrt(gxu * gxu + gyu * gyu + eps2);
-      const gxd = sampleGrayBilinear(gxB, wB, hB, u, v - 0.5);
-      const gyd = sampleGrayBilinear(gyB, wB, hB, u, v - 0.5);
-      const invD = 1 / Math.sqrt(gxd * gxd + gyd * gyd + eps2);
-      const dV = apx * (gxu * invU - gxd * invD) + apy * (gyu * invU - gyd * invD);
+      const dotAt = (uu: number, vv: number): number => {
+        const gx = sampleGrayBilinear(gxB, wB, hB, uu, vv);
+        const gy = sampleGrayBilinear(gyB, wB, hB, uu, vv);
+        return (apx * gx + apy * gy) / Math.sqrt(gx * gx + gy * gy + eps2);
+      };
+      const dU = dotAt(u + 0.5, v) - dotAt(u - 0.5, v);
+      const dV = dotAt(u, v + 0.5) - dotAt(u, v - 0.5);
 
       const dTheta = -apy * bx + apx * by;
 

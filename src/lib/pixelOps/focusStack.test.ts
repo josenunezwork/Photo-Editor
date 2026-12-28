@@ -184,7 +184,7 @@ describe('focusStack', () => {
     expect(Array.from(again.data)).toEqual(Array.from(stacked.data));
   });
 
-  it('shares the blend path with exposure fusion (identical weights ⇒ plain average)', () => {
+  it('returns identical frames unchanged (within 2/255 rounding)', () => {
     // Two identical frames must come back as themselves, not as a softened copy.
     const same = focusStack([FRONT, FRONT]);
 
@@ -291,6 +291,59 @@ describe('focusStack', () => {
     // The raw background shot carries a heavy bokeh rim (> 35 steps); focusStack peels it cleanly.
     expect(p95Raw).toBeGreaterThan(35);
     expect(p95Out).toBeLessThan(8);
+
+    // Layer-order symmetry: reversing [bg, fg] to [fg, bg] must produce the same result.
+    const rev = focusStack([frames[1]!, frames[0]!]);
+    let maxOrderDiff = 0;
+    for (let i = 0; i < out.data.length; i += 4) {
+      for (let c = 0; c < 3; c += 1) {
+        const d = Math.abs(out.data[i + c]! - rev.data[i + c]!);
+        if (d > maxOrderDiff) maxOrderDiff = d;
+      }
+    }
+    expect(maxOrderDiff).toBeLessThanOrEqual(2);
+  });
+
+  it('does not distort contested colors beside an alignment hole border', () => {
+    const w = 48;
+    const h = 48;
+    // Frame 0 is sharp on the right with warm gray, frame 1 is sharp on the left with cool gray,
+    // and frame 2 is a slightly warmer gray with an alignment hole at x < 12.
+    const f0 = makeImage((x, y) => {
+      const v = x >= 12 ? (checker(x, y) > 120 ? 155 : 120) : 130;
+      return [v, v - 5, v - 5, 255];
+    }, w, h);
+    const f1 = makeImage((x, y) => {
+      const v = x < 12 ? (checker(x, y) > 120 ? 155 : 120) : 130;
+      return [v - 5, v, v, 255];
+    }, w, h);
+    const f2Full = makeImage((x, y) => {
+      const v = x >= 24 ? (checker(x, y) > 120 ? 160 : 125) : 132;
+      return [v, v, v - 8, 255];
+    }, w, h);
+    const f2Holed: RgbaImage = { width: w, height: h, data: new Uint8ClampedArray(f2Full.data) };
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < 12; x += 1) {
+        f2Holed.data[(y * w + x) * 4 + 3] = 0;
+      }
+    }
+    const f0Holed: RgbaImage = { width: w, height: h, data: new Uint8ClampedArray(f0.data) };
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < 12; x += 1) {
+        f0Holed.data[(y * w + x) * 4 + 3] = 0;
+      }
+    }
+    const clean = focusStack([f0, f1, f2Full]);
+    const holed = focusStack([f0Holed, f1, f2Holed]);
+    // At x = 12..15 (immediately beside the forced single-frame hole at x < 12), contested colors must not blow up.
+    let maxBorderShift = 0;
+    for (let y = 8; y < h - 8; y += 1) {
+      const i = (y * w + 12) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        maxBorderShift = Math.max(maxBorderShift, Math.abs(holed.data[i + c]! - clean.data[i + c]!));
+      }
+    }
+    expect(maxBorderShift).toBeLessThanOrEqual(12);
   });
 });
 
