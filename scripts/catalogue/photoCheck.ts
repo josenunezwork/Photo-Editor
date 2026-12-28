@@ -49,9 +49,9 @@ export function findFaults(seen: PhotoMeasures, least: number): Fault[] {
   if (seen.tooLight) add('too bright', seen.cutOffShare >= BRIGHT, seen.cutOffShare >= BRIGHT ? 'It is too bright: its light parts are plain white' : 'It may be too bright', LIGHT);
   else if (seen.onWhite && !seen.plain && !seen.cutout && seen.cutOffShare >= BRIGHT_ON_WHITE) add('too bright', false, 'It may be too bright: much of it is plain white', LIGHT);
   if (seen.cast) add(CAST[seen.cast], true, `The light in it is ${CAST[seen.cast]}`, LIGHT);
-  // Two readings of the backdrop: where only one says that the thing leaves the photo, a person looks; where the other says no, nobody has to.
-  const cut = seen.cropped && seen.touches === true;
-  if (cut || seen.cropped && seen.touches !== false || seen.runsOut) add('cut off', cut, cut ? 'Something in it is cut off by the edge' : 'Something in it may be cut off by the edge', 'The missing part is not in the photo. Take it again with space around the product.');
+  // The backdrop says that something leaves the photo, the object model whether it is the thing itself: a lamp's cord may.
+  const leaves = seen.cropped && seen.touches !== false, cut = leaves && seen.touches === true && seen.runsOut === true;
+  if (seen.runsOut || leaves && typeof seen.runsOut !== 'boolean') add('cut off', cut, cut ? 'Something in it is cut off by the edge' : 'Something in it may be cut off by the edge', 'The missing part is not in the photo. Take it again with space around the product.');
   if (Math.max(seen.width, seen.height) < least) add('too small', true, `It is too small: ${String(seen.width)} x ${String(seen.height)} pixels, and you asked for ${String(least)}`, 'Ask for the original file. Enlarging does not bring detail back.');
   return faults;
 }

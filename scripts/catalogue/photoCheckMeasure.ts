@@ -68,6 +68,19 @@ export function leanOfMost({ level, upright }: { readonly level: readonly PhotoL
   return agree ? mean(best) * DEGREES : null;
 }
 
+/** Upright lines that lean along: this much of the photo's shorter side, within so many degrees. And no camera is held more askew than this. */
+const ALONG_SIDE = 0.25, ALONG_WITHIN = 1, MOST_ASKEW = 7.5;
+/**
+ * How far the photo leans, positive clockwise. `sure`: it may be turned back without a person looking. Crop's Auto is asked
+ * first; it also takes a skirting board that runs away from the camera, which only its upright lines give away.
+ */
+function leanOf(sample: Pixels): { readonly degrees: number | null; readonly sure: boolean } {
+  const lines = photoLines(sample), found = proposeSureStraightenFromLines(lines, sample);
+  if (!found) return { degrees: leanOfMost(lines), sure: false };
+  const degrees = -found.angle * DEGREES;
+  return { degrees, sure: Math.abs(degrees) <= MOST_ASKEW && total(lines.upright.filter(({ lean }) => Math.abs(lean * DEGREES - degrees) < ALONG_WITHIN)) > ALONG_SIDE };
+}
+
 /** Rows of words on the photo's own ground, read in nine parts so that small print counts; and the share of the photo that is one flat tone. */
 function printedPage(photo: Pixels): { rows: number; flat: number } {
   const w = Math.floor(photo.width / 3), h = Math.floor(photo.height / 3), tones = new Uint32Array(262);
@@ -101,15 +114,14 @@ export function measurePixels(photo: Pixels) {
   const shown = downsamplePixelBuffer(photo, SHOWN), seen = hasTransparency(shown.data) ? { ...shown, data: flattenStraightAlphaOverColor(shown.data, [255, 255, 255]) } : shown;
   const fine = downsamplePixelBuffer(shown, 640), coarse = downsamplePixelBuffer(fine, 320), small = downsamplePixelBuffer(seen, SMALL_EDGE), fineSeen = downsamplePixelBuffer(seen, 640);
   const whole = { width: small.width, height: small.height }, stats = withExposureEvidence(analysePhotoStatistics(small.data, undefined, whole), small.data, undefined, whole)!;
-  const { spread, strongest } = chooseParts(seen, small), sample = downsamplePixelBuffer(seen, SURE_STRAIGHTEN_SAMPLE_EDGE), lines = photoLines(sample);
+  const { spread, strongest } = chooseParts(seen, small);
   const { cropped, kind } = measureConsistencyPhoto(fine, coarse, photo.width, photo.height), subject = findSubject({ width: fine.width, height: fine.height, rgba: fine.data });
   const { blur, sharpness } = readPhotoSoftness(strongest.map((one) => part(seen, one)), spread.map((one) => part(seen, one)));
-  const sure = proposeSureStraightenFromLines(lines, sample), cures = enhancePhoto(stats, 'all'), light = cures.find((cure) => cure.kind === 'exposure');
+  const cures = enhancePhoto(stats, 'all'), light = cures.find((cure) => cure.kind === 'exposure');
   return {
     width: photo.width, height: photo.height, shown: Math.max(shown.width, shown.height),
     sharpness, blur: typeof blur === 'string' ? blur : blur.blur,
-    /** How far it leans, positive clockwise: `sure` may be turned back without a person looking. */
-    lean: sure ? { degrees: -sure.angle * DEGREES, sure: true } : { degrees: leanOfMost(lines), sure: false },
+    lean: leanOf(downsamplePixelBuffer(seen, SURE_STRAIGHTEN_SAMPLE_EDGE)),
     /** Light that is missing, in thousandths of a stop. */
     missing: light && 'exposureMilliEv' in light ? light.exposureMilliEv : 0,
     tooLight: cures.some((cure) => cure.kind === 'curves') && stats.highlightChannel >= 0.99, cutOffShare: stats.faultEvidence!.cutOffShare, onWhite: stats.standsOnWhite === true,
