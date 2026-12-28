@@ -15,7 +15,7 @@ import { backdropFinding, consistencyNormals, MIN_SET_PHOTOS, tintDistance, type
 import { castFor, exposureFor, framing, hex, shapeFrame } from './consistencyFixes';
 import { luma, tintOf } from './consistencyMeasurement';
 import { agreedTones, beforeOperations, isSameColor, productLight, relitTones, tintIsLight, tonesInCommon, type Rgb } from './productLight';
-import { burnsOut, holdLight } from './paleParts';
+import { burnsOut, holdLight, isCutOff, isDarkPhoto } from './paleParts';
 import { fitOutline, spotsLike, type OutlineFit } from './productOutline';
 
 /** Side by side these are the smallest differences a person sees; the check's own bands are wider, as it only warns. */
@@ -230,9 +230,10 @@ export function matchSet(given: readonly ConsistencyPhoto[], target: Consistency
     return isLight ? byPaper(photo, to) : [];
   };
 
+  const twinsCutOff = one !== null && photos.some(({ refId, measurement }) => one.fits.has(refId) && isCutOff(measurement));
   const changeFor = (refId: string, photo: ConsistencyMeasurement): Change => {
     const own = photo.backdrop, moves = wants.has('size') && !photo.cropped && (misplaced(refId, photo) || reshaped(photo));
-    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: Rgb | null = null, replace = photo.kind === 'cutout', unable: LeftOutKind | null = null, short = false;
+    let operations: readonly CreativeAssignmentOperationValueV1[] = [], paper: Rgb | null = null, replace = photo.kind === 'cutout', unable: LeftOutKind | null = null, short = false, nearEnough = false;
     if (own && photo.kind === 'plain') {
       const found = backdropFinding(photo, normals, bands, false), sloped = photo.uneven !== null && photo.uneven > slope;
       const differsBy = (rgb: Rgb, seen = SEEN_TINT) => tintDistance(tintOf(rgb), tintOf(backdrop)) > seen || Math.abs(luma(...rgb) - luma(...backdrop)) > SEEN_LIGHT, differs = differsBy(own);
@@ -241,18 +242,18 @@ export function matchSet(given: readonly ConsistencyPhoto[], target: Consistency
       if (read?.beyond) return { operations: [], fill: null, unable: found ?? 'flat' };
       const near = folder || found !== 'background' || tintDistance(tintOf(own), tintOf(backdrop)) <= NEAR_TINT && Math.abs(luma(...own) - luma(...backdrop)) <= NEAR_LIGHT;
       if (read) operations = read.operations; else if (differs && !sloped && wants.has('light')) operations = lightOf(photo, near);
-      if (burnsOut(photo, operations)) {
-        // Its light parts are nearly white already, so what sets the paper apart is mostly the paper's own: its tint is only
-        // taken for light where the product's shine says so, or cream things would come out blue.
-        if (!read && !(photo.product && tintIsLight(photo.product.glint, own, tintLeft(own).to))) { const light = exposureFor(photo, normals); operations = light ? [light] : []; }
-        // Then the paper is lit by itself, and the product keeps its light.
-        if (!read && !sloped && photo.smooth && !one?.unsure.has(refId) && wants.has('background')) operations = operations.filter(op => op.kind === 'temperature');
+      if (burnsOut(photo, operations) && !(read && twinsCutOff)) {
+        const itsOwnPaper = !read && !isDarkPhoto(photo, operations);
+        // Its tint is only taken for light where the product's shine says so, or cream things on beige would come out blue.
+        if (itsOwnPaper && !(photo.product && tintIsLight(photo.product.glint, own, tintLeft(own).to))) { const light = exposureFor(photo, normals); operations = light ? [light] : []; }
+        // Such a paper is lit by itself, and the product keeps its light.
+        if (itsOwnPaper && !sloped && photo.smooth && !one?.unsure.has(refId) && wants.has('background')) operations = operations.filter(op => op.kind === 'temperature');
         else {
           const held = holdLight(photo, operations), after = tintOf(relitTones([own], held.operations)[0]!);
-          operations = held.operations; short = held.short || tintDistance(after, tintOf(backdrop)) > SEEN_TINT * 2;
+          operations = held.operations; short = held.short || itsOwnPaper && tintDistance(after, tintOf(backdrop)) > SEEN_TINT * 2; nearEnough = !itsOwnPaper && !short;
         }
       }
-      if (sloped || (read ? read.paper || short : differs && (!operations.length || differsBy(relitTones([own], operations)[0]!, SEEN_TINT * 2)))) paper = beforeOperations(backdrop, operations);
+      if (sloped || (read ? read.paper || short : differs && !nearEnough && (!operations.length || differsBy(relitTones([own], operations)[0]!, SEEN_TINT * 2)))) paper = beforeOperations(backdrop, operations);
       if (paper && one?.unsure.has(refId)) {
         // Without a sure outline its paper cannot be lit by itself, and the light that suits the product alone would leave that paper tinted.
         if (!operations.length || read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };

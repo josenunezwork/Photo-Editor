@@ -24,6 +24,16 @@ export function burnsOut({ lights }: ConsistencyMeasurement, operations: Operati
   return operations.length > 0 && highest(lights, operations) > Math.max(CUT_OFF, ...lights);
 }
 
+/** Light parts as light as this in the other photos of one product are cut off there as well, and may be here. */
+const AS_GOOD_AS_CUT_OFF = 250;
+export const isCutOff = ({ lights }: ConsistencyMeasurement): boolean => Math.max(...lights) >= AS_GOOD_AS_CUT_OFF;
+
+/** With room for so much of the light it lacks, a photo is a dark one; with less, it was light enough and stands on a darker paper. */
+const DARK_PHOTO = 0.6;
+export function isDarkPhoto(photo: ConsistencyMeasurement, operations: Operations): boolean {
+  return !burnsOut(photo, operations.map(op => op.kind === 'exposure' ? { ...op, exposureMilliEv: Math.round(op.exposureMilliEv * DARK_PHOTO) } : op));
+}
+
 export interface HeldLight {
   readonly operations: Operations;
   /** The photo stays visibly darker than its set. */

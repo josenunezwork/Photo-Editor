@@ -143,11 +143,21 @@ function inOneLight(photo: Pixels, backdrop: Rgb): Pixels {
 /** Past this the paper is not one surface: a wall and a floor, or light falling through a window. */
 const SMOOTH_NOISE = 0.016;
 
-/** Of the parts that are not cut off yet, how light the lightest are in each channel. Read from the finer photo: a small one averages a rim of china with the paper round it. */
-function lightestParts({ data }: Pixels): Rgb {
+/** This near its paper a pixel is paper, which is meant to become as light as the set's. */
+const LIKE_PAPER = 12;
+/**
+ * How light the lightest parts are in each channel: of what stands off the paper and is not cut off yet. Read from the
+ * finer photo, as a small one averages a rim of china with the paper round it.
+ */
+function lightestParts({ data }: Pixels, paper: Rgb | null): Rgb {
   const levels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   let seen = 0;
-  for (let p = 0; p < data.length; p += 4) if (data[p + 3]! >= 128) { seen++; for (let c = 0; c < 3; c++) levels[c]![data[p + c]!]!++; }
+  for (let p = 0; p < data.length; p += 4) {
+    if (data[p + 3]! < 128) continue;
+    seen++;
+    if (paper && Math.max(Math.abs(data[p]! - paper[0]), Math.abs(data[p + 1]! - paper[1]), Math.abs(data[p + 2]! - paper[2])) <= LIKE_PAPER) continue;
+    for (let c = 0; c < 3; c++) levels[c]![data[p + c]!]!++;
+  }
   return levels.map(counts => {
     let level = 253;
     for (let past = counts[level]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level--;
@@ -199,6 +209,6 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
     } : null,
     cropped,
     sharpness: edgeSteepness(fine),
-    smooth, product: standing, lights: lightestParts(fine), text: backdrop !== null && isTextPage(fine, backdrop.rgb),
+    smooth, product: standing, lights: lightestParts(fine, backdrop?.rgb ?? null), text: backdrop !== null && isTextPage(fine, backdrop.rgb),
   };
 }

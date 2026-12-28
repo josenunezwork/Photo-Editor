@@ -60,7 +60,7 @@ export interface ConsistencyMeasurement {
   /** The backdrop is one smooth surface, so its light can be changed in place. */
   readonly smooth: boolean;
   readonly product: ConsistencyProduct | null;
-  /** The levels, 0-255 each for red, green and blue, that only the lightest 0.3% of the photo passes; what is cut off already is not counted. */
+  /** The levels, 0-255 each for red, green and blue, that no more than 0.3% of the photo passes; paper and what is cut off already are not counted. */
   readonly lights: readonly [number, number, number];
   /** A page of text: it is no photo to be made like the others, and says nothing about them. */
   readonly text: boolean;
