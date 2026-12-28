@@ -61,13 +61,14 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
     const rests = () => goRef.current({ ...progress, next: null });
     const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, (step, place) => {
       const open = next === 'rest' ? left : left.slice(1);
+      // `words` and `answers` are the message's, as `messageKey` is: they do not change while this stands.
       if (answers) rememberMadeStep(step, words, answers, (next === 'rest' ? last?.left : left)?.[0] || undefined);
       goRef.current({ left: open, taken: [...taken, { step, place, left }], next: open.length > 0 ? 'thing' : null });
       changed.current?.();
     }, rests);
     if (!release) rests();
     return release ?? undefined;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`; `words` and `answers` are the message's, as `messageKey` is.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`.
   }, [actions, progress]);
   // Taken back here or anywhere else: the thing is there again, and can be clicked again.
   useEffect(() => (last ? useEditorStore.subscribe(({ history }, { history: earlier }) => {
