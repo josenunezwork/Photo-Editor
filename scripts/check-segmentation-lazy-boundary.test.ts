@@ -83,6 +83,9 @@ const WORKER_ONLY_SOURCES = [
   '../../src/lib/selection/areaMaskFeather.ts',
   '../../src/lib/selection/areaMaskWorkerClient.ts',
   '../../src/lib/selection/contactShadowRoi.ts',
+  '../../src/lib/selection/betweenCells.ts',
+  '../../src/lib/selection/groundAround.ts',
+  '../../src/lib/selection/piecesBeside.ts',
   '../../src/lib/marketplace/pointObjectParts.ts',
   '../../src/lib/automation/generalImage/perceptualBracket.ts',
 ];
