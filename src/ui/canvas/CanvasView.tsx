@@ -4851,7 +4851,7 @@ export function CanvasView() {
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
       // The checkpoint has room for one photo. The other one of Two Up is safe in the page store, as every tab at rest is.
-      await paging.pageOtherDocuments(compositor, documentTabsRef.current);
+      await paging.pageOtherDocuments(compositor, documentTabsRef.current, undefined, paging.nobodyChangesPhotos);
       if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 

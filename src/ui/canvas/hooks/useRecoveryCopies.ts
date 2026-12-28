@@ -89,7 +89,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
             visit = null;
             if (!release) return;
             // Pages out only what was brought in for the copy: a photo left loaded for a quick way back has its own time.
-            try { if (document && broughtIn) { await paging.pageInactiveDocument(compositor, document); await port.refreshPagedTabBytes(); } } finally { release(); }
+            try { if (document && broughtIn) { await paging.pageInactiveDocument(compositor, document, paging.nobodyChangesPhotos); await port.refreshPagedTabBytes(); } } finally { release(); }
           },
         },
         tabIds,
