@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/platform/storedList';
+import { readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 
 export interface LayerStylePreset {
@@ -137,18 +137,4 @@ export const CUSTOM_LAYER_STYLE_PRESET_LIST: StoredList<LayerStylePreset> = {
 
 export function loadCustomLayerStylePresets(): LayerStylePreset[] {
   return readStoredList(CUSTOM_LAYER_STYLE_PRESET_LIST);
-}
-
-export type LayerStylePresetStorageResult = Readonly<{ code: 'stored' }>
-  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
-
-export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): LayerStylePresetStorageResult {
-  try {
-    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY), row => (isStoredLayerStylePreset(row) ? row : null)));
-    return { code: 'stored' };
-  } catch {
-    return { code: 'refused', reason: 'storage-write-failed' };
-  }
 }

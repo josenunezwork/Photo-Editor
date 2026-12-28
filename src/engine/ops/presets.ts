@@ -1,4 +1,4 @@
-import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/platform/storedList';
+import { readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createAdjustmentNode, defaultCurveMap, hasOp, opFindsItsArea, SMOOTH_HUE_RANGES_PARAM } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -626,18 +626,4 @@ export const CUSTOM_PRESET_LIST: StoredList<OpPreset> = { key: CUSTOM_PRESETS_KE
 
 export function loadCustomPresets(): OpPreset[] {
   return readStoredList(CUSTOM_PRESET_LIST);
-}
-
-export type CustomPresetStorageResult = Readonly<{ code: 'stored' }>
-  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
-
-export function persistCustomPresets(presets: OpPreset[]): CustomPresetStorageResult {
-  try {
-    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_PRESETS_KEY), parseStoredPreset));
-    return { code: 'stored' };
-  } catch {
-    return { code: 'refused', reason: 'storage-write-failed' };
-  }
 }
