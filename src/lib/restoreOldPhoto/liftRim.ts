@@ -22,13 +22,14 @@ const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[valu
  * The photo with the dark rim beside a scratch lifted. A rim is not paper but a shade over the photo, so what lies under it is
  * still there. How dense it is at each distance is read from the whole way, both sides together, where whatever the photo has there cancels out.
  * Null where that cannot be told, as on ground that is nearly as dark as the rim.
+ * `isOther` tells of other lines and of what is mended already: no rim is read or lifted there.
  */
-export function liftRim(picture: RestoreImage, { width, height, way, side, white, unit }: LineHole, isDamage: (x: number, y: number) => boolean): RestoreImage | null {
+export function liftRim(picture: RestoreImage, { width, height, way, side, white, unit }: LineHole, isOther: (x: number, y: number) => boolean): RestoreImage | null {
   if (!white) return null;
   const { middle, half: seen } = white, half = seen.map((value) => Math.max(1, value)), { data } = picture, count = way.length, stride = Math.max(1, Math.round(unit)), places: (number | null)[][] = [];
   const lightAt = (i: number, off: number): number | null => {
     const x = Math.floor(way[i]!.x + side[i]!.x * off), y = Math.floor(way[i]!.y + side[i]!.y * off), at = (y * width + x) * 4;
-    return x < 0 || y < 0 || x >= width || y >= height || data[at + 3] !== 255 || isDamage(x, y) ? null : 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
+    return x < 0 || y < 0 || x >= width || y >= height || data[at + 3] !== 255 || isOther(x, y) ? null : 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!;
   };
   const mean = (i: number, from: number, to: number): number | null => {
     let sum = 0, n = 0;
@@ -59,7 +60,7 @@ export function liftRim(picture: RestoreImage, { width, height, way, side, white
   const out = new Uint8Array(data), nearest = nearestOf({ width, height, way }, RIM * Math.max(...half) + Math.max(...middle.map(Math.abs)) + 1);
   for (let p = 0; p < nearest.length; p += 1) {
     const i = nearest[p]!;
-    if (i < 0 || isDamage(p % width, Math.floor(p / width))) continue;
+    if (i < 0 || isOther(p % width, Math.floor(p / width))) continue;
     const dx = (p % width) + 0.5 - way[i]!.x, dy = Math.floor(p / width) + 0.5 - way[i]!.y, off = dx * side[i]!.x + dy * side[i]!.y - middle[i]!, bin = ((Math.abs(off) / half[i]! - 1) / (RIM - 1)) * BINS - 0.5;
     // Past the end of the scratch there is no rim.
     if ((i === 0 || i === count - 1) && Math.abs(dx * side[i]!.y - dy * side[i]!.x) > 1) continue;
