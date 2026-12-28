@@ -8,7 +8,7 @@ import { ASK_AREA_TAG_HEIGHT, ASK_AREA_TAG_STEM, askAreaTagAnchor, askAreaTagPla
 import { AskAreaCrossGlyph } from './AskAreaChip';
 import { askAreaMarkCoverage } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { useAskAreaShownMask } from './askAreaHideCover';
+import { isAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { cutOutMarked, layerOnPhoto, putBehindMarked } from './askAreaLayerJobs';
 import { setAskAreaLinked, useAskAreaLinked, useAskAreaLinkSection } from './askAreaLink';
 import {
@@ -25,6 +25,7 @@ import {
   type AskAreaBrushSign,
   type AskAreaMenuJob,
 } from './askAreaMenu';
+import { startAskAreaRefinement } from './askAreaMarkRefinement';
 import { clearAskMarkedArea, getAskAreaRawState, resolveActiveAskArea, setAskAreaToolMode, useActiveAskArea } from './askAreaState';
 import { useAskAreaAllPhotos } from './useAskAreaAllPhotos';
 import { MOTION_MS } from '@/ui/primitives/motion';
@@ -305,7 +306,11 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
             const paid = row.job.paid === true && (removePaid ?? provided?.removePaid === true);
             return (
               <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={off} className={ITEM}
-                onClick={act(() => chooseJob?.(row.job))}>
+                onClick={act(() => {
+                  // The request waits for the outline. The paid way draws the place anew and gets the mark as it is.
+                  if (row.job.id === 'remove' && !paid && liveMask && isAskAreaPointPick(liveMask)) startAskAreaRefinement(liveMask, async signal => (await import('./askAreaFade')).showAskAreaFade(signal));
+                  chooseJob?.(row.job);
+                })}>
                 {row.job.label}
                 {paid ? <span aria-hidden="true" data-ask-area-tag-paid="true" className="ml-1 rounded-full border border-border px-1.5 text-[11px] leading-3 text-secondary">{ASK_AREA_COPY.menuPaid}</span> : null}
               </button>

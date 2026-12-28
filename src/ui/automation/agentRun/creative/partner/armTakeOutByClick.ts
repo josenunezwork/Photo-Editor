@@ -1,4 +1,3 @@
-import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import { combineSelectionsOwned, rasterizeEllipse, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,8 +14,6 @@ const MOST_OF_THE_PHOTO = 0.4, MOST_OF_A_REST = 0.12;
 const WHOLE = 3;
 /** Where nothing stands apart in what is left of a thing, a round spot goes: this share of the photo's longer side from its middle. */
 const SPOT = 1 / 100;
-/** The soft rim of a thing goes with it: this share of the photo's longer side. */
-const RIM = 1 / 300;
 
 /** The fill works on pixels. A text or a shape may be chosen while the photo is meant. */
 function choosePhotoLayer(): void {
@@ -60,9 +57,8 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       if (!found || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
       onStage('filling');
       choosePhotoLayer();
-      const rim = growSelectionRound(found, Math.max(2, Math.round(Math.max(document.width, document.height) * RIM)));
-      const { FADE_EDGE, withFadeAround } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
-      const small = await port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, FADE_EDGE, own.signal, undefined, true);
+      const { FADE_EDGE, withFadeAround, withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
+      const rim = withSoftRim(found), small = await port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, FADE_EDGE, own.signal, undefined, true);
       port.redraw();
       if (own.signal.aborted) return;
       const faded = small ? withFadeAround(rim, small) : rim;
