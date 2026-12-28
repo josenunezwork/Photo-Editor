@@ -20,8 +20,8 @@ export interface PlacedEdge extends Pick<RoughEdge, 'line' | 'soft'> {
 const STRIPS = 16, AWAY = 2.6, GROUPS = 900;
 /** What a change of light may be off by before it no longer counts, and what a bend of one pixel from one group to the next costs. */
 const NEAR = 0.09, BEND = 3;
-/** Softnesses that are tried, in pixels, and over how many groups one is held. */
-const SOFTS = [0.4, 0.6, 0.9, 1.3, 1.9, 2.7, 3.9, 5.5, 7.8, 11, 15.6, 22, 31], PARTS = 8;
+/** Softnesses that are tried, in pixels, and into how many parts with one of their own the edge is cut. */
+const SOFTS = [0.4, 0.6, 0.9, 1.3, 1.9, 2.7, 3.9, 5.5, 7.8, 11, 15.6, 22, 31, 44, 62], PARTS = 8;
 
 const reachOf = (edge: RoughEdge): number => Math.ceil(edge.column * AWAY + 4) + Math.ceil(3 * Math.max(1, edge.soft(0), edge.soft(1), edge.column)) + 2;
 
@@ -56,20 +56,23 @@ function straightened(edge: RoughEdge, strips: readonly Strip[], pixels: readonl
   return { light, steps, across, groups };
 }
 
-/** For each group and each place of the edge, how much worse the light is explained with it there than with no edge at all, below 0 is better. */
-function costs(steps: Float32Array, across: number, groups: number, away: number, soft: number, light: RoughEdge['light']): Float32Array {
-  const places = 2 * away + 1, middle = across >> 1, out = new Float32Array(groups * places), wide = Math.min(middle - away - 1, Math.ceil(2.5 * soft) + 1);
-  const wanted = Float32Array.from({ length: 2 * wide + 1 }, (_, i) => light((i - wide + 1) / soft) - light((i - wide - 1) / soft));
-  for (let g = 0; g < groups; g++) for (let p = 0; p < places; p++) {
-    let sum = 0;
-    for (let i = 0, at = g * across + middle + p - away - wide; i < wanted.length; i++, at++) {
-      const step = steps[at]!;
-      if (Number.isNaN(step)) continue;
-      const without = (step / NEAR) ** 2, rest = ((step - wanted[i]!) / NEAR) ** 2;
-      sum += rest / (1 + rest) - without / (1 + without);
+/** For each group and each place of the edge, how much worse the light is explained with it there than with no edge at all, below 0 is better. Each part of the edge has its own softness. */
+function costs(steps: Float32Array, across: number, groups: number, away: number, softs: readonly number[], light: RoughEdge['light']): Float32Array {
+  const places = 2 * away + 1, middle = across >> 1, out = new Float32Array(groups * places);
+  softs.forEach((soft, part) => {
+    const wide = Math.min(middle - away - 1, Math.ceil(2.5 * soft) + 1);
+    const wanted = Float32Array.from({ length: 2 * wide + 1 }, (_, i) => light((i - wide + 1) / soft) - light((i - wide - 1) / soft));
+    for (let g = Math.ceil(part * groups / softs.length); g < (part + 1) * groups / softs.length; g++) for (let p = 0; p < places; p++) {
+      let sum = 0;
+      for (let i = 0, at = g * across + middle + p - away - wide; i < wanted.length; i++, at++) {
+        const step = steps[at]!;
+        if (Number.isNaN(step)) continue;
+        const without = (step / NEAR) ** 2, rest = ((step - wanted[i]!) / NEAR) ** 2;
+        sum += rest / (1 + rest) - without / (1 + without);
+      }
+      out[g * places + p] = sum;
     }
-    out[g * places + p] = sum;
-  }
+  });
   return out;
 }
 
@@ -99,9 +102,22 @@ function bestPath(cost: Float32Array, places: number, groups: number): { path: I
 export function placeEdge(edge: RoughEdge, strips: readonly Strip[], pixels: readonly Photo[], height: number): PlacedEdge | null {
   const reach = reachOf(edge), away = Math.ceil(edge.column * AWAY + 4), places = 2 * away + 1;
   const { light, steps, across, groups } = straightened(edge, strips, pixels, height, reach);
-  const tried = SOFTS.filter(soft => soft <= Math.max(1.3, 2.5 * edge.column)).map(soft => { const cost = costs(steps, across, groups, away, soft, edge.light); return { soft, cost, ...bestPath(cost, places, groups) }; });
-  const best = tried.reduce((a, b) => b.total < a.total ? b : a);
-  if (best.total > -0.5 * groups) return null;
+  const tried = SOFTS.filter(soft => soft <= Math.max(1.3, 2.5 * edge.column, 1.5 * Math.max(edge.soft(0), edge.soft(1)))).map(soft => { const cost = costs(steps, across, groups, away, [soft], edge.light); return { soft, cost, ...bestPath(cost, places, groups) }; });
+  const even = tried.reduce((a, b) => b.total < a.total ? b : a);
+  if (even.total > -0.5 * groups) return null;
+  // The edge is harder near what throws the shade and softer far from it; laid with a wrong softness, the line would lie beside it.
+  const softsAlong = (path: Int16Array) => Array.from({ length: PARTS }, (_, part) => {
+    const sums = tried.map(({ cost }) => { let sum = 0; for (let g = Math.floor(part * groups / PARTS); g < (part + 1) * groups / PARTS; g++) sum += Math.min(...[-1, 0, 1].map(d => cost[g * places + Math.max(0, Math.min(places - 1, path[g]! + d))]!)); return sum; });
+    const i = sums.indexOf(Math.min(...sums)), [a, b, c] = [sums[i - 1], sums[i]!, sums[i + 1]];
+    const shift = a === undefined || c === undefined || a - 2 * b + c < 1e-6 ? 0 : (a - c) / (2 * (a - 2 * b + c));
+    return tried[i]!.soft * 1.42 ** shift;
+  });
+  let softs = softsAlong(even.path), best = even;
+  for (let again = 0; again < 2; again++) {
+    const cost = costs(steps, across, groups, away, softs, edge.light);
+    best = { soft: 0, cost, ...bestPath(cost, places, groups) };
+    softs = softsAlong(best.path);
+  }
   // Between two pixels: the lowest point of what the groups around say together.
   const smooth = Math.max(2, Math.round(groups / 110)), offsets = new Float32Array(groups);
   for (let g = 0; g < groups; g++) {
@@ -109,14 +125,7 @@ export function placeEdge(edge: RoughEdge, strips: readonly Strip[], pixels: rea
     const bend = sums[0] - 2 * sums[1] + sums[2];
     offsets[g] = best.path[g]! - away + (bend > 1e-6 ? Math.max(-0.5, Math.min(0.5, (sums[0] - sums[2]) / (2 * bend))) : 0);
   }
-  const even = offsets.map((_, g) => { let sum = 0, n = 0; for (let k = Math.max(0, g - smooth); k <= Math.min(groups - 1, g + smooth); k++) { sum += offsets[k]!; n++; } return sum / n; });
-  // How soft the edge is may change along its way.
-  const softs = Array.from({ length: PARTS }, (_, part) => {
-    const sums = tried.map(({ cost }) => { let sum = 0; for (let g = Math.floor(part * groups / PARTS); g < (part + 1) * groups / PARTS; g++) sum += cost[g * places + best.path[g]!]!; return sum; });
-    const i = sums.indexOf(Math.min(...sums)), [a, b, c] = [sums[i - 1], sums[i]!, sums[i + 1]];
-    const shift = a === undefined || c === undefined || a - 2 * b + c < 1e-6 ? 0 : (a - c) / (2 * (a - 2 * b + c));
-    return tried[i]!.soft * 1.42 ** shift;
-  });
+  const smoothed = offsets.map((_, g) => { let sum = 0, n = 0; for (let k = Math.max(0, g - smooth); k <= Math.min(groups - 1, g + smooth); k++) { sum += offsets[k]!; n++; } return sum / n; });
   // Right beside the edge the ground is the same on both sides more often than anywhere else.
   const beside = Math.ceil(2.5 * Math.max(...softs)) + 2, depths: number[] = [];
   for (let g = 0; g < groups; g++) {
@@ -126,5 +135,5 @@ export function placeEdge(edge: RoughEdge, strips: readonly Strip[], pixels: rea
     if (!Number.isNaN(sum)) depths.push(sum / 3);
   }
   const between = (list: ArrayLike<number>, at: number): number => { const low = Math.max(0, Math.min(list.length - 1, Math.floor(at))), high = Math.min(list.length - 1, low + 1); return list[low]! + (list[high]! - list[low]!) * Math.max(0, Math.min(1, at - low)); };
-  return { line: v => Math.round(edge.line(v)) + between(even, v * groups - 0.5), soft: v => between(softs, v * PARTS - 0.5), stops: depths.sort((a, b) => a - b)[depths.length >> 1] ?? NaN };
+  return { line: v => edge.line(v) + between(smoothed, v * groups - 0.5), soft: v => between(softs, v * PARTS - 0.5), stops: depths.sort((a, b) => a - b)[depths.length >> 1] ?? NaN };
 }

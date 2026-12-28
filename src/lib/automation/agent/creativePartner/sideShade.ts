@@ -30,7 +30,7 @@ const SOFTEST = 0.065, FANS = 0.9;
 const SMALL = 256;
 /** So much of the passage has to look as a shade's edge does. Where a face or a pattern crosses it, less does if the shade explains the photo this much better, for each row. */
 const LEAST_AGREED = 0.38, CLEARLY_BETTER = 0.5;
-/** What nobody has named has to be clearer. And up to this softness, in columns of the sample, an edge is placed on the photo itself. */
+/** What nobody has named has to be clearer. And an edge that is harder than this at one end, in columns of the sample, is placed on the photo itself. */
 const SURE_AGREED = 0.5, SURE_BETTER = 1.3, HARD = 2;
 /** The light ends this many columns early, for a trace of shade is natural and a streak of light is not, and earlier still in a part whose ground would show a crest. */
 const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PARTS = 8;
@@ -39,6 +39,8 @@ const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PART
 type Edge = Readonly<{ at: number; lean: number; bow: number; soft: number; fan: number; stops: number }>;
 const lineAt = (edge: Pick<Edge, 'at' | 'lean' | 'bow'>, v: number): number => edge.at + edge.lean * (v - 0.5) + edge.bow * (4 * (v - 0.5) ** 2 - 1 / 3);
 const softAt = (edge: Edge, v: number): number => Math.max(0.4, edge.soft * (1 + edge.fan * (2 * v - 1)));
+
+const hardestOf = (edge: Edge): number => Math.min(softAt(edge, 0), softAt(edge, 1));
 
 /** The share of a round, even light that is no longer hidden, from 4 widths before the edge to 4 behind it. */
 const SPAN = 4, FINE = 32;
@@ -275,8 +277,8 @@ async function edgeIn(photo: Photo, softened: boolean, pause: Pause): Promise<Re
  * that much more light is not in shade; it only holds darker things.
  */
 export async function sideInShade(photo: Photo, pause: Pause = async () => {}): Promise<SideShade | null> {
-  const plain = await edgeIn(photo, false, pause), hard = plain && plain.edge.soft > HARD * 1.5 ? null : await edgeIn(photo, true, pause);
-  const found = !plain || hard && hard.better > plain.better ? hard : plain, soft = found === plain;
+  const plain = await edgeIn(photo, false, pause), hard = plain && hardestOf(plain.edge) > HARD * 2 ? null : await edgeIn(photo, true, pause);
+  const found = !plain || hard && hard.better > plain.better && Math.sqrt(Math.max(0, hardestOf(hard.edge) ** 2 - SOFTENED ** 2)) < HARD ? hard : plain, soft = found === plain;
   if (!found) return null;
   const { light, edge } = found, { width } = light, way = Math.sign(edge.stops), white = stopsToWhite(photo, edge) + SPARE_STOPS;
   const givenOf = (stops: number): number => Math.min(MOST_STOPS, Math.abs(stops), white);
@@ -303,7 +305,7 @@ export async function sideInShade(photo: Photo, pause: Pause = async () => {}): 
     }, (v, w) => softAt(edge, v) * w / width),
   };
   const real = (v: number): number => Math.sqrt(Math.max(0, softAt(edge, v) ** 2 - (soft ? 0 : SOFTENED ** 2)));
-  if (Math.max(real(0), real(0.5), real(1)) > HARD) return shade;
+  if (Math.min(real(0), real(1)) > HARD) return shade;
   return { ...shade, closer(w, h) {
     const column = w / width, profile = profileOf(edge.stops), rough = { column, line: (v: number) => (lineAt(edge, v) + 0.5) * column - 0.5, soft: (v: number) => real(v) * column, light: (z: number) => read(profile, z) };
     const strips = stripsAlong(rough, w, h);
