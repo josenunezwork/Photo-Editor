@@ -74,6 +74,10 @@ export function createAskNumbers(hostNow: () => AskHandHost & { readonly onStep:
       const navigates = live.activeTool === 'hand' || live.activeTool === 'zoom';
       if (!same) end();
       else if (live.activeTool !== activeTool && !navigates || view.busy === null && top !== before && !view.rows.some((row) => row.command === top)) close();
+      else if (view.busy === null && view.what === 'missing shadow' && view.rows.length === 1 && view.rows[0]!.place.hasShadow) {
+        if (top === before && view.confirm === null) set({ confirm: 0 });
+        else if (top !== before && view.confirm !== null) set({ confirm: null });
+      }
     });
   }
 
