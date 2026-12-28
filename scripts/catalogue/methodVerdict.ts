@@ -66,3 +66,18 @@ export function smallPhotosNote(
   ];
   return lines.join(' ') || null;
 }
+
+/** One line about photos that passed without the shadow the Look asks to keep. Null when every shadow is there. */
+export function shadowsLeftOutNote(rows: readonly MethodRunRow[]): string | null {
+  const count = rows.filter(row => row.status === 'written' && (row.execution as { shadowLeftOut?: true } | undefined)?.shadowLeftOut).length;
+  return count ? `${count === 1 ? '1 photo was' : `${count} photos were`} finished without a shadow: the one in the photo could not be kept cleanly. A look made with --shadow add gives every product a soft one.` : null;
+}
+
+/** A Look that takes logos away holds every photo when the set shares none. One line says so, as no single photo can. */
+export function noSharedLogoNote(rows: readonly MethodRunRow[], brandMarks: unknown): string | null {
+  const learned = brandMarks as { readonly mode?: string; readonly templates?: number } | 'off';
+  const held = rows.filter(row => row.status === 'needs-check' && row.failures.includes('logo-uncertain')).length;
+  if (!held || learned === 'off' || learned?.templates !== 0) return null;
+  return `The look takes a shared logo away, but no logo was found that these photos share, so ${held === 1 ? '1 photo is' : `${held} photos are`} held. If they carry no old logo, use a look made without --remove-logo and --replace-logo, `
+    + 'and a new output folder. If they do, learn it from a larger folder with --save-brand-marks and give it here with --brand-marks.';
+}
