@@ -231,6 +231,8 @@ describe('reopenContextFromSources', () => {
     expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-b'], undoCleared: false, resumedAtCheckpoint: true });
     expect(h.calls).toEqual(['prepare:doc-b', 'snapshot', 'install:doc-b', 'tabs', 'adopt']);
     expect(h.publishedTabs[0]?.map((entry) => entry.session?.label)).toEqual(['captured', 'live']);
+    // The one that came back older counts as unsaved; the one read again from its file does not.
+    expect(h.publishedTabs[0]?.map((entry) => 'dirty' in entry)).toEqual([true, false]);
     expect(h.publishedSessions).toEqual([]);
   });
 

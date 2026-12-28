@@ -20,7 +20,7 @@ import {
   type DesktopChannel,
 } from './desktopBridgeContract';
 import { callDesktop, createDesktopPlatformHost } from './desktopPlatformHost';
-import { bootPlatformHost, getPlatformHost, installPlatformHost, readDesktopBridge, webPlatformHost } from './platformHost';
+import { bootPlatformHost, getPlatformHost, hostKeepsStorage, installPlatformHost, readDesktopBridge, webPlatformHost } from './platformHost';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 /** A synthetic provider key; never a real one. */
@@ -74,6 +74,12 @@ describe('web host', () => {
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
     expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
+  });
+
+  it('does not say it keeps the page storage; a desktop host does, whatever it offers', async () => {
+    expect(hostKeepsStorage()).toBe(false);
+    installPlatformHost(await createDesktopPlatformHost(fakeBridge(capabilitiesOnly([])).bridge));
+    expect(hostKeepsStorage()).toBe(true);
   });
 });
 

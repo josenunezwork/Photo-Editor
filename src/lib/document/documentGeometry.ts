@@ -412,11 +412,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       // The cut mask lies in place again, so nothing is left of the move.
       layers.push(withStyles(movedCrop || operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
         ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next)));
-      // A non-raster mask lives beside ResourceManager's mandatory dummy colour
-      // carrier. Dimension-changing document-grid work must replace both.
-      resourceEntries.push({ ...resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
-        ? { from: { w: before.width, h: before.height }, to: output }
-        : null, layer.hasMask
+      // A layer without pixels has its mask to change and nothing else.
+      resourceEntries.push({ ...resourceEntry(layer, operation, null, layer.hasMask
         ? { from: { w: before.width, h: before.height }, to: output, documentGrid: true }
         : null), ...(movedCrop ? { movedMaskCrop: movedCrop } : {}) });
       continue;

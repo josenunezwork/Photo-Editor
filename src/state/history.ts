@@ -640,6 +640,23 @@ export function registerCommandBottomEvictionResources(
   }
 }
 
+const copiesFreedBy = new WeakMap<() => void, readonly string[]>();
+
+/** Names the copies of pixels that a step's `dispose` frees. Without the names {@link copiesOfStep} cannot tell which steps are the newest. */
+export function withFreedCopies(dispose: () => void, ids: readonly string[]): () => void {
+  copiesFreedBy.set(dispose, ids);
+  return dispose;
+}
+
+/** The copies of pixels, and the layers taken off the photo, that this step is known to keep. */
+export function copiesOfStep(command: Command): readonly string[] {
+  return [
+    ...(command.dispose && copiesFreedBy.get(command.dispose)) ?? [],
+    ...command.bottomEvictionResources?.ids ?? [],
+    ...(registeredBottomEvictionResources.get(command) ?? []).flatMap(({ ids }) => ids),
+  ];
+}
+
 /** Records an observer for the first successful Undo of this exact command. */
 export function observeHistoryCommandUndo(command: Command, onUndo: () => void): void {
   commandUndoObservers.set(command, onUndo);

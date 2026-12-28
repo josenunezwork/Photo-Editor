@@ -60,6 +60,12 @@ export const ENGINE_RESUMED_WITHOUT_UNDO_NOTICE = 'The photo display was reset, 
 export function engineResumedAtCheckpointNotice(undoCleared: boolean): string {
   return undoCleared ? ENGINE_RESUMED_WITHOUT_UNDO_NOTICE : ENGINE_RESUMED_AT_CHECKPOINT_NOTICE;
 }
+/** The photo is whole, but the copies some steps need for Undo did not come back. */
+export function engineStepsLostNotice(resumedAtCheckpoint: boolean): string {
+  return resumedAtCheckpoint
+    ? 'The photo display was reset, so your last few seconds of edits were undone, and some older steps can no longer be undone.'
+    : 'The photo display was reset, and your photo is as you left it, but some older steps can no longer be undone.';
+}
 export const ENGINE_IDLE_CLEANUP_BODY = 'The editor could not free unused display memory. You can keep editing. Save your work and reload if the editor slows down.';
 
 const ENGINE_ERROR_PRESENTATION: Record<EngineErrorKind, EngineErrorPresentation> = {
@@ -86,6 +92,17 @@ export function engineContextValidatingState(): EngineErrorState {
 
 export function engineDegradedState(): EngineErrorState {
   return { body: ENGINE_DEGRADED_BODY, kind: 'degraded' };
+}
+
+export const promisesRecoveryCopy = ({ body }: EngineErrorState): boolean => body.endsWith(RECOVERY_AFTER_RELOAD);
+
+/** The same panel once it is known how many of the `unsaved` photos have a recovery copy. */
+export function withReloadAdvice(shown: EngineErrorState, unsaved: number, copied: number): EngineErrorState {
+  if (unsaved > 0 && copied === unsaved) return shown;
+  const advice = unsaved === 0 ? 'Reload, then open your photos again.'
+    : copied === 0 ? 'There is no recovery copy, so the changes you did not save are lost. Reload to keep working.'
+      : 'Only some of your unsaved photos have a recovery copy. Reload to get those back. Restored tabs start with no Undo history.';
+  return { ...shown, body: shown.body.replace(RECOVERY_AFTER_RELOAD, advice) };
 }
 
 export function engineFailureState(failure: 'display' | 'idle-cleanup' = 'display'): EngineErrorState {

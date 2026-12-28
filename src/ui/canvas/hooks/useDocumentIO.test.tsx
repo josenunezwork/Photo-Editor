@@ -188,13 +188,14 @@ describe('useDocumentIO', () => {
     };
     const ports = lifecyclePorts(parent);
     const pageLayerResource = vi.fn(async () => true);
+    const hydrateLayerResource = vi.fn(async () => {});
     const readCompositePixelsSrgb = vi.fn(() => ({ width: 2, height: 2, data: edited }));
     const sourceMatches = vi.fn((_allowPaged?: boolean) => sources.get(layer.id) === original);
     ports.compositorRef.current = {
       captureLayerHistoryResourceProof: () => sourceMatches,
       readCompositePixelsSrgb,
       invalidate: vi.fn(),
-      resources: { pageLayerResource },
+      resources: { pageLayerResource, hydrateLayerResource },
     } as never;
     const copyLayer = vi.fn((from: string, to: string) => { sources.set(to, sources.get(from)!); });
     const applyImage = vi.fn((id: string, _kind: string, _width: number, _height: number, pixels: Uint8Array) => {
@@ -231,10 +232,7 @@ describe('useDocumentIO', () => {
       const parentHistory = useEditorStore.getState().history;
       await result.current.switchDocumentTab(childId);
       const childHistory = useEditorStore.getState().history;
-      if (source === 'changed during the switch') pageLayerResource.mockImplementationOnce(async () => {
-        replaceSource();
-        return true;
-      });
+      if (source === 'changed during the switch') hydrateLayerResource.mockImplementationOnce(async () => { replaceSource(); });
 
       const outcome = await result.current.commitSmartObjectContents();
       expect(sourceMatches.mock.calls).toEqual(source === 'changed before switching' ? [[true]] : [[true], [undefined]]);
@@ -1288,7 +1286,8 @@ describe('useDocumentLifecycle close ordering', () => {
     await result.current.switchDocumentTab('source');
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(cold.has(source.layers[0]!.id)).toBe(false);
-    expect(cold.has(opened.layers[0]!.id)).toBe(true);
+    // Both fit, so the photo that was left is written away only once the person rests.
+    expect(cold.has(opened.layers[0]!.id)).toBe(false);
     useEditorStore.getState().undo();
     expect(undo.undo).toHaveBeenCalledOnce();
   });
@@ -1402,7 +1401,7 @@ describe('useDocumentLifecycle close ordering', () => {
 
       // Deferred write hits full storage on `first`: `first` stays loaded and no dialog interrupts the open photo.
       await vi.advanceTimersByTimeAsync(documentPaging.DEFERRED_PAGING_DELAY_MS);
-      expect(page).toHaveBeenCalledWith(first.layers[0]!.id, expect.any(Function), 0);
+      expect(page).toHaveBeenCalledWith(first.layers[0]!.id, expect.any(Function), 0, expect.any(Function));
       expect(cold.size).toBe(0);
       expect(captured.current).toBeNull();
 
