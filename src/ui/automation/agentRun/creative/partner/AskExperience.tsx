@@ -55,8 +55,8 @@ import {
 } from './area/askAreaState';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
-import { AskConversation, AskRefusalChips, AskRequestOptions, askUnmetClauses, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
-import { useAskTap } from './useAskTap';
+import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
+import { AskTapSeat, useAskTap } from './useAskTap';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
@@ -136,7 +136,6 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 // A crop or straighten draft's frame and its two small choices draw only for that draft; agent-ask-surfaces, preloaded
 // with the draft's rows once Ask has painted (preloadAskOpenSurfaces).
 const AskCropDraftOverlay = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskCropDraftOverlay }), 'Crop Draft', 'inline');
-const AskTapQuestion = retryableSurface(async () => ({ default: (await import('./AskTapQuestion')).AskTapQuestion }), 'Tap Question', 'inline');
 const AskSquareCropChoice = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskSquareCropChoice }), 'Square Crop', 'inline');
 const AskStraightenNudgeControl = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskStraightenNudgeControl }), 'Straighten', 'inline');
 export function preloadAskOpenSurfaces(): Promise<void> {
@@ -1135,12 +1134,8 @@ export function AskExperience(props: AskExperienceProps) {
         : requestParts ? askPartsOptions(requestParts)
           : unclear?.options ? unclear.options
             : askClarificationOptions(affectedWords, view.reply, view.currentDraft !== null);
-  // A wish that lacks only its place is asked for with one tap on the photo, never as a question about the words.
-  const unmetClauses = useMemo(() => askUnmetClauses(view, messages), [view, messages]);
-  const tap = useAskTap({ view, message: latestMessage, unmet: unmetClauses, marked: activeAskArea.hasArea, emit, settled: replySettled,
-    drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn });
-  const asksInWords = needsAnswer && tap === null;
-  const question = asksInWords && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
+  const tap = useAskTap({ view, messages, marked: activeAskArea.hasArea, emit, settled: replySettled, drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn }), asksInWords = needsAnswer && tap === null,
+    question = asksInWords && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(unclear?.wish ?? affectedWords, view.currentDraft !== null)) : null;
   // A filled area is named as one, a glare drafted as recovered highlights is said to be still there, and both offer the engine.
@@ -1947,7 +1942,7 @@ export function AskExperience(props: AskExperienceProps) {
           nowReply={props.engineTurn ? props.engineTurn.live : props.handTurn?.reply ?? null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null} onePicture={Boolean(enginePicture)}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
-          showDraftDetails={!setReviewOpen} followUps={setReviewOpen || props.handTurn ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{tap?.wish ? <Suspense fallback={null}><AskTapQuestion key={tap.wish.wording} tap={tap} wish={tap.wish} /></Suspense> : null}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{tap === null && replySettled && needsAreaHint && hasOpenPhoto && !taskWorkspaceActive && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          showDraftDetails={!setReviewOpen} followUps={setReviewOpen || props.handTurn ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}<AskTapSeat tap={tap} />{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{tap === null && replySettled && needsAreaHint && hasOpenPhoto && !taskWorkspaceActive && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,

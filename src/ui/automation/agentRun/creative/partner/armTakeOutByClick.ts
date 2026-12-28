@@ -5,7 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
-import { armClickOnPhoto, MOST_OF_THE_PHOTO, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
+import { armClickOnPhoto, MOST_OF_THE_PHOTO, RIM, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
 
 /** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
 export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused';
@@ -14,8 +14,6 @@ export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused'
 const MOST_OF_A_REST = 0.12;
 /** Where nothing stands apart in what is left of a thing, a round spot goes: this share of the photo's longer side from its middle. */
 const SPOT = 1 / 100;
-/** The soft rim of a thing goes with it: this share of the photo's longer side. */
-const RIM = 1 / 300;
 
 /** The fill works on pixels. A text or a shape may be chosen while the photo is meant. */
 function choosePhotoLayer(): void {

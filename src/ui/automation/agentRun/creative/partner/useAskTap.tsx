@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -7,9 +7,13 @@ import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readTapWish, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
 import { useEditorStore } from '@/state/editorStore';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { askUnmetClauses } from './AskConversation';
 import type { AskInputMeta, AskMessage } from './askPresentationTypes';
 import { wordingsOfLatest } from './askRequestParts';
 import { clearAskMarkedArea, setAskMarkedArea } from './area/askAreaState';
+
+const AskTapQuestion = retryableSurface(async () => ({ default: (await import('./AskTapQuestion')).AskTapQuestion }), 'Tap Question', 'inline');
 
 /** More questions than this after one message are a chore. */
 const MOST = 2;
@@ -48,8 +52,7 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
 
 export interface AskTapBinding {
   readonly view: CreativeAssignmentViewV1;
-  readonly message: AskMessage | undefined;
-  readonly unmet: readonly CreativeAssignmentClauseV1[];
+  readonly messages: readonly AskMessage[];
   /** A draft is on the photo and unkept. */
   readonly ready: boolean;
   /** It is the message's own, and nothing about it failed. */
@@ -61,9 +64,9 @@ export interface AskTapBinding {
   readonly emit: (input: CreativeAssignmentInputV1, meta?: AskInputMeta) => boolean;
 }
 
-/** One question at a time under the draft: "Where is the marble? Tap it." The tapped place and the wish join the same draft. */
-export function useAskTap({ view, message, unmet, ready, drafted, settled, marked, emit }: AskTapBinding): AskTap | null {
-  const [, draw] = useState(0);
+/** A wish that lacks only its place is never a question about the words. One question at a time stands under the draft: "Where is the marble? Tap it." The tapped place and the wish join the same draft. */
+export function useAskTap({ view, messages, ready, drafted, settled, marked, emit }: AskTapBinding): AskTap | null {
+  const [, draw] = useState(0), unmet = useMemo(() => askUnmetClauses(view, messages), [view, messages]), message = [...messages].reverse().find(({ role }) => role === 'user');
   const key = message ? `${view.sessionId}:${message.id}` : '', mine = memory?.key === key ? memory : { key, over: [], done: [], joining: null, missed: false };
   const set = (change: Partial<typeof mine>) => { memory = { ...(memory?.key === key ? memory : mine), ...change }; draw(count => count + 1); };
   const words = message?.text ?? '', { joining } = mine;
@@ -97,4 +100,9 @@ export function useAskTap({ view, message, unmet, ready, drafted, settled, marke
     },
     skip: () => { set({ over: [...mine.over, wish.wording], missed: false }); },
   };
+}
+
+/** The question's seat under the draft. */
+export function AskTapSeat({ tap }: { readonly tap: AskTap | null }) {
+  return tap?.wish ? <Suspense fallback={null}><AskTapQuestion key={tap.wish.wording} tap={tap} wish={tap.wish} /></Suspense> : null;
 }

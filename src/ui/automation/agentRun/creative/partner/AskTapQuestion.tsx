@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { isSeveral } from '@/lib/automation/agent/creativePartner/tapWish';
-import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import { useEditorStore } from '@/state/editorStore';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
-import { armClickOnPhoto, MOST_OF_THE_PHOTO, shareOfPhoto, surfaceUnderClick, thingUnderClick } from './armClickOnPhoto';
+import { armClickOnPhoto, MOST_OF_THE_PHOTO, shareOfPhoto, surfaceUnderClick, thingUnderClick, wholeToTakeOut } from './armClickOnPhoto';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { answerTapByWords } from './askTapHears';
 import { AskWaitingRow } from './AskWaitingRow';
@@ -26,8 +25,6 @@ const COPY = {
   number: (at: number, name: string) => `Number ${at.toString()}, ${name}`,
 };
 const NUMBER = /^(?:(?:the )?(?:number|no\.?|#) ?)?([1-9])[.!]?$/u, SKIPS = /^(?:skip(?: (?:it|that|this))?|leave it(?: out)?|never ?mind|no)[.!]?$/u;
-/** The soft rim of a thing goes with it: this share of the photo's longer side. */
-const RIM = 1 / 300;
 
 /** A press in the middle of a found thing, for whoever says its number. */
 function tapOnPhoto(thing: AskAreaThing): void {
@@ -73,8 +70,7 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
       setStage('looking');
       try {
         const found = await thingUnderClick(port, document, point, own.signal), thing = found && shareOfPhoto(found) <= MOST_OF_THE_PHOTO ? found : undefined;
-        const rim = Math.max(2, Math.round(Math.max(document.width, document.height) * RIM));
-        const place = thing ? Float32Array.from((takesOut ? growSelectionRound(thing, rim) : thing).data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
+        const place = thing ? takesOut ? wholeToTakeOut(document, thing) : Float32Array.from(thing.data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
         if (own.signal.aborted) return;
         if (!place || useEditorStore.getState().document !== document || !tapRef.current.answer(place)) setStage('unclear');
       } catch {

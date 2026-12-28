@@ -1,3 +1,4 @@
+import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -9,7 +10,11 @@ export const MOST_OF_THE_PHOTO = 0.4;
 /** The photo's subject takes the place of what stood under the click only up to this many times its size: a whole dog for its coat, but not the table for the lamp on it. */
 const WHOLE = 3;
 /** As large as the photo is read to see how far a surface goes. */
-const SURFACE_EDGE = 1600;
+const READ_EDGE = 1536;
+/** The soft rim of a thing goes with it: this share of the photo's longer side. */
+export const RIM = 1 / 300;
+/** And the line of shade where it touches the ground, which the fill would carry on over the place. */
+const WIDE_RIM = 1 / 110;
 
 export function shareOfPhoto({ data }: Selection): number {
   let on = 0;
@@ -26,13 +31,30 @@ export async function thingUnderClick(port: AskClickCanvasPort, document: Docume
   return first && whole && shareOfPhoto(whole) > shareOfPhoto(first) * WHOLE ? first : whole;
 }
 
+/** The outlines of the things that were found in this photo, on their own small grid. */
+function foundThings({ id, width, height }: Document): { readonly width: number; readonly height: number; readonly alphas: readonly Uint8Array[] } | null {
+  const things = getAskAreaThings();
+  return things?.documentId === id && things.docWidth === width && things.docHeight === height ? { width: things.width, height: things.height, alphas: things.list.map(({ alpha }) => alpha) } : null;
+}
+
 /** The wall, the table or the sky under a point where no thing stands, without the things before it; null where that is next to nothing. */
 export async function surfaceUnderClick(port: AskClickCanvasPort, document: Document, { x, y }: Readonly<{ x: number; y: number }>, signal: AbortSignal): Promise<Float32Array | null> {
-  const [{ surfaceAtClick }, photo] = await Promise.all([import('@/ui/canvas/segmentation-lazy/surfaceAtClick'), port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, SURFACE_EDGE, signal, undefined, true)]);
+  const [{ surfaceAtClick }, photo] = await Promise.all([import('@/ui/canvas/segmentation-lazy/surfaceAtClick'), port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, READ_EDGE, signal, undefined, true)]);
   port.redraw();
-  if (!photo || signal.aborted) return null;
-  const { width, height } = document, things = getAskAreaThings(), same = things?.documentId === document.id && things.docWidth === width && things.docHeight === height;
-  return surfaceAtClick(photo, { x: x / width, y: y / height }, same ? { width: things.width, height: things.height, alphas: things.list.map(({ alpha }) => alpha) } : null, width, height);
+  return photo && !signal.aborted ? surfaceAtClick(photo, { x: x / document.width, y: y / document.height }, foundThings(document), document.width, document.height) : null;
+}
+
+/** A thing with its soft rim and the dark line where it touches the ground: all of it that has to go, but nothing of what stands beside it. */
+export function wholeToTakeOut(document: Document, thing: Selection): Float32Array {
+  const { width, height } = document, place = Float32Array.from(growSelectionRound(thing, Math.max(2, Math.round(Math.max(width, height) * WIDE_RIM))).data), things = foundThings(document);
+  if (!things) return place;
+  const covers = things.alphas.map(alpha => { let own = 0, all = 0; for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) { all += 1; own += Number(thing.data[Math.floor((Math.floor(i / things.width) + 0.5) * height / things.height) * width + Math.floor((i % things.width + 0.5) * width / things.width)]! >= 0.5); } return own / all; });
+  const others = things.alphas.filter((_, at) => covers[at]! < 0.1);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (place[i]! > 0 && thing.data[i]! < 0.5) {
+    const cell = Math.floor((y + 0.5) / height * things.height) * things.width + Math.floor((x + 0.5) / width * things.width);
+    if (others.some(alpha => alpha[cell]! > 0)) place[i] = thing.data[i]!;
+  }
+  return place;
 }
 
 /**
