@@ -1,0 +1,106 @@
+import { LINEAR } from './replacementBackdropSurface';
+import { widened, type PhotoPaper } from './paperOfPhoto';
+
+// How much of each spot of a photo is the product and how much is paper, lit or in a shadow. A shadow is paper with less
+// light. Color tells the two apart where it can; elsewhere the share may only change where the photo itself has an edge.
+
+interface Pixels { readonly width: number; readonly height: number; readonly data: Uint8Array }
+
+/** A step in light from pixel to pixel that a soft shadow does not make. */
+const SOFT_STEP = 0.028;
+/** Further than this from the color of the paper's own shadow a spot is the product's, whatever else speaks against it. */
+const OWN_COLOR = 0.16;
+/** The colors of product and shadow lie this far apart before color alone decides. */
+const TOLD_APART = 0.035;
+/** Two neighbors no further apart in color than this can be one paper on both sides of a shadow's edge. */
+const SAME_COLOR = 0.015;
+/** Half the widest gap in an outline, in pixels. */
+const GAP = 2;
+
+const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
+const rank = (values: number[], share: number) => values.sort((a, b) => a - b)[Math.floor((values.length - 1) * share)] ?? 0;
+
+export function productShare({ width, height, data }: Pixels, { surface, product, silhouette, edges }: PhotoPaper): Float32Array {
+  const count = width * height, roots = new Float32Array(count * 3), level = new Float32Array(count), step = new Float32Array(count);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    let sum = 0;
+    for (let c = 0; c < 3; c += 1) { const share = LINEAR[data[i * 4 + c]!]! / surface.at(x, y, c); roots[i * 3 + c] = Math.sqrt(share); sum += share / 3; }
+    level[i] = sum;
+  }
+  /** The largest change of any channel between two pixels. */
+  const between = (i: number, j: number) => Math.max(Math.abs(roots[i * 3]! - roots[j * 3]!), Math.abs(roots[i * 3 + 1]! - roots[j * 3 + 1]!), Math.abs(roots[i * 3 + 2]! - roots[j * 3 + 2]!));
+  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const i = y * width + x; step[i] = Math.max(between(i - 1, i + 1), between(i - width, i + width)) / 2; }
+
+  // Color beside the paper's, over a few pixels on the same side of every edge: grain is as large as what is looked for.
+  const red = new Float32Array(count), green = new Float32Array(count);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    let r = 0, g = 0, b = 0;
+    for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+      const nx = x + dx, ny = y + dy, j = ny * width + nx;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || j !== i && between(i, j) > 0.06) continue;
+      r += roots[j * 3]! ** 2; g += roots[j * 3 + 1]! ** 2; b += roots[j * 3 + 2]! ** 2;
+    }
+    const mean = Math.max(1e-4, (r + g + b) / 3);
+    red[i] = r / mean - 1; green[i] = g / mean - 1;
+  }
+
+  // What the frame's paper reaches without a sharp step: soft shadows, up to the edge of whatever stands in them.
+  const soft = new Uint8Array(count), top = Math.floor(silhouette.indexOf(1) / width), foot = Math.floor(silhouette.lastIndexOf(1) / width), high = (i: number) => (Math.floor(i / width) - top) / Math.max(1, foot - top);
+  const flood = (enter: (to: number, from: number) => boolean) => {
+    const stack: number[] = [];
+    for (let i = 0; i < count; i += 1) if (soft[i]) stack.push(i);
+    while (stack.length) {
+      const at = stack.pop()!, x = at % width;
+      for (const to of [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) if (to >= 0 && to < count && !soft[to] && enter(to, at)) { soft[to] = 1; stack.push(to); }
+    }
+  };
+  for (let i = 0; i < count; i += 1) if (!product[i] && !silhouette[i]) soft[i] = 1;
+  // An outline has gaps: a way in must be wider than those.
+  const wall = widened(edges, GAP, width, height);
+  flood(i => !wall[i] && step[i]! < SOFT_STEP && level[i]! < 1.05 && Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) < OWN_COLOR);
+
+  // A shadow takes on a little color as it gets darker, from the product beside it or the room: read from the shadow itself.
+  const off = new Float32Array(count), read = () => {
+    const lean = [red, green].map(color => { const each: number[] = []; for (let i = 0; i < count; i += 1) if (soft[i] && level[i]! < 0.88 && level[i]! > 0.3) each.push(color[i]! / (1 - level[i]!)); return each.length < 40 ? 0 : rank(each, 0.5); });
+    for (let i = 0; i < count; i += 1) { const dark = Math.max(0, 1 - level[i]!), r = red[i]! - lean[0]! * dark, g = green[i]! - lean[1]! * dark; off[i] = Math.hypot(r, g, r + g) * Math.min(1, level[i]! * 3); }
+  };
+  read();
+  // The upper part of a product holds no shadow, so its colors are its own.
+  const body: number[] = [];
+  for (let i = 0; i < count; i += 1) if (product[i] && !soft[i] && high(i) < 0.5) body.push(off[i]!);
+  const told = rank(body, 0.2), byColor = ramp(told, TOLD_APART, TOLD_APART * 2), near = told * 0.55, far = Math.max(0.1, told * 0.8);
+  // Where color tells them apart, a shadow may begin as sharply as it likes: it is darker, and of the paper's color still.
+  if (byColor > 0) {
+    flood((i, from) => off[i]! < Math.min(near, 0.2) && level[i]! < 0.97 && level[i]! < level[from]! + 0.03 && Math.max(Math.abs(red[i]! - red[from]!), Math.abs(green[i]! - green[from]!), Math.abs(red[i]! + green[i]! - red[from]! - green[from]!)) < SAME_COLOR);
+    read();
+  }
+
+  // Each spot with what it says itself and how surely, then all of them settled among their neighbors.
+  const share = new Float32Array(count), sure = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    if (!product[i] && !silhouette[i]) { sure[i] = 1e3; continue; }
+    share[i] = product[i]!;
+    const own = Math.max(soft[i] ? 0 : ramp(off[i]!, Math.max(near, 0.06), far), ramp(level[i]!, 1.06, 1.14));
+    if (own > 0.5) { share[i] = 1; sure[i] = own; }
+    else if (soft[i] && (byColor > 0 || level[i]! < 0.95 && high(i) > 0.5)) { share[i] = 0; sure[i] = 0.02 + 0.5 * byColor * (1 - ramp(off[i]!, near * 0.6, near)); }
+    else sure[i] = 0.004 + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
+  }
+  return settled(share, sure, between, width, height);
+}
+
+/** The smoothest shares that keep to what is sure and change only across the photo's own edges. */
+function settled(wanted: Float32Array, sure: Float32Array, between: (i: number, j: number) => number, width: number, height: number): Float32Array {
+  const count = wanted.length, share = Float32Array.from(wanted), right = new Float32Array(count), down = new Float32Array(count);
+  const tie = (i: number, j: number) => Math.exp(-((between(i, j) / 0.022) ** 2)) + 1e-4;
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) { if (x < width - 1) right[i] = tie(i, i + 1); if (y < height - 1) down[i] = tie(i, i + width); }
+  for (let pass = 0; pass < 160; pass += 1) for (let odd = 0; odd < 2; odd += 1) for (let y = 0; y < height; y += 1) for (let x = (y + odd) % 2, i = y * width + x; x < width; x += 2, i += 2) {
+    if (sure[i]! > 100) continue;
+    let sum = sure[i]! * wanted[i]!, weight = sure[i]!;
+    if (x) { sum += right[i - 1]! * share[i - 1]!; weight += right[i - 1]!; }
+    if (x < width - 1) { sum += right[i]! * share[i + 1]!; weight += right[i]!; }
+    if (y) { sum += down[i - width]! * share[i - width]!; weight += down[i - width]!; }
+    if (y < height - 1) { sum += down[i]! * share[i + width]!; weight += down[i]!; }
+    share[i] = Math.max(0, Math.min(1, share[i]! + 1.7 * (sum / weight - share[i]!)));
+  }
+  return share;
+}

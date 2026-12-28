@@ -1,4 +1,5 @@
-import { middle, paperOfPhoto, quietPatches, relightPaper } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
+import { middle, paperOfPhoto, quietPatches } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
+import { relightPaper } from '@/lib/automation/agent/creativePartner/regions/relightPaper';
 import type { SetMatchRedraw } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
@@ -24,7 +25,7 @@ export function redrawForSet(rgba: Uint8Array, size: Size, { x, y, width, height
     const paper = paperOfPhoto(small, edgeColor(small));
     // The measurement found one smooth paper in these very pixels, so this holds for a photo that changed since only.
     if (!paper) throw new Error('The backdrop of this photo could not be read again.');
-    photo = relightPaper(rgba, size, paper, redraw.paper);
+    photo = relightPaper(rgba, size, small, paper, redraw.paper);
   }
   if (!redraw?.turnMillidegrees) return carryBackdropOn(photo, size, { x, y, width, height });
   const angle = redraw.turnMillidegrees * Math.PI / 180_000, cos = Math.cos(angle), sin = Math.sin(angle), midX = redraw.aboutX * size.width, midY = redraw.aboutY * size.height;
