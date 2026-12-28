@@ -110,7 +110,7 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
   const bite = Math.round(BITE * Math.max(w, h)), filled = squareMost(squareMost(mark, w, h, bite, 1), w, h, bite, 0), off = squareMost(mark, w, h, Math.max(4, Math.round(WELL_OFF * Math.max(w, h))), 1), readGround = groundUnder(rgb, off, w, h);
   if (!readGround) return null;
   // How the photo changes over four cells, and what in the mark may be shade.
-  const step = new Uint8Array(n), shade = new Uint8Array(n), darker = new Uint8Array(n), closed = new Uint8Array(n), dark = new Float32Array(n), depth = new Float32Array(n);
+  const step = new Uint8Array(n), shade = new Uint8Array(n), darker = new Uint8Array(n), closed = new Uint8Array(n), dark = new Float32Array(n);
   const away = Math.round(UPRIGHT * 2 * Math.max(w, h)) * w;
   let area = 0;
   for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
@@ -125,7 +125,6 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     area += mark[i]!;
     const g = [readGround(i, 0), readGround(i, 1), readGround(i, 2)] as const, less = [logOf(rgb[i * 3]!) - g[0], logOf(rgb[i * 3 + 1]!) - g[1], logOf(rgb[i * 3 + 2]!) - g[2]] as const, mean = (less[0] + less[1] + less[2]) / 3, middle = (g[0] + g[1] + g[2]) / 3;
     dark[i] = -mean;
-    depth[i] = Math.hypot(...g.map((v, c) => levelOf(v) - rgb[i * 3 + c]!));
     // Where the table ends and the wall begins, both are read as one: lighter than the ground is what is lighter than either.
     darker[i] = Number(Math.max(...less) <= GAINS || [i - away, i + away].some(k => k >= 0 && k < n && [0, 1, 2].every(c => logOf(rgb[i * 3 + c]!) - readGround(k, c) <= GAINS)));
     let may = darker[i] === 1 && dark[i]! <= DARKEST;
@@ -141,9 +140,13 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
   }
   // A cable that runs through the shade may be as dark as it, but keeps its own tint.
   const span = Math.max(3, Math.round(CABLE * cells)), tint = (i: number, c: number): number => logOf(rgb[i * 3 + c]!) - logOf(rgb[i * 3 + 1]!);
+  const ownTint = (i: number, d: number): boolean => {
+    for (let c = 0; c < 3; c += 2) { const here = tint(i, c), a = here - tint(i - d, c), b = here - tint(i + d, c); if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > OTHER_TINT) return true; }
+    return false;
+  };
   for (let y = span; y < h - span; y += 1) for (let x = span; x < w - span; x += 1) {
     const i = y * w + x;
-    if (mark[i] && shade[i] && [span, span * w].some(d => [0, 2].some(c => { const here = tint(i, c), a = here - tint(i - d, c), b = here - tint(i + d, c); return a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > OTHER_TINT; }))) closed[i] = 1;
+    if (mark[i] && shade[i] && (ownTint(i, span) || ownTint(i, span * w))) closed[i] = 1;
   }
   // Sure of the thing is only what lies deep in a patch that cannot be shade; sure of the ground what lies well off the mark.
   const deep = Math.max(3, Math.round(DEEP * cells)), sure = squareMost(mark.map((on, i) => on && !shade[i] ? 1 : 0), w, h, deep, 0);
@@ -172,9 +175,12 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     // On an even ramp three tenths of the change over ten cells fall on these three.
     return less > 0 ? Math.max(0, less - RAMP * wide / long) + less * ONLY_DARKER + other : other - less * LIGHTER;
   };
+  const ways = [-1, 1, -w, w];
   for (let level = 0; level < 256; level += 1) for (const i of queues[level]!) {
     const x = i % w, side = flows[i]!;
-    for (const [j, d] of [[x > 2 ? i - 1 : -1, -1], [x < w - 3 ? i + 1 : -1, 1], [i - w, -w], [i + w, w]] as const) if (j >= 0 && j < n && !flows[j]) {
+    for (const d of ways) {
+      const j = i + d;
+      if (j < 0 || j >= n || flows[j] || (d === -1 && x < 3) || (d === 1 && x >= w - 3)) continue;
       const cost = costOf(j, d, side);
       if (side === 1 && (closed[j] || cost > NEVER)) continue;
       flows[j] = side;
@@ -204,7 +210,7 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
         (mark[i + d * k] ? inner : outer).push(most);
       }
     }
-    const soft = quantile(outer, 0.5), sharp = quantile(inner, 0.5), deepest = quantile(patch.map(i => depth[i]!), 0.75);
+    const soft = quantile(outer, 0.5), sharp = quantile(inner, 0.5), deepest = quantile(patch.map(i => Math.sqrt([0, 1, 2].reduce((sum, c) => sum + (levelOf(readGround(i, c)) - rgb[i * 3 + c]!) ** 2, 0))), 0.75);
     if (patch.length < LEAST * cells * cells || !outer.length || !inner.length || reads < patch.length * READS || quantile(patch.map(i => dark[i]!), 0.5) < LEAST_DARK) continue;
     if (soft > deepest * SOFT) continue;
     if (sharp < Math.max(LEAST_SHARP, soft * SHARPER)) { doubtful = true; continue; }
