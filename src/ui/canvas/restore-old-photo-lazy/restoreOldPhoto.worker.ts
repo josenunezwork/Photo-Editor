@@ -2,7 +2,6 @@ import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { mendNamedFolds } from '@/lib/restoreOldPhoto/mendNamedFolds';
 import { readOldPhoto } from '@/lib/restoreOldPhoto/readOldPhoto';
 import type { OldPhoto } from '@/lib/restoreOldPhoto/restoreTypes';
-import { findFold } from '@/tools/paint/healShade';
 
 import type { RestoreWorkerMessage, RestoreWorkerResponse } from './restoreWorkerProtocol';
 
@@ -18,14 +17,7 @@ const buffersOf = ({ straight, dust, lines, faintLines, torn, stains, stainRims,
 
 scope.onmessage = async ({ data }) => {
   try {
-    if ('kind' in data && data.kind === 'fold') {
-      const fold = findFold({ width: data.width, height: data.height, data: new Uint8Array(data.pixels) }, data.way, data.radius);
-      const transfer: Transferable[] = [];
-      if (fold?.evened) transfer.push(fold.evened.data.buffer as ArrayBuffer);
-      if (fold?.line) transfer.push(fold.line.cover.buffer as ArrayBuffer);
-      scope.postMessage({ kind: 'folded', fold }, transfer);
-      return;
-    }
+    if ('kind' in data && data.kind === 'fold') { scope.postMessage({ kind: 'folded', fold: null }); return; }
     const native = await loadTextureFillWasm(), { width, height, pixels } = data;
     if (data.kind === 'named-folds') {
       const mended = mendNamedFolds({ width, height, data: new Uint8Array(pixels) }, data.box, native);

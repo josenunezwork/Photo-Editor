@@ -45,7 +45,7 @@ export async function restorePhoto(values: Readonly<Record<RestoreFaultId, numbe
   const taken = faults.filter(({ id }) => isRepaired(settings, id) && hasRepairFor(old, id)), left = faults.filter((fault) => !taken.includes(fault));
   // Asked for, and not on this photo: said, so that nobody takes it for repaired.
   const notFound = RESTORE_FAULTS.filter((id) => values[id] > 0 && !faults.some((fault) => fault.id === id));
-  const details = { repaired: taken.map(said), left: left.map(said), notFound };
+  const details = { repaired: taken.map(said), left: left.map(said), notFound, ...(old.hasManualFoldHint && isRepaired(settings, 'lines') ? { hasManualFoldHint: true } : {}) };
   if (!taken.length) {
     const names = left.map(({ id }) => RESTORE_NAMES[id]).join(', '), none = old.isDoubtful ? COPY.noneSure : COPY.noneNeeded;
     const reason = !left.length ? none

@@ -145,17 +145,20 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
 
   const leave = () => { keeping?.stop.abort(); closeRestoreOldPhoto(); };
   const paintOver = () => { leave(); useEditorStore.getState().setActiveTool('heal'); };
-  const keep = async () => {
-    if (reading.kind !== 'read') return;
-    if (shopReadyPort()?.editIsActive() || hasPendingRasterCommit()) { setProblem(COPY.busy); return; }
+  const keep = async (): Promise<boolean> => {
+    if (reading.kind !== 'read') return false;
+    if (shopReadyPort()?.editIsActive() || hasPendingRasterCommit()) { setProblem(COPY.busy); return false; }
     const stop = new AbortController();
     setProblem(null);
     setKeeping({ stop, share: 0 });
     const reason = await keepRestoredPhoto(reading.photo, reading.old, settings, stop.signal, (share) => setKeeping({ stop, share })).catch(() => COPY.failed);
-    if (stop.signal.aborted) return;
+    if (stop.signal.aborted) return false;
     setKeeping(null);
-    if (reason) setProblem(reason); else closeRestoreOldPhoto();
+    if (reason) { setProblem(reason); return false; }
+    closeRestoreOldPhoto();
+    return true;
   };
+  const keepAndHeal = () => { if (!canKeep) return; void keep().then((ok) => { if (ok) useEditorStore.getState().setActiveTool('heal'); }); };
 
   const scale = shape ? Math.min(STAGE.width / shape.width, STAGE.height / shape.height) : 0, size = shape && { width: Math.round(shape.width * scale), height: Math.round(shape.height * scale) };
   const sureFaults = faults.filter(({ isSure }) => isSure);
@@ -194,6 +197,10 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
         {isClean ? <p className="px-3 text-[13px] font-medium leading-5 text-primary" role="status">{old.isDoubtful ? COPY.noneSure : COPY.noneNeeded}</p> : null}
         {isClean && old.isDoubtful ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mx-3 mt-3 bg-button-fill`} disabled={keeping !== null} onClick={paintOver} type="button">{COPY.paintOver}</button> : null}
         {sureFaults.length ? <ul className="space-y-1">{sureFaults.map(renderRow)}</ul> : null}
+        {!isClean && old?.hasManualFoldHint && isRepaired(settings, 'lines') ? <div className="mt-3 px-3">
+          <p className="text-[12px] leading-4 text-secondary" role="status">{COPY.foldOnFace}</p>
+          <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mt-2 bg-button-fill`} disabled={!canKeep} onClick={keepAndHeal} type="button">{COPY.paintOver}</button>
+        </div> : null}
         {optionalFaults.length ? <>
           <p className="mb-2 mt-3 px-3 text-[12px] leading-4 text-secondary">{COPY.tryAnyway}</p>
           <ul className="space-y-1">{optionalFaults.map(renderRow)}</ul>
