@@ -79,3 +79,10 @@ it('tries a refused copy again by itself, says so meanwhile, and falls silent on
   expect(stored.get('photo')).toBe(1);
   expect(late.at(-1)).toEqual([]);
 });
+
+it('says that a copy is late even while its write hangs', async () => {
+  const { change, late } = app({ writeMs: 60_000 });
+  change('photo');
+  await vi.advanceTimersByTimeAsync(COPY_LATE_MS);
+  expect(late.at(-1)).toEqual(['photo']);
+});

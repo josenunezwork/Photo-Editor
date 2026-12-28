@@ -47,6 +47,7 @@ export function createRecoveryCopySchedule({ unstored, deferMs, write, tellLate 
 }): RecoveryCopySchedule {
   const waiting = new Map<string, Waiting>();
   let timer = null as ReturnType<typeof setTimeout> | null;
+  let lateTimer = null as ReturnType<typeof setTimeout> | null;
   let writing = false;
   let hurried = false;
   let stopped = false;
@@ -76,9 +77,12 @@ export function createRecoveryCopySchedule({ unstored, deferMs, write, tellLate 
     timer = stopped ? null : setTimeout(run, Math.max(0, ms));
   };
 
+  /** Wakes itself for the next photo to become late: a write that hangs answers nobody, and then this is all that speaks. */
   const sayWhatIsLate = (): void => {
-    const now = Date.now();
+    const now = Date.now(), rest = [...waiting.values()].map(({ since }) => since + COPY_LATE_MS - now).filter((ms) => ms > 0);
     tellLate([...waiting].filter(([, { since }]) => now - since >= COPY_LATE_MS).map(([tabId]) => tabId));
+    if (lateTimer !== null) clearTimeout(lateTimer);
+    lateTimer = stopped || rest.length === 0 ? null : setTimeout(() => { read(); sayWhatIsLate(); }, Math.min(...rest));
   };
 
   const look = (): void => {
@@ -126,6 +130,10 @@ export function createRecoveryCopySchedule({ unstored, deferMs, write, tellLate 
   return {
     look,
     hurry: () => { hurried = true; look(); },
-    stop: () => { stopped = true; if (timer !== null) clearTimeout(timer); timer = null; },
+    stop: () => {
+      stopped = true;
+      for (const id of [timer, lateTimer]) if (id !== null) clearTimeout(id);
+      timer = lateTimer = null;
+    },
   };
 }
