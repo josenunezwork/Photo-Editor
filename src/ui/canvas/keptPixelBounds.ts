@@ -37,10 +37,20 @@ export function uploadMergedPixels(compositor: Compositor, layerId: string, pixe
 
 /** For pixels just put on a layer: when they fill the frame, nobody has to wait for the graphics card to measure their box. */
 export function noteFullFrame(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
-  const known = keptBy.get(compositor);
-  const texture = known && reachesEverySide(pixels) && compositor.resources.getTexture(layerId);
+  if (keptBy.has(compositor) && reachesEverySide(pixels)) notePhotoFillsFrame(compositor, layerId, pixels);
+}
+
+/** Whether a file is a JPEG, by its own first bytes and not by its name. A JPEG has no transparency: it fills its frame. */
+export async function isJpegFile(file: Blob): Promise<boolean> {
+  const [first, second, third] = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+  return first === 0xff && second === 0xd8 && third === 0xff;
+}
+
+/** For a photo without transparency just put on its layer, so nobody has to wait for the graphics card to measure its box. */
+export function notePhotoFillsFrame(compositor: Compositor, layerId: string, size?: { readonly width: number; readonly height: number }): void {
+  const known = keptBy.get(compositor), texture = known && compositor.resources.getTexture(layerId);
   if (!texture) return;
-  const box = { x: 0, y: 0, w: pixels.width, h: pixels.height };
+  const { height, width } = size ?? texture, box = { x: 0, y: 0, w: width, h: height };
   known.set(layerId, { box, revision: compositor.getSourceRevision(layerId), texture, generation: texture.storageMutationGeneration });
 }
 

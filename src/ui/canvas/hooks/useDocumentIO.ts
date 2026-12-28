@@ -186,6 +186,7 @@ import {
   recoveryCleanupRetryLabel,
 } from '@/ui/canvas/recoverySessionCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import { isJpegFile, notePhotoFillsFrame } from '@/ui/canvas/keptPixelBounds';
 import type { LayerCopyRequest } from '@/ui/canvas/layerCarry';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 import type { BatchOpenFileOptions, DocumentIOActions, DocumentIOPorts, DocumentTabFailureFeedback, FilePickerMode, LifecycleOpenOptions, LoadedProjectLayer, OpenProjectRuntimeOptions, OpenPublicationEffect, RepairOpenOptions } from './documentIoContracts';
@@ -605,7 +606,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : null;
           // Both, because the full size can be decoded first: with its document not yet open, it would be thrown away and
           // the preview kept as if it were the photo.
-          const upgrade = Promise.all([fullResolutionReady, publication]).then(([full, published]) => {
+          const upgrade = Promise.all([fullResolutionReady, publication, isJpegFile(file).catch(() => false)]).then(([full, published, jpeg]) => {
             if (!full) {
               if (!published) return;
               throw new Error(FULL_RESOLUTION_COPY.failed);
@@ -630,6 +631,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               }
               if (full.deepPixels) liveCompositor.uploadDeepPixelsToLayer(full.layerId, full.deepPixels);
               else liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
+              if (jpeg) notePhotoFillsFrame(liveCompositor, full.layerId);
               dirtyRef.current = true;
             } finally {
               full.close();
