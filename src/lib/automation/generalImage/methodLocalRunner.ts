@@ -1706,11 +1706,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const looked = marginTextOutcome.marginTextLeftOut || capExclusionMask !== null ? cleanSource : source;
       const grid = localMethodWorkingSource(looked, LOGO_SIGN_EDGE);
       const logoSign = findLogoSign(grid, resampleAlphaArea(mask, source.width, source.height, grid.width, grid.height));
-      const cornersEmpty = checkSourceCornerZonesEmpty(looked, mask).empty;
+      const corners = checkSourceCornerZonesEmpty(looked, mask);
+      // The corner reading takes any shade for ink, which holds most photos with a fall of light. Only what it says of the
+      // outline is news here: a badge the product's own outline took in.
+      const inOutline = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
       const { markNotCheckedReason: _unasked, ...asked } = receipt;
-      receipt = { ...asked, logoSeen: logoSign ?? (cornersEmpty ? 'none' : 'unsure') };
-      // A folder that shares a logo explains its photos by it: there only a filled corner holds, and the receipt says what was seen.
-      if (!cornersEmpty || logoSign && !validatedMark.setLearnedLogos) return refuse('logo-uncertain');
+      receipt = { ...asked, logoSeen: logoSign ?? (inOutline ? 'unsure' : 'none') };
+      // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and the receipt says what else was seen.
+      if (validatedMark.setLearnedLogos ? !corners.empty : logoSign || inOutline) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
       ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
