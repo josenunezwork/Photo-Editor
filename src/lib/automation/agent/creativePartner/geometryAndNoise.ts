@@ -182,13 +182,12 @@ const SIDE_REASON_RE = /(?:,\s*|\s+)(?:so(?: that)?|since|because|to (?:get rid 
 const SIDE_REASON_BLOCK_RE = /[.!?;,]|\b(?:and|then|but|plus|square|portrait|landscape|widescreen|instagram|monochrome|b&w|bw)\b|\d+\s*[:x×]\s*\d+/u;
 const SIDE_AMOUNT = '(?:a (?:tiny |little )?(?:bit|little|touch|tad)|slightly|some|a lot|much|way)';
 const SIDE_SPACE_FILLER = '(?:off|away|it|some|of|the|a|bit|little|tiny|touch|tad|slightly|lot|much|way|more|extra|empty|space|white|blank|room|area|carpet|floor|wall|background|edges|edge|margins|margin|stuff)';
-const SIDE_CROP_OUT_RE = new RegExp(`^crop out(?: ${SIDE_SPACE_FILLER}){0,10} (?:off(?: of)?|from|at|on|of) (${SIDE_PHRASE})${SIDE_PHOTO_OF}(?: (?:off|out|away))?$`, 'u');
-const SIDE_CROP_PREP_RE = new RegExp(`^(?:crop|trim|cut)(?: (?:the (?:photo|image|picture)|${SIDE_SPACE_FILLER})){0,10} (?:off(?: of)?|from|at|on|of) (${SIDE_PHRASE})${SIDE_PHOTO_OF}(?: (?:off|away))?$`, 'u');
-const SIDE_CROP_DIRECT_RE = new RegExp(`^(?:crop(?: out)?|(?:crop|trim|cut)(?: (?:off|away))?) (${SIDE_PHRASE})${SIDE_PHOTO_OF}(?: (?:off|away))?(?: (?:(?:${SIDE_AMOUNT})(?: more)?|more))?$`, 'u');
+const SIDE_CROP_PREP_RE = new RegExp(`^(?:crop(?: out)?|trim|cut)(?: (?:the (?:photo|image|picture)|${SIDE_SPACE_FILLER})){0,10} (?:off(?: of)?|from|at|on|of) (${SIDE_PHRASE})${SIDE_PHOTO_OF}(?: (?:off|out|away))?$`, 'u');
+const SIDE_CROP_DIRECT_RE = new RegExp(`^(?:crop(?: (?:out|off|away))?|(?:trim|cut)(?: (?:off|away))?) (${SIDE_PHRASE})${SIDE_PHOTO_OF}(?: (?:off|away))?(?: (?:(?:${SIDE_AMOUNT})(?: more)?|more))?$`, 'u');
 const SIDE_TAKE_RE = new RegExp(`^take (?:(?:${SIDE_AMOUNT})(?: of)?(?: (?:the|empty|space|white|blank|extra|room|area|carpet|floor|wall|background|edges|edge|stuff)){0,8} (?:off(?: of)?|from) (${SIDE_PHRASE})|off(?: (?:${SIDE_AMOUNT}) of)? (${SIDE_PHRASE})|(${SIDE_PHRASE}) off(?: (?:${SIDE_AMOUNT}))?)${SIDE_PHOTO_OF}$`, 'u');
 const SIDE_LESS_SPACE_RE = new RegExp(`^(?:(?:${SIDE_AMOUNT}) )?less (?:(?:empty|white|blank|extra) )*(?:space|room|area|background|carpet|floor|wall|margin) (?:on|at|from) (${SIDE_PHRASE})$`, 'u');
 const SIDE_TIGHTER_RE = new RegExp(`^(?:(?:make (?:it |the crop )?|crop (?:it )?)?(?:a )?(?:(?:tiny )?(?:bit|little|touch|tad)|slightly|much|way|a lot) |(?:make )?a |crop (?:it )?)?(?:tighter|closer)(?: crop)? (?:on|at|from) (${SIDE_PHRASE})$`, 'u');
-const TRIM_EDGES_RE = /^trim(?: (?:off|in))?(?: (?:a (?:tiny |little )?(?:bit|little|touch|tad)|some(?: of)?|slightly|much|a lot)(?: (?:off|of))?)? the (?:edges|sides)(?: of (?:it|the (?:photo|image|picture)))?(?: (?:a (?:tiny |little )?(?:bit|little|touch|tad)|slightly|in|off|a lot|much))?$/u;
+const TRIM_EDGES_RE = new RegExp(`^trim(?: (?:off|in))?(?: (?:${SIDE_AMOUNT})(?: (?:off|of))?)? (?:the |all(?: (?:four|4))? )?(?:edges|sides)${SIDE_PHOTO_OF}(?: (?:${SIDE_AMOUNT}|in|off))?$`, 'u');
 
 function readCropSides(text: string, hasLineBreak: boolean): CropIntentV1 | null {
   if (!text) return null;
@@ -200,7 +199,7 @@ function readCropSides(text: string, hasLineBreak: boolean): CropIntentV1 | null
   const large = /\b(?:much|way|a lot|far)\b/u.test(core);
   const small = /\b(?:a (?:tiny |little )?(?:bit|little|touch|tad)|slightly|some)\b/u.test(core);
   if (TRIM_EDGES_RE.test(core)) return { kind: 'sides', left: true, top: true, right: true, bottom: true, scale: large ? 'large' : 'small' };
-  const match = SIDE_CROP_OUT_RE.exec(core) ?? SIDE_CROP_PREP_RE.exec(core) ?? SIDE_CROP_DIRECT_RE.exec(core)
+  const match = SIDE_CROP_PREP_RE.exec(core) ?? SIDE_CROP_DIRECT_RE.exec(core)
     ?? SIDE_TAKE_RE.exec(core) ?? SIDE_LESS_SPACE_RE.exec(core) ?? SIDE_TIGHTER_RE.exec(core);
   const sides = match?.slice(1).find(Boolean);
   if (!sides) return null;
@@ -333,7 +332,19 @@ export function applyCropIntentV1(
     return { operation: { ...base, ...free }, support: 'executable' };
   }
 
+  // A free side crop carries aspectWidth/Height = 0 so follow-up "more"/"less" moves only the active side(s).
+  const isSideCrop = Boolean(currentCrop && currentCrop.aspectWidth === 0 && currentCrop.aspectHeight === 0
+    && outputSquarePixels === 0 && !currentCrop.outputHeightPixels
+    && (cur.x > 0 || cur.y > 0 || cur.x + cur.w < source.width || cur.y + cur.h < source.height));
+
   if (intent.kind === 'tighter') {
+    if (isSideCrop) {
+      return applyCropIntentV1({
+        kind: 'sides',
+        left: cur.x > 0, top: cur.y > 0, right: cur.x + cur.w < source.width, bottom: cur.y + cur.h < source.height,
+        scale: intent.scale,
+      }, source, currentCrop, subjectBounds);
+    }
     const factor = intent.scale === 'small' ? 0.9 : intent.scale === 'large' ? 0.72 : 0.82;
     const aw = cur.aspectWidth > 0 && cur.aspectHeight > 0 ? cur.aspectWidth : cur.w;
     const ah = cur.aspectWidth > 0 && cur.aspectHeight > 0 ? cur.aspectHeight : cur.h;
@@ -397,7 +408,7 @@ export function applyCropIntentV1(
     ? source.height
     : Math.max(1, Math.min(source.height, Math.round(source.width / aspect)));
 
-  if (cur.w < maxW - 1 || cur.h < maxH - 1) {
+  if (!isSideCrop && (cur.w < maxW - 1 || cur.h < maxH - 1)) {
     let w = Math.min(maxW, Math.max(cur.w + 1, Math.round(cur.w * factor)));
     const h = Math.min(maxH, Math.max(cur.h + 1, Math.round(w / aspect)));
     w = Math.min(maxW, Math.round(h * aspect));
@@ -411,8 +422,8 @@ export function applyCropIntentV1(
 
   if (outputSquarePixels > 0 && currentCrop) return { operation: currentCrop, support: 'executable' };
 
-  // Already at maximum size for that aspect ratio: relax the active crop insets outward so "wider"
-  // visibly opens the frame rather than stalling at the aspect boundary.
+  // Already at maximum size for that aspect ratio (or a free side crop): relax the active crop insets outward
+  // so "wider" / "less" visibly opens the frame rather than stalling or wiping out a two-side cut.
   const relax = intent.scale === 'small' ? 0.65 : intent.scale === 'large' ? 0.25 : 0.5;
   const left = Math.floor(cur.x * relax);
   const right = Math.floor((source.width - cur.x - cur.w) * relax);
@@ -421,7 +432,8 @@ export function applyCropIntentV1(
   const w = Math.max(1, source.width - left - right);
   const h = Math.max(1, source.height - top - bottom);
   const reduced = reduceAspectRatioV1(w, h);
-  const nextOp = cropOperationFromRectV1(source, { x: left, y: top, w, h }, reduced.aspectWidth, reduced.aspectHeight);
+  const baseOp = cropOperationFromRectV1(source, { x: left, y: top, w, h }, reduced.aspectWidth, reduced.aspectHeight);
+  const nextOp = isSideCrop ? { ...baseOp, aspectWidth: 0, aspectHeight: 0 } : baseOp;
   const nextIsFull = nextOp.leftPixels === 0 && nextOp.topPixels === 0 && nextOp.rightPixels === 0 && nextOp.bottomPixels === 0;
   return { operation: nextOp, support: 'executable', ...(nextIsFull ? { remove: true } : {}) };
 }

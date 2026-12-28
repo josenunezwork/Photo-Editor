@@ -99,6 +99,21 @@ describe('side-crop reading and application', () => {
 
     const blocked = applyCropIntentV1(readCropIntentV1('crop a little off the left side')!, SOURCE, null, { x: 10, y: 100, width: 500, height: 500 });
     expect(blocked).toEqual({ operation: null, support: 'guided' });
+
+    // Follow-up "more" / "less" after a side crop moves only the cropped side(s), while aspect crops stay locked.
+    const moreLeft = applyCropIntentV1({ kind: 'tighter', scale: 'normal' }, SOURCE, leftSmall.operation, null);
+    expect(moreLeft.operation).toMatchObject({ leftPixels: 218, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 });
+    const topRight = applyCropIntentV1(readCropIntentV1('crop the top right')!, SOURCE, null, null);
+    const lessTopRight = applyCropIntentV1({ kind: 'wider', scale: 'normal' }, SOURCE, topRight.operation, null);
+    expect(lessTopRight.operation).toMatchObject({ leftPixels: 0, topPixels: 60, rightPixels: 75, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 });
+    expect(lessTopRight.remove).toBeUndefined();
+    const moreTopRight = applyCropIntentV1({ kind: 'tighter', scale: 'small' }, SOURCE, lessTopRight.operation, null);
+    expect(moreTopRight.operation).toMatchObject({ leftPixels: 0, topPixels: 119, rightPixels: 149, bottomPixels: 0, aspectWidth: 0, aspectHeight: 0 });
+    const aspectCrop = applyCropIntentV1(readCropIntentV1('crop to 4:5')!, SOURCE, null, null);
+    const tighterAspect = applyCropIntentV1({ kind: 'tighter', scale: 'normal' }, SOURCE, aspectCrop.operation, null);
+    expect(tighterAspect.operation).toMatchObject({ aspectWidth: 4, aspectHeight: 5 });
+    expect(tighterAspect.operation!.topPixels).toBeGreaterThan(0);
+    expect(tighterAspect.operation!.bottomPixels).toBeGreaterThan(0);
   });
 
   it('keeps compound side-crop wishes in one draft and replies plain Cropped on standard photo sizes', () => {
