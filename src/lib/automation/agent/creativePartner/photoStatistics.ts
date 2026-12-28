@@ -67,6 +67,10 @@ export type FaultEvidence = Readonly<{
   upperLight: number;
   /** How much of the photo has a channel that is cut off. */
   cutOffShare: number;
+  /** How much of it is cut off in all three channels: only there is something lost. Pale blue paper has its blue at the top and keeps its drawing. */
+  lostShare?: number;
+  /** How much of it lies just below the top: in a photo with the right light the tones run out there, with too much light they are piled up at the top. */
+  nearlyCutOffShare?: number;
   /** How much of the photo is white paper in a light with a color: its green is at the top, and red or blue is cut off. A blue sky has less green. */
   paperShare?: number;
   /** Red, green and blue of the darkest things, each for itself, in linear light: haze lies there alone, and shows its color. */

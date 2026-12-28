@@ -156,6 +156,18 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(readMeasuredWish('it’s a bit too bright', paper)).toBeNull();
   });
 
+  it('darkens for “fix this photo” only where light is lost, not pale blue paper or a light curtain that runs out into white', () => {
+    const size = { width: 96, height: 96 }, enhanced = (middle: (x: number) => readonly [number, number, number], light = 1) => {
+      const data = new Uint8Array(96 * 96 * 4), lit = (v: number) => toByte(Math.min(1, light * toLight(v / 255)));
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) data.set([...(y > 20 && y < 76 && x > 20 && x < 76 ? middle(x).map(lit) : [1, 1, 1].map(() => lit(10 + (x % 8) * 16))), 255], (y * 96 + x) * 4);
+      return enhancePhoto(withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!, 'all');
+    };
+    const curtain = (x: number) => { const v = Math.min(255, 238 + Math.round((x - 20) / 2)); return [v, v, v] as const; };
+    expect(enhanced(() => [228, 255, 254])).toEqual([]);
+    expect(enhanced(curtain)).toEqual([]);
+    expect(enhanced(curtain, 1.8)).toEqual([expect.objectContaining({ kind: 'curves' })]);
+  });
+
   it('finds the side that lies in shade, and none in even light', async () => {
     for (const words of ['one side is too dark', 'One side is too drak']) expect(readMeasuredWish(words)).toBe('even');
     expect(readMeasuredWish('the light side is too dark')).toBeNull();

@@ -4,7 +4,7 @@ import { withoutCast } from './faultsTogether';
 import { measuredEnhancement, stopsToWhite, veilOf } from './measuredEnhancement';
 import { castOperation } from './namedProblems';
 import { autoCorrection, linearToSrgbUnit } from './photoCorrection';
-import { linear, type AutoCorrectionKind, type PhotoStatistics } from './photoStatistics';
+import { linear, type AutoCorrectionKind, type FaultEvidence, type PhotoStatistics } from './photoStatistics';
 
 /** So many stops short of white, and a well lit photo lacks light. Beyond the second it is black yarn or a night, not a dark photo. */
 const LACKS_LIGHT = [0.5, 3.6] as const;
@@ -18,6 +18,12 @@ const HAZE = 0.06, HAZE_STOPS = [0.18, 0.83] as const;
 const HAZE_IN_THE_DARK = 0.09;
 /** So much of the photo is cut off when too much light fell on it. */
 const TOO_MUCH_LIGHT = 0.09;
+/** With at least this much of it cut off in all three channels; in one alone it is the color of paper or of a lamp behind a thing. */
+const LEAST_LOST = 0.005;
+
+/** Too much light piles the lightest things up at the top. Where more of them lie just below it than at it, the photo is light and has its drawing. */
+const hasTooMuchLight = ({ cutOffShare, lostShare = 1, nearlyCutOffShare = 0 }: FaultEvidence): boolean =>
+  cutOffShare > TOO_MUCH_LIGHT && lostShare >= LEAST_LOST && cutOffShare >= nearlyCutOffShare;
 
 /** The darkest and the lightest things as they are with so much more light: Ask gives light before it bends the tones. */
 function withLight(stats: PhotoStatistics, stops: number): PhotoStatistics {
@@ -47,7 +53,7 @@ function cureUnnamedFaults(stats: PhotoStatistics, kind: AutoCorrectionKind): re
     return [...color, { kind: 'exposure', exposureMilliEv: Math.round(stops * 1000) }, ...haze];
   }
   // White that runs out of the frame may be meant: a backdrop, a page, snow. Only the person can say that it is too bright.
-  if (!cast && seen.cutOffShare > TOO_MUCH_LIGHT && !stats.standsOnWhite && !stats.draftBendsTones && !leansToAColor(stats)) return measuredEnhancement(stats, 'dim');
+  if (!cast && hasTooMuchLight(seen) && !stats.standsOnWhite && !stats.draftBendsTones && !leansToAColor(stats)) return measuredEnhancement(stats, 'dim');
   return color;
 }
 
