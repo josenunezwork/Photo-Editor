@@ -13,6 +13,7 @@ import { findSoftness } from './findSoftness';
 import { findStains } from './findStains';
 import { findWaterStains } from './findWaterStains';
 import { findTorn, mendTorn } from './findTorn';
+import { isThing } from './isThing';
 import { mendLines } from './mendLines';
 import { mendStainRims } from './mendStainRims';
 import { mendSpecks } from './mendSpecks';
@@ -163,7 +164,7 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
   const isDamagedSoFar = others || isPlainlyDusty || isScratched;
   const isTaken = (line: FoundLine): boolean => (hasScratch && !line.isFold ? line.weighed >= LINE.weighed || (line.among >= LINE.amongShort && lengthOf(line.points) < LINE.short * Math.max(look.width, look.height)) : line.certainty >= LINE.besideDamage && !(isDamagedSoFar && isDoubtful(line))) || (hasScratch && Boolean(line.isDeep) && line.certainty >= DEEP_SURE);
-  const taken = all.filter(isTaken);
+  const taken = all.filter((line) => isTaken(line) && (line.isFold || !isThing(look, line)));
   // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them, with its scratches bridged.
   const bridged = hasScratch ? bridgeLines(look, taken) : look, ownDust = hasScratch ? findDust(bridged, up) : [], isDusty = isPlainlyDusty || ownDust.filter(({ score }) => score === 1).length >= DUSTY.onScratched, isDamaged = isDamagedSoFar || isDusty;
   // Its hairs are found by another look, and what is known already is left out.

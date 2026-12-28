@@ -1,0 +1,31 @@
+import type { FoundLine } from './findLines';
+import type { RestoreImage } from './restoreTypes';
+
+/** Where the photo beside a line is read, from its edge on, in pixels of the picture looked at, and how far off its way its own middle may lie. */
+const BESIDE = [4, 5.5, 7, 8.5] as const;
+const OFF = [-1.5, -0.75, 0, 0.75, 1.5] as const;
+/** A scratch goes down to the paper. What is darker than this is none. */
+const PAPER = 90;
+/** One side of an edge is lighter by so many levels, and lighter at all on such a part of its way. Beside 146 scratches it is so four times. */
+const STEP = 10;
+const ALL_ALONG = 0.58;
+/** A line surer than this is a scratch that happens to run beside an edge. */
+const SURE = 0.45;
+
+const middleOf = (values: readonly number[]): number => values.slice().sort((a, b) => a - b)[values.length >> 1] ?? 0;
+
+/** Whether a line is the edge or the shine of a thing in the photo: it has another picture on each side, or is darker than paper ever is. */
+export function isThing({ width, height, data }: RestoreImage, { points, halfWidth, certainty }: FoundLine): boolean {
+  const lightAt = (x: number, y: number): number => { const at = (Math.max(0, Math.min(height - 1, Math.floor(y))) * width + Math.max(0, Math.min(width - 1, Math.floor(x)))) * 4; return (data[at]! + data[at + 1]! + data[at + 2]!) / 3; };
+  const own: number[] = [], steps: number[] = [];
+  points.slice(1).forEach((to, i) => {
+    const from = points[i]!, far = Math.hypot(to.x - from.x, to.y - from.y) || 1, dx = (to.x - from.x) / far, dy = (to.y - from.y) / far;
+    for (let t = 0; t < far; t += 2) {
+      const x = from.x + dx * t + 0.5, y = from.y + dy * t + 0.5, side = (to: 1 | -1): number => BESIDE.reduce((sum, off) => sum + lightAt(x - dy * to * (halfWidth + off), y + dx * to * (halfWidth + off)), 0) / BESIDE.length;
+      own.push(Math.max(...OFF.map((off) => lightAt(x - dy * off, y + dx * off))));
+      steps.push(side(1) - side(-1));
+    }
+  });
+  const step = middleOf(steps), along = steps.filter((value) => Math.sign(value) === Math.sign(step) && Math.abs(value) > STEP / 2).length;
+  return middleOf(own) < PAPER || (certainty < SURE && Math.abs(step) >= STEP && along >= ALL_ALONG * steps.length);
+}
