@@ -3,10 +3,11 @@ import { basename, extname, join, resolve } from 'node:path';
 import { applyHandStrokeAdjustment, type StoredHandStrokeEntry } from '@/lib/hand/adjustEntry';
 import { HAND_FAULTS, parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
 import { drawPlaces } from '@/lib/hand/drawPlaces';
-import { compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
+import { changedPlaces, compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
+import { lookAgain } from '@/lib/hand/lookAgain';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
-import { strokePicked } from '@/lib/hand/pickPlace';
+import { isClosed, strokePicked } from '@/lib/hand/pickPlace';
 import { playHand, type HandWork } from '@/lib/hand/play';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto } from '@/lib/hand/snapPath';
@@ -18,14 +19,15 @@ import {
 } from './io';
 import { strokeLike } from '@/lib/hand/likePlace';
 import { ports } from './ports';
+import { faultWished } from './wish';
 
 const USAGE = [
   'hand — retouch one photo file by hand (PNG, JPEG, WebP, TIFF in and out; points match "seen")',
-  '  guide                                                              instructions and one example per tool',
+  '  guide [PHOTO ["WISH"]] [--out-dir FOLDER]                            instructions; with a photo also its picture, with numbers where the app finds what WISH means',
   '  look PHOTO [--out FILE | --out-dir FOLDER] [--box x,y,w,h] [--draft[=FILE]] [--compare] [--at x,y ...] [--seen JSON]',
-  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow) and numbers the places',
-  '  play PHOTO PLAN.json --out RESULT [--sheet[=FILE]] [--paint FILE.png]',
-  '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet[=FILE]] [--paint FILE.png]',
+  '  look PHOTO --find KIND [--out FILE | --out-dir FOLDER]              the app looks for KIND (stain, dark face, missing shadow, lost color, thin line) and numbers the places',
+  '  play PHOTO PLAN.json --out RESULT [--sheet=FILE] [--paint FILE.png]     PLAN.json or the plan itself; always writes RESULT.sheet.jpg, before beside after',
+  '  adjust RESULT --stroke N (--strength 0..1 | --off | --on | --redo PART.json) [--sheet=FILE] [--paint FILE.png]',
 ].join('\n');
 
 interface SidecarState {
@@ -249,15 +251,15 @@ function assertWritableAuxiliary(
   if (!stat.isFile() || recordedSize !== stat.size) refuseExisting(targetPath);
 }
 
-function resolveOptionalPaths(outPath: string, flags: Map<string, string | true>): { readonly sheetPath?: string; readonly paintPath?: string } {
+function resolveOptionalPaths(outPath: string, flags: Map<string, string | true>): { readonly sheetPath: string; readonly paintPath?: string } {
   const sheetFlag = flags.get('--sheet');
   const paintFlag = flags.get('--paint');
-  const sheetPath = sheetFlag !== undefined ? (typeof sheetFlag === 'string' ? sheetFlag : defaultSheetPath(outPath)) : undefined;
+  const sheetPath = typeof sheetFlag === 'string' ? sheetFlag : defaultSheetPath(outPath);
   const paintPath = typeof paintFlag === 'string' ? paintFlag : undefined;
-  if (sheetPath && paintPath && resolve(sheetPath) === resolve(paintPath)) {
+  if (paintPath && resolve(sheetPath) === resolve(paintPath)) {
     stop('--sheet and --paint must use different file paths.');
   }
-  return { ...(sheetPath ? { sheetPath } : {}), ...(paintPath ? { paintPath } : {}) };
+  return { sheetPath, ...(paintPath ? { paintPath } : {}) };
 }
 
 async function replayEntries(
@@ -290,6 +292,11 @@ async function replayEntries(
       }));
     },
   });
+  works.forEach((work, i) => {
+    if (!work.report.done || (onlyReportIndex !== undefined ? onlyReportIndex !== i : i < reportFromIndex)) return;
+    const check = lookAgain(photo, now, parsed.plan.strokes[i]!, work);
+    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : 'Nothing stands out. Right place in the sheet? Then you are done.' }));
+  });
   return { now, strokes: parsed.plan.strokes, works, strengths };
 }
 
@@ -305,8 +312,8 @@ async function writeOptionalOutputs(
 ): Promise<Record<string, number>> {
   const written: Record<string, number> = {};
   if (paths.sheetPath) {
-    const crops = riskCrops(photo, now, strokes, works, { limit: 6, cropSize: 192, ...(onlyStrokes ? { onlyStrokes } : {}) });
-    const sheet = composeRiskSheet(crops);
+    const crops = riskCrops(photo, now, strokes, works, { limit: 4, cropSize: 192, ...(onlyStrokes ? { onlyStrokes } : {}) });
+    const sheet = composeRiskSheet(crops, changedPlaces(photo, now, onlyStrokes ? onlyStrokes.map((i) => works[i]!) : works));
     if (sheet) {
       await saveHandImage(paths.sheetPath, sheet.width, sheet.height, sheet.pixels, { quality: 92 });
       written[resolve(paths.sheetPath)] = statSync(paths.sheetPath).size;
@@ -463,10 +470,10 @@ async function runLook(
   const subject = draft ?? before;
   let seen: HandSeen;
   if (target !== '-') {
-    const places = find && await offerPlaces(subject, find, faces), plain = lookAt(subject, box), looked = places ? drawPlaces(plain, places, find !== 'missing shadow') : plain;
+    const places = find && await offerPlaces(subject, find, faces), plain = lookAt(subject, box), looked = places ? drawPlaces(plain, places, isClosed(find!)) : plain;
     seen = looked.seen;
     await saveHandImage(target, ...looked.seen.size, looked.pixels, { quality: 92 });
-    if (places) { log(JSON.stringify({ look: target, find, places: places.length, next: places.length ? `Take the number of the right place. Then play {"strokes": [{"what": "${find}", "pick": NUMBER}]} and outline nothing yourself: the app measured this outline and its light in the photo.` : 'Nothing found; outline the place yourself.' })); return; }
+    if (places) { log(JSON.stringify({ look: target, find, places: places.length, seen, next: places.length ? `Read this picture. Is one of the numbers right? Then play '{"strokes": [{"what": "${find}", "pick": NUMBER${find === 'lost color' ? ', "color": "#rrggbb"' : ''}}]}' and outline nothing yourself${find === 'lost color' ? '; "color" only for a whole thing' : ''}.${find === 'thin line' ? ' A line that is drawn in pieces takes one stroke for each of its numbers.' : ''} None of them? Place the stroke yourself, with "seen" as it stands here.` : `The app found no ${find}. Read this picture and place the stroke yourself, with "seen" as it stands here.` })); return; }
   } else {
     seen = lookSeen(subject, box);
   }
@@ -642,8 +649,13 @@ export async function runHandCli(argv: readonly string[], options: { readonly lo
   const log = options.log ?? ((line: string) => console.log(line));
   const [task, ...rawRest] = argv;
   if (!task || task === '--help' || task === '-h') { log(USAGE); return; }
-  if (task === 'guide') { log(CLI_HAND_GUIDE); return; }
   const { positional, flags, atValues } = parseArgs(rawRest);
+  if (task === 'guide') {
+    log(CLI_HAND_GUIDE);
+    const [photo, wish] = positional, fault = wish === undefined ? null : faultWished(wish);
+    if (photo) await runLook([photo], fault ? new Map([...flags, ['--find', fault]]) : flags, atValues, log);
+    return;
+  }
   if (task === 'look') { await runLook(positional, flags, atValues, log); return; }
   if (task === 'play') { await runPlay(positional, flags, log); return; }
   if (task === 'adjust') { await runAdjust(positional, flags, log); return; }
