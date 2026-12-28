@@ -1,6 +1,5 @@
 /** Canvas-owned, transient WebGL host for local Creative Studio review artifacts. */
 import type { Compositor, DocumentResourceResidencyWitnessV1 } from '@/engine/Compositor';
-import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { Document } from '@/model/Document';
 import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
@@ -230,10 +229,11 @@ async function digestPreparedLayerPixels(
   }), AUTOMATION_CORE_BUDGETS.parser, { domain: 'creative-studio-prepared-layer-witness-v1' });
 }
 
+/** The evidence reader takes plain RGBA8 only; an exported PNG leaves alpha out where a picture has none. */
 async function pngBytes(width: number, height: number, data: Uint8Array): Promise<Readonly<{ blob: Blob; bytes: Uint8Array }>> {
-  const blob = await encodePixelsToBlob({ width, height, data }, { format: 'png' });
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  return frozen({ blob, bytes });
+  const { encodeExactPngInWorker } = await import('@/lib/export/encoderWorker');
+  const bytes = await encodeExactPngInWorker({ width, height, data });
+  return frozen({ blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }), bytes });
 }
 
 /**

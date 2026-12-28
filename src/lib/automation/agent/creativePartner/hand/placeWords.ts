@@ -1,3 +1,4 @@
+import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { stripConversationalEdgesV1 as strip } from '@/lib/command/requestNormalizer';
 import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 
@@ -28,11 +29,11 @@ function faultOf(said: string): HandFault | null {
 /**
  * The one fault a wish names, for a person who clicks the place on the photo. Wider than `faultIn`, which a model reads
  * with: "there is a spot on the wall" counts here. A wish that also asks for something else goes its usual way, since a
- * click would do only half of it.
+ * click would do only half of it, and so does one for scratches all over: Restore Old Photo mends those in one go.
  */
 export function placeNamed(words: string): HandFault | null {
   const said = strip(words).toLowerCase();
-  if (!said || said.length > 200) return null;
+  if (!said || said.length > 200 || isOldPhotoRequest(said)) return null;
   let fault: HandFault | null = null;
   for (const part of said.split(/[.!?;]+\s*|,? (?:and|then|but|so|because) |, /u)) {
     if (!part) continue;
