@@ -251,9 +251,13 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
       // the set's light, or stays as it is and is named. Asked for the background alone, a person looks at the cut itself.
       if (replace && wants.has('light')) {
         replace = false;
-        if (!operations.length) return { operations, fill: null, unable: found ?? 'background' };
+        if (!operations.length || read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };
       } else if (replace) operations = [];
-      if ((paper || replace) && !wants.has('background')) { paper = null; replace = false; if (found && (read?.paper || !operations.length)) unable = found; }
+      if ((paper || replace) && !wants.has('background')) {
+        paper = null; replace = false;
+        if (read?.paper) return { operations: [], fill: null, unable: found ?? 'background' };
+        if (found && !operations.length) unable = found;
+      }
     }
     // The new backdrop is drawn in the set's own color, so nothing may be laid over it afterwards.
     // Cutting a photo out centers it, so that is done to its frame only where the frame is off as well.

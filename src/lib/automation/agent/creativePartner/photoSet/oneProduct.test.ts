@@ -6,15 +6,18 @@ import { matchSet, type SetMatch } from './consistencyMatch';
 import { compileSetPhotoOperations } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
+import { productLight } from './productLight';
 import { glintOf } from './productOutline';
 
 type Rgb = readonly [number, number, number];
-interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
+interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly stops?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
 const SIDE = 320, PAPER: Rgb = [228, 228, 228];
+const linearOf = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const srgbOf = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
 
 /** A jug with a spout on one side, dark at its foot, on plain paper; then the light over all of it. */
-function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, turn = 0, body = [176, 92, 60], wide = 0.2 }: Shot) {
-  const data = new Uint8Array(SIDE * SIDE * 4), cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), parts = [0.25, 0.75];
+function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, stops = 0, turn = 0, body = [176, 92, 60], wide = 0.2 }: Shot) {
+  const data = new Uint8Array(SIDE * SIDE * 4), cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), parts = [0.25, 0.75], gain = 2 ** stops;
   for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) {
     const sum = [0, 0, 0];
     for (const px of parts) for (const py of parts) {
@@ -23,7 +26,10 @@ function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, turn = 0, body =
       const color = inside ? body.map(value => value * (1.15 - 0.9 * (dy + 0.3) - 0.4 * Math.abs(dx))) : paper;
       color.forEach((value, c) => { sum[c]! += value / 4; });
     }
-    sum.forEach((value, c) => { data[(y * SIDE + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(((value / 255 - 0.5) * contrast + 0.5) * 255 * cast[c]!))); });
+    sum.forEach((value, c) => {
+      const lit = stops ? srgbOf(Math.min(1, linearOf(Math.min(255, value)) * gain)) : value;
+      data[(y * SIDE + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(((lit / 255 - 0.5) * contrast + 0.5) * 255 * cast[c]!)));
+    });
     data[(y * SIDE + x) * 4 + 3] = 255;
   }
   const photo = { width: SIDE, height: SIDE, data };
@@ -112,4 +118,33 @@ it('leaves the hard shadow of a gray product out of its size and place, even whe
   expect(cropped).toBe(false);
   expect(Math.abs(framing!.x - 0.5)).toBeLessThan(0.015);
   expect(Math.abs(framing!.fill - 0.5)).toBeLessThan(0.03);
+});
+
+it('keeps contrast steady on another matching gray paper, and never darkens a backdrop it cannot redraw', () => {
+  const shiftPaper = (paper: Rgb, stops: number) => paper.map(c => Math.round(srgbOf(Math.min(1, linearOf(c) * 2 ** stops)))) as unknown as Rgb;
+  for (const [basePaper, stops] of [[[242, 242, 240] as Rgb, -0.35], [[230, 230, 230] as Rgb, 0.25]] as const) {
+    const usual = shoot({ paper: basePaper, stops }), gray = shoot({ paper: shiftPaper(basePaper, stops) });
+    const photos: ConsistencyPhoto[] = [usual, usual, usual, gray].map((measurement, i) => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement }));
+
+    const full = matchSet(photos, { kind: 'set' }, new Set(['light', 'background', 'size']), 'x', 'x') as SetMatch;
+    const ops = full.intent.photoOperations!.p3!.operations;
+    expect(ops[0]).toMatchObject({ kind: 'crop', redraw: { turnMillidegrees: 0 } });
+    expect(ops.some(({ kind }) => kind === 'brightness-contrast')).toBe(false);
+    const light = ops.find(op => op.kind === 'exposure');
+    expect(light?.kind === 'exposure' && Math.abs(light.exposureMilliEv - stops * 1000)).toBeLessThan(35);
+
+    const lightOnly = matchSet(photos, { kind: 'set' }, new Set(['light']), 'x', 'x');
+    expect('none' in lightOnly && lightOnly.none).toBe('alike');
+    expect(lightOnly.leftOut).toEqual([{ refId: 'p3', kind: 'background' }]);
+
+    const rough = matchSet(photos.map((p, i) => i === 3 ? { ...p, measurement: { ...p.measurement, smooth: false } } : p), { kind: 'set' }, new Set(['light', 'background', 'size']), 'x', 'x');
+    expect('none' in rough && rough.none).toBe('alike');
+    expect(rough.leftOut).toEqual([{ refId: 'p3', kind: 'background' }]);
+  }
+
+  // Minor shading drift on matching paper stays untouched instead of triggering a backdrop redraw.
+  const tones: Rgb[] = [[168, 170, 172], [184, 186, 188], [198, 200, 202], [212, 214, 216], [224, 226, 228], [236, 238, 240]];
+  const paper: Rgb = [235, 235, 235];
+  const drifted = tones.map(rgb => rgb.map(c => Math.min(255, srgbOf(linearOf(c) * 2 ** 0.08))) as unknown as Rgb);
+  expect(productLight({ tones: drifted, paper }, { tones, paper }, [], false)).toMatchObject({ operations: [], paper: false, beyond: false });
 });
