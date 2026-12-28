@@ -624,6 +624,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/overlay/matchColorCube.worker.ts',
     'src/ui/canvas/overlay/matchColorCubeWorkerClient.ts',
   ],
+  // A product's outline drawn on the photo's own edge: the worker that runs a look over a project loads it with its first outline.
+  'menu-rare-outline-edge': [
+    'src/lib/marketplace/outlineAtFullSize.ts',
+  ],
   // Strip-wise composite readback shared by heavy preview windows so none pulls in menu-rare-seen-photo.
   'menu-rare-read-strips': [
     'src/ui/canvas/readCompositeStrips.ts',

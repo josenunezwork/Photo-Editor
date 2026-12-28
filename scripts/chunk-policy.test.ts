@@ -769,7 +769,6 @@ const METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/methodUnavailable.ts',
   'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/cornerGraphic.ts',
-  'src/lib/marketplace/outlineAtFullSize.ts',
   'src/lib/marketplace/outlineFault.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
