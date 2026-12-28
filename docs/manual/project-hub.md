@@ -208,6 +208,8 @@ in Settings) lets you pick a folder once. While the app is open, every changed p
 Projects screen says when that last happened, or what is in the way. The app also looks at the copies again when it starts and in
 quiet times, and copies again what is missing or damaged. If a photo is empty, cannot be read or does not open any more, its earlier
 copy stays, and the line says so. Several computers can use one folder; each keeps copies of its own.
+A photo changed in another app is copied when this app may read it. If the app is closed in the middle, copying goes on later where
+it stopped. If the drive does not answer, the line says so after a few seconds, and copying is tried again later.
 
 **Bring Back Projects…** in the same window adds the projects from that folder again, also on another Mac or after the browser's
 data was cleared. They come in beside the projects you have; nothing is replaced. A deleted project's copy stays in the folder until

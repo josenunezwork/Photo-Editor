@@ -22,6 +22,7 @@ const PROJECTS = 'Projects';
 const PHOTOS = 'Photos';
 const FORMAT = 'gates-project-copy';
 const VERSION = 1;
+const MARK = JSON.stringify({ format: MARK_FORMAT, version: VERSION });
 const COPY_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const PHOTO_FILE = /^[0-9a-f]{64}(?:\.[a-z0-9]{1,12})?$/u;
 
@@ -110,15 +111,18 @@ async function existingFolder(parent: FileSystemDirectoryHandle, signal?: AbortS
   }
 }
 
-async function readMark(directory: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<'ours' | 'cut' | 'none'> {
+/** `cut`: only the beginning of our mark. `foreign`: the person's own file under that name, which is never written over. */
+async function readMark(directory: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<'ours' | 'cut' | 'missing' | 'foreign'> {
   try {
     const file = await fileIn(directory, MARK_FILE, signal);
-    if (!file || file.size >= 4096) return 'none';
-    const mark: unknown = JSON.parse(await answered(file.text(), signal));
-    return isRecord(mark) && mark.format === MARK_FORMAT ? 'ours' : 'none';
+    if (!file) return 'missing';
+    if (file.size >= 4096) return 'foreign';
+    const text = await answered(file.text(), signal);
+    if (text !== MARK && MARK.startsWith(text)) return 'cut';
+    const mark: unknown = JSON.parse(text);
+    return isRecord(mark) && mark.format === MARK_FORMAT ? 'ours' : 'foreign';
   } catch (error) {
-    if (error instanceof SyntaxError) return 'cut';
-    if (isOtherKind(error)) return 'none';
+    if (error instanceof SyntaxError || isOtherKind(error)) return 'foreign';
     throw error;
   }
 }
@@ -161,21 +165,23 @@ export async function findSafetyCopyFolder(picked: FileSystemDirectoryHandle): P
 }
 
 /**
- * The folder to copy into. One of ours that lost its mark gets it again (`mended`), so its copies are not left behind for a
- * second folder; where there is none, a new one is made under a name that is free.
+ * The folder to copy into. One of ours that lost its mark stays in use, so its copies are not left behind for a second
+ * folder, and gets the mark again (`mended`) unless a file of the person's own has that name. Where there is none, a new
+ * one is made under a name that is free.
  */
 export async function openSafetyCopyFolder(
   picked: FileSystemDirectoryHandle, readMe: string, signal?: AbortSignal,
 ): Promise<SafetyCopyFolder & { readonly mended: boolean }> {
   let root = await markedFolderIn(picked, signal);
   const unmarked = root ? null : await unmarkedFolderIn(picked, signal);
-  if (unmarked) await writeMark(unmarked, signal);
+  const mended = unmarked !== null && await readMark(unmarked, signal) !== 'foreign';
+  if (mended) await writeMark(unmarked, signal);
   root ??= unmarked ?? await makeOurFolder(picked, readMe, signal);
-  return { projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended: unmarked !== null };
+  return { projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended };
 }
 
 const writeMark = (root: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<void> =>
-  writeWhole(root, MARK_FILE, new TextEncoder().encode(JSON.stringify({ format: MARK_FORMAT, version: VERSION })), signal);
+  writeWhole(root, MARK_FILE, new TextEncoder().encode(MARK), signal);
 
 async function makeOurFolder(picked: FileSystemDirectoryHandle, readMe: string, signal?: AbortSignal): Promise<FileSystemDirectoryHandle> {
   for (let count = 1; ; count += 1) {
@@ -365,14 +371,18 @@ export async function safetyCopyIds(folder: SafetyCopyFolder): Promise<string[]>
 
 /**
  * Removes earlier states of photos that a newer whole copy has replaced, and answers the ones it had to leave for later.
- * A file that any project's copy still names stays, and nothing goes while one of those copies cannot be read. Copies of
- * deleted projects and of removed photos never come here.
+ * A file that any project's copy still names stays, and nothing goes while one of those copies cannot be read or lies there
+ * under another name, as a sync service leaves it (`x 2.json`, `.x.json.icloud`). Copies of deleted projects and of
+ * removed photos never come here.
  */
 export async function removeReplacedPhotos(folder: SafetyCopyFolder, files: ReadonlySet<string>): Promise<string[]> {
   if (files.size === 0) return [];
   const unused = new Set(files);
   try {
-    for (const id of await safetyCopyIds(folder)) {
+    for (const name of await fileNamesIn(folder.projects, folder.signal)) {
+      if (!/\.json/iu.test(name) || name.endsWith('.crswap')) continue;
+      const id = name.slice(0, -5);
+      if (!name.endsWith('.json') || !COPY_ID.test(id)) return [...files];
       const copy = await readSafetyCopy(folder, id);
       if (!isWholeCopy(copy)) return [...files];
       for (const photo of Object.values(copy.photos)) unused.delete(photo.file);

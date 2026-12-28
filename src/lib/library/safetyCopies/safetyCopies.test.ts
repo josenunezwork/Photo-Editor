@@ -155,6 +155,21 @@ describe('safety copies in a folder', () => {
     expect(own.files.size).toBe(count);
   });
 
+  it("never writes over a person's own file that has the name of the mark", async () => {
+    const own = new Disk();
+    const mark = '/Project Copies/safety-copies.json';
+    for (const [path, text] of [['/Project Copies/Projects/package.json', '{}'], ['/Project Copies/Photos/holiday.txt', 'mine'], [mark, 'my list, not JSON']] as const) own.put(path, text);
+    expect(await findSafetyCopyFolder(own.directory())).toBeNull();
+    await openSafetyCopyFolder(own.directory(), 'Read me');
+    expect(new TextDecoder().decode(own.files.get(mark))).toBe('my list, not JSON');
+    expect(own.files.has('/Project Copies 2/safety-copies.json')).toBe(true);
+    // Also not in our own folder, which is known by its copies and stays in use.
+    await copy(project([photo('a')]), null);
+    disk.put(mark, 'my list, not JSON');
+    expect(await safetyCopyIds(await openSafetyCopyFolder(disk.directory(), 'Read me'))).toHaveLength(1);
+    expect(new TextDecoder().decode(disk.files.get(mark))).toBe('my list, not JSON');
+  });
+
   it('gives its own folder the mark again when that is cut or lost, and makes no second folder', async () => {
     await copy(project([photo('a')]), null);
     const mark = '/Project Copies/safety-copies.json';
@@ -193,6 +208,23 @@ describe('safety copies in a folder', () => {
       expect(known.uncopied, state).toEqual([]);
       expect(new TextDecoder().decode((await readStoredPhoto(folder, (await load(known.copyId!)).photos.a!))!)).toBe('good photo');
     }
+  });
+
+  it('never counts an edited photo as copied by its earlier state', async () => {
+    const first = await copy(project([photo('a')]), null);
+    const [photoFile] = inFolder('/Photos/');
+    const edited = project([photo('a', 'tiles-a2')], 11);
+    pixels.delete('tiles-a2');
+    disk.files.delete(photoFile!);
+    const away = await copy(edited, first);
+    expect(away.uncopied).toMatchObject([{ id: 'a', why: 'unread', copy: 'gone' }]);
+    disk.put(photoFile!, 'one');
+    const back = await copy(edited, away);
+    expect(back.uncopied).toMatchObject([{ id: 'a', why: 'unread', copy: 'kept' }]);
+    pixels.set('tiles-a2', 'one, edited');
+    const last = await copy(edited, back);
+    expect(last.uncopied).toEqual([]);
+    expect(new TextDecoder().decode((await readStoredPhoto(folder, (await load(last.copyId)).photos.a!))!)).toBe('one, edited');
   });
 
   it('goes on after a stop where it was, and takes away what a stopped round replaced', async () => {
@@ -235,6 +267,23 @@ describe('safety copies in a folder', () => {
     expect(stored()).toBe(2);
     disk.files.delete('/Project Copies/Projects/other_device.json');
     expect((await copy(project([photo('a', 'tiles-a2')], 12), second)).replaced).toBeUndefined();
+    expect(stored()).toBe(1);
+  });
+
+  it('deletes no photo while a sync service keeps a project file under another name', async () => {
+    let known = await copy(project([photo('a')]), null);
+    const old = known.photos.a!.file;
+    const names = ['library-project-1_there 2.json', "library-project-1_there (Ann's conflicted copy).JSON", '.library-project-1_there.json.icloud'];
+    for (const [index, name] of names.entries()) {
+      disk.put(`/Project Copies/Projects/${name}`, 'names a photo');
+      known = await copy(project([photo('a', 'tiles-a2')], 11 + index), known);
+      expect(known.replaced, name).toEqual([old]);
+      expect(stored(), name).toBe(2);
+      disk.files.delete(`/Project Copies/Projects/${name}`);
+    }
+    // What the browser leaves of a write that was stopped is no project file.
+    disk.put('/Project Copies/Projects/library-project-1_here.json.crswap', '');
+    expect((await copy(project([photo('a', 'tiles-a2')], 20), known)).replaced).toBeUndefined();
     expect(stored()).toBe(1);
   });
 
