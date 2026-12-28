@@ -19,7 +19,7 @@ const ONLY_ASKS_WHAT = /^(?:what(?:['’]?s| is| are)|why|who|when)\b/iu;
 
 /**
  * The windows of this app that answer a wish and that no program may open: a collage, a calendar, a film. Ask shows them as a
- * button; the person's press opens the window, and nothing happens before it (docs/adr/draft-freefirst.md).
+ * button; the person's press opens the window, and nothing happens before it (docs/adr/2161-ask-shows-a-free-tool-before-the-paid-way-and-the-windows.md).
  */
 export function windowsWishedFor(commands: readonly PaletteCommand[], sentence: string): PaletteCommand[] {
   if (ONLY_ASKS_WHAT.test(sentence.trim())) return [];

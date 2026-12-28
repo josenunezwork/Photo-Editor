@@ -18,7 +18,6 @@ import { lookCloser, lookInRing } from './thingCloser';
 import { lookIn, sharperStretches, takeLooks, thingIn, type PhotoPart } from './thingFromCloseLook';
 import { closeFinderHoles } from './finderHoles';
 import { thingUnderClick } from './thingUnderClick';
-import { withoutShadeDrawnIn, withoutThrownShade } from './thrownShade';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; readonly long?: number }
 
@@ -205,6 +204,8 @@ export async function finishFoundSubject(
     }
   }
   if (!result || (found?.person && result === found)) return result;
+  // Loaded here: a person and a photo without an answer never need it.
+  const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
   const shade = withoutThrownShade(result.alpha, width, height, small), alpha = shade?.alpha ?? result.alpha, unsure = result.unsure || shade?.doubtful === true;
   const last = await drawnAnew(alpha, width, height, small, full, outline && holds(outline, result.alpha, alpha, width, height) ? null : outline);
   return last ? { alpha: withoutShadeDrawnIn(last.alpha, alpha, result.alpha, width, height, small), unsure: unsure || last.doubtful, byEdges: result.byEdges } : shade ? { ...result, alpha, unsure } : result;
@@ -261,6 +262,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     const drawn = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     if (drawn?.length !== width * height) return null;
+    const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
     const alpha = (seed === found.seed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
     const last = await drawnAnew(alpha, width, height, small, ports.full, null);
     return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;

@@ -44,7 +44,8 @@ function cureUnnamedFaults(stats: PhotoStatistics, kind: AutoCorrectionKind): re
   const cast = kind === 'light' ? null : castNobodyNamed(stats), light = cast && colorOfLight(stats, cast);
   const color = light ? [castOperation(light)] : [];
   if (kind === 'colour') return color;
-  const highlight = seen.effectiveHighlight ?? stats.highlightChannel;
+  // An even gray backdrop may be meant, or be white paper photographed dark. Beside it a glint as light as white is no lamp in a dark photo: the person is asked.
+  const highlight = stats.exposureEvidence.maybeWhitePaper ? stats.highlightChannel : seen.effectiveHighlight ?? stats.highlightChannel;
   const grayest = stopsToWhite(highlight), missing = stopsToWhite(light ? withoutCast(highlight, light) : highlight);
   if (!stats.draftBendsTones && veilOf(stats) > HAZE_VEIL && grayest > HAZE_STOPS_MIN && grayest < HAZE_STOPS_MAX) return [...measuredEnhancement(stats, 'vitality'), ...color];
   // A side in shade that Ask has lit has its light.
