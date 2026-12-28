@@ -3,7 +3,7 @@
  * a project of the running app, mended the way a person would, kept, and compared with each other and with what they were.
  * No model judges, nothing leaves this computer.
  *   npx vite-node scripts/score/match.ts -- --url http://127.0.0.1:5173/      every set, first the table, last one line of JSON
- *   … --half work | count | pale | new | sealed   one part; never look at the pictures of the sealed sets
+ *   … --half work | count | pale | new | opened | sealed   one part; never look at the pictures of the sealed sets
  *   … --only <text>            sets whose kind matches this pattern; --sets 3,14 names them by number
  *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"; several with / between them
  *   … --out <folder>           writes each set as pictures (was, harmed, now) and `sets.json`; --read <folder> prints that table again
@@ -18,7 +18,7 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { apart, AWAY, awayBy, complaints, picture, unlike, type Apart, type Unlike } from './matchMeasure';
 import type { Built, Read, Scene } from './matchScene';
-import { KINDS, matchCases, type Case } from './matchSets';
+import { HALVES, KINDS, matchCases, type Case } from './matchSets';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out'), numbers = option('--sets')?.split(',').map(Number);
@@ -177,14 +177,14 @@ function reportRoad(road: string, results: readonly Result[]): void {
     console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(18)} ${r.case.mixed ? 'mixed' : 'same '} ${String(r.went.presses).padStart(2)}p ${n(r.seconds)}s | light${n(u.light)} tint${n(u.tint)} back${n(u.backdrop)} slope${n(u.slope)} size${n(u.size, 2)} place${n(u.place, 3)} turn${n(u.turn)} tones${n(u.tones, 2)} color${n(u.color, 2)} | off tint${n(u.wrongTint)} light${n(u.wrongLight)} found${n(u.found, 2)} shreds${n(u.shreds, 3)} patches${n(u.patches ?? 0, 3)} away color${n(r.away?.color ?? 0)} light${n(r.away?.light ?? 0)} | ${r.why.join(', ')}`);
   }
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
-  console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count   pale    new sealed`);
+  console.log(`\n${'harmed in'.padEnd(20)}${['sets', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}${HALVES.map(which => which.padStart(7)).join('')}`);
   for (const kind of KINDS) {
     const some = marked.filter(r => r.case.kind === kind); if (!some.length) continue;
     const part = (which: string) => { const of = some.filter(r => r.case.half === which); return `${count(of, 'right').toString()}/${of.length.toString()}`.padStart(7); };
-    console.log(`${kind.padEnd(20)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(v => String(v).padStart(8)).join('')}${part('work')}${part('count')}${part('pale')}${part('new')}${part('sealed')}`);
+    console.log(`${kind.padEnd(20)}${[some.length, count(some, 'right'), count(some, 'wrong'), count(some, 'stopped')].map(v => String(v).padStart(8)).join('')}${HALVES.map(part).join('')}`);
   }
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area: 'a set that looks alike', road, ...line(marked), ...Object.fromEntries((['work', 'count', 'pale', 'new', 'sealed'] as const).map(which => [which, line(marked.filter(r => r.case.half === which))])) }));
+  console.log(JSON.stringify({ area: 'a set that looks alike', road, ...line(marked), ...Object.fromEntries(HALVES.map(which => [which, line(marked.filter(r => r.case.half === which))])) }));
 }
 
 async function main(): Promise<void> {

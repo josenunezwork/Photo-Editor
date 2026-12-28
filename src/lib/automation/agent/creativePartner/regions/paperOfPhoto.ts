@@ -242,6 +242,31 @@ function takeBackBites(silhouette: Uint8Array, band: Uint8Array, { level, tint }
   for (let i = 0; i < own.length; i += 1) if (band[i] && most[i]! > 0.5) silhouette[i] = 1;
 }
 
+/** A run this long, as a share of the product's width, is a shadow's; and how much of the product's height its rows must take up. */
+const RUN_LONG = 0.05, RUN_ROWS = 0.03, RUN_TINT = 0.05;
+/**
+ * The shadow beside a gray product, which is the very color of a shadow: along each row a shadow begins softly and goes on
+ * so up to the product's own edge, where a product begins with an edge at once. Only about the foot.
+ */
+function softRunIn(silhouette: Uint8Array, { level, tint }: Pick<Beside, 'level' | 'tint'>, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(silhouette.length), top = Math.floor(silhouette.indexOf(1) / width), foot = Math.floor(silhouette.lastIndexOf(1) / width);
+  const from = Array.from({ length: height }, (_, y) => silhouette.subarray(y * width, (y + 1) * width).indexOf(1)), to = from.map((_, y) => silhouette.subarray(y * width, (y + 1) * width).lastIndexOf(1));
+  const wide = middle(from.flatMap((x, y) => x < 0 ? [] : [to[y]! - x + 1]));
+  for (const way of [1, -1]) {
+    const runs: { readonly start: number; readonly length: number }[] = [];
+    for (let y = Math.ceil((top + foot) / 2); y <= foot; y += 1) {
+      if (from[y]! < 0) continue;
+      const start = y * width + (way > 0 ? from[y]! : to[y]!), most = to[y]! - from[y]! + 1;
+      let length = 0;
+      for (let at = start; length < most && silhouette[at] && tint[at]! < RUN_TINT && level[at]! < 1.02 && Math.abs(Math.sqrt(level[at + 1]!) - Math.sqrt(level[at - 1]!)) <= SHARP; at += way) length += 1;
+      if (length >= wide * RUN_LONG) runs.push({ start, length });
+    }
+    if (runs.length < Math.max(3, (foot - top) * RUN_ROWS)) continue;
+    for (const { start, length } of runs) for (let k = 0; k < length; k += 1) out[start + k * way] = 1;
+  }
+  return out;
+}
+
 /** So close to the color of the paper's own shadow, and the rest of the product so far from it, that the two cannot be mixed up. */
 const SHADOW_NEAR = 0.022, SHADOW_FAR = 0.05, SHADOW_LEVEL = 0.965, SHADOW_SOFT = 0.6, SHADOW_DARK = 0.8, SHADOW_LEAST = 0.006, RUN_OUT = 8, SHADOW_TOLD = 0.007;
 /**
@@ -277,11 +302,10 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
   const like = (i: number, lightest = SHADOW_LEVEL, loose = 1) => silhouette[i] === 1 && level[i]! < lightest && off[i]! < near * loose;
   const rest: number[] = [];
   for (let i = 0; i < silhouette.length; i += 2) if (silhouette[i] && !like(i) && !sharp[i]) rest.push(off[i]!);
-  if (rest.length < 50 || middle(rest) < SHADOW_FAR) return out;
+  if (rest.length < 50 || middle(rest) < SHADOW_FAR) return softRunIn(silhouette, { level, tint }, width, height);
   // The shaded side of a white vase comes close to a cream paper's shadow: there only what is nearer still is shadow. (`middle` sorted them.)
   near = Math.min(SHADOW_NEAR, rest[Math.floor(rest.length * 0.15)]! * 0.45);
-  // A gray product is the very color of a shadow. By color the two cannot be told apart, so nothing is taken from it.
-  if (near < SHADOW_TOLD) return out;
+  if (near < SHADOW_TOLD) return softRunIn(silhouette, { level, tint }, width, height);
   // It lies about the foot: the pale side of a candle higher up can have the very color of a faint shadow.
   const low = (Math.floor(silhouette.indexOf(1) / width) + Math.floor(silhouette.lastIndexOf(1) / width)) / 2 * width, every = Array.from({ length: silhouette.length }, (_, i) => i);
   const whole = silhouette.reduce((sum, on) => sum + on, 0);
@@ -311,7 +335,7 @@ function castShadow(silhouette: Uint8Array, { level, tint, sharp, roots }: Besid
       }
       if ((dark >= list.length * 0.1 && list.length > whole * SHADOW_LEAST || touching) && (rim >= 4 || touching) && rim * rim > list.length * (dark > list.length * 0.9 ? 0.1 : 0.3) && soft > rim * SHADOW_SOFT && sure > list.length * (rim * rim > list.length * 5 ? 0.15 : 0.5)) found.push(list);
     }
-    if (!pass && !found.length) return out;
+    if (!pass && !found.length) return softRunIn(silhouette, { level, tint }, width, height);
     for (const list of found) for (const at of list) out[at] = 1;
     // Its steep sides, and the slivers close beside it.
     const close = widened(out, 3, width, height), about = widened(out, 12, width, height);

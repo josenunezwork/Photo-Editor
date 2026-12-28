@@ -22,14 +22,30 @@ function reachesEverySide({ data, height, width }: PixelBuffer): boolean {
   return seen(0, 1, width) && seen((height - 1) * width, 1, width) && seen(0, width, height) && seen(width - 1, width, height);
 }
 
-/** Puts a merged picture on its layer. When it fills the frame, nobody has to wait for the graphics card to measure its box. */
+/** Notes that the picture just put on a layer fills its frame, so nobody has to wait for the graphics card to measure its box. */
+export function noteFullFrame(compositor: Compositor, layerId: string): void {
+  const known = keptBy.get(compositor);
+  const texture = known && compositor.resources.getTexture(layerId);
+  if (!texture) return;
+  const box = { x: 0, y: 0, w: texture.width, h: texture.height };
+  known.set(layerId, { box, revision: compositor.getSourceRevision(layerId), texture, generation: texture.storageMutationGeneration });
+}
+
+/** Puts a merged picture on its layer, and notes when it fills the frame. */
 export function uploadMergedPixels(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
   compositor.uploadPixelsToLayer(layerId, pixels.width, pixels.height, pixels.data);
-  const known = keptBy.get(compositor);
-  const texture = known && reachesEverySide(pixels) && compositor.resources.getTexture(layerId);
-  if (!texture) return;
-  const box = { x: 0, y: 0, w: pixels.width, h: pixels.height };
-  known.set(layerId, { box, revision: compositor.getSourceRevision(layerId), texture, generation: texture.storageMutationGeneration });
+  if (reachesEverySide(pixels)) noteFullFrame(compositor, layerId);
+}
+
+/** A JPEG has no see-through pixels, so it always fills its frame. Read from its first bytes: a name may say anything. */
+export async function fillsItsFrame(file: Blob): Promise<boolean> {
+  try {
+    const [first, second, third] = new Uint8Array(await file.slice(0, 3).arrayBuffer());
+    return first === 0xff && second === 0xd8 && third === 0xff;
+  } catch {
+    // A file that cannot be read is told about by the decoder.
+    return false;
+  }
 }
 
 /**

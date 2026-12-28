@@ -26,7 +26,8 @@ const TRAITS: readonly (readonly [SetMatchTrait, RegExp])[] = [['light', trait(L
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 const PATTERN = `(?:(?:the |photo |number |no\\.? )*(?:#?(\\d{1,4})(?:st|nd|rd|th)?|(${ORDINALS.join('|')})))(?: ${NOUN})?`;
-const LIKE_ONE = new RegExp(`^(?:make|get|have) ${ALL}(?: all)?(?: (?:look|be|feel))?(?: (?:just|exactly|more|the same))? (?:like|as|match(?:ing)?) ${PATTERN}$|^match ${ALL} (?:to|with|against) ${PATTERN}$`, 'u');
+const REST = `(?:${ALL}|(?:all )?(?:the )?(?:others?|rest)(?: of (?:them|these|those|the ${NOUN}))?|(?:all )?(?:the )?(?:other|remaining) ${NOUN})`;
+const LIKE_ONE = new RegExp(`^(?:make|get|have) ${REST}(?: all)?(?: (?:look|be|feel))?(?: (?:just|exactly|more|the same))? (?:like|as|match(?:ing)?) ${PATTERN}$|^match ${REST} (?:to|with|against) ${PATTERN}$`, 'u');
 
 export function readSetMatchRequest(text: string): SetMatchRequest | null {
   const plain = text.toLowerCase().replace(/[’]/gu, "'").replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ').trim()
