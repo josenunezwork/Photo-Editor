@@ -192,16 +192,23 @@ function grainOf(strip: Float32Array, sound: Uint8Array, count: number, across: 
   return grain;
 }
 
-/** The point of the way that each covered pixel is nearest to, -1 where nothing is covered. */
+/** The point of the way that each covered pixel is nearest to, -1 where nothing is covered: first of every few points, then of those around it. */
 export function nearestOf({ width, height, way, cover }: Pick<LineHole, 'width' | 'height' | 'way'> & { readonly cover?: Float32Array }, reach: number): Int32Array {
-  const nearest = new Int32Array(width * height).fill(-1), far = new Float32Array(width * height).fill(Infinity);
-  way.forEach((p, i) => {
-    for (let y = Math.max(0, Math.floor(p.y - reach)); y <= Math.min(height - 1, p.y + reach); y += 1) for (let x = Math.max(0, Math.floor(p.x - reach)); x <= Math.min(width - 1, p.x + reach); x += 1) {
+  const nearest = new Int32Array(width * height).fill(-1), far = new Float32Array(width * height).fill(Infinity), few = Math.max(1, Math.min(8, Math.floor(reach / 2))), wide = reach + few;
+  for (let i = 0; i < way.length; i = i === way.length - 1 ? way.length : Math.min(way.length - 1, i + few)) {
+    const p = way[i]!;
+    for (let y = Math.max(0, Math.floor(p.y - wide)); y <= Math.min(height - 1, p.y + wide); y += 1) for (let x = Math.max(0, Math.floor(p.x - wide)); x <= Math.min(width - 1, p.x + wide); x += 1) {
       const at = y * width + x;
       if (cover && !(cover[at]! > 0)) continue;
       const d = (x + 0.5 - p.x) ** 2 + (y + 0.5 - p.y) ** 2;
       if (d < far[at]!) { far[at] = d; nearest[at] = i; }
     }
-  });
+  }
+  for (let at = 0; at < nearest.length; at += 1) if (nearest[at]! >= 0) {
+    const x = (at % width) + 0.5, y = Math.floor(at / width) + 0.5, about = nearest[at]!;
+    let least = Infinity;
+    for (let i = Math.max(0, about - few); i <= Math.min(way.length - 1, about + few); i += 1) { const d = (x - way[i]!.x) ** 2 + (y - way[i]!.y) ** 2; if (d < least) { least = d; nearest[at] = i; } }
+    if (least > reach * reach) nearest[at] = -1;
+  }
   return nearest;
 }

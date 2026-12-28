@@ -55,7 +55,9 @@ export function liftRim(picture: RestoreImage, { width, height, way, side, white
   for (let p = 0; p < nearest.length; p += 1) {
     const i = nearest[p]!;
     if (i < 0 || isDamage(p % width, Math.floor(p / width))) continue;
-    const off = ((p % width) + 0.5 - way[i]!.x) * side[i]!.x + (Math.floor(p / width) + 0.5 - way[i]!.y) * side[i]!.y - middle[i]!, bin = ((Math.abs(off) / half[i]! - 1) / (RIM - 1)) * BINS - 0.5;
+    const dx = (p % width) + 0.5 - way[i]!.x, dy = Math.floor(p / width) + 0.5 - way[i]!.y, off = dx * side[i]!.x + dy * side[i]!.y - middle[i]!, bin = ((Math.abs(off) / half[i]! - 1) / (RIM - 1)) * BINS - 0.5;
+    // Past the end of the scratch there is no rim.
+    if ((i === 0 || i === count - 1) && Math.abs(dx * side[i]!.y - dy * side[i]!.x) > 1) continue;
     if (bin < -1 || bin >= BINS - 0.5) continue;
     const low = Math.max(0, Math.floor(bin)), high = Math.min(BINS - 1, low + 1), share = Math.max(0, bin - low), dense = Math.min(DENSEST, comesUp(i) * (shade[low]! * (1 - share) + (bin > BINS - 1 ? 0 : shade[high]!) * share));
     for (let c = p * 4; c < p * 4 + 3; c += 1) out[c] = Math.max(0, Math.min(255, Math.round((data[c]! - Math.min(DIRT, data[c]!) * dense) / (1 - dense))));
