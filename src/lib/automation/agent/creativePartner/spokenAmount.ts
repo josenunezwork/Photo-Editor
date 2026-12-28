@@ -21,10 +21,13 @@ export function joinSpokenAmountsV1(pieces: readonly string[]): readonly string[
   return joined.map(piece => piece.replace(COMPARED, '$1 by '));
 }
 
+const HALF_STRENGTH_RE = new RegExp(`\\b${HALF}\\b`, 'giu');
+const AMOUNT_HEDGE_RE = new RegExp(`\\b(?:(?:at|of|with) )?(?:about|around|roughly|approximately|circa|maybe|perhaps|say) (?=${FIGURE})`, 'giu');
+
 /** "About 30%" is 30%: a figure somebody names is the figure that is set. */
 export const withoutAmountHedgesV1 = (text: string): string => text
-  .replace(new RegExp(`\\b${HALF}\\b`, 'giu'), '50%').replace(/(\d) ?(?:percent|per cent)\b/giu, '$1%')
-  .replace(new RegExp(`\\b(?:(?:at|of|with) )?(?:about|around|roughly|approximately|circa|maybe|perhaps|say) (?=${FIGURE})`, 'giu'), '').replace(/\bat (?=\d+(?:\.\d+)? ?%)/giu, '');
+  .replace(HALF_STRENGTH_RE, '50%').replace(/(\d) ?(?:percent|per cent)\b/giu, '$1%')
+  .replace(AMOUNT_HEDGE_RE, '').replace(/\bat (?=\d+(?:\.\d+)? ?%)/giu, '');
 
 /** "Cinematic look at 60%": the look, and the share of it that is wanted. Null where no share between 1 and 100 percent is named. */
 export function readLookShareV1(text: string): Readonly<{ look: string; share: number }> | null {

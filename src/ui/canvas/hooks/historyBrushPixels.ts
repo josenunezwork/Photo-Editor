@@ -251,6 +251,7 @@ function look(): void {
   if (reading || ('step' in from && (effectDraft || opacityDraft || hasActiveMaskPropertiesDraft()))) return;
   reading = true;
   readPixels(compositor, wanted, from).then((next) => {
+    if (canvas?.current !== compositor || compositor.isContextLost()) { free(compositor, next.textureId); return; }
     letGo();
     held = next;
     // The first press then finds it staged for the graphics card.
@@ -284,6 +285,12 @@ export function keepHistoryBrushPixels(compositorRef: MutableRefObject<Composito
   const stopFollowing = useEditorStore.subscribe((state, previous) => {
     // A cleared History starts from the photo as it is now.
     if (state.history !== previous.history && state.history.undoStack.length + state.history.redoStack.length === 0 && held && 'step' in held.from) letGo();
+    if (state.resourceBridge !== previous.resourceBridge) {
+      if (state.resourceBridge === null) { letGo(); say(null); return; }
+      failed = null;
+      queueMicrotask(look);
+      return;
+    }
     // A turn or flip is tied to its History step by another listener of the same change, which may still be to come.
     if (state.document !== previous.document || state.history !== previous.history
       || state.effectDraft !== previous.effectDraft || state.opacityDraft !== previous.opacityDraft) queueMicrotask(look);

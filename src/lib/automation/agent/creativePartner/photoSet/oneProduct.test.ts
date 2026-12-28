@@ -6,15 +6,18 @@ import { matchSet, type SetMatch } from './consistencyMatch';
 import { compileSetPhotoOperations } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
+import { productLight, tintIsLight } from './productLight';
 import { glintOf } from './productOutline';
 
 type Rgb = readonly [number, number, number];
-interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
+interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly stops?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
 const SIDE = 320, PAPER: Rgb = [228, 228, 228];
+const linearOf = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const srgbOf = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
 
 /** A jug with a spout on one side, dark at its foot, on plain paper; then the light over all of it. */
-function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, turn = 0, body = [176, 92, 60], wide = 0.2 }: Shot) {
-  const data = new Uint8Array(SIDE * SIDE * 4), cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), parts = [0.25, 0.75];
+function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, stops = 0, turn = 0, body = [176, 92, 60], wide = 0.2 }: Shot) {
+  const data = new Uint8Array(SIDE * SIDE * 4), cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), parts = [0.25, 0.75], gain = 2 ** stops;
   for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) {
     const sum = [0, 0, 0];
     for (const px of parts) for (const py of parts) {
@@ -23,7 +26,10 @@ function shoot({ paper = PAPER, cast = [1, 1, 1], contrast = 1, turn = 0, body =
       const color = inside ? body.map(value => value * (1.15 - 0.9 * (dy + 0.3) - 0.4 * Math.abs(dx))) : paper;
       color.forEach((value, c) => { sum[c]! += value / 4; });
     }
-    sum.forEach((value, c) => { data[(y * SIDE + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(((value / 255 - 0.5) * contrast + 0.5) * 255 * cast[c]!))); });
+    sum.forEach((value, c) => {
+      const lit = stops ? srgbOf(Math.min(1, linearOf(Math.min(255, value)) * gain)) : value;
+      data[(y * SIDE + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(((lit / 255 - 0.5) * contrast + 0.5) * 255 * cast[c]!)));
+    });
     data[(y * SIDE + x) * 4 + 3] = 255;
   }
   const photo = { width: SIDE, height: SIDE, data };
@@ -80,7 +86,7 @@ it('reads a glint from the product, never from a strip of paper along its rim', 
 
 it('believes in tinted light where a product shows nothing only while two others show it and none a colored paper', () => {
   const product = (glint: Rgb) => ({ spots: new Uint8Array(360), outline: Uint8Array.from({ length: 120 }, (_, i) => 100 + glint[0] % 7 * (i % 9)), reach: 0.4, x: 0.5, y: 0.5 });
-  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint), glint } });
+  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint), glint, lights: glint, text: false } });
   const kinds = (...glints: Rgb[]) => {
     const papers: Rgb[] = [[240, 240, 240], [240, 240, 240], [252, 240, 222], [228, 240, 252], [251, 240, 224]];
     const plan = (matchSet(papers.map((paper, i) => photo(paper, glints[i]!, i)), { kind: 'set' }, new Set(['light', 'background']), 'x', 'x') as SetMatch).intent.photoOperations!;
@@ -112,4 +118,54 @@ it('leaves the hard shadow of a gray product out of its size and place, even whe
   expect(cropped).toBe(false);
   expect(Math.abs(framing!.x - 0.5)).toBeLessThan(0.015);
   expect(Math.abs(framing!.fill - 0.5)).toBeLessThan(0.03);
+});
+
+it('tells green or pink light from colored paper on a pale cream glaze, and leaves muted or colored products unsure', () => {
+  // Warm cream glaze under green light (-0.3 stops) or pink light: the green/pink shift leaves the glaze.
+  expect(tintIsLight([211, 215, 197], [209, 218, 210], [234, 235, 235])).toBe(true);
+  expect(tintIsLight([245, 220, 224], [242, 224, 238], [235, 235, 235])).toBe(true);
+  // Same warm cream glaze on green paper: removing the green would push the glaze pink.
+  expect(tintIsLight([237, 233, 222], [224, 234, 226], [238, 238, 236])).toBe(false);
+  // Medium-dark blush leather and warm taupe on pink paper must stay unsure so real product color is not stripped.
+  expect(tintIsLight([152, 134, 126], [238, 222, 232], [238, 238, 236])).toBeNull();
+  expect(tintIsLight([141, 126, 121], [238, 222, 232], [238, 238, 236])).toBeNull();
+  // Blue paper without a matching green/pink shift and strongly colored glazes stay unsure.
+  expect(tintIsLight([228, 224, 214], [219, 229, 241], [235, 235, 235])).toBeNull();
+  expect(tintIsLight([124, 177, 214], [230, 235, 215], [237, 230, 220])).toBeNull();
+});
+
+it('keeps contrast steady on another matching gray paper, and never darkens a backdrop it cannot redraw', () => {
+  const shiftPaper = (paper: Rgb, stops: number) => paper.map(c => Math.round(srgbOf(Math.min(1, linearOf(c) * 2 ** stops)))) as unknown as Rgb;
+  for (const [basePaper, stops] of [[[242, 242, 240] as Rgb, -0.35], [[230, 230, 230] as Rgb, 0.25]] as const) {
+    const usual = shoot({ paper: basePaper, stops }), gray = shoot({ paper: shiftPaper(basePaper, stops) });
+    const photos: ConsistencyPhoto[] = [usual, usual, usual, gray].map((measurement, i) => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement }));
+
+    const full = matchSet(photos, { kind: 'set' }, new Set(['light', 'background', 'size']), 'x', 'x') as SetMatch;
+    const ops = full.intent.photoOperations!.p3!.operations;
+    expect(ops[0]).toMatchObject({ kind: 'crop', redraw: { turnMillidegrees: 0 } });
+    expect(ops.some(({ kind }) => kind === 'brightness-contrast')).toBe(false);
+    const light = ops.find(op => op.kind === 'exposure');
+    expect(light?.kind === 'exposure' && Math.abs(light.exposureMilliEv - stops * 1000)).toBeLessThan(35);
+
+    const lightOnly = matchSet(photos, { kind: 'set' }, new Set(['light']), 'x', 'x');
+    expect('none' in lightOnly && lightOnly.none).toBe('alike');
+    expect(lightOnly.leftOut).toEqual([{ refId: 'p3', kind: 'background' }]);
+
+    const rough = matchSet(photos.map((p, i) => i === 3 ? { ...p, measurement: { ...p.measurement, smooth: false } } : p), { kind: 'set' }, new Set(['light', 'background', 'size']), 'x', 'x');
+    expect('none' in rough && rough.none).toBe('alike');
+    expect(rough.leftOut).toEqual([{ refId: 'p3', kind: 'background' }]);
+  }
+
+  // Brightening on near-white matching paper with highlight rolloff still picks pure light + paper redraw instead of brightness-contrast.
+  const coralWanted: Rgb[] = [[206, 69, 71], [221, 80, 80], [224, 85, 85], [230, 95, 93], [235, 107, 104], [228, 162, 162]];
+  const coralOwn: Rgb[] = [[191, 63, 65], [206, 74, 74], [209, 79, 78], [215, 87, 85], [221, 99, 95], [216, 154, 153]];
+  const coralRead = productLight({ tones: coralOwn, paper: [248, 248, 248] }, { tones: coralWanted, paper: [248, 248, 248] }, [], false);
+  expect(coralRead?.paper).toBe(true);
+  expect(coralRead?.operations.some(({ kind }) => kind === 'brightness-contrast')).toBe(false);
+
+  // Minor shading drift on matching paper stays untouched instead of triggering a backdrop redraw.
+  const tones: Rgb[] = [[168, 170, 172], [184, 186, 188], [198, 200, 202], [212, 214, 216], [224, 226, 228], [236, 238, 240]];
+  const paper: Rgb = [235, 235, 235];
+  const drifted = tones.map(rgb => rgb.map(c => Math.min(255, srgbOf(linearOf(c) * 2 ** 0.08))) as unknown as Rgb);
+  expect(productLight({ tones: drifted, paper }, { tones, paper }, [], false)).toMatchObject({ operations: [], paper: false, beyond: false });
 });

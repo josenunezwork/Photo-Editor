@@ -81,22 +81,28 @@ function node(type: AdjustmentOpType, params: AdjustmentNode['params'], old?: Ad
 }
 
 /** The adjustments with those of the place renewed. They lie next to one another: blur, light, grain. */
-function fitted(effects: readonly AdjustmentNode[], { blur, grain, light }: PlaceFit): AdjustmentNode[] {
+export function fitted(
+  effects: readonly AdjustmentNode[],
+  { blur, grain, light }: { readonly blur: number; readonly grain: PlaceFit['grain']; readonly light: LutAsset | null },
+): AdjustmentNode[] {
   const at = effects.findIndex(madeByPlacedLight), old = at < 0 ? undefined : effects[at];
   const under = at > 0 && effects[at - 1]!.type === 'gaussian-blur' ? effects[at - 1] : undefined;
   const over = at >= 0 && effects[at + 1]?.type === 'film-grain' ? effects[at + 1] : undefined;
-  const { disabledReason, ...lit } = node('3d-lut', { assetId: light.id, digest: light.digest }, old);
+  const litNode = light ? (() => {
+    const { disabledReason, ...lit } = node('3d-lut', { assetId: light.id, digest: light.digest }, old);
+    return { ...lit, enabled: lit.enabled || disabledReason !== undefined };
+  })() : null;
   return [
     ...effects.slice(0, at < 0 ? undefined : at - (under ? 1 : 0)),
     ...(blur > 0 ? [node('gaussian-blur', { stdDevX: blur, stdDevY: blur }, under)] : []),
-    { ...lit, enabled: lit.enabled || disabledReason !== undefined },
+    ...(litNode ? [litNode] : []),
     ...(grain ? [node('film-grain', { intensity: grain.strength, size: grain.size, monochrome: !grain.colored }, over)] : []),
     ...(at < 0 ? [] : effects.slice(at + (over ? 2 : 1))),
   ];
 }
 
 /** Its edge as soft as the rest of it, or as the person made it. */
-function softened(layer: Layer, blur: number): Layer['maskProperties'] {
+export function softened(layer: Layer, blur: number): Layer['maskProperties'] {
   const { feather, ...properties } = layer.maskProperties ?? {}, at = layer.effects.findIndex(madeByPlacedLight), under = layer.effects[at - 1];
   if (feather && !(under?.type === 'gaussian-blur' && under.params.stdDevX === feather)) return layer.maskProperties;
   return blur > 0 ? { ...properties, feather: blur } : Object.keys(properties).length > 0 ? properties : undefined;

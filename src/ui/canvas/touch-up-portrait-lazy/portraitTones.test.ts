@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { findSpots, readMarks } from './portraitSpots';
+import { findSpots, maskOfSpot, readMarks } from './portraitSpots';
 import { lookAtSkin, shineOf, tiredEyes, type PhotoPixels } from './portraitTones';
+import { matchPatchLightSlope } from './touchUpLayers';
+import { planSpeckPatches } from '@/lib/specks/speckPatches';
 
 const SIZE = 320, MIDDLE = SIZE / 2;
 
@@ -185,5 +187,69 @@ describe('Touch Up Portrait', () => {
     // Recovered pixel at x=145 (selected=0.5) should get about half the lift of x=175 (selected=1.0), not a quarter.
     const liftAt = (px: number) => 255 - feathShade!.data[((151 - feathShade!.y) * feathShade!.columns + (px - feathShade!.x)) * 4]!;
     expect(liftAt(145)).toBeGreaterThan(liftAt(175) * 0.45);
+  });
+
+  it('lifts a slightly warm under-eye ring cleanly without turning green, while restraining a much warmer dark lid', () => {
+    const liftFor = (ringRgb: readonly [number, number, number]) => {
+      const data = new Uint8Array(SIZE * SIZE * 4), cov = new Float32Array(SIZE * SIZE);
+      for (let y = 0, i = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1, i += 1) {
+        if (Math.hypot(x - MIDDLE, y - MIDDLE) > 120) continue;
+        const isRing = Math.abs(y - 150) < 4 && x >= 130 && x <= 190;
+        data.set(isRing ? [...ringRgb, 255] : [185, 132, 92, 255], i * 4);
+        cov[i] = 1;
+      }
+      const warmLook = lookAtSkin({ width: SIZE, height: SIZE, data }, { coverage: cov, face: 220, height: SIZE, width: SIZE })!;
+      const shade = tiredEyes(warmLook, [[{ x: 132, y: 150 }, { x: 160, y: 150 }, { x: 188, y: 150 }]]);
+      expect(shade).not.toBeNull();
+      const at = ((150 - shade!.y) * shade!.columns + (160 - shade!.x)) * 4;
+      return [shade!.data[at]!, shade!.data[at + 1]!] as const;
+    };
+    const [ringR, ringG] = liftFor([116, 80, 56]);
+    const [lidR] = liftFor([124, 72, 36]);
+    expect(ringR).toBeLessThan(205);
+    expect(ringG).toBeGreaterThanOrEqual(ringR - 4);
+    expect(lidR).toBeGreaterThan(ringR + 10);
+  });
+
+  it('finds a borderline inflamed spot on dark skin even with a single noisy center pixel while ignoring a bright warm pore', () => {
+    const data = new Uint8Array(SIZE * SIZE * 4), cov = new Float32Array(SIZE * SIZE);
+    for (let y = 0, i = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1, i += 1) {
+      if (Math.hypot(x - MIDDLE, y - MIDDLE) > 120) continue;
+      const isPimple = Math.hypot(x - 120, y - 160) < 3.5;
+      const isBrightWarm = Math.hypot(x - 200, y - 160) < 3.5;
+      data.set(isPimple ? [112, 52, 42, 255] : isBrightWarm ? [136, 98, 72, 255] : [102, 72, 54, 255], i * 4);
+      cov[i] = 1;
+    }
+    // Specular single-pixel glint right at the pimple center should not defeat smoothed bloodJumpOf.
+    data.set([160, 140, 130, 255], (160 * SIZE + 120) * 4);
+    const darkLook = lookAtSkin({ width: SIZE, height: SIZE, data }, { coverage: cov, face: 220, height: SIZE, width: SIZE })!;
+    const spots = findSpots(readMarks(darkLook));
+    expect(spots).toHaveLength(1);
+    expect(Math.hypot(spots[0]!.x - 120, spots[0]!.y - 160)).toBeLessThan(4);
+  });
+
+  it('matchPatchLightSlope ignores adjacent dark brows and red lips while preserving flat skin', () => {
+    const w = 120, h = 120;
+    const spot = { id: 's', x: 60, y: 60, radius: 9 };
+    const mask = maskOfSpot(spot, w, h);
+    const [plan] = planSpeckPatches([mask], w, h);
+    expect(plan).toBeDefined();
+    const { h: rh, w: rw } = plan!.rect, { h: sh, w: sw, x: sx, y: sy } = plan!.surround;
+    const filled = new Uint8Array(rw * rh * 4);
+    for (let i = 0; i < rw * rh; i += 1) filled.set([200, 155, 130, 255], i * 4);
+
+    for (const [label, neighbor] of [
+      ['dark brow above', (x: number, y: number): readonly [number, number, number] => (y < 50 ? [30, 22, 18] : [200, 155, 130])],
+      ['red lips below', (x: number, y: number): readonly [number, number, number] => (y > 70 ? [175, 70, 68] : [200, 155, 130])],
+    ] as const) {
+      const surround = new Uint8Array(sw * sh * 4);
+      for (let v = 0; v < sh; v += 1) for (let u = 0; u < sw; u += 1) {
+        const rgb = neighbor(sx + u, sy + v);
+        surround.set([rgb[0], rgb[1], rgb[2], 255], (v * sw + u) * 4);
+      }
+      const out = matchPatchLightSlope(filled, surround, plan!, [mask]);
+      const mid = (Math.floor(rh / 2) * rw + Math.floor(rw / 2)) * 4;
+      expect([out[mid], out[mid + 1], out[mid + 2]], label).toEqual([200, 155, 130]);
+    }
   });
 });

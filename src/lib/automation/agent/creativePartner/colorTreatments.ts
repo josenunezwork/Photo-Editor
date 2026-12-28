@@ -18,10 +18,11 @@ const KEEPS_A_COLOR = `(?:(?:make|turn|convert|have) )?(?:(?:it|this|everything|
 const ONLY_A_COLOR = `(?:(?:keep|leave|show) (?:only|just)|only (?:keep|leave|show)) ${KEPT_COLOR}`;
 /** "Black and white but keep the red", wherever it stands in a sentence: one wish, though it holds "and" and "but". */
 export const KEEPS_A_COLOR_RE = new RegExp(`\\b(?:${KEEPS_A_COLOR}|${ONLY_A_COLOR})(?=\\s*(?:$|[.,!?;]|and\\b|then\\b))`, 'giu');
+const KEPT_COLOR_FULL_RE = new RegExp(`^(?:${KEEPS_A_COLOR}|${ONLY_A_COLOR})$`, 'iu');
 
 /** The one color that stays while every other one goes, or null. A thing of that color ("the red dress") is kept by its color. */
 export function readKeptColorV1(text: string): ColorRange | null {
-  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text), found = new RegExp(`^(?:${KEEPS_A_COLOR}|${ONLY_A_COLOR})$`, 'iu').exec(words);
+  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text), found = KEPT_COLOR_FULL_RE.exec(words);
   return found ? KEPT[(found[1] ?? found[2])!.toLowerCase()] ?? null : null;
 }
 /** The range left alone while the draft takes the color out of the others. */

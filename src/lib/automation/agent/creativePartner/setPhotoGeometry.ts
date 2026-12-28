@@ -41,7 +41,7 @@ export function setGeometryOf(operations: readonly Operation[]): { readonly crop
   let crop: SetCropOperation | null = null, straighten: SetStraightenOperation | null = null;
   for (const op of operations) {
     if (op.kind === 'crop') crop = op;
-    else if (op.kind === 'straighten' && op.angleMillidegrees !== 0) straighten = op;
+    else if (op.kind === 'straighten' && (op.angleMillidegrees !== 0 || (op.tipMillidegrees ?? 0) !== 0)) straighten = op;
   }
   return { crop, straighten };
 }
@@ -49,7 +49,7 @@ export function setGeometryOf(operations: readonly Operation[]): { readonly crop
 /** A crop of nothing or a turn of 0° left by later words is no change: a draft made only of one must read as none. */
 export function withoutIdleSetGeometry(operations: readonly Operation[], size: Size): readonly Operation[] {
   const idle = (op: Operation) => {
-    if (op.kind === 'straighten') return op.angleMillidegrees === 0;
+    if (op.kind === 'straighten') return op.angleMillidegrees === 0 && (op.tipMillidegrees ?? 0) === 0;
     if (op.kind !== 'crop' || setMatchRedrawOf(op)) return false;
     const square = op.outputSquarePixels ?? 0;
     return ![op.leftPixels, op.topPixels, op.rightPixels, op.bottomPixels].some(Boolean)

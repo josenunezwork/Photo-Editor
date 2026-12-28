@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import type { Document } from '@/model/Document';
@@ -44,9 +44,12 @@ export function useStartingPointPicture(): void {
   const captureHistoryThumbnail = actions?.captureHistoryThumbnail;
   const sampleActiveLayerPixels = actions?.sampleActiveLayerPixels;
   const cache = useEditorStore((state) => state.historyThumbnailCache);
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
   const untouchedId = useEditorStore((state) => (!state.hubOpen && state.history.undoStack.length === 0 ? state.document?.id ?? null : null));
   useEffect(() => {
-    if (untouchedId === null || !captureHistoryThumbnail) return;
+    if (untouchedId === null || !captureHistoryThumbnail || (seenBridgeRef.current && !resourceBridge)) return;
     const entryIndex = currentHistoryIndex(useEditorStore.getState().history);
     const key = historyThumbnailKey(untouchedId, null, entryIndex);
     // One frame later the photo itself has been drawn, so opening it is not held up.
@@ -58,5 +61,5 @@ export function useStartingPointPicture(): void {
       });
     });
     return () => { window.cancelAnimationFrame(frame); };
-  }, [cache, captureHistoryThumbnail, sampleActiveLayerPixels, untouchedId]);
+  }, [cache, captureHistoryThumbnail, resourceBridge, sampleActiveLayerPixels, untouchedId]);
 }

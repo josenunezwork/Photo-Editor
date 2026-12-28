@@ -2,14 +2,8 @@ import type { SetMatchRequest } from '@/lib/automation/agent/creativePartner/set
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
-import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
+import { withMatchNote, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
-
-/** The drafts' own line, with the photos that were left out named after it. */
-export function withMatchNote(reply: AskSetReplyHandler, note: string): AskSetReplyHandler {
-  return note ? (line, drafted, ...rest) => { reply(drafted && !rest[2] && !ASK_SET_GRID_COPY.isPreparingStart(line) ? `${line} ${note}` : line, drafted, ...rest); } : reply;
-}
 
 /** Measures the photos, then drafts on each one what it needs to look like the others. Nothing is kept or sent. */
 export async function startSetMatch(input: {

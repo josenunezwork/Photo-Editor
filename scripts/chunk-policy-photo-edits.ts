@@ -33,14 +33,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/guide.ts',
     'src/lib/hand/letters.ts',
     'src/lib/hand/look.ts',
-    'src/lib/hand/patch.ts',
     'src/lib/hand/pickPlace.ts',
     'src/lib/hand/readPlaces.ts',
-    'src/lib/hand/shape.ts',
     'src/lib/hand/signs.ts',
     'src/lib/hand/snapLine.ts',
     'src/lib/hand/softLight.ts',
-    'src/lib/hand/snapPath.ts',
     'src/lib/hand/strokePieces.ts',
     'src/lib/hand/write.ts',
     'src/ui/canvas/hand/handCanvas.ts',
@@ -61,7 +58,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // What a fill asks the models on this device, and the question about their download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
   // Whether a piece of the thing still stands beside a fill. It asks the object finder, so it is stored when that is.
-  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
+  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/lib/fill/shadowBeside.ts', 'src/lib/fill/widerHole.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -212,6 +209,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-photo-mask': ['src/ui/canvas/photoMask.ts'],
   // The color of a cut-out's edge: the page reads it with the file above, the cut-out worker without it.
   'menu-rare-edge-color': ['src/lib/selection/cutoutEdgeColor.ts'],
+  // The shadow that a thing already has, with the small geometry it is read with: Contact Shadow looks for one without loading the hand.
+  'menu-rare-foot-shadow': [
+    'src/lib/hand/existingShadow.ts',
+    'src/lib/hand/patch.ts',
+    'src/lib/hand/shadowRim.ts',
+    'src/lib/hand/shape.ts',
+    'src/lib/hand/snapPath.ts',
+  ],
   // How far a wall or a table goes under a tap in Ask. It brings the Quick Selection kernel along, which the finder does without.
   'menu-rare-surface-at-click': ['src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
   // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
@@ -371,6 +376,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/pixelOps/cleanPageProtocol.ts',
     'src/lib/pixelOps/cleanPageWorkerClient.ts',
     'src/lib/pixelOps/pageClean.ts',
+    'src/lib/pixelOps/pageClosedQuad.ts',
     'src/lib/pixelOps/pageGeometry.ts',
     'src/ui/canvas/clean-page-lazy/CleanPageCornerStage.tsx',
     'src/ui/canvas/clean-page-lazy/CleanPageDialog.tsx',
@@ -597,6 +603,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ask-object-finder-ui': [
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
     'src/ui/automation/agentRun/creative/partner/namedThing.ts',
+  ],
+  // Select ▸ Replace Background ▸ Photo…: places another photo behind the cut-out and fits light, softness, grain and shadow.
+  'menu-rare-backdrop-photo': [
+    'src/ui/canvas/backdrop-photo-lazy/PhotoBackdropSection.tsx',
+    'src/ui/canvas/backdrop-photo-lazy/photoBackdropFit.ts',
+    'src/ui/canvas/backdrop-photo-lazy/photoBackdropSession.ts',
   ],
   // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
   'menu-rare-auto-lens-correction': [

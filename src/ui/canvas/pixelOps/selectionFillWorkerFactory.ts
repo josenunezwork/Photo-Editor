@@ -81,6 +81,11 @@ export const stageSelectionFillBackup = (
   return id;
 };
 
+/** The names in History of the marks that are drawn around a thing by hand. */
+const HAND_DRAWN: ReadonlySet<string> = new Set(['Lasso select', 'Snap lasso to edge', 'Polygon lasso select', 'Quick mask paint']);
+/** Whether the selection there is now was just drawn by hand. A rectangle, or what the app itself found, is meant as it is. */
+export const isDrawnByHand = (): boolean => HAND_DRAWN.has(useEditorStore.getState().history.undoStack.at(-1)?.label ?? '');
+
 export { applySelectionFill, enlargedFillCoverage, runInteractiveSelectionFill };
 export { runSelectionFillWorker } from './selectionFillWorkerHost';
 export { tellOfFill } from './fillVersions';
