@@ -176,16 +176,18 @@ import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
 import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { LookStrengthRow } from './adjust/LookStrengthRow';
 import { RasterSourceDetails } from './adjust/RasterSourceDetails';
-import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
+import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookPresetButton } from './adjust/LookCell';
 import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { AdjustmentsMenu } from './adjust/AdjustmentsMenu';
 import { hasAdjustmentsToCopy } from '@/ui/layout/adjustmentClipboardActions';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
+import { runSavedLookUpdate } from './adjust/updateSavedLook';
 import { LooksMenuLauncher } from './adjust/LooksMenuLauncher';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
-import { effectsSeenOn } from '@/lib/effect/lookOnLayer';
+import { effectsSeenOn, isWearingLookPreset } from '@/lib/effect/lookOnLayer';
+import { describeLookUpdateForLayer } from '@/lib/effect/lookUpdateSummary';
 import { undoLookStrengthRun } from '@/lib/effect/putLookOn';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './adjust/useLayerStylePresetWorkflow';
@@ -519,17 +521,15 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     } finally { suppressLookFocusPreviewRef.current = false; }
   });
   /** Focus for a look whose cell a render is about to move or replace; it never starts a preview. */
-  const lookFocusRequestRef = useRef<{ readonly presetId: string; readonly part: 'look' | 'favorite' } | null>(null);
+  const lookFocusRequestRef = useRef<{ readonly presetId: string } | null>(null);
   useLayoutEffect(() => {
     const request = lookFocusRequestRef.current;
     lookFocusRequestRef.current = null;
     if (!request) return;
     const target = lookElement(effectSectionRef.current, request.presetId);
-    const control = request.part === 'favorite'
-      ? target?.closest('[data-look-cell]')?.querySelector<HTMLElement>('[data-look-favorite]') : target;
-    if (!control) return;
-    suppressLookFocusPreviewRef.current = request.part === 'look';
-    try { control.focus({ preventScroll: true }); } finally { suppressLookFocusPreviewRef.current = false; }
+    if (!target) return;
+    suppressLookFocusPreviewRef.current = true;
+    try { target.focus({ preventScroll: true }); } finally { suppressLookFocusPreviewRef.current = false; }
   });
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
   /** The one the pointer or an arrow key rests on, shown on the photo; the list's own first choice is not. */
@@ -749,7 +749,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     const strength = lookStrengthPercentRef.current / 100;
     // The look already on the photo, as strong as it is, is what the photo shows.
     if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0
-      || (wornLook?.preset.id === preset.id && wornLook.strength === strength)) {
+      || (wornLook !== null && isWearingLookPreset(wornLook, preset) && wornLook.strength === strength)) {
       return false;
     }
 
@@ -1153,15 +1153,15 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     target.focus({ preventScroll: true });
     target.scrollIntoView?.({ block: 'nearest' });
   };
-  const toggleFavoriteLook = (preset: OpPreset, part: 'look' | 'favorite') => {
-    lookFocusRequestRef.current = { presetId: preset.id, part };
+  const toggleFavoriteLook = (preset: OpPreset) => {
+    lookFocusRequestRef.current = { presetId: preset.id };
     setRovingLookId(preset.id);
     setFavoriteLook(preset.id, !favoriteLooks.has(preset.id));
   };
   const renameLook = (preset: OpPreset, label: string, refocus: boolean): string | null => {
     const result = renameCustomPreset(preset.id, label);
     if (result.code !== 'renamed') return LOOK_LIST_COPY.renameFailed + ' ' + LOOK_WRITE_REASON_COPY[result.reason];
-    if (refocus) lookFocusRequestRef.current = { presetId: preset.id, part: 'look' };
+    if (refocus) lookFocusRequestRef.current = { presetId: preset.id };
     setRenamingLookId(null);
     setLookPresetAnnouncement(lookRenamedText(result.label));
     return null;
@@ -1180,7 +1180,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const runLookMenuAction = (preset: OpPreset, action: LookMenuAction) => {
     setRovingLookId(preset.id);
     stopLookPresetPreview();
-    if (action === 'favorite') toggleFavoriteLook(preset, 'look');
+    if (action === 'update') {
+      runSavedLookUpdate({ preset, admit: effectBrowser.admit, showToast: actions?.showToast, announce: setLookPresetAnnouncement });
+    } else if (action === 'favorite') toggleFavoriteLook(preset);
     else if (action === 'rename') setRenamingLookId(preset.id);
     else if (action === 'duplicate') duplicateLook(preset);
     else setDeletePresetId(preset.id);
@@ -1189,7 +1191,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     if (preset.id === renamingLookId) {
       return <LookRenameField key={preset.id} label={preset.label}
         onCancel={() => {
-          lookFocusRequestRef.current = { presetId: preset.id, part: 'look' };
+          lookFocusRequestRef.current = { presetId: preset.id };
           setRenamingLookId(null);
         }}
         onCommit={(label, refocus) => renameLook(preset, label, refocus)} />;
@@ -1207,7 +1209,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           ariaLabel={presetMeta.ariaLabel}
           index={orderedLooks.indexOf(preset)}
           label={preset.label}
-          on={wornLook?.preset.id === preset.id}
+          on={isWearingLookPreset(wornLook, preset)}
           onClick={() => pressLook(preset)}
           onBlur={() => handleLookPresetBlur(preset.id)}
           onFocus={() => handleLookPresetFocus(preset)}
@@ -1222,11 +1224,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           shelf={lookPictures}
           tabIndex={tabbable ? 0 : -1}
         />
-        {saved ? (
-          <LookMoreMenu favorite={favorite} label={preset.label} onAction={(action) => runLookMenuAction(preset, action)} tabbable={tabbable} />
-        ) : (
-          <LookFavoriteButton favorite={favorite} label={preset.label} onToggle={() => toggleFavoriteLook(preset, 'favorite')} tabbable={tabbable} />
-        )}
+        <LookMoreMenu favorite={favorite}
+          getUpdate={saved ? () => describeLookUpdateForLayer(preset.nodes, document, activeLayer?.id ?? null, canAddToLayer) : undefined}
+          label={preset.label} onAction={(action) => runLookMenuAction(preset, action)} saved={saved} tabbable={tabbable} />
       </LookCell>
     );
   };
@@ -1244,7 +1244,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   };
   const pressLook = (preset: OpPreset) => {
     holdStill(lookElement(effectSectionRef.current, preset.id));
-    const off = wornLook?.preset.id === preset.id;
+    const off = isWearingLookPreset(wornLook, preset);
     changeLook(off ? null : preset, lookChangedText(preset.label, off), (off ? 'Remove ' : 'Apply ') + preset.label);
   };
   const commitLookStrength = (percent: number) => {

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import type { OpPreset } from '@/engine/ops/presets';
+import { getPreset, type OpPreset } from '@/engine/ops/presets';
 import { findLookAgain } from '@/lib/effect/findLookAgain';
-import { lookHolder, lookLayers, lookOnLayer } from '@/lib/effect/lookOnLayer';
+import { getLooksPutOnVersion, lookHolder, lookLayers, lookOnLayer, sameLookPresetNodes, subscribeLooksPutOn } from '@/lib/effect/lookOnLayer';
 import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
@@ -17,13 +17,22 @@ const NO_EFFECTS: readonly AdjustmentNode[] = [];
 /** The Look seen on the layer, and which adjustments the panel lists: a Look's own effects only once a person asks for them. */
 export function useLookOnLayer(document: Document | null, layer: Layer | null, selectedId: string | null, readSource: (() => SmallPhotoSource | null) | undefined) {
   const effects = layer?.effects ?? NO_EFFECTS;
+  const customPresets = useEditorStore((state) => state.customPresets);
+  const looksVersion = useSyncExternalStore(subscribeLooksPutOn, getLooksPutOnVersion, getLooksPutOnVersion);
   const [found, setFound] = useState(0);
   const layerId = layer?.id;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `found` counts the looks found again in a reopened project
-  const holder = useMemo(() => (document && layerId ? lookHolder(document, layerId) : null), [document, found, layerId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `found` and `looksVersion` track newly recognised, updated or forgotten looks
+  const holder = useMemo(() => (document && layerId ? lookHolder(document, layerId) : null), [document, found, layerId, looksVersion]);
   const worn = holder?.effects ?? NO_EFFECTS;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
-  const look = useMemo(() => lookOnLayer(worn), [found, worn]);
+  const rawLook = useMemo(() => lookOnLayer(worn), [found, looksVersion, worn]);
+  // A saved look that was updated, undone or deleted no longer matches this layer: never hide hand-edited adjustments behind a ghost look.
+  const look = useMemo(() => {
+    if (!rawLook) return null;
+    if (getPreset(rawLook.preset.id)) return rawLook;
+    const live = customPresets.find((entry) => entry.id === rawLook.preset.id && sameLookPresetNodes(entry, rawLook.preset));
+    return live ? { ...rawLook, preset: live } : null;
+  }, [customPresets, rawLook]);
   /** Where a look could be found again, as text: the same after a change to anything else. A look has at least two effects. */
   const places = useMemo(() => {
     const layers = document && layerId ? lookLayers(document, layerId) : [];
