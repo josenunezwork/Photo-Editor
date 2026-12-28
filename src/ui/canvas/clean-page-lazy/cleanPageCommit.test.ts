@@ -5,6 +5,9 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
+import { landMask8, landMask8Async } from '@/lib/sky/skyMood';
+import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
+
 import { keepCleanedPage, readOpenDocumentRgba } from './cleanPageCommit';
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -89,6 +92,90 @@ describe('keepCleanedPage', () => {
       expect([read?.image.width, read?.image.height]).toEqual([4, 3]);
     } finally {
       unregister();
+    }
+  });
+
+  it('reads >4 MP composites in strips byte-identically to a single read and stops immediately on cancel', async () => {
+    const width = 2500, height = 2000; // 5 MP (> 4 MP threshold)
+    const full = new Uint8Array(width * height * 4);
+    for (let i = 0; i < full.length; i += 1) full[i] = (i * 31 + 17) & 255;
+    const regionCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const compositor = {
+      readCompositePixelsSrgb: () => ({ width, height, data: full }),
+      readCompositeRegionPixelsSrgbAsync: async (_doc: unknown, rect: { x: number; y: number; w: number; h: number }) => {
+        regionCalls.push(rect);
+        const start = rect.y * width * 4;
+        const end = (rect.y + rect.h) * width * 4;
+        return { width: rect.w, height: rect.h, data: full.slice(start, end) };
+      },
+    };
+    const doc = createDocument({ id: 'big', name: 'Big', width, height, layers: [], activeLayerId: null });
+    const striped = await readCompositeStrips(compositor as never, doc, new AbortController().signal);
+    expect(regionCalls.length).toBeGreaterThan(1);
+    expect(striped?.width).toBe(width);
+    expect(striped?.height).toBe(height);
+    expect(Buffer.compare(Buffer.from(striped!.data), Buffer.from(full))).toBe(0);
+
+    // Mid-strip abort stops reading further strips and returns null.
+    const abort = new AbortController();
+    let seen = 0;
+    const abortComp = {
+      readCompositePixelsSrgb: () => ({ width, height, data: full }),
+      readCompositeRegionPixelsSrgbAsync: async (_doc: unknown, rect: { x: number; y: number; w: number; h: number }) => {
+        seen += 1;
+        if (seen === 1) abort.abort();
+        return { width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4) };
+      },
+    };
+    expect(await readCompositeStrips(abortComp as never, doc, abort.signal)).toBeNull();
+    expect(seen).toBe(1);
+
+    // Mutating the open document mid-strip stops readOpenDocumentRgba and returns null (no torn pixels).
+    const { document: liveDoc } = openPhoto();
+    const bigDoc = { ...liveDoc, width, height };
+    useEditorStore.getState().setDocument(bigDoc);
+    let stripsSeen = 0;
+    const unregister = registerShopReadyPort({
+      renderer: () => ({
+        readCompositePixelsSrgb: () => ({ width, height, data: full }),
+        readCompositeRegionPixelsSrgbAsync: async (_doc: unknown, rect: { x: number; y: number; w: number; h: number }) => {
+          stripsSeen += 1;
+          if (stripsSeen === 1) {
+            useEditorStore.setState({ document: { ...bigDoc, revision: bigDoc.revision + 1 } });
+          }
+          return { width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4) };
+        },
+      }) as never,
+      editIsActive: () => false,
+      markDirty: () => undefined,
+    } as never);
+    try {
+      expect(await readOpenDocumentRgba(bigDoc.id, new AbortController().signal)).toBeNull();
+      expect(stripsSeen).toBe(1);
+    } finally {
+      unregister();
+    }
+
+    // Chunked sky land mask inversion matches synchronous inversion across multiple chunks and stops mid-loop on abort.
+    const sky = new Uint8Array(1024);
+    for (let i = 0; i < sky.length; i += 1) sky[i] = (i * 19) & 255;
+    const syncLand = landMask8(sky);
+    const asyncLand = await landMask8Async(sky, new AbortController().signal, 256);
+    expect(asyncLand).toEqual(syncLand);
+
+    const midAbort = new AbortController();
+    const realSetTimeout = globalThis.setTimeout;
+    let yields = 0;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...rest: unknown[]) => {
+      yields += 1;
+      if (yields === 2) midAbort.abort();
+      return realSetTimeout(fn, ms, ...rest);
+    }) as typeof setTimeout);
+    try {
+      expect(await landMask8Async(sky, midAbort.signal, 256)).toBeNull();
+      expect(yields).toBe(2);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

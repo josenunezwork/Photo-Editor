@@ -232,25 +232,30 @@ async function moveThing({ signal, source, values }: Job): Promise<Made> {
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
-  const [{ findSky }, { keepSky }, { SKY_MOOD_COPY }, { buildSkyMoodPlan, createSkyMoodLayerIds, keptSkyMood, landMask8 }] = await Promise.all([
-    import('@/ui/canvas/sky-lazy/findSky'), import('@/ui/canvas/sky-lazy/keepSky'), import('@/ui/canvas/sky-lazy/skyMoodCopy'), import('@/lib/sky/skyMood'),
+  const [{ findSky }, { keepSky }, { SKY_MOOD_COPY }, { buildSkyMoodPlan, createSkyMoodLayerIds, keptSkyMood, landMask8Async }, { readCompositeStrips }] = await Promise.all([
+    import('@/ui/canvas/sky-lazy/findSky'), import('@/ui/canvas/sky-lazy/keepSky'), import('@/ui/canvas/sky-lazy/skyMoodCopy'), import('@/lib/sky/skyMood'), import('@/ui/canvas/readCompositeStrips'),
   ]);
   const kept = keptSkyMood(source), strength = (values.strength as number) / 100;
   if (strength === 0 && !kept) throw new Refusal(COPY.nothingToKeep);
-  const seen = await renderer.readCompositePixelsSrgbAsync(kept?.under ?? source, signal);
+  const seen = await readCompositeStrips(renderer, kept?.under ?? source, signal, () => useEditorStore.getState().document === source);
+  signal.throwIfAborted();
+  if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
   if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
   const sky = await findSky(seen.data, seen.width, seen.height, { strictness: 0.55, signal });
   if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
+  const land8 = await landMask8Async(sky.alpha8, signal);
+  signal.throwIfAborted();
+  if (!land8) throw new Refusal(COPY.noCanvas);
   refuseWith(keepSky(source, buildSkyMoodPlan({
     document: source, mood: values.mood as Parameters<typeof buildSkyMoodPlan>[0]['mood'], strength, landLight: (values.landLight as number) / 100,
-    sky, land8: landMask8(sky.alpha8), ids: createSkyMoodLayerIds('sky'), kept,
+    sky, land8, ids: createSkyMoodLayerIds('sky'), kept,
   })), SKY_MOOD_COPY);
   return { found: 1 };
 }
 
 async function addLight({ renderer, signal, source, values }: Job): Promise<Made> {
-  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }] = await Promise.all([
-    import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'),
+  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }, { readCompositeStrips }] = await Promise.all([
+    import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'), import('@/ui/canvas/readCompositeStrips'),
   ]);
   const group = lightToEdit(source), lights = group ? lightsInGroup(source, group) : [], at = (values.light as number) - 1;
   if (group) refuseWith(addedLightEditRefusalReason(source, group) ?? null, ADD_LIGHT_COPY);
@@ -262,7 +267,9 @@ async function addLight({ renderer, signal, source, values }: Job): Promise<Made
 
   // What faces which way is read from the photo without its light, and without whatever lies over the light.
   const unlit = group ? { ...source, layers: source.layers.slice(0, source.layers.indexOf(group)), revision: nextTransientRenderRevision(0) } : source;
-  const seen = await renderer.readCompositePixelsSrgbAsync(unlit, signal);
+  const seen = await readCompositeStrips(renderer, unlit, signal, () => useEditorStore.getState().document === source);
+  signal.throwIfAborted();
+  if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
   if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
   const session = createLightFieldSession();
   try {

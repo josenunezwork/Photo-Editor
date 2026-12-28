@@ -186,6 +186,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
+  // 2026-12-28: dedicated worker for Match Color to Reference Oklab 3D LUT computation (3.16 kB esbuild gzip-9).
+  'worker-lazy/matchColorCube.worker': 6 * KB,
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
   // 2026-12-27: raised from 22 kB; Exposure Fusion keeps skies free of halos and Less Noise leaves shaken shots out (26.79 kB measured).
