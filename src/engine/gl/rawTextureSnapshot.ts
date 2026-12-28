@@ -70,9 +70,18 @@ export interface RawByteColorTextureSnapshot extends RawTextureSnapshotBase {
   data: Uint8Array;
 }
 
-/** What a context checkpoint holds per texture: every plain snapshot form, plus half-bit and exact 8-bit colour. */
-export type CheckpointTextureSnapshot = RawTextureSnapshot | RawHalfColorTextureSnapshot | RawByteColorTextureSnapshot;
-export type CheckpointTextureStorage = RawTextureSnapshotStorage | 'rgba16f-half' | 'rgba16f-u8';
+/**
+ * RGBA8 whose every pixel is (v, v, v, 255), held as v alone (1 B/px): what every layer mask, and every History copy of
+ * one, holds. Context-checkpoint only, chosen per texture after readback; any other pixel keeps the texture in `rgba8`.
+ */
+export interface RawGrayTextureSnapshot extends RawTextureSnapshotBase {
+  storage: 'rgba8-gray';
+  data: Uint8Array;
+}
+
+/** What a context checkpoint holds per texture: every plain snapshot form, plus half-bit and exact 8-bit colour and gray. */
+export type CheckpointTextureSnapshot = RawTextureSnapshot | RawHalfColorTextureSnapshot | RawByteColorTextureSnapshot | RawGrayTextureSnapshot;
+export type CheckpointTextureStorage = RawTextureSnapshotStorage | 'rgba16f-half' | 'rgba16f-u8' | 'rgba8-gray';
 
 /** The mutation witness is optional so plain test doubles stay valid; without it async capture never yields mid-submission. */
 type SnapshotTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width'>
@@ -89,7 +98,7 @@ export function isSingleChannelStorage(storage: RawStorage): storage is 'r16f-ha
 }
 
 export function rawStorageChannels(storage: RawStorage): number {
-  return isSingleChannelStorage(storage) ? 1 : RGBA_CHANNELS;
+  return storage === 'rgba8-gray' || isSingleChannelStorage(storage) ? 1 : RGBA_CHANNELS;
 }
 
 export function rawStorageBytesPerValue(storage: RawStorage): number {
@@ -193,7 +202,19 @@ export function checkpointTextureStorageForInternalFormat(
   return storage === 'rgba16f-float32' ? 'rgba16f-half' : storage;
 }
 
-/** Plain snapshots: refuses the checkpoint-only half-bit colour form. */
+/** The fewest bytes a checkpoint can hold a texture in: which exact form it takes is known only once its pixels are read. */
+export function checkpointTextureFloorByteLength(
+  gl: Pick<WebGL2RenderingContext, 'R16F' | 'R8' | 'RGBA16F' | 'RGBA8'>,
+  texture: Pick<Texture, 'height' | 'internalFormat' | 'width'>,
+  maxBytes = MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
+  label?: string,
+): number {
+  const storage = checkpointTextureStorageForInternalFormat(gl, texture.internalFormat);
+  return checkedRawTextureSnapshotByteLength(texture.width, texture.height,
+    storage === 'rgba16f-half' ? 'rgba16f-u8' : storage === 'rgba8' ? 'rgba8-gray' : storage, maxBytes, label);
+}
+
+/** Plain snapshots: refuses the checkpoint-only forms. */
 export function assertValidRawTextureSnapshot(
   snapshot: RawTextureSnapshot,
   expectedRole?: RawTextureSnapshotRole,
@@ -202,7 +223,7 @@ export function assertValidRawTextureSnapshot(
   assertValidSnapshotShape(snapshot, expectedRole, maxBytes, false);
 }
 
-/** Context checkpoint snapshots: also accepts RGBA16F colour held as native half bits. */
+/** Context checkpoint snapshots: also accepts the forms only a checkpoint holds. */
 export function assertValidCheckpointTextureSnapshot(
   snapshot: CheckpointTextureSnapshot,
   expectedRole?: RawTextureSnapshotRole,
@@ -215,7 +236,7 @@ function assertValidSnapshotShape(
   snapshot: CheckpointTextureSnapshot,
   expectedRole: RawTextureSnapshotRole | undefined,
   maxBytes: number,
-  allowHalfColor: boolean,
+  checkpoint: boolean,
 ): void {
   if (snapshot.version !== RAW_TEXTURE_SNAPSHOT_VERSION) {
     throw new Error('Unsupported raw texture snapshot version.');
@@ -229,7 +250,7 @@ function assertValidSnapshotShape(
     throw new Error('Raw texture snapshot role does not match the requested resource.');
   }
 
-  if (snapshot.role === 'resource-mask' && snapshot.storage !== 'rgba8') {
+  if (snapshot.role === 'resource-mask' && snapshot.storage !== 'rgba8' && !(checkpoint && snapshot.storage === 'rgba8-gray')) {
     throw new Error('Mask recovery snapshots must use exact RGBA8 storage.');
   }
   if (snapshot.role === 'selection-mask' && !isSingleChannelStorage(snapshot.storage) && snapshot.storage !== 'rgba8') {
@@ -243,13 +264,16 @@ function assertValidSnapshotShape(
       throw new Error('RGBA16F recovery snapshots require Float32Array data.');
     }
   } else if (storage === 'rgba16f-half') {
-    if (!allowHalfColor) throw new Error('Half-bit RGBA16F snapshots are only valid inside a context checkpoint.');
+    if (!checkpoint) throw new Error('Half-bit RGBA16F snapshots are only valid inside a context checkpoint.');
     if (snapshot.role !== 'resource-color') throw new Error('Half-bit RGBA16F snapshots must hold layer colour.');
     if (!(snapshot.data instanceof Uint16Array)) throw new Error('Half-bit RGBA16F snapshots require Uint16Array data.');
   } else if (storage === 'rgba16f-u8') {
-    if (!allowHalfColor) throw new Error('8-bit RGBA16F snapshots are only valid inside a context checkpoint.');
+    if (!checkpoint) throw new Error('8-bit RGBA16F snapshots are only valid inside a context checkpoint.');
     if (snapshot.role !== 'resource-color') throw new Error('8-bit RGBA16F snapshots must hold layer colour.');
     if (!(snapshot.data instanceof Uint8Array)) throw new Error('8-bit RGBA16F snapshots require Uint8Array data.');
+  } else if (storage === 'rgba8-gray') {
+    if (!checkpoint) throw new Error('Gray RGBA8 snapshots are only valid inside a context checkpoint.');
+    if (!(snapshot.data instanceof Uint8Array)) throw new Error('Gray RGBA8 snapshots require Uint8Array data.');
   } else if (storage === 'r16f-half') {
     if (!(snapshot.data instanceof Uint16Array)) throw new Error('R16F recovery snapshots require Uint16Array data.');
   } else if (storage === 'rgba8' || storage === 'r8') {
@@ -588,6 +612,48 @@ export function expandBytesToHalfBits(bytes: Uint8Array): Uint16Array {
   return halfBits;
 }
 
+/** Writes the gray value of `rgba[start..end)` (pixels) into `target`; false at the first pixel that is not (v, v, v, 255). */
+function writeExactGray(rgba: Uint8Array, target: Uint8Array, start: number, end: number): boolean {
+  for (let pixel = start, at = start * 4; pixel < end; pixel += 1, at += 4) {
+    const value = rgba[at]!;
+    if (rgba[at + 1] !== value || rgba[at + 2] !== value || rgba[at + 3] !== 255) return false;
+    target[pixel] = value;
+  }
+  return true;
+}
+
+/** The gray values of `rgba` when every pixel is exactly (v, v, v, 255); otherwise null. */
+function exactGray(rgba: Uint8Array): Uint8Array | null {
+  const gray = new Uint8Array(rgba.length / 4);
+  return writeExactGray(rgba, gray, 0, gray.length) ? gray : null;
+}
+
+/** As {@link exactGray}, yielding to the event loop every few milliseconds. */
+async function exactGrayAsync(rgba: Uint8Array, signal?: AbortSignal): Promise<Uint8Array | null> {
+  const gray = new Uint8Array(rgba.length / 4);
+  let sliceStart = performance.now();
+  for (let start = 0; start < gray.length; start += DOWNGRADE_CHUNK_VALUES) {
+    const end = Math.min(gray.length, start + DOWNGRADE_CHUNK_VALUES);
+    if (!writeExactGray(rgba, gray, start, end)) return null;
+    if (end < gray.length && performance.now() - sliceStart >= 3.5) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (signal?.aborted) throw new Error('Raw texture capture aborted.');
+      sliceStart = performance.now();
+    }
+  }
+  return gray;
+}
+
+/** Gray values -> the RGBA8 pixels they stand for (the inverse of {@link exactGray}). */
+export function expandGrayToRgba(gray: Uint8Array): Uint8Array {
+  const rgba = new Uint8Array(gray.length * 4);
+  for (let pixel = 0, at = 0; pixel < gray.length; pixel += 1, at += 4) {
+    rgba[at] = rgba[at + 1] = rgba[at + 2] = gray[pixel]!;
+    rgba[at + 3] = 255;
+  }
+  return rgba;
+}
+
 /** Rows per conversion or GPU half-pack strip: bounds scratch and strip FBO to 8 MiB whatever the texture size. */
 const CONVERSION_STRIP_BYTES = MAX_HALF_PACK_STRIP_BYTES;
 
@@ -691,7 +757,8 @@ export function captureRawTextureSnapshot(
 /**
  * Context-checkpoint capture: as {@link captureRawTextureSnapshot}, except an
  * RGBA16F colour texture is kept as its native half bits (8 B/px, exact), or as
- * 8-bit codes (4 B/px, `rgba16f-u8`) when every half value is exactly one.
+ * 8-bit codes (4 B/px, `rgba16f-u8`) when every half value is exactly one, and
+ * an RGBA8 mask as its gray values (1 B/px, `rgba8-gray`) when it holds nothing else.
  */
 export function captureCheckpointTextureSnapshot(
   gl: WebGL2RenderingContext,
@@ -769,6 +836,8 @@ function captureTextureSnapshot(
     gl.deleteFramebuffer(framebuffer);
   }
 
+  const gray = checkpoint && storage === 'rgba8' ? exactGray(data as Uint8Array) : null;
+  if (gray) return capturedSnapshot(texture, role, 'rgba8-gray', gray, maxBytes);
   const bytes = storage === 'rgba16f-half' ? exactHalfColorAsBytes(data as Uint16Array) : null;
   return bytes
     ? capturedSnapshot(texture, role, 'rgba16f-u8', bytes, maxBytes)
@@ -822,6 +891,8 @@ async function captureTextureSnapshotAsync(
   const transfer = transferStorageFor(gl, texture, storage);
   const data = await readRawTextureRectAsync(gl, texture, storage, transfer, 0, 0, texture.width, texture.height, signal);
   // The scan runs on bytes already read: the texture may change meanwhile without affecting what was captured.
+  const gray = checkpoint && storage === 'rgba8' ? await exactGrayAsync(data as Uint8Array, signal) : null;
+  if (gray) return capturedSnapshot(texture, role, 'rgba8-gray', gray, maxBytes);
   const bytes = storage === 'rgba16f-half' ? await exactHalfColorAsBytesAsync(data as Uint16Array, signal) : null;
   return bytes
     ? capturedSnapshot(texture, role, 'rgba16f-u8', bytes, maxBytes)
@@ -876,9 +947,9 @@ export async function stageRawTextureSnapshotRegionAsync(
     throw new Error('Raw texture capture aborted.');
   }
   throwIfContextLost(gl, 'capture a raw texture snapshot');
-  const heldAsBytes = snapshot.storage === 'rgba16f-u8';
+  const heldAsBytes = snapshot.storage === 'rgba16f-u8', heldAsGray = snapshot.storage === 'rgba8-gray';
   const storage = captureStorageFor(gl, texture, role, snapshot.storage === 'rgba16f-half' || heldAsBytes);
-  if (snapshot.role !== role || (heldAsBytes ? storage !== 'rgba16f-half' : snapshot.storage !== storage)
+  if (snapshot.role !== role || (heldAsBytes ? storage !== 'rgba16f-half' : heldAsGray ? storage !== 'rgba8' : snapshot.storage !== storage)
     || snapshot.width !== texture.width || snapshot.height !== texture.height) {
     throw new Error('Raw texture snapshot does not match the texture being refreshed.');
   }
@@ -898,7 +969,8 @@ export async function stageRawTextureSnapshotRegionAsync(
     region = await readRawTextureRectAsync(gl, texture, storage, transfer, left, glY, width, height, signal);
   }
   const readBytes = region.byteLength;
-  const channels = rawStorageChannels(storage);
+  const regionGray = heldAsGray ? exactGray(region as Uint8Array) : null;
+  const channels = regionGray ? 1 : rawStorageChannels(storage);
   const rowValues = width * channels;
   const writeRegion = (target: Float32Array | Uint16Array | Uint8Array, values: Float32Array | Uint16Array | Uint8Array) => {
     for (let row = 0; row < height; row += 1) {
@@ -917,6 +989,11 @@ export async function stageRawTextureSnapshotRegionAsync(
       replaced.storage = nextStorage;
     },
   });
+  if (heldAsGray && !regionGray) {
+    const upgraded = expandGrayToRgba(snapshot.data as Uint8Array);
+    writeRegion(upgraded, region);
+    return replaceData(upgraded, 'rgba8');
+  }
   const regionBytes = heldAsBytes || (snapshot.storage === 'rgba16f-half' && role === 'resource-color')
     ? exactHalfColorAsBytes(region as Uint16Array)
     : null;
@@ -933,7 +1010,7 @@ export async function stageRawTextureSnapshotRegionAsync(
       { left, glY, width, height, rowValues: texture.width * channels, channels }, signal);
     if (bytes) return replaceData(bytes, 'rgba16f-u8');
   }
-  const values = heldAsBytes ? regionBytes! : region;
+  const values = regionGray ?? (heldAsBytes ? regionBytes! : region);
   return { readBytes, byteLength: snapshot.data.byteLength, apply: () => writeRegion(snapshot.data, values) };
 }
 
@@ -1420,6 +1497,8 @@ export function restoreRawTextureSnapshot(
     if (snapshot.storage === 'rgba16f-u8') {
       // RGBA16F cannot take UNSIGNED_BYTE uploads; the codes expand to the texture's exact half bits.
       texture.uploadPixels(expandBytesToHalfBits(snapshot.data), gl.RGBA, gl.HALF_FLOAT);
+    } else if (snapshot.storage === 'rgba8-gray') {
+      texture.uploadPixels(expandGrayToRgba(snapshot.data), gl.RGBA, gl.UNSIGNED_BYTE);
     } else {
       texture.uploadPixels(snapshot.data, rawStorageReadFormat(gl, snapshot.storage), rawStoragePixelType(gl, snapshot.storage));
     }
@@ -1434,6 +1513,7 @@ export function restoreRawTextureSnapshot(
 /** A snapshot restores only into its own native class; half-bit colour is RGBA16F's native class. */
 export function snapshotStorageFitsTarget(snapshot: CheckpointTextureStorage, target: RawTextureSnapshotStorage): boolean {
   return snapshot === target
+    || (snapshot === 'rgba8-gray' && target === 'rgba8')
     || ((snapshot === 'rgba16f-half' || snapshot === 'rgba16f-u8') && target === 'rgba16f-float32');
 }
 
