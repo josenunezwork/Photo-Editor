@@ -16,7 +16,7 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(?:room-scene|busy-scene)/u, 'It shows a scene or a person, not one product on a plain ground.'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'There is more than one product in it.'],
   [/enlargement|too-small/u, 'The product is too small in the photo for this size.'],
-  [/^logo-(?:uncertain|seen)/u, 'Something like a logo is in it, and it is not one that the photos of this folder share.'],
+  [/^logo-uncertain/u, 'Something like a logo is in it, and it is not one that the photos of this folder share.'],
   [/^(?:mark-|logo|source-mark)/u, 'A logo in it could not be taken off cleanly.'],
   [/overlay-text|margin-text|text-or-marks/u, 'There is writing in the photo.'],
   [/cropped-at-source-frame|clipped/u, 'The photo cuts the product off.'],
