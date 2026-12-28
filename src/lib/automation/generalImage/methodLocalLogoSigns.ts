@@ -1,7 +1,9 @@
+import { checkSourceCornerZonesEmpty } from '@/lib/marketplace/brandMarks';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
+import { localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 
 /** The photo is read at this size, so a letter's stroke is two to ten pixels wide whatever the camera. */
-export const LOGO_SIGN_EDGE = 1000;
+const LOGO_SIGN_EDGE = 1000;
 /** A pixel this near the outline is the product's soft edge, not the ground. */
 const HALO = 4;
 /** Strokes closer than twice this are one mark. */
@@ -27,6 +29,7 @@ const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8, AT_OUTLINE = 10;
 const PLATE_EVEN = 4, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
+export type LogoSeen = LogoSign | 'none' | 'unsure' | 'filled-corner';
 interface LogoRaster { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 interface Sign { id: number; x0: number; y0: number; x1: number; y1: number; count: number; near: number; drawn: number }
 
@@ -240,4 +243,16 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | 
     }
   }
   return hasDrawnInk(raster, inside) || hasPlate(raster, inside) ? 'across-the-product' : seen;
+}
+
+/** What a photo that no learned logo matched shows, and whether that holds it. `shared`: its folder did share a logo. */
+export function seeLogo(photo: { width: number; height: number; rgba: Uint8Array }, matte: Uint8Array, shared: boolean): { logoSeen: LogoSeen; holds: boolean } {
+  const grid = localMethodWorkingSource(photo, LOGO_SIGN_EDGE);
+  const sign = findLogoSign(grid, resampleAlphaArea(matte, photo.width, photo.height, grid.width, grid.height));
+  const corners = checkSourceCornerZonesEmpty(photo, matte);
+  // The corner reading takes any shade for ink, which holds most photos with a fall of light. Only what it says of the
+  // outline is news here: a badge the product's own outline took in.
+  const inOutline = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
+  // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and `logoSeen` says what else was seen.
+  return { logoSeen: sign ?? (inOutline ? 'unsure' : shared && !corners.empty ? 'filled-corner' : 'none'), holds: shared ? !corners.empty : sign !== null || inOutline };
 }

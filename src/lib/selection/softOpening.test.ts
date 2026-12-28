@@ -5,7 +5,7 @@ import { decontaminateSubjectForeground } from './subjectBackgroundFill';
 
 /** A mug from the side; its edges run over `blur` pixels. `open` shows the ground through the handle, otherwise the handle is solid. */
 function mug(blur: number, open: boolean) {
-  const n = 300, rgba = new Uint8ClampedArray(n * n * 4).fill(255), subjectAlpha = new Uint8ClampedArray(n * n);
+  const n = 300, rgba = new Uint8Array(n * n * 4).fill(255), subjectAlpha = new Uint8Array(n * n);
   const rise = (inside: number) => Math.min(1, Math.max(0, 0.5 + inside / blur));
   for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) {
     const i = y * n + x, body = Math.min(x - 50, 190 - x, y - 60, 240 - y), away = Math.hypot(x - 195, y - 150);

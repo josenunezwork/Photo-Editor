@@ -7,13 +7,16 @@ const RINGED = 0.9, PLAIN = 0.35;
 /** An opening takes up less of the product than this. More is a pale product seen against itself. */
 const MOST_SHARE = 0.3;
 
-interface LabelledPatches {
-  readonly w: number; readonly h: number; readonly threshold: number; readonly productArea: number;
+/** Patches of the backdrop's own color found inside a product. */
+export interface BackdropPatches {
+  readonly w: number; readonly h: number; readonly threshold: number; readonly productArea: number; readonly reach: number;
   /** Color distance from the backdrop; 255 outside the matte. */
   readonly diff: Uint8Array;
   /** Each pixel's patch, and its steps from that patch: 0 is the patch itself. */
   readonly label: Int32Array; readonly dist: Uint8Array;
-  readonly seeds: readonly number[]; readonly size: Uint32Array;
+  /** Every labelled pixel, `tail` of them, and each patch's first one in reading order. */
+  readonly queue: Int32Array; readonly tail: number; readonly seeds: readonly number[];
+  readonly ring: Uint32Array; readonly open: Uint32Array; readonly product: Uint32Array; readonly size: Uint32Array;
 }
 
 /**
@@ -22,7 +25,7 @@ interface LabelledPatches {
  * opening for the product. Here the patch first grows over everything short of the product. A pale product grows out to its
  * own outline that way and is no opening. A blurred label looks the same as an opening, so the caller holds and clears nothing.
  */
-export function findSoftOpenings({ w, h, threshold, productArea, diff, label, dist, seeds, size }: LabelledPatches, isTaken: (patch: number) => boolean): number[] {
+export function findSoftOpenings({ w, h, threshold, productArea, diff, label, dist, seeds, size }: BackdropPatches, isTaken: (patch: number) => boolean): number[] {
   const found: number[] = [], product = threshold + CONTRAST;
   let seen: Uint8Array | null = null;
   for (let l = 1; l < size.length; l += 1) {

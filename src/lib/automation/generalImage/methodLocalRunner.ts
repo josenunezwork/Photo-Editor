@@ -5,8 +5,8 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
-import { findLogoSign, LOGO_SIGN_EDGE, type LogoSign } from './methodLocalLogoSigns';
-import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
+import { seeLogo, type LogoSeen } from './methodLocalLogoSigns';
+import { detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
@@ -331,7 +331,7 @@ const PHOTO_CUTOUT_ROUTES: ReadonlySet<string> = new Set([...OUTLINE_SPECK_ROUTE
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
   /** What a Look that removes or replaces logos saw in a photo no learned logo matched. */
-  readonly logoSeen?: LogoSign | 'none' | 'unsure' | 'filled-corner';
+  readonly logoSeen?: LogoSeen;
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
@@ -1704,16 +1704,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       // No learned logo matched, so the photo itself is asked. Without the run's own reading nobody looked for text over it either.
       if (validatedMark.setLearnedLogos === undefined) return refuse('logo-uncertain');
       const looked = marginTextOutcome.marginTextLeftOut || capExclusionMask !== null ? cleanSource : source;
-      const grid = localMethodWorkingSource(looked, LOGO_SIGN_EDGE);
-      const logoSign = findLogoSign(grid, resampleAlphaArea(mask, source.width, source.height, grid.width, grid.height));
-      const corners = checkSourceCornerZonesEmpty(looked, mask);
-      // The corner reading takes any shade for ink, which holds most photos with a fall of light. Only what it says of the
-      // outline is news here: a badge the product's own outline took in.
-      const inOutline = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
+      const { logoSeen, holds } = seeLogo(looked, mask, validatedMark.setLearnedLogos);
       const { markNotCheckedReason: _unasked, ...asked } = receipt;
-      receipt = { ...asked, logoSeen: logoSign ?? (inOutline ? 'unsure' : validatedMark.setLearnedLogos && !corners.empty ? 'filled-corner' : 'none') };
-      // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and the receipt says what else was seen.
-      if (validatedMark.setLearnedLogos ? !corners.empty : logoSign || inOutline) return refuse('logo-uncertain');
+      receipt = { ...asked, logoSeen };
+      if (holds) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
       ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
@@ -1973,9 +1967,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ...(marginTextOutcome.marginTextLeftOut ? { marginTextLeftOut: true as const } : {}),
       markAction,
       ...(logoClearance ? { logoClearance } : {}),
-      ...(receipt.markNotCheckedReason
-        ? { markNotCheckedReason: receipt.markNotCheckedReason }
-        : {}),
+      ...(receipt.markNotCheckedReason ? { markNotCheckedReason: receipt.markNotCheckedReason } : {}),
     };
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
     // Review draws a held photo again when its receipt names a picture, from the photo and the Look alone. With a learned mark,
