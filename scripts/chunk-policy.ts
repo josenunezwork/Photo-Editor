@@ -386,6 +386,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
     'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/exportSizes.ts', 'src/ui/canvas/another-size-lazy/ExportAllSizesButton.tsx', 'src/ui/canvas/another-size-lazy/projectOfSizes.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts', 'src/ui/canvas/another-size-lazy/UpdateSizesButton.tsx',
   ],
+  'menu-rare-manual': ['src/ui/manual/ManualDialog.tsx', 'src/ui/manual/ManualText.tsx', 'src/ui/manual/manualPages.ts'],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
     'src/ui/whatsNew/tryWhatsNew.ts',

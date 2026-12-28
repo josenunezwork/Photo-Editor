@@ -59,7 +59,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['toggle-panels', 'collapse-all-panels', 'expand-all-panels', 'copy-workspace-summary'],
     ['reset-workspace'],
   ],
-  Help: [['whats-new', 'keyboard-shortcuts']],
+  Help: [['manual', 'whats-new', 'keyboard-shortcuts']],
 };
 
 /** Rows macOS keeps in the app's own menu, as Settings… and About. */
