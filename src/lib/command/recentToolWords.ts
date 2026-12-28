@@ -136,7 +136,8 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['Image > Clean Up a Page'], [
     'clean up receipt', 'clean receipt', 'whiten paper background', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
   ]],
-  [['Image > Restore Old Photo'], ['fix faded family picture', 'faded family picture', 'faded family photo', 'repair old print', 'bring back old snapshot', 'old snapshot']],
+  [['Image > Restore Old Photo'], ['fix faded family picture', 'faded family picture', 'faded family photo', 'repair old print', 'bring back old snapshot', 'old snapshot', 'make this look like new', 'make it look like new']],
+  [['Image > Shadows-Highlights'], ['glare', 'window glare', 'print glare', 'glare on photo']],
   [['Image > Sky'], ['fix dull gray sky', 'make sky dramatic', 'sky dramatic', 'golden hour sky']],
   [['Layer > Add from Another Photo'], ['from another picture', 'another picture', 'put object from another picture', 'add person from another photo', 'composite into photo', 'bring someone in and match lighting']],
   [['Layer > Turn into Shapes'], ['turn signature into vector', 'signature into vector', 'trace drawing to svg']],

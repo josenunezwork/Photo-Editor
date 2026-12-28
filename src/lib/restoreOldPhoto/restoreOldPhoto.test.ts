@@ -54,6 +54,57 @@ it('takes the tint out of a gray print that yellowed more on one side, and leave
   expect(findFading(beige).isMonochrome).toBe(false);
 });
 
+it('finds lifted blacks on bordered or damaged monochrome prints, tolerates one torn corner, and leaves clean high-key or borderless warm photos alone', () => {
+  // Clean high-key neutral B&W photo (borderless, bright whites): must not auto-flag Low contrast.
+  const highKeyBw = photo((gray) => { const v = 38 + gray * 0.82; return [v, v, v]; });
+  expect(findFading(highKeyBw).isMonochrome).toBe(true);
+  expect(findFading(highKeyBw).contrast).toBeNull();
+  // When corroborated by damage on a borderless print, offer contrast as unsure; on a bordered print, mark sure.
+  const damagedHighKey = findFading(highKeyBw, true);
+  expect(damagedHighKey.contrast).not.toBeNull();
+  expect(damagedHighKey.isSure).toBe(false);
+  const borderedPaleBw = photo((gray, x, y) => {
+    if (x < 14 || x >= WIDTH - 14 || y < 14 || y >= HEIGHT - 14) return [236, 236, 236];
+    const v = 42 + gray * 0.78;
+    return [v, v, v];
+  });
+  const borderedBwRes = findFading(borderedPaleBw);
+  expect(borderedBwRes.isSure).toBe(true);
+  expect(borderedBwRes.contrast).not.toBeNull();
+
+  // Yellowed white-bordered print with a single torn corner.
+  const borderedYellow = photo((gray, x, y) => {
+    const inBorder = x < 14 || x >= WIDTH - 14 || y < 14 || y >= HEIGHT - 14;
+    const inTear = x > WIDTH - 48 && y > HEIGHT - 42 && (x - (WIDTH - 48)) + (y - (HEIGHT - 42)) > 45;
+    if (inTear) return [248, 246, 240];
+    if (inBorder) return [236, 226, 200];
+    const v = 30 + gray * 0.78;
+    return [v * 1.06, v * 1.0, v * 0.78];
+  });
+  const res = findFading(borderedYellow);
+  expect(res.isSure).toBe(true);
+  expect(res.yellowing).not.toBeNull();
+
+  // Borderless photo with a warm light background touching ~82% of all four edges must not be read as a yellowed border.
+  const warmBg = photo((gray, x, y) => {
+    const onEdge = x < 24 || x >= WIDTH - 24 || y < 24 || y >= HEIGHT - 24;
+    const touches = (x > 130 && x < 188) || (y > 95 && y < 138);
+    if (onEdge && !touches) return [234, 224, 200];
+    const shift = (x / WIDTH - 0.5) * 80;
+    return [gray + shift, gray, gray - shift];
+  });
+  expect(findFading(warmBg).yellowing).toBeNull();
+
+  // Tiny and ultra-narrow bordered images do not read out of bounds or produce empty crops in border detection.
+  expect(() => findFading({ width: 3, height: 3, data: new Uint8Array(3 * 3 * 4).fill(220) })).not.toThrow();
+  const narrow = new Uint8Array(30 * 530 * 4).fill(255);
+  for (let y = 0; y < 530; y += 1) for (let x = 0; x < 30; x += 1) {
+    const v = x < 5 || x >= 25 || y < 20 || y >= 510 ? 236 : 90;
+    narrow.set([v, v, v, 255], (y * 30 + x) * 4);
+  }
+  expect(() => findFading({ width: 30, height: 530, data: narrow })).not.toThrow();
+});
+
 it('mends a deep scratch with its dark rim, so that no scar stays beside it', () => {
   const width = 300, height = 240, data = new Uint8Array(width * height * 4), clean = (x: number, y: number) => 130 + ((x * 7919 + y * 104729) % 7) - 3;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
