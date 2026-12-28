@@ -1,3 +1,4 @@
+import { asksForSomething, sentencesOfMessage } from '@/lib/automation/agent/creativePartner/messageSentences';
 import { thingAfter } from '@/lib/command/commandFollowUp';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { areSeveralJobs, meansOneCommand } from '@/lib/command/learned/learnedCommands';
@@ -61,7 +62,8 @@ const verbOf = (piece: string): string => /^((?:[\p{L}'-]+ ){1,2}?)(?:the|a|an|m
  * Ask did not draft itself. Reading only: every job becomes a button.
  */
 export function readAskJobs(message: string, read: (words: string) => readonly PaletteCommand[], knows: (command: PaletteCommand, words: string) => boolean, open: readonly string[] | null = null): AskJobs | null {
-  const split = splitWishes(message);
+  // In a message of several sentences many tell a story: only what orders something may become a button, and only one that knows a word of it.
+  const isStory = sentencesOfMessage(message).length > 1, split = splitWishes(message).filter(piece => !isStory || asksForSomething(piece));
   const pieces = split.reduce<string[]>((all, piece) => (all.length > 0 && isPartOfWishBefore(all.at(-1)!, piece) ? [...all.slice(0, -1), `${all.at(-1)!}, ${piece}`] : [...all, piece]), []);
   const level = pieces.some(piece => LEVELS_THE_PHOTO.test(piece)) ? read('straighten').slice(0, 1) : [];
   // "Keep the selection only inside the letters" is a command of its own. "Keep the colors" is not, and is named as left over beside two wishes or more.
@@ -94,7 +96,7 @@ export function readAskJobs(message: string, read: (words: string) => readonly P
     if (command) thing = thingAfter(command, spoken) ?? thing;
     if (!STARTS_WITH_A_THING.test(spoken)) verb = verbOf(spoken);
     if (open && !open.some(wording => { const one = plainWords(wording), other = plainWords(piece); return one.includes(other) || other.includes(one); })) continue;
-    if (!command) missed.push(piece);
+    if (!command || isStory && !knows(command, spoken)) missed.push(piece);
     else if (!jobs.some(job => job.command.id === command.id)) jobs.push({ command, words: spoken });
   }
   return { jobs: inWorkingOrder(jobs, isSavedFirst(message)), missed, twice, ordered: jobs.filter(job => !ON_SCREEN_ONLY.has(job.command.group)).length > 1 };

@@ -4,8 +4,9 @@ import { isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/
 import { sayNextPlainly } from '@/lib/command/steps/plainFollowUp';
 import { isWrapped, sayPlainly } from '@/lib/command/steps/plainWish';
 import { sayEachWishInFull } from '@/lib/command/steps/splitWishes';
-import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { onlyWishOfStoryV1, readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from './intentCompiler';
+import { sentencesOfMessage } from './messageSentences';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1 } from './regions/subjectBackgroundRequest';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -100,6 +101,8 @@ function applyToSide(earlier: readonly string[], targetSide: string): string | n
  * `earlier` is newest first. Words that say what to do themselves come back unchanged.
  */
 export function resolveAskBackReferenceV1(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
+  const only = onlyWishOfStoryV1(text);
+  if (only) return draftsWhole(only) ? only : sayPlainly(only, earlier.length > 0) ?? only;
   // What Ask drafts whole as it stands needs nobody to say it more plainly: "brighter but not too bright" would lose its limit.
   if (draftsWhole(text)) return resolvePointingWords(text, earlier, options);
   // A sentence with reasons and asides is taken out of its wrapping first; in what is left, "it" and "that" are few.
@@ -116,7 +119,7 @@ function draftsWhole(text: string): boolean {
 }
 
 function resolvePointingWords(text: string, earlier: readonly string[], options?: Readonly<{ unkeptCount?: number }>): string {
-  const each = sayEachWishInFull(text);
+  const each = sentencesOfMessage(text).length > 1 ? null : sayEachWishInFull(text);
   if (each) return each;
   const repaired = repairAskSpellingV1(text).text;
   const words = stripConversationalEdgesV1(repaired, { keepAdditiveTail: true });
