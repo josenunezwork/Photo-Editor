@@ -25,6 +25,7 @@ import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { capturePersonSample, personHair, personScope, recolorTarget } from './creativePartnerPersonRecolor';
+import { sourceRefusalReaders } from './creativePartnerSourceRefusals';
 import { readWishSteps, takesBackgroundAway } from './creativePartnerWishSteps';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
@@ -97,7 +98,6 @@ import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/crea
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
   creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
-import { creativeSourcePixelsAreTranslucentV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import type { Document } from '@/model/Document';
@@ -120,9 +120,7 @@ import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { asksForSingleProductCutout, clearAskCutoutFinder, noteAskCutoutFinderOutcome } from '@/ui/automation/agentRun/creative/partner/askCutoutFinderQuestion';
 import { isAskInputPending, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
-  CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
-  CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1, CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Session Contracts — Progressive display, dependency ports, and admission constants are the host's public shape.
@@ -375,49 +373,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     lookStatisticsCache.set(whole, { alpha, statistics });
     return statistics;
   };
-  /**
-   * Asked only after the adapter refused: is the reason an empty or near-empty transparent single
-   * raster (`maxAlpha < 16/255`)? Valid single-layer transparent cutouts are admitted directly.
-   */
-  const translucentSource = (expected: Document): boolean => {
-    try {
-      const live = read();
-      const layer = live?.document === expected && expected.layers.length === 1 ? expected.layers[0]! : null;
-      if (!live || !layer || layer.type !== 'raster' || expected.width * expected.height > CREATIVE_MAX_SOURCE_PIXELS_V1) return false;
-      const storage = live.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-      if (!creativePreservationAllocationBudgetV1(expected.width, expected.height, storage,
-        expected.width * expected.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return false;
-      const snapshot = live.renderer.captureCreativeNativeSnapshot(expected, layer.id);
-      if (!creativeSourcePixelsAreTranslucentV1(snapshot) || !snapshot) return false;
-      const visibleFloor = snapshot.storage === 'rgba8' ? 16 : 16 / 255;
-      for (let i = 3; i < snapshot.data.length; i += 4) {
-        if (snapshot.data[i]! >= visibleFloor) return false;
-      }
-      return true;
-    } catch { return false; }
-  };
-  /**
-   * MAGIC1 T. Asked only after the adapter refused: is the reason a layered document? Metadata only —
-   * it reads no pixels and admits nothing — so Ask can name the reason instead of offering a flatten
-   * that would destroy text, vector and adjustment layers.
-   */
-  const layeredSource = (expected: Document): CreativePartnerSourceRefusalDetailV1 | null => {
-    try {
-      if (expected.layers.length < 2) return null;
-      const classified = classifyCreativePartnerExistingGraphV1(creativePartnerDocumentWithoutSelectionV1(expected));
-      if (classified.code !== 'refused' || classified.reason === 'invalid-source' || classified.reason === 'selection' || classified.reason === 'duplicate-id') return null;
-      const editableLayers = expected.layers.filter(layer => layer.type !== 'raster' || layer.text !== undefined || layer.vector !== undefined || layer.smartObject !== undefined).length;
-      return Object.freeze({ source: 'layered', layers: expected.layers.length, editableLayers, layerReason: classified.reason });
-    } catch { return null; }
-  };
-  /** Asked only after the adapter refused: do these layers add up to nothing a person can see? */
-  const layersShowNothing = (expected: Document): boolean => {
-    try {
-      if (expected.layers.length < 2) return false;
-      const { data } = read()!.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(expected), 768);
-      return data.every((value, index) => index % 4 !== 3 || value < 16);
-    } catch { return false; }
-  };
+  const { layeredSource, layersShowNothing, translucentSource } = sourceRefusalReaders(read);
   const sameEnvironment = (left: Environment, right: Environment) => left.document === right.document && left.history === right.history
     && left.bridge === right.bridge && left.renderer === right.renderer && left.documentEpoch === right.documentEpoch
     && left.contextGeneration === right.contextGeneration;
