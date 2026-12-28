@@ -80,8 +80,8 @@ export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
 }
 
 /**
- * The gaps, and the haze of ground in what lies round them. A large
- * photo is read at about `SIDE`: its edges are plain steps there too, and what is found is laid over the full mask smoothly.
+ * The gaps, and the haze of ground in what lies round them. A large photo is read at about `SIDE`: its edges are plain steps
+ * there too, and what is found is laid over the full mask smoothly.
  */
 export function openGaps(mask: Uint8Array, photo: Photo): Uint8Array {
   const { data, height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) / SIDE));
