@@ -282,6 +282,8 @@ export interface AskToolOffer {
   readonly takesAway?: PressedCommand;
 }
 
+const ASKS_OF_IT = /^(?:(?:and|but|so|ok|okay|oh|now|then)[, ]+)*(?:can|could|would|might) (?:it|that|they|those) (?:also |maybe |please )?be\b/iu;
+
 /**
  * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
@@ -292,6 +294,8 @@ export function readAskToolOffer(commands: readonly PaletteCommand[], left: read
   const offer = readToolOffer(commands, left, typed, drafted, last);
   // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
   if (offer.takesAway || offer.followsUp || drafted || needsBrush(typed) || offer.commands.some(command => isForNamedLayer(command) || command.id === 'editor.edit.content-aware-fill')) return offer;
+  // "Could it be in white?" after a button speaks of what that button made, and a guess would speak of the photo.
+  if (last && offer.commands.length === 0 && ASKS_OF_IT.test(typed.trim())) return offer;
   const nearest = offer.commands.length > 0 ? clearlyMeantInstead(commands, typed, offer.commands) : nearestFreeTools(commands, typed);
   return nearest.length === 0 ? offer : { commands: nearest, words: new Map(nearest.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true, nearest: true };
 }

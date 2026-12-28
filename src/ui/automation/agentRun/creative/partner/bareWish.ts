@@ -24,9 +24,12 @@ const REASON = /\s*\([^()]*\)|[\s,]+(?:so (?:that|i|we|he|she|they|you)\b|becaus
 /** Words that say a wish is there and not which: "fix it up", "have this photo done". What they mean stands in the story. */
 const SAYS_NOTHING = /\b(?:a|an|the|this|that|it|these|those|them|my|our|his|her|one|some|something|anything|with|to|for|of|up|out|and|or|do|be|is|get|have|give|make|fix|fixed|fixing|edit|edited|help|helped|work|see|look|looks|looking|like|better|good|nice|nicer|great|again|here|there|photo|photos|picture|pictures|pic|pics|image|images|thing|bit|little|me|us|you|please|what|can|could|done|kind|so)\b/giu;
 
+/** "Which of them would you print?" asks for an opinion, not for a job. */
+const ASKS_ADVICE = /^(?:(?:and|but|so|ok|okay)[, ]+)*(?:which|what|where|who|whose|why)\b[^,;:]*\bwould you\b/iu;
+
 /** `words`: what a stranger asks for, without the story around it and the politeness before it. Null when it says only that there is a wish. */
 export function readBareWish(message: string): Readonly<{ asks: boolean; words: string | null }> {
-  const sentences = sentencesOfMessage(message), wishes = [TO_SOMEBODY, OF_ONESELF].flatMap(opens => sentences.filter(sentence => opens.test(sentence))
+  const sentences = sentencesOfMessage(message).filter(sentence => !ASKS_ADVICE.test(sentence.trim())), wishes = [TO_SOMEBODY, OF_ONESELF].flatMap(opens => sentences.filter(sentence => opens.test(sentence))
     .map(sentence => normalizeMindGerundV1(sentence.replace(opens, '').replace(REASON, '').replace(CLOSES, ''))));
   return { asks: wishes.length > 0 || HOPES.test(message), words: wishes.find(wish => /\p{L}{3}/u.test(wish.replace(SAYS_NOTHING, ''))) ?? null };
 }

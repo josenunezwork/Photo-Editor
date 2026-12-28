@@ -5,6 +5,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { openCommandReader } from '@/lib/command/learned/commandReader';
 import { setCommandReader } from '@/lib/command/learned/learnedCommands';
 import { windowsWishedFor } from '@/lib/command/windowWishes';
+import { readAskToolOffer } from './askEnginePrompt';
 import { nearestFreeTools } from './nearestFreeTools';
 
 const commands = PINNED_EDITOR_COMMANDS.map(({ id, title, group }) => ({ id, title, group, enabled: true, automation: { id }, run: () => undefined })) as unknown as PaletteCommand[];
@@ -16,6 +17,14 @@ it('finds the free tool in what a stranger writes, and none where only a model c
   expect(first('This is my mother in 1962 and there are spots all over the picture. I would be so grateful if someone could clean it up.')).toBe('restore-old-photo');
   expect(['My boy loves cowboys. Could anybody make it look as if our dog is riding a horse?', 'Could someone please put a spaceship over the street and a few people running away?',
     'We had a lovely day at the lake.', 'don’t change the background'].map(first)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+it('guesses no tool for a question of taste, nor for a word about what the last button made', () => {
+  expect(nearestFreeTools(commands, 'Which one would you print for the front cover of the shop flyer?')).toEqual([]);
+  const last = { id: 'editor.layer.add-text-layer', title: 'Add Text Layer', group: 'Layer', words: 'write "Summer sale" at the top' };
+  const offered = (words: string, after: typeof last | null) => readAskToolOffer(commands, [words], words, false, after).nearest === true;
+  const words = 'Could it be in white? The blue is too dark.';
+  expect([offered(words, last), offered(words, null)]).toEqual([false, true]);
 });
 
 it('shows a window for its own wish, and only one the menu says a person opens', () => {
