@@ -1,4 +1,4 @@
-# Draft ADR — A photo is asked for a logo when its folder shares none
+# ADR 2162 — A photo is asked for a logo when its folder shares none
 
 Status — draft, decided 2026-12-28 by the builder of this change under the owner's item “a folder without a logo”.
 Amends [ADR 0191](0191-catalogue-method-removes-corner-logos.md).
