@@ -1921,7 +1921,8 @@ function searchEnclosedBackdrop(input: {
     for (let i = 0; i < wn; i += 1) if (dist[i] === 0) sure[label[i]!]! += subjectAlpha[(Math.floor(i / ww) + wy0) * width + i % ww + wx0]! >= FOUND_SURE ? 1 : -1;
     for (let l = 1; l <= labels; l += 1) if (sure[l]! > 0) verdict[l] = PATCH_PRODUCT;
   }
-  for (const l of findSoftOpenings(patches, patch => verdict[patch] !== PATCH_PRODUCT)) verdict[l] = PATCH_DOUBT;
+  // Where the product was seen right around a patch its edge is sharp, and the verdict above read what is printed there too.
+  for (const l of findSoftOpenings(patches, patch => verdict[patch] !== PATCH_PRODUCT || product[patch]! >= ring[patch]! * ENCLOSED_BACKDROP_CONTRAST)) verdict[l] = PATCH_DOUBT;
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
