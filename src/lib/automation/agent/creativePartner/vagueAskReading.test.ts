@@ -80,6 +80,11 @@ describe('vague words on the photo open in Ask', () => {
     }
   });
 
+  it('leaves the shadows alone where cleaner stands beside sharper', () => {
+    for (const words of ['make it sharper and cleaner', 'cleaner and sharper']) expect(kinds(read(words, DARK)).sort(), words).toEqual(['clarity', 'sharpen']);
+    expect(kinds(read('make the lines sharper and cleaner', DARK))).toEqual(['clarity']);
+  });
+
   it('leaves words with something more in them to their own reading', () => {
     for (const words of ['clean it up for my shop', 'the lighting is bad on the left', 'whiten the teeth', 'something is off with the handle', 'clean up the background and the floor',
       'the background is messy behind the mug', 'the colors are off', 'cleaner', 'whiter']) {
