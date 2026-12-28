@@ -4,7 +4,7 @@ import { applyHandStrokeAdjustment, type StoredHandStrokeEntry } from '@/lib/han
 import { HAND_FAULTS, parseHandSeen, readHandPlan, type HandSeen, type HandStroke } from '@/lib/hand/contract';
 import { drawPlaces } from '@/lib/hand/drawPlaces';
 import { changedPlaces, compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
-import { lookAgain } from '@/lib/hand/lookAgain';
+import { isMeasured, lookAgain } from '@/lib/hand/lookAgain';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
 import { isClosed, strokePicked } from '@/lib/hand/pickPlace';
@@ -295,7 +295,7 @@ async function replayEntries(
   works.forEach((work, i) => {
     if (!work.report.done || (onlyReportIndex !== undefined ? onlyReportIndex !== i : i < reportFromIndex)) return;
     const check = lookAgain(photo, now, parsed.plan.strokes[i]!, work);
-    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : 'Nothing stands out. Right place in the sheet? Then you are done.' }));
+    log(JSON.stringify({ stroke: i + 1, check: check.length ? check : isMeasured(parsed.plan.strokes[i]!) ? 'Nothing stands out. Right place in the sheet? Then you are done.' : 'This tool is not measured. Look at the sheet: right place, strong enough, nothing else touched?' }));
   });
   return { now, strokes: parsed.plan.strokes, works, strengths };
 }
