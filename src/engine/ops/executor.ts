@@ -2415,6 +2415,7 @@ export class OpExecutor {
       program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
       program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
       program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
+      program.setUniform('uStrands', { kind: 'int', value: booleanParam(node, 'strands', false) ? 1 : 0 });
       program.setUniform('uHasFloorShadow', { kind: 'int', value: floorShadow ? 1 : 0 });
       if (floorShadow) {
         const frame = this.docCoordFrame, [a, b, c, d, e, f] = floorShadow.place as [number, number, number, number, number, number];
