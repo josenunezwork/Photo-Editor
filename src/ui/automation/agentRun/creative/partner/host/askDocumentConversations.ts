@@ -17,7 +17,7 @@ import type { AskHandMemory } from '@/ui/automation/agentRun/creative/partner/as
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askTurnKey, type AskKeepStanding } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import type { Command } from '@/state/history';
+import type { Command, HistoryState } from '@/state/history';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { projectAskPhotoBakeScopes } from '@/ui/projects/projectAskPhotoMemory';
 
@@ -101,6 +101,8 @@ export interface AskDocumentConversation {
   redoableKeep: Readonly<{ command: Command; documentId: string }> | null;
   /** The reopened draft currently standing for an undone Ask Keep, kept across photo tab switches. */
   restoredKeepDraft: AskRestoredKeepDraftState | null;
+  /** Last History snapshot Ask already settled for external Undo/Redo on this photo, kept across photo tab switches. */
+  settledUndoCursor: HistoryState | null;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
@@ -215,7 +217,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, restoredKeepDraft: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, restoredKeepDraft: null, settledUndoCursor: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }
@@ -249,6 +251,7 @@ export class AskDocumentConversations {
       conversation.keptUndo.offer = null;
       conversation.redoableKeep = null;
       conversation.restoredKeepDraft = null;
+      conversation.settledUndoCursor = null;
       conversation.draftLook = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);

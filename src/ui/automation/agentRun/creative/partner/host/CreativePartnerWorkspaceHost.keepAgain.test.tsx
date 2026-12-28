@@ -706,6 +706,9 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
       await act(async () => { useEditorStore.getState().restoreDocumentSession(savedA); });
       // Wait for tab-switch replay to show the strength slider; still unchanged, so Redo stays available.
       const slider = await screen.findByRole('slider');
+      // External Undo must not re-fire after returning to a tab whose Undo was already settled.
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      expect(freshAfterReturn.session.restoreUndoneKeep).not.toHaveBeenCalled();
       expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
       expect(canvasDraftRedoLabel()).toBeNull();
 

@@ -54,6 +54,14 @@ function scopesMatch(left: CreativeAssignmentScopeV1 | undefined, right: Creativ
   return left.kind === right.kind && (left.kind === 'whole-photo' || (right.kind === 'region' && left.regionId === right.regionId));
 }
 
+/** Ref-shaped view onto `conversation.settledUndoCursor` so settled Undo/Redo survives photo tab switches. */
+export function settledUndoCursorRef(conversation: AskDocumentConversation): MutableRefObject<HistoryState | null> {
+  return {
+    get current() { return conversation.settledUndoCursor; },
+    set current(value) { conversation.settledUndoCursor = value; },
+  };
+}
+
 export function trackRestoredKeepDraft(
   conversation: AskDocumentConversation,
   live: CreativePartnerCanvasSessionV1 | null,

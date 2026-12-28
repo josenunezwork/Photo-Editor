@@ -8,7 +8,7 @@ import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
 import { recordEngineKeepCommand, UNDO_ADMISSION_DELAY_MS, useAskTakesUpPhoto } from './useAskTakesUpPhoto';
-import { cancelAskRedoAdmission, endRestoredKeepRedo, findExternalRedoneAskKeep, holdRedoneDraft, noteRestoredKeepDraftInput, observeRestoredKeepDraft, reattachRestoredKeepDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, syncRestoredKeepDraftBaseline, trackRestoredKeepDraft, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
+import { cancelAskRedoAdmission, endRestoredKeepRedo, findExternalRedoneAskKeep, holdRedoneDraft, noteRestoredKeepDraftInput, observeRestoredKeepDraft, reattachRestoredKeepDraft, reconcileExternalRedoneAskKeep, settleAskRedoneKeep, settledUndoCursorRef, syncRestoredKeepDraftBaseline, trackRestoredKeepDraft, type AskRedoAdmissionState, type AskRedoAdmissionTracker, type RedoableAskKeep } from './askRedoneKeep';
 import { useAskUndoRenewal } from './useAskUndoRenewal';
 import { askOnePicture } from './askOnePicture';
 import { askForReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
@@ -1341,7 +1341,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
   const [undone, setUndone] = useState(false);
   const undoHistory = useEditorStore(state => state.history);
-  const settledUndoCursor = useRef<typeof undoHistory | null>(null);
+  const settledUndoCursor = useMemo(() => settledUndoCursorRef(conversation), [conversation]);
 
   // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
   // person or has something to show them (or the person asked to look at the canvas); an idle Ask
@@ -1687,7 +1687,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       });
     }, UNDO_ADMISSION_DELAY_MS);
     return () => { window.clearTimeout(timer); if (!started) endUndo(); };
-  }, [active, beginUndoRenewal, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
+  }, [active, beginUndoRenewal, conversation, currentDocumentId, currentDocumentRevision, session, settledUndoCursor, undoHistory]);
   /** The Keep Ask's own Keep again (or an outside Redo of it) put back, and the request count then (see `redone`). */
   const [redoneKeep, setRedoneKeep] = useState<Readonly<{ command: Command; requestSeq: number }> | null>(null);
   /**

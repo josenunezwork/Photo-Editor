@@ -1,5 +1,5 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
-import { canvasDraftRedoLabel, canvasDraftUndoLabel, documentRedoEndedSnapshot, isDocumentRedoEnded, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, documentRedoEndedSnapshot, isDocumentRedoEnded, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft, visibleDocumentRedoStack } from '@/lib/shell/canvasDraftUndo';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -435,11 +435,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // Hide future redo steps whose Redo ended when the person edited a reopened draft, without mutating History.
   const visibleHistory = useMemo(() => {
     void endedRedoVersion;
-    let endedIndex = -1;
-    for (let index = history.redoStack.length - 1; index >= 0; index -= 1) {
-      if (isDocumentRedoEnded(history.redoStack[index])) { endedIndex = index; break; }
-    }
-    return endedIndex >= 0 ? { ...history, redoStack: history.redoStack.slice(endedIndex + 1) } : history;
+    const redoStack = visibleDocumentRedoStack(history.redoStack);
+    return redoStack === history.redoStack ? history : { ...history, redoStack };
   }, [endedRedoVersion, history]);
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
@@ -586,7 +583,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const draftRedo = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftRedoLabel);
   const undoMeta = draftUndo !== null ? historyDraftActionMeta('undo', draftUndo) : historyPanelActionMeta('undo', history, hasDocument);
   const redoMeta = draftRedo !== null ? historyDraftActionMeta('redo', draftRedo) : historyPanelActionMeta('redo', history, hasDocument);
-  const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
+  const clearMeta = historyPanelActionMeta('clear', visibleHistory, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
   const copySummaryDisabled = !hasDocument;
   const clearDisabled = !hasDocument || !hasHistoryCommands;

@@ -46,7 +46,7 @@ import {
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
-import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, documentRedoEndedSnapshot, isDocumentRedoEnded, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { uniquePaletteActions, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   nextStepsStripVisibilityMeta,
@@ -808,9 +808,10 @@ export function MenuBar() {
   // Depending on the objects rebuilt the whole ~1,500-line tree on every pixel edit,
   // because an immutable store replaces both on any change; these scalars only move
   // when a menu row's enabled state or label actually changes.
+  const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
   const canUndo = history.undoStack.length > 0;
   const canUndoStep = draftUndoLabel === null ? canUndo : draftUndoLabel !== '';
-  const canRedo = history.redoStack.length > 0;
+  const canRedo = history.redoStack.length > 0 && (endedRedoVersion >= 0 && !isDocumentRedoEnded(history.redoStack[history.redoStack.length - 1]));
   const canRedoStep = draftRedoLabel === null ? canRedo : draftRedoLabel !== '';
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
@@ -2183,7 +2184,7 @@ export function MenuBar() {
       };
       if (command.id === 'editor.edit.redo' || command.id === 'editor.edit.step-forward') return {
         ...command,
-        ...(command.id === 'editor.edit.redo' ? { title: draftRedoLabel !== '' && documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
+        ...(command.id === 'editor.edit.redo' ? { title: canRedo && documentRedoLabel ? 'Redo ' + documentRedoLabel : 'Redo' } : {}),
         ...(canRedo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to redo' }),
         run: () => { if (!openTextEditRefusesUndo()) redo('press'); },
       };
@@ -2193,7 +2194,7 @@ export function MenuBar() {
       if (command.id === 'editor.select.subject') return { ...command, run: subjectCommand(actions) };
       return command;
     }),
-    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, draftRedoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
+    [actions, canRedo, canUndo, documentRedoLabel, documentUndoLabel, hasDocument, hubScopedPaletteCommands, redo, undo],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

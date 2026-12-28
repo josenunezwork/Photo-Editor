@@ -302,6 +302,14 @@ export function isDocumentRedoEnded(command: Command | null | undefined): boolea
   return command != null && endedRedoCommands.has(command);
 }
 
+/** The redo steps still reachable: anything at or behind an ended Ask Keep is hidden without mutating History. */
+export function visibleDocumentRedoStack(redoStack: Command[]): Command[] {
+  for (let index = redoStack.length - 1; index >= 0; index -= 1) {
+    if (endedRedoCommands.has(redoStack[index]!)) return redoStack.slice(index + 1);
+  }
+  return redoStack;
+}
+
 /** Snapshot counter for subscribers that hide or disable ended redo entries. */
 export const documentRedoEndedSnapshot = (): number => endedRedoVersion;
 
