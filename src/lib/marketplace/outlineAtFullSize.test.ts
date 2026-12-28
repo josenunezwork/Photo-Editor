@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { outlineAtFullSize } from './outlineAtFullSize';
+
+const SIDE = 480, GRID = 96;
+type Inside = (x: number, y: number) => boolean;
+const disc: Inside = (x, y) => Math.hypot(x - 240, y - 240) < 130;
+const cable: Inside = (x, y) => Math.abs(x - 240) < 6 && y > 60 && y < 420;
+
+function photoOf(inside: Inside, ground: number, thing: readonly [number, number, number]) {
+  const rgba = new Uint8Array(SIDE * SIDE * 4);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) rgba.set(inside(x + 0.5, y + 0.5) ? [...thing, 255] : [ground, ground, ground, 255], (y * SIDE + x) * 4);
+  return { width: SIDE, height: SIDE, rgba };
+}
+/** The outline as a finder's small grid gives it: in steps, and a little to one side. */
+function steppedOutline(inside: Inside, aside = 1) {
+  const cell = SIDE / GRID;
+  return Uint8Array.from({ length: SIDE * SIDE }, (_, i) => inside((Math.floor(i % SIDE / cell) + 0.5) * cell + aside, (Math.floor(i / SIDE / cell) + 0.5) * cell) ? 255 : 0);
+}
+const wrong = (mask: Uint8Array, inside: Inside) => mask.reduce((sum, v, i) => sum + (v >= 128 !== inside(i % SIDE + 0.5, Math.floor(i / SIDE) + 0.5) ? 1 : 0), 0);
+
+describe('outlineAtFullSize', () => {
+  it('lays a stepped outline on the edge of the photo', () => {
+    const stepped = steppedOutline(disc), drawn = outlineAtFullSize(photoOf(disc, 150, [60, 90, 160]), stepped, GRID)!;
+    expect(wrong(stepped, disc)).toBeGreaterThan(900);
+    expect(wrong(drawn, disc)).toBeLessThan(wrong(stepped, disc) / 4);
+  });
+
+  it('keeps the width of a thin part', () => {
+    const mask = Uint8Array.from({ length: SIDE * SIDE }, (_, i) => cable(i % SIDE + 0.5, Math.floor(i / SIDE) + 0.5) ? 255 : 0);
+    const drawn = outlineAtFullSize(photoOf(cable, 150, [240, 240, 235]), mask, GRID)!;
+    for (let y = 100; y < 380; y += 20) expect(drawn.subarray(y * SIDE, (y + 1) * SIDE).reduce((sum, v) => sum + v, 0) / 255).toBeGreaterThan(10);
+  });
+
+  it('leaves a photo on white as it is, and an outline far from any edge near where it was', () => {
+    expect(outlineAtFullSize(photoOf(disc, 255, [60, 90, 160]), steppedOutline(disc), GRID)).toBeNull();
+    const plain = outlineAtFullSize(photoOf(() => false, 150, [0, 0, 0]), steppedOutline(disc, 0), GRID)!;
+    expect(wrong(plain, disc)).toBeLessThanOrEqual(wrong(steppedOutline(disc, 0), disc));
+  });
+});
