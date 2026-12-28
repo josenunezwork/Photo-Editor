@@ -136,12 +136,16 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     const hurry = () => { if (window.document.visibilityState === 'hidden') schedule.hurry(); };
     window.document.addEventListener('visibilitychange', hurry);
     window.addEventListener('beforeunload', schedule.hurry);
+    // An erase, here or in another window, takes the copies with it: once all have heard, the photos count as without one.
+    const erased = () => { setTimeout(schedule.look); };
+    window.addEventListener('gimpshop:workspace-erase', erased);
     schedule.look();
     return () => {
       stopEditor();
       stopTabs();
       window.document.removeEventListener('visibilitychange', hurry);
       window.removeEventListener('beforeunload', schedule.hurry);
+      window.removeEventListener('gimpshop:workspace-erase', erased);
       schedule.stop();
     };
   }, [writeCopies]);

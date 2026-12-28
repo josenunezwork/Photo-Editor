@@ -67,3 +67,17 @@ it('a photo that was saved or closed meanwhile gets no copy', async () => {
   expect((await save({ isStillWanted: () => !released, onPixelsRead: () => { released = true; } })).status).toBe('superseded');
   expect(await recovery.loadRecoverySession('tab')).toBeNull();
 });
+
+it('a copy that Erase deleted, also from another window, no longer counts as stored', async () => {
+  const events = new EventTarget();
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.resetModules();
+  recovery = await import('./sessionRecovery');
+  const { EMPTY_SAVED_SELECTIONS } = await import('@/model/SavedSelection');
+  const { document, save } = photo(), stored = () => recovery.recoveryCopyIsStored('tab', document, (captured) => captured === document, EMPTY_SAVED_SELECTIONS);
+  expect(stored()).toBe(false);
+  await save();
+  expect(stored()).toBe(true);
+  events.dispatchEvent(new Event('gimpshop:workspace-erase'));
+  expect(stored()).toBe(false);
+});

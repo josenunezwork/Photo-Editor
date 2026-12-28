@@ -397,6 +397,8 @@ const STORE = 'session';
 const KEY = 'current';
 const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
+// Erase deletes the copies too, also when another window ran it.
+globalThis.addEventListener?.('gimpshop:workspace-erase', () => { lastSavedDocumentByTab.clear(); });
 const clearGenerationByTab = new Map<string, number>();
 let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
@@ -422,10 +424,7 @@ export function recoveryCheckpointIdsForDeparture(
   return [...ids];
 }
 
-/**
- * Whether a copy that landed on this device holds this tab's photo as it is now, or a save does. `matchesDocument` as in
- * {@link recoveryCheckpointIdsForDeparture}; a copy still being written does not count.
- */
+/** Whether a copy that landed on this device holds this tab's photo as it is now, or a save does; one still being written does not count. */
 export function recoveryCopyIsStored(
   tabId: string,
   document: Document,
