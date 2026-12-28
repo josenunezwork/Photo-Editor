@@ -24,7 +24,7 @@ import { noteAskAreaFill } from '@/ui/automation/agentRun/creative/partner/area/
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { fillMarkedAreaV1 } from './creativePartnerAreaFill';
-import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
+import { layMarkRemovalUnderLooks, markRemovalLayer, withEarlierRemoval } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsInPlaceV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
 import { keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
@@ -158,7 +158,8 @@ export interface CreativePartnerManualDemonstrationV1 {
 }
 export interface CreativePartnerCandidateAdapterV1 {
   /** `markedArea` is the person's marked area as source-size alpha (0–255); with it the area names the mark. */
-  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null):
+  /** `earlier`: the removal the draft has already, by its instance. The new patch covers both places. */
+  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal, markedArea?: Uint8Array | null, earlier?: string | null):
     Promise<'ready' | 'not-isolated' | 'unavailable'>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): MeasurableRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
@@ -754,7 +755,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         patchLayer = markRemovalLayer(c.markRepair.patch);
         preparedLayerIds.push(patchLayer.id);
         renderer.uploadPixelsToLayer(patchLayer.id, c.markRepair.patch.width, c.markRepair.patch.height, c.markRepair.pixels);
-        previewDocument = addMarkRemovalLayer(previewDocument, patchLayer);
+        const laid = layMarkRemovalUnderLooks(previewDocument, sourceDocument, patchLayer);
+        if (!laid) return refused('unsupported');
+        previewDocument = laid;
       }
       if (c.split.denoise) {
         const denoisedPreview = await prepareDenoisePreviewDocumentV1({
@@ -1130,7 +1133,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   }
   const adapter: CreativePartnerCandidateAdapterV1 & Required<Pick<CreativePartnerCandidateAdapterV1, 'captureSpotlight'>> = {
     inspectAcceptedRegion: reviewedInspection.inspect,
-    async prepareMarkRemoval(attempt, target, signal, markedArea = null) {
+    async prepareMarkRemoval(attempt, target, signal, markedArea = null, earlier = null) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
         || !same(attempt.source, source)
         // Without a marked area one plain photo is searched for the mark. An area says where it is, and the patch, made
@@ -1143,9 +1146,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (sample.width < 32 || sample.height < 32) return 'unavailable';
       // The marked area must cover the exact pixels the patch is built from.
       if (markedArea && markedArea.length !== sample.width * sample.height) return 'unavailable';
+      const before = earlier === null ? null : markPatches.get(earlier)?.patch ?? null;
+      if (earlier !== null && (!before || !markedArea)) return 'unavailable';
       // The worker keeps the pixels and the area it is handed; a fill needs the area once more.
-      const areaToFill = target.red || target.corner ? null : markedArea?.slice() ?? null;
-      let patch = await askPreparationWorkerClient.prepareMarkRemoval(
+      const areaToFill = before ? withEarlierRemoval(markedArea!, sample.width, before) : target.red || target.corner ? null : markedArea?.slice() ?? null;
+      let patch = before ? null : await askPreparationWorkerClient.prepareMarkRemoval(
         { width: sample.width, height: sample.height, rgba: sample.data }, target, signal, markedArea,
       );
       if (patch === undefined || signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
@@ -1165,7 +1170,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       markPatches.set(instanceId, { source, patch });
       if (fills) noteAskAreaFill(attempt.assignmentId, instanceId);
       for (const [id] of markPatches) {
-        if (id !== instanceId && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
+        // A step back in the draft shows the removal before this one again.
+        if (id !== instanceId && id !== earlier && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
       }
       return 'ready';
     },
@@ -1185,7 +1191,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const split = splitCreativeAssignmentGraphV1(draft.graph);
         const markPatch = resolveMarkPatch(split.markRemoval);
         if (maskHidesWork(split)) return refused('mask-hides-photo');
-        if (split.markRemoval && (!markPatch || draft.graph.operations.length !== 1)) return refused('unsupported');
+        if (split.markRemoval && (!markPatch || split.mappedGraph.operations.length !== draft.graph.operations.length - 1)) return refused('unsupported');
         if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
@@ -1504,7 +1510,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
       if (maskHidesWork(split)) return refused('mask-hides-photo');
-      if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
+      if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || split.mappedGraph.operations.length !== draft.graph.operations.length - 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || refusesLayeredPhoto(split) || draft.graph.protection !== null

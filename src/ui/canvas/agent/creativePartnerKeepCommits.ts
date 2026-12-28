@@ -43,7 +43,7 @@ import {
   type SplitCreativeAssignmentGraphV1,
   type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
-import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
+import { layMarkRemovalUnderLooks, markRemovalLayer } from './creativePartnerMarkRemoval';
 import type { CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1, CreativePartnerResourceOwnerV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -507,16 +507,20 @@ export function commitMarkRemovalKeep(input: Readonly<{
   graph: CreativeAssignmentGraphV1;
   patch: MarkRemovalPatch;
   pixels: Uint8Array;
+  /** The photo with the looks of the same draft, and what installs, removes and returns their masks. */
+  looks?: Readonly<{ document: Document; masks: CreativePartnerResourceOwnerV1 | null }> | null;
   guard: CreativePartnerKeepGuardV1;
 }>): { code: 'committed'; historyCommand: Command } | { code: 'refused' } | { code: 'uncertain' } {
-  const { document, history, renderer, bridge, graph, patch, pixels, guard } = input;
-  const layer = markRemovalLayer(patch);
-  const draft = addMarkRemovalLayer(document, layer);
+  const { document, history, renderer, bridge, graph, patch, pixels, looks, guard } = input;
+  const layer = markRemovalLayer(patch), lookMasks = looks?.masks ?? null;
+  const laid = layMarkRemovalUnderLooks(looks?.document ?? document, document, layer);
+  if (!laid) return { code: 'refused' };
+  const draft = { ...laid, revision: document.revision };
   const admission = admitPredictedDocumentByteGrowth({
     beforeDocument: document,
     predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
     historyBytes: history.estimatedMemoryBytes,
-    additionalCommandHistoryBytes: pixels.byteLength,
+    additionalCommandHistoryBytes: pixels.byteLength + (lookMasks?.retainedMemoryBytes ?? 0),
   });
   const install = (target: LayerResourceBridge | null) => {
     if (!target?.installLayerPixelsChecked?.(layer, patch.width, patch.height, pixels)) {
@@ -524,15 +528,18 @@ export function commitMarkRemovalKeep(input: Readonly<{
     }
   };
   if (!admission.admitted || !guard.current() || !renderer.layerResourceAbsent(layer.id)) return { code: 'refused' };
+  if (lookMasks && !lookMasks.prepare()) return { code: lookMasks.isBlocked() ? 'uncertain' : 'refused' };
   try {
     install(bridge);
     const installed = renderer.captureLayerResourceWitness(layer.id, patch.width, patch.height);
     if (installed && guard.current() && renderer.layerResourceWitnessMatches(installed)) {
       const witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(
         creativeAssignmentHistoryLabelV1(graph), document, draft,
-        () => install(useEditorStore.getState().resourceBridge),
-        () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
-        undefined, pixels.byteLength,
+        // The masks go first: they refuse before the patch is there.
+        () => { lookMasks?.redo(); install(useEditorStore.getState().resourceBridge); },
+        () => { lookMasks?.undo(); useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); },
+        undefined, pixels.byteLength + (lookMasks?.retainedMemoryBytes ?? 0),
+        lookMasks ? { disposeRetainedSnapshots: () => { lookMasks.disposeRetainedData(); } } : undefined,
       ));
       const command = commandPublishedForWitness(witness);
       if (command) return { code: 'committed', historyCommand: command };
@@ -542,6 +549,7 @@ export function commitMarkRemovalKeep(input: Readonly<{
   if (live.document !== document || live.history !== history || live.resourceBridge !== bridge
     || live.automationIsolationQuarantine) return { code: 'uncertain' };
   try { bridge.disposeLayer(layer.id); } catch { /* Absence determines whether keeping can safely retry. */ }
+  if (lookMasks && !lookMasks.rollbackUnpublished()) return { code: 'uncertain' };
   return { code: renderer.layerResourceAbsent(layer.id) ? 'refused' : 'uncertain' };
 }
 
@@ -586,7 +594,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
   let layerFromAreaCompositeBefore: string | null = null;
   // A look kept earlier already has its mask, and keeps it under the same layer; only a new look's mask must be installed.
   const newMasks = input.resourcePlan.filter(resource => !input.anchorDocument.layers.some(layer => layer.id === resource.targetLayerId && layer.hasMask));
-  if (newMasks.length > 0 && split.denoise === null) return { code: 'refused' as const, reason: 'unsupported' as const };
+  if (newMasks.length > 0 && split.denoise === null && !input.markRepair) return { code: 'refused' as const, reason: 'unsupported' as const };
   if (split.crop !== null || split.straighten !== null) {
     if (!input.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
     const geomOp = buildGeometryKeepOperationV1(input.anchorDocument, split.crop, split.straighten);
@@ -647,7 +655,11 @@ export async function commitDestructiveKeepV1(input: Readonly<{
     historyCommand = made.historyCommand;
     layerFromAreaCompositeBefore = compositeBefore;
   } else if (input.markRepair) {
+    const masks = newMasks.length === 0 ? null : keptLookMasksV1({ document: input.builtDocument, before: input.anchorDocument,
+      resourcePlan: newMasks, masks: input.masks, renderer, bridge: input.bridge, onRecovery: input.onRecovery });
+    if (newMasks.length > 0 && !masks) return { code: 'refused' as const, reason: 'unsupported' as const };
     const repair = commitMarkRemovalKeep({
+      looks: hasModelAdjustments ? { document: input.builtDocument, masks } : null,
       document: input.anchorDocument, history: input.anchorHistory, graph: input.graph, renderer, bridge: input.bridge,
       ...input.markRepair, guard,
     });
