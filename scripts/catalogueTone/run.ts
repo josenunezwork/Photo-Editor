@@ -52,13 +52,6 @@ function preflight(bytes: Uint8Array): void {
   }
   if (!width || !height || width * height > limitPixels) throw new Error('Missing or excessive image dimensions');
 }
-/** The most of a photo that evening out may turn into pure white, unless half the folder has more: past it, pale things melt into a pale ground. */
-const MOST_NEW_WHITE = 0.02;
-export function countWhite(rgba: Uint8Array): number {
-  let white = 0;
-  for (let i = 0; i < rgba.length; i += 4) if (rgba[i]! > 253 && rgba[i + 1]! > 253 && rgba[i + 2]! > 253) white++;
-  return white;
-}
 /** Without a policy, a folder is evened out by the app's own rule; this one is for a folder that rule cannot read. */
 const CAREFUL: TonePolicy = {
   allowed: { exposure: true, contrast: false, whiteBalance: true, shadowsHighlights: false, vibrance: false },
@@ -178,7 +171,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
   // Comparable views and a named paper color are rules of their own.
   const byFolder = options.cohere && !views && !options.policy.target.backdrop;
   await mkdir(destination);
-  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; light?: ConsistencyMeasurement; white?: number; error?: string; elapsedMs: number }> = [];
+  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; light?: ConsistencyMeasurement; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
     const start = performance.now(); const entry: typeof entries[number] = { id: name, elapsedMs: 0 }; entries.push(entry);
     const label = views?.get(name);
@@ -192,7 +185,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
       preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);
-      if (byFolder) { entry.light = measureLight(decoded.source); entry.white = countWhite(decoded.source.rgba) / (decoded.source.width * decoded.source.height); }
+      if (byFolder) entry.light = measureLight(decoded.source);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
       if (effectiveComparableView(label, entry.approval)) {
         const matte = trustedMatte(decoded.source);
@@ -226,7 +219,6 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
     groups.set(key, group);
   }
   const lights = byFolder ? folderLight(references.flatMap(({ captureIdentity, light }) => light ? [{ id: captureIdentity!, measurement: light }] : []), asked.policy ?? null) : null;
-  const whites = valid.flatMap(({ white }) => white ?? []).sort((a, b) => a - b), usualWhite = whites[whites.length >> 1] ?? 0;
   const { backdrop: backdropPolicy, ...subjectTarget } = options.policy.target;
   const subjectPolicy = { ...options.policy, target: subjectTarget };
   let eligiblePairs = 0;
@@ -285,11 +277,6 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
       const operations = light ? light.operations : isComparable ? [] : planned.operations;
       const rendered = await renderer.render(source, operations, true, policy.target.backdrop?.region, masked);
       if (!rendered.rgba) throw new Error('Renderer did not return pixels');
-      if (light && countWhite(rendered.rgba) / (source.width * source.height) > (entry.white ?? 0) + Math.max(MOST_NEW_WHITE, usualWhite)) {
-        await writeFile(join(destination, entry.id), bytes, { flag: 'wx' });
-        result = { ...result, status: 'look', held: false, change: 'copied', look: 'would-wash-out', copy: entry.id, before: entry.before, after: entry.before, operations: [], refused: operations };
-        break work;
-      }
       const png = encodeRgba8Png({ data: rendered.rgba, width: source.width, height: source.height });
       const document = catalogueToneDocument(source.width, source.height, operations, masked);
       const archive = await createGimpshopArchive({ document, viewport: { zoom: 1, panX: 0, panY: 0 },

@@ -103,6 +103,8 @@ const VALID_NON_TARGET_VOCABULARY = [
   'strand', 'train', 'brain', 'drain', 'slack', 'knight', 'eight', 'lightning', 'fighting', 'fairy', 'dairy', 'hairy', 'woody', 'buddy',
   'mower', 'praise', 'roost', 'boast', 'keeper', 'entrance', 'extras', 'platter', 'latte', 'shark', 'mashed', 'fellow', 'mellow', 'lunch', 'bunch', 'dream',
   'dreams', 'originals', 'reads', 'divider', 'tighten',
+  'straight', 'upright', 'vertical', 'verticals', 'leaning', 'slanted', 'crooked', 'plumb',
+  'building', 'buildings', 'walls', 'perspective', 'keystone', 'keystoning',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([
@@ -166,7 +168,7 @@ function findUniqueRepairTarget(word: string): string | null {
 
   const dist2: string[] = [];
   for (const target of COMPILER_REPAIR_TARGETS) {
-    if (word.length - target.length === 2 && (word.startsWith(target) || word.endsWith(target))) continue;
+    if (Math.abs(word.length - target.length) === 2 && (word.startsWith(target) || word.endsWith(target) || target.startsWith(word) || target.endsWith(word))) continue;
     if (boundedEditDistanceV1(word, target, 2) === 2) {
       dist2.push(target);
       if (dist2.length > 1) return null;

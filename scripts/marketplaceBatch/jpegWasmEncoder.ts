@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /** sha256 of native/jpeg-wasm/jpeg_encoder.wasm as built by native/jpeg-wasm/build.sh. */
-export const JPEG_WASM_SHA256 = '21b4e0a7906fd5309f92f826c617f3ae7f63e1cc913f3385ce31d813f3a3a10e';
+export const JPEG_WASM_SHA256 = '604027375dc7514c5089276ff5828a1693595eb28055183b230d69a7680e54ed';
 export const JPEG_WASM_URL = new URL('../../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url);
 /** Recorded as `encoder.name` in reports; the crate version is part of the name. */
 export const JPEG_WASM_ENCODER_NAME = 'jpeg-encoder-wasm@0.7.1';

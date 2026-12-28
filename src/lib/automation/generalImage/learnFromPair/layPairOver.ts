@@ -84,15 +84,20 @@ function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: 
     return { sums, n, sa, sb, was: (i: number) => spread(saa, sa, i), is: (i: number) => spread(sbb, sb, i) };
   };
   const near = spreads(REACH), wide = spreads(WIDE), sab = near.sums(i => a[i]! * b[i]!);
+  const isHighClip = (i: number): boolean => Math.max(after.data[i * 4]!, after.data[i * 4 + 1]!, after.data[i * 4 + 2]!) >= 252;
+  const isLowClip = (i: number): boolean => Math.min(after.data[i * 4]!, after.data[i * 4 + 1]!, after.data[i * 4 + 2]!) <= 3;
   let good = 0, all = 0, kept = 0, shown = 0;
   const paint: number[] = [];
   const same = Float32Array.from({ length: size }, (_, i) => {
     const count = near.n[i]!;
     if (!seen[i] || count < 20) return 0;
     const was = near.was(i), is = near.is(i), drawn = smooth(1.5, 5, Math.sqrt(Math.max(was, is)));
-    const like = (sab[i]! / count - near.sa[i]! * near.sb[i]! / count ** 2) / Math.sqrt(Math.max(was, 0.5) * Math.max(is, 0.5));
+    const clipped = isHighClip(i) || isLowClip(i);
     // No light on a real ground is as even as paint: where the before has some shade and the after none, it was painted over.
-    if (drawn < 0.3 && b[i]! < 250 && b[i]! > 5 && wide.is(i) < 0.3 && wide.was(i) > 0.8) { paint.push(i); return 0; }
+    if (drawn < 0.3 && !clipped && wide.is(i) < 0.3 && wide.was(i) > 0.8) { paint.push(i); return 0; }
+    // Clipped highlights or crushed shadows flatten local drawing without anything being replaced.
+    if (clipped && is < 0.5) return 0.5;
+    const like = (sab[i]! / count - near.sa[i]! * near.sb[i]! / count ** 2) / Math.sqrt(Math.max(was, 0.5) * Math.max(is, 0.5));
     const alike = smooth(0.35, 0.8, like);
     good += drawn * alike; all += drawn;
     const inAfter = smooth(1.5, 5, Math.sqrt(is));
@@ -100,16 +105,44 @@ function readSameDrawing(before: RgbaImage, after: RgbaImage): { readonly same: 
     return 0.5 + drawn * (alike - 0.5);
   });
   // The paint reaches up to the thing, where the wide square sees the thing too.
-  for (let from = paint.pop(); from !== undefined; from = paint.pop()) for (const next of [from - 1, from + 1, from - width, from + width]) {
-    if (!(same[next]! > 0) || Math.sqrt(near.is(next)) > 1.5) continue;
-    const apart = Math.max(...[0, 1, 2].map(c => Math.abs(after.data[next * 4 + c]! - after.data[from! * 4 + c]!)));
-    if (apart <= 1) { same[next] = 0; paint.push(next); }
-  }
+  const spreadPaint = (seeds: number[], keepSure: boolean) => {
+    for (let from = seeds.pop(); from !== undefined; from = seeds.pop()) {
+      const x = from % width;
+      for (const next of [x > 0 ? from - 1 : -1, x + 1 < width ? from + 1 : -1, from - width, from + width]) {
+        if (next < 0 || next >= size || !(same[next]! > 0) || (keepSure && same[next]! > 0.75) || Math.sqrt(near.is(next)) > 1.5) continue;
+        const apart = Math.max(...[0, 1, 2].map(c => Math.abs(after.data[next * 4 + c]! - after.data[from * 4 + c]!)));
+        if (apart <= 1) { same[next] = 0; seeds.push(next); }
+      }
+    }
+  };
+  spreadPaint(paint, false);
   const agrees = all > 0 ? good / all : 0, isSamePhoto = agrees > 0.3 || kept > size * 0.03 && kept > shown * 0.6;
   if (agrees > PARTS_REPLACED) return { same, agrees, isSamePhoto };
-  // Along the rim of a thing a square still sees the thing, though its middle lies on another ground.
-  const other = squareSums(same.map((share, i) => (seen[i] && share < 0.15 ? 1 : 0)), width, height, REACH + 1);
-  return { same: same.map((share, i) => (other[i]! > 0 ? 0 : share)), agrees, isSamePhoto };
+  // Once parts are replaced, flat pure-white or pure-black areas that break tone order (or join an already-replaced place) are new ground, not clipped highlights.
+  const sureNotHigh: number[] = [], sureNotLow: number[] = [];
+  for (let i = 0; i < size; i += 1) {
+    if (!seen[i] || same[i]! <= 0.75) continue;
+    if (!isHighClip(i)) sureNotHigh.push(a[i]!);
+    if (!isLowClip(i)) sureNotLow.push(a[i]!);
+  }
+  sureNotHigh.sort((u, v) => u - v);
+  sureNotLow.sort((u, v) => u - v);
+  const highFloor = sureNotHigh.length >= 20 ? sureNotHigh[Math.floor(sureNotHigh.length * 0.9)]! - 5 : 0;
+  const lowCeil = sureNotLow.length >= 20 ? sureNotLow[Math.floor(sureNotLow.length * 0.1)]! + 5 : 255;
+  const flat: number[] = [];
+  for (let i = 0; i < size; i += 1) {
+    if (!seen[i]) continue;
+    if (same[i]! < 0.15 && Math.sqrt(near.is(i)) <= 1.5) { flat.push(i); continue; }
+    if (same[i]! > 0 && same[i]! <= 0.75 && wide.is(i) < 0.3 && wide.was(i) > 0.8) {
+      const breaksClip = (isHighClip(i) && a[i]! < highFloor) || (isLowClip(i) && a[i]! > lowCeil);
+      if (breaksClip) { same[i] = 0; flat.push(i); }
+    }
+  }
+  spreadPaint(flat, true);
+  // Along the rim of a thing a square still sees the thing, though its middle lies on another ground; calm places near the new ground are left out too.
+  const replaced = same.map((share, i) => (seen[i] && share < 0.15 ? 1 : 0));
+  const other = squareSums(replaced, width, height, REACH + 1), nearOther = squareSums(replaced, width, height, REACH * 2);
+  return { same: same.map((share, i) => (other[i]! > 0 || (nearOther[i]! > 0 && share <= 0.75) ? 0 : share)), agrees, isSamePhoto };
 }
 
 /**

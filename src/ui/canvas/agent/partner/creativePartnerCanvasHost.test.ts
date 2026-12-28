@@ -86,10 +86,12 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
   mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
   const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 1 };
   let admissionAvailable = true;
+  const runtimeInvalidationListeners = new Set<() => void>();
   useEditorStore.setState({ document });
-  const ports: CreativePartnerCanvasDependenciesV1 = { deferPreparation, readEnvironment: () => admissionAvailable ? environment : null,
+  const ports: CreativePartnerCanvasDependenciesV1 = { deferPreparation, readEnvironment: () => admissionAvailable ? { ...environment } : null,
     previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })), awaitDisplayedTransientFrame: vi.fn(async () => null),
-    liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined };
+    liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(),
+    subscribeRuntimeInvalidation: listener => { runtimeInvalidationListeners.add(listener); return () => { runtimeInvalidationListeners.delete(listener); }; } };
   const session = createCreativePartnerCanvasSessionV1(ports); sessions.push(session);
   const ready = async () => {
     expect(await session.admitSource(document)).toEqual({ code: 'admitted' });
@@ -97,7 +99,9 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
     await waitForState(() => expect(session.client.getView().publicationReview).not.toBeNull());
     return session.client.getView().publicationReview!;
   };
-  return { session, adapter, document, environment, ready, ports, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
+  return { session, adapter, document, environment, ready, ports, deps: () => candidateDeps,
+    loseContext: () => { for (const listener of [...runtimeInvalidationListeners]) listener(); },
+    setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
 }
 
 it('readmits the exact same photo over a restored draft and retires that draft’s Keep review', async () => {
@@ -3018,5 +3022,123 @@ describe('Ask looks that leave a part of the photo out', () => {
     await say(text);
     expect(reaches(0)).toEqual([]);
     expect(reaches(INSIDE)).toEqual(kinds);
+  });
+});
+
+describe('WebGL context loss and restore', () => {
+  afterEach(() => { useEditorStore.setState({ resourceBridge: null }); });
+
+  it('resumes Ask cleanly across two consecutive graphics context loss and restore cycles on the same session', async () => {
+    const f = fixture();
+    useEditorStore.setState({ resourceBridge: f.environment.bridge });
+    await f.ready();
+
+    // Loss #1: CanvasView.handleContextLost clears resourceBridge before webglcontextlost reaches Ask's listener.
+    const statusesDuringLoss: string[] = [];
+    const stopObserving = f.session.client.subscribe(() => { statusesDuringLoss.push(f.session.client.getView().sourceStatus); });
+    f.setAdmissionAvailable(false);
+    useEditorStore.setState({ resourceBridge: null });
+    f.loseContext();
+    stopObserving();
+    expect(statusesDuringLoss).not.toContain('changed');
+    expect(statusesDuringLoss.at(-1)).toBe('unavailable');
+    expect(f.session.contextLost?.()).toBe(true);
+    expect(f.session.contextRestored?.()).toBe(false);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'busy' });
+
+    // Restore #1 on a new compositor and bridge.
+    const secondBridge = {} as LayerResourceBridge;
+    f.environment.bridge = secondBridge;
+    f.environment.renderer = {} as Compositor;
+    f.environment.contextGeneration += 1;
+    f.setAdmissionAvailable(true);
+    useEditorStore.setState({ resourceBridge: secondBridge });
+
+    expect(f.session.contextLost?.()).toBe(false);
+    expect(f.session.client.getView().sourceStatus).toBe('changed');
+    expect(f.session.client.getView().refusal).not.toBe('needs-source');
+    expect(f.session.contextRestored?.()).toBe(true);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(f.session.contextRestored?.()).toBe(false);
+    expect(f.session.client.getView().sourceStatus).toBe('current');
+
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Make it brighter', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+
+    // Loss #2 on the mounted replacement canvas: the initial webglcontextlost listener never fires again,
+    // only resourceBridge transitions non-null -> null -> non-null.
+    f.setAdmissionAvailable(false);
+    useEditorStore.setState({ resourceBridge: null });
+    expect(f.session.contextLost?.()).toBe(true);
+    expect(f.session.client.getView().sourceStatus).toBe('unavailable');
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'busy' });
+
+    // Restore #2 on a third compositor and bridge.
+    const thirdBridge = {} as LayerResourceBridge;
+    f.environment.bridge = thirdBridge;
+    f.environment.renderer = {} as Compositor;
+    f.environment.contextGeneration += 1;
+    f.setAdmissionAvailable(true);
+    useEditorStore.setState({ resourceBridge: thirdBridge });
+
+    expect(f.session.contextLost?.()).toBe(false);
+    expect(f.session.client.getView().sourceStatus).toBe('changed');
+    expect(f.session.contextRestored?.()).toBe(true);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(f.session.contextRestored?.()).toBe(false);
+    expect(f.session.client.getView().sourceStatus).toBe('current');
+
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Make it cooler', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  });
+
+  it('keeps real publication recovery latched even if the graphics context is lost and restored', async () => {
+    const f = fixture();
+    useEditorStore.setState({ resourceBridge: f.environment.bridge });
+    const review = await f.ready();
+    vi.mocked(f.adapter.keep).mockRejectedValueOnce(new Error('uncertain commit'));
+    expect(await f.session.keep(review)).toEqual({ code: 'uncertain', reviewId: review.reviewId });
+
+    f.setAdmissionAvailable(false);
+    useEditorStore.setState({ resourceBridge: null });
+    f.loseContext();
+    const nextBridge = {} as LayerResourceBridge;
+    f.environment.bridge = nextBridge;
+    f.environment.contextGeneration += 1;
+    f.setAdmissionAvailable(true);
+    useEditorStore.setState({ resourceBridge: nextBridge });
+
+    expect(f.session.contextRestored?.()).toBe(false);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'recovery-required' });
+  });
+
+  it('starts in contextLost when opened during an active graphics outage and clears once the bridge returns', async () => {
+    const document = createBlankDocument(9, 5, 'Outage');
+    const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 2 };
+    let available = false;
+    useEditorStore.setState({ document, resourceBridge: null });
+    const session = createCreativePartnerCanvasSessionV1({
+      readEnvironment: () => available ? { ...environment } : null,
+      previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })),
+      awaitDisplayedTransientFrame: vi.fn(async () => null), liveFrame: () => null, markDirty: vi.fn(),
+      requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined,
+    });
+    sessions.push(session);
+
+    expect(session.contextLost?.()).toBe(true);
+    expect(await session.admitSource(document)).toEqual({ code: 'refused', reason: 'busy' });
+
+    available = true;
+    useEditorStore.setState({ resourceBridge: environment.bridge });
+    expect(session.contextLost?.()).toBe(false);
+    expect(await session.admitSource(document)).toEqual({ code: 'admitted' });
+  });
+
+  it('does not latch contextLost when closing the open document clears the bridge', () => {
+    const f = fixture();
+    useEditorStore.setState({ resourceBridge: f.environment.bridge });
+    expect(f.session.contextLost?.()).toBe(false);
+    useEditorStore.setState({ document: null, resourceBridge: null });
+    expect(f.session.contextLost?.()).toBe(false);
   });
 });

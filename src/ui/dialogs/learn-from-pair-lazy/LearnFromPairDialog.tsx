@@ -30,6 +30,7 @@ import { layStepsDown, stepsAsCopied } from './layStepsDown';
 import { learnPair, readPairFile, readPairProjectPhoto, readPairTab } from './pairPhotos';
 
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
+const WELL_FRAME = 'relative grid aspect-[4/3] place-items-center overflow-hidden rounded-floating bg-control-fill px-4 text-center text-[12px] leading-4 text-secondary after:pointer-events-none after:absolute after:inset-0 after:rounded-floating after:shadow-[inset_0_0_0_1px_var(--control-hairline)]';
 
 type Side = 'before' | 'after';
 interface Chosen { readonly name: string; readonly picture: PairPicture; /** The open photo it is, when it is one. */ readonly documentId?: string }
@@ -148,7 +149,7 @@ function LearnFromPairWindow({ open }: { readonly open: boolean }) {
           {well('before')}
           <section aria-label={COPY.steps} className="min-w-0 space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.steps}</h3>
-            <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-floating bg-control-fill px-4 text-center text-[12px] leading-4 text-secondary" data-learn-from-pair-drawn="">
+            <div className={WELL_FRAME} data-learn-from-pair-drawn="">
               {found && found !== 'failed' && found.drawn ? <Picture label={COPY.steps} picture={found.drawn} />
                 : before && after && !found ? <p className="flex items-center gap-2" role="status"><BusyMark size={14} />{COPY.learning}</p> : COPY.waiting}
             </div>
@@ -241,7 +242,7 @@ function PhotoWell({ buttonRef, chosen, isReading, onFile, onProject, onTab, pro
   return (
     <section aria-label={COPY[side]} className="min-w-0 space-y-2" data-learn-from-pair-well={side} {...drop}>
       <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY[side]}</h3>
-      <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-floating bg-control-fill px-4 text-center text-[12px] leading-4 text-secondary shadow-[inset_0_0_0_1px_var(--control-hairline)]">
+      <div className={WELL_FRAME}>
         {isReading ? <p className="flex items-center gap-2" role="status"><BusyMark size={14} />{COPY.reading}</p>
           : problem ? <p role="alert">{problem}</p>
             : chosen ? <Picture label={COPY[side]} picture={chosen.picture} /> : COPY.drop}

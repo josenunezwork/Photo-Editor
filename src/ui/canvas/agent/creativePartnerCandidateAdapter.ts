@@ -79,6 +79,7 @@ import {
   prepareDenoisePreviewDocumentV1,
   prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
+  straightenTipAllowedV1,
   type DenoiseKernelRunnerV1,
   type FrameMaskRequestV1,
   type SplitCreativeAssignmentGraphV1,
@@ -571,7 +572,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   function localMaskedCrop(split: SplitCreativeAssignmentGraphV1) {
     if (!split.mappedGraph.regions.length
       || split.mappedGraph.operations.some(op => FRAME_ANCHORED_KINDS.has(op.kind))
-      || split.straighten && anchor.document.layers.some(layer => layer.hasMask)) return null;
+      || split.straighten && (anchor.document.layers.some(layer => layer.hasMask) || (split.straighten.tipMillidegrees ?? 0) !== 0)) return null;
     return frameOverSource(split);
   }
   /**
@@ -584,10 +585,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   function geometryKeepPlan(split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>,
     shownOnNewFrame = false) {
     if (!split.crop && !split.straighten) return null;
+    const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
+    if (!straightenTipAllowedV1(live.document, split.straighten)) return refusal;
     const masked = localMaskedCrop(split);
     const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
     if (plan.kind === 'no-op') return null;
-    const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
     // Dissolve lays its speckle out from the frame's edges too, on any layer.
     if (plan.kind !== 'planned') return refusal;
     if (admittedTier === 'S4' && compiled.layers.some(layer => (!shownOnNewFrame || masked !== null || layer.hasMask)

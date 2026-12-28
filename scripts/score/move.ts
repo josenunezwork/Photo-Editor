@@ -56,8 +56,8 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
   const opened = await page.evaluate((arg) => window.__moveScore!.openCase(arg), { folder: '/__photos', one });
   await idle(page, 80);
 
-  // Start Move a Thing through the app's own command id.
-  await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.edit.move-a-thing' }));
+  // Start Move a Thing the same way Edit ▸ Move a Thing… opens it for a person.
+  await page.evaluate(() => window.__moveScore!.startMoveThing());
   const surface = page.locator('[aria-label="Move a thing"]');
   await surface.waitFor({ state: 'visible', timeout: 30_000 * patience });
   // Let openPhotoHere start before clicking.

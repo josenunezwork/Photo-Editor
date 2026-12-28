@@ -12,9 +12,39 @@ import {
   CULL_PREVIEW_PERMISSION_DENIED,
   CULL_PREVIEW_UNAVAILABLE,
 } from './cullPreviewCopy';
-import { linkedReadFailureMessage } from './projectDetailCopy';
+import { LINKED_FILE_PERMISSION_DENIED_ERROR, PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
 export const CULL_DISPLAY_MAX_EDGE = 1600;
+
+function linkedErrorName(error: unknown): string | null {
+  if (error instanceof DOMException || error instanceof Error) return error.name;
+  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
+    ? error.name
+    : null;
+}
+
+/**
+ * Classifies `readLinkedFile` failures (`NotFoundError`, `NotAllowedError`, `SecurityError`,
+ * or an explicit permission-denied error) into plain copy telling the person what happened
+ * and how to restore access. Returns `null` for non-linked sources or unrelated failures.
+ */
+function linkedReadFailureMessage(
+  error: unknown,
+  sourceKind: LibraryDocumentSource['kind'],
+  permissionDeniedMessage: string = PROJECT_DETAIL_COPY.openLinkedPermissionDenied,
+): string | null {
+  if (sourceKind !== 'handle' && sourceKind !== 'folder') return null;
+  const name = linkedErrorName(error);
+  if (name === 'NotFoundError') return PROJECT_DETAIL_COPY.openLinkedFileMissing;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return sourceKind === 'folder' ? PROJECT_DETAIL_COPY.openLinkedFolderAccessLost : permissionDeniedMessage;
+  }
+  // The read's own refusal. A folder file is refused only where folders cannot be read at
+  // all (the web, or a shell that answers `unavailable`), which no prompt can fix: generic copy.
+  const refused = error instanceof Error
+    && (error.message === LINKED_FILE_PERMISSION_DENIED_ERROR || error.message === permissionDeniedMessage);
+  return refused && sourceKind === 'handle' ? permissionDeniedMessage : null;
+}
 
 type PreviewOwner = {
   readonly request: CullRequest;

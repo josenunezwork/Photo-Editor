@@ -406,6 +406,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null); if (resourceBridge !== null) seenBridgeRef.current = true;
   const recordedSession = useHistoryRecordingStore((state) => state.session);
   const isRecordingStopping = useHistoryRecordingStore((state) => state.stopAsked);
   // Actions admit by what the panel renders from: document id, replacement epoch and History.
@@ -893,7 +895,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   }, [thumbnailByteCeiling, thumbnailCache]);
 
   useEffect(() => {
-    if (documentId === null) return undefined;
+    if (documentId === null || (seenBridgeRef.current && !resourceBridge)) return undefined;
     const currentEntry = entries.find((entry) => entry.index === currentIndex) ?? null;
     const key = historyThumbnailKey(documentId, currentEntry?.command ?? null, currentIndex);
     // Let a later visit retry an earlier renderer-unavailable placeholder once
@@ -904,7 +906,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     // Document id is the capture boundary: the panel subscribes to the entry
     // list rather than the full document object, whose per-revision identity
     // would duplicate thumbnail requests.
-  }, [currentIndex, documentId, entries, requestThumbnail, thumbnailCache]);
+  }, [currentIndex, documentId, entries, resourceBridge, requestThumbnail, thumbnailCache]);
 
   // Keyed on the preview port, not the canvas authority: the authority takes a new identity on every
   // tab-state change, which cleared a hovered History preview by itself.

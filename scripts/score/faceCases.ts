@@ -121,13 +121,14 @@ export const FACES: Readonly<Record<PortraitId, FaceLandmarks>> = {
       nostrils: [0.352, 0.460, 0.474, 0.494],
       lips: [0.342, 0.522, 0.514, 0.568],
     },
-    blemishes: [[0.543, 0.481, 0.032]],
+    // Two real red pimples stacked on her right cheek; healing them is right.
+    blemishes: [[0.543, 0.481, 0.032], [0.531, 0.462, 0.036]],
   },
 };
 
 export interface FaceCase {
   readonly id: string;
-  readonly half: 'work' | 'count' | 'fresh' | 'sealed';
+  readonly half: 'work' | 'count' | 'fresh' | 'sealed' | 'round4';
   readonly photo: PortraitId;
   readonly kind: FaultKind;
   readonly tool: FaceTool;
@@ -523,5 +524,108 @@ export const SEALED_FACE_CASES: readonly FaceCase[] = [
   {
     id: 'g24-clean-specks-dark-large', half: 'sealed', photo: 'skin/man-dark-skin', kind: 'clean', tool: 'find-specks',
     longEdge: 4500, detail: 'untouched',
+  },
+];
+
+/**
+ * Twenty-four sealed cases for the skinrest round (8 blotches, 5 rings, 5 pimples, 6 clean; spread over light, middle
+ * and dark skin; 8 at 24+ MP), written down before the first line of production code (`--half round4`).
+ */
+export const ROUND4_FACE_CASES: readonly FaceCase[] = [
+  {
+    id: 'r01-blotches-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 2200, detail: 'cheek', at: [[0.585, 0.470]], size: 0.072,
+  },
+  {
+    id: 'r02-blotches-light-24mp', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 6000, detail: 'forehead-cheek', at: [[0.480, 0.255], [0.305, 0.520]], size: 0.070,
+  },
+  {
+    id: 'r03-blotches-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 1800, detail: 'forehead', at: [[0.385, 0.245]], size: 0.075,
+  },
+  {
+    id: 'r04-blotches-middle', half: 'round4', photo: 'portrait-curls', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 2400, detail: 'forehead', at: [[0.585, 0.282]], size: 0.075,
+  },
+  {
+    id: 'r05-blotches-middle-24mp', half: 'round4', photo: 'portrait-day', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 6000, detail: 'forehead-cheek', at: [[0.642, 0.452], [0.605, 0.280]], size: 0.072,
+  },
+  {
+    id: 'r06-blotches-dark', half: 'round4', photo: 'skin/man-dark-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 2000, detail: 'forehead-cheek', at: [[0.440, 0.245], [0.680, 0.455]], size: 0.075,
+  },
+  {
+    id: 'r07-blotches-dark-24mp', half: 'round4', photo: 'skin/man-dark-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 6000, detail: 'forehead', at: [[0.575, 0.235]], size: 0.078,
+  },
+  {
+    id: 'r08-blotches-dark', half: 'round4', photo: 'skin/woman-dark-skin', kind: 'red-blotches', tool: 'smooth-skin',
+    longEdge: 2600, detail: 'forehead-cheek', at: [[0.415, 0.255], [0.595, 0.505]], size: 0.072,
+  },
+  {
+    id: 'r09-rings-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'dark-rings', tool: 'touch-up-eyes',
+    longEdge: 2000, detail: 'both-eyes',
+  },
+  {
+    id: 'r10-rings-middle', half: 'round4', photo: 'portrait-curls', kind: 'dark-rings', tool: 'touch-up-eyes',
+    longEdge: 2600, detail: 'both-eyes',
+  },
+  {
+    id: 'r11-rings-middle-24mp', half: 'round4', photo: 'portrait-day', kind: 'dark-rings', tool: 'touch-up-eyes',
+    longEdge: 6000, detail: 'both-eyes',
+  },
+  {
+    id: 'r12-rings-dark-24mp', half: 'round4', photo: 'skin/man-dark-skin', kind: 'dark-rings', tool: 'touch-up-eyes',
+    longEdge: 6000, detail: 'both-eyes',
+  },
+  {
+    id: 'r13-rings-dark', half: 'round4', photo: 'skin/woman-dark-skin', kind: 'dark-rings', tool: 'touch-up-eyes',
+    longEdge: 2200, detail: 'both-eyes',
+  },
+  {
+    id: 'r14-pimple-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'pimple', tool: 'touch-up-portrait',
+    longEdge: 1800, detail: 'medium', at: [[0.460, 0.245], [0.585, 0.465]], size: 0.013,
+  },
+  {
+    id: 'r15-pimple-light-24mp', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'pimple', tool: 'touch-up-portrait',
+    longEdge: 6000, detail: 'large', at: [[0.310, 0.515], [0.435, 0.640]], size: 0.018,
+  },
+  {
+    id: 'r16-pimple-middle', half: 'round4', photo: 'portrait-day', kind: 'pimple', tool: 'touch-up-portrait',
+    longEdge: 2400, detail: 'medium', at: [[0.580, 0.285], [0.648, 0.455]], size: 0.014,
+  },
+  {
+    id: 'r17-pimple-dark', half: 'round4', photo: 'skin/man-dark-skin', kind: 'pimple', tool: 'touch-up-portrait',
+    longEdge: 2200, detail: 'medium', at: [[0.595, 0.240], [0.685, 0.455]], size: 0.014,
+  },
+  {
+    id: 'r18-pimple-dark-24mp', half: 'round4', photo: 'skin/woman-dark-skin', kind: 'pimple', tool: 'touch-up-portrait',
+    longEdge: 6000, detail: 'large', at: [[0.595, 0.510], [0.445, 0.608]], size: 0.020,
+  },
+  {
+    id: 'r19-clean-portrait-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'clean', tool: 'touch-up-portrait',
+    longEdge: 2400, detail: 'untouched',
+  },
+  {
+    id: 'r20-clean-smooth-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'clean', tool: 'smooth-skin',
+    longEdge: 2200, detail: 'untouched',
+  },
+  {
+    id: 'r21-clean-portrait-middle', half: 'round4', photo: 'portrait-curls', kind: 'clean', tool: 'touch-up-portrait',
+    longEdge: 2000, detail: 'untouched',
+  },
+  {
+    id: 'r22-clean-smooth-middle', half: 'round4', photo: 'portrait-day', kind: 'clean', tool: 'smooth-skin',
+    longEdge: 2600, detail: 'untouched',
+  },
+  {
+    id: 'r23-clean-portrait-dark-24mp', half: 'round4', photo: 'skin/woman-dark-skin', kind: 'clean', tool: 'touch-up-portrait',
+    longEdge: 6000, detail: 'untouched',
+  },
+  {
+    id: 'r24-clean-smooth-dark', half: 'round4', photo: 'skin/man-dark-skin', kind: 'clean', tool: 'smooth-skin',
+    longEdge: 2400, detail: 'untouched',
   },
 ];
