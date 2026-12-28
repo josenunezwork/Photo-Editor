@@ -4,6 +4,8 @@ import type { SelectionEditCoverage } from './coverage';
 import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
+  BM3D_BAND_HALO_PX,
+  isGrainyNoiseParam,
   isJpegRepairParamActive,
   jpegPlanNeedsOrigin,
   JPEG_REPAIR_HALO_PX,
@@ -107,6 +109,8 @@ export interface LocalBandFilterSpec {
   readonly halo: (params: Readonly<Record<string, boolean | number | string>>) => number;
   /** When > 1, each band's `srcRowStart` rounds down to a multiple of this (8 for JPEG's 8×8 grid). */
   readonly rowAlign?: number;
+  /** Optional higher worker cap for compute-heavy full-size filters when the caller did not set one. */
+  readonly maxWorkers?: number;
 }
 
 function finiteNumberParam(
@@ -236,12 +240,17 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
       if (params.jpegOnly === 1 || params.jpegOnly === true) {
         return jpegActive ? JPEG_REPAIR_HALO_PX : 0;
       }
-      const denoiseHalo = 2 * matchWindowHalo(params);
+      const denoiseHalo = Math.max(
+        2 * matchWindowHalo(params),
+        isGrainyNoiseParam(params.noise) ? BM3D_BAND_HALO_PX : 0,
+      );
       return jpegActive ? denoiseHalo + JPEG_REPAIR_HALO_PX : denoiseHalo;
     },
     rowAlign: 8,
+    maxWorkers: 16,
   },
-  [PHOTO_MEND_METHOD]: { halo: photoMendHalo },
+  // BM3D aligns its 2-px vertical reference grid to even local rows, so bands must start on even rows.
+  [PHOTO_MEND_METHOD]: { halo: photoMendHalo, rowAlign: 2 },
   inkSketch: {
     halo: (params) => {
       const sigma = Math.max(0.3, finiteNumberParam(params, 'sigma', 1.2));
@@ -476,6 +485,10 @@ export class WholeLayerFilterWorkerHost {
 
   readonly #maxBandWorkers: number;
 
+  readonly #hardwareConcurrency: number | undefined;
+
+  readonly #explicitMaxBandWorkers: boolean;
+
   readonly #minBandPixels: number;
 
   readonly #idleTimeoutMs: number;
@@ -507,6 +520,8 @@ export class WholeLayerFilterWorkerHost {
     options?: WholeLayerFilterWorkerHostOptions,
   ) {
     this.#createWorker = createWorker;
+    this.#hardwareConcurrency = options?.hardwareConcurrency;
+    this.#explicitMaxBandWorkers = options?.maxBandWorkers !== undefined;
     this.#maxBandWorkers = resolveBandPoolSize(options?.hardwareConcurrency, options?.maxBandWorkers);
     this.#minBandPixels = options?.minBandPixels ?? WHOLE_LAYER_BAND_MIN_PIXELS;
     this.#idleTimeoutMs = Math.max(0, options?.idleTimeoutMs ?? WHOLE_LAYER_WORKER_IDLE_MS);
@@ -684,9 +699,12 @@ export class WholeLayerFilterWorkerHost {
     readonly bandCount: number;
     readonly rowAlign: number;
   } | null {
-    if (this.#maxBandWorkers < 2) return null;
     const localSpec = LOCAL_BAND_FILTERS[input.method];
     if (!localSpec) return null;
+    const maxWorkers = !this.#explicitMaxBandWorkers && localSpec.maxWorkers
+      ? resolveBandPoolSize(this.#hardwareConcurrency, localSpec.maxWorkers)
+      : this.#maxBandWorkers;
+    if (maxWorkers < 2) return null;
     if (!Number.isInteger(input.width) || !Number.isInteger(input.height)) return null;
     if (input.width < 2 || input.height < 2) return null;
     if (input.pixels.byteLength !== input.width * input.height * 4) return null;
@@ -701,7 +719,7 @@ export class WholeLayerFilterWorkerHost {
 
     const halo = localSpec.halo(input.params);
     const maxUsefulBands = Math.floor(workHeight / Math.max(2, halo * 2));
-    const bandCount = Math.min(this.#maxBandWorkers, maxUsefulBands);
+    const bandCount = Math.min(maxWorkers, maxUsefulBands);
     if (bandCount < 2) return null;
 
     return { workWidth, workHeight, resampled, halo, bandCount, rowAlign: localSpec.rowAlign ?? 1 };
