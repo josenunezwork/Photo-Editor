@@ -334,7 +334,7 @@ export function AskExperience(props: AskExperienceProps) {
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
   const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && !checkingPhoto && isWayBack(draft.text);
-  const readsPhoto = checkingPhoto && !unboundAdmission && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it.
+  const readsPhoto = (checkingPhoto && !unboundAdmission || view.publication === 'committing' && isWayBack(draft.text)) && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it. A way back waits for the Keep under way: it is a step of its own.
   const canSubmit = projectReview || projectRequestReady || takeBackWhileChanged || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe && !readsPhoto)) && draft.text.trim().length > 0;
   const disabledReason = projectReview || setReviewOpen || takeBackWhileChanged ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
@@ -1581,7 +1581,7 @@ export function AskExperience(props: AskExperienceProps) {
     && view.publication !== 'committing' && view.publication !== 'uncertain' ? stageLine : null;
   const shownWorkingLine = useAskWorkingLine(workingLine);
   const requestRuns = !setReviewOpen && !taskWorkspaceActive && (Boolean(acknowledged) || ASK_RUNNING_PHASES.includes(view.execution));
-  const noteWords = useAskWordsFollowRun({ running: requestRuns, renewing: !setReviewOpen && !taskWorkspaceActive && keptUndo?.restoring === true, stale: sourceMismatch, view, draft, onDraftChange });
+  const noteWords = useAskWordsFollowRun({ running: requestRuns, renewing: !setReviewOpen && !taskWorkspaceActive && (keptUndo?.restoring === true || view.publication === 'committing'), stale: sourceMismatch, view, draft, onDraftChange });
   // The turn's one Stop is the send button's seat (live-line): an engine turn's own, an acknowledged request's, or the
   // runtime's while a request runs or waits to run. Nothing else in the panel draws a Stop, except while an engine turn's
   // box holds words: the seat is Send then, and the engine's live row (the rail's stand-in) draws the turn's Stop (`composerHoldsWords`).
@@ -2058,7 +2058,7 @@ export function AskExperience(props: AskExperienceProps) {
           onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext });
         }}
         onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
-        holdSendWhileReloading={view.publication === 'uncertain' || takeBackWhileChanged ? false : requestRuns || readsPhoto || !setReviewOpen && !taskWorkspaceActive && keptUndo?.restoring === true ? 'active' : hasOpenPhoto && view.sourceStatus === 'changed'} onSendHeld={!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && view.actions['reconcile-source'].enabled ? onReconcileSource : undefined}
+        holdSendWhileReloading={view.publication === 'uncertain' || takeBackWhileChanged ? false : requestRuns || readsPhoto || view.publication === 'committing' || !setReviewOpen && !taskWorkspaceActive && keptUndo?.restoring === true ? 'active' : hasOpenPhoto && view.sourceStatus === 'changed'} onSendHeld={!setReviewOpen && view.sourceStatus === 'changed' && !ownPhotoChange && view.actions['reconcile-source'].enabled ? onReconcileSource : undefined}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }}
