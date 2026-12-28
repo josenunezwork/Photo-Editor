@@ -98,8 +98,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleSubstitute: (title: string) => `Try “${title}” Instead`,
   findSamples: 'Find Photos That Work',
   samplesFound: (passed: number, tried: number) => passed >= 3
-    ? `Tried ${tried} photos: ${passed} work with this look. The others will wait under Needs you when you apply it.`
-    : `Tried ${tried} photos and only ${passed} ${passed === 1 ? 'works' : 'work'} with this look. Go back and change its size or margin, or choose other samples.`,
+    ? `Tried ${countNoun(tried, 'photo')}: ${passed} work with this look. The others will wait under Needs you when you apply it.`
+    : `Tried ${countNoun(tried, 'photo')} and only ${passed} ${passed === 1 ? 'works' : 'work'} with this look. Go back and change its size or margin, or choose other samples.`,
   sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
   detectedLogoScopeProject: (total: number) => `the ${countNoun(total, 'photo')} in this project`,
   detectedLogoScopeChecked: (checked: number, total: number) => `the first ${countNoun(checked, 'checked photo')} (of ${total})`,
