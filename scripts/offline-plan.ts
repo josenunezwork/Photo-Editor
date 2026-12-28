@@ -215,6 +215,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'worker-lazy/hand.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/handFind.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
+  'worker-lazy/handFold.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/handLight.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/handLook.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/handPush.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),

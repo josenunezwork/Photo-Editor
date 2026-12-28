@@ -16,12 +16,14 @@ import ColorOldPhotoWorker from '@/ui/canvas/color-old-photo-lazy/colorOldPhoto.
 import type { ColorOldPhotoWorkerRequest, ColorOldPhotoWorkerResponse } from '@/ui/canvas/color-old-photo-lazy/colorOldPhotoProtocol';
 import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
+import type { FoundFold } from '@/tools/paint/healAlong';
 import type { RefinementWorkerRequest, RefinementWorkerResponse } from '@/ui/canvas/selection-refinement-lazy/refinement.worker';
 import HandWorker from './hand.worker?worker';
 import HandFindWorker from './handFind.worker?worker';
+import HandFoldWorker from './handFold.worker?worker';
 import HandLightWorker from './handLight.worker?worker';
 import HandLookWorker from './handLook.worker?worker';
-import type { HandFindAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandPushAnswer, HandPushAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
+import type { HandFindAsk, HandFoldAsk, HandLightAsk, HandLookAnswer, HandLookAsk, HandPushAnswer, HandPushAsk, HandWorkerAnswer, HandWorkerAsk } from './handWorkerProtocol';
 
 /** What the hand has done beside the page. The pixels of `photo` go along: afterwards it is empty. Null when it stopped or failed. */
 export interface HandCanvasPorts {
@@ -396,8 +398,8 @@ function ensureHandWorker(): Worker | null {
     }
     if (data.kind === 'fold') {
       const pixels = ownBuffer(data.pixels) ?? data.pixels.slice().buffer;
-      void import('@/ui/canvas/find-cables-lazy/cableWorkerHost')
-        .then(({ findFoldInWorker }) => findFoldInWorker({ width: data.width, height: data.height, pixels, way: data.way, radius: data.radius }, job.over.signal))
+      const ask: HandFoldAsk = { photo: { width: data.width, height: data.height, data: new Uint8Array(pixels) }, way: data.way, radius: data.radius };
+      void Promise.resolve().then(() => askOnce<FoundFold | null>(new HandFoldWorker(), ask, [pixels], job.over.signal))
         .catch(() => null)
         .then((fold) => {
           const transfer: Transferable[] = [];
