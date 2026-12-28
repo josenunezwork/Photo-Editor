@@ -5,7 +5,8 @@
  *   npx vite-node scripts/score/export.ts -- --url http://127.0.0.1:5173/     every case, a table, last one line of JSON
  *   … --half work | count       one half
  *   … --only <text>             pictures whose name matches this pattern
- *   … --sizes 1080,2048         only these; `full` is the photo as it is
+ *   … --sizes 1080,2048         only these; any positive pixel edge or `full` (the photo as it is)
+ *   … --upscale                 enlarge smaller photos to the requested size instead of capping at native size
  *   … --settings "jpeg 82"      only the formats and qualities that match this pattern
  *   … --same-look               also: how large our file is where it is as close to the picture as a plain writer's
  *   … --out <folder>            keeps every file, and `cases.json`
@@ -30,8 +31,27 @@ type Result = Row & { readonly case: Case };
 type Mark = 'right' | 'wrong' | 'stopped';
 const mark = ({ now, plain }: Result): Mark => !now ? 'stopped' : now.worst <= SEEN && (!plain || now.bytes <= plain.bytes || now.all < plain.all) ? 'right' : 'wrong';
 
+type Size = (typeof SIZES)[number] | number;
+function parseSizes(raw: string | undefined): Size[] {
+  const parts = (raw ?? SIZES.join()).split(',').map((part) => part.trim()).filter((part) => part.length > 0);
+  if (parts.length === 0) throw new Error('Invalid --sizes: specify at least one positive integer pixel edge or "full".');
+  const seen = new Set<Size>();
+  const parsed: Size[] = [];
+  for (const part of parts) {
+    const size: Size = part === 'full' ? 'full' : Number(part);
+    if (size !== 'full' && (!Number.isInteger(size) || size <= 0)) {
+      throw new Error(`Invalid --sizes entry "${part}": expected a positive integer pixel edge or "full".`);
+    }
+    if (!seen.has(size)) {
+      seen.add(size);
+      parsed.push(size);
+    }
+  }
+  return parsed;
+}
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
-const sizes = SIZES.filter((size) => (option('--sizes') ?? SIZES.join()).split(',').includes(String(size)));
+const sizes: Size[] = parseSizes(option('--sizes'));
+const upscale = process.argv.includes('--upscale');
 const settings = SETTINGS.filter((setting) => new RegExp(option('--settings') ?? '', 'u').test(`${setting.format} ${'quality' in setting ? String(Math.round(setting.quality * 100)) : ''}`));
 
 async function main(): Promise<void> {
@@ -49,14 +69,15 @@ async function main(): Promise<void> {
       await page.evaluate(`import('/scripts/score/exportPage.ts').then((all) => { window.exportScore = all; })`);
       for (let one = waiting.shift(); one; one = waiting.shift()) {
         const done = await page.evaluate((given) => window.exportScore.scoreCase(given), {
-          photo: readFileSync(fileOf(one.photo)).toString('base64'), kind: one.kind, sizes, settings, sameLook: process.argv.includes('--same-look'), keep: out !== undefined,
+          photo: readFileSync(fileOf(one.photo)).toString('base64'), kind: one.kind, sizes, settings, sameLook: process.argv.includes('--same-look'), keep: out !== undefined, upscale,
         });
         for (const row of done.rows) results.push({ ...row, case: one });
         if (out) { const folder = join(out, one.name.replace(/\W+/gu, '-')); mkdirSync(folder, { recursive: true }); for (const { name, bytes } of done.files) writeFileSync(join(folder, name), Buffer.from(bytes, 'base64')); }
       }
     }));
   } finally { await browser.close(); }
-  results.sort((a, b) => a.case.name.localeCompare(b.case.name) || SIZES.indexOf(a.size) - SIZES.indexOf(b.size) || a.setting.localeCompare(b.setting));
+  const sizeRank = (size: Size) => (size === 'full' ? Infinity : size);
+  results.sort((a, b) => a.case.name.localeCompare(b.case.name) || sizeRank(a.size) - sizeRank(b.size) || a.setting.localeCompare(b.setting));
   if (out) writeFileSync(join(out, 'cases.json'), JSON.stringify(results));
   report(results);
   console.error(`done after ${((Date.now() - began) / 1000).toFixed(0)} s`);
