@@ -1,17 +1,21 @@
 /**
  * Safety copies while the app is open: every changed project is copied into the folder the person picked, a little after
- * the last change. One tab copies at a time (a lock), and bringing back takes the same lock.
+ * the last change, and what lies in the folder is looked at again when the app starts and in quiet times. One window works
+ * in the folder at a time (a lock); which folder it is, is read inside the lock, because another window may have changed it.
  */
 import { create } from 'zustand';
 
-import type { CopiedProject } from '@/lib/library/safetyCopies/copyProject';
+import type { CopiedProject, UncopiedPhoto } from '@/lib/library/safetyCopies/copyProject';
 import type { SafetyCopy, SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import type { LibraryProject } from '@/lib/library/types';
 import { rememberSafetyCopiesOn } from '@/lib/platform/safetyCopiesStart';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { BroughtBack } from './bringBackProject';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
-import { loadCopiedProjects, loadRememberedFolder, saveCopiedProject, saveRememberedFolder, type RememberedFolder } from './safetyCopiesDb';
+import {
+  loadCopiedProjects, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
+  type RememberedFolder,
+} from './safetyCopiesDb';
 
 // The page that shows the line loads this file for everyone; what copies and brings back loads when a folder is in use.
 const loadFolder = () => import('@/lib/library/safetyCopies/safetyCopyFolder');
@@ -19,8 +23,12 @@ const loadFolder = () => import('@/lib/library/safetyCopies/safetyCopyFolder');
 const LOCK = 'gimpshop-safety-copies';
 /** Copies start this long after the last change, so a photo being worked on is copied once. */
 const QUIET_MS = 15_000;
-/** A folder that could not be reached, and a tab that waits for another one, look again this often. */
+/** Work that never rests is copied after this long all the same. */
+const LONGEST_MS = 2 * 60_000;
+/** A folder that could not be reached is tried again after this. */
 const AGAIN_MS = 5 * 60_000;
+/** With nothing changed, the copies in the folder are looked at again this often. */
+const LOOK_MS = 10 * 60_000;
 
 export type SafetyCopiesProblem = 'permission' | 'unreachable' | 'full' | 'failed';
 
@@ -29,22 +37,27 @@ interface SafetyCopiesState {
   readonly folder: RememberedFolder | null | undefined;
   readonly copying: { readonly name: string; readonly done: number; readonly total: number } | null;
   readonly problem: SafetyCopiesProblem | null;
-  /** Photos that could not be read, over all projects. */
-  readonly unreadPhotos: number;
+  /** Photos whose present state has no copy, over all projects. */
+  readonly uncopied: readonly UncopiedHere[];
 }
 
-export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, problem: null, unreadPhotos: 0 }));
+export type UncopiedHere = UncopiedPhoto & { readonly project: string };
+
+export const useSafetyCopies = create<SafetyCopiesState>(() => ({ folder: undefined, copying: null, problem: null, uncopied: [] }));
 const set = useSafetyCopies.setState;
 const get = useSafetyCopies.getState;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** When the first change came that no round has taken up yet. */
+let changedAt: number | null = null;
 let running: Promise<void> | null = null;
 let runAgain = false;
 let stop = new AbortController();
 let following = false;
 /** Looks and the grid's view lie outside the project's record, so the first round of a visit asks for them everywhere. */
 let firstRound = true;
-const seen = new Map<string, LibraryProject>();
+const settled = new Map<string, { readonly project: LibraryProject; readonly stamp: string }>();
+let windows: BroadcastChannel | null = null;
 
 function problemOf(error: unknown): SafetyCopiesProblem {
   const name = (error as { name?: unknown } | null)?.name;
@@ -56,20 +69,42 @@ function problemOf(error: unknown): SafetyCopiesProblem {
 const canWrite = async (handle: FileSystemDirectoryHandle): Promise<boolean> =>
   handle.queryPermission === undefined || await handle.queryPermission({ mode: 'readwrite' }) === 'granted';
 
-function copyLater(wait = QUIET_MS): void {
+function copyIn(wait: number): void {
   clearTimeout(timer);
   timer = setTimeout(() => { void copyNow(); }, wait);
+}
+
+function copyAfterChange(): void {
+  changedAt ??= Date.now();
+  copyIn(Math.max(0, Math.min(QUIET_MS, changedAt + LONGEST_MS - Date.now())));
 }
 
 function follow(): void {
   if (following) return;
   following = true;
-  useLibraryStore.subscribe((state, before) => { if (state.projects !== before.projects && get().folder?.on) copyLater(); });
+  useLibraryStore.subscribe((state, before) => { if (state.projects !== before.projects && get().folder?.on) copyAfterChange(); });
   // The last chance before a tab is closed; what does not finish starts over next time.
   document.addEventListener('visibilitychange', () => {
     if (!get().folder?.on) return;
-    if (document.visibilityState === 'hidden' ? timer !== undefined : get().problem !== null) copyLater(0);
+    if (document.visibilityState === 'hidden' ? changedAt !== null : get().problem !== null) copyIn(0);
   });
+  try {
+    windows = new BroadcastChannel(LOCK);
+    windows.onmessage = () => { void followOtherWindow().catch(() => undefined); };
+  } catch { /* A round reads the folder again by itself. */ }
+}
+
+const tellWindows = (): void => { windows?.postMessage('changed'); };
+
+/** Another window ended a round, chose another folder or turned the copies off: this one goes by the same. */
+async function followOtherWindow(): Promise<void> {
+  const [folder, known] = await Promise.all([loadRememberedFolder(), loadCopiedProjects()]);
+  const before = get().folder;
+  const other = folder?.pick !== before?.pick || folder?.on !== before?.on;
+  if (other) await endRound();
+  set({ folder, uncopied: uncopiedOf(known) });
+  if (other || (folder?.copiedAt ?? 0) > (before?.copiedAt ?? 0)) set({ problem: null });
+  if (other && folder?.on) copyIn(0);
 }
 
 /** Reads what the device remembers and, where the person picked a folder, starts to copy. */
@@ -77,89 +112,112 @@ export async function loadSafetyCopies(): Promise<void> {
   if (get().folder !== undefined) return;
   const [folder, known] = await Promise.all([loadRememberedFolder(), loadCopiedProjects()]);
   if (get().folder !== undefined) return;
-  set({ folder, unreadPhotos: countUnread(known) });
+  set({ folder, uncopied: uncopiedOf(known) });
   follow();
-  if (folder?.on) copyLater(0);
+  if (folder?.on) copyIn(0);
 }
 
-function countUnread(known: readonly CopiedProject[]): number {
-  const here = new Set(useLibraryStore.getState().projects.filter(isCopied).map(project => project.id));
-  return known.reduce((sum, row) => sum + (here.has(row.projectId) ? row.unreadPhotos : 0), 0);
+function uncopiedOf(known: readonly CopiedProject[]): UncopiedHere[] {
+  const names = new Map(useLibraryStore.getState().projects.filter(isCopied).map(project => [project.id, project.name]));
+  return known.flatMap(({ projectId, uncopied }) => {
+    const project = names.get(projectId);
+    return project === undefined ? [] : uncopied.map(photo => ({ ...photo, project }));
+  });
 }
 
 const isCopied = (project: LibraryProject): boolean => project.deletedAt === undefined;
 
-/** Copies every changed project now. A call during a round adds one more after it. */
+/** Copies every changed project now, and looks whether the other copies are still whole. A call during a round adds one more after it. */
 export function copyNow(): Promise<void> {
   clearTimeout(timer);
   timer = undefined;
+  changedAt = null;
   if (running) { runAgain = true; return running; }
-  running = navigator.locks.request(LOCK, { ifAvailable: true }, async lock => {
-    if (lock) await copyRound();
-    else copyLater(AGAIN_MS);
-  }).then(() => undefined, (error: unknown) => { set({ problem: problemOf(error) }); }).finally(() => {
+  const { signal } = stop;
+  running = navigator.locks.request(LOCK, { signal }, () => copyRound(signal)).catch((error: unknown) => {
+    if (!signal.aborted) set({ problem: problemOf(error) });
+    return AGAIN_MS;
+  }).then(wait => {
     running = null;
     set({ copying: null });
-    if (runAgain) { runAgain = false; copyLater(); }
-    else if (get().problem !== null && get().problem !== 'permission' && get().folder?.on) copyLater(AGAIN_MS);
+    if (signal.aborted) return;
+    if (runAgain) { runAgain = false; copyAfterChange(); }
+    else if (wait !== null && timer === undefined) copyIn(wait);
   });
   return running;
 }
 
-async function copyRound(): Promise<void> {
-  const remembered = get().folder;
+/** Answers when to look again, or null when only the person can go on. */
+async function copyRound(signal: AbortSignal): Promise<number | null> {
+  const folderNow = await loadRememberedFolder();
+  set({ folder: folderNow });
+  if (!folderNow?.on) return null;
   // An empty list while the Library is still being read must not look like "nothing to copy".
-  if (!remembered?.on || useLibraryStore.getState().hydrationStatus !== 'ready') { if (remembered?.on) copyLater(); return; }
-  const signal = stop.signal;
+  if (useLibraryStore.getState().hydrationStatus !== 'ready') return QUIET_MS;
+  if (!await canWrite(folderNow.handle)) { set({ problem: 'permission' }); return null; }
+  const { pick } = folderNow;
+  const [{ copyIsWhole, openSafetyCopyFolder, sha256Hex }, { copyProject }, { readProjectBackupExtras },
+    { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }] = await Promise.all([
+    loadFolder(), import('@/lib/library/safetyCopies/copyProject'), import('@/ui/projects/projectBackupDetails'),
+    import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive')]);
+  const folder = await openSafetyCopyFolder(folderNow.handle, COPY.readMe);
+  const [known, seen, deviceId] = await Promise.all([loadCopiedProjects(), loadSeenFiles(), loadDeviceId()]);
+  const byProject = new Map(known.map(row => [row.projectId, row]));
+  let failure: SafetyCopiesProblem | null = null;
   try {
-    if (!await canWrite(remembered.handle)) { set({ problem: 'permission' }); return; }
-    const [{ fileNamesIn, openSafetyCopyFolder, safetyCopyFileName, sha256Hex }, { copyProject }, { readProjectBackupExtras },
-      { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }] = await Promise.all([
-      loadFolder(), import('@/lib/library/safetyCopies/copyProject'), import('@/ui/projects/projectBackupDetails'),
-      import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive')]);
-    const folder = await openSafetyCopyFolder(remembered.handle, COPY.readMe);
-    const [copies, known] = await Promise.all([fileNamesIn(folder.projects), loadCopiedProjects()]);
-    const byProject = new Map(known.map(row => [row.projectId, row]));
-    let failure: SafetyCopiesProblem | null = null;
     for (const project of useLibraryStore.getState().projects.filter(isCopied)) {
-      if (signal.aborted) return;
-      const row = byProject.get(project.id) ?? null;
-      const there = row !== null && copies.has(safetyCopyFileName(row.copyId));
-      if (there && row.stamp !== '' && row.unreadPhotos === 0 && !firstRound && seen.get(project.id) === project) continue;
-      const { details } = await readProjectBackupExtras(project.id);
-      const stamp = await sha256Hex(new TextEncoder().encode(JSON.stringify([project, details])));
-      if (there && row.stamp === stamp && row.unreadPhotos === 0) { seen.set(project.id, project); continue; }
+      if (signal.aborted) return null;
       try {
-        const next = await copyProject(folder, project, row, stamp, {
-          details, signal,
-          readSnapshot: async id => {
-            const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
-            return snapshot && snapshotToSyncArchive(snapshot, { maxObjectBytes: Infinity });
-          },
-          onPhoto: (done, total) => set({ copying: { name: project.name, done, total } }),
-        });
-        await saveCopiedProject(next);
-        byProject.set(project.id, next);
-        seen.set(project.id, project);
+        const row = byProject.get(project.id) ?? null;
+        const whole = row !== null && row.copyId !== null && row.uncopied.length === 0
+          && await copyIsWhole(folder, { copyId: row.copyId, writeId: row.writeId, photos: row.photos }, seen);
+        const last = settled.get(project.id);
+        if (whole && !firstRound && last?.project === project && last.stamp === row.stamp) continue;
+        const { details } = await readProjectBackupExtras(project.id);
+        const stamp = await sha256Hex(new TextEncoder().encode(JSON.stringify([project, details])));
+        if (!whole || row.stamp !== stamp) {
+          const next = await copyProject(folder, project, row, stamp, {
+            details, signal, deviceId, seen, opens: photoOpens,
+            readSnapshot: async id => {
+              const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
+              return snapshot && snapshotToSyncArchive(snapshot, { maxObjectBytes: Infinity });
+            },
+            onPhoto: (done, total) => set({ copying: { name: project.name, done, total } }),
+          });
+          if (!await saveCopiedProject(next, pick)) return 0;
+          byProject.set(project.id, next);
+        }
+        settled.set(project.id, { project, stamp });
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted) return null;
         failure = problemOf(error);
         // Only one project's own trouble lets the others go on.
         if (failure !== 'failed') break;
       }
     }
-    firstRound = false;
-    set({ problem: failure, unreadPhotos: countUnread([...byProject.values()]) });
-    if (failure === null) await rememberFolder({ ...remembered, copiedAt: Date.now() });
-  } catch (error) {
-    if (!signal.aborted) set({ problem: problemOf(error) });
+  } finally {
+    await saveSeenFiles(seen, pick);
   }
+  if (signal.aborted) return null;
+  firstRound = false;
+  set({ problem: failure, uncopied: uncopiedOf([...byProject.values()]) });
+  if (failure === null) set({ folder: await saveCopiedAt(pick, Date.now()) });
+  tellWindows();
+  return failure === null ? LOOK_MS : failure === 'permission' ? null : AGAIN_MS;
+}
+
+/** The import's own reading of a photo, which knows every kind of file the app opens. */
+async function photoOpens(file: File): Promise<boolean> {
+  const { classifyFileName, readHandleMeta } = await import('@/lib/library/bulkIngestRead');
+  const kind = classifyFileName(file.name);
+  return kind !== null && await readHandleMeta(file, kind).then(() => true, () => false);
 }
 
 async function rememberFolder(folder: RememberedFolder, forgetProjects = false): Promise<void> {
   await saveRememberedFolder(folder, forgetProjects);
   rememberSafetyCopiesOn(folder.on);
-  set({ folder });
+  set({ folder, ...(forgetProjects ? { uncopied: [] } : {}) });
+  tellWindows();
 }
 
 /** Ends a round between two photos and waits for it. */
@@ -169,17 +227,25 @@ async function endRound(): Promise<void> {
   await running;
   clearTimeout(timer);
   timer = undefined;
+  changedAt = null;
   stop = new AbortController();
+}
+
+/** The folder as every window sees it now. */
+async function folderInUse(): Promise<RememberedFolder | null> {
+  const folder = await loadRememberedFolder();
+  set({ folder });
+  return folder;
 }
 
 /** From now on projects are copied into this folder. Called from the person's own choice of it. */
 export async function keepCopiesIn(handle: FileSystemDirectoryHandle): Promise<void> {
   if (!await canWrite(handle) && await handle.requestPermission?.({ mode: 'readwrite' }) !== 'granted') { set({ problem: 'permission' }); return; }
   await endRound();
-  const before = get().folder;
+  const before = await folderInUse();
   const same = before ? await before.handle.isSameEntry(handle).catch(() => false) : false;
-  if (!same) { seen.clear(); firstRound = true; }
-  await rememberFolder({ handle, on: true, copiedAt: same && before ? before.copiedAt : null }, !same);
+  if (!same) { settled.clear(); firstRound = true; }
+  await rememberFolder(same && before ? { ...before, handle, on: true } : { handle, on: true, copiedAt: null, pick: crypto.randomUUID() }, !same);
   set({ problem: null });
   await copyNow();
 }
@@ -194,38 +260,57 @@ export async function allowFolderAgain(): Promise<void> {
 
 /** Stops the copying. The copies stay where they are. */
 export async function turnOffSafetyCopies(): Promise<void> {
-  await endRound();
-  const folder = get().folder;
+  const folder = await folderInUse();
+  // Remembered first, so that a round of another window ends too.
   if (folder) await rememberFolder({ ...folder, on: false });
+  await endRound();
+  await folderInUse();
   set({ problem: null, copying: null });
 }
 
-/** `here`: the project is on this device. `deleted`: it was, and was deleted here. */
+/**
+ * `here`: this very state is on this device. `here-other`: another state of a project that is here. `deleted`: it was here,
+ * and was deleted. `earlier`: another copy in the folder went on from this one.
+ */
 export type FoundCopy =
-  | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'here' | 'here-older' | 'deleted' }
+  | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'here' | 'here-other' | 'deleted' | 'earlier' }
   | { readonly id: string; readonly copy: null; readonly state: 'damaged' | 'newer' };
 
+const contentOf = ({ manifest, photos }: SafetyCopy): string => JSON.stringify([manifest.project.name, Object.values(photos).map(photo => photo.file).sort()]);
+
+function stateOf(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly CopiedProject[], projects: readonly LibraryProject[]): Exclude<FoundCopy['state'], 'damaged' | 'newer'> {
+  const isHere = (id: string) => projects.some(project => project.id === id && isCopied(project));
+  const here = known.filter(row => isHere(row.projectId));
+  // Brought back and not changed since: its own copy, once there is one, holds the same.
+  const stillHolds = (row: CopiedProject) => {
+    const own = all.find(entry => entry.id === row.copyId);
+    return !own || contentOf(own) === contentOf(copy);
+  };
+  if (here.some(row => (row.copyId === copy.id && row.writeId === copy.writeId) || (row.cameFrom?.writeId === copy.writeId && stillHolds(row)))) return 'here';
+  const isCopyOf = (row: CopiedProject) => row.copyId === copy.id || row.cameFrom?.copyId === copy.id;
+  if (here.some(row => isCopyOf(row) || (row.copyId !== null && row.copyId === copy.cameFrom?.copyId))) return 'here-other';
+  const project = projects.find(entry => entry.id === copy.projectId);
+  if (project && isCopied(project)) return copy.manifest.project.updatedAt === project.updatedAt ? 'here' : 'here-other';
+  if (all.some(other => other.cameFrom?.writeId === copy.writeId)) return 'earlier';
+  return project || known.some(isCopyOf) ? 'deleted' : 'away';
+}
+
 export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[] } | null> {
-  const { findSafetyCopyFolder, photoIsWhole, readSafetyCopy, safetyCopyIds } = await loadFolder();
+  const { findSafetyCopyFolder, isWholeCopy, photoIsThere, readSafetyCopy, safetyCopyIds } = await loadFolder();
   const folder = await findSafetyCopyFolder(handle);
   if (!folder) return null;
   const { projects } = useLibraryStore.getState();
   const known = await loadCopiedProjects();
+  const read = await Promise.all((await safetyCopyIds(folder)).map(async id => ({ id, copy: await readSafetyCopy(folder, id) })));
+  const all = read.flatMap(({ copy }) => isWholeCopy(copy) ? [copy] : []);
   const copies: FoundCopy[] = [];
-  for (const id of await safetyCopyIds(folder)) {
-    const copy = await readSafetyCopy(folder, id);
+  for (const { id, copy } of read) {
     if (copy === null) continue;
-    if (typeof copy === 'string') { copies.push({ id, copy: null, state: copy }); continue; }
+    if (!isWholeCopy(copy)) { copies.push({ id, copy: null, state: copy }); continue; }
     const stored = Object.values(copy.photos);
     let missing = copy.manifest.excluded.length;
-    for (const photo of stored) if (!await photoIsWhole(folder, photo)) missing += 1;
-    // A copy brought back after its project was deleted has two rows; the one whose project is here counts.
-    const rows = known.filter(entry => entry.copyId === id);
-    const row = rows.find(entry => projects.some(project => project.id === entry.projectId)) ?? rows[0];
-    const project = projects.find(entry => entry.id === (row?.projectId ?? copy.projectId));
-    const state = !project ? row ? 'deleted' : 'away' : project.deletedAt !== undefined ? 'deleted'
-      : row?.writeId !== copy.writeId && copy.manifest.project.updatedAt > project.updatedAt ? 'here-older' : 'here';
-    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, state });
+    for (const photo of stored) if (!await photoIsThere(folder, photo)) missing += 1;
+    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, state: stateOf(copy, all, known, projects) });
   }
   copies.sort((a, b) => (b.copy?.manifest.project.updatedAt ?? 0) - (a.copy?.manifest.project.updatedAt ?? 0));
   return { folder, copies };
@@ -242,23 +327,24 @@ export async function bringBackCopies(
   await endRound();
   const done: { name: string; back: BroughtBack | null }[] = [];
   await navigator.locks.request(LOCK, async () => {
-    const remembered = get().folder;
+    const remembered = await folderInUse();
     const same = remembered ? await remembered.handle.isSameEntry(handle).catch(() => false) : false;
     // What comes back belongs to this folder. With copies going to another one, they go on there as new projects.
     const belongs = same || !remembered?.on;
-    if (!same && belongs) await rememberFolder({ handle, on: false, copiedAt: null }, true);
+    const pick = same && remembered ? remembered.pick : crypto.randomUUID();
+    if (!same && belongs) await rememberFolder({ handle, on: false, copiedAt: null, pick }, true);
     for (const [index, copy] of chosen.entries()) {
       if (signal.aborted) break;
       const { name } = copy.manifest.project;
       try {
         const back = await bringBackProject(folder, copy, (photo, total) =>
           onProgress({ name, project: index, projects: chosen.length, done: photo, total }));
-        if (back.known && belongs) await saveCopiedProject(back.known);
+        if (back.known && belongs) await saveCopiedProject(back.known, pick);
         done.push({ name, back });
         if (back.result.storageFull !== undefined) break;
       } catch { done.push({ name, back: null }); }
     }
   });
-  if (get().folder?.on) copyLater();
+  if (get().folder?.on) copyAfterChange();
   return done;
 }

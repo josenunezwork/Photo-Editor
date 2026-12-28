@@ -26,7 +26,7 @@ export async function chooseCopiesFolder(): Promise<void> {
 
 /** The state in one line, with the one thing to do about it. */
 export function useSafetyCopiesLine(): { text: string; action: { label: string; run: () => Promise<void> } | null; problem: boolean } | null {
-  const { folder, copying, problem } = useSafetyCopies();
+  const { folder, copying, problem, uncopied } = useSafetyCopies();
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
@@ -35,7 +35,7 @@ export function useSafetyCopiesLine(): { text: string; action: { label: string; 
   if (!folder?.on) return null;
   const { name } = folder.handle;
   if (copying) return { text: copyingText(name, copying.name, copying.done, copying.total), action: null, problem: false };
-  if (problem === null) return { text: copiedText(name, folder.copiedAt), action: null, problem: false };
+  if (problem === null) return { text: copiedText(name, folder.copiedAt, uncopied.length), action: null, problem: false };
   const action = problem === 'permission' ? { label: COPY.allow, run: allowFolderAgain }
     : problem === 'unreachable' ? { label: COPY.changeFolder, run: chooseCopiesFolder } : { label: COPY.tryAgain, run: copyNow };
   return { text: problemText(problem, name), action, problem: true };

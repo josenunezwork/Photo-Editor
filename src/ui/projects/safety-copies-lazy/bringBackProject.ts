@@ -22,7 +22,7 @@ async function keepOriginal(file: File): Promise<{ handle: FileSystemFileHandle;
 
 export interface BroughtBack {
   readonly result: ImportProjectArchiveResult;
-  /** What this device now knows of the copy; null when something is missing, so the good copy is never written over. */
+  /** What this device now knows of the copy; null when something is missing. The project gets a copy of its own; this one stays as it is. */
   readonly known: CopiedProject | null;
 }
 
@@ -80,5 +80,5 @@ export async function bringBackProject(folder: SafetyCopyFolder, copy: SafetyCop
     },
   });
   const whole = result.added === result.total && result.storageFull === undefined && result.details.unsaved.length === 0;
-  return { result, known: whole ? { projectId: result.projectId, copyId: copy.id, writeId: copy.writeId, stamp: '', photos, unreadPhotos: 0 } : null };
+  return { result, known: whole ? { projectId: result.projectId, copyId: null, writeId: '', cameFrom: { copyId: copy.id, writeId: copy.writeId }, stamp: '', photos, uncopied: [] } : null };
 }

@@ -13,7 +13,7 @@ import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
 import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
 import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
-import { SAFETY_COPIES_COPY as COPY, foundCopyNote, unreadText } from './safetyCopiesCopy';
+import { SAFETY_COPIES_COPY as COPY, foundCopyNote, uncopiedText } from './safetyCopiesCopy';
 import {
   bringBackCopies, copyNow, findCopies, keepCopiesIn, turnOffSafetyCopies, useSafetyCopies, type BringBackProgress, type FoundCopy,
 } from './safetyCopiesStore';
@@ -27,7 +27,7 @@ export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; 
 }
 
 function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: () => void }) {
-  const { folder, copying, unreadPhotos } = useSafetyCopies();
+  const { folder, copying, uncopied } = useSafetyCopies();
   const line = useSafetyCopiesLine();
   const [failed, setFailed] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
@@ -47,7 +47,6 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
           <span className="shrink-0 text-secondary">{COPY.folder}</span><span className="min-w-0 truncate font-medium">{folder.handle.name}</span>
         </div>
         <p aria-live="polite" className="text-[12px] leading-5 tabular-nums text-primary">{line.text}</p>
-        {unreadPhotos > 0 ? <p className={TEXT}>{unreadText(unreadPhotos)}</p> : null}
         <div className="flex flex-wrap gap-1.5">
           <button aria-disabled={copying !== null || undefined} className={BUTTON_SECONDARY}
             onClick={run(line.action ? line.action.run : copyNow)} type="button">{line.action?.label ?? COPY.copyNow}</button>
@@ -57,6 +56,11 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
         </div>
       </div> : <p className="text-[13px] leading-5 text-primary">{supported ? COPY.intro : COPY.unsupported}</p>}
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{COPY.pickFailed}</p> : null}
+      {line && uncopied.length > 0 ? <section className="space-y-1.5" data-safety-copies-uncopied="true">
+        <h3 className="text-[12px] text-secondary">{COPY.notCopied}</h3>
+        <DialogChecklist facts={uncopied.map((photo): DialogFact => ({ label: uncopiedText(photo), tone: 'warn' }))} label={COPY.notCopied} />
+        {uncopied.some(photo => photo.why === 'unread') ? <p className={TEXT}>{COPY.allowPhotos}</p> : null}
+      </section> : null}
       {supported ? <>
         {line ? null : <p className={TEXT}>{COPY.where}</p>}
         <p className={TEXT}>{COPY.holds} {COPY.stays}</p>

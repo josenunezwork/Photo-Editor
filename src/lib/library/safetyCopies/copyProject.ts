@@ -6,24 +6,38 @@ import { fullBackupManifest, projectArchiveEntryPath, type ProjectArchiveExclusi
 import type { ProjectArchiveProjectDetails } from '@/lib/project/projectArchiveDetails';
 import { createId } from '@/model/Layer';
 import {
-  photoIsWhole, readSafetyCopy, removeReplacedPhotos, safetyCopyFileName, storePhoto, writeSafetyCopy,
-  type SafetyCopyFolder, type SafetyCopyPhoto,
+  copyIsWhole, isWholeCopy, photoFileName, photoIsWhole, readSafetyCopy, removeReplacedPhotos, safetyCopyFileName, storePhoto, writeSafetyCopy,
+  type CopyOrigin, type SafetyCopy, type SafetyCopyFolder, type SafetyCopyPhoto, type SeenFiles,
 } from './safetyCopyFolder';
+
+/** A photo whose present state has no copy: it could not be read, is empty now, or does not open any more. */
+export interface UncopiedPhoto {
+  readonly id: string;
+  readonly title: string;
+  readonly why: 'unread' | 'empty' | 'damaged';
+  /** An earlier copy of it is still in the folder. */
+  readonly kept: boolean;
+}
 
 /** What this device knows of a project's copy. */
 export interface CopiedProject {
   readonly projectId: string;
-  readonly copyId: string;
-  /** The last write this device made or brought back; another one in the folder means another device wrote since. */
+  /** The file this device writes for the project; null while it was only brought back. */
+  readonly copyId: string | null;
+  /** This device's last write; another one in that file means something else wrote it. */
   readonly writeId: string;
+  readonly cameFrom?: CopyOrigin;
   /** The project as it was copied, as a hash. Empty: look again. */
   readonly stamp: string;
   readonly photos: Readonly<Record<string, SafetyCopyPhoto>>;
-  /** Photos that could not be read and have no copy, or only an earlier one. */
-  readonly unreadPhotos: number;
+  readonly uncopied: readonly UncopiedPhoto[];
 }
 
 export interface CopyProjectDeps {
+  readonly deviceId: string;
+  readonly seen: SeenFiles;
+  /** Whether an original still opens as a picture. Asked only before it takes the place of an earlier copy. */
+  readonly opens: (file: File) => Promise<boolean>;
   /** The photo with its layers, as the bytes of a project file; null when its pixels are not on this device. */
   readonly readSnapshot: (tileDocumentId: string) => Promise<Uint8Array | null>;
   readonly details: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
@@ -70,27 +84,30 @@ function endingOf(photo: ReadPhoto): string {
 
 /**
  * Writes the project's photos that changed, then its file. `known` is null for a project this device has not copied here.
- * A copy that another device wrote last is left alone, and this project gets a copy of its own beside it.
+ * Only this device's own copy of this very project is written over; beside any other one the project gets a new file.
  */
 export async function copyProject(
   folder: SafetyCopyFolder, project: LibraryProject, known: CopiedProject | null, stamp: string, deps: CopyProjectDeps,
-): Promise<CopiedProject> {
-  let copyId = known?.copyId ?? project.id;
+): Promise<CopiedProject & { readonly copyId: string }> {
+  const { deviceId, seen } = deps;
+  let copyId = known?.copyId ?? `${project.id}_${deviceId}`;
+  let cameFrom = known?.cameFrom;
   const there = await readSafetyCopy(folder, copyId);
-  const whole = there && typeof there !== 'string' ? there : null;
-  const ids = new Set(project.documents.map(ref => ref.id));
-  // This build cannot read some of the project's photos, but the copy has photos this list lacks: they may be the same ones.
-  const holdsMore = Boolean(project.unreadablePhotos?.length) && whole !== null && Object.keys(whole.photos).some(id => !ids.has(id));
-  const foreign = there === 'newer' || holdsMore || (whole !== null && (known ? whole.writeId !== known.writeId
-    : whole.manifest.project.updatedAt > project.updatedAt));
-  if (foreign) copyId = createId('project-copy');
+  let whole = isWholeCopy(there) ? there : null;
   const before = known?.photos ?? whole?.photos ?? {};
+  if (there === 'newer' || (whole && !isOwnCopy(whole, project, known, deviceId))) {
+    if (known?.copyId) cameFrom = { copyId, writeId: known.writeId };
+    copyId = createId('project-copy');
+    whole = null;
+  }
 
   const photos: Record<string, SafetyCopyPhoto> = {};
   const rows: { ref: LibraryDocumentRef; sourceKind: ProjectArchiveSourceKind; entry: string }[] = [];
   const excluded: ProjectArchiveExclusion[] = [];
+  const uncopied: UncopiedPhoto[] = [];
   const replaced = new Set<string>();
-  let unreadPhotos = 0;
+  const unchanged = known !== null && stamp !== '' && known.stamp === stamp;
+  const waiting = new Set(known?.uncopied.map(photo => photo.id));
   const keep = (ref: LibraryDocumentRef, photo: SafetyCopyPhoto) => {
     photos[ref.id] = photo;
     rows.push({ ref, sourceKind: photo.entry.startsWith('documents/') ? 'snapshot' : 'handle', entry: photo.entry });
@@ -99,36 +116,52 @@ export async function copyProject(
     deps.signal?.throwIfAborted();
     deps.onPhoto?.(index, project.documents.length);
     const last = before[ref.id];
-    const lastIsWhole = last !== undefined && await photoIsWhole(folder, last);
+    const lastIsWhole = last !== undefined && await photoIsWhole(folder, last, seen);
+    if (lastIsWhole && unchanged && !waiting.has(ref.id)) { keep(ref, last); continue; }
     const now = await photoNow(ref, deps.readSnapshot);
-    if (last && lastIsWhole && now?.key === last.key) { keep(ref, last); continue; }
+    if (lastIsWhole && now?.key === last.key) { keep(ref, last); continue; }
     const bytes = await now?.bytes().catch(() => null);
     deps.signal?.throwIfAborted();
-    if (!now || !bytes) {
-      unreadPhotos += 1;
+    const file = now && bytes?.byteLength ? await photoFileName(bytes, endingOf(now)) : null;
+    let why: UncopiedPhoto['why'] | null = file ? null : bytes ? 'empty' : 'unread';
+    if (now?.kind === 'handle' && bytes && file && lastIsWhole && file !== last.file
+      && !await deps.opens(new File([bytes as Uint8Array<ArrayBuffer>], now.name))) why = 'damaged';
+    if (!now || !bytes || !file || why) {
+      uncopied.push({ id: ref.id, title: ref.title, why: why ?? 'unread', kept: lastIsWhole });
       // The last copy may be the only one left of this photo, so it is carried on, never dropped.
-      if (last && lastIsWhole) keep(ref, last);
+      if (lastIsWhole) keep(ref, last);
       else excluded.push({ title: ref.title, reason: 'It could not be read when the project was copied.' });
       continue;
     }
-    const file = await storePhoto(folder, bytes, endingOf(now));
+    await storePhoto(folder, file, bytes, seen);
     // A photo that came back from a copy lies here under a made-up name; the copy keeps the one it had.
     const entry = last?.file === file ? last.entry : projectArchiveEntryPath(ref.id, now.kind, now.name);
     keep(ref, { file, bytes: bytes.byteLength, key: now.key, entry });
     if (last && last.file !== file) replaced.add(last.file);
   }
   for (const photo of project.unreadablePhotos ?? []) {
-    unreadPhotos += 1;
-    excluded.push({ title: photo.title?.slice(0, 256) ?? 'Untitled photo', reason: 'It could not be read when the project was copied.' });
+    const title = photo.title?.slice(0, 256) ?? 'Untitled photo';
+    uncopied.push({ id: `unreadable-${photo.index.toString()}`, title, why: 'unread', kept: false });
+    excluded.push({ title, reason: 'It could not be read when the project was copied.' });
   }
+  // A photo that still cannot be read is no reason to write the same file again.
+  if (unchanged && whole && JSON.stringify([photos, excluded]) === JSON.stringify([whole.photos, whole.manifest.excluded])) return { ...known, copyId, uncopied };
 
   const writeId = createId('write');
   await writeSafetyCopy(folder, {
-    id: copyId, writeId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), photos,
+    id: copyId, deviceId, ...(cameFrom ? { cameFrom } : {}), writeId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), photos,
     manifest: fullBackupManifest(project, rows, excluded, deps.details),
   });
-  const back = await readSafetyCopy(folder, copyId);
-  if (!back || typeof back === 'string' || back.writeId !== writeId) throw new Error(`The copy ${safetyCopyFileName(copyId)} is not whole.`);
+  if (!await copyIsWhole(folder, { copyId, writeId, photos }, seen)) throw new Error(`The copy ${safetyCopyFileName(copyId)} is not whole.`);
   await removeReplacedPhotos(folder, replaced);
-  return { projectId: project.id, copyId, writeId, stamp, photos, unreadPhotos };
+  return { projectId: project.id, copyId, writeId, ...(cameFrom ? { cameFrom } : {}), stamp, photos, uncopied };
+}
+
+function isOwnCopy(copy: SafetyCopy, project: LibraryProject, known: CopiedProject | null, deviceId: string): boolean {
+  if (copy.deviceId !== deviceId || copy.projectId !== project.id) return false;
+  // A browser profile that was copied to another Mac has the same device id there, but not the same last write.
+  if (known?.copyId ? copy.writeId !== known.writeId : copy.manifest.project.updatedAt > project.updatedAt) return false;
+  // This build cannot read some of the project's photos, but the copy has photos this list lacks: they may be the same ones.
+  const ids = new Set(project.documents.map(ref => ref.id));
+  return !project.unreadablePhotos?.length || Object.keys(copy.photos).every(id => ids.has(id));
 }
