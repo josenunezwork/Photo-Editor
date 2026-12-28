@@ -7,6 +7,7 @@ import type { Command } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { armTakeOutByClick, type TakeOutStage } from './armTakeOutByClick';
+import { useAskAreaFinderQuestion } from './area/askAreaFinderQuestion';
 
 const the = (thing: string | undefined): string => (thing ? `the ${thing}` : 'what should go');
 const COPY = {
@@ -17,6 +18,7 @@ const COPY = {
   filling: 'Filling in what is behind it…',
   refused: 'Nothing was changed. Click it again to try once more.',
   asks: 'Answer the question over the photo first.',
+  asksFinder: 'Answer the question below first.',
   taken: 'Taken out.',
   rest: 'Click What Is Left',
   draw: 'Draw Around It',
@@ -70,10 +72,11 @@ export function AskTakeOutByClick({ messageKey, things, onChanged }: AskTakeOutB
   }) : undefined), [last, taken]);
   const undo = () => { if (isNewestStep && !openTextEditRefusesUndo()) useEditorStore.getState().undo(); };
   const asks = useModelQuestion()?.model === 'fill';
+  const asksFinder = useAskAreaFinderQuestion() === 'ask';
   const waits = next !== null, busy = waits && (stage === 'looking' || stage === 'filling');
   return <div className="grid min-w-0 gap-2" data-ask-take-out={waits ? stage : 'rests'}>
     {waits ? <p role="status" className="text-[13px] leading-5 text-primary">
-      {stage === 'looking' ? COPY.looking : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : next === 'rest' ? COPY.clickRest : COPY.click(left[0])}
+      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : next === 'rest' ? COPY.clickRest : COPY.click(left[0])}
     </p> : isNewestStep ? <p role="status" className="text-[13px] leading-5 text-primary">{COPY.taken}</p> : null}
     <div className="flex min-w-0 flex-wrap gap-2">
       {waits && stage === 'unclear' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => useEditorStore.getState().setActiveTool('lasso')}>{COPY.draw}</button> : null}

@@ -5,6 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import { bindAskSpotPoint, type AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
+import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 
 /** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
 export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused';
@@ -49,6 +50,8 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
     const own = search = new AbortController();
     try {
       onStage('looking');
+      const sure = await finderForTakingOut(own.signal);
+      if (own.signal.aborted) return;
       const { findThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick');
       const seen: Selection[] = [];
       await findThingAtClick(port.renderer, document, point, thing => { seen.push(thing); }, port.redraw, own.signal);
@@ -57,7 +60,7 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       const [first] = seen, whole = seen.at(-1);
       const thing = first && whole && shareOfPhoto(whole) > shareOfPhoto(first) * WHOLE ? first : whole, { height, width } = document, reach = Math.max(width, height) * SPOT;
       const found = thing ?? (before ? rasterizeEllipse({ x: point.x - reach, y: point.y - reach, w: reach * 2, h: reach * 2 }, { width, height }) : null);
-      if (!found || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
+      if (!found || (!sure && guessRunsOn(found)) || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
       onStage('filling');
       choosePhotoLayer();
       const rim = growSelectionRound(found, Math.max(2, Math.round(Math.max(document.width, document.height) * RIM)));
