@@ -5,9 +5,10 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
-  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, keepRecoveryPicture, recoveryCopyIsStored, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
+  clearRecoverySession, confirmUnchangedRecoveryCheckpoint, keepRecoveryPicture, recoveryCopyIsStored, recoveryCopyIsWhole, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
 } from '@/lib/platform/lazySessionRecovery';
+import { storageOutlivesWindow } from '@/lib/platform/storageOutlivesWindow';
 import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
@@ -38,6 +39,8 @@ type Pixels = Pick<
   readonly takePicture?: (tab: DocumentTabSession, document: Document) => Promise<string | null>;
   /** True once a person goes to another photo, who then waits for the renderer: the write lets it go after the layer it reads, and goes on later. */
   readonly mustGiveWay?: () => boolean;
+  /** A person is drawing on it: its pixels are not those of the document, and a stroke taken back would stay in the copy. */
+  readonly isBeingEdited?: (tabId: string) => boolean;
   /** Waits until the renderer is free and the photo's pixels are in it. Nobody else moves them until `releaseDocument`, called once they are read. */
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
@@ -73,6 +76,10 @@ export const copiedState = (document: Document): readonly unknown[] => [document
 export const copyHoldsPhoto = (tabId: string, document: Document): boolean => recoveryCopyIsStored(tabId, document,
   (captured) => recoveryCopyHoldsDocument(document, captured), savedSelectionsOf(document), recoveryProjectLinkCopy(getProjectDocumentLink(document.id)));
 
+/** Whether this photo comes back whole when the page is left now. A copy that may go with the window, or holds less than the photo, does not count. */
+export const photoComesBack = (tabId: string, document: Document): boolean =>
+  storageOutlivesWindow() && copyHoldsPhoto(tabId, document) && recoveryCopyIsWhole(tabId);
+
 /** The renderer holds no whole photo just now. Nothing failed: the copy is written once it does. */
 export class RecoveryCopyWaits extends Error {}
 
@@ -84,7 +91,7 @@ function isQuotaError(error: unknown): boolean {
 }
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, takePicture, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isBeingEdited, masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, takePicture, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -127,7 +134,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
       const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
       if (current()) onLostMasks(stored);
       const result = await saveTiledRecoverySession({
-        document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, isStillWanted, tabId: tab.id,
+        document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: () => current() && !isBeingEdited?.(tab.id), isStillWanted, tabId: tab.id,
         mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: () => { void letGo(); },
         viewport: viewportToSave(session), projectLink, ...storedAdjustmentAreas(stored.document), ...reads,
       });

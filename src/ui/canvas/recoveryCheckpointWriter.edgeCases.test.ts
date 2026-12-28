@@ -8,12 +8,13 @@ import {
 } from '@/lib/platform/autosaveStatus';
 import { holdRecoveryCopy, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { loadRecoverySession } from '@/lib/platform/sessionRecovery';
+import { lookWhetherStorageIsKept } from '@/lib/platform/storageOutlivesWindow';
 import { autosaveProtectionSnapshot } from '@/lib/platform/autosaveProtection';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { RecoveryCopyWaits, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { photoComesBack, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 
 function makeTab(id: string, title: string, dirty = true): DocumentTabSession {
   const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
@@ -173,5 +174,40 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
     expect(result).toEqual({ ok: false, saved: 0, failed: ['Quota Paged', 'Waiting Paged'] });
     expect(autosaveProtectionForTab(quotaTab.id).code).toBe('quota');
     expect(autosaveProtectionForTab(waitingTab.id).code).toBe('protected');
+  });
+
+  const plain = {
+    readLayerPixels: () => solidPixels(), readMaskPixels: () => null, onLostMasks: () => undefined,
+    masks: { maskIsGone: () => false, reinstallMask: () => undefined, maskGeometryToken: () => '0' },
+  };
+  const promise = async (kept: boolean) => { vi.stubGlobal('navigator', { storage: { persisted: async () => kept } }); await lookWhetherStorageIsKept(); };
+
+  it('a copy lets the page go only when the browser promises to keep it', async () => {
+    const tab = makeTab('tab-private', 'Private', true), document = tab.session!.document!;
+    await writeRecoveryCheckpointTabs(() => [tab], () => tab.session, plain);
+    await promise(false);
+    expect(photoComesBack(tab.id, document)).toBe(false);
+    await promise(true);
+    expect(photoComesBack(tab.id, document)).toBe(true);
+  });
+
+  it('a 16-bit photo whose copy holds 8 bits does not count as coming back', async () => {
+    await promise(true);
+    const eight = makeTab('tab-deep', 'Deep', true), document = { ...eight.session!.document!, bitDepth: 16 as const };
+    const tab = { ...eight, session: { ...eight.session!, document } };
+    const write = (reads: object) => writeRecoveryCheckpointTabs(() => [tab], () => tab.session, { ...plain, ...reads });
+    expect((await write({})).ok).toBe(true);
+    expect(photoComesBack(tab.id, document)).toBe(false);
+    const whole = { ...tab, id: 'tab-deep-whole' };
+    await writeRecoveryCheckpointTabs(() => [whole], () => whole.session, { ...plain, readLayerDeepPixels: async () => ({ width: 4, height: 2, data: new Uint8Array(32) }) });
+    expect(photoComesBack(whole.id, document)).toBe(true);
+  });
+
+  it('a photo a person is drawing on is not copied until they let go', async () => {
+    const tab = makeTab('tab-stroke', 'Stroke', true);
+    let drawing = false;
+    const write = () => writeRecoveryCheckpointTabs(() => [tab], () => tab.session, { ...plain, isBeingEdited: () => drawing, readLayerPixels: () => { drawing = !drawing; return solidPixels(); } });
+    expect((await write()).ok).toBe(false);
+    await expect(loadRecoverySession(tab.id)).resolves.toBeNull();
   });
 });

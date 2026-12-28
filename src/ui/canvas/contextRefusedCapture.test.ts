@@ -66,6 +66,13 @@ function mountAutosave() {
   const js = ts.transpileModule('const run = ' + body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const autosave = new Function(...Object.keys(scope), js + '; return run;')(...Object.values(scope)) as () => Promise<{ ok: boolean }>;
 
+  // What CanvasView hands the copies that are written between two autosaves, cut the same way.
+  const call = source.indexOf('useRecoveryCopies({') + 'useRecoveryCopies('.length;
+  const portsText = source.slice(call, source.indexOf('\n  });', call) + 4);
+  const portsScope = { ...scope, canvasInteractionState: {}, pinchRef: {}, lastViewportActivityAtRef: {}, refreshPagedTabBytes: null, showToast: null, deferredRecoveryCleanupRef: {}, runDeferredRecoveryCleanup: null };
+  const ports = new Function(...Object.keys(portsScope), ts.transpileModule('const ports = ' + portsText, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '; return ports;')(...Object.values(portsScope)) as { onWrite?: () => void };
+  const copyOnly = () => { ports.onWrite?.(); return (scope.writeCopies as () => Promise<unknown>)(); };
+
   /** The display is lost and comes back; a refused restore leaves rendering halted, as in CanvasView. */
   const loseDisplay = () => {
     syncTab();
@@ -86,7 +93,7 @@ function mountAutosave() {
     await autosave();
     expect(checkpointRef.current).not.toBeNull();
   };
-  return { autosave, firstAutosave, gpu, loseDisplay, syncTab };
+  return { autosave, copyOnly, firstAutosave, gpu, loseDisplay, syncTab };
 }
 
 beforeEach(() => {
@@ -139,5 +146,19 @@ it.each([
   await canvas.autosave();
   expect(await storedLayers()).toBeNull();
   expect(canvas.loseDisplay()).toBe('checkpoint');
+  expect(layerCount()).toBe(1);
+});
+
+it('the display lost just after a copy, before the next checkpoint, resumes the session with its Undo', async () => {
+  const canvas = mountAutosave();
+  store().addLayer();
+  await canvas.firstAutosave();
+  store().addLayer();
+  canvas.syncTab();
+  await canvas.copyOnly();
+  expect(await storedLayers()).toBe(3);
+  expect(canvas.loseDisplay()).toBe('checkpoint');
+  expect(layerCount()).toBe(2);
+  store().undo();
   expect(layerCount()).toBe(1);
 });

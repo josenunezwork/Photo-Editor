@@ -84,6 +84,7 @@ export const recoveryCheckpointIdsForDeparture: SessionRecovery['recoveryCheckpo
 
 /** With no storage code yet, nothing was written by this page. */
 export const recoveryCopyIsStored: SessionRecovery['recoveryCopyIsStored'] = (...state) => loaded?.recoveryCopyIsStored(...state) ?? false;
+export const recoveryCopyIsWhole: SessionRecovery['recoveryCopyIsWhole'] = (tabId) => loaded?.recoveryCopyIsWhole(tabId) ?? false;
 
 /** For a stored copy already read, which only the loaded storage code can have done. */
 function readerOfStoredCopies(): SessionRecovery {

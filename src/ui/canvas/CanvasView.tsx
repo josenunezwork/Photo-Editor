@@ -2350,7 +2350,7 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
-  const copyIsStoredRef = useRef<ReturnType<typeof useRecoveryCopies>['isStored']>(() => false);
+  const photoComesBackRef = useRef<ReturnType<typeof useRecoveryCopies>['comesBack']>(() => false);
   useWindowTitle(initialDocumentTabRef.current!.id, documentShowsUnsaved, useProjectCollectionSaveStore((state) => state.epoch));
 
   useEffect(() => {
@@ -2362,10 +2362,10 @@ export function CanvasView() {
       const activeId = activeDocumentTabIdRef.current;
       const active = { id: activeId, dirty: state.dirty, session: { document: state.document } };
       const unsaved = [active, ...documentTabsRef.current.filter((tab) => tab.id !== activeId)].filter((tab) => documentTabHasUnsavedWork(tab, projects));
-      // Start brings back every photo whose copy holds it, so there is nothing to warn of.
+      // Start brings back every photo with a whole copy that outlives this window, so there is nothing to warn of.
       const editInHand = sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft() || tabTransitionRef.current
         || contextRestoreStoreBusy(state);
-      if (unsaved.length === 0 || (!editInHand && unsaved.every((tab) => copyIsStoredRef.current(tab.id, tab.session?.document)))) return;
+      if (unsaved.length === 0 || (!editInHand && unsaved.every((tab) => photoComesBackRef.current(tab.id, tab.session?.document)))) return;
 
       event.preventDefault();
       event.returnValue = '';
@@ -4804,15 +4804,14 @@ export function CanvasView() {
       entry.witness,
     );
   }, [showToast]);
-  const { writeCopies, isStored } = useRecoveryCopies({
+  const { writeCopies, comesBack } = useRecoveryCopies({
     activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
-    gestureIsActive: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null
-      || sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
-    onWrite: () => { if (resourceCheckpointRef.current?.signature !== resourceCheckpointSignature(documentTabsRef.current)) resourceCheckpointRef.current = null; },
+    viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
+    editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
-  copyIsStoredRef.current = isStored;
+  photoComesBackRef.current = comesBack;
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is

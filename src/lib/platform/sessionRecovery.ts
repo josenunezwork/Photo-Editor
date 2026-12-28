@@ -32,6 +32,7 @@ import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
 import { createRecoveryCaptureTurn } from './recoveryCaptureTurn';
 import { carriedLayer, carryCapture, dropCarriedCapture } from './recoveryCarriedCapture';
+import { erasedElsewhere, watchForErase } from './recoveryErase';
 import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
 import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
@@ -389,6 +390,8 @@ interface SavedTabResourceState extends RecoveryCaptureIdentity {
   selectionData: WeakRef<Float32Array> | null;
   selectionHeight: number;
   selectionWidth: number;
+  /** False when a 16-bit photo has only its 8-bit values in the copy. */
+  whole: boolean;
 }
 
 const DB_NAME = 'gimpshop-recovery';
@@ -433,9 +436,12 @@ export function recoveryCopyIsStored(
   projectLink?: RecoveryProjectLink,
 ): boolean {
   const saved = lastSavedDocumentByTab.get(tabId);
-  return (saved !== undefined && saved.savedSelections.deref() === savedSelections && matchesDocument(saved.document)
+  return (saved !== undefined && !erasedElsewhere() && saved.savedSelections.deref() === savedSelections && matchesDocument(saved.document)
     && sameRecoveryProjectLink(saved.projectLink, projectLink)) || recoverySavepointCovers(tabId, document, savedSelections);
 }
+
+/** Whether the tab's copy holds the photo in its full depth, once `recoveryCopyIsStored` said that it holds the photo. */
+export const recoveryCopyIsWhole = (tabId: string): boolean => lastSavedDocumentByTab.get(tabId)?.whole !== false;
 
 function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -640,14 +646,20 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
  * caller covered without reopening that decision.
  */
 export async function saveTiledRecoverySession(
-  options: SaveTiledRecoverySessionOptions,
+  given: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
-  const clearGeneration = tabClearGeneration(options.tabId);
+  const clearGeneration = tabClearGeneration(given.tabId), outlivesErase = watchForErase();
+  const options = { ...given, isCurrent: () => outlivesErase() && (given.isCurrent?.() ?? true),
+    isStillWanted: () => outlivesErase() && ((given.isStillWanted ?? given.isCurrent)?.() ?? true) };
   let result = await runCollectedRecoverySave(options, clearGeneration);
   // The 8-bit pixels are what every restore needs, so a 16-bit copy that does not fit gives way to them.
   if (options.readLayerDeepPixels && options.document.bitDepth === 16
     && (result.status === 'quota' || result.status === 'limit' || result.status === 'failed')) {
     result = await runCollectedRecoverySave({ ...options, readLayerDeepPixels: undefined }, clearGeneration);
+  }
+  if (!outlivesErase()) {
+    lastSavedDocumentByTab.delete(options.tabId);
+    result = emptySaveResult('failed');
   }
   // A tab cleared while this write was in flight is already clean or closed; a late failure must not linger.
   if (tabClearGeneration(options.tabId) === clearGeneration) {
@@ -738,17 +750,7 @@ async function checkpointWithoutPixels(
     // A link added, moved to a new head or forgotten without a document change still needs writing.
     && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
   ) {
-    return {
-      estimatedBytes: previousRecord?.estimatedBytes ?? 0,
-      status: 'unchanged',
-      unchangedTiles: 0,
-      writtenTiles: 0,
-      writtenBytes: 0,
-      reusedResources: 0,
-      writtenResources: 0,
-      collectedResources: 0,
-      elapsedMs: elapsedMilliseconds(startedAt),
-    };
+    return { ...emptySaveResult('unchanged'), estimatedBytes: previousRecord?.estimatedBytes ?? 0, elapsedMs: elapsedMilliseconds(startedAt) };
   }
   return null;
 }
@@ -950,13 +952,7 @@ async function runTiledRecoverySave({
         collectedResources += gcBeforeQuota.deletedCount;
         const headroomAfterGc = await readOriginStorageHeadroomBytes();
         if (headroomAfterGc !== null && headroomAfterGc < requiredNewBytes) {
-          return {
-            ...emptySaveResult('quota'),
-            estimatedBytes,
-            requiredBytes,
-            collectedResources,
-            elapsedMs: elapsedMilliseconds(startedAt),
-          };
+          return { ...emptySaveResult('quota'), estimatedBytes, requiredBytes, collectedResources, elapsedMs: elapsedMilliseconds(startedAt) };
         }
       }
 
@@ -1028,6 +1024,7 @@ async function runTiledRecoverySave({
         selectionData: heldSelection ? new WeakRef(heldSelection.data) : null,
         selectionHeight: heldSelection?.height ?? 0,
         selectionWidth: heldSelection?.width ?? 0,
+        whole: document.bitDepth !== 16 || storedDocument.layers.every((layer, at) => layer.type !== 'raster' || !!captured.layerResources[at]?.deepSource),
       });
       // A checkpoint now exists and this context is the live editor of it, so
       // a second window must not be offered — or allowed to discard — the
@@ -2602,7 +2599,7 @@ async function captureContentAddressedResources({
   };
 
   // Every layer's own pixels, their 16-bit values and its mask are one read each.
-  const { goesOn, noteRead, release: releaseRenderer } = createRecoveryCaptureTurn({ ...turn,
+  const { beginLayer, goesOn, noteRead, release: releaseRenderer } = createRecoveryCaptureTurn({ ...turn,
     reads: document.layers.reduce((count, layer) => count + (layer.type === 'raster' ? (readLayerDeepPixels && deepSourceSize(layer) ? 2 : 1) : 0) + (layer.hasMask ? 1 : 0), 0) });
   const layersRead = new Set<string>();
   /** One layer at least is read each time, so that a capture which is always interrupted still ends one day. */
@@ -2755,6 +2752,7 @@ async function captureContentAddressedResources({
       const sourceRevision = layer.type === 'raster' ? readLayerPixelRevision?.(layer) ?? null : null;
       const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
       const planes = rasterPlanes(layer, layerEntry, previousRefs);
+      beginLayer(() => `${readLayerPixelRevision?.(layer)} ${readMaskPixelRevision?.(layer)}`);
       if (takeCarried(layer, layerEntry, sourceRevision)) {
         noteRead(planes.length + (layer.hasMask ? 1 : 0));
         layersRead.add(layer.id);

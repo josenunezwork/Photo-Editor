@@ -6,13 +6,14 @@ import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { reportLateRecoveryCopies } from '@/lib/platform/autosaveStatus';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
+import { lookWhetherStorageIsKept } from '@/lib/platform/storageOutlivesWindow';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { hasActiveMaskPropertiesDraft, useEditorStore } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { contextCheckpointDeferMs, contextRestoreStoreBusy } from '@/ui/canvas/contextRestorePlan';
 import { reportLostMasks } from '@/ui/canvas/missingLayerMasks';
-import { checkpointPixels, copiedState, copyHoldsPhoto, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from '@/ui/canvas/recoveryCheckpointWriter';
+import { checkpointPixels, copiedState, copyHoldsPhoto, photoComesBack, RecoveryCopyWaits, writeRecoveryCheckpointTabs } from '@/ui/canvas/recoveryCheckpointWriter';
 import { createRecoveryCopySchedule, type UnstoredPhoto } from '@/ui/canvas/recoveryCopySchedule';
 import { graphicsCaughtUp } from './graphicsCaughtUp';
 
@@ -23,13 +24,13 @@ interface RecoveryCopyPorts {
   readonly tabTransitionRef: { readonly current: boolean };
   /** A lost, degraded or half-restored context holds no pixels of the open photos. */
   readonly rendererIsWhole: () => boolean;
-  /** A stroke, pan, pinch or open edit has hold of the photo in front. */
-  readonly gestureIsActive: () => boolean;
+  /** A pan or pinch has hold of the view. */
+  readonly viewIsHeld: () => boolean;
+  /** A stroke or open edit has hold of the photo in front. */
+  readonly editIsHeld: () => boolean;
   readonly lastViewportActivityAtRef: { readonly current: number };
   readonly syncLiveDocumentTab: (tabId: string) => void;
   readonly refreshPagedTabBytes: () => Promise<void>;
-  /** Called before a write: from then on a copy may be newer than what the context would resume from. */
-  readonly onWrite: () => void;
   readonly onTabsSaved: (tabIds: string[]) => void;
   readonly showToast: ShowNotification;
 }
@@ -52,7 +53,6 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
       const paging = await import('./documentTabPaging');
       let visit = null as (() => void) | null;
       let broughtIn = false;
-      port.onWrite();
       const saved: string[] = [];
       const result = await writeRecoveryCheckpointTabs(
         // While photos change places the store and the tab in front are for a moment not of the same photo.
@@ -67,6 +67,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           onTabSaved: (tabId) => { saved.push(tabId); },
           onTabStored: (tabId) => { stored.add(tabId); },
           mustGiveWay: () => tabTransitionRef.current,
+          isBeingEdited: (tabId) => tabId === activeDocumentTabIdRef.current && port.editIsHeld(),
           takePicture: async (tab, document) => (await import('@/ui/canvas/snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
           prepareDocument: async (document) => {
             visit = await paging.acquireDocumentResourceVisit(compositor);
@@ -85,6 +86,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
         },
         tabIds,
       );
+      await lookWhetherStorageIsKept();
       if (saved.length > 0 && !tabTransitionRef.current && port.rendererIsWhole()) port.onTabsSaved(saved);
       return { ...result, ok: result.ok && !tabTransitionRef.current && port.rendererIsWhole(), stored };
     };
@@ -109,14 +111,14 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     const schedule = createRecoveryCopySchedule({
       unstored,
       deferMs: (overdue) => {
-        const { gestureIsActive, lastViewportActivityAtRef, rendererIsWhole } = portsRef.current;
+        const { editIsHeld, lastViewportActivityAtRef, rendererIsWhole, viewIsHeld } = portsRef.current;
         const { tabs: _tabs, ...tabs } = useDocumentTabsStore.getState();
         const state = useEditorStore.getState();
         return contextCheckpointDeferMs({
           now: Date.now(),
           lastViewportActivityAt: overdue ? 0 : lastViewportActivityAtRef.current,
           // A preview still on its way in one tab holds up no copy of another: only the store's own state counts.
-          gestureActive: gestureIsActive() || !rendererIsWhole() || contextRestoreStoreBusy(state, tabs)
+          gestureActive: viewIsHeld() || editIsHeld() || !rendererIsWhole() || contextRestoreStoreBusy(state, tabs)
             || (state.document !== null && isTransientRenderRevision(state.document.revision)),
         });
       },
@@ -140,6 +142,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     const erased = () => { setTimeout(schedule.look); };
     window.addEventListener('gimpshop:workspace-erase', erased);
     schedule.look();
+    void lookWhetherStorageIsKept();
     return () => {
       stopEditor();
       stopTabs();
@@ -150,8 +153,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
     };
   }, [writeCopies]);
 
-  /** Whether a copy on this device holds this photo as it is now. */
-  const isStored = useCallback((tabId: string, document: Document | null | undefined): boolean => !!document && copyHoldsPhoto(tabId, document), []);
+  const comesBack = useCallback((tabId: string, document: Document | null | undefined): boolean => !!document && photoComesBack(tabId, document), []);
 
-  return { writeCopies, isStored };
+  return { writeCopies, comesBack };
 }

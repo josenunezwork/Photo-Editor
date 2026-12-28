@@ -81,3 +81,48 @@ it('a copy that Erase deleted, also from another window, no longer counts as sto
   events.dispatchEvent(new Event('gimpshop:workspace-erase'));
   expect(stored()).toBe(false);
 });
+
+it('a stroke begun and taken back while a layer is read does not stay in a copy', async () => {
+  const { document, save, shade } = photo();
+  let strokes = 0;
+  const steady = { readLayerPixelRevision: ({ id }: Layer) => `${id}-${strokes}` };
+  const read = ({ id }: Layer) => { if (id === 'b' && strokes === 0) { strokes += 2; return { width: 2, height: 2, data: new Uint8Array(16).fill(200) }; } return { width: 2, height: 2, data: new Uint8Array(16).fill(shade.get(id)!) }; };
+  expect((await save({ ...steady, readLayerPixels: read })).status).toBe('superseded');
+  expect((await save({ ...steady, readLayerPixels: read })).status).toBe('saved');
+  expect(await storedShades(document)).toEqual({ a: 10, b: 20, c: 30 });
+});
+
+/** The page as Erase sees it: its events, and the storage a told window shuts. */
+async function erasablePage() {
+  const page = new EventTarget();
+  vi.stubGlobal('window', page);
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+  vi.stubGlobal('Storage', class { setItem() {} });
+  vi.resetModules();
+  recovery = await import('./sessionRecovery');
+  const { EMPTY_SAVED_SELECTIONS } = await import('@/model/SavedSelection');
+  const { document, save } = photo();
+  const saveCopy = (options: Parameters<typeof save>[0] = {}) => save({ savedSelections: EMPTY_SAVED_SELECTIONS, ...options });
+  return { page, saveCopy, counts: () => recovery.recoveryCopyIsStored('tab', document, (captured) => captured === document, EMPTY_SAVED_SELECTIONS) };
+}
+
+it('told of an erase by another window, this one stores no copy and counts none', async () => {
+  const { counts, saveCopy } = await erasablePage();
+  await saveCopy();
+  expect(counts()).toBe(true);
+  (await import('./workspaceErasedElsewhere')).stopStoringWork();
+  expect(counts()).toBe(false);
+  // The other window deletes only a moment later, and the connection of this one is still open until then.
+  expect((await saveCopy()).status).toBe('failed');
+  expect(counts()).toBe(false);
+});
+
+it('a copy under way when an erase comes does not count, and the window that erased goes on storing', async () => {
+  const { counts, page, saveCopy } = await erasablePage();
+  let told = false;
+  const during = await saveCopy({ onPixelsRead: () => { told = true; page.dispatchEvent(new Event('gimpshop:workspace-erase')); } });
+  expect([told, during.status, counts()]).toEqual([true, 'failed', false]);
+  expect(await recovery.loadRecoverySession('tab')).toBeNull();
+  expect((await saveCopy()).status).toBe('saved');
+  expect(counts()).toBe(true);
+});

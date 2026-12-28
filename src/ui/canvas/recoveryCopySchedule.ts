@@ -117,7 +117,8 @@ export function createRecoveryCopySchedule({ unstored, deferMs, write, tellLate 
         const photo = waiting.get(tabId);
         if (!photo || !left.has(tabId)) continue;
         if (stored.has(tabId)) Object.assign(photo, { since: Math.max(photo.since, now), notBefore: 0, failures: 0 });
-        else if (same(photo.state, state)) {
+        // A person drawing on it is no failure: it is tried again once they let go.
+        else if (same(photo.state, state) && deferMs(true) === 0) {
           photo.failures += 1;
           photo.notBefore = end + Math.min(COPY_RETRY_MAX_MS, 1000 * 2 ** photo.failures);
         }
