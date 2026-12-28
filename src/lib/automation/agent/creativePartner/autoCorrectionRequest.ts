@@ -9,7 +9,7 @@ import { askPartsV1, isVagueBackdropAskV1, readVagueAsk } from './vagueAskReadin
 
 const AUTO_CORRECTION_TARGET = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))';
 const AUTO_CORRECTION_ALL_RE = new RegExp(
-  `^(?:enhance|auto enhance|auto|auto fix|enhance ${AUTO_CORRECTION_TARGET}|(?:fix|improve) ${AUTO_CORRECTION_TARGET}|make ${AUTO_CORRECTION_TARGET} (?:better|look (?:good|better|great|nice|professional)))$`,
+  `^(?:enhance|auto enhance|auto|auto fix|enhance ${AUTO_CORRECTION_TARGET}|(?:fix|improve) ${AUTO_CORRECTION_TARGET}|make ${AUTO_CORRECTION_TARGET} (?:better|look (?:good|better|great|nice|professional))|(?:(?:the|its) )?colou?rs? (?:look|looks|seem|seems|are|feel|feels) (?:(?:a (?:little )?bit|slightly|really|so|very|kind of|kinda) )?(?:off|wrong|weird|odd|strange))$`,
   'u',
 );
 
@@ -19,7 +19,7 @@ export function namedCorrectionKind(text: string): AutoCorrectionKind | null {
   if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
   if (/^(?:fix|correct|balance|even out) (?:the )?(?:light|lighting|exposure)$/u.test(words)) return 'light';
   if (
-    /^(?:(?:remove|fix|correct|clear|neutrali[sz]e|get rid of) (?:the |a |any )?(?:(?:colou?r|fluorescent|tungsten) )?cast|(?:fix|correct|balance|even out|neutrali[sz]e) (?:the )?(?:colou?rs?|white balance|colou?r balance)|(?:auto[- ]?)?white balance|(?:make (?:the |its |their )?)?colou?rs? (?:look )?(?:more )?(?:true[- ]to[- ]life|accurate|realistic)|true[- ]to[- ]life colou?rs?|(?:(?:the|its) )?colou?rs? (?:look|looks|seem|seems|are|feel|feels) (?:(?:a (?:little )?bit|slightly|really|so|very|kind of|kinda) )?(?:off|wrong|weird|odd|strange))$/u.test(words)
+    /^(?:(?:remove|fix|correct|clear|neutrali[sz]e|get rid of) (?:the |a |any )?(?:(?:colou?r|fluorescent|tungsten) )?cast|(?:fix|correct|balance|even out|neutrali[sz]e) (?:the )?(?:colou?rs?|white balance|colou?r balance)|(?:auto[- ]?)?white balance|(?:make (?:the |its |their )?)?colou?rs? (?:look )?(?:more )?(?:true[- ]to[- ]life|accurate|realistic)|true[- ]to[- ]life colou?rs?)$/u.test(words)
   ) return 'colour';
   return null;
 }

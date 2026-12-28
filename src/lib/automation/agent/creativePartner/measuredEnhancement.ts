@@ -127,8 +127,9 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
     if (veil >= LEAST_VEIL) {
       const steps: CreativeAssignmentOperationValueV1[] = [withoutVeil(stats, veil)];
       const chVeil = stats.faultEvidence?.channelVeil;
-      if (chroma > 0.022 && chVeil && chVeil[2] > chVeil[1] + 0.003 && chVeil[2] > chVeil[0] + 0.005 && (stats.brightColor[1] ?? 1) >= 0.96) {
-        const warm = Math.min(160, Math.round((chVeil[2] - chVeil[0]) * 8000));
+      if (chroma > 0.022 && chVeil && chVeil[2] > chVeil[1] + 0.002 && chVeil[2] > chVeil[0] + 0.004 && (stats.brightColor[1] ?? 1) >= 0.96) {
+        const span = Math.max(0.4, Math.min(1, linear(stats.highlightChannel) / 0.92) - veil);
+        const warm = Math.min(220, Math.round(((chVeil[2] - chVeil[0]) / span) * 6500));
         if (warm >= 25) steps.push({ kind: 'temperature', temperaturePermille: warm, tintPermille: 0 });
       }
       if (chroma > 0.022) {

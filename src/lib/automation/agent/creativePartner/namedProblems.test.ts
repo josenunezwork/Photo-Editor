@@ -133,10 +133,10 @@ describe('what a person says is wrong is measured on the photo', () => {
     }
   });
 
-  it('routes everyday light and color phrases ("fix the light", "the colors look off") without ruining balanced or sunset photos', () => {
+  it('routes everyday light and color phrases ("fix the light", "the colors look off") accurately without ruining balanced or sunset photos', () => {
     expect(autoCorrectionKind('fix the light')).toBe('light');
-    expect(autoCorrectionKind('the colors look off')).toBe('colour');
-    expect(autoCorrectionKind('colors look slightly off')).toBe('colour');
+    expect(autoCorrectionKind('the colors look off')).toBe('all');
+    expect(autoCorrectionKind('colors look slightly off')).toBe('all');
     expect(readColourCastRequest('the colors look off')).toBeNull();
 
     const digest = '0'.repeat(64);
@@ -160,6 +160,20 @@ describe('what a person says is wrong is measured on the photo', () => {
     const neutral = roomPhoto([1, 1, 1], { ground: 200 });
     const neutralStats = withExposureEvidence(analysePhotoStatistics(neutral.data, undefined, neutral), neutral.data, undefined, neutral)!;
     expect(runColorsOff(neutralStats)).toEqual([]);
+
+    // Strong yellow lamp, blue shade, and green tubes get full measured white balance (not weak/uncertain fallback).
+    const yellow = roomPhoto([1.25, 1, 0.55], { ground: 200 });
+    const yellowOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(yellow.data, undefined, yellow), yellow.data, undefined, yellow)!);
+    expect(yellowOps?.find(op => op.kind === 'temperature')).toMatchObject({ kind: 'temperature' });
+    expect((yellowOps?.find(op => op.kind === 'temperature') as { temperaturePermille: number }).temperaturePermille).toBeLessThan(-400);
+
+    const blue = roomPhoto([0.72, 0.98, 1.4], { ground: 200 });
+    const blueOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(blue.data, undefined, blue), blue.data, undefined, blue)!);
+    expect((blueOps?.find(op => op.kind === 'temperature') as { temperaturePermille: number } | undefined)?.temperaturePermille).toBeGreaterThan(350);
+
+    const green = roomPhoto([0.82, 1.1, 0.76], { ground: 200 });
+    const greenOps = runColorsOff(withExposureEvidence(analysePhotoStatistics(green.data, undefined, green), green.data, undefined, green)!);
+    expect((greenOps?.find(op => op.kind === 'temperature') as { tintPermille: number } | undefined)?.tintPermille).toBeGreaterThan(350);
 
     // Balanced sunset: warm orange sky over dark neutral foreground/hills.
     const sunsetData = new Uint8Array(96 * 96 * 4);

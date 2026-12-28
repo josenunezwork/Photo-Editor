@@ -37,8 +37,6 @@ export interface PhotoFaultSummary {
   readonly veil: number;
   /** Linear-light per-channel black floors, all measured at the same 0.55% tail. */
   readonly channelVeil: readonly [number, number, number];
-  /** Per-channel 98th percentile in [0, 1], used to keep already-clipped white channels at 1.0 when removing a cast. */
-  readonly channelP98: readonly [number, number, number];
   readonly meanChroma: number;
   readonly neutralRatio: readonly [number, number] | null;
   readonly sampleCount: number;
@@ -70,7 +68,7 @@ const LIGHTEST_SHARE = 0.02;
 const YELLOWEST_LAMP = 0.4;
 const LAMP_RED = [0.3, 0.45] as const;
 /** Fluorescent tubes pull red and blue down together; stronger green belongs to a painted green object. */
-const GREENEST_TUBE = 0.2;
+const GREENEST_TUBE = 0.165;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
 const LIGHTEST_HEARD = 0.75;
 const LIGHTEST_HEARD_GREEN = 0.9;
@@ -129,7 +127,6 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
   const pixelCount = Math.floor(rgba.length / 4);
   const lights = new Uint32Array(4096);
   const maxBins = new Uint32Array(256);
-  const rBins = new Uint32Array(256), gBins = new Uint32Array(256), bBins = new Uint32Array(256);
   const minPosBins = new Uint32Array(256);
   const rPosBins = new Uint32Array(256), gPosBins = new Uint32Array(256), bPosBins = new Uint32Array(256);
   let sampleCount = 0, cut = 0, partialClip = 0, open = 0, gray = 0, chromaSum = 0;
@@ -142,7 +139,6 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
     const top = Math.max(r, g, b), least = Math.min(r, g, b);
     sampleCount += 1;
     maxBins[top]! += 1;
-    rBins[r]! += 1; gBins[g]! += 1; bBins[b]! += 1;
     chromaSum += (top - least) / 255;
     const lumLin = 0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]!;
     lights[Math.round(lumLin * 4095)]! += 1;
@@ -170,7 +166,7 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
   if (sampleCount === 0) {
     return Object.freeze({
       grayShare: 1, upperLight: 1, cutOffShare: 0, partialClipShare: 0, effectiveHighlight: 1,
-      veil: 0, channelVeil: Object.freeze([0, 0, 0] as const), channelP98: Object.freeze([0, 0, 0] as const),
+      veil: 0, channelVeil: Object.freeze([0, 0, 0] as const),
       meanChroma: 0, neutralRatio: null, sampleCount: 0,
     });
   }
@@ -218,16 +214,11 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
     LINEAR[Math.max(0, safeShadow(gPosBins, dualTail) - 1)]!,
     LINEAR[Math.max(0, safeShadow(bPosBins, dualTail) - 1)]!,
   ] as const);
-  const channelP98 = Object.freeze([
-    pctBin(rBins, 0.98) / 255,
-    pctBin(gBins, 0.98) / 255,
-    pctBin(bBins, 0.98) / 255,
-  ] as const);
   const neutralRatio = midCount >= 8 && midG > 0 ? Object.freeze([midR / midG, midB / midG] as const) : null;
 
   return Object.freeze({
     grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight,
-    veil, channelVeil, channelP98, meanChroma: chromaSum / sampleCount, neutralRatio, sampleCount,
+    veil, channelVeil, meanChroma: chromaSum / sampleCount, neutralRatio, sampleCount,
   });
 }
 
@@ -266,9 +257,9 @@ export function measureColorOfLight(seen: LightWitnessesLog, cast: LightCast): r
   blue ??= seen.bright[1];
   const rLog = red * LIGHTEST_HEARD_GREEN + seen.edges[0] * (1 - LIGHTEST_HEARD_GREEN);
   const bLog = blue * LIGHTEST_HEARD_GREEN + seen.edges[1] * (1 - LIGHTEST_HEARD_GREEN);
-  // Fluorescent tubes pull red and blue down together; cap magnitude so painted green objects do not over-correct magenta.
+  // Fluorescent tubes pull red and blue down together (blue at least as much as red); cap magnitude so painted green/cyan subjects never over-correct magenta.
   const avg = Math.max(-GREENEST_TUBE, Math.min(0, (rLog + bLog) / 2));
-  const diff = Math.max(-0.028, Math.min(0.028, (rLog - bLog) / 2));
+  const diff = Math.max(0.012, Math.min(0.028, (rLog - bLog) / 2));
   return [Math.exp(avg + diff), Math.exp(avg - diff)];
 }
 
@@ -427,12 +418,13 @@ export function autoColorLevelsForPixels(
     const midSrgb = srgbUnit(veil + pivot * (whiteLin - veil));
     const u = Math.max(0.05, Math.min(0.95, (midSrgb - lowRef) / Math.max(0.05, highRef - lowRef)));
     const gamma = Math.min(2.2, Math.max(0.85, Math.log(u) / Math.log(srgbUnit(pivot))));
-    // Keep R and G at the uniform neutral veil so colored dark objects never tint shadows; lift B's black floor only for genuine cool atmospheric haze.
+    // Keep R at the uniform neutral veil so colored dark objects never tint shadows; lift G and B floors/ceilings together for genuine cool atmospheric haze.
     const blueExcess = !cast && fault.grayShare <= 0.75
-      && fault.channelVeil[2] > fault.channelVeil[1] + 0.003
-      && fault.channelVeil[2] > fault.channelVeil[0] + 0.005
+      && fault.channelVeil[2] > fault.channelVeil[1] + 0.002
+      && fault.channelVeil[2] > fault.channelVeil[0] + 0.004
       ? Math.min(0.025, fault.channelVeil[2] - fault.channelVeil[0])
       : 0;
+    const greenExcess = blueExcess > 0 ? Math.min(blueExcess * 0.5, Math.max(0, fault.channelVeil[1] - fault.channelVeil[0])) : 0;
     for (const [index, channel] of (['red', 'green', 'blue'] as const).entries()) {
       if (castLight) {
         // Under colored light, both the scene and the haze veil are scaled by `castNeutral[index]`.
@@ -447,8 +439,10 @@ export function autoColorLevelsForPixels(
           map[channel] = { ...defaultChannel(), lowInput: chLow, highInput: 1, gamma, highOutput: Math.min(1, outScale) };
         }
       } else {
-        const lowIn = Math.min(0.55, srgbUnit(veil + (index === 2 ? blueExcess : 0)));
-        map[channel] = toneAndGainChannel(lowIn, highRef, gamma, 1);
+        const chExcess = index === 2 ? blueExcess : index === 1 ? greenExcess : 0;
+        const lowIn = Math.min(0.55, srgbUnit(veil + chExcess));
+        const chHighRef = chExcess > 0 ? srgbUnit(Math.min(1, whiteLin + chExcess)) : highRef;
+        map[channel] = toneAndGainChannel(lowIn, chHighRef, gamma, 1);
       }
     }
     return map;
