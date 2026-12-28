@@ -8,6 +8,7 @@ import { importProjectArchive, type ImportProjectArchiveResult } from '@/lib/pro
 import { createId } from '@/model/Layer';
 import { useLibraryStore } from '@/state/libraryStore';
 import { saveRestoredProjectDetails } from '@/ui/projects/projectBackupDetails';
+import { SAFETY_COPIES_COPY } from './safetyCopiesCopy';
 
 /** The original goes into the app's own storage as the file it was, so it is not unpacked into pixels and copies as the same file. */
 async function keepOriginal(file: File): Promise<{ handle: FileSystemFileHandle; discard: () => Promise<void> }> {
@@ -36,10 +37,12 @@ export async function bringBackProject(folder: SafetyCopyFolder, copy: SafetyCop
     manifest, unread,
     readEntry: async path => {
       const photo = byEntry.get(path);
-      return photo ? readStoredPhoto(folder, photo) : null;
+      const bytes = photo ? await readStoredPhoto(folder, photo) : null;
+      if (!bytes) throw new Error(SAFETY_COPIES_COPY.photoGone);
+      return bytes;
     },
   }, {
-    existingProjectNames: library().projects.map(project => project.name),
+    existingProjectNames: library().projects.filter(project => project.deletedAt === undefined).map(project => project.name),
     createProject: async input => {
       const project = await library().createProject(input.name);
       if (input.notes !== undefined) await library().setProjectNotes(project.id, input.notes);

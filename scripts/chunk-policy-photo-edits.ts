@@ -472,13 +472,16 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The writer of a ZIP of any size, for Convert Photos and for the export of many projects.
   'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
-  // Projects ▸ Storage ▸ Safety Copies: the copying into a folder, its window, and bringing projects back.
-  'menu-rare-safety-copies': [
+  // Projects ▸ Storage ▸ Safety Copies: what copies into the folder and brings back. It loads when a folder is in use.
+  'menu-rare-safety-copies-run': [
     'src/lib/library/safetyCopies/copyProject.ts',
     'src/lib/library/safetyCopies/safetyCopyFolder.ts',
+    'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
+  ],
+  // Its line on the Projects page and its window.
+  'menu-rare-safety-copies': [
     'src/ui/projects/safety-copies-lazy/SafetyCopies.tsx',
     'src/ui/projects/safety-copies-lazy/SafetyCopiesDialog.tsx',
-    'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesCopy.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesDb.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesStore.ts',

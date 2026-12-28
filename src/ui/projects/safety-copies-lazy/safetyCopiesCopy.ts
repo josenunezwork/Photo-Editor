@@ -32,6 +32,8 @@ export const SAFETY_COPIES_COPY = {
   chooseCopies: 'Choose the folder that holds your safety copies. This works on another Mac too, and after the browser’s data was cleared.',
   looking: 'Looking for copies…',
   nothingFound: (folder: string) => `There are no safety copies in ${folder}. Choose the folder you picked for them, or the Project Copies folder inside it.`,
+  unnamed: 'A project whose name cannot be read',
+  photoGone: 'Its copy is missing from the folder.',
   otherFolder: 'Choose Another Folder…',
   beside: 'They are added beside the projects that are here. Nothing here is replaced.',
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
@@ -72,8 +74,6 @@ export const unreadText = (count: number): string =>
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return found.state === 'damaged' ? 'Damaged, cannot be brought back' : `Needs a newer version of ${APP_SHORT_NAME}`;
-  if (found.missing > 0) return `${countNoun(found.missing, 'photo')} missing`;
-  if (found.state === 'here') return 'Already here';
-  if (found.state === 'here-older') return 'Already here, this copy is newer';
-  return found.state === 'deleted' ? 'Deleted here' : null;
+  const place = { away: null, here: 'Already here', 'here-older': 'Already here, this copy is newer', deleted: 'Deleted here' }[found.state];
+  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place].filter(Boolean).join(' · ') || null;
 }

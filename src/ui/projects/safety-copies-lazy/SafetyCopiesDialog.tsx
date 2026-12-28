@@ -163,7 +163,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
 
 function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onToggle: () => void }) {
   const note = foundCopyNote(found);
-  if (!found.copy) return <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-[12px] text-secondary"><span className="truncate">{found.id}</span><span className="shrink-0">{note}</span></div>;
+  if (!found.copy) return <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-[12px] text-secondary"><span className="truncate">{COPY.unnamed}</span><span className="shrink-0">{note}</span></div>;
   const { manifest, copiedAt } = found.copy;
   return <Checkbox checked={on} description={[countNoun(found.photos, 'photo'), `Copied ${whenFragment(whenText(copiedAt))}`, note].filter(Boolean).join(' · ')}
     disabled={found.state === 'here'} label={manifest.project.name} onChange={onToggle} />;

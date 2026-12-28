@@ -4,20 +4,17 @@
  */
 import { create } from 'zustand';
 
-import { snapshotToSyncArchive } from '@/lib/library/syncArchive';
-import { loadProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
-import { copyProject, type CopiedProject } from '@/lib/library/safetyCopies/copyProject';
-import {
-  fileNamesIn, findSafetyCopyFolder, isNotFound, openSafetyCopyFolder, readSafetyCopy, safetyCopyFileName, safetyCopyIds, sha256Hex,
-  photoIsWhole, type SafetyCopy, type SafetyCopyFolder,
-} from '@/lib/library/safetyCopies/safetyCopyFolder';
+import type { CopiedProject } from '@/lib/library/safetyCopies/copyProject';
+import type { SafetyCopy, SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import type { LibraryProject } from '@/lib/library/types';
 import { rememberSafetyCopiesOn } from '@/lib/platform/safetyCopiesStart';
 import { useLibraryStore } from '@/state/libraryStore';
-import { readProjectBackupExtras } from '@/ui/projects/projectBackupDetails';
-import { bringBackProject, type BroughtBack } from './bringBackProject';
+import type { BroughtBack } from './bringBackProject';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
 import { loadCopiedProjects, loadRememberedFolder, saveCopiedProject, saveRememberedFolder, type RememberedFolder } from './safetyCopiesDb';
+
+// The page that shows the line loads this file for everyone; what copies and brings back loads when a folder is in use.
+const loadFolder = () => import('@/lib/library/safetyCopies/safetyCopyFolder');
 
 const LOCK = 'gimpshop-safety-copies';
 /** Copies start this long after the last change, so a photo being worked on is copied once. */
@@ -53,7 +50,7 @@ function problemOf(error: unknown): SafetyCopiesProblem {
   const name = (error as { name?: unknown } | null)?.name;
   if (name === 'QuotaExceededError') return 'full';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'permission';
-  return isNotFound(error) ? 'unreachable' : 'failed';
+  return name === 'NotFoundError' ? 'unreachable' : 'failed';
 }
 
 const canWrite = async (handle: FileSystemDirectoryHandle): Promise<boolean> =>
@@ -116,6 +113,10 @@ async function copyRound(): Promise<void> {
   const signal = stop.signal;
   try {
     if (!await canWrite(remembered.handle)) { set({ problem: 'permission' }); return; }
+    const [{ fileNamesIn, openSafetyCopyFolder, safetyCopyFileName, sha256Hex }, { copyProject }, { readProjectBackupExtras },
+      { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }] = await Promise.all([
+      loadFolder(), import('@/lib/library/safetyCopies/copyProject'), import('@/ui/projects/projectBackupDetails'),
+      import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive')]);
     const folder = await openSafetyCopyFolder(remembered.handle, COPY.readMe);
     const [copies, known] = await Promise.all([fileNamesIn(folder.projects), loadCopiedProjects()]);
     const byProject = new Map(known.map(row => [row.projectId, row]));
@@ -205,6 +206,7 @@ export type FoundCopy =
   | { readonly id: string; readonly copy: null; readonly state: 'damaged' | 'newer' };
 
 export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[] } | null> {
+  const { findSafetyCopyFolder, photoIsWhole, readSafetyCopy, safetyCopyIds } = await loadFolder();
   const folder = await findSafetyCopyFolder(handle);
   if (!folder) return null;
   const { projects } = useLibraryStore.getState();
@@ -236,6 +238,7 @@ export async function bringBackCopies(
   handle: FileSystemDirectoryHandle, folder: SafetyCopyFolder, chosen: readonly SafetyCopy[], signal: AbortSignal,
   onProgress: (progress: BringBackProgress) => void,
 ): Promise<{ readonly name: string; readonly back: BroughtBack | null }[]> {
+  const { bringBackProject } = await import('./bringBackProject');
   await endRound();
   const done: { name: string; back: BroughtBack | null }[] = [];
   await navigator.locks.request(LOCK, async () => {
