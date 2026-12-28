@@ -31,12 +31,20 @@ export interface PhotoFaultSummary {
   readonly cutOffShare: number;
   /** How much of the photo has at least one channel cut off (>= 254) while another stays below 235. */
   readonly partialClipShare: number;
+  /** How much of it is cut off in all three channels: only there is something lost. Pale blue paper has its blue at the top and keeps its drawing. */
+  readonly lostShare: number;
+  /** How much of it lies just below the top: in a photo with the right light the tones run out there, with too much light they are piled up at the top. */
+  readonly nearlyCutOffShare: number;
+  /** How much of the photo is white paper in a light with a color: its green is at the top, and red or blue is cut off. A blue sky has less green. */
+  readonly paperShare: number;
   /** 99.5th percentile max channel, or 98th percentile when a single small lamp (< 3% clipped) sits in an evenly dark photo. */
   readonly effectiveHighlight: number;
   /** Linear-light black floor at the 0.55% tail of the darkest positive channel. */
   readonly veil: number;
   /** Linear-light per-channel black floors, all measured at the same 0.55% tail. */
   readonly channelVeil: readonly [number, number, number];
+  /** Red, green and blue of the darkest things, each for itself, in linear light: haze lies there alone, and shows its color. */
+  readonly darkest: readonly [red: number, green: number, blue: number];
   readonly meanChroma: number;
   readonly neutralRatio: readonly [number, number] | null;
   readonly sampleCount: number;
@@ -77,6 +85,8 @@ const GRAY_LEFT = 0.0672;
 const GRAY_IN_SHADE = 0.1;
 const GRAY_UNDER_TUBES = 0.005;
 const GRAY_UNDER_LAMP = 0.012;
+/** A lamp leaves at least this share of the yellow of the lightest things on the edges; with less, a jar of honey is yellow and not the light. */
+const LAMP_ON_EDGES = 1 / 3;
 
 export const LACKS_LIGHT_MIN = 0.5;
 export const LACKS_LIGHT_MAX = 3.6;
@@ -88,6 +98,11 @@ export const HAZE_STOPS_MAX = 0.83;
 export const TOO_MUCH_LIGHT = 0.09;
 export const PARTIAL_CLIP_MIN = 0.012;
 const LOWEST_WHITE = 0.12;
+/** So little of a photo that in nearly every one it is black. */
+const DARKEST = 0.002;
+const PAPER_GREEN = 248;
+/** All three channels at least this light are lost, and from here on a channel is nearly cut off. */
+const LOST = 252, NEARLY_CUT_OFF = 238;
 const YELLOWED_PRINT = 0.07;
 
 /**
@@ -129,7 +144,7 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
   const maxBins = new Uint32Array(256);
   const minPosBins = new Uint32Array(256);
   const rPosBins = new Uint32Array(256), gPosBins = new Uint32Array(256), bPosBins = new Uint32Array(256);
-  let sampleCount = 0, cut = 0, partialClip = 0, open = 0, gray = 0, chromaSum = 0;
+  let sampleCount = 0, cut = 0, partialClip = 0, lost = 0, nearly = 0, paper = 0, open = 0, gray = 0, chromaSum = 0;
   let midCount = 0, midR = 0, midG = 0, midB = 0;
 
   for (let i = 0; i < pixelCount; i += 1) {
@@ -145,7 +160,9 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
     if (top >= 254) {
       cut += 1;
       if (least < 235) partialClip += 1;
-    }
+      if (g >= PAPER_GREEN) paper += 1;
+    } else if (top >= NEARLY_CUT_OFF) nearly += 1;
+    if (least >= LOST) lost += 1;
     if (top >= 40 && least <= 250) {
       open += 1;
       if (top - least <= top * 0.03) gray += 1;
@@ -165,8 +182,8 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
 
   if (sampleCount === 0) {
     return Object.freeze({
-      grayShare: 1, upperLight: 1, cutOffShare: 0, partialClipShare: 0, effectiveHighlight: 1,
-      veil: 0, channelVeil: Object.freeze([0, 0, 0] as const),
+      grayShare: 1, upperLight: 1, cutOffShare: 0, partialClipShare: 0, lostShare: 0, nearlyCutOffShare: 0, paperShare: 0, effectiveHighlight: 1,
+      veil: 0, channelVeil: Object.freeze([0, 0, 0] as const), darkest: Object.freeze([0, 0, 0] as const),
       meanChroma: 0, neutralRatio: null, sampleCount: 0,
     });
   }
@@ -214,11 +231,18 @@ export function measurePhotoFaults(rgba: ArrayLike<number>, weights: Uint8Array 
     LINEAR[Math.max(0, safeShadow(gPosBins, dualTail) - 1)]!,
     LINEAR[Math.max(0, safeShadow(bPosBins, dualTail) - 1)]!,
   ] as const);
+  // The positive bins leave out what is black, which here is the answer.
+  const darkestOf = (bins: Uint32Array) => {
+    let byte = 0, sum = sampleCount - bins.reduce((all, count) => all + count, 0);
+    for (; byte < 255 && sum < sampleCount * DARKEST; sum += bins[byte]!) byte += 1;
+    return LINEAR[byte]!;
+  };
+  const darkest = Object.freeze([darkestOf(rPosBins), darkestOf(gPosBins), darkestOf(bPosBins)] as const);
   const neutralRatio = midCount >= 8 && midG > 0 ? Object.freeze([midR / midG, midB / midG] as const) : null;
 
   return Object.freeze({
-    grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight,
-    veil, channelVeil, meanChroma: chromaSum / sampleCount, neutralRatio, sampleCount,
+    grayShare, upperLight, cutOffShare, partialClipShare, lostShare: lost / sampleCount, nearlyCutOffShare: nearly / sampleCount, paperShare: paper / sampleCount, effectiveHighlight,
+    veil, channelVeil, darkest, meanChroma: chromaSum / sampleCount, neutralRatio, sampleCount,
   });
 }
 
@@ -274,8 +298,8 @@ export function detectCastNobodyNamed(seen: LightWitnessesLog, grayShare: number
   const blueish = colder > 0.1 && edgesColder > 0.05 && edgesLessGreen > -0.13;
   if (grayShare >= GRAY_LEFT) return blueish && both > 0.4 ? 'blue' : null;
   const redder = seen.bright[0] / Math.max(0.01, -seen.bright[1]);
-  if (seen.edges[1] < (grayShare < GRAY_UNDER_LAMP ? 0 : -0.06) && colder < -0.12 && ((both < -0.248 && redder < 0.53) || both < -0.9)) return 'yellow';
-  if (grayShare < GRAY_UNDER_TUBES && lessGreen < -0.085 && edgesLessGreen < -0.065 && both < 0.4) return 'green';
+  if (seen.edges[1] < Math.min(grayShare < GRAY_UNDER_LAMP ? 0 : -0.06, blue * LAMP_ON_EDGES) && colder < -0.12 && ((both < -0.248 && redder < 0.53) || both < -0.9)) return 'yellow';
+  if (grayShare < GRAY_UNDER_TUBES && lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
   return blueish && both > 0.25 ? 'blue' : null;
 }
 

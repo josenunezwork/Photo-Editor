@@ -34,8 +34,8 @@ function thingsLight(rgba: Uint8Array | Uint8ClampedArray, coverage: Uint8Array)
 }
 
 function measureFaults(rgba: Uint8Array | Uint8ClampedArray): FaultEvidence {
-  const { grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight, channelVeil } = measurePhotoFaults(rgba);
-  return Object.freeze({ grayShare, upperLight, cutOffShare, partialClipShare, effectiveHighlight, channelVeil });
+  const { grayShare, upperLight, cutOffShare, partialClipShare, lostShare, nearlyCutOffShare, paperShare, effectiveHighlight, darkest } = measurePhotoFaults(rgba);
+  return Object.freeze({ grayShare, upperLight, cutOffShare, partialClipShare, lostShare, nearlyCutOffShare, paperShare, effectiveHighlight, darkest });
 }
 
 function measureBackdrop(rgba: Uint8Array | Uint8ClampedArray, { width, height }: PhotoSampleDimensions): Backdrop {

@@ -36,6 +36,17 @@ const lookOf = (words: string) => new RegExp(`^${POLITE_START}(?:make it |turn i
 const likeCue = (words: string) => `(?:make (?:it|this) )?(?:look )?like (?:a |an )?(?:${words})`;
 const lookCueOf = (words: string) => new RegExp(`^${POLITE_START}(?:${likeCue(words)}|(?:(?:make|give) (?:it|this) )?(?:a |an )?(?:${words}) (?:look|style|vibe|feel))${POLITE_END}`, 'iu');
 
+/** What people call a slight color, and the color. The spelling pass, which knows none of them, has made "greens" of "greenish" by the time these are read. */
+const SLIGHT_COLORS: Readonly<Record<string, string>> = { yellowish: 'yellow', yellowy: 'yellow', yellows: 'yellow', orangey: 'orange', orangish: 'orange', bluish: 'blue', blueish: 'blue', greenish: 'green', greens: 'green', reddish: 'red', pinkish: 'pink' };
+/** A word the spelling pass may turn into another, though the person has spelled it well. */
+export const isSlightColorWord = (word: string): boolean => Object.hasOwn(SLIGHT_COLORS, word.toLowerCase());
+const SLIGHT = Object.keys(SLIGHT_COLORS).join('|'), PLAIN_COLOR = 'yellow|orange|blue|green|red|magenta|pink';
+const plainColor = (word: string) => SLIGHT_COLORS[word.toLowerCase()] ?? word.toLowerCase();
+const OF_PHOTO = String.raw`(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic|shot))`;
+const SAYS_HOW = String.raw`(?:${OF_PHOTO}(?:['’]?s| is| looks?| seems?| feels?| (?:came|turned) out| has (?:gone|turned))|its|looks?)`;
+/** Unasked-for by what people call it. Without one of these "a blue tint" may be a wish, and so is every sentence with a verb: "add a blue tint". */
+const UNWANTED = '(?:very |really )?(?:slight|faint|light|subtle|strong|heavy|weird|strange|odd|ugly|nasty|horrible|annoying|unwanted)';
+
 type Rewrite = readonly [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
 const READABILITY_TAIL = /(?:,?\s+)?(?:so (?:that )?(?:i|you|we|people) can read (?:it|this|them|(?:the )?(?:text|words|title|letters|type|headline|caption|copy))|so (?:the )?(?:text|words|title|letters|type|headline|caption|copy) (?:can be read|is readable|are readable|reads?(?: better| clearly)?|stands? out(?: more| better)?|pops?(?: more| better)?)|to make (?:it|(?:the )?(?:text|words|title|letters|type)) (?:easier to read|readable|stand out|pop)|for (?:better )?readability)(?=\s*[.!?]?$)/iu;
@@ -52,6 +63,11 @@ const EVERYDAY: readonly Rewrite[] = [
   [new RegExp(`^${POLITE_START}(?:(?:darken|dim) (?:it|this|(?:the )?(?:photo|picture|image))|make (?:it|this|(?:the )?(?:photo|picture|image)) (?:darker|dimmer))${READABILITY_TAIL.source}`, 'iu'), 'make the background darker'],
   [READABILITY_TAIL, ''],
   [BEHIND_WORDS, 'background'],
+  // "It's greenish" and "it has a slight green tint" say of the photo that it is green. "Make it greenish" and "a greenish wall" do not.
+  [new RegExp(`^(${SAYS_HOW} ${COMPLAINT_DEGREE})(${SLIGHT})${POLITE_END}`, 'iu'), (_m, says: string, color: string) => says + plainColor(color)],
+  [new RegExp(`^(?:(?:(?:${OF_PHOTO} )?has(?: got)?|(?:it|there)['’]s(?: got)?|there is) an? (?:${UNWANTED} |bit of an? )?|an? ${UNWANTED} |an? (?=[a-z]+ (?:tinge|cast)))(${PLAIN_COLOR}|${SLIGHT})(?: colou?r)? (?:tint|tinge|cast|hue)(?: (?:to|on|over|in) (?:it|everything|the (?:photo|image|picture)))?${POLITE_END}`, 'iu'),
+    (_m, color: string) => `it's ${plainColor(color)}`],
+  [new RegExp(`^${POLITE_START}make (it|this|the (?:photo|image|picture)) (?:look )?(?:(?:a (?:bit|little|touch|tad)|slightly) )?(${SLIGHT})${POLITE_END}`, 'iu'), (_m, it: string, color: string) => `make ${it} a bit ${plainColor(color)}`],
   // An opinion about a fault is the complaint itself: "I think the photo is too yellow".
   [/^i (?:think|feel) (?:that )?(?=(?:the|this|that|my|it|it's)\b.*\btoo\b)/iu, ''],
   // "It would be lovely if the corners were a bit darker" is a wish for just that.
@@ -132,6 +148,7 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\btake away ((?:the|this|that|my|a|an) (?!(?:[\p{L}'’-]+ ){0,3}colou?rs?\b)[\p{L}'’-]+(?: [\p{L}'’-]+){0,3})(?=$|\s*[,.!?]|\s+(?:from|and|but|please|pls)\b)/giu, 'remove $1'],
   // "Remove the yellow" is a cast, not a thing for Heal or Clone; "remove the yellow flowers" keeps its words.
   [/\b(?:remove|take out) (?:the |that )?(yellow|orange|blue|green|magenta|pink)(?: (?:cast|tint|tone))?(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|from|in|on)\b)/giu, 'too $1'],
+  [new RegExp(`\\b(?:remove|fix|correct|reduce) (?:the |that |this )?(?:${UNWANTED} )?(${PLAIN_COLOR}|${SLIGHT}) (?:cast|tint|tinge|hue)(?=$|\\s*[,.!?]|\\s+(?:and|but|please|pls)\\b)`, 'giu'), (_m, color: string) => `too ${plainColor(color)}`],
   [/\b(?:a |an )?(?:old (?:photo|picture|school)|old[- ]timey|retro film|old film|aged) (?:look|feel|vibe|style)\b/giu, 'vintage'],
   [/\b(blur|soften) (?:what'?s |everything )?behind(?: (?:it|them|him|her|me|us|the (?:subject|person|product|object|model|dog|cat|portrait))\b|(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|a bit|a little|slightly|more|less)\b))/giu, '$1 the background'],
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],

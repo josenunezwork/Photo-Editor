@@ -14,8 +14,23 @@ import { brightestIsPainted, castNobodyNamed, colorOfLight, leansToAColor } from
 import { withoutCast } from './faultsTogether';
 import { measuredEnhancement, stopsToWhite, veilOf } from './measuredEnhancement';
 import { castOperation } from './namedProblems';
-import { autoCorrection } from './photoCorrection';
-import type { AutoCorrectionKind, PhotoStatistics } from './photoStatistics';
+import { autoCorrection, linearToSrgbUnit } from './photoCorrection';
+import { linear, type AutoCorrectionKind, type FaultEvidence, type PhotoStatistics } from './photoStatistics';
+
+/** In a photo that lacks light the haze shows once the light is there. Pale things without a dark one among them come near it. */
+const HAZE_IN_THE_DARK = 0.09;
+/** With at least this much of it cut off in all three channels; in one alone it is the color of paper or of a lamp behind a thing. */
+const LEAST_LOST = 0.005;
+
+/** Too much light piles the lightest things up at the top. Where more of them lie just below it than at it, the photo is light and has its drawing. */
+const hasTooMuchLight = ({ cutOffShare, lostShare = 1, nearlyCutOffShare = 0 }: FaultEvidence): boolean =>
+  cutOffShare > TOO_MUCH_LIGHT && lostShare >= LEAST_LOST && cutOffShare >= nearlyCutOffShare;
+
+/** The darkest and the lightest things as they are with so much more light: Ask gives light before it bends the tones. */
+function withLight(stats: PhotoStatistics, stops: number): PhotoStatistics {
+  const lighter = (value: number) => linearToSrgbUnit(Math.min(1, linear(value) * 2 ** stops));
+  return { ...stats, highlightChannel: lighter(stats.highlightChannel), safeShadowByte: Math.round(lighter((stats.safeShadowByte ?? 0) / 255) * 255) };
+}
 
 /**
  * “Fix this photo” without a word about what is wrong: looks for haze, missing light, too much light and a lamp's color, and
@@ -35,11 +50,13 @@ function cureUnnamedFaults(stats: PhotoStatistics, kind: AutoCorrectionKind): re
   // A side in shade that Ask has lit has its light.
   if (missing > LACKS_LIGHT_MIN && missing < LACKS_LIGHT_MAX && seen.upperLight > DARK_SPREAD && !stats.draftLightsSide && !(cast === null && brightestIsPainted(stats))) {
     // The lamp's color goes first: more light would cut its red off.
-    return [...color, { kind: 'exposure', exposureMilliEv: Math.round(Math.min(MOST_LIGHT_STOPS, missing) * 1000) }];
+    const stops = Math.min(MOST_LIGHT_STOPS, missing), lit = withLight(stats, stops);
+    const haze = !cast && !stats.draftBendsTones && veilOf(lit) > HAZE_IN_THE_DARK ? measuredEnhancement(lit, 'vitality') : [];
+    return [...color, { kind: 'exposure', exposureMilliEv: Math.round(stops * 1000) }, ...haze];
   }
   // White that runs out of the frame may be meant: a backdrop, a page, snow. Channel-agnostic partial clipping proves an overexposed colored subject.
   const subjectClipsChannel = (seen.partialClipShare ?? 0) > PARTIAL_CLIP_MIN;
-  if (!cast && seen.cutOffShare > TOO_MUCH_LIGHT && (!stats.standsOnWhite || subjectClipsChannel) && !stats.draftBendsTones && !leansToAColor(stats)) return measuredEnhancement(stats, 'dim');
+  if (!cast && hasTooMuchLight(seen) && (!stats.standsOnWhite || subjectClipsChannel) && !stats.draftBendsTones && !leansToAColor(stats)) return measuredEnhancement(stats, 'dim');
   return color;
 }
 
