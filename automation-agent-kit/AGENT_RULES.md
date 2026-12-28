@@ -9,6 +9,8 @@ read AGENTS.md in full in chunks. This kit is generated; never edit it by hand.
 Use the installed offline pipelines under scripts/ for unattended local files.
 Start with npm run automation:agent-preflight. Read scripts/README.md for the
 available commands and the linked pipeline document before constructing inputs.
+To learn which photos of a folder can go as they are, and which are blurred, crooked,
+dark, cut off, too small or no photo at all, run npm run photos:check -- --in DIR.
 For a catalog release, follow docs/manual/catalogue.md. Run
 npm run catalogue:release -- --in DIR --out DIR [--look FILE]. This runs Prepare
 first, then Method with logos: remove and --catalogue-release on the exact

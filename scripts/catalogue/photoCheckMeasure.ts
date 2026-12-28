@@ -82,7 +82,7 @@ function printedPage(photo: Pixels): { rows: number; flat: number } {
 const RUNS_ALONG = 0.05, DECIDED = 0.7;
 let models: ReturnType<typeof openLocalObjectModel> | undefined;
 /**
- * Whether the main thing runs out of the photo, in front of any background: 155 shop photos gave 9, all of them cut. People and
+ * Whether the main thing runs out of the photo, in front of any background: 155 shop photos gave 9, each with something at the edge. People and
  * animals are left out, a portrait ends at the edge. Null where the model draws nothing it is sure of.
  */
 async function runsOut({ data, height, width }: Pixels): Promise<boolean | null> {

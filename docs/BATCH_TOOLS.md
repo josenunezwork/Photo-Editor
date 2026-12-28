@@ -11,6 +11,12 @@ For product photos in a project on the screen, with no commands, see [Projects](
 
 ## Which command
 
+### First: which photos can go as they are
+
+| I have | I get | Command |
+| --- | --- | --- |
+| A folder of photos | For each one a line that says "goes as it is", or what is wrong and what mends it. With `--straighten`, the crooked ones turned straight. [More](#what-is-wrong-with-each-photo) | `photos:check` |
+
 ### Product photos for a shop
 
 | I have | I get | Command |
@@ -32,10 +38,9 @@ shows how.
 | I want | Use |
 | --- | --- |
 | The edit I made on one photo, on the others too | `editor.image.learn-from-pair`, with that photo before and after |
-| Crooked photos straight | `editor.image.rotate-by-angle`; you say the angle |
+| A photo straight that `photos:check` only calls "maybe crooked" | `editor.image.rotate-by-angle`; you say the angle |
 | A cable, a tag or a stain gone | `npm run hand -- guide PHOTO "WISH"` |
 | One finished picture made again | `method run --sources` into a new folder. [More](manual/saved-look-cli.md#run-it-again) |
-| To know which photos can go into a shop as they are | Nothing measures that. `catalogue:release --dry-run` only reads sizes. Look at each photo |
 
 ### Sizes and files
 
@@ -125,6 +130,27 @@ npm run campaign:editions -- publish --plan ~/work/edition --approve CODE --out 
 
 `~/work/release/client.zip` is what the client gets. For a campaign the CSV needs the columns `product` and `price`, or
 name yours with `--product-field` and `--price-field`.
+
+## What is wrong with each photo
+
+```sh
+npm run photos:check -- --in photos --out checked --at-least 1600 --straighten
+```
+
+It prints one line of JSON for each photo and changes no original. `checked/sheet.html` shows them all with their words.
+
+| `answer` | Means |
+| --- | --- |
+| `goes as it is` | Nothing was found |
+| `not as it is` | At least one fault is sure. `faults` names each, and `mend` says what to do |
+| `look` | Something may be wrong, or may be meant so. Look at this one photo |
+
+- **It finds** blurred, crooked, too dark, too bright, a tint, cut off, too small (`--at-least`, 1000 pixels unless you say
+  otherwise), the same photo twice, a poster, price list or screenshot, and a damaged file.
+- **`--straighten`** makes `checked/photos`. Only photos with `"sure": true` for crooked are turned, by the angle in `degrees`,
+  and cropped as little as it takes. All others are copied byte for byte.
+- **`cannotTell`** says what nothing in the photo shows: `level` for a round vase on plain paper, for example.
+- **It does not see** a scratch, a price tag, a cable, an old background or the wrong product.
 
 ## Shelf labels
 

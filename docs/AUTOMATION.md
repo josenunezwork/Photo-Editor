@@ -106,9 +106,10 @@ Open the photos you need, run the command on each, and save each one. Numbers of
 - **Like this one.** Open the photo before and after your edit first, then each other photo:
   `editor.image.learn-from-pair` with `before: 1, after: 2` reads what light and color were changed and does the same to the photo
   in front, as adjustments. It learns light and color only, not a crop or a repair. No model is asked.
-- **Straighten.** The editor does not measure how crooked a photo is. Read the angle off an edge that should be level or upright,
-  then `editor.image.rotate-by-angle` with `degrees` (above 0 turns clockwise) and `corners: 'crop'`. Look at the result: a thing that
-  stands near the border can lose a piece, and `'keep'` keeps all of it.
+- **Straighten.** For files, `npm run photos:check -- --in photos --out NEW_DIR --straighten` measures each photo and turns the
+  crooked ones. In the editor, read the angle off an edge that should be level or upright, then `editor.image.rotate-by-angle`
+  with `degrees` (above 0 turns clockwise) and `corners: 'crop'`. Look at the result: a thing that stands near the border can
+  lose a piece, and `'keep'` keeps all of it.
 
 ### More functions
 

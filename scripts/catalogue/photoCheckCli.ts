@@ -43,7 +43,7 @@ a scene are not found.
 Exit 0: every photo goes as it is. 2: some do not. 1: refused.
 `;
 
-/** Reading one photo of 64 million pixels takes ten seconds on a busy computer. */
+/** Room for the largest photo on a busy computer; a worker that needs longer has stopped. */
 const PHOTO_MS = 180_000, MOST_WORKERS = 6, GIB = 1024 ** 3;
 
 const text = (value: string) => value.replace(/[&<>"']/gu, (sign) => `&#${String(sign.charCodeAt(0))};`);
