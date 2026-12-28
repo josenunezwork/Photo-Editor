@@ -211,7 +211,7 @@ function whiteOf(
 }
 
 /** A point about every pixel, and `more` pixels past both ends, where a scratch runs out softly. */
-function evenly(points: readonly Point[], more: number): Point[] {
+export function evenly(points: readonly Point[], more: number): Point[] {
   const way: Point[] = [];
   points.forEach((p, i) => { const q = points[i + 1]; if (!q) { way.push(p); return; } const steps = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.y - p.y))); for (let k = 0; k < steps; k += 1) way.push({ x: p.x + ((q.x - p.x) * k) / steps, y: p.y + ((q.y - p.y) * k) / steps }); });
   const onward = (end: Point, from: Point): Point[] => { const far = Math.hypot(end.x - from.x, end.y - from.y) || 1; return Array.from({ length: Math.round(more) }, (_, k) => ({ x: end.x + ((end.x - from.x) / far) * (k + 1), y: end.y + ((end.y - from.y) / far) * (k + 1) })); };

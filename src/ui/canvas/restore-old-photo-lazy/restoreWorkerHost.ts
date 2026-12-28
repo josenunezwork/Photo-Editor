@@ -51,9 +51,13 @@ function askOnce<T>(request: RestoreFoldRequest | RestoreNamedFoldsRequest, sign
   });
 }
 
-/** Detects a paper fold or scratch along `way` in the existing `restoreOldPhoto.worker`. */
-export const findFoldInWorker = (request: RestoreFoldRequest, signal: AbortSignal): Promise<FoundFold | null> =>
-  askOnce(request, signal, (answer) => (answer.kind === 'folded' ? answer.fold : null));
+/** Detects a paper fold or scratch along `way` via the lazy paint helper so `restoreOldPhoto.worker` stays slim. */
+export async function findFoldInWorker(request: RestoreFoldRequest, signal: AbortSignal): Promise<FoundFold | null> {
+  if (signal.aborted) return null;
+  const { findFold } = await import('@/tools/paint/healShade');
+  if (signal.aborted) return null;
+  return findFold({ width: request.width, height: request.height, data: new Uint8Array(request.pixels) }, request.way, request.radius);
+}
 
 /** Mends the scratches and folds that lie in a box, and nothing else of the print. */
 export const mendNamedFoldsInWorker = (request: RestoreNamedFoldsRequest, signal: AbortSignal): Promise<MendedFolds | null> =>

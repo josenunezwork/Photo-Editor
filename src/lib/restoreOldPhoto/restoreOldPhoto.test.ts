@@ -5,12 +5,14 @@ import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 import { bridgeLines } from './bridgeLines';
 import { findDust } from './findDust';
 import { findFading } from './findFading';
+import { findFolds } from './findFolds';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
 import { findWaterStains } from './findWaterStains';
 import { holeAlong } from './lineHole';
 import { liftStainsInPlace } from './measureStain';
+import { mendFold } from './mendFold';
 import { mendLines } from './mendLines';
 import { mendStainRims } from './mendStainRims';
 import { layPatches } from './patches';
@@ -325,4 +327,51 @@ it('sees a speck that touches a scratch once the scratch is bridged, and takes n
   const found = findDust(bridgeLines({ width, height, data }, [thin, deep]), 1);
   expect(found).toHaveLength(1);
   expect(Math.hypot(found[0]!.x - 105.5, found[0]!.y - 60.5)).toBeLessThan(1.5);
+});
+
+it('lifts pale bands around a rim-to-rim fold while keeping grain, carries an edge across a jump, and ignores a horizon', () => {
+  const width = 600, height = 450;
+  const clean = new Uint8Array(width * height * 4);
+  const grainAt = (x: number, y: number): number => (((x * 7919 + y * 104729) % 15) - 7);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const isTop = y < 225;
+    const g = grainAt(x, y);
+    const rgb = isTop ? [170 + g, 180 + g, 190 + g] : [72 + g, 64 + g, 56 + g];
+    clean.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+  }
+  // A sharp straight horizon alone must never be mistaken for a fold.
+  expect(findFolds({ width, height, data: clean })).toEqual([]);
+
+  // Apply a vertical fold at x = 300 with a 1px jump, pale gray bands on both sides, and a frayed white core.
+  const damaged = new Uint8Array(clean);
+  const bandPts: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const side = x - 300;
+    const far = Math.abs(side);
+    const at = (y * width + x) * 4;
+    if (side > 0) {
+      const sy = Math.max(0, Math.min(height - 1, y - 1));
+      const src = (sy * width + x) * 4;
+      damaged[at] = clean[src]!; damaged[at + 1] = clean[src + 1]!; damaged[at + 2] = clean[src + 2]!;
+    }
+    if (far <= 10) {
+      const veil = 0.42 * Math.exp(-((far / 5.5) ** 2));
+      for (let c = 0; c < 3; c += 1) damaged[at + c] = Math.round(damaged[at + c]! * (1 - veil) + 212 * veil);
+      if (far >= 3 && far <= 7 && (y < 200 || y > 250)) bandPts.push(at);
+    }
+    const coreHalf = 0.9 + 0.45 * Math.sin(y / 5);
+    const coreShare = Math.max(0, Math.min(1, coreHalf + 0.4 - far)) * 0.96;
+    if (coreShare > 0) {
+      for (let c = 0; c < 3; c += 1) damaged[at + c] = Math.round(damaged[at + c]! + (236 - damaged[at + c]!) * coreShare);
+    }
+  }
+  const folds = findFolds({ width, height, data: damaged });
+  expect(folds).toHaveLength(1);
+  const { image: mended } = mendFold({ width, height, data: damaged }, folds[0]!, width);
+  const errOf = (buf: ArrayLike<number>): number => bandPts.reduce((sum, at) => sum + Math.abs(buf[at]! - clean[at]!), 0) / bandPts.length;
+  expect(errOf(mended.data)).toBeLessThan(errOf(damaged) * 0.4);
+  // Crossing edge at y = 225 stays sharp right through the middle of the core (x = 300).
+  const aboveCore = mended.data[(217 * width + 300) * 4]!;
+  const belowCore = mended.data[(233 * width + 300) * 4]!;
+  expect(aboveCore - belowCore).toBeGreaterThan(70);
 });

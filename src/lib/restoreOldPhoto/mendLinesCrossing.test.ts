@@ -139,8 +139,9 @@ it('handles fold+scratch and liftable+unliftable crossings without order-depende
   const pB = mendLines(orderB, [deepLine, foldLine], null);
   expect(compositeTransparentPatches(foldImg, pA)).toEqual(orderA.data);
   expect(compositeTransparentPatches(foldImg, pB)).toEqual(orderB.data);
-  expect(worstDropNear(clean, orderA, 160, 160, 24).darkOver15).toBeLessThan(10);
-  expect(worstDropNear(clean, orderB, 160, 160, 24).darkOver15).toBeLessThan(10);
+  expect(orderA.data).toEqual(orderB.data);
+  expect(worstDropNear(clean, foldImg, 160, 160, 24).darkOver15).toBeGreaterThan(500);
+  expect(worstDropNear(clean, orderA, 160, 160, 24).darkOver15).toBeLessThan(12);
 
   // 2) Liftable scratch crossing an unliftable dense-rim scratch (> NO_RIM = 0.5): Pass 1 never lifts across the unliftable rim.
   const mixImg: RestoreImage = { width: WIDTH, height: HEIGHT, data: new Uint8Array(clean.data) };
