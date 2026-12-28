@@ -9,6 +9,7 @@ import { DEFAULT_SHOW_RULERS } from '@/lib/shell/canvasViewDefaults';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { startingTextFontSize } from '@/model/Layer';
+import { textFontSizeOnPhoto } from '@/state/textFontSizeOnPhoto';
 import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -39,6 +40,8 @@ export interface WorkspaceSliceState {
   toolOptions: ToolOptionsState;
   cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
+  /** See `NextTextSize`. */
+  textFontSizeSetOn: number | null;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   /** See `PanelDockLayoutPrefs`; both belong to the Pro column. */
@@ -329,10 +332,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, textFontSizeSetOn: null, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
-      ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
-        ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } } : {}),
+      ...(activeTool === 'text' && state.document
+        ? { toolOptions: { ...state.toolOptions, textFontSize: textFontSizeOnPhoto(state, state.document) },
+          ...(state.textFontSizeAutomatic ? {} : { textFontSizeSetOn: startingTextFontSize(state.document.width, state.document.height) }) } : {}),
     })),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
@@ -370,7 +374,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     },
     updateToolOptions: (options) => set((state) => ({
       toolOptions: toolOptionsChange(state.toolOptions, options) ? { ...state.toolOptions, ...options } : state.toolOptions,
-      ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false } : {}) })),
+      ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false, textFontSizeSetOn: state.document ? startingTextFontSize(state.document.width, state.document.height) : null } : {}) })),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel }); }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.experienceMode, collapsed) }; for (const id of state.hiddenPanels) if (id !== 'automation') collapsedPanels[id] = true; return panelLayoutChange(state, { collapsedPanels }); }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel: panel }); } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; return panelLayoutChange(state, { collapsedPanels }); }),
