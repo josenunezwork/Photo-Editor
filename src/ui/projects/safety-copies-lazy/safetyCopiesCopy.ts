@@ -28,7 +28,7 @@ export const SAFETY_COPIES_COPY = {
   stop: 'Stop',
   back: 'Back',
   notCopied: 'Not copied',
-  allowPhotos: 'Open a photo that cannot be read once and allow access. Then it is copied too.',
+  allowPhotos: 'If a photo cannot be read, open it and allow access. After that it is copied too.',
   pickFailed: 'The folder could not be opened. Choose it again.',
   bringTitle: 'Bring Back Projects',
   chooseCopies: 'Choose the folder that holds your safety copies. This works on another Mac too, and after the browser’s data was cleared.',
