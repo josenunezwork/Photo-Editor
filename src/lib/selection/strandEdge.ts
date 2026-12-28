@@ -9,7 +9,7 @@ import { srgbToLinear } from '@/lib/color/color';
 
 import { keepStrands } from './softStrands';
 
-interface Photo { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
+interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
 /** The longer side, in pixels, at which a large photo is read. */
 const SIDE = 2600;
@@ -83,7 +83,7 @@ export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
  * The gaps, and the haze of ground in what lies round them. A large
  * photo is read at about `SIDE`: its edges are plain steps there too, and what is found is laid over the full mask smoothly.
  */
-function openGaps(mask: Uint8Array, photo: Photo): Uint8Array {
+export function openGaps(mask: Uint8Array, photo: Photo): Uint8Array {
   const { data, height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) / SIDE));
   if (by === 1) return settleAt(mask, photo);
   const w = Math.ceil(width / by), h = Math.ceil(height / by), small = new Uint8Array(w * h), colors = new Uint8Array(w * h * 4);
