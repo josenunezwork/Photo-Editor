@@ -75,8 +75,8 @@ function together(answer: Uint8Array, cells: Uint8Array): Uint8Array {
   return own;
 }
 
-/** The cells outside the mark that belong to the thing in it, from the finder's answers (not 0 is the thing); null where nothing was left out, or where the answers do not agree. `agree` of them have to, and `least` cells have to be left. */
-export function leftStanding(cells: Uint8Array, answers: readonly Uint8Array[], agree = AGREE, least = LEAST): Uint8Array | null {
+/** The cells outside the mark that belong to the thing in it, from the finder's answers (not 0 is the thing); null where nothing was left out, or where the answers do not agree. `agree` of them have to, and `least` cells have to be left; the answer is `edge` cells wider than it needs to be. */
+export function leftStanding(cells: Uint8Array, answers: readonly Uint8Array[], agree = AGREE, least = LEAST, edge = 0): Uint8Array | null {
   const hole = cells.reduce((sum, v) => sum + Number(v === 1), 0), far = farFrom((q) => cells[q] === 1);
   let x0 = FOUND_CELLS, x1 = 0, y0 = FOUND_CELLS, y1 = 0;
   cells.forEach((v, q) => { if (v === 1) { const x = q % FOUND_CELLS, y = Math.floor(q / FOUND_CELLS); x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); } });
@@ -101,7 +101,7 @@ export function leftStanding(cells: Uint8Array, answers: readonly Uint8Array[], 
     if (cells[q] !== 0 || ![q % FOUND_CELLS ? q - 1 : q, (q + 1) % FOUND_CELLS ? q + 1 : q, q - FOUND_CELLS, q + FOUND_CELLS].some((near) => cells[near])) continue;
     outline += 1; across += wide[q]!;
   }
-  return across > ACROSS * outline || all > MOST * hole ? null : wide;
+  return across > ACROSS * outline || all > MOST * hole ? null : edge ? Uint8Array.from(wide, (_, q) => Number(cells[q] !== 1 && around[q]! <= WIDER + edge)) : wide;
 }
 
 /** Hides the rest of the thing from what a fill may look at: changes `state`. */

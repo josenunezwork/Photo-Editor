@@ -15,6 +15,8 @@ const SIDE = 512;
 const WAIT = 20_000;
 /** So many of the finder's answers have to agree before the rest of a thing is taken out unasked; then the thinnest rim counts. */
 const SURE = 3;
+/** What is taken out goes so many cells further than what is hidden: the dark line where a thing stands on the ground spoils the fill. */
+const EDGE = 1;
 let named = 0;
 
 /**
@@ -33,7 +35,7 @@ export async function hideRestOfThing({ region, pixels, state }: Pick<PreparedSe
   if (!read.ok) return undefined;
   const answers = await Promise.all((['click', 'part'] as const).flatMap((mode) => points.map((point) => finder.decode({ sampleKey, points: [point], mode, output, signal: late }))));
   if (late.aborted) return undefined;
-  const things = answers.flatMap((answer) => (answer.ok ? [answer.value.alpha] : [])), sure = isRough ? leftStanding(cells, things, SURE, 1) : null;
+  const things = answers.flatMap((answer) => (answer.ok ? [answer.value.alpha] : [])), sure = isRough ? leftStanding(cells, things, SURE, 1, EDGE) : null;
   if (sure) { takeCells(image, state, view, sure, FOUND_CELLS); takeShadow(image, state); return 'taken'; }
   const rest = leftStanding(cells, things);
   if (!rest) return null;

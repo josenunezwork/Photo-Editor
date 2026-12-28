@@ -1,7 +1,7 @@
 /**
  * A hole made wider by what a careless mark left out of the thing in it: a handle, the edge of a sole, its shadow. All
- * of that is told in cells of some pixels each; the hole gets a smooth outline from them, and the fill of it, laid back by the
- * strength of the selection, full strength there.
+ * of that is told in cells of some pixels each. The hole gets a smooth outline from them, and what is added to it is filled
+ * at full strength, whatever the soft edge of the selection.
  */
 import { holesOf } from './contentAwareFill';
 import type { HoleView } from './holeView';
