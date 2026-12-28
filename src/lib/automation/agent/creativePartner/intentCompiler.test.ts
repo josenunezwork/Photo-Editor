@@ -86,7 +86,7 @@ describe('bounded local assignment interpretation', () => {
     const input = request('Please make this photo warmer and a little brighter'); const before = structuredClone(input);
     const result = interpret(input);
     expect(result.graph.operations.map(op => op.kind)).toEqual(['temperature', 'exposure']);
-    expect(result.graph.operations).toMatchObject([{ temperaturePermille: 480, tintPermille: 0 }, { exposureMilliEv: 120 }]);
+    expect(result.graph.operations).toMatchObject([{ temperaturePermille: 480, tintPermille: 0 }, { exposureMilliEv: 240 }]);
     expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
     expect(input).toEqual(before);
   });

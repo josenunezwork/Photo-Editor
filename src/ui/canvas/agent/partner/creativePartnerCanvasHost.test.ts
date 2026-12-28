@@ -938,7 +938,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const { session, document, adapter } = fixture();
     await session.admitSource(document);
     const before = useEditorStore.getState();
-    const text = 'Warm it, but keep the labels unchanged';
+    const text = 'Remove the logo, but keep the labels unchanged';
     session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext });
     await waitForState(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
     expect(session.client.getView().brief?.clauses).toMatchObject([{ wording: 'keep the labels unchanged', support: 'needs-clarification' }]);
@@ -2936,13 +2936,19 @@ describe('Ask looks that leave a part of the photo out', () => {
   it.each([
     ['busy', 'none', 'darken it, but not the background', 'not the background'],
     ['busy', 'found', 'darken it, but not the label', 'not the label'],
-    ['white', 'found', 'make it warmer, but keep the label readable', 'keep the label readable'],
   ] as const)('drafts nothing and asks when the part cannot be told apart (%s, %s: %s)', async (backdrop, cutout, text, asked) => {
     const { say, view } = await open(backdrop, cutout);
     await say(text);
     expect(view().currentDraft).toBeNull();
     expect(view().refusal).toBe('needs-clarification');
     expect(view().brief!.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording).toBe(asked);
+  });
+
+  it('drafts a look and names the limit no mask can hold', async () => {
+    const { say, view } = await open('white', 'found');
+    await say('make it warmer, but keep the label readable');
+    expect(view().currentDraft?.graph.operations.map(operation => operation.kind)).toEqual(['temperature']);
+    expect(view().brief!.clauses.find(clause => clause.wording === 'keep the label readable')?.support).not.toBe('executable');
   });
 
   it('leaves an open draft as it was when a later exclusion cannot be served', async () => {

@@ -71,6 +71,7 @@ import { askAreaPickPoints, isAskAreaPointPick, noteAskAreaPointPick, useAskArea
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
+import { useTapIsAsked, useTapLooks } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { askAreaPartAt, askAreaThingAt, askAreaThingMask, askAreaThingsInMark, askAreaThingWash, getAskAreaThings, provideAskAreaThingMarker, setAskAreaLitThing, useAskAreaLitThing, type AskAreaThing } from './askAreaThings';
 import { useAskAreaThingsLook } from './useAskAreaThingsLook';
 import { noteAskAreaClickPick, readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
@@ -686,7 +687,7 @@ export function AskAreaCanvasOverlay({
     ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
   const sampleRef = useRef(sampleMergedPixels);
   sampleRef.current = sampleMergedPixels;
-  const readPick = useCallback((photo: AskAreaPhotoRevision) => readAskAreaPickPhoto(photo, (edge) => sampleRef.current?.(edge) ?? null), []);
+  const tapIsAsked = useTapIsAsked(), tapLooks = useTapLooks(), readPick = useCallback((photo: AskAreaPhotoRevision) => readAskAreaPickPhoto(photo, (edge) => sampleRef.current?.(edge) ?? null), []);
   const openId = openDocument?.id ?? '', openRevision = openDocument?.revision ?? 0;
   useEffect(() => (active ? forgetAskAreaPickPhoto : undefined), [active]);
   useEffect(() => {
@@ -795,7 +796,7 @@ export function AskAreaCanvasOverlay({
   const displayedMask = selectionWash ?? fullWash;
   const shownHoverMask = liveMode && area.liveHoverOutlines && !area.finding ? hoverMask : null;
   // The photo's things, looked for once Ask is open on it; the one under the pointer, here or in the row above the words.
-  useAskAreaThingsLook(active && !suppressed && !draftPresent && sampleMergedPixels && !computeCutout ? openDocument : null, readPick);
+  useAskAreaThingsLook(active && !suppressed && !tapLooks && (tapIsAsked || !draftPresent) && sampleMergedPixels && !computeCutout ? openDocument : null, readPick);
   const litThing = useAskAreaLitThing();
   const visible = active && !suppressed && host !== null && openDocument !== null && !underDraft
     && (interactive || displayedMask !== null || shownHoverMask !== null || findingAt !== null || litThing !== null);

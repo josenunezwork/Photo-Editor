@@ -23,11 +23,13 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { AREA_PIXELATE_RE, areaBlurMilliPixelsV1, areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1 } from './regions/areaWords';
 export { areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './regions/areaWords';
+import { LEAVES_AS_IT_IS, sentencesOfMessage, wishesOfMessage } from './messageSentences';
+import { splitLookPlacementV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
 import { asksWhatToWhitenV1 } from './vagueAskReading';
-import { joinSpokenAmountsV1, readLookShareV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
+import { joinSpokenAmountsV1, readLookShareV1, sayAmountOfEachV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
 import { readWhyQuestionV1 } from './whyQuestion';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -266,8 +268,8 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   grain: p1('film-grain', 'grainPermille', 200, 70),
   vignette: p1(K_VG, 'vignettePermille', -350, -120),
   temperature: p1(K_TE, F_TE, 480, 160),
-  exposure: p1(K_EX, F_EX, 350, 120, 'ev'),
-  brightness: p1(K_BC, F_BR, 150, 50),
+  exposure: p1(K_EX, F_EX, 350, 240, 'ev'),
+  brightness: p1(K_BC, F_BR, 150, 100),
   contrast: p1(K_BC, F_CO, 150, 50),
   vibrance: p1(K_VI, F_VI, 250, 80),
   saturation: p1(K_VI, F_SA, 150, 50),
@@ -1130,16 +1132,16 @@ function planPhotoAwareValues(
   }
 
   if (property === 'exposure' && direction > 0) {
-    const wanted = small ? 120 : 350 * boost;
+    const wanted = small ? 240 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
     const studioWhiteLift = singleClause && !small && studio
       && effectiveMedianLuminance < 0.35
       && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
     if (ev >= wanted) return studioWhiteLift ? [opEx(Math.min(wanted, 180 * boost)), opSh(200)] : null;
     if (!singleClause) {
-      return ev >= (small ? 80 : 180)
+      return ev >= (small ? 125 : 180)
         ? [opEx(ev)]
-        : [opBc(Math.max(small ? 75 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
+        : [opBc(Math.max(small ? 120 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
     }
     const out: [OperationKind, Values][] = [];
     if (ev >= 60) out.push(opEx(ev));
@@ -1148,13 +1150,13 @@ function planPhotoAwareValues(
     const bCap = canLiftShadows ? 225 : 280;
     const bScale = canLiftShadows ? 0.65 : 0.8;
     const hiGuard = (stats.safeHighlightByte ?? 0) >= 251 || ev >= 60 ? -8 : 0;
-    out.push(opBc(Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
+    out.push(opBc(Math.max(small ? 125 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
     if (canLiftShadows) out.push(opSh(200));
     return out;
   }
 
   if (property === 'exposure' && direction < 0) {
-    const wanted = -(small ? 120 : 350 * boost);
+    const wanted = -(small ? 240 : 350 * boost);
     const ev = safeNegativeExposureMilliEv(stats.safeShadowByte, wanted);
     if (ev <= wanted) return null;
     return [singleClause ? opBc(Math.max(-360, Math.round(wanted * 0.85))) : opEx(Math.min(-40, ev))];
@@ -2218,17 +2220,13 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is|(?:the )?same (?:again|as (?:that|this|it (?:is|was))))$/u;
-const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
-const GENTLE_TONE_CHAIN = new RegExp(
-  '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
-  + '(?:\\s+and\\s+' + TONE_COMPARATIVE + ')+(?=\\s*(?:$|[.!?,;\\n])|\\s+(?:and|then|but|plus|with)\\b)',
-  'giu',
-);
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
-  const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
-    phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
+  const wishes = wishesOfMessage(text, sentence => splitLocalCreativeAssignmentSubmissionV1(sentence, hasDraftContext), (words, namesItsPlace) => namesItsPlace
+    ? readMarkRemovalRequest(words)?.supported === true || readSubjectBackgroundRequest(words, 'local') !== null || readCropIntentV1(words) !== null || readDenoiseIntentV1(words) !== null || canDraftCreativeAssignmentInRegionV1(splitLookPlacementV1(words)?.look ?? '')
+    : canDraftCreativeAssignmentInRegionV1(words));
+  if (wishes) return wishes;
+  const qualified = sayAmountOfEachV1(readEverydayWishesV1(text));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first, however it is spelled.
   const complains = (words: string) => readPhotoComplaint(repairAskSpellingV1(words).text) !== null;
@@ -2236,6 +2234,8 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
+  const sentences = sentencesOfMessage(text);
+  if (sentences.length > 1) return withoutPraiseV1(sentences.flatMap(sentence => splitCreativeAssignmentSubmissionV1(sentence, hasDraftContext)));
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
     || readCropIntentV1(text)
@@ -2583,7 +2583,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
-    const support = duplicate ? 'needs-clarification' : item.support;
+    // What must stay asks for nothing, so nobody is asked what it means.
+    const support = duplicate ? 'needs-clarification' : item.support === 'needs-clarification' && LEAVES_AS_IT_IS.test(item.wording) ? 'unsupported' : item.support;
     // “Fix” and “remove” can ask the same colour question before the person supplies an area.
     const answersColourQuestion = route === 'local' && autoCorrectionKind(item.wording) === 'colour';
     const previous = clauses.findIndex(clause =>
