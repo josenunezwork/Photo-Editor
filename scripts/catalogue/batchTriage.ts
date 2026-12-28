@@ -406,7 +406,7 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 
 const ANSWER_STYLE = `.answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}.answer button{margin:0;padding:6px 14px;font-weight:600}
 .answer button[aria-pressed=true]{background:var(--action);border-color:var(--action);color:var(--on-action)}.answer button[data-decision=reject][aria-pressed=true]{background:#bd3028;border-color:#99241e;color:#fff}
-.answer-state{font-size:13px;color:var(--muted)}.otherwise{margin-top:9px;font-size:13px}.otherwise summary{cursor:pointer}.otherwise pre{overflow-x:auto;user-select:all;padding:8px;border:1px solid var(--border-strong);border-radius:6px}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
+.answer-state{font-size:13px;color:var(--muted)}.otherwise{margin-top:9px;font-size:13px}.otherwise summary{cursor:pointer;font-size:13px;font-weight:400}.otherwise pre{overflow-x:auto;user-select:all;padding:8px;border:1px solid var(--border-strong);border-radius:6px}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}
 #answers p{margin:0 0 6px}#answers code{display:block;margin:6px 0;padding:8px;background:var(--subtle);border-radius:4px;overflow-wrap:anywhere;user-select:all}
 `;
 const ANSWER_BAR = `<section id="answers" aria-label="Your answers" hidden><p id="answers-count" aria-live="polite"></p><button type="button" class="export-action" id="save-answers">Save answers</button><div id="answers-next" hidden><p>Your answers are in your downloads. To record them, run:</p><code id="answers-command"></code></div></section>

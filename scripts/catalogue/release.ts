@@ -1010,7 +1010,8 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
             const releasing = report().filter(row => row.status === 'released').map(row => row.source);
             const readings = await readPeople([...pieces, ...[...photos.map(({ source }) => source), ...releasing].map(source => ({ path: at(source), sha256: digests.get(source)! }))]);
             const alone = (path: string) => { const reading = readings.get(path); return reading !== undefined && decisiveReading(reading) && reading.verdict !== 'person'; };
-            return new Set(photos.filter(({ source, piece }) => alone(at(source)) && alone(piece)).map(({ source }) => source));
+            // In the piece the larger model's own no is enough: a mask beside the product is fur there more often than hair.
+            return new Set(photos.filter(({ source, piece }) => alone(at(source)) && (alone(piece) || readings.get(piece)?.samSeesPerson === false)).map(({ source }) => source));
           },
           method: part => ports.method({ method: invocation.method, input, ...part, catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...baselineOption }) });
         if (accepted.firsts.size) first = { summary: first?.summary ?? { asked: 0, shown: 0 }, shown: new Map([...first?.shown ?? [], ...accepted.firsts]) };

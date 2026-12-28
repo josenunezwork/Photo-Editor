@@ -72,13 +72,14 @@ it('gives no picture of somebody found only in the piece that would be cut out',
   expect(rowOf(report, 'mug.png').draft?.stage).toBe('prepare');
 });
 
-it('keeps the picture a person accepted when another version of the tool would draw another one', async () => {
-  const { out, run, remake, method } = await shop(), before = rowOf(await run(), 'mug.png');
+it('packages the picture a person accepted, and keeps it when another version of the tool would draw another one', async () => {
+  const { root, out, run, remake, method } = await shop(), before = rowOf(await run(), 'mug.png');
   await recordReleaseDecisions(out, [{ source: 'mug.png', decision: 'accept', sourceSha256: before.sourceSha256, pictures: before.draft!.outputs.map(({ sha256 }) => sha256), decidedAt: '2026-01-01T00:00:00.000Z' }], 'named');
   remake('later');
   const after = rowOf(await run('two'), 'mug.png');
   expect(after).toMatchObject({ status: 'held', draft: before.draft });
   expect(await readFile(join(out, after.draft!.outputs[0]!.path), 'utf8')).toBe('first mug.png');
+  expect(await packageCatalogueRelease({ release: out, dir: join(root, 'package') })).toMatchObject({ packagedPhotos: 2, byRoute: { prepare: 1, 'first-outline': 1 } });
   expect(method.mock.calls.filter(([{ draftsOnly }]) => draftsOnly)).toHaveLength(1);
 });
 

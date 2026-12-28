@@ -49,7 +49,7 @@ async function readJson(folder: string, name: string): Promise<unknown> {
   return JSON.parse((await batchRead(join(folder, name), 64 * 1024 ** 2)).toString('utf8'));
 }
 
-const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline', 'second-outline': 'Method with a second on-device outline', 'first-outline': 'the first thing the outline finder names' } as const;
+const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline', 'second-outline': 'Method with a second on-device outline', 'first-outline': 'a first guess at the product' } as const;
 
 function action(row: ReleaseReviewRow, shown = false): string {
   if (row.status === 'held') return shown ? 'Held: not released. The picture is from Show the Product' : row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
