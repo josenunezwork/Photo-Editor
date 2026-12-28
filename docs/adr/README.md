@@ -485,3 +485,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2163 | [Sky opens on Clear](2163-sky-opens-on-clear.md) |
 | 2164 | [A cutout with a ragged or torn edge is held](2164-a-cutout-with-a-ragged-or-torn-edge-is-held.md) |
 | 2165 | [A held photo comes with a first cut-out](2165-a-held-photo-comes-with-a-first-cut-out.md) |
+| 2167 | [A cut-out is drawn on the photo's own edge at full size](2167-a-cut-out-is-drawn-on-the-photos-own-edge-at-full-size.md) |
