@@ -16,6 +16,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { AdjustPanel } from './AdjustPanel';
+import { updateLayer } from '@/model/Document';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './adjust/saveLookCopy';
 
 
@@ -158,6 +159,30 @@ describe('AdjustPanel effect stack', () => {
     fireEvent.click(staleSubmit as HTMLButtonElement);
     expect(useEditorStore.getState().customPresets).toHaveLength(beforeCount);
     expect(screen.queryByRole('dialog', { name: 'Save Look' })).toBeNull();
+  });
+
+  it('leaves a masked adjustment out of a new look until it is ticked, and keeps the strength of a fainter layer', () => {
+    renderEffectStack();
+    const photo = useEditorStore.getState().document!.activeLayerId!;
+    act(() => {
+      const { addAdjustmentLayer, setLayerOpacity, setActiveLayer } = useEditorStore.getState();
+      addAdjustmentLayer('exposure');
+      const { document } = useEditorStore.getState();
+      // A mask of its own needs the canvas; the look reads only that there is one.
+      useEditorStore.setState({ document: updateLayer(document!, document!.activeLayerId!, (layer) => ({ ...layer, hasMask: true, maskEnabled: true })) });
+      setActiveLayer(photo);
+      addAdjustmentLayer('vibrance');
+      setLayerOpacity(useEditorStore.getState().document!.activeLayerId!, 0.5);
+      setActiveLayer(photo);
+    });
+
+    fireEvent.click(button('Save 4 effects as a look'));
+    const dialog = screen.getByRole('dialog', { name: 'Save Look' });
+    expect(dialog.textContent).toContain(lookChosenCount(3));
+    fireEvent.click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    const { nodes } = useEditorStore.getState().customPresets.at(-1)!;
+    expect(nodes.map(({ type }) => type)).not.toContain('exposure');
+    expect(nodes.filter(({ type }) => type === 'vibrance').map(({ opacity }) => opacity ?? 1)).toEqual([1, 0.5]);
   });
 
   it('discards a numeric effect draft when the same node IDs move to another document', () => {
