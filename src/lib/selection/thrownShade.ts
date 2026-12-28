@@ -19,17 +19,23 @@ const TINT = 0.07, TINT_BY_DARK = 0.45, TINT_OF_GROUND = 0.5;
 /** A ground is colored where a color lies so far off its mean; shade on it is no grayer than by so much, and so much more for each step of darkness, up to the darkness where the photo no longer tells. */
 const COLORED = 0.12, GRAYER = 0.045, GRAYER_BY_DARK = 0.06, TELLS = 1.5;
 /** Half the thickness of the thinnest shade taken off, and the least of it, in cells of the grid at its full size. */
-const THIN = 1, LEAST = 60;
+const THIN = 1, LEAST = 30;
 /** A cable in the shade: narrower than this many cells, and of another tint by so much than the shade on both its sides, as logarithms. */
-const CABLE = 9, OTHER_TINT = 0.15;
+const CABLE = 9, OTHER_TINT = 0.15, SHADED = 0.1, CABLE_LEAST = 600;
 /** Least share of a patch that must read as shade, and how dark it is in the middle at least. */
 const READS = 0.8, LEAST_DARK = 0.14;
 /** Its outer line changes over four cells by no more than this share of how much darker than the ground it gets, where a thing changes at once; and its inner one by so many levels, and so many times as much. */
-const SOFT = 0.25, LEAST_SHARP = 10, SHARPER = 0.5;
+const SOFT = 0.45, LEAST_SHARP = 10, SHARPER = 0.5;
 /** How deep in a patch that cannot be shade a place is surely thing, in cells; how large such a patch is beside the largest, and all of them in the mark, at least; and how far off the mark the ground is sure, as a share of the photo. */
 const DEEP = 8, SURE_PIECE = 0.15, LEAST_THING = 0.04, WELL_OFF = 0.03, THICK = 0.42, THICKER = 0.75;
 /** A piece that only shade held to the thing is smaller than this share of it. */
 const CRUMB = 0.05;
+/** Shade starts where the thing stands: a patch that ends higher than this share of the mark's height above its foot is none. */
+const AT_FOOT = 0.3;
+/** Shade lies beside a thing and has ground round it: a patch with less of that than this share of its line to the thing is a pale part of it. */
+const GROUND_ROUND = 0.25;
+/** How far from a patch the thin ends of it go too, and half the width of what is thin, in cells. */
+const ENDS = 24, NARROW = 6;
 /** Half the width of a thread of shade that is left along the line, in cells. */
 const THREAD = 2;
 /** Half the width of the widest bite that is looked for in the mark, as a share of the photo. */
@@ -112,7 +118,7 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
   // How the photo changes over four cells, and what in the mark may be shade.
   const step = new Uint8Array(n), shade = new Uint8Array(n), darker = new Uint8Array(n), closed = new Uint8Array(n), dark = new Float32Array(n);
   const away = Math.round(UPRIGHT * 2 * Math.max(w, h)) * w;
-  let area = 0;
+  let area = 0, top = h, foot = 0;
   for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
     const i = y * w + x;
     let across = 0, down = 0;
@@ -122,7 +128,7 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     }
     step[i] = Math.min(255, Math.sqrt(across + down) / 2);
     if (!off[i]) continue;
-    area += mark[i]!;
+    if (mark[i]) { area += 1; top = Math.min(top, y); foot = y; }
     const g = [readGround(i, 0), readGround(i, 1), readGround(i, 2)] as const, less = [logOf(rgb[i * 3]!) - g[0], logOf(rgb[i * 3 + 1]!) - g[1], logOf(rgb[i * 3 + 2]!) - g[2]] as const, mean = (less[0] + less[1] + less[2]) / 3, middle = (g[0] + g[1] + g[2]) / 3;
     dark[i] = -mean;
     // Where the table ends and the wall begins, both are read as one: lighter than the ground is what is lighter than either.
@@ -139,15 +145,21 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     closed[i] = Number((mark[i] === 1 ? darker[i] === 0 : filled[i] === 1) || (grayer && dark[i]! < TELLS));
   }
   // A cable that runs through the shade may be as dark as it, but keeps its own tint.
+  let cable: Uint8Array = new Uint8Array(n);
   const span = Math.max(3, Math.round(CABLE * cells)), tint = (i: number, c: number): number => logOf(rgb[i * 3 + c]!) - logOf(rgb[i * 3 + 1]!);
+  const inShade = (i: number, d: number): boolean => dark[i - d]! > SHADED && dark[i + d]! > SHADED;
   const ownTint = (i: number, d: number): boolean => {
     for (let c = 0; c < 3; c += 2) { const here = tint(i, c), a = here - tint(i - d, c), b = here - tint(i + d, c); if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > OTHER_TINT) return true; }
     return false;
   };
   for (let y = span; y < h - span; y += 1) for (let x = span; x < w - span; x += 1) {
     const i = y * w + x;
-    if (mark[i] && shade[i] && (ownTint(i, span) || ownTint(i, span * w))) closed[i] = 1;
+    if (mark[i] && shade[i] && [span, span * w].some(d => inShade(i, d) && ownTint(i, d))) cable[i] = 1;
   }
+  // Whole again where its tint is not to be told for a few cells. No cable is a speck.
+  cable = squareMost(squareMost(cable, w, h, 4, 1), w, h, 3, 0);
+  for (const piece of pieces(cable, w, h)) if (piece.length < CABLE_LEAST * cells * cells) for (const i of piece) cable[i] = 0;
+  for (let i = 0; i < n; i += 1) if (cable[i] && mark[i]) closed[i] = 1;
   // Sure of the thing is only what lies deep in a patch that cannot be shade; sure of the ground what lies well off the mark.
   const deep = Math.max(3, Math.round(DEEP * cells)), sure = squareMost(mark.map((on, i) => on && !shade[i] ? 1 : 0), w, h, deep, 0);
   const thing = new Uint8Array(n), found = pieces(sure, w, h);
@@ -212,14 +224,14 @@ export function withoutThrownShade(alpha: Uint8Array, width: number, height: num
     }
     const soft = quantile(outer, 0.5), sharp = quantile(inner, 0.5), deepest = quantile(patch.map(i => Math.sqrt([0, 1, 2].reduce((sum, c) => sum + (levelOf(readGround(i, c)) - rgb[i * 3 + c]!) ** 2, 0))), 0.75);
     if (patch.length < LEAST * cells * cells || !outer.length || !inner.length || reads < patch.length * READS || quantile(patch.map(i => dark[i]!), 0.5) < LEAST_DARK) continue;
-    if (soft > deepest * SOFT) continue;
-    if (sharp < Math.max(LEAST_SHARP, soft * SHARPER)) { doubtful = true; continue; }
+    if (soft > deepest * SOFT || Math.floor(patch.reduce((most, i) => Math.max(most, i), 0) / w) < foot - (foot - top) * AT_FOOT) continue;
+    if (sharp < Math.max(LEAST_SHARP, soft * SHARPER) || outer.length < inner.length * GROUND_ROUND) { doubtful = true; continue; }
     any = true;
     for (const i of patch) gone[i] = 1;
   }
   if (!any) return doubtful ? { alpha, doubtful } : null;
   // What lies between the patch and the ground goes with it, and so does what hung on the thing by the shade alone.
-  const near = squareMost(gone, w, h, 3, 1), cut = near.map((on, i) => on && (flows[i] === 1 || !mark[i]) ? 1 : 0);
+  const near = squareMost(gone, w, h, 3, 1), ends = squareMost(gone, w, h, ENDS, 1), cables = squareMost(cable, w, h, NARROW, 1), wide = squareMost(squareMost(mark, w, h, NARROW, 0), w, h, NARROW, 1), cut = near.map((on, i) => (on || (ends[i] && !wide[i] && !cables[i])) && (flows[i] === 1 || !mark[i]) ? 1 : 0);
   // So does a thread of it along the line, but no cable.
   const beside = squareMost(gone, w, h, THREAD * 4, 1), rest = mark.map((on, i) => on && !cut[i] ? 1 : 0), firm = squareMost(squareMost(rest, w, h, THREAD, 0), w, h, THREAD, 1);
   for (let i = 0; i < n; i += 1) if (beside[i] && rest[i] && !firm[i] && !closed[i]) cut[i] = 1;
