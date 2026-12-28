@@ -283,7 +283,7 @@ export interface AskToolOffer {
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
-  const windows = last ? [] : windowsWishedFor(commands, typed);
+  const windows = windowsWishedFor(commands, typed);
   if (windows.length > 0) return { commands: windows, words: new Map(windows.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true };
   const offer = readToolOffer(commands, left, typed, drafted, last);
   // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
