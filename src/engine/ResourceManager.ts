@@ -233,8 +233,10 @@ export class ResourceManager {
     this.documentPageResources.clear();
   }
 
-  /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
-  /** `goesOn` is asked before each strip: false leaves the layer loaded and answers false, so a write nobody waits for makes way at once. */
+  /**
+   * Publishes a cold page only after its local write completes; a failed write leaves the texture intact. `goesOn` is asked
+   * before each strip: false leaves the layer loaded and answers false, so a write nobody waits for makes way at once.
+   */
   async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0, goesOn: () => boolean = () => true): Promise<boolean> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const resource = this.resources.get(id);
