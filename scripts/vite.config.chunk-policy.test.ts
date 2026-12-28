@@ -3237,7 +3237,7 @@ describe('project record and the project page sections of wave 1', () => {
 });
 
 describe('the project page sections of wave 2', () => {
-  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
+  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'walkKeeps.ts', 'walkKeepPorts.ts', 'walkView.ts', 'walkViews.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
     .map(file => `src/ui/projects/first-row/${file}`);
   // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
   const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',

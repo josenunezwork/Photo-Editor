@@ -1515,7 +1515,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
   ...[
-    'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
+    'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'walkKeeps.ts', 'walkKeepPorts.ts', 'walkView.ts', 'walkViews.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/first-row/${file}` as const })),
   // The one writer of a person's answers about held photos: the need-you row and Full Review, both in this chunk, call it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/decide/' },
