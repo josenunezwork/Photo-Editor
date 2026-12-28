@@ -8,7 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentShowsUnsaved } from '@/ui/projects/projectCollectionSaveState';
-import { detachedProjectPhotos } from '@/ui/projects/projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 
@@ -163,6 +163,26 @@ describe('reverting', () => {
     expect(projectSessionHasUnsavedEdit(project.documents[0]!, session())).toBe(true);
     store().redo();
     expect(documentShowsUnsaved(store().dirty, store().document, true, [project])).toBe(false);
+  });
+
+  it('follows the project to another version behind the project page, and Undo returns the photo that was there', async () => {
+    const { document, project } = openProjectPhoto();
+    const ref = { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'head-0', fidelity: 'editable' }, revisionAtAdd: 0 };
+    useLibraryStore.setState({ projects: [{ ...project, documents: [ref] } as LibraryProject] });
+    useEditorStore.setState({ hubOpen: true });
+    await run();
+    expect(store().document).toBe(document);
+    showToast.mockReset();
+    await revertToSaved({ compositorRef: { current: compositor }, showToast, editorReady: () => true, editIsActive: () => false,
+      deferHeavyWork: async (_label, work) => { await work(); }, follow: { projectId: 'project', photoId: 'ref', quiet: true,
+        link: (now, { id, createdAt }, photo) => { rememberProjectDocumentLink(now.id, projectDocumentLink(id, photo, now.revision, createdAt), false); } } });
+    expect(io.loadedVersion).toBe('head-0');
+    expect(store().document!.layers[0]!.name).toBe('Saved layer');
+    expect(getProjectDocumentLink(document.id)?.head?.tileDocumentId).toBe('head-0');
+    expect(documentShowsUnsaved(store().dirty, store().document, false, useLibraryStore.getState().projects)).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+    store().undo();
+    expect(store().document!.layers.map(({ id }) => id)).toEqual(document.layers.map(({ id }) => id));
   });
 
   it('says so when the saved version holds an adjustment that lost its area', async () => {

@@ -14,6 +14,14 @@ import { detachedProjectPhotos, getProjectDocumentLink, observeLocalProjectWrite
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 let observingPhotoHistory = false;
+/** The link a photo had before a save gave it a newer one: an Undo of that save goes back to it. */
+const linkBeforeSave = new WeakMap<ProjectDocumentLink, ProjectDocumentLink>();
+
+function earlierLink(link: ProjectDocumentLink, project: LibraryProject, ref: LibraryDocumentRef): ProjectDocumentLink | undefined {
+  let earlier = linkBeforeSave.get(link);
+  while (earlier && !(earlier.head && earlier.projectCreatedAt === project.createdAt && matchesProjectPhotoHead(ref, earlier.head))) earlier = linkBeforeSave.get(earlier);
+  return earlier;
+}
 
 function syncPhotoPresence(): void {
   const { tabs, activeTabId, transitioning, automationIsolation, automationLease } = useDocumentTabsStore.getState();
@@ -52,6 +60,7 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
       if (state.document?.id !== previous.document?.id) syncPhotoPresence();
     });
     observingPhotoHistory = true;
+    void import('./openPhotoFollowsProject').then(({ observeOpenPhotosFollowProject }) => observeOpenPhotosFollowProject(), () => undefined);
   }
   syncPhotoPresence();
 }
@@ -71,10 +80,18 @@ export function recordProjectDocumentCommit(
     if (kind === 'restore' && !projectDocumentMatchesOpenHead(document, project, ref)) {
       const receipt = readProjectCollectionSaveReceipt(document, project.id, ref.id);
       // Undo can return to edits that were never captured in the restored head.
-      if (!receipt || !matchesProjectPhotoHead(ref, { tileDocumentId: receipt.tileDocumentId })) return;
+      if (!receipt || !matchesProjectPhotoHead(ref, { tileDocumentId: receipt.tileDocumentId })) {
+        // They were made on this very version, before the save that was undone, so they can be saved over it again.
+        const earlier = earlierLink(link, project, ref);
+        if (earlier) links.set(document.id, earlier);
+        if (earlier) useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
+        return;
+      }
     }
     rememberProjectDocumentLink(document.id, { ...projectDocumentLink(project.id, ref, document.revision, project.createdAt),
       projectName: project.name }, false);
+    const saved = links.get(document.id);
+    if (saved && kind === 'capture') linkBeforeSave.set(saved, link);
   }
   if (kind === 'capture' && ref.source.kind === 'snapshot' && ref.source.fidelity) {
     recordProjectCollectionSave(document, {

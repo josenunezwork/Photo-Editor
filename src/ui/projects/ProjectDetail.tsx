@@ -2230,7 +2230,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (!mayRestore()) return { status: 'retired' };
       if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
-      return outcome;
+      return await import('./openPhotoFollowsProject').then(m => m.followProjectPhotos(projectId, new Set([target.ref.id]))).then(() => outcome, () => outcome);
     } catch {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
       return { status: 'unconfirmed' };
