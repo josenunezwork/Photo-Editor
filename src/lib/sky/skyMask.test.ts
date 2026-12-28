@@ -761,7 +761,8 @@ describe('Sky moods', () => {
       return admitSkyMoodKeep({ beforeDocument: photo.base, plan: plan75(photo), historyBytes: 0 }).admitted;
     };
     expect(admits(6000, 4000)).toBe(true);
-    expect(admits(9000, 6000)).toBe(false);
+    // 18 bytes a pixel of 1 GiB: 8 for the photo, 4 for each of the two masks, 1 for each mask that Undo keeps.
+    expect(admits(10000, 7000)).toBe(false);
   });
 
   it.each([[0, 0, 0], [255, 255, 255], [255, 120, 0]] as const)('gives numbers the adjustments can use for a sky of %i, %i, %i', (...color) => {
