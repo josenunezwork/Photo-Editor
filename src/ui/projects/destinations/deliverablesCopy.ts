@@ -99,11 +99,12 @@ export const DELIVERABLES_COPY = {
     heading: 'Add a destination',
     intro: 'Pick the closest one and change anything. Then export your photos to it here, or to several at once. These are common starting sizes, not a site’s own rules.',
     names: {
-      shop: 'Web Shop', marketplace: 'Marketplace', 'social-tall': 'Social Portrait', 'social-square': 'Social Square', email: 'Email', full: 'Full Size',
+      shop: 'Web Shop', marketplace: 'Marketplace', etsy: 'Etsy', 'social-tall': 'Social Portrait', 'social-square': 'Social Square', email: 'Email', full: 'Full Size',
     } satisfies Record<DestinationStarterId, string>,
     help: {
       shop: 'Large squares on white.',
       marketplace: 'Squares on white. Check your marketplace’s rules.',
+      etsy: 'Wide pictures on white. A commonly used size; check Etsy’s own advice.',
       'social-tall': 'Tall posts, the whole photo in view.',
       'social-square': 'Square posts, the whole photo in view.',
       email: 'Small files that send easily.',

@@ -1312,6 +1312,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/destinationSettings.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/preflight.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/deliveryReport.ts' },
+  { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/shopList.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/ProjectDeliverables.tsx' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliverablesCopy.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliveryReports.ts' },

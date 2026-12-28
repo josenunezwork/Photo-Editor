@@ -4,10 +4,13 @@ import { Check, CircleAlert, Clock, MinusCircle } from 'lucide-react';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
 import { countOutcome, deliveryReportCsv, deliveryReportText, type ReportOutcome, type ReportSection, type ReportWords } from '@/lib/library/deliverables/deliveryReport';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DELIVERABLES_COPY } from '@/ui/projects/destinations/deliverablesCopy';
 import type { ShownDeliveryReport } from '@/ui/projects/destinations/deliveryReports';
+import { ShopListDialog } from './ShopListDialog';
+import { SHOP_LIST_COPY } from './shopListCopy';
 
 const COPY = DELIVERABLES_COPY.report;
 const WORDS: ReportWords = { title: COPY.of, when: at => exactTimeText(at), where: COPY.where, outcome: COPY.outcome, columns: COPY.columns };
@@ -41,7 +44,8 @@ function Outcome({ section, outcome }: { section: ReportSection; outcome: Report
   </div>;
 }
 
-export function DeliveryReportView({ report }: { report: ShownDeliveryReport }) {
+export function DeliveryReportView({ report, documents }: { report: ShownDeliveryReport; documents: readonly LibraryDocumentRef[] }) {
+  const [listing, setListing] = useState<ReportSection | null>(null);
   return <div className="h-full overflow-y-auto pr-1" data-delivery-report="true">
     <div className="flex items-start gap-3">
       <p className="min-w-0 flex-1 text-[12px] leading-5 text-secondary">{exactTimeText(report.at)}. {COPY.memory}</p>
@@ -50,9 +54,11 @@ export function DeliveryReportView({ report }: { report: ShownDeliveryReport }) 
     </div>
     {report.unnoted ? <p role="alert" className="mt-2 rounded-panel bg-warn-surface px-3 py-2 text-[12px] text-primary">{COPY.unnoted}</p> : null}
     {report.sections.map(section => <section key={section.destinationId} className="mt-3 border-t border-hairline pt-3">
-      <h3 className="text-[13px] font-semibold text-primary">{section.name}</h3>
+      <div className="flex items-center gap-3"><h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary">{section.name}</h3>
+        {countOutcome(section, 'exported') > 0 ? <button type="button" className={BUTTON_SECONDARY} onClick={() => setListing(section)}>{SHOP_LIST_COPY.open}</button> : null}</div>
       <p className="text-[12px] leading-5 text-secondary">{COPY.where(countOutcome(section, 'exported'), report.via, report.folderName)}{section.note ? ` ${section.note}` : ''}</p>
       {(['problem', 'not-reached', 'exported', 'left-out'] as const).map(outcome => <Outcome key={outcome} section={section} outcome={outcome} />)}
     </section>)}
+    {listing ? <ShopListDialog section={listing} projectName={report.projectName} documents={documents} onClose={() => setListing(null)} /> : null}
   </div>;
 }
