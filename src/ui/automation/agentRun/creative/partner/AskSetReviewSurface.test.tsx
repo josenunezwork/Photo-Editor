@@ -284,9 +284,9 @@ describe('AskSetReviewSurface', () => {
     expect(onOpenEngine).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['match the others to this one', 'make them all look the same'])('says of “%s” that a project does it here, not that the engine is missing', (engineStepWords) => {
+  it.each([['match the others to this one', 'match it to this one'], ['make them all look the same', 'make it look the same'], ['match the light of all photos', 'match the light of all photos']])('says of “%s” that a project does it here, not that the engine is missing', (originalText, engineStepWords) => {
     const base = makeView();
-    render(<AskSetReviewSurface {...surfaceProps(makeView({ intent: { ...base.intent!, engineStepWords }, tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null, note: '' })) }))} />);
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ intent: { ...base.intent!, originalText, engineStepWords }, tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null, note: '' })) }))} />);
     expect(screen.getByText(ASK_SET_REVIEW_COPY.matchedInProject)).toBeTruthy();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toBeNull();
   });

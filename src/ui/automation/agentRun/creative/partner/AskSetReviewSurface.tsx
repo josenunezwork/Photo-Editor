@@ -43,7 +43,7 @@ import { AskTip } from './AskTip';
 import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_UNDO_ALL_COPY as UNDO_ALL_COPY } from './askSetKeepAllBatch';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineMissing, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine, isWishForOneSet } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import { ASK_SET_TILE_CONTROL_SELECTOR } from './askSetTileKeys';
@@ -2145,7 +2145,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
               {COPY.engineSharing}
-            </> : askSetEngineMissing(engineWords)}</p>
+            </> : isWishForOneSet(view.intent!.originalText) ? COPY.matchedInProject : COPY.engineUnavailableInBuild}</p>
             {canReviewEngine && !nothingToRun ? <>
               <p className="text-[11px] text-secondary">
                 {formattedEngineCost === null
