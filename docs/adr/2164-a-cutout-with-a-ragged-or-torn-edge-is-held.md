@@ -23,3 +23,6 @@ Saved Looks were proven without this check, so the change is declared as an `ide
 its samples once more before it runs again.
 
 Pieces left over with a clean edge, and a stump of cord, are not found by this and are still called ready.
+
+The check runs in the worker that runs a Look over a project. Workers are built as one file, so nothing in it can load
+later: its limit goes from 410 kB to 412 kB (411.08 kB measured).
