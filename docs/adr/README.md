@@ -482,3 +482,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2160 | [The install JavaScript ceiling is 2,680 kB](2160-the-install-javascript-ceiling-is-2-680-kb.md) |
 | 2161 | [Ask shows a free tool before the paid way, and the windows only a person opens](2161-ask-shows-a-free-tool-before-the-paid-way-and-the-windows.md) |
 | 2162 | [A photo is asked for a logo when its folder shares none](2162-a-photo-is-asked-for-a-logo-when-its-folder-shares-none.md) |
+| 2163 | [Sky opens on Clear](2163-sky-opens-on-clear.md) |
