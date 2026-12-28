@@ -5,6 +5,7 @@ import { isPhotoBackdropRequest } from '@/lib/command/recentToolWords';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { namedLayerCommands, readLayerCommandId } from '@/lib/command/layerNames';
+import { readNamedTakeBack } from '@/lib/command/steps/namedTakeBack';
 import { readTextLayerEdits } from '@/lib/command/values/textLayerWishes';
 import { forgetOfferedCommand, lastCommand, rememberOfferedCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
 import type { Document } from '@/model/Document';
@@ -33,6 +34,13 @@ export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: 
   return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
 }
 
+/** "Put the stranger back" names a step. Where none answers to the name, Undo would take back another one. */
+export function withoutOtherUndo<T extends AskToolOffer | null>(offer: T, words: string): T {
+  if (!offer?.commands.some(command => UNDO.test(command.id)) || !readNamedTakeBack(words)) return offer;
+  return { ...offer, commands: offer.commands.filter(command => !UNDO.test(command.id)) };
+}
+const UNDO = /^editor\.edit\.(?:undo|step-back\w*)$/u;
+
 /** Buttons that account for every part of the sentence answer it; only without them (null) does Ask ask back. */
 export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: string | null | undefined, commands: readonly PaletteCommand[], words: string, last: PressedCommand | null): AskToolOffer | null {
   const asksBack = view.decision?.kind === 'clarification';
@@ -43,7 +51,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   // A command pressed here or in a menu may have made something to undo.
   const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
   if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || notUnderstood || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
-  const offer = readAskToolOffer(commands, [words], words, false, last);
+  const offer = withoutOtherUndo(readAskToolOffer(commands, [words], words, false, last), words);
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
   if (needsArea && (

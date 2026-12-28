@@ -3,7 +3,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { pushCommand } from '@/state/history';
 import type { PaletteCommand } from './commandPaletteCore';
-import { forgetOfferedCommand, forgetPressedCommands, pressedCommandFor, readCommandFollowUp, rememberOfferedCommand, rememberPressedCommand } from './commandFollowUp';
+import { endOpenPresses, forgetOfferedCommand, forgetPressedCommands, pressedCommandFor, readCommandFollowUp, readStepsByTurn, rememberOfferedCommand, rememberPressedCommand } from './commandFollowUp';
 
 const command = (group: string, title: string): PaletteCommand => ({ id: title, group, title, enabled: true, run: () => undefined });
 const left = command('Image', 'Rotate 90° CCW'), right = command('Image', 'Rotate 90° CW'), flip = command('Image', 'Flip Horizontal');
@@ -53,4 +53,25 @@ it('finds the opposite command by its name, and leaves a wish of its own alone',
   expect(read('once more')?.commands).toEqual([left]);
   expect(read('the other way')).toEqual({ commands: [right], words: 'rotate 90 degrees right' });
   expect(read('make the sky blue')).toBeNull();
+});
+
+it('tells each message what its presses made, and gives a cancelled window no later step', () => {
+  useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Photo'));
+  useEditorStore.getState().clearHistory();
+  const read = (turnKey: string) => { const { document, history } = useEditorStore.getState(); return readStepsByTurn(document!.id, history.undoStack, history.redoStack).get(turnKey); };
+  rememberPressedCommand(flip, 'flip it', { turnKey: 'one', wishes: 2 });
+  expect(read('one')).toBeUndefined();
+  addStep('Flip Horizontal');
+  expect(read('one')).toMatchObject({ standing: [{ label: 'Flip Horizontal' }], done: 1, wishes: 2 });
+  useEditorStore.getState().undo();
+  expect(read('one')).toMatchObject({ standing: [], undone: [{ label: 'Flip Horizontal' }], done: 0 });
+  useEditorStore.getState().redo();
+  expect(read('one')?.standing).toHaveLength(1);
+  rememberPressedCommand(left, 'restore it', { turnKey: 'two', wishes: 1 });
+  endOpenPresses();
+  addStep('Paint');
+  expect(read('two')).toBeUndefined();
+  // Out of Undo and out of Redo while it stood: whether it is on the photo cannot be known.
+  useEditorStore.getState().clearHistory();
+  expect(read('one')).toMatchObject({ standing: [], undone: [], unknown: true });
 });

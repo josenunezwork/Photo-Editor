@@ -16,6 +16,7 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
    you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
    the right", "half of that", "back to how it was". Saying "change it back" or "I liked it before" drops an open draft
    or undoes the last step, while "too much" lowers a step's strength by half.
+   "Put the stranger back" or "undo the flip" finds that step by its name; if later steps have to go too, Ask names them and waits for **Go Back**.
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -147,7 +148,7 @@ me".
 
 ## Your earlier requests
 
-Earlier requests stand above the box with what became of them: Kept, Draft or Discarded. **Ask Again** puts the words
+Earlier requests stand above the box with what became of them: Kept, Draft or Discarded, and Done for what a button, a window or a click did. **Ask Again** puts the words
 back into the box. The Up arrow in an empty box does the same with your last request. **Clear Steps** tidies the list;
 kept changes stay in the photo. In a project, the words are still there the next time you open the photo.
 
