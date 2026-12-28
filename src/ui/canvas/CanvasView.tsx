@@ -140,11 +140,13 @@ import {
   engineDegradedState,
   engineErrorPresentation,
   engineResumedAtCheckpointNotice,
+  engineStepsLostNotice,
   engineFailureState,
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
+import { dropLostSteps } from './contextRestoreLostSteps';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -2500,6 +2502,16 @@ export function CanvasView() {
     try {
       const compositor = new Compositor(canvas); pendingCompositor = compositor;
       noteEngineCanvas(compositor, canvas);
+      compositor.resources.readPhotoLayerIds = () => [...documentTabsRef.current.map((tab) => tab.session?.document), useEditorStore.getState().document]
+        .flatMap((photo) => photo?.layers.map((layer) => layer.id) ?? []);
+      const dropStepsWithoutCopies = () => dropLostSteps(compositor.resources, () => ({
+        tabs: documentTabsRef.current,
+        activeTabId: activeDocumentTabIdRef.current,
+        activeSession: useEditorStore.getState().captureDocumentSession(),
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      }));
+      let resumedNotice: string | null = null;
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
@@ -2530,7 +2542,7 @@ export function CanvasView() {
         });
         if (outcome.kind !== 'none') {
           exactContextRestore = true;
-          if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+          if (outcome.kind === 'checkpoint') resumedNotice = engineResumedAtCheckpointNotice(outcome.undoCleared);
         }
       }
       // Tabs no checkpoint covers yet (opened moments ago) are rebuilt from what
@@ -2702,6 +2714,11 @@ export function CanvasView() {
         },
       }); };
       if (restoreSettled) publishBridge();
+      if (restoreSettled && exactContextRestore) {
+        // Only now: a step lets go of its copies through the bridge.
+        if (dropStepsWithoutCopies()) resumedNotice = engineStepsLostNotice(resumedNotice !== null);
+        if (resumedNotice !== null) contextRestoreNoticeRef.current?.(resumedNotice);
+      }
       if (reopening && contextReopen) {
         // Only this restore may settle it: a later loss, teardown or new context
         // replaces pendingCompositor and the late result is dropped.
@@ -2715,6 +2732,7 @@ export function CanvasView() {
             compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge(); dirtyRef.current = true;
             transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+            if (outcome.kind === 'reopened' && dropStepsWithoutCopies()) contextRestoreNoticeRef.current?.(engineStepsLostNotice(outcome.resumedAtCheckpoint));
           } else {
             setEngineError(engineDegradedState());
           }

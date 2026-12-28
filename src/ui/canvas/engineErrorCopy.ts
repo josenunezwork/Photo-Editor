@@ -60,6 +60,12 @@ export const ENGINE_RESUMED_WITHOUT_UNDO_NOTICE = 'The photo display was reset, 
 export function engineResumedAtCheckpointNotice(undoCleared: boolean): string {
   return undoCleared ? ENGINE_RESUMED_WITHOUT_UNDO_NOTICE : ENGINE_RESUMED_AT_CHECKPOINT_NOTICE;
 }
+/** The photo is whole, but the copies some steps need for Undo did not come back. */
+export function engineStepsLostNotice(resumedAtCheckpoint: boolean): string {
+  return resumedAtCheckpoint
+    ? 'The photo display was reset, so your last few seconds of edits were undone, and some older steps can no longer be undone.'
+    : 'The photo display was reset, and your photo is as you left it, but some older steps can no longer be undone.';
+}
 export const ENGINE_IDLE_CLEANUP_BODY = 'The editor could not free unused display memory. You can keep editing. Save your work and reload if the editor slows down.';
 
 const ENGINE_ERROR_PRESENTATION: Record<EngineErrorKind, EngineErrorPresentation> = {
