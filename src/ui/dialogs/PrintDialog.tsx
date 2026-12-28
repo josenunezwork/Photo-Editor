@@ -3,8 +3,8 @@ import { Check, FileDown, Printer, RectangleHorizontal, RectangleVertical, Rotat
 
 import { downloadBlob, stripExportExtension } from '@/lib/export/exportFormats';
 import {
-  defaultPrintOrientation, formatPhysicalSize, loadLastPrintChoice, maxMarginMm, saveLastPrintChoice, unitToMm,
-  type PrintFitMode, type PrintOrientation, type PrintUnit,
+  defaultPrintOrientation, formatPhysicalSize, loadLastPrintChoice, maxMarginMm, paperMadeFor, saveLastPrintChoice, unitToMm,
+  type PrintFitMode, type PrintLastUsed, type PrintOrientation, type PrintUnit,
 } from '@/lib/export/printLayout';
 import {
   computePrintDocumentPlan, CONTACT_SHEET_PRESETS, defaultExactPresetId, defaultFitMarginForSheet, defaultPrinterMarginMm,
@@ -113,7 +113,11 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
 
   const primary = activePhotos[0]!, isMulti = activePhotos.length > 1;
   const photoShape = Math.max(0.05, primary.widthPx / Math.max(1, primary.heightPx));
-  const initial = useMemo(() => loadLastPrintChoice(), []);
+  const [initial] = useState<PrintLastUsed>(() => {
+    const last = loadLastPrintChoice(), paper = doc && initialSource === 'current' ? paperMadeFor(doc) : null;
+    // Its own paper at its own size: no border that would shrink it.
+    return paper ? { copies: 1, cutMarks: last.cutMarks, mode: 'fill', paper } : last;
+  });
   const initialUnit: PrintUnit = initial.unit ?? sheetUnit(initial.paper);
   const initOrient = defaultPrintOrientation(primary.widthPx, primary.heightPx, initial.copies);
   const initDim = sheetSizeMm(initial.paper, initOrient);

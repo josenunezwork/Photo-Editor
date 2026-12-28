@@ -49,13 +49,14 @@ moods.
 | Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
-become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
+become one draft, with one **Keep** and one **Undo**. Or write as you would to a friend, in several sentences: Ask picks out
+the wishes and leaves out the story around them. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
 
 Before it removes JPEG squares, Ask looks whether the photo has any. A clean photo stays as it is and Ask says so; a badly saved
 picture inside a good photo is cleaned alone.
 
-Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
-changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
+Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so: a change
+of light or color is still drafted, and a removal waits for your answer. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
 change.
 
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
@@ -129,6 +130,8 @@ Ask tells you when it cannot do something, and does not do something else instea
   When two or three tools could be meant, Ask shows them side by side, the likeliest first.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
+  In a message with several wishes Ask does the others first and asks "Where is the marble? Tap it.": one tap on the
+  photo, or the number of a thing, adds that wish to the same draft, and **Skip** leaves it out.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that

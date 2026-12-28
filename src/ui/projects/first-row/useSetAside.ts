@@ -13,6 +13,8 @@ export interface SetAsideView<T> {
   readonly refs: readonly T[];
   readonly ids: ReadonlySet<string>;
   readonly count: number;
+  /** Set aside in this run or an earlier one: the photo's own result is ready and the person holds it. What the page counts. */
+  readonly inEveryRun: ReadonlySet<string>;
   /** Returns false, and changes nothing, when the photo is not offered or its hold could not be saved. */
   readonly setAside: (photo: T) => boolean;
   readonly putBack: (photos: readonly T[]) => void;
@@ -56,6 +58,8 @@ export function useSetAside<T extends { readonly id: string }>(input: {
   })), [holds, targetIds, ownStates]);
   const refs = useMemo(() => [...ids].flatMap(id => { const ref = photoOf(id); return ref ? [ref] : []; }), [ids, photoOf]);
 
+  const inEveryRun = useMemo(() => new Set([...states].flatMap(([id, state]) => state === 'held' && ownStates.get(id) === 'ready' ? [id] : [])), [states, ownStates]);
+
   const targets = useMemo(() => new Set(targetIds), [targetIds]);
   // Asked once per tile on every page render, so it looks the photo up instead of searching the run.
   const offered = useCallback((photoId: string) => jobId !== null && readable && !ids.has(photoId)
@@ -89,5 +93,5 @@ export function useSetAside<T extends { readonly id: string }>(input: {
     }
   }, [jobId, ids, holds, ports, projectKey, targetIds]);
 
-  return useMemo(() => ({ refs, ids, count: ids.size, setAside, putBack, offered }), [refs, ids, setAside, putBack, offered]);
+  return useMemo(() => ({ refs, ids, count: ids.size, inEveryRun, setAside, putBack, offered }), [refs, ids, inEveryRun, setAside, putBack, offered]);
 }

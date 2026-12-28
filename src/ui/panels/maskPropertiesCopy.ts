@@ -22,6 +22,8 @@ export const MASK_PROPERTIES_COPY = {
   close: 'Close mask properties',
   maskTarget: 'Paint goes to the mask',
   pixelTarget: 'Paint goes to the pixels',
+  /** An adjustment layer or a group has no pixels of its own. */
+  noPixels: 'Choose the mask to paint on it',
   actions: 'Mask actions',
   edits: 'Mask settings',
   off: 'Mask is off',
