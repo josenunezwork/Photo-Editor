@@ -58,6 +58,9 @@ export const NEED_YOU_COPY = {
   /** Left out when nothing is ready to keep; while a run holds the decisions, why they wait stands here instead. */
   titleHint: 'Decide these now or after you keep the ready ones.',
   fixWithAsk: 'Fix with Ask',
+  /** Review's window of the same name, for photos held because the product was not found on its background. */
+  showProduct: 'Show the Product…',
+  showProductTitle: (count: number) => count === 1 ? 'Point at the product, and the look is applied to it' : `Point at the product in ${countText(count)} photos, one after another`,
   /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
   fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,

@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -53,6 +53,8 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly onFixSetAsideWithAsk?: (firstPhoto: T) => void;
   /** Drawn as "Leave Out" on the set-aside line only when given. */
   readonly onLeaveOutSetAside?: (refs: readonly T[]) => void;
+  /** Remembers which reason is open while the app runs, so coming back from a photo finds it open again. */
+  readonly openKey?: string;
   /** The photos are from a run before the newest one, and the title says so. */
   readonly earlier?: boolean;
   /** A seat for other surfaces: extra buttons before a reason's own (before Fix with Ask), and a block under its line. */
@@ -66,6 +68,8 @@ const DEFAULT_NEED_YOU_TILE_WIDTH = 200;
 const NEED_YOU_TILE_GAP_PX = REVIEW_CARD_GAP;
 const GROUP = 'border-t border-hairline first:border-t-0';
 const TILE_ROW = 'flex flex-wrap items-start gap-3';
+/** The open reason of each run's row, for as long as the app is open. */
+const openReasons = new Map<string, string | null>();
 /** A line's 12 px glyph and its 6 px gap: what sits under a line starts under its words, not under its glyph. */
 const UNDER_WORDS = 'pl-[18px]';
 
@@ -302,12 +306,13 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, note,
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
-  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras, earlier = false,
+  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras, earlier = false, openKey,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
   const groups = useMemo(() => groupNeedYouPhotos(held), [held]);
   // One set of tiles open at a time: a reason's key, or `set-aside`.
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => openKey === undefined ? null : openReasons.get(openKey) ?? null);
+  useEffect(() => { if (openKey !== undefined) openReasons.set(openKey, open); }, [openKey, open]);
   const [all, setAll] = useState(false);
 
   if (groups.length === 0 && setAside.length === 0) return null;
