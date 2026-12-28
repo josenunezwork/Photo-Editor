@@ -1,4 +1,4 @@
-import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
@@ -9,6 +9,7 @@ import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
+import { rememberedParameter } from './gl/rememberedGlState';
 
 let asyncTextureReadback = null as typeof import('./asyncTextureReadback') | null;
 
@@ -236,6 +237,13 @@ void main() {
 }
 `;
 
+function everyByteIsFull(reduced: Uint8Array): boolean {
+  for (let i = 0; i < reduced.length; i += 4) {
+    if (reduced[i] !== 255) return false;
+  }
+  return true;
+}
+
 export interface PendingPboRead {
   pbo: WebGLBuffer;
   sync: WebGLSync;
@@ -251,7 +259,8 @@ export function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number,
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d');
+  // Kept in the page's memory: from the graphics card the encoder would have to wait for it.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) return null;
   // The copy gives ImageData the plain ArrayBuffer it requires; PBO reads may be views.
   context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
@@ -368,6 +377,8 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<ReadbackPixels | null> {
     const readback = await import('./asyncTextureReadback').catch(() => null);
+    // The first question a read puts to the card would hold the page until everything drawn before it is done.
+    await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted) return null;
     // Resolve pooled textures after the import so they cannot be recycled before submission.
     const texture = resolveSource();
@@ -398,6 +409,7 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<ReadbackPixels | null> {
     const readback = await import('./asyncTextureReadback').catch(() => null);
+    await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted) return null;
     const source = resolveSource();
     if (!source) return null;
@@ -579,10 +591,10 @@ export class CompositorReadback {
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
         const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const prevPackAlign = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
         const targets: Framebuffer[] = [];
         try {
           this.rgba8MatchProgram ??= new Program(gl, fullscreenVertexShader, rgba8MatchFragmentShader);
@@ -661,6 +673,33 @@ export class CompositorReadback {
    */
   verifyTexturesMatchBitExact(source: Texture, destination: Texture): boolean {
     const gl = this.gl;
+    return this.compareBitExact(source, destination, (width, height) => {
+      const reduced = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
+      return !gl.isContextLost() && glBatchClean(gl) && everyByteIsFull(reduced);
+    }) ?? false;
+  }
+
+  /** The programs of the check, made ready without holding the page while the card builds them. */
+  async bitExactCheckReady(signal?: AbortSignal): Promise<void> {
+    if (this.disposed || this.gl.isContextLost()) return;
+    this.nativeBitExactMatchProgram ??= new Program(this.gl, fullscreenVertexShader, nativeBitExactMatchFragmentShader, 'compositor', true);
+    this.matchReduceProgram ??= new Program(this.gl, fullscreenVertexShader, matchReduceFragmentShader, 'compositor', true);
+    while (!signal?.aborted && !this.disposed && [this.nativeBitExactMatchProgram, this.matchReduceProgram].some(program => program?.poll() === 'issued')) {
+      await new Promise<void>(resolve => { setTimeout(resolve, 4); });
+    }
+  }
+
+  /** The same check of the same pixels, as they are at this call, with the answer behind a fence. */
+  async texturesMatchBitExactAsync(source: Texture, destination: Texture): Promise<boolean> {
+    const pending = this.compareBitExact(source, destination, (width, height) => this.submitBoundFramebufferPboRead(width, height));
+    const reduced = pending && await this.finishPboReadRgba8Async(pending);
+    return !!reduced && everyByteIsFull(reduced);
+  }
+
+  /** Draws the comparison of two textures down to a small target of full bytes, one differing bit empties one, and has `read` read it. */
+  private compareBitExact<T>(source: Texture, destination: Texture, read: (width: number, height: number) => T): T | null {
+    const gl = this.gl;
     if (gl.isContextLost()
       || source.width !== destination.width
       || source.height !== destination.height
@@ -669,19 +708,19 @@ export class CompositorReadback {
       || source.type !== destination.type
       || source.width <= 0
       || source.height <= 0) {
-      return false;
+      return null;
     }
     try {
       return this.withGlState(() => {
-        if (!glCallClean(gl)) return false;
+        if (!glCallClean(gl)) return null;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
         const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const prevPackAlign = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
         const targets: Framebuffer[] = [];
         try {
           this.nativeBitExactMatchProgram ??= new Program(
@@ -725,21 +764,13 @@ export class CompositorReadback {
             curH = nextH;
           }
 
-          const reduced = new Uint8Array(curW * curH * 4);
           current.bind();
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
           gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
           gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
-          gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || !glBatchClean(gl)) {
-            return false;
-          }
-          for (let i = 0; i < reduced.length; i += 4) {
-            if (reduced[i] !== 255) return false;
-          }
-          return true;
+          return read(curW, curH);
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
           gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign);
@@ -752,7 +783,7 @@ export class CompositorReadback {
         }
       });
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -933,6 +964,7 @@ export class CompositorReadback {
     signal?: AbortSignal,
   ): Promise<string | null> {
     const readback = asyncTextureReadback ?? await loadAsyncTextureReadback();
+    if (typeof source === 'function') await whenGpuCaughtUp(this.gl, signal);
     if (!readback || this.disposed || signal?.aborted || this.gl?.isContextLost?.()) return null;
     const texture = typeof source === 'function' ? source() : source;
     return texture

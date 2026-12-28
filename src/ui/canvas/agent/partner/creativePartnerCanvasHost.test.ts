@@ -21,7 +21,7 @@ import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDepende
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { noteAskAreaBrushStroke, readAskAreaBrushUse } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
-import { waitForState } from '@/test/waitForState';
+import { waitForStateUnderLoad as waitForState } from '@/test/waitForUnderLoad';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));

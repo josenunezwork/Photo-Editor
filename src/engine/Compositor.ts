@@ -64,6 +64,8 @@ import { closingStroke, isStyleBeyondRim, RimPainter } from './rimPainter';
 import { DrawArea } from './drawArea';
 import { changedPhotoPart, clippingRunPart, entryReach, finishedRun, type DrawnEntries } from './entryPhotoPart';
 import type { StylePart } from './layerPhotoPart';
+import { LayerExchange } from './layerExchange';
+import { layerPixelBoxIsKnown, readLayerPixelBox, type KnownPixelBounds, type LayerPixelBoxHost } from './layerPixelBoxes';
 import { goesByColour } from './ops/opSpatialClass';
 import { onPart, partPicture } from './stylePartOnPhoto';
 import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
@@ -82,7 +84,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { keepGlState } from './gl/keptGlState';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
-import { whenGpuCaughtUp } from './gl/waitGpuFence';
+import { gpuBatchCleanLater, waitGpuFenceAsync, whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -169,6 +171,7 @@ import { fullscreenVertexShader } from './shaders/common';
 import {
   blitLazyBackupTileRuns,
   createLazyBackupEntry,
+  lazyBackupsOf,
   forEachLazyBackupTile,
   type LazyBackupEntry,
 } from './Compositor.lazyBackupTiles';
@@ -297,11 +300,15 @@ export class Compositor {
   /** Whether photo-size drafts of one document and zoom keep up with a drag. */
   private detailDraftWatch: {
     view: string; fence: WebGLSync | null; fencedAt: number; warming: number; slow: number;
+    /** Set while a frame waits for the drawing; stops the look-out when the fence goes. */
+    waiting: { finishedAt: number | null; stop: AbortController } | null;
   } | null = null;
   /** Below 30 frames a second, twice running, a drag is felt to lag; screen-sized drafts take over. */
   private static readonly DETAIL_DRAFT_MAX_FRAME_MS = 33;
   /** So slow that one drawing is enough to know. */
   private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
+  /** After this the picture on screen matters more than an even queue. */
+  private static readonly DETAIL_DRAFT_GIVE_UP_MS = 2_000;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
   /** The finished mask of the shape being drawn on the photo's area; set only while that one layer is drawn. */
@@ -450,7 +457,8 @@ export class Compositor {
   private lastDrawnEntries = null as DrawnEntries | null;
   private readonly sourceRevisions = new Map<string, number>();
   private readonly coveragePatches = new CoveragePatches((texture, size, rect, mask) => this.readback.readTextureRegionSrgb(texture, size.w, size.h, rect, mask));
-  private readonly pixelBounds = new Map<string, { texture: Texture; revision: number; generation: number; box: RegionRect | null }>();
+  private layerExchangeRoute: LayerExchange | undefined;
+  private readonly pixelBounds = new Map<string, KnownPixelBounds>();
   private readonly textureIdentityIds = new WeakMap<object, number>();
   private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
@@ -564,6 +572,11 @@ export class Compositor {
       return delays.length > 0 ? Math.min(...delays) : null;
     };
     this.resources = new ResourceManager(this.gl, this.formats);
+    this.resources.fillCopies = (id, ofIt) => {
+      if (this.lazyLayerBackups.size === 0) return;
+      if (ofIt) this.materializeLazyBackupsForSource(id);
+      if (this.lazyLayerBackups.get(id)?.held) this.materializeLazyBackup(id);
+    };
     this.quad = new FullscreenQuad(this.gl);
     // Issue every built-in program without waiting on its link; the first draw that needs one settles it.
     const endDeferredLinks = beginDeferredProgramLinks();
@@ -769,14 +782,10 @@ export class Compositor {
 
   /**
    * Stages a whole-layer RGBA8 output buffer directly into `finalId`'s native
-   * linear RGBA16F texture across short async row bands, verifies its
-   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync, and
-   * pre-allocates `backupId` before the synchronous publication fence so the
-   * atomic commit turn performs zero VRAM allocations and no redundant final
-   * texture copy on 24–50 MP layers.
+   * linear RGBA16F texture across short async row bands and verifies its
+   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync.
    */
-  async prepareWholeLayerPixelsAsync(
-    backupId: string,
+  private async prepareWholeLayerPixelsAsync(
     finalId: string,
     width: number,
     height: number,
@@ -806,9 +815,7 @@ export class Compositor {
           return false;
         }
         if (y + bandH < height && performance.now() - sliceStart >= 6) {
-          // Boundary before yielding: another caller's stale-error drain must not consume this batch's error.
-          if (!glBatchClean(this.gl)) return false;
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (!await gpuBatchCleanLater(this.gl, signal)) return false;
           sliceStart = performance.now();
         }
       }
@@ -817,6 +824,9 @@ export class Compositor {
         return false;
       }
 
+      // The card is still taking the pixels in; every question from here on would hold the page until it has them.
+      await this.whenGpuIdle(signal);
+      if (signal?.aborted || this.disposed || this.isContextLost()) return false;
       const finalTexture = this.resources.ensureLayerTexture(finalId, width, height);
       this.convertRgba8UploadInto(upload, finalTexture, true);
       this.bumpLayerSourceRevision(finalId);
@@ -828,17 +838,6 @@ export class Compositor {
         return false;
       }
 
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (signal?.aborted || this.disposed || this.isContextLost()) {
-        return false;
-      }
-      this.resources.ensureLayerTexture(backupId, width, height);
-      this.gl.flush();
-
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (signal?.aborted || this.disposed || this.isContextLost()) {
-        return false;
-      }
       succeeded = true;
       return true;
     } catch {
@@ -847,42 +846,55 @@ export class Compositor {
       upload?.destroy();
       if (!succeeded) {
         this.disposeLayerResource(finalId);
-        this.disposeLayerResource(backupId);
       }
       this.activeTransientGpuOps = Math.max(0, (this.activeTransientGpuOps ?? 1) - 1);
     }
   }
 
   /**
-   * Installs a pre-converted, already round-trip-verified `finalId` snapshot
-   * from {@link prepareWholeLayerPixelsAsync} into `layerId` via a checked
-   * GPU-to-GPU copy inside the synchronous publication fence.
+   * Makes a whole-layer edit ready beside the layer, which stays as it is: afterwards `finalId` holds `pixels`, checked
+   * against them, and `backupId` holds the same, checked bit for bit against `finalId`, both behind a fence.
+   * {@link exchangeLayerPixels} then lets the edit in without a wait and leaves the photo's own storage under `backupId`.
+   * `visible` is the box of the pixels with any opacity. The answer tells whether all three are still as they were
+   * checked; null when there was no room or the edit was stopped, and then nothing is left behind.
    */
-  installPreparedWholeLayerPixelsChecked(
-    layerId: string,
-    finalId: string,
-    width: number,
-    height: number,
-  ): boolean {
-    if (this.disposed || this.isContextLost()) {
-      return false;
-    }
-    const preparedTexture = this.resources.getTexture(finalId);
-    if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
-      return false;
-    }
-    this.materializeLazyBackupsForSource(layerId);
-    this.previewTargetSizes.delete(layerId);
-    const destination = this.resources.ensureLayerTexture(layerId, width, height);
-    if (!this.copyTextureChecked(preparedTexture, destination, true)) {
-      return false;
-    }
-    this.bumpLayerSourceRevision(layerId);
-    const installed = this.resources.getTexture(layerId);
-    return !this.gl.isContextLost()
-      && installed === destination
-      && installed.width === width
-      && installed.height === height;
+  async prepareLayerExchangeAsync(
+    layerId: string, backupId: string, finalId: string, width: number, height: number, pixels: Uint8Array,
+    visible: RegionRect | null, signal?: AbortSignal,
+  ): Promise<(() => boolean) | null> {
+    const witness = (id: string) => this.captureLayerResourceWitness(id, width, height);
+    const layer = witness(layerId);
+    if (!layer || !(await this.prepareWholeLayerPixelsAsync(finalId, width, height, pixels, signal))) return null;
+    const copied = await this.layerExchange.readyCopy(finalId, backupId, visible, signal);
+    const witnesses = [layer, witness(finalId), witness(backupId)];
+    const unchanged = () => {
+      // A copy that still takes its pixels from the layer gets them now: later, a refusal could no longer stop the edit.
+      try { this.materializeLazyBackupsForSource(layerId); } catch { return false; }
+      return !this.disposed && witnesses.every(seen => seen !== null && this.layerResourceWitnessMatches(seen));
+    };
+    if (copied && unchanged()) return unchanged;
+    if (!this.disposed) for (const id of [finalId, backupId]) this.disposeLayerResource(id);
+    return null;
+  }
+
+  /** A layer and one of its History copies exchange their pixels, and what is known of where those are visible. */
+  exchangeLayerPixels(layerId: string, copyId: string): boolean { return this.layerExchange.exchange(layerId, copyId); }
+
+  private get layerExchange(): LayerExchange {
+    return this.layerExchangeRoute ??= new LayerExchange({
+      gl: this.gl, resources: this.resources, readback: this.readback, pixelBounds: this.pixelBounds,
+      gone: () => this.disposed || this.isContextLost(), copyTexture: (source, destination) => { this.copyTexture(source, destination); },
+      whenIdle: () => this.whenGpuIdle(), filledBy: id => { const lazy = this.lazyLayerBackups.get(id); return lazy ? lazy.held ? 'step' : 'stroke' : null; },
+      fillOnDemand: (id, layerId, { width, height }) => { this.lazyLayerBackups.set(id, { ...createLazyBackupEntry(layerId, 'layer', width, height), held: true }); },
+      fill: id => { this.materializeLazyBackup(id); },
+      completeCopies: (layerId, which) => {
+        for (const id of lazyBackupsOf(this.lazyLayerBackups, layerId, undefined, which === 'stroke')) this.materializeLazyBackup(id);
+        this.previewTargetSizes.delete(layerId);
+      },
+      filledFrom: layerId => [...this.lazyLayerBackups].find(([, lazy]) => lazy.held && lazy.sourceId === layerId)?.[0],
+      noLongerFilled: id => { this.lazyLayerBackups.delete(id); },
+      sourceRevision: id => this.getSourceRevision(id), bumpSourceRevision: id => { this.bumpLayerSourceRevision(id); },
+    });
   }
 
   /**
@@ -890,10 +902,10 @@ export class Compositor {
    */
   verifyLayerMatchesBackupBitExact(layerId: string, backupId: string): boolean {
     if (this.disposed || this.isContextLost()) return false;
-    const layer = this.resources.getTexture(layerId);
-    const backup = this.resources.getTexture(backupId);
-    if (!layer || !backup) return false;
-    return this.textureStorageMatches(layer, backup);
+    this.materializeLazyBackup(backupId);
+    discardStaleGlErrors(this.gl); // One left waiting, as by a full card, says nothing about these bits.
+    const layer = this.resources.getTexture(layerId), backup = this.resources.getTexture(backupId);
+    return !!layer && !!backup && this.textureStorageMatches(layer, backup);
   }
 
   private ensureLiquifyTexture(width: number, height: number): Texture {
@@ -1178,28 +1190,34 @@ export class Compositor {
     const view = `${document.id}@${viewport.zoom}`;
     if (this.detailDraftWatch?.view !== view) {
       this.dropDetailDraftFence();
-      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0 };
+      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0, waiting: null };
       return route;
     }
-    this.awaitDetailDraft(this.detailDraftWatch);
+    this.judgeDetailDraft(this.detailDraftWatch);
     return this.detailDraftWatch.slow >= 2 ? 'screen' : route;
   }
 
   /**
-   * Lets the photo-size draft before this one finish. Left alone the browser queues about six, and the picture then
-   * trails the pointer by 60 to 130 ms; waiting costs the page only what one drawing takes beyond a display frame.
-   * With nothing else queued the wait is also that drawing's true cost, which decides whether this device keeps up.
+   * Whether the photo-size draft before is still being drawn. Left alone the browser queues about six, and the picture
+   * then trails the pointer by 60 to 130 ms; so the next frame is drawn when this one is done, and the page goes on until
+   * then. A drawing that takes longer than {@link DETAIL_DRAFT_GIVE_UP_MS} is not waited for.
    */
-  private awaitDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
-    if (!watch.fence) return;
-    const gl = this.gl;
-    const finished = gl.getSyncParameter(watch.fence, gl.SYNC_STATUS) === gl.SIGNALED;
-    if (!finished) {
-      // Reading a pixel is the one call that waits for the GPU in every browser; `finish` may return at once.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  detailDraftIsDrawing(): boolean {
+    const watch = this.detailDraftWatch;
+    if (!watch?.fence || this.gl.isContextLost() || performance.now() - watch.fencedAt > Compositor.DETAIL_DRAFT_GIVE_UP_MS) return false;
+    if (this.gl.getSyncParameter(watch.fence, this.gl.SYNC_STATUS) === this.gl.SIGNALED) return false;
+    if (!watch.waiting) {
+      const waiting = watch.waiting = { finishedAt: null as number | null, stop: new AbortController() };
+      void waitGpuFenceAsync(this.gl, watch.fence, waiting.stop.signal).then(finished => { if (finished) waiting.finishedAt = performance.now(); });
     }
-    const cost = finished ? 0 : performance.now() - watch.fencedAt;
+    return true;
+  }
+
+  /** With nothing else queued, the time to the fence is what one drawing costs, which decides whether this device keeps up. */
+  private judgeDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
+    if (!watch.fence) return;
+    const finished = this.gl.getSyncParameter(watch.fence, this.gl.SYNC_STATUS) === this.gl.SIGNALED;
+    const cost = finished && !watch.waiting ? 0 : (watch.waiting?.finishedAt ?? performance.now()) - watch.fencedAt;
     // The first drafts of a view also make its textures and programs, so they are not judged.
     if (watch.warming > 0) {
       watch.warming -= 1;
@@ -1220,6 +1238,8 @@ export class Compositor {
   private dropDetailDraftFence(): void {
     const watch = this.detailDraftWatch;
     if (!watch?.fence) return;
+    watch.waiting?.stop.abort();
+    watch.waiting = null;
     this.gl.deleteSync(watch.fence);
     watch.fence = null;
   }
@@ -3199,6 +3219,7 @@ export class Compositor {
     this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.releaseStrokeStagingTextures();
+    this.resources?.letGoOfSetAside?.();
     this.destroyCompositeTargets();
     this.ops?.releaseDocumentResources();
     this.layerStyles?.invalidateAll();
@@ -3561,6 +3582,7 @@ export class Compositor {
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
+    this.lazyLayerBackups?.clear();
     this.sourceRevisions.clear();
     this.pixelBounds?.clear();
     this.residentCheckpoint?.clear();
@@ -3683,7 +3705,9 @@ export class Compositor {
     this.invalidate();
   }
 
-  disposeLayerResource(layerId: string): void {
+  disposeLayerResource(layerId: string, forRedo = false): void {
+    // A copy that would be filled from this layer takes the layer's own pixels, which no full graphics card can refuse.
+    if (!forRedo && this.lazyLayerBackups?.size) this.layerExchange.leaveToCopy(layerId);
     this.materializeLazyBackupsForSource(layerId);
     this.lazyLayerBackups?.delete(layerId);
     const cachedMask = this.processedMasks?.get(layerId);
@@ -3698,7 +3722,7 @@ export class Compositor {
         this.displayPyramid.invalidateSource(layerTex);
       }
     }
-    this.resources.dispose(layerId);
+    this.resources.dispose(layerId, false, forRedo);
     this.releaseStagingOwnedBy(new Set([layerId]));
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
@@ -4132,6 +4156,7 @@ export class Compositor {
     }
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
+    await gpuProof.whenReady(input.signal);
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitReduceCapture']> } = { current: null };
     const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
     const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
@@ -4194,6 +4219,7 @@ export class Compositor {
     if (!check()) return false;
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
+    await gpuProof.whenReady(input.signal);
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitComplement']> } = { current: null };
     const submitted = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
       this.creativeCaptures?.withTexture(afterTicket, afterTex => {
@@ -4521,8 +4547,7 @@ export class Compositor {
           if (!glCallClean(this.gl)) throw new Error('upload-failed');
           options?.onProgress?.(((y + bandH) / height) * 0.6);
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
-            if (!glBatchClean(this.gl)) throw new Error('upload-failed');
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('upload-failed');
             sliceStart = performance.now();
           }
         }
@@ -4532,6 +4557,9 @@ export class Compositor {
           throw new Error('conversion-aborted');
         }
 
+        await this.whenGpuIdle(signal);
+        if (signal?.aborted || this.disposed || this.gl.isContextLost()
+          || this.resources.getTexture(layer.id) !== destination) throw new Error('conversion-aborted');
         this.convertRgba8UploadInto(upload, destination, true);
         options?.onProgress?.(0.8);
 
@@ -4725,14 +4753,13 @@ export class Compositor {
           });
           if (!glCallClean(this.gl)) throw new Error('mask-upload-failed');
           if (y + bandH < height && performance.now() - sliceStart >= 8) {
-            if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('mask-upload-failed');
             sliceStart = performance.now();
           }
         }
 
         // Boundary before the verify awaits: the whole allocation + upload batch.
-        if (!glBatchClean(this.gl)) throw new Error('mask-upload-failed');
+        if (!await gpuBatchCleanLater(this.gl, signal)) throw new Error('mask-upload-failed');
         const installed = this.resources.getMask(layer.id);
         if (
           signal?.aborted
@@ -4831,6 +4858,8 @@ export class Compositor {
    * room for; the copy itself needs none, and `sourceId` stays, so it is then made without that safety.
    */
   restoreLayerForUndo(sourceId: string, targetId: string): boolean {
+    const taken = this.layerExchange.takeKept(sourceId, targetId);
+    if (taken !== null) return taken;
     if (this.restoreLayerTexture(sourceId, targetId)) return true;
     const source = this.resources.getTexture(sourceId);
     const destination = this.resources.getTexture(targetId);
@@ -5938,28 +5967,19 @@ export class Compositor {
     };
   }
 
-  /**
-   * The box of a raster layer's pixels with any opacity, in top-left source pixels, or null when it is empty or was
-   * never measured. Measured on first ask and kept until the layer's pixels change. A layer put aside with its tab
-   * answers with its last box: the options row and the canvas marks ask while they draw, where a throw ends the editor.
-   */
-  readLayerPixelBounds(layer: Layer): RegionRect | null {
-    if (this.disposed || layer.type !== 'raster') return null;
-    const revision = this.getSourceRevision(layer.id);
-    const known = this.pixelBounds.get(layer.id);
-    if (this.resources.isLayerResourcePaged(layer.id)) return known?.revision === revision ? known.box : null;
-    const texture = this.resources.getTexture(layer.id);
-    const { w, h } = layerSourceSize(layer);
-    if (!texture || texture.width !== w || texture.height !== h) return null;
-    if (known?.texture === texture && known.revision === revision && known.generation === texture.storageMutationGeneration) return known.box;
-    if (this.isContextLost()) return null;
-    const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
-    if (!glBatchClean(this.gl)) return null;
-    // Texture rows run bottom up.
-    const box = read && read[2] <= w && read[3] <= h
-      ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
-    this.pixelBounds.set(layer.id, { texture, revision, generation: texture.storageMutationGeneration, box });
-    return box;
+  readLayerPixelBounds(layer: Layer): RegionRect | null { return this.disposed ? null : readLayerPixelBox(this.pixelBoxes, layer); }
+
+  /** Whether {@link readLayerPixelBounds} answers at once; else it makes the page wait for the graphics card. */
+  layerPixelBoundsAreKnown(layer: Layer): boolean { return layerPixelBoxIsKnown(this.pixelBoxes, layer); }
+
+  private get pixelBoxes(): LayerPixelBoxHost {
+    return {
+      resources: this.resources, known: this.pixelBounds, gone: () => this.disposed || this.isContextLost(), sourceRevision: id => this.getSourceRevision(id),
+      measure: texture => {
+        const read = this.withGlState(() => this.withScissorDisabled(() => this.layerStyles.readVisibleBounds(texture)));
+        return glBatchClean(this.gl) ? read : undefined;
+      },
+    };
   }
 
   /**
@@ -7154,10 +7174,10 @@ export class Compositor {
     }
 
     return this.trackTransientGpuOp(async () => {
+      await this.whenGpuIdle(signal);
+      if (signal?.aborted || this.disposed || this.resources.isLayerResourcePaged(layer.id)) return null;
       const source = this.resources.getTexture(layer.id);
-      if (!source) {
-        return null;
-      }
+      if (!source) return null;
 
       const { width, height } = this.layerSampleSize(source, maxSampleEdge);
       const pending = this.withLayerEffectSample(layer, source, maxSampleEdge,
@@ -8252,7 +8272,7 @@ export class Compositor {
    * Ephemeral backup resources that are not in the cached layer graph keep the
    * composite intact so starting a stroke does not force a full recomposite.
    */
-  private bumpLayerSourceRevision(layerId: string): void {
+  bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.markLayerStale(layerId);
@@ -8391,29 +8411,30 @@ export class Compositor {
   private materializeLazyBackup(backupId: string): void {
     const lazy = this.lazyLayerBackups?.get(backupId);
     if (!lazy) return;
+    if (lazy.held && this.gl.isContextLost()) return;
     this.lazyLayerBackups.delete(backupId);
     const source = lazy.kind === 'mask' ? this.resources.getMask(lazy.sourceId) : this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
     if (!lazy.copiedTiles.includes(0)) return;
-    this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
+    const fill = () => this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
+    if (lazy.held) {
+      // History holds this one, and what it holds counts as the same picture as before. Refused by the card, it stays on
+      // demand, and whoever asked is refused too: nothing may change the layer while its pixels are nowhere else.
+      if (glWorkAccepted(this.gl, fill)) return;
+      this.lazyLayerBackups.set(backupId, lazy);
+      throw outOfGraphicsMemory();
+    }
+    fill();
     lazy.copiedTiles.fill(1);
     this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);
   }
 
   private materializeLazyBackupsForSource(layerId: string, kind?: DrawableKind): void {
-    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
-    for (const [backupId, lazy] of [...this.lazyLayerBackups.entries()]) {
-      if (lazy.sourceId === layerId && (kind === undefined || lazy.kind === kind)) {
-        this.materializeLazyBackup(backupId);
-      }
-    }
+    if (this.lazyLayerBackups?.size) for (const id of lazyBackupsOf(this.lazyLayerBackups, layerId, kind)) this.materializeLazyBackup(id);
   }
 
   private materializeAllLazyBackups(): void {
-    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
-    for (const backupId of [...this.lazyLayerBackups.keys()]) {
-      this.materializeLazyBackup(backupId);
-    }
+    for (const backupId of [...this.lazyLayerBackups?.keys() ?? []]) this.materializeLazyBackup(backupId);
   }
 }

@@ -956,7 +956,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         return bgMask.slice();
       }
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
-      const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
+      const preview = large || expected.sourceTier === 'S1'
+        ? await (ports.capturePreviewAsync?.(expected, signal) ?? ports.capturePreview?.(expected)) ?? null : null;
+      if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
       const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
       if (least === 'unsure') return null;

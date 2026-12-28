@@ -12,6 +12,7 @@ import { captureRawTextureSnapshot, captureRawTextureSnapshotAsync, restoreRawTe
 import { captureRawTextureTileAsync, rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { incompleteTargetError } from './gl/textureRefusedError';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
+import { rememberedParameter } from './gl/rememberedGlState';
 
 export const GEOMETRY_TILE_SIZE = 256;
 export const GEOMETRY_SCRATCH_BYTES = GEOMETRY_TILE_SIZE ** 2 * 16 * 8;
@@ -217,7 +218,7 @@ function withDrawState<T>(gl: WebGL2RenderingContext, run: () => T): T {
   const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const scissor = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
   const blendEnabled = gl.isEnabled(gl.BLEND);
   const ditherEnabled = gl.isEnabled(gl.DITHER);
@@ -327,7 +328,7 @@ export class BoundedDocumentGeometry {
     const isHalfTarget = !mask && texture.internalFormat === gl.RGBA16F;
     const glY = rawTileGlY(texture.height, rect.y, rect.height);
     const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+    const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
     try {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
       gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
@@ -432,7 +433,7 @@ export class BoundedDocumentGeometry {
                 const rows = Math.min(subRows, height - localGlRow);
                 const view = floatScratch.subarray(0, entry.width * rows * 4);
                 const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-                const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+                const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
                 try {
                   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
                   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);

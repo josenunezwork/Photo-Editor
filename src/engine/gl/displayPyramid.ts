@@ -2,6 +2,7 @@ import { Framebuffer } from './framebuffer';
 import { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
+import { rememberedParameter } from './rememberedGlState';
 
 /**
  * The pyramid is used only once one screen pixel spans more than 6 document texels (100 MP at Fit on a
@@ -458,7 +459,7 @@ export class DisplayPyramid {
     const hadScissor = canQueryEnabled && this.gl.isEnabled(this.gl.SCISSOR_TEST);
     const hadBlend = canQueryEnabled && this.gl.isEnabled(this.gl.BLEND);
     const savedScissor = hadScissor && typeof this.gl.getParameter === 'function'
-      ? (this.gl.getParameter(this.gl.SCISSOR_BOX) as Int32Array | null)
+      ? (rememberedParameter(this.gl, this.gl.SCISSOR_BOX) as Int32Array | null)
       : null;
 
     if (hadBlend) {
