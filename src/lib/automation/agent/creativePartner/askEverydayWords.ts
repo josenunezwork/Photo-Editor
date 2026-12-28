@@ -40,7 +40,7 @@ const lookCueOf = (words: string) => new RegExp(`^${POLITE_START}(?:${likeCue(wo
 const SLIGHT_COLORS: Readonly<Record<string, string>> = { yellowish: 'yellow', yellowy: 'yellow', yellows: 'yellow', orangey: 'orange', orangish: 'orange', bluish: 'blue', blueish: 'blue', greenish: 'green', greens: 'green', reddish: 'red', pinkish: 'pink' };
 /** A word the spelling pass may turn into another, though the person has spelled it well. */
 export const isSlightColorWord = (word: string): boolean => Object.hasOwn(SLIGHT_COLORS, word.toLowerCase());
-const SLIGHT = Object.keys(SLIGHT_COLORS).join('|'), PLAIN_COLOR = 'yellow|orange|blue|green|red|magenta|pink';
+const SLIGHT = /* @__PURE__ */ Object.keys(SLIGHT_COLORS).join('|'), PLAIN_COLOR = 'yellow|orange|blue|green|red|magenta|pink';
 const plainColor = (word: string) => SLIGHT_COLORS[word.toLowerCase()] ?? word.toLowerCase();
 const OF_PHOTO = String.raw`(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic|shot))`;
 const SAYS_HOW = String.raw`(?:${OF_PHOTO}(?:['’]?s| is| looks?| seems?| feels?| (?:came|turned) out| has (?:gone|turned))|its|looks?)`;

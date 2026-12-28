@@ -620,6 +620,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Method engine cuts smooth backdrops out with it. On the marketplace/ prefix it put the batch dialog, and through
   // it all of Ask, in the static closure of Make These Consistent.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
+  // The batch dialog and Ask's Compare view both sum a set up with it. In the Compare view's chunk it put all of Ask in the
+  // static closure of the batch dialog and of Make Shop-Ready for a project.
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneSampling.ts' },
@@ -762,7 +765,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
-  { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts' },

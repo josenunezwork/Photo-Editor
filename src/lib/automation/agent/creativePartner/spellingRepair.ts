@@ -36,7 +36,8 @@ const COMPILER_REPAIR_TARGETS_RAW = [
   'square', 'crop', 'noisy',
 ] as const;
 
-const COMPILER_REPAIR_TARGETS = Object.freeze([...new Set(COMPILER_REPAIR_TARGETS_RAW)]);
+// Marked pure, so a worker that reads no words does not carry the list.
+const COMPILER_REPAIR_TARGETS = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Array.from(/* @__PURE__ */ new Set(COMPILER_REPAIR_TARGETS_RAW)));
 
 const VALID_NON_TARGET_VOCABULARY = [
   // Conversational fillers, grammar words, and look names that are already valid words.
@@ -191,7 +192,7 @@ const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur', briter: 'brighter', mak: 'make', mkae: 'make', maek: 'make', squar: 'square', crp: 'crop', sharpn: 'sharpen', croped: 'cropped', drak: 'dark', teh: 'the',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
-const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
+const SHORTHAND_RE = /* @__PURE__ */ new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
 
 /**
  * Repairs standalone misspellings over the compiler vocabulary: edit distance 1 for words of 5+ letters
