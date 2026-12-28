@@ -499,7 +499,7 @@ function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawG
   }), total).filter(([a, b]) => b - a >= minGap);
 }
 
-function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment, index: number): EvalCable | null {
+function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment, index: number): RefinedCandidate | null {
   const { width: W, height: H } = image, { shrink } = field.work, maxDim = Math.max(W, H), minLen = Math.max(40, maxDim * 0.05);
   const fullRough = seg.points.map((p) => ({ x: (p.x + 0.5) * shrink, y: (p.y + 0.5) * shrink }));
   if (polyLen(fullRough) < minLen * 0.78) return null;
@@ -511,7 +511,16 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   const totGap = rawGaps.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
   if (rawGaps.length >= 5 || (rawGaps.length >= 4 && totGap > length * 0.14) || totGap > length * 0.32) return null;
 
-  return scorePolyline(image, field, pts, rawGaps, estW, seg.sign, index);
+  const evalCable = scorePolyline(image, field, pts, rawGaps, estW, seg.sign, index);
+  if (evalCable) return { eval: evalCable, sign: seg.sign, ...refineCableSides(image, evalCable.find) };
+  // An interior pale round cable's single shaded rim fails initial scoring because its opposite rim looks like parallel clutter.
+  if (estW < 10) {
+    const outPts = calmLine(evenPoints(pts, Math.max(6, Math.min(24, length / 90)), false), false, 2);
+    const rough: CableFind = { id: `cable-${index}`, points: outPts, widths: outPts.map(() => estW), width: estW, length: Math.round(polyLen(outPts)), score: 0.4 };
+    const res = refineCableSides(image, rough);
+    if (res.paired) return { eval: null, sign: seg.sign, ...res };
+  }
+  return null;
 }
 
 function scorePolyline(
@@ -705,7 +714,7 @@ function halfImage({ width: W, height: H, data: D }: CableImage): CableImage {
   return { width: w, height: h, data: out };
 }
 
-interface RefinedCandidate { readonly eval: EvalCable; readonly find: CableFind; readonly paired: boolean; readonly trimmed: boolean }
+interface RefinedCandidate { readonly eval: EvalCable | null; readonly sign: number; readonly find: CableFind; readonly paired: boolean; readonly trimmed: boolean }
 
 /** Join a paired pale cable with its collinear continuation across a wall-brightness flip (e.g. dark-rim half meeting bright-body half). */
 function joinPairedContinuations(items: readonly RefinedCandidate[]): RefinedCandidate[] {
@@ -740,7 +749,8 @@ function joinPairedContinuations(items: readonly RefinedCandidate[]): RefinedCan
       .map(([u, v]): [number, number] => [u + lenI + bridgeLen, v + lenI + bridgeLen]);
     const pts = [...ptsI, ...ptsJ], gaps = [...gapsI, ...gapsJ], w = Math.max(a.find.width, b.find.width);
     active[i] = {
-      eval: a.eval,
+      eval: a.eval ?? b.eval,
+      sign: a.sign,
       find: { ...a.find, points: pts, width: w, widths: pts.map(() => w), length: Math.round(polyLen(pts)), ...(gaps.length > 0 ? { gaps } : {}) },
       paired: true,
       trimmed: true,
@@ -755,22 +765,18 @@ function evaluatePass(image: CableImage): EvalCable[] {
   const shortlist = traceAndBridge(field).filter((s) => polyLen(s.points) >= Math.max(w, h) * 0.036).sort((a, b) => polyLen(b.points) * b.meanResp ** 2 - polyLen(a.points) * a.meanResp ** 2).slice(0, 48);
   const refined = shortlist
     .map((s, i) => evaluateCandidate(image, field, s, i))
-    .filter((r): r is EvalCable => r !== null)
-    .map((r): RefinedCandidate => {
-      const res = refineCableSides(image, r.find);
-      return { eval: r, ...res };
-    });
+    .filter((r): r is RefinedCandidate => r !== null);
   const out: EvalCable[] = [];
   joinPairedContinuations(refined).forEach((item, idx) => {
-    if (!item.paired && !item.trimmed) {
+    if (!item.paired && !item.trimmed && item.eval) {
       out.push({ ...item.eval, find: item.find, mid: item.find.points[item.find.points.length >> 1]! });
       return;
     }
     const rawGaps: RawGap[] = (item.find.gaps ?? []).map(([a, b]) => [a, b]);
-    const rescored = scorePolyline(image, field, item.find.points, rawGaps, item.find.width, item.eval.sign ?? 2, idx, { paired: item.paired, gaps: item.find.gaps });
+    const rescored = scorePolyline(image, field, item.find.points, rawGaps, item.find.width, item.sign, idx, { paired: item.paired, gaps: item.find.gaps });
     if (!rescored) return;
     // Trimming an end cleans up overshoot but must not promote a low-confidence false line above its pre-trim score.
-    if (!item.paired && rescored.find.score > item.eval.find.score) {
+    if (!item.paired && item.eval && rescored.find.score > item.eval.find.score) {
       out.push({ ...rescored, find: { ...rescored.find, score: item.eval.find.score } });
     } else {
       out.push(rescored);
