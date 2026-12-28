@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { readEverydayAskWordsV1 } from './askEverydayWords';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { readStraightenIntentV1 } from './geometryAndNoise';
+import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { readNamedObjectRequestV1 } from './regions/namedObject';
 import { readDraftScopeFollowUpV1 } from './regions/draftScopeFollowUp';
@@ -877,4 +878,10 @@ it('reads turn-into, change-to, and want-as look sentences with picture/photo/im
       ? result.graph.operations : [];
     expect(ops, untouched).toHaveLength(0);
   }
+});
+
+it('reads another background after the first one, with "instead" or without', () => {
+  const beige = readBackgroundReplacementRequestV1('make the background soft beige');
+  expect(beige).toMatchObject({ kind: 'solid' });
+  expect(readBackgroundReplacementRequestV1('make the background soft beige instead')).toEqual(beige);
 });
