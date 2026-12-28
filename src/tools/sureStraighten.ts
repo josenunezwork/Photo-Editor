@@ -194,15 +194,11 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
   }
   if (!withJoined) return { lines, joined: [] };
   const slopeTol = (piece: Piece): number => Math.min(1.5 * DEGREE, 0.2 * DEGREE + 0.65 / Math.max(16, piece.to - piece.from));
-  const fitsJoint = (group: readonly Piece[], piece: Piece, candidate: { at: number; slope: number }, lo: number, hi: number): boolean => {
+  const fitsJoint = (group: readonly Piece[], candidate: { at: number; slope: number }, lo: number, hi: number): boolean => {
     if (Math.abs(candidate.slope) > maxSlope) return false;
-    const lean = Math.atan(candidate.slope), pieceLean = Math.atan(piece.slope), pieceTol = slopeTol(piece);
-    if (!group.every(member => {
-      const memberLean = Math.atan(member.slope);
-      return Math.abs(memberLean - lean) <= slopeTol(member)
-        && (member === piece || Math.abs(memberLean - pieceLean) <= pieceTol + slopeTol(member))
-        && [member.from, member.to].every(x => Math.abs(member.at + member.slope * x - candidate.at - candidate.slope * x) <= 0.85);
-    })) return false;
+    const lean = Math.atan(candidate.slope);
+    if (!group.every(member => Math.abs(Math.atan(member.slope) - lean) <= slopeTol(member)
+      && [member.from, member.to].every(x => Math.abs(member.at + member.slope * x - candidate.at - candidate.slope * x) <= 0.85))) return false;
     return Math.abs(kinkOf(group, lo, hi)) < KINK;
   };
   const overlaps = (members: readonly Piece[], piece: Piece): boolean =>
@@ -220,7 +216,7 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
         if (![piece.from, piece.to].every(x => Math.abs(piece.at + piece.slope * x - line.at - line.slope * x) < slack(x))) continue;
         const next = [...members, piece], nextFrom = Math.min(from, piece.from), nextTo = Math.max(to, piece.to);
         const candidate = fit(next.flatMap(member => member.points));
-        if (!fitsJoint(next, piece, candidate, nextFrom, nextTo)) continue;
+        if (!fitsJoint(next, candidate, nextFrom, nextTo)) continue;
         members = next; line = candidate; from = nextFrom; to = nextTo; grew = true;
       }
       if (!grew) break;

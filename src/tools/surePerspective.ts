@@ -167,25 +167,21 @@ export function voteOfHorizon(
   if (Math.abs(turn) >= 10 * DEGREE) return null;
   const posts = upright.filter(line => Math.abs(line.lean) < MAX_TURN), square = posts.filter(line => Math.abs(line.lean - turn) < 3 * DEGREE);
   const squareSeen = total(square), squareMean = squareSeen > 0 ? mean(square) : turn;
-  const mainPosts = agreeing(posts);
   if (seen >= 0.65 && squareSeen > 0.8 && squareSeen > 0.55 * total(posts)
     && Math.abs(squareMean - turn) < 1.8 * DEGREE) return { turn, tip: 0 };
   // Without confirming posts, a joined horizon must sit in the upper part of the frame, cross edge to edge,
   // stand out against stronger foreground lines, and face no contradicting long line or upright group.
+  if (!top.joined || !top.crosses || top.place > 0.6 * heightSpan || (top.span ?? top.seen) < 0.72 * widthSpan
+    || seen < 0.38 * widthSpan || Math.abs(top.kink ?? 0) > 0.4 * DEGREE
+    || (Math.abs(turn) > 4 * DEGREE && top.seen < 0.6 * widthSpan)) return null;
   const others = level.filter(line => !same.includes(line) && Math.abs(line.lean - turn) > 1.2 * DEGREE);
-  const contradicts = others.some(line => line.crosses || line.seen > Math.max(0.45, 0.55 * top.seen));
+  if (others.some(line => line.crosses || line.seen > Math.max(0.45, 0.55 * top.seen))) return null;
   const strongestOther = Math.max(0, ...others.filter(line => line.seen > 0.3).map(line => line.contrast));
-  const faint = top.contrast < 3 || top.contrast < strongestOther * 0.25;
-  // A coherent upright group (walls, bottles, frames) leaning another way vetoes a postless horizon;
-  // scattered hair and clothing folds in a portrait do not form a coherent disagreeing group.
-  const uprightDisagrees = total(mainPosts) >= 0.5 && total(mainPosts) >= 0.3 * total(posts)
-    && Math.abs(mean(mainPosts) - turn) >= 1.5 * DEGREE;
-  // A lone edge that is half hidden and slopes past 4° is as likely a receding table edge or wall (as in sureStraighten).
-  const steepHalfHidden = Math.abs(turn) > 4 * DEGREE && top.seen < 0.6 * widthSpan;
-  if (top.joined && top.crosses && top.place <= 0.6 * heightSpan && (top.span ?? top.seen) >= 0.72 * widthSpan
-    && seen >= 0.38 * widthSpan && !steepHalfHidden && !faint
-    && Math.abs(top.kink ?? 0) <= 0.4 * DEGREE && !contradicts && !uprightDisagrees) return { turn, tip: 0 };
-  return null;
+  if (top.contrast < 3 || top.contrast < strongestOther * 0.25) return null;
+  const mainPosts = agreeing(posts);
+  if (total(mainPosts) >= 0.5 && total(mainPosts) >= 0.3 * total(posts)
+    && Math.abs(mean(mainPosts) - turn) >= 1.5 * DEGREE) return null;
+  return { turn, tip: 0 };
 }
 
 /** What Crop's Auto and Ask do to a photo: turn it by `angle`, tip it by `tip` (`cropMapPoint`), or null when nothing in it settles how it was held. */
