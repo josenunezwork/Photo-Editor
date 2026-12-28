@@ -93,12 +93,20 @@ function Review({ request, projectId, projectName, onSettle }: ReviewProps) {
 }
 
 /**
- * The request's own photos and order, each as the project holds it now. A photo kept while the window was open has a new
- * saved picture; the export refuses the one captured before it as changed, and would leave the photo out.
+ * The request's own photos, order and names, with the picture each photo has now. A photo kept while the window was open
+ * has a new saved picture; the export refuses the one captured before it as changed, and would leave the photo out.
  */
 function withLivePhotos(request: BatchExportReviewRequest, project: LibraryProject): BatchExportReviewRequest {
   const stored = new Map(project.documents.map(ref => [ref.id, ref]));
-  const live = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => (stored.get(ref.id) ?? ref) !== ref) ? refs.map(ref => stored.get(ref.id) ?? ref) : refs;
+  const saved = ({ source }: LibraryDocumentRef) => source.kind === 'snapshot' ? source.tileDocumentId : null;
+  const now = (ref: LibraryDocumentRef) => {
+    const current = stored.get(ref.id);
+    return current && saved(current) !== null && saved(current) !== saved(ref) ? { ...current, title: ref.title, product: ref.product } : ref;
+  };
+  const live = (refs: readonly LibraryDocumentRef[]) => {
+    const next = refs.map(now);
+    return next.some((ref, index) => ref !== refs[index]) ? next : refs;
+  };
   return {
     ...request, documents: live(request.documents),
     ...(request.namingUniverse ? { namingUniverse: live(request.namingUniverse) } : {}),
