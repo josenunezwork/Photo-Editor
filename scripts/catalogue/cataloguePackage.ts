@@ -12,7 +12,7 @@ import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMark
 import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
 import { acceptedFolder } from './reviewPack/accepted';
 import { namedAccepts, type NamedAccept } from './reviewPack/report';
-import { directory, inside, message, outputPath } from './storage';
+import { directory, inside, message, outputPath, shellQuote } from './storage';
 
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
@@ -692,10 +692,11 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
     ...(result.skippedPhotos ? [`${result.skippedPhotos} not read`] : []),
   ].filter(Boolean).join('; ');
   const undecided = result.leftOut.some(item => item.why !== 'rejected');
+  const releaseArg = shellQuote(result.release);
   return [`Packaged ${result.packagedPhotos} of ${result.count} photos to ${result.destination} (${extras}; exit ${result.exitCode}).`,
     ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []),
     ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut),
-    ...(undecided ? ['To include one, accept its picture on the review sheet: npm run catalogue:review -- --release DIR'] : [])].join('\n');
+    ...(undecided ? [`To include one, accept its picture on the review sheet: npm run catalogue:review -- --release ${releaseArg}`] : [])].join('\n');
 }
 
 export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]

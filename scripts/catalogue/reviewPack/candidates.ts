@@ -22,9 +22,9 @@ function candidate(files: readonly { readonly path: string; readonly sha256: str
 const offered = (candidates: readonly ReviewCandidate[]): ReviewCandidate[] =>
   candidates.filter((item, index) => candidates.findIndex(other => other.picture.sha256 === item.picture.sha256) === index);
 
-/** One picture at most: a release's row keeps only that of the last stage that made one, model outlines included. */
-export const releaseCandidates = (row: DecidableRow): ReviewCandidate[] =>
-  candidate(row.status === 'held' ? row.draft?.outputs ?? [] : row.outputs);
+/** One picture at most: a release's row keeps only that of the last stage that made one, model outlines included; a shown outline stands alone. */
+export const releaseCandidates = (row: DecidableRow, shown?: readonly ReviewFile[]): ReviewCandidate[] =>
+  row.status === 'held' && shown ? candidate(shown) : candidate(row.status === 'held' ? row.draft?.outputs ?? [] : row.outputs);
 
 /** The pictures `method run` keeps beside its receipt when another on-device model outlined a held photo again. */
 export async function readSecondOutlines(root: string): Promise<ReadonlyMap<string, readonly ReviewFile[]>> {

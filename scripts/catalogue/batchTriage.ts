@@ -63,6 +63,7 @@ export interface TriagePhoto {
   action: string;
   reasons: readonly string[];
   rowReasons?: readonly string[];
+  reasonCodes?: readonly string[];
   severity: readonly number[];
   durationMs?: number;
   timingsMs?: Readonly<Record<string, number>>;

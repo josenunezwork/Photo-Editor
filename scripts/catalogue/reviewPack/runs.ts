@@ -1,5 +1,6 @@
 import { lstat, rmdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
+import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { isRecord } from '@/lib/guards';
 import { reasonCodeOf } from '@/lib/run/contract';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from '../batchJournal';
@@ -34,6 +35,8 @@ export interface ReviewPhoto {
   readonly onlyUnsure: boolean;
   /** Why it is stuck, in the tool's own words, the deciding one first. */
   readonly why: readonly string[];
+  /** Method's own hold reasons on a release row, when present. */
+  readonly methodReasons?: readonly string[];
   readonly answeredOnPage?: 'accept' | 'reject';
 }
 export interface ReviewRun {
@@ -77,6 +80,7 @@ async function soundPictures(folder: string, rows: readonly DecidableRow[]): Pro
 interface ReleaseRow extends DecidableRow {
   readonly route: string | null;
   readonly reasons: readonly string[];
+  readonly methodReasons?: readonly string[];
   readonly personCheck?: { readonly verdict: string };
 }
 
@@ -94,12 +98,19 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
     const input = refuseHeldOutPath(run.input);
     inputs.push(input);
     const sound = await soundPictures(folder, report.rows as ReleaseRow[]);
+    const shown = await readShownProducts(folder);
+    let methodDigest: string | undefined;
+    if (Object.keys(shown).length) {
+      const parsedLook = parseStoredGeneralImageMethodDefinition(await readJson(join(folder, 'remove-logo.look.json')).catch(() => null));
+      if (parsedLook) methodDigest = await digestGeneralImageMethodDefinition(parsedLook);
+    }
     for (const item of report.rows as ReleaseRow[]) {
       const row = name ? { ...item, source: `${name}/${item.source}` } : item;
       const answered = standingDecision(row, decisions);
       photos.push({ source: row.source, sourceSha256: row.sourceSha256 ?? null, original: join(input, item.source), folder,
         state: row.status === 'held' ? 'stuck' : releaseReviewMarks(row).length ? 'marked' : 'ready',
-        candidates: releaseCandidates(row), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
+        candidates: releaseCandidates(row, shownFiles(shown, item, methodDigest)), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
+        ...(Array.isArray(item.methodReasons) ? { methodReasons: item.methodReasons } : {}),
         personOrRoom: showsPersonOrRoom(row.reasons) || row.personCheck?.verdict === 'person', onlyUnsure: onlyUnsure(row.reasons),
         ...(answered && answered !== 'changed' ? { answeredOnPage: answered.decision } : {}) });
     }

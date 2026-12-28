@@ -75,6 +75,10 @@ it('evens out a folder without a rules file: corrects the photo that is off and 
     const held = await runCatalogueTone({ input, out: join(root, 'limited'), policy, cohere: true, assumeSrgb: true }, fakeRenderer());
     expect(held.photos!.filter(({ look }) => look === 'limited-by-policy').map(({ source }) => source)).toEqual(['dark.png', 'shoe.png']);
     await expect(preflightCatalogueTone({ input, out: join(root, 'x'), cohere: false, assumeSrgb: true })).rejects.toThrow('--policy');
+    const emptyDir = join(root, 'empty'); await mkdir(emptyDir);
+    await expect(preflightCatalogueTone({ input: emptyDir, out: join(root, 'empty-out'), cohere: true, assumeSrgb: true })).rejects.toThrow('No supported photos');
+    await expect(dryRunCatalogueTone({ input: emptyDir, out: join(root, 'empty-out'), cohere: true, assumeSrgb: true })).rejects.toThrow('No supported photos');
+    await expect(runCatalogueTone({ input: emptyDir, out: join(root, 'empty-out'), cohere: true, assumeSrgb: true }, fakeRenderer())).rejects.toThrow('No supported photos');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

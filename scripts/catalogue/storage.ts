@@ -3,8 +3,27 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { randomUUID } from 'node:crypto';
 import { CatalogueUsageError } from './spec';
 
+const WRITE_SYSCALLS = new Set(['mkdir', 'write', 'rename', 'link', 'unlink', 'copyfile', 'chmod', 'truncate', 'ftruncate']);
+
 export const json = (value: unknown): string => JSON.stringify(value, null, 2) + '\n';
-export const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
+export const shellQuote = (value: string): string =>
+  /^[A-Za-z0-9_./:@%+=,-]+$/u.test(value) ? value : "'" + value.split("'").join("'\\''") + "'";
+export const message = (error: unknown): string => {
+  if (error instanceof Error && 'code' in error) {
+    const { code, path, syscall } = error as NodeJS.ErrnoException;
+    if (typeof syscall === 'string') {
+      const where = typeof path === 'string' && path ? ` "${path}"` : '';
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+        const action = code === 'EROFS' || WRITE_SYSCALLS.has(syscall) ? 'Cannot write to' : 'Cannot access';
+        return `${action}${where} (${code === 'EROFS' ? 'read-only filesystem' : 'permission denied'}). Check permissions or choose a different path.`;
+      }
+      if (code === 'ENOSPC') {
+        return `Not enough disk space while writing${where}. Free space or choose a different destination.`;
+      }
+    }
+  }
+  return error instanceof Error ? error.message : String(error);
+};
 export const inside = (root: string, path: string): boolean => path === root || (!relative(root, path).startsWith('..' + sep) && relative(root, path) !== '..' && !isAbsolute(relative(root, path)));
 export function environmentError(error: unknown): boolean {
   return error instanceof CatalogueUsageError || (error as Error | null)?.name === 'BatchStoppedError' || error instanceof Error && 'code' in error && ['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'EIO'].includes(String(error.code));

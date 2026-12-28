@@ -7,7 +7,7 @@ import type { ReviewPhoto, ReviewRun } from './runs';
 const readJson = (path: string): Promise<unknown> => batchRead(path).then(bytes => JSON.parse(bytes.toString('utf8')) as unknown).catch(() => undefined);
 /** The Look a run was made with: a release writes its own, and a saved-Look run keeps a copy of the file it was given. */
 export async function lookOf(run: ReviewRun): Promise<unknown> {
-  if (run.kind === 'release') return readJson(join(run.photos[0]!.folder, 'remove-logo.look.json'));
+  if (run.kind === 'release') return readJson(join(run.photos[0]?.folder ?? run.root, 'remove-logo.look.json'));
   const request = await readJson(join(run.root, 'run-v1', 'request.json')), files: unknown = isRecord(request) ? request.files : undefined;
   const look: unknown = Array.isArray(files) ? files.find(file => isRecord(file) && file.option === '--method') : undefined;
   return isRecord(look) && typeof look.copy === 'string' && /^request\/[^/]+$/u.test(look.copy) ? readJson(join(run.root, 'run-v1', look.copy)) : undefined;

@@ -25,7 +25,7 @@ npm run catalogue:review -- --release release                       # makes a pa
 npm run catalogue:package -- --release release --file shop.zip      # collects the finished ones
 ```
 
-1. **Make.** The folder may hold PNG, JPEG, WebP, HEIC and DNG files; add `--recursive` for folders inside it. The output
+1. **Make.** The folder may hold PNG, JPEG, WebP, HEIC and camera RAW (DNG, NEF, ARW) files; add `--recursive` for folders inside it. The output
    folder must be outside the photo folder. The size is chosen from your photos (1000, 1200, 1600 or 2000 pixels square),
    so that small ones are not blown up.
 2. **Look.** Open `release/review.html`. It shows every photo beside its picture and says why some were held back. Press
@@ -58,7 +58,7 @@ Files that are not photos, and formats that cannot be read, are listed and left 
 | Add | For |
 | --- | --- |
 | `--look FILE.look.json` | Your own size, background, margin and shadow. Save it in a project (**Looks… ▸ More ▸ Save Look to a File…**) or [make it with a command](saved-look-cli.md). It must be one that removes logos |
-| `--baseline 0.85` | All products stand on the same line, here at 85% of the height |
+| `--baseline 0.92` | All products stand on the same line, here at 92% of the height (with the default 7.5% margin, tall products reach 92.5%; use a wider margin in `--look` for a higher line such as `0.85`) |
 | `--no-smaller` | Never show a product smaller than the look asks for; doubtful ones are marked instead |
 | `--save-brand-marks FILE`, `--brand-marks FILE` | Learn the old corner logo from a large folder and use it for small ones. One or two photos are not enough to learn it |
 | `--concurrency N`, `--jobs N` | How much of the computer it may use |
