@@ -106,11 +106,8 @@ export const isHeardIn = (sentence: string, command: PaletteCommand): boolean =>
 export function likeliestCommand(sentence: string): CommandGuess | null {
   return reader && (read(reader, sentence).find(({ id }) => !isNone(id)) ?? null);
 }
-/** Every job of the app the words could mean, likeliest first, and how likely a new picture is; nothing without the reader's file. */
-export function likelyJobs(sentence: string): Readonly<{ jobs: readonly CommandGuess[]; picture: number }> {
-  const guesses = reader ? read(reader, sentence) : [];
-  return { jobs: guesses.filter(({ id }) => !isNone(id) && mayOffer(id, sentence)), picture: guesses.find(({ id }) => id === 'none.picture')?.share ?? 0 };
-}
+/** How likely each reading of the words is, jobs and `none.` alike; nothing without the reader's file, and no job that has to be named. */
+export const readShares = (sentence: string): readonly CommandGuess[] => (reader ? read(reader, sentence).filter(({ id }) => mayOffer(id, sentence)) : []);
 /** Talk, a question or something no photo editor does, and hardly a new picture: "everything is in a different place" in a complaint about the program. No reason to ask for money. */
 export function hardlyANewPicture(sentence: string): boolean {
   const guesses = reader ? read(reader, sentence) : [], [first] = guesses;

@@ -28,7 +28,7 @@ import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandEx
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
-import { nearestFreeTools } from '@/lib/command/learned/nearestFreeTools';
+import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from '@/lib/command/learned/nearestFreeTools';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { isAskEditStep } from './askEditStep';
@@ -113,7 +113,7 @@ export function engineWaitsForAPress(text: string): boolean {
 
 /** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
-  if (surelyMeansACommand(text) || isProbablyAJob(text)) return false;
+  if (surelyMeansACommand(text) || isProbablyAJob(text) || asksSomebodyForAJob(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
@@ -234,8 +234,8 @@ export interface AskToolOffer {
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const offer = readToolOffer(commands, left, typed, drafted, last);
   // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
-  if (offer.commands.length > 0 || offer.takesAway || offer.followsUp || drafted || needsBrush(typed)) return offer;
-  const nearest = nearestFreeTools(commands, typed);
+  if (offer.takesAway || offer.followsUp || drafted || needsBrush(typed) || offer.commands.some(command => isForNamedLayer(command) || command.id === 'editor.edit.content-aware-fill')) return offer;
+  const nearest = offer.commands.length > 0 ? clearlyMeantInstead(commands, typed, offer.commands) : nearestFreeTools(commands, typed);
   return nearest.length === 0 ? offer : { commands: nearest, words: new Map(nearest.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true, nearest: true };
 }
 
