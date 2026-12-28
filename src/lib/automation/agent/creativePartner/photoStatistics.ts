@@ -30,6 +30,8 @@ export interface PhotoStatistics {
   readonly draftExposureMilliEv?: number;
   /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
   readonly draftBendsTones?: boolean;
+  /** Haze whose color the person has named: what it adds to red, green and blue, in linear light. */
+  readonly coloredVeil?: readonly [red: number, green: number, blue: number];
   /** The open draft already lights the side that lay in shade. */
   readonly draftLightsSide?: boolean;
   /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
@@ -63,6 +65,8 @@ export type FaultEvidence = Readonly<{
   upperLight: number;
   /** How much of the photo has a channel that is cut off. */
   cutOffShare: number;
+  /** Red, green and blue of the darkest things, each for itself, in linear light: haze lies there alone, and shows its color. */
+  darkest?: readonly [red: number, green: number, blue: number];
 }>;
 export type ExposureEvidence = Readonly<{
   /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */

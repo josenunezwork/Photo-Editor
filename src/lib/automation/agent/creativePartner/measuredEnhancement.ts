@@ -71,11 +71,26 @@ export function veilOf(stats: PhotoStatistics, most = 1): number {
   const darkest = linear(Math.max(0, (stats.safeShadowByte ?? 0) - 1) / 255);
   return darkest > most ? most * most / darkest : darkest;
 }
+/** `veilOf` for each color, where the person has named the haze and its color. Null where the darkest things are black, or were not measured. */
+export function coloredVeilOf(stats: PhotoStatistics): readonly [number, number, number] | null {
+  const darkest = stats.faultEvidence?.darkest;
+  if (!darkest || Math.max(...darkest) < LEAST_VEIL) return null;
+  // A photo of pale things only keeps most of what is light in its darkest.
+  const share = Math.min(1, MOST_VEIL / darkest[1]) ** 2;
+  return [darkest[0] * share, darkest[1] * share, darkest[2] * share];
+}
+/** What red and blue lose beforehand, so that with the black point all three share each loses its own veil. */
+function ownBlacks([red, green, blue]: readonly [number, number, number]): Readonly<{ redBlackPermille?: number; blueBlackPermille?: number }> {
+  const [r, b] = [red, blue].map(veil => Math.round((veil - green) / (1 - green) * 1000)) as [number, number];
+  return { ...(r ? { redBlackPermille: r } : {}), ...(b ? { blueBlackPermille: b } : {}) };
+}
 /** Less than this is an ordinary photo's black. */
-const LEAST_VEIL = 0.02;
+const LEAST_VEIL = 0.02, MOST_VEIL = 0.265;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
-function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): CreativeAssignmentOperationValueV1 {
-  const white = Math.max(0.69, Math.min(1, linear(stats.highlightChannel) / 0.92));
+function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }> {
+  // The white balance that follows takes a part of the lamp's brightest channel away again, so white is looked for a little lower.
+  const lightest = stats.coloredVeil && stats.brightColor ? stats.highlightChannel / Math.max(1, ...stats.brightColor) ** Number(process.env.W ?? 0.5) : stats.highlightChannel;
+  const white = Math.max(0.69, Math.min(1, linear(lightest) / 0.92));
   return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
     shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
 }
@@ -106,9 +121,9 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
   // Curves and `brightColor` are for whole photos.
   if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
-    const veil = veilOf(stats, 0.265);
+    const own = stats.coloredVeil, veil = own ? own[1] : veilOf(stats, MOST_VEIL);
     // Haze leaves the colors duller than its light alone explains.
-    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil), ...((stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
+    if (own || veil >= LEAST_VEIL) return [{ ...withoutVeil(stats, veil), ...(own ? ownBlacks(own) : {}) }, ...((stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
   }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);

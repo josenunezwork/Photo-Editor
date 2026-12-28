@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { stretchedToneEnds, stretchToneEnds } from '@/lib/color/toneCurveEnds';
+import { stretchedToneEnds, stretchToneEnds, withoutOwnBlack } from '@/lib/color/toneCurveEnds';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
 function clamp01(value: number): number { return value <= 0 ? 0 : value >= 1 ? 1 : value; }
@@ -67,11 +67,11 @@ function channelFns(op: Op): readonly [ChannelFn, ChannelFn, ChannelFn] {
     case 'curves': {
       const ys = curveYs(op);
       const ends = stretchedToneEnds(op);
-      const f: ChannelFn = (l) => {
-        const v = linearToSrgbChannel(clamp01(l));
+      const own = (permille?: number): ChannelFn => (l) => {
+        const lit = linearToSrgbChannel(clamp01(l)), v = permille ? withoutOwnBlack(permille, lit) : lit;
         return srgbToLinearChannel(evaluateFivePointCurve(ys, ends ? stretchToneEnds(ends, v) : v));
       };
-      return [f, f, f];
+      return [own(op.redBlackPermille), own(), own(op.blueBlackPermille)];
     }
     default:
       return [(l) => l, (l) => l, (l) => l];

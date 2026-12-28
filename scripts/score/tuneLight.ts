@@ -184,7 +184,7 @@ const KNOBS: readonly Knob[] = [
     ['haze.black', 'veilOf(stats, #);\n    // Haze', 0.08, 0.5], ['haze.white', 'Math.max(#, Math.min(1, linear(stats.highlightChannel) / 0.92))', 0.45, 1], ['haze.whiteIs', 'linear(stats.highlightChannel) / #)', 0.75, 1.1], ['haze.vibrance', 'vibrancePermille: #, saturationPermille: 0 } as const] : [])]', 0, 450],
   ]),
   ...knobsIn('colorOfLight.ts', [
-    ['lamp.most', 'const YELLOWEST_LAMP = #', 0.25, 0.9], ['lamp.share', 'const yellow = # * Math.min', 0.7, 1.15], ['lamp.redLeast', 'LAMP_RED = [#, 0.45]', 0, 0.42], ['lamp.redMost', 'LAMP_RED = [0.3, #]', 0.3, 0.8],
+    ['lamp.most', 'const YELLOWEST_LAMP = #', 0.25, 0.9], ['lamp.share', 'const yellow = # * Math.min', 0.7, 1.15], ['lamp.red', 'yellow: [#, -1]', 0.2, 0.6], ['shade.red', 'blue: [-#, 1]', 0.6, 1.2], ['tubes.red', 'green: [-#, -1]', 0.5, 1.1], ['shade.least', 'const LEAST_BLUE = #', 0, 0.12],
     ['light.lightest', 'const LIGHTEST_HEARD = #', 0.2, 1], ['light.lightestGreen', 'LIGHTEST_HEARD_GREEN = #', 0, 1],
     ['find.grayLeft', 'const GRAY_LEFT = #', 0.005, 0.12, 'tens'], ['find.grayShade', 'GRAY_IN_SHADE = #', 0.03, 0.4, 'tens'], ['find.grayTubes', 'GRAY_UNDER_TUBES = #', 0.001, 0.05, 'tens'],
     ['find.blue', 'const blueish = colder > # &&', 0, 0.3], ['find.blueEdges', 'edgesColder > # &&', -0.05, 0.25], ['find.blueGreen', 'edgesLessGreen > #;', -0.3, 0], ['find.blueGray', "blueish && both > # ? 'blue' : null;\n  // Skin", 0.15, 0.8], ['find.blueBoth', "return blueish && both > # ? 'blue' : null;\n}", 0.1, 0.6],

@@ -12,8 +12,12 @@ function witnessesOf({ lightColor, brightColor, lightestColor: lightest }: Photo
   return { lightest: [log(lightest[0]), log(lightest[1])], bright, edges: [2 * Math.log(lightColor[0]) - bright[0], 2 * Math.log(lightColor[1]) - bright[1]] };
 }
 
-/** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. How much of it a lamp adds to the red. */
-const YELLOWEST_LAMP = 0.4, LAMP_RED = [0.3, 0.45] as const;
+/** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. */
+const YELLOWEST_LAMP = 0.4;
+/** Lamps, shade and tubes each change red and blue in a fixed proportion. What a photo tells beside it comes from its things, not from its light. */
+const LINE: Readonly<Record<LightCast, Light>> = { yellow: [0.36, -1], blue: [-0.95, 1], green: [-0.75, -1] };
+/** Most things are warm and hide a part of the shade they stand in, so who sees blue sees at least this much of it. */
+const LEAST_BLUE = 0.06;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
 const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 
@@ -24,7 +28,7 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
   let [red, blue] = seen.lightest;
   if (cast === 'yellow') {
     const yellow = 0.926 * Math.min(YELLOWEST_LAMP, Math.max(0, -Math.max(seen.bright[1], blue ?? seen.bright[1])));
-    return [Math.exp(Math.max(LAMP_RED[0] * yellow, Math.min(LAMP_RED[1] * yellow, seen.bright[0]))), Math.exp(-yellow)];
+    return [Math.exp(LINE.yellow[0] * yellow), Math.exp(-yellow)];
   }
   if (cast === 'blue') {
     // Shade and an overcast sky take from the red about what they add to the blue, so either tells of the other.
@@ -32,8 +36,9 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
     const half = ((blue ?? -red!) - (red ?? -blue!)) / 2;
     [red, blue] = [-half, half];
   } else { red ??= seen.bright[0]; blue ??= seen.bright[1]; }
-  const heard = cast === 'green' ? LIGHTEST_HEARD_GREEN : LIGHTEST_HEARD, mean = (lightest: number, edges: number) => Math.exp(lightest * heard + edges * (1 - heard));
-  return [mean(red, seen.edges[0]), mean(blue, seen.edges[1])];
+  const heard = cast === 'green' ? LIGHTEST_HEARD_GREEN : LIGHTEST_HEARD, mean = (lightest: number, edges: number) => lightest * heard + edges * (1 - heard);
+  const [r, b] = LINE[cast], along = (mean(red, seen.edges[0]) * r + mean(blue, seen.edges[1]) * b) / (r * r + b * b), much = cast === 'blue' ? Math.max(LEAST_BLUE, along) : along;
+  return [Math.exp(r * much), Math.exp(b * much)];
 }
 
 /** More gray than this between the darks and the lights, and the light cannot have a color. In shade warm things turn gray; under green tubes nothing does, but beside a green wall some white is left. */
