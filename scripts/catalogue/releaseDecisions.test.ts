@@ -682,6 +682,9 @@ describe("a person's answers about a release", () => {
     expect(report.rows.map(row => releaseReviewMarks(row))).toEqual([['the photo cuts the product off at the bottom'],
       ['logo kept: removal unsafe; the photo cuts the product off at the top and right'], [], []]);
     expect(combineReleaseReport([rows[0]!, rows[3]!], []).exitCode).toBe(0);
+    // Method's own outline stays clear of the border: what ran out of the photo was backdrop in the outline it refused.
+    expect(combineReleaseReport([rows[1]!], [method('b.jpg', [], { subject: { borderContact: 0 } })]).productCutOff).toBe(0);
+    expect(combineReleaseReport([rows[1]!], [method('b.jpg', [], { subject: { borderContact: 0.1 } })]).productCutOff).toBe(1);
   });
 
   it('keeps answers through a rerun, and asks again only about the picture that changed', async () => {

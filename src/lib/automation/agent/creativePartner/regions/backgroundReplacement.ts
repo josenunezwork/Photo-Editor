@@ -115,7 +115,7 @@ export function readBackgroundReplacementRequestV1(wording: string): BackgroundR
 
 function readBackgroundColourRequest(wording: string): Readonly<{ colour: BackgroundReplacementIntentV1; words: string | null }> | null {
   if (typeof wording !== 'string' || wording.length > 2000) return null;
-  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text).replace(/ instead$/u, '');
 
   if (
     CUT_OUT.test(text)

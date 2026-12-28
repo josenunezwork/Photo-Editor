@@ -76,7 +76,8 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
           <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
             label={<span className="block min-w-0 break-words">{row.name}
               {lookCaptureState(row.enabled, row.strength) ? <span className="ml-2 text-[11px] text-secondary">{lookCaptureState(row.enabled, row.strength)}</span> : null}
-              {row.exclusion ? <span className="block text-[11px] text-secondary">{LOOK_EXCLUSION_COPY[row.exclusion]}</span> : null}
+              {row.exclusion ? <span className="block text-[11px] text-secondary">{LOOK_EXCLUSION_COPY[row.exclusion]}</span>
+                : review.partOnly.has(row.id) ? <span className="block text-[11px] text-secondary">{SAVE_LOOK_COPY.partOnly}</span> : null}
             </span>}
             onChange={() => onToggle(row.id)} rowClassName="min-h-7 items-start [@media(pointer:coarse)]:min-h-11" />
         </li>)}

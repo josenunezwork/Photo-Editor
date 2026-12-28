@@ -106,7 +106,7 @@ interface RecordHooks {
 }
 const finishedIn = (rows: ReadonlyMap<string, MethodRunRow>) => [...rows.values()].filter(row => !retryMethodHold(row, false)).map(row => row.source);
 
-async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void, record: RecordHooks): Promise<MethodContinuation> {
+async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void, record: RecordHooks, onlySome: boolean): Promise<MethodContinuation> {
   let accepted = false;
   /** Folders an earlier run may have delivered into, for photos that are no longer in the input. */
   const folders = new Set<string>();
@@ -152,6 +152,10 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     },
 
     async read(input, numbers, maximumBytes, target, matteDirectory) {
+      // Whoever names one photo to make it again does not mean that the pictures of all the others go.
+      const dropped = onlySome ? [...recorded.rows.values()].filter(row => row.status === 'written' && !numbers.has(row.source)).length : 0;
+      if (dropped) throw new CatalogueUsageError(`--out holds ${dropped === 1 ? '1 finished picture' : `${dropped} finished pictures`} of photos that --sources leaves out, and a run keeps only its own photos. `
+        + 'Nothing in it was changed. Use a new --out for the photos in --sources.');
       await record.photos([...numbers.keys()], finishedIn(recorded.rows));
       for (const [name, number] of numbers) for (const held of [false, true]) {
         for (const ending of RUN_OUTPUT_ENDINGS) photoOf.set(`${photoOutputBase(name, number, held)}-result${ending}`, name);
@@ -275,7 +279,7 @@ export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume'
             await opened();
           },
           setAside: photo => { moved.add(photo); },
-        }),
+        }, options.sources !== undefined),
         onProgress: async progress => {
           const { row } = progress;
           const needs = row.verdict === 'held' ? 'held' : row.verdict !== 'pass';

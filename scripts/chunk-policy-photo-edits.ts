@@ -18,6 +18,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // The numbered places that a person without a model clicks. They load with the first wish for one.
   'agent-ask-numbers': [
     'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskTapQuestion.tsx',
     'src/lib/hand/placesStain.ts',
     'src/lib/hand/stainEdge.ts',
     'src/ui/canvas/hand/numberSeats.ts',
@@ -86,6 +87,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Exposure Fusion, Focus Stack, Take People Away, and Less Noise, with shared alignment and worker host.
   'menu-rare-photographic-merge': [
     'src/lib/align/featureMatch.ts',
+    'src/lib/align/focusStackAlign.ts',
     'src/lib/align/photoAlign.ts',
     'src/lib/linearSystem.ts',
     'src/lib/pixelOps/exposureFusion.ts',
@@ -205,6 +207,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // Which layer holds the photo that a cut-out or a new background is for: on demand, for Replace Background, Ask, Fill
+  // and All Photos.
+  'menu-rare-photo-mask': ['src/ui/canvas/photoMask.ts'],
+  // The color of a cut-out's edge: the page reads it with the file above, the cut-out worker without it.
+  'menu-rare-edge-color': ['src/lib/selection/cutoutEdgeColor.ts'],
+  // How far a wall or a table goes under a tap in Ask. It brings the Quick Selection kernel along, which the finder does without.
+  'menu-rare-surface-at-click': ['src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
+  // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
+  'menu-rare-photo-layers': ['src/lib/selection/photoLayers.ts'],
+  // How the finder's outline is held against the photo's ground; the cut-out worker reads it, Ask's workers never do.
+  'menu-rare-ground-around': ['src/lib/selection/betweenCells.ts', 'src/lib/selection/groundAround.ts', 'src/lib/selection/piecesBeside.ts'],
+  // Loose hair strand by strand. The finder's edge and the color of a cut-out's edge read it, and neither needs the other.
+  'menu-rare-soft-strands': ['src/lib/selection/softStrands.ts'],
   // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
   'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
@@ -242,6 +257,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // File ▸ Join into a Panorama: its window, and the host of its worker.
   'menu-rare-panorama': [
+    'src/lib/text/changeWords/boxDownsample.ts',
     'src/lib/panorama/panoramaProtocol.ts',
     'src/lib/panorama/panoramaWorkerClient.ts',
     'src/ui/dialogs/PanoramaDialog.tsx',

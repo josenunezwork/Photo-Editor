@@ -1,4 +1,4 @@
-import { downsampleRgbaBox } from '@/lib/text/changeWords/findLine';
+import { downsampleRgbaBox } from '@/lib/text/changeWords/boxDownsample';
 import { proposeStraighten } from '@/tools/autoStraighten';
 import { proposeSureStraighten } from '@/tools/sureStraighten';
 

@@ -75,7 +75,7 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'crop-too-close': free('Choose a wider crop.'),
   // Logos and text
   'logo-or-text': person('Look at the logo or text. If it has to go, use a clean original or ask the image engine.'),
-  'logo-not-removed': sends('Ask the image engine to remove it. You approve before the photo is sent.'),
+  'logo-not-removed': sends('If the photo has no old logo, run again with a look that removes none. Otherwise ask the image engine to remove it. You approve before the photo is sent.'),
   'logo-kept': person('Look at the logo that was kept. If it may not stay, use a clean original.'),
   'added-logo-problem': setUp('Check the logo file, its size and its corner, then run again.'),
   'clean-original-needed': person('Ask for a clean original.'),

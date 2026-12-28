@@ -8,6 +8,8 @@ export const RESTORE_OLD_PHOTO_COPY = {
   looking: 'Looking for damage…',
   keeping: 'Adding the repairs…',
   noneNeeded: 'This photo needs no repair.',
+  noneSure: 'No sure damage found. If you see a scratch, paint over it.',
+  paintOver: 'Use the Healing Brush',
   tryAnyway: 'You can still try:',
   keep: 'Keep',
   cancel: 'Cancel',

@@ -58,7 +58,7 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   extendedSquare: 'Extended to 1:1',
   centred: 'Centered',
   floorShadow: 'Floor shadow',
-  removedMark: 'Removed mark',
+  removedMark: 'Removed',
   pixelated: 'Pixelated',
   liftedToLayer: 'Lifted to layer',
   duplicatedArea: 'Duplicated area',

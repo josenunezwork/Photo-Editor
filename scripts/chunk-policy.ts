@@ -507,6 +507,9 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-automation-host', 'src/ui/automation/jobs/automationJobsHealth.ts'],
   ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
   ['menu-rare-mask-pieces', 'src/lib/segmentation/promptObjectModelChoice.ts'],
+  ['menu-rare-mask-pieces', 'src/lib/segmentation/fillModelChoice.ts'],
+  ['menu-rare-mask-pieces', 'src/lib/layer/photoPatch.ts'],
+  ['menu-rare-mask-pieces', 'src/lib/photoMap/mapLimits.ts'],
   ['menu-rare-mask-pieces', 'src/lib/selection/headStartChoice.ts'],
   ['menu-rare-mask-pieces', 'src/lib/automation/core/upscaleLimits.ts'],
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.

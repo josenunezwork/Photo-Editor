@@ -38,9 +38,12 @@ describe('an amount somebody names is the amount that is set', () => {
 });
 
 describe('half a sentence is never ignored', () => {
-  it('keeps to the limit it can find, and asks about the one it cannot', () => {
+  it('keeps to the limit it can find, and names the one it cannot beside a look', () => {
     expect(readCreativeAssignmentCompoundStepsV1('more contrast, not in the face').exclusion?.target).toBe('non-face');
-    expect(readCreativeAssignmentCompoundStepsV1('brighter but leave the window alone').unboundProtection).toBe('leave the window alone');
+    expect(readCreativeAssignmentCompoundStepsV1('brighter but leave the window alone')).toEqual({ steps: ['brighter', 'leave the window alone'], unboundProtection: null });
+    expect(readCreativeAssignmentCompoundStepsV1('white background, keep the shoe exactly the same').steps).toEqual(['white background']);
+    expect(readCreativeAssignmentCompoundStepsV1('warm it up, keep it natural').steps).toEqual(['warm it up']);
+    expect(readCreativeAssignmentCompoundStepsV1('remove the logo but keep the text').unboundProtection).toBe('keep the text');
   });
   it('hears the wish behind the praise', () => {
     expect(splitCreativeAssignmentSubmissionV1('I like it but it is too warm')).toEqual(['it is too warm']);

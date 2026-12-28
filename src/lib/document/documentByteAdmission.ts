@@ -1,5 +1,5 @@
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
-import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
+import { readDeviceMemoryGb, readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import { byteSizeText } from '@/lib/shell/byteFormat';
 import type { Document } from '@/model/Document';
 
@@ -25,11 +25,11 @@ export const DOCUMENT_BYTE_ADMISSION_CEILING_BYTES = MAX_DOCUMENT_TABS_SESSION_B
 
 const GIB = 1024 * 1024 * 1024;
 
-/** Share of a desktop host's RAM the edit-growth ceiling may reach. */
+/** Share of the device's RAM the edit-growth ceiling may reach. */
 export const DESKTOP_ADMISSION_RAM_FRACTION = 1 / 8;
 
 /**
- * The desktop ceiling never exceeds this, whatever the RAM. Of the admitted bytes, the float16
+ * The ceiling never exceeds this, whatever the RAM. Of the admitted bytes, the float16
  * layer textures, masks, effect cache and history's GPU snapshots are GPU allocations, not V8 heap;
  * the CPU parts (float32 selection and its history copies, ICC, LUT and embedded-source bytes) are
  * ArrayBuffer backing stores, outside old space but billed to V8 as external memory. None of it is
@@ -47,16 +47,16 @@ export function documentByteAdmissionDesktopCeilingReads(): number {
 }
 
 /**
- * The edit-growth ceiling for this host. On the web (`host.memory` is null) it is exactly
- * `DOCUMENT_BYTE_ADMISSION_CEILING_BYTES`. Under a desktop host that has reported its RAM it is
- * `RAM / 8`, never below the web's 1 GiB and never above `DESKTOP_ADMISSION_CEILING_CAP_BYTES`
- * (8 GiB -> 1 GiB, 16 GiB -> 2 GiB, 24 GiB and up -> 3 GiB). Until the host answers, or when its
- * answer failed, it is the web value. Working memory only: never a cap on stored data or exports.
+ * The edit-growth ceiling for this device: `RAM / 8`, never below 1 GiB and never above
+ * `DESKTOP_ADMISSION_CEILING_CAP_BYTES` (8 GiB -> 1 GiB, 16 GiB -> 2 GiB, 24 GiB and up -> 3 GiB). A desktop host
+ * reports its RAM itself. In a browser it is `navigator.deviceMemory`, rounded to a power of two and capped by the browser;
+ * one that says nothing keeps 1 GiB, as does a desktop host until it has answered. Working memory only: never a cap on
+ * stored data or exports.
  */
 export function documentByteAdmissionCeilingBytes(host: PlatformHost = getPlatformHost()): number {
-  if (host.memory === null) return DOCUMENT_BYTE_ADMISSION_CEILING_BYTES;
-  desktopCeilingReads += 1;
-  const ramBytes = readHostDeviceMemoryBytes();
+  if (host.memory !== null) desktopCeilingReads += 1;
+  const browserGb = host.memory === null ? readDeviceMemoryGb() : null;
+  const ramBytes = browserGb === null ? readHostDeviceMemoryBytes() : browserGb * GIB;
   if (ramBytes === null || !Number.isSafeInteger(ramBytes) || ramBytes <= 0) return DOCUMENT_BYTE_ADMISSION_CEILING_BYTES;
   const scaled = Math.floor(ramBytes * DESKTOP_ADMISSION_RAM_FRACTION);
   return Math.min(DESKTOP_ADMISSION_CEILING_CAP_BYTES, Math.max(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES, scaled));
