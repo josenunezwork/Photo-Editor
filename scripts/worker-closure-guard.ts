@@ -183,7 +183,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/movingPictureEncode.worker': 20 * KB,
   // 2026-12-26: raised from 9 kB; it lines the shots up before it merges them (21.55 kB measured). It loads only when someone merges or lines up shots.
   // 2026-12-27: raised from 22 kB; Exposure Fusion keeps skies free of halos and Less Noise leaves shaken shots out (26.79 kB measured).
-  'worker-lazy/multiLayerMerge.worker': 28 * KB,
+  // 2026-12-27: raised from 28 kB; Focus Stack tells which shot is sharp where, also at crossing edges (33.54 kB measured on the joined build).
+  'worker-lazy/multiLayerMerge.worker': 34 * KB,
   // 2026-12-26: raised from 12 kB; Move a Thing takes the thing off its photo here instead of on the page (20.69 kB esbuild gzip-9).
   // 2026-12-26: raised from 22 kB; the edge of a thing between leaves, curls and fur is worked out here (23.00 kB measured).
   // 2026-12-27: 25 kB for a day, back to 24 kB; Move a Thing compares two looks of the finder and closes its holes here (23.62 kB measured on the joined build).
