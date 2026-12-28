@@ -1,8 +1,0 @@
-{
-  "lane": "neon197",
-  "files": [
-    "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "straighten gains optional tipMillidegrees (omitted means zero), so saved Looks and existing straighten drafts validate and render identically."
-}

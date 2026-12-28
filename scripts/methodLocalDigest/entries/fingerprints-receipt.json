@@ -1,14 +1,22 @@
 {
-  "base": "0f178789040ee5e51d3cfd2a7cdba29fbfce0239861b92adef5918e772d30e4d",
-  "result": "e993f41ee46fe78c805a0ad8598f4812389f62a715e82e2830c1bef9a8d4fa56",
+  "base": "e993f41ee46fe78c805a0ad8598f4812389f62a715e82e2830c1bef9a8d4fa56",
+  "result": "51dab611e8f8e1763b6ced3512c5f8191df302cd4b5c82cec13d892d0f7758fc",
   "declarations": [
     {
-      "lane": "mb-u5-walk31",
+      "lane": "mb-u5-neon205",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
+        "src/lib/automation/agent/creativePartner/colorTreatments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only a photo whose outline a person drew in Show the Product is made differently, and only by Review's own Keep Own Size, Smaller Result and margin-text buttons: they now take that outline through shownOutlineEvidence, as the run's worker already does for the same photo (projectMethodPhotoPrepare.ts). With no drawn outline readShownOutline is null and the evidence is found exactly as before. No saved Look, sample proof or run goes through this file. projectMethodReviewResolve.test.ts proves both ways."
+      "reason": "Hoisted constant-template RegExp KEPT_COLOR_FULL_RE in readKeptColorV1 to module scope; identical pattern and flags, ask-exam 1402/1313/37/30/22 unchanged."
+    },
+    {
+      "lane": "neon197",
+      "files": [
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "straighten gains optional tipMillidegrees (omitted means zero), so saved Looks and existing straighten drafts validate and render identically."
     }
   ]
 }
