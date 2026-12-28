@@ -30,6 +30,7 @@ import {
 import { createProjectExportRecordHold, recordAggregatePresetExport, recordDroppedArchiveReceipt } from '@/ui/projects/projectBatchExportRecords';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
+import { linkedOriginalsByName, losesLinkedOriginal } from './batchExportOriginals';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { exportsKeptPicturesExactly, openKeptMethodPictures } from './keptMethodPictures';
@@ -71,6 +72,8 @@ export interface BatchExportDeliveryOptions {
   readonly plannedNames?: readonly string[];
   /** Folder destinations only; absent means 'keep-both'. */
   readonly conflictPolicy?: BatchExportConflictPolicy;
+  /** The project's photos: "Replace it" never writes over a file one of them is linked to. */
+  readonly linkedPhotos?: readonly LibraryDocumentRef[];
   readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
   readonly buildManifests?: () => File[];
@@ -175,6 +178,7 @@ export async function createFolderDelivery(
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
   const policy = options?.conflictPolicy ?? 'keep-both';
+  const originals = policy === 'replace' ? linkedOriginalsByName(options?.linkedPhotos ?? []) : null;
   const plannedByFolder = new Map<string, Set<string>>();
   for (const planned of options?.plannedNames ?? []) {
     const { folder, name } = splitBatchExportPath(planned);
@@ -224,6 +228,9 @@ export async function createFolderDelivery(
     if (folder && !await current()) return false;
     const target = await targetFor(folder);
     const write = async () => {
+      if (originals && await losesLinkedOriginal(target.directory, fileName, file, originals)) {
+        throw new BatchExportRefusal(COPY.replacesOriginal(folder ? `${folder}/${fileName}` : fileName));
+      }
       const result = await writeFolderFile(target.directory, file, fileName, {
         policy, current, names: target.names, plannedNames: target.plannedNames,
       });
@@ -752,7 +759,7 @@ async function runSingleConfiguredBatchExport(
         ...(destination.kind === 'folder' && destination.directory.name ? { folderName: destination.directory.name } : {}),
         open: () => destination.kind === 'folder'
           ? (part?.openFolder ?? (options => createFolderDelivery(destination.directory, options)))({
-            ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
+            ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings), linkedPhotos: project.documents,
           })
           : part?.openZip ? part.openZip(writerOptions) : createZipDelivery(project.name, writerOptions),
       },

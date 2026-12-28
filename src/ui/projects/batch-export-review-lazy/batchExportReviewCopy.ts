@@ -342,6 +342,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   folderTargetIsFolder: (name: string) => `A folder named “${name}” is already there, so the photo was not saved.`,
   folderSubfolderIsFile: (name: string) => `A file named “${name}” is already there, so its subfolder could not be made.`,
   skippedExisting: (name: string) => `“${name}” was already in the folder, so it was left alone.`,
+  replacesOriginal: (name: string) => `“${name}” is an original this project uses, so it was not replaced. Choose another folder, or keep both.`,
   conflictLabel: 'If a file is already in the folder',
   conflictPolicies: {
     'keep-both': 'Keep both (add a number)',

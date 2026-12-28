@@ -29,6 +29,7 @@ function folder(initial: Record<string, string>, initialDirs: Record<string, Rec
       if (!files.has(name) && !options?.create) throw new DOMException('Missing', 'NotFoundError');
       if (!files.has(name)) files.set(name, '');
       return {
+        name,
         getFile: async () => new File([files.get(name) ?? ''], name, { lastModified: 1 }),
         createWritable: async () => {
           let pending = '';
@@ -71,6 +72,32 @@ describe('folder delivery conflict policy', () => {
     const writer = await createFolderDelivery(directory, { conflictPolicy: 'replace' });
     expect(await writer.write(photo('new'), 'photo.jpg', () => true)).toBe(true);
     expect([...files]).toEqual([['photo.jpg', 'new'], ['photo (2).jpg', 'keep']]);
+  });
+
+  it('never replaces an original the project is linked to, by either kind of link', async () => {
+    const { directory, files } = folder({ 'clay.jpg': 'original', 'SOFA.jpg': 'original too', 'old.jpg': 'old export' });
+    const handle = {
+      kind: 'file', name: 'clay.jpg', isSameEntry: async (other: { name?: string }) => other.name === 'clay.jpg',
+      queryPermission: async () => 'prompt',
+    };
+    const elsewhere = {
+      kind: 'file', name: 'old.jpg', isSameEntry: async () => false, queryPermission: async () => 'granted',
+      getFile: async () => new File(['another folder'], 'old.jpg'),
+    };
+    const sofa = {
+      kind: 'file', name: 'sofa.jpg', isSameEntry: async () => false, queryPermission: async () => 'granted',
+      getFile: async () => new File(['original too'], 'sofa.jpg'),
+    };
+    const writer = await createFolderDelivery(directory, {
+      conflictPolicy: 'replace',
+      linkedPhotos: [{ source: { kind: 'handle', handle } }, { source: { kind: 'snapshot' }, originalHandle: sofa },
+        { source: { kind: 'handle', handle: elsewhere } }] as never,
+    });
+    for (const name of ['clay.jpg', 'SOFA.jpg']) {
+      await expect(writer.write(photo('small copy'), name, () => true)).rejects.toThrow(COPY.replacesOriginal(name));
+    }
+    expect(await writer.write(photo('new export'), 'old.jpg', () => true)).toBe(true);
+    expect([...files]).toEqual([['clay.jpg', 'original'], ['SOFA.jpg', 'original too'], ['old.jpg', 'new export']]);
   });
 
   it('refuses a name that is not one file name, with plain copy', async () => {
