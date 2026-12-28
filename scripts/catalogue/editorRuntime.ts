@@ -53,6 +53,7 @@ import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/ge
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
@@ -673,7 +674,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     // An outline that took in old backdrop, or left product out, is redrawn where the photo's own edge runs.
     const outline = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? null
       : mendOutline({ width, height, rgba: fullRgba }, fullAlpha, backgroundRgb);
-    if (outline) fullAlpha = outline.mask;
+    if (outline) fullAlpha = outlineAtFullSize({ width, height, rgba: fullRgba }, outline.mask) ?? outline.mask;
     // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
     const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
       : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));

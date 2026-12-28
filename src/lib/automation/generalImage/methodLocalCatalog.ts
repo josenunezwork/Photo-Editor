@@ -207,6 +207,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/outlineSpecks.ts',
+  'src/lib/marketplace/outlineAtFullSize.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/plainPaper.ts',
   'src/lib/pixelOps/connectedComponents.ts',
