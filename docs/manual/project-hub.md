@@ -84,6 +84,8 @@ scrap that touches the product to take only the scrap away. A poster or an adver
 not a product photo**; choose **Leave It Out** in the same menu, or show the product in it.
 Where the photo does not show the edge clearly, that stretch of the outline is coral: press **N** to see each such place up
 close, at most three. If the look would still hold the photo, the window says why before you go on.
+A cutout whose edge is ragged where the photo shows none, or that has a torn or floating part, is held as **Ragged edge**.
+The window shows the place in coral; add or take away what is wrong, or press **Use It Anyway** if it is right.
 
 **Looks…** is the same with more choice: pick your own samples, try the look on them, save it under a name, and use it
 again in this or another project. A look can also be saved to a file and

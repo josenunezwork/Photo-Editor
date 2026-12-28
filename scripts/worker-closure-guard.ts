@@ -212,7 +212,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/printRender.worker': 10 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
   // 2026-12-27: raised from 406 kB; products on colored paper get a second look close up, and a shadow stays with its product (407.08 kB measured).
-  'worker-lazy/projectMethodBatch.worker': 410 * KB,
+  // 2026-12-28: raised from 410 kB; each outline is asked whether its edge is ragged or torn (411.08 kB measured on the joined build).
+  'worker-lazy/projectMethodBatch.worker': 412 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
@@ -253,6 +254,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
   'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,
+  // 2026-12-28: finishes the results of a run one by one for the look-through, as Keep does (141.31 kB measured).
+  'worker-lazy/walkView.worker': 147 * KB,
   'worker-lazy/wandSelect.worker': 12 * KB,
   'worker-lazy/wholeLayerFilter.worker': 29 * KB,
 });

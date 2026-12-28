@@ -1,3 +1,4 @@
+import type { StoredCandidateGlance } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodHeldDraft, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
 import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
@@ -1669,6 +1670,9 @@ export class AutomationJobsDatabase {
 
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
+  }
+  async readMethodCandidateGlance(jobId: string, ordinal: number): Promise<StoredCandidateGlance | null> {
+    return (await this.loadMethodStorage()).readMethodCandidateGlance(jobId, ordinal);
   }
 
   /** The picture behind a photo held for a check; it is never a result. See `ProjectMethodHeldDraft`. */

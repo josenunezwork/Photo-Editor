@@ -1692,6 +1692,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/outlineAtFullSize.ts': ['project-method-engine', 'marketplace-batch'],
+  'src/lib/marketplace/outlineFault.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -2360,6 +2361,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineAtFullSize.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFault.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/plainPaper.ts' },
@@ -2959,6 +2961,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/outlineAtFullSize.ts',
+  'src/lib/marketplace/outlineFault.ts',
   'src/lib/marketplace/outlineFromPhoto.ts',
   'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/marketplace/plainPaper.ts',
@@ -3246,7 +3249,7 @@ describe('project record and the project page sections of wave 1', () => {
 });
 
 describe('the project page sections of wave 2', () => {
-  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
+  const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'walkKeeps.ts', 'walkKeepPorts.ts', 'walkView.ts', 'walkViews.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
     .map(file => `src/ui/projects/first-row/${file}`);
   // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
   const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',

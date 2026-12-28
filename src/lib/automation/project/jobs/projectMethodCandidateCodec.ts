@@ -248,6 +248,33 @@ export function takeEncodedCandidate(record: ProjectMethodCandidateRecord): Enco
   return stored;
 }
 
+/** One result as the grid draws it: its small picture, and where that stands on the result's own plane. */
+export interface StoredCandidateGlance {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly payloadDigest: string;
+  readonly outputPixelDigest: string | undefined;
+  readonly width: number;
+  readonly height: number;
+  readonly source: { readonly width: number; readonly height: number };
+  readonly transform: Candidate['transform'];
+  readonly preview: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
+}
+
+/** Reads only the picture of a stored row: the photo's own planes, over 200 MB for a 24 MP photo, stay compressed. */
+export async function decodeStoredCandidateGlance(row: unknown): Promise<StoredCandidateGlance | null> {
+  if (!row || typeof row !== 'object') return null;
+  const { encoding, candidate, jobId, ordinal, payloadDigest, receipt } = row as Partial<CompactStoredCandidate>;
+  if (!candidate?.preview || !candidate.source || !jobId || ordinal === undefined || !payloadDigest || !receipt) return null;
+  const { width, height, source, transform, preview } = candidate;
+  const plane: unknown = preview.rgba;
+  const expected = impliedBytes(preview.width, preview.height, 4);
+  const rgba = encoding === undefined ? plane instanceof Uint8Array ? plane : null
+    : encoding === COMPACT_CANDIDATE_ENCODING ? await decodeBytes(plane, expected).catch(() => null) : null;
+  return rgba && rgba.byteLength === expected ? { jobId, ordinal, payloadDigest, outputPixelDigest: receipt.outputPixelDigest, width, height, transform,
+    source: { width: source.width, height: source.height }, preview: { width: preview.width, height: preview.height, rgba } } : null;
+}
+
 /**
  * Returns the raw record for a stored row: a legacy row as itself, a compact row decompressed with every plane's raw
  * length verified. Any unreadable plane yields null, which callers treat as an unreadable candidate; nothing throws.

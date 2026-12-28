@@ -63,6 +63,7 @@ const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['matte-confidence-unavailable', 'unseparable-scene'], ['implausible-subject-size', 'unseparable-scene'],
   ['edge-disagreement', 'unseparable-scene'], ['contradicts-classical-mask', 'unseparable-scene'],
   ['model-unsure', 'unseparable-scene'], ['background-residual', 'unseparable-scene'],
+  ['outline-ragged', 'unseparable-scene'], ['part-torn', 'unseparable-scene'],
 ]);
 
 function methodFailureReasons(failures: readonly string[]): string[] {

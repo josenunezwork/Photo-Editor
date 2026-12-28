@@ -119,7 +119,7 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSi
             </div>
           </div>
         </> : <div style={{ transformOrigin: '0 0', transform: side === 'before' ? beforeTransform : undefined }}>
-          <RgbaView actual className="block max-w-none checkerboard" smooth={(side === 'before' ? zoom * transform.scale : zoom) !== 1} label={side === 'before' ? COPY.before : COPY.after}
+          <RgbaView actual className="block max-w-none checkerboard" plane={side === 'before' ? undefined : candidate} smooth={(side === 'before' ? zoom * transform.scale : zoom) !== 1 || side !== 'before' && candidate.preview.width !== candidate.width} label={side === 'before' ? COPY.before : COPY.after}
             pixels={side === 'before' ? candidate.source : candidate.preview} />
         </div>}
         {guides ? <ProjectMethodGuideLines guides={guides} /> : null}

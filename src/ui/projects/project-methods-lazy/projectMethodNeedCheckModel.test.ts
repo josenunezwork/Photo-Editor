@@ -613,6 +613,8 @@ describe('projectMethodNeedCheckModel', () => {
       ['logo-residual', 'logo-check'],
       ['split-subject', 'outline-uncertain'],
       ['implausible-subject-size', 'outline-uncertain'],
+      ['outline-ragged', 'ragged-edge'],
+      ['part-torn', 'ragged-edge'],
       ['local-object-model-unavailable', 'other-check'],
       ['local-segmenter-unavailable', 'other-check'],
       ['subject-evidence-unavailable', 'no-product-found'],

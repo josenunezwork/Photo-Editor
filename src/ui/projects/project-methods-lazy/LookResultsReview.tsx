@@ -762,7 +762,7 @@ const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 af
 
 /** The strip puts focus on a section's heading; J from there goes to its first photo, as J goes on from any photo. */
 function enterFirstCard(event: KeyboardEvent<HTMLElement>, enter: () => void) {
-  if (event.target !== event.currentTarget || event.key.toLowerCase() !== 'j'
+  if (event.target !== event.currentTarget || event.key !== 'ArrowRight' && event.key.toLowerCase() !== 'j'
     || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
   event.stopPropagation();
@@ -780,7 +780,7 @@ function stepReadyCard(
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
     || event.nativeEvent.isComposing || !(event.target instanceof Element)
     || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
-  const key = event.key.toLowerCase();
+  const key = event.key === 'ArrowRight' ? 'j' : event.key === 'ArrowLeft' ? 'k' : event.key.toLowerCase();
   if (key !== 'j' && key !== 'k' && key !== 'home' && key !== 'end'
     && !(key === 'h' && onHold)
     && !(key === 'enter' && onInspect) && !(key === 'x' && onFix)) return;
@@ -2545,7 +2545,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="relative grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
       <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
         <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} onKeyDown={event => enterFirstCard(event, () => revealPreparedCard(sectionRows[0]!.documentRefId, true))}
-          ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+          ref={initialSection === 'ready' && !staleLook && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {section.heading === null ? keptLabel(sectionRows) : REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
@@ -2770,9 +2770,9 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       </div>
     ) : null}
     {staleLook ? <div
-      className="flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
+      className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
       data-project-method-stale-banner={staleBecauseStepsChanged ? 'steps-changed' : 'look-stale'}
-      ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
+      ref={initialSection === 'ready' || initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
       tabIndex={-1}
     >
       <p className="text-[12px] text-secondary" role="status">
@@ -2833,6 +2833,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
             return { id: item.documentRefId, title: ref?.title ?? item.documentRefId, width, height };
           }));
         }}
+        onShowProduct={staleLook ? undefined : showProduct.open}
         onKeepOwnSize={ordinals => void resolveGroup('keep-size', ordinals)}
         onTrySmallerResults={ordinals => void resolveGroup('smaller-result', ordinals)}
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}

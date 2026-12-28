@@ -17,10 +17,11 @@ export function cropRgba(pixels: RgbaPixels, area: RgbaCrop): RgbaPixels {
 /**
  * Displays exact result pixels for inspection, with one image pixel per CSS pixel at 100%.
  * `smooth` is for an "actual" view its parent then scales: nearest-pixel scaling would give a clean outline steps the result does not have.
+ * `plane` gives an "actual" view the size of the plane it stands for, when the pixels are a smaller draft of it.
  * `fit` scales the image to its parent's longer side at the image's own aspect, so the canvas box
  * (and any background it carries) covers the picture and never the letterbox around it.
  */
-export function RgbaView({ pixels, actual, smooth, fit, label, className }: { readonly pixels: RgbaPixels; readonly actual?: boolean; readonly smooth?: boolean; readonly fit?: boolean; readonly label: string; readonly className?: string }) {
+export function RgbaView({ pixels, actual, plane, smooth, fit, label, className }: { readonly pixels: RgbaPixels; readonly actual?: boolean; readonly plane?: { readonly width: number; readonly height: number }; readonly smooth?: boolean; readonly fit?: boolean; readonly label: string; readonly className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -30,7 +31,7 @@ export function RgbaView({ pixels, actual, smooth, fit, label, className }: { re
     canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
   }, [pixels]);
   return <canvas aria-label={label} className={className} ref={ref} role="img"
-    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: smooth ? undefined : 'pixelated' } : fit ? fitStyle(pixels) : undefined} />;
+    style={actual ? { width: (plane ?? pixels).width, height: (plane ?? pixels).height, imageRendering: smooth ? undefined : 'pixelated' } : fit ? fitStyle(pixels) : undefined} />;
 }
 
 function fitStyle({ width, height }: RgbaPixels): CSSProperties {

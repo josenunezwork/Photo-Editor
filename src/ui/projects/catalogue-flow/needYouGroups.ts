@@ -52,6 +52,7 @@ const RAW_TOKEN_TO_REASON: ReadonlyMap<string, NeedYouReasonKind> = new Map<stri
     'model-unsure', 'split-subject', 'contradicts-classical-mask', 'implausible-subject-size',
     'admitted-matte-required',
   ].map(token => [token, 'outline-uncertain'] as const),
+  ['outline-ragged', 'ragged-edge'], ['part-torn', 'ragged-edge'],
   ...['no-subject', 'empty-subject', 'subject-prompt-not-found', 'subject-evidence-unavailable']
     .map(token => [token, 'no-product-found'] as const),
   ...['comparable-tone-evidence-unavailable', 'reference-white-point-unavailable', 'reference-tone-cap-exceeded']

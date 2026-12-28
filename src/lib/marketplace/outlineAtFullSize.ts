@@ -213,6 +213,8 @@ function hasGround({ width: w, height: h, rgba }: Photo): boolean {
  * The same outline drawn on the photo's own edge at full size, or null on a white ground and for a cut-out with its own transparency. Outlines are found on a small
  * grid, and enlarged they have steps, crumbs and bites. Which parts belong to the product does not change. Where the photo
  * shows no edge of its own the line only loses its steps, and where the colors on both sides speak against it, it stays.
+ * Comes after `checkedOutlineAnswer`: a line that wavers where nothing shows an edge is a guess, and drawn evenly it would no
+ * longer say so.
  */
 export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_ON): Uint8Array | null {
   const { width: w, height: h } = photo;

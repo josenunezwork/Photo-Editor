@@ -29,7 +29,7 @@ export function isMethodPersonFlagFailure(failures: readonly string[]): boolean 
 
 /** Holds about where the product ends, beyond those a click may answer; a person who draws the outline answers them. */
 const SHOWN_OUTLINE_FAILURES = new Set([PERSON_FLAG, 'local-object-model-unavailable', 'no-subject', 'empty-subject', 'detached-ink-islands',
-  'incomplete-pair', 'cropped-at-source-frame', 'background-residual', 'mask-sanity-failed', 'words-and-pictures']);
+  'incomplete-pair', 'cropped-at-source-frame', 'background-residual', 'mask-sanity-failed', 'words-and-pictures', 'outline-ragged', 'part-torn']);
 
 /** Whether every reason of a hold is about the outline. Marks, print, size and color are other questions. */
 export function isMethodOutlineFailure(failures: readonly string[]): boolean {
