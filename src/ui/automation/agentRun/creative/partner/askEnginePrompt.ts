@@ -29,6 +29,7 @@ import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
 import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from '@/lib/command/learned/nearestFreeTools';
+import { windowsWishedFor } from '@/lib/command/windowWishes';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
@@ -135,6 +136,7 @@ export function isNonPhotoRequest(text: string): boolean {
  */
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
+  if (windowsWishedFor(commands, words).length > 0) return 'tool';
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
   const surely = surelyMeansACommand(words) || isProbablyAJob(words);
   // "Is it possible for anyone to remove the box?" is built like a question and is a wish.
@@ -281,6 +283,8 @@ export interface AskToolOffer {
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const windows = last ? [] : windowsWishedFor(commands, typed);
+  if (windows.length > 0) return { commands: windows, words: new Map(windows.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true };
   const offer = readToolOffer(commands, left, typed, drafted, last);
   // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
   if (offer.takesAway || offer.followsUp || drafted || needsBrush(typed) || offer.commands.some(command => isForNamedLayer(command) || command.id === 'editor.edit.content-aware-fill')) return offer;

@@ -30,6 +30,8 @@ export interface AskEditorToolsProps {
   readonly composerRef: RefObject<HTMLTextAreaElement>;
   readonly alternative: boolean;
   readonly introduced?: boolean;
+  /** They come closest, or open a window: the line above them says what they cost. */
+  readonly areFree?: boolean;
   /** The words each command answers, by its id: their figures go on its button, and the next message goes on from them. */
   readonly commandWords?: ReadonlyMap<string, string>;
   readonly numbered?: boolean;
@@ -47,7 +49,7 @@ export interface AskEditorToolsProps {
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [], messageKey,
+  commands, getCommands, composerRef, alternative, introduced, areFree, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete, commandWords, numbered, twice, missed = [], messageKey,
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -160,7 +162,7 @@ export function AskEditorTools({
       if (isBeside && changed && newest) setSelected({ command: newest, title });
       // The person changed the photo from here, so the next sentence need not wait for Continue From This Photo.
       if (named && !asyncResult) spotCompleteRef.current?.();
-      if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
+      if (!command.opensWindow && !command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
   /** After an Undo: what the next one takes back, or nothing more. */
@@ -229,7 +231,7 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : areFree ? ASK_COPY.freeTools(tools.length) : numbered || tools[0]?.command.id !== uniqueCommands[0]?.id && tools[0]?.values?.parameters ? ASK_COPY.editorToolsInOrder
         : tools.length === 1 && (tools[0]!.values?.parameters || tools[0]!.values?.textPatch) ? ASK_COPY.editorToolAtOnce : ASK_COPY.editorTools}</p> : null}
       {note ? <p className="text-[12px] leading-5 text-primary" data-ask-tool-note="true">{note}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -241,7 +243,7 @@ export function AskEditorTools({
             <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
               data-ask-editor-command={command.id} disabled={!command.enabled} title={command.enabled ? undefined : command.disabledReason}
               aria-describedby={showDisabledReason ? `${command.id}-ask-reason` : undefined}
-              onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && command.automation?.requiresInput && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
+              onClick={() => run({ command, values }, commandWords?.get(uniqueCommands[0]!.id))}>{numbered ? <span className="mr-1.5 tabular-nums text-secondary">{index + 1}</span> : null}{command.title}{values?.label ? ` ${values.label}` : ''}{command.enabled && (command.opensWindow || command.automation?.requiresInput) && !values?.parameters && !values?.textPatch ? '…' : ''}</button>
             {showDisabledReason ? <p id={`${command.id}-ask-reason`} className="break-words text-[11px] leading-4 text-secondary">{command.disabledReason}</p> : null}
           </div>;
         })}

@@ -84,6 +84,8 @@ export const ASK_COPY = Object.freeze({
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
   editorToolAtOnce: 'One press does this.',
+  /** Over the tools that come closest to a wish, and over a window that answers it. */
+  freeTools: (count: number) => count === 1 ? 'This is free and stays on this computer.' : 'These are free and stay on this computer.',
   editorToolsInOrder: 'The editor’s tools do this. Press them in this order.',
   partLeftOut: (parts: readonly string[]) => `I left out ${parts.map(part => `“${part}”`).join(' and ')}. Ask for ${parts.length === 1 ? 'it' : 'each'} on its own.`,
   pressTwice: (title: string) => `Press “${title}” twice.`,

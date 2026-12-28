@@ -68,5 +68,7 @@ function readNearest(commands: readonly PaletteCommand[], sentence: string): rea
   const isNamed = (command: PaletteCommand) => commandKnowsAWord(commands, command, words ?? sentence);
   const found = isLikely && (asks || isNamed(first.command)) ? row
     : row.filter(({ command, share }) => share >= (asks && words === null ? LIMITS.namedInStory : LIMITS.named) && picture <= share && isNamed(command));
-  return found.filter(({ share }) => share >= Math.max(LIMITS.least, found[0]!.share * LIMITS.near));
+  const near = found.filter(({ share }) => share >= Math.max(LIMITS.least, found[0]!.share * LIMITS.near)), ready = near.filter(({ command }) => command.enabled);
+  // A guess that has to be made possible first ("Select 3 to 8 photo layers") is no help beside one that works.
+  return ready.length > 0 ? ready : near;
 }

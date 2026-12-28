@@ -37,6 +37,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   const nothingOfAsks = hasNothingOfAsksToUndo(view, reply);
   if (view.currentDraft || view.decision?.kind === 'constraint' || !(nothingOfAsks || view.refusal !== null || asksBack || needsArea || reply === ASK_COPY.photoEditsOnly)) return null;
   const offer = readAskToolOffer(commands, [words], words, false, last);
+  if (offer.commands.some(command => command.opensWindow)) return offer;
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
   if (needsArea && offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null)) return offer;
