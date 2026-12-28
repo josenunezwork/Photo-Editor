@@ -3,7 +3,7 @@ export const ASK_KEEP_STEP_COPY = {
   step: 'Keep',
   noRedo: 'Nothing redone: Undo of a Keep is not redone here. To make the change again, ask for it again.',
   busy: 'Nothing undone: Ask is still working on these photos. Undo again when it is done.',
-  draftsOpen: 'Nothing undone: Ask has new drafts in this project. Keep or discard them, then undo again.',
+  draftsOpen: 'Keep or discard Ask’s drafts first, then undo.',
   noWayBack: 'This Keep cannot be undone here. The photo stays as it is.',
   refused: {
     'unsaved-open': 'It is open with unsaved changes. Save or close it, then undo again.',

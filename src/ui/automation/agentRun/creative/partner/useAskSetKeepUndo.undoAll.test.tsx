@@ -536,6 +536,16 @@ describe('One Undo for a whole Keep All', () => {
       expect(newest()).toBe(before);
     });
 
+    it('says all is undone, not stopped, when that closes the set', async () => {
+      await installLibraryWrites();
+      const { hook } = mountController();
+      await draftAndKeepSix(hook);
+      let said = '';
+      await act(async () => { said = await undoProjectGridChange(newest()!); });
+      expect(said).toBe(KEEP_UNDO_COPY.undone(6));
+      expect(newest()).toBeNull();
+    });
+
     it('is no step any more after Undo All in Ask', async () => {
       await installLibraryWrites();
       const { hook } = mountController();

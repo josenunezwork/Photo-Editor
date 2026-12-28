@@ -1394,6 +1394,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         setUndoProgress({ done: i + 1, total: batchTiles.length });
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      // Read before the finished set closes below, which aborts this controller too.
+      const stopped = controller.signal.aborted || undoneCount + leftAlone.length < batchTiles.length;
       if (reviewRevisionRef.current === batchReviewRevision) {
         const remainingInBatch = tilesRef.current.filter(inBatch);
         if (controller.signal.aborted) {
@@ -1424,7 +1426,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           retire();
         }
       }
-      return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
+      return { undone: undoneCount, stopped, storageFull: stoppedByStorage, leftAlone };
     } finally {
       endHubKeep?.();
       if (undoAbortRef.current === controller) {
