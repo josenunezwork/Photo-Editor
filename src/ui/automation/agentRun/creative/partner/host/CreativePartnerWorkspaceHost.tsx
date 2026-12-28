@@ -2009,7 +2009,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     if ((input.type === 'submit' || input.type === 'steer') && tryAskTakeBackTurn(
       { text: input.text, hasOpenDraft: live.client.getView().currentDraft !== null && live.client.getView().publication !== 'committed', openDraftPendingSteps: conversation.pending,
-        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available },
+        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
+        newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
       { isMounted: () => mounted.current, dropDraft: () => { const dismissingView = live.client.getView(); if (live.client.dispatch({ type: 'dismiss-preview' }).code !== 'accepted') return false; conversation.generation++; finishDismissPreview(dismissingView); return true; },
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
         onKeepUndone: (keepCommand, keepDocumentId) => { cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted); if (keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) conversation.redoableKeep = { command: keepCommand, documentId: keepDocumentId }; settledUndoCursor.current = useEditorStore.getState().history; conversation.draftLook = null; conversation.sequence = []; conversation.pending = []; conversation.candidate = []; setUndone(false); },

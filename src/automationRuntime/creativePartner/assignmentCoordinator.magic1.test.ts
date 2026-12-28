@@ -12,7 +12,7 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { namesMissingFromUndoneKeepV1, interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { parseCreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentCoordinatorV1, preserveScopedUndoReplyV1 } from './assignmentCoordinator';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
@@ -564,6 +564,22 @@ describe('Undo words that name a look', () => {
     expect(f.controller.host.refersToKeep?.('undo the warm look')).toBe(true);
     expect(f.controller.host.refersToKeep?.('drop the grain filter')).toBe(false);
     expect(f.controller.host.refersToKeep?.('undo the bright look')).toBe(false);
+  });
+
+  it.each([
+    [['Make it warmer'], 'undo the warmth and vignette', ['vignette']],
+    [['Make it warmer'], 'undo the vignette and the warmth', ['vignette']],
+    [['Make it warmer'], 'undo the warmth', []],
+    [['Make it warmer', 'add a vignette'], 'undo the warmth and vignette', []],
+    [['Make it warmer', 'add a vignette'], 'undo the warmth', null],
+    [['Make it warmer'], 'undo the vignette', null],
+    [['Make it warmer'], 'undo the warmth and make it darker', null],
+    [['Make it warmer'], 'undo the coolness', null],
+  ])('after %j kept, "%s" names what that Keep never held: %j', async (words, undo, missing) => {
+    const f = fixture();
+    for (const text of words) await f.say(text);
+    f.keep();
+    expect(namesMissingFromUndoneKeepV1(undo, f.controller.host.peekRestorableKeep!()!)).toEqual(missing);
   });
 
   it('never drafts a counter-step for an earlier visit\'s Keep: the host takes it off exactly', async () => {

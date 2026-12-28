@@ -47,7 +47,7 @@ import {
 } from './photoCorrection';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { enhancePhoto } from './unnamedFaults';
-import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import type { CreativeAssignmentRestorableKeepV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -719,6 +719,32 @@ const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER
 export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
   || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
 
+type NamedChange = NonNullable<ReturnType<typeof readNamedChange>>;
+/** Whether a change moved the named quality, the way its name says. */
+function movesNamed({ property, implied }: NamedChange): (change: CreativeAssignmentFieldChangeV1) => boolean {
+  const steps = property === 'exposure' || property === 'brightness'
+    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps] : CREATIVE_ASSIGNMENT_STEPS_V1[property].steps;
+  return change => steps.some(([kind, field, step]) => change.kind === kind && change.field === field
+    && (implied === 0 || step === 0 || (change.to - change.from) * step * implied > 0));
+}
+
+/**
+ * "Undo the warmth and vignette" said over the newest Keep: the names that Keep does not hold, so the answer can say so.
+ * Null unless the Keep holds one of the names and nothing they leave out: no Keep goes back for more than was said.
+ */
+export function namesMissingFromUndoneKeepV1(wording: string, { graph, steps, clauses }: CreativeAssignmentRestorableKeepV1): readonly string[] | null {
+  const first = steps[0];
+  if (!first) return null;
+  const said = splitLocalCreativeAssignmentSubmissionV1(wording, true).map(words => ({ name: NAMED_CHANGE_RE.exec(stripClauseEdges(repairAskSpellingV1(words).text.toLowerCase()))?.[2] ?? '', named: readNamedChange(words) }));
+  const changes = creativeAssignmentFieldChangesV1(first.before, graph), held = said.filter(({ named }) => named && changes.some(movesNamed(named)));
+  if (held.length === 0 || said.some(({ named }) => !named)) return null;
+  // A warmer photo may be darkened a little to keep its highlights: a control its own words moved goes with it.
+  const isCompanion = (change: CreativeAssignmentFieldChangeV1) => clauses.some(clause => clause.operation?.kind === change.kind && sameScope(clause.scope, change.scope)
+    && held.some(({ named }) => { const { properties } = scanTokens(read(clause.wording).tokens); return properties.size === 1 && properties.has(named!.property); }));
+  return changes.every(change => isCompanion(change) || held.some(({ named }) => movesNamed(named!)(change)))
+    ? said.filter(item => !held.includes(item)).map(({ name }) => name) : null;
+}
+
 /** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
 function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
   const held = findOperation(request.program, kind, scope);
@@ -737,10 +763,7 @@ function namedChangeRemoval(wording: string, request: ProgramInput): readonly Pa
   if (!baseline) return null;
   const changes = creativeAssignmentFieldChangesV1(baseline, request.program);
   const { property } = named;
-  const steps = property === 'exposure' || property === 'brightness'
-    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps] : CREATIVE_ASSIGNMENT_STEPS_V1[property].steps;
-  const isNamed = (change: CreativeAssignmentFieldChangeV1) => steps.some(([kind, field, step]) => change.kind === kind && change.field === field
-    && (named.implied === 0 || step === 0 || (change.to - change.from) * step * named.implied > 0));
+  const isNamed = movesNamed(named);
   // One request can move several controls (a warmer photo may be darkened a little to keep its highlights). Those its
   // clauses recorded under words naming the same quality go too.
   const clauses = request.brief.clauses.filter(clause => clause.operation !== null && scanTokens(read(clause.wording).tokens).properties.has(property));

@@ -1,6 +1,7 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
-import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { creativeAssignmentFollowUpV1, namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, recordAskHistoryFollowUpCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
@@ -32,7 +33,7 @@ export type AskTakeBackState = 'changed' | 'dropped-draft' | 'no-change';
 
 export type AskTakeBackOutcome =
   | Readonly<{ kind: 'drop-draft'; reply: string }>
-  | Readonly<{ kind: 'undo-keep'; name: string; showUndoHistory: boolean; keepOpen: string | null }>
+  | Readonly<{ kind: 'undo-keep'; name: string; showUndoHistory: boolean; keepOpen: string | null; /** Named beside it, and never on the photo. */ missing?: readonly string[] }>
   | Readonly<{ kind: 'history-undo'; reply: string; showUndoHistory: boolean }>
   | Readonly<{ kind: 'hydrating-undo'; command: Command; name: string; showUndoHistory: boolean; keepOpen: string | null; settled: Promise<ExpectedCommandUndoSettledOutcome> }>
   | Readonly<{ kind: 'halve-effect'; reply: string }>
@@ -46,6 +47,8 @@ export interface AskTakeBackInput {
   readonly hasEarlierKeep: boolean;
   readonly hasBuriedAskKeep: boolean;
   readonly lastPressed?: PressedCommand | null;
+  /** What the newest step of History kept, when that is a Keep of Ask's. */
+  readonly newestKeep?: CreativeAssignmentRestorableKeepV1 | null;
 }
 
 /**
@@ -145,7 +148,11 @@ const tookBackReply = (name: string, keepOpen: string | null): string =>
  */
 export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcome | null {
   const follow = readTakeBackFollowUp(input.text);
-  if (!follow) return null;
+  if (!follow) {
+    const missing = input.newestKeep && input.keptUndoAvailable && !input.hasOpenDraft && !openTextEditRefusesUndo() ? namesMissingFromUndoneKeepV1(input.text, input.newestKeep) : null;
+    const steps = useEditorStore.getState().history.undoStack;
+    return missing && steps.length > 0 ? { kind: 'undo-keep', name: takeBackStepName(steps.at(-1)!.label), showUndoHistory: steps.length > 1, keepOpen: null, missing } : null;
+  }
 
   const store = useEditorStore.getState();
   const pressed = input.lastPressed === undefined ? lastCommand() : input.lastPressed;
@@ -257,7 +264,7 @@ export function tryAskTakeBackTurn<TPayload>(
       }
       hooks.onKeepUndone(keepCommand, keepDocumentId);
       recordAskHistoryFollowUpCommand(keepCommand ?? undefined);
-      hooks.attachReply(tookBackReply(outcome.name, outcome.keepOpen), outcome.showUndoHistory, 'changed');
+      hooks.attachReply(ASK_TAKE_BACK_COPY.withMissing(tookBackReply(outcome.name, outcome.keepOpen), outcome.missing ?? []), outcome.showUndoHistory, 'changed');
     };
     const failKeep = () => { if (!hooks.isMounted()) return; hooks.setFailure(ASK_TAKE_BACK_COPY.undoFailed); hooks.attachReply(ASK_TAKE_BACK_COPY.undoFailed, false, 'no-change'); };
     if (!keepOutcome) failKeep();
