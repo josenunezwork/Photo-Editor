@@ -28,6 +28,8 @@ A photo with a person or a hand in it is held as a lifestyle photo (room-scene:l
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 A photo held because its product could not be outlined can get a second try from another model on this device, if you
   set one up (docs/OUTLINE_LOCAL_SETUP.md). Its picture is a draft to look at: the photo stays held until you accept it.
+Any other photo held for its outline or as a room, with no person in it, gets a draft of the likeliest product in it, made
+  on this device. It is a guess and never released by itself: accept it with catalogue:review, or show another thing there.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --brand-marks FILE  Reuse a saved brand-mark file (created with --save-brand-marks) instead of learning marks

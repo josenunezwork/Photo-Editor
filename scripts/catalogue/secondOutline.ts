@@ -156,23 +156,24 @@ async function outlinePhotos(model: SecondOutlineModel, input: string, folder: s
   return { mattes, answers, runtime, unavailable };
 }
 
-const isSecondOutline = (row: MethodRunRow) => row.failures.length === 1 && row.failures[0] === SECOND_OUTLINE_HOLD && row.outputs.length > 0;
+/** Finished, passed every check, and held only because its run makes nothing but drafts (`draftsOnly`). */
+export const isDraftHeldFor = (row: MethodRunRow, hold: string) => row.failures.length === 1 && row.failures[0] === hold && row.outputs.length > 0;
 
 /**
- * The pictures of earlier second tries that a person accepted, found by their bytes: they stay when the models of this
+ * The pictures of earlier second tries (or, with another `top` and `hold`, first outlines) that a person accepted, found by their bytes: they stay when the models of this
  * machine change or are gone. A photo is known by its bytes, since its name may have changed since.
  */
 export async function acceptedSecondOutlines<Held extends { readonly source: string; readonly sourceSha256: string | null }>(
-  out: string, held: readonly Held[], accepted: (photo: Held, outputs: MethodRunRow['outputs']) => boolean): Promise<SecondOutlineOutcome['shown']> {
+  out: string, held: readonly Held[], accepted: (photo: Held, outputs: MethodRunRow['outputs']) => boolean, top = SECOND_OUTLINE_FOLDER, hold = SECOND_OUTLINE_HOLD): Promise<SecondOutlineOutcome['shown']> {
   const kept = new Map<string, { row: MethodRunRow; folder: string; model: string }>();
   const list = (path: string) => readdir(join(out, path)).then(names => names.sort(), () => []);
   const read = (path: string) => batchRead(join(out, path)).then(bytes => JSON.parse(bytes.toString('utf8')) as unknown).catch(() => null);
-  for (const place of await list(SECOND_OUTLINE_FOLDER)) for (const run of await list(`${SECOND_OUTLINE_FOLDER}/${place}`)) {
-    const folder = `${SECOND_OUTLINE_FOLDER}/${place}/${run}`, receipt = await read(`${folder}/receipt.json`);
+  for (const place of await list(top)) for (const run of await list(`${top}/${place}`)) {
+    const folder = `${top}/${place}/${run}`, receipt = await read(`${folder}/receipt.json`);
     if (!isRecord(receipt) || !Array.isArray(receipt.rows)) continue;
-    for (const row of (receipt.rows as MethodRunRow[]).filter(isSecondOutline)) for (const photo of held) {
+    for (const row of (receipt.rows as MethodRunRow[]).filter(row => isDraftHeldFor(row, hold))) for (const photo of held) {
       if (photo.sourceSha256 !== row.sourceSha256 || kept.has(photo.source) || !accepted(photo, row.outputs) || !await verifyBatchArtifacts(join(out, folder), row.outputs)) continue;
-      const outline = await read(`${SECOND_OUTLINE_FOLDER}/${place}/receipts/${row.sourceSha256}.json`);
+      const outline = await read(`${top}/${place}/receipts/${row.sourceSha256}.json`);
       kept.set(photo.source, { row, folder, model: isRecord(outline) && typeof outline.name === 'string' ? outline.name : 'unknown' });
     }
   }
@@ -221,7 +222,7 @@ export async function runSecondOutline(options: {
       if (outlined.length) {
         const folder = `${place}/${hash(canonical([options.binding, outlined.map(row => [row.source, row.sourceSha256])])).slice(0, 16)}`;
         for (const row of await options.method({ out: join(options.out, folder), sources: outlined.map(({ source }) => source), mattes: made.mattes, draftsOnly: SECOND_OUTLINE_HOLD })) {
-          if (isSecondOutline(row)) { shown.set(row.source, { row, folder, model: model.name }); note(row.source, 'shown'); }
+          if (isDraftHeldFor(row, SECOND_OUTLINE_HOLD)) { shown.set(row.source, { row, folder, model: model.name }); note(row.source, 'shown'); }
           else note(row.source, 'not-used', row.failures[0]);
         }
       }
