@@ -4,6 +4,7 @@
  */
 import { linearLuma709, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { oklabOf } from '@/lib/color/oklab';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
 import { boxBlur, enlarge } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 
@@ -151,6 +152,62 @@ const PATCH = 0.016, AROUND = 0.16;
 /** Of the light that shines, this much goes at full slider; and the place stays slightly lighter than the skin round it so the face keeps depth. */
 const SHINE_GOES = 0.90, STAYS_LIGHTER = 1.06;
 
+/** A patch of shine this many face widths away from anything but skin lies openly on it. */
+const OPEN_SKIN = 0.07;
+/** This much of a sheen that belongs to the shape of the face still goes. The middle of the slider (`opacityOf` in touchUpLayers.ts) makes it about 0.15. */
+const SHEEN_GOES = 0.19;
+/** A wet spot may lie on a sheen that reaches the hair. Above the second share of the light it stands by itself; there it has to shine as strongly and be as wide, in face widths, as only a wet spot does, or it is the top of the sheen. */
+const HEIGHTS = [0.05, 0.28] as const, STRONG = [0.37, 0.42] as const, WIDE = [0.065, 0.08] as const;
+/** At most this share of the skin this many face widths away may be lighter than a wet spot: a patch at the foot of the sunlit side of a forehead is none. */
+const FARTHER = 0.12, LIGHTER_ROUND = [0.12, 0.25] as const;
+/** Of a spot weaker than this share of the light only the core stands out, and its rim is looked for; if it throws back enough light at all, which is as much on dark skin as on fair skin. */
+const WEAK = [0.26, 0.32] as const, THROWN = [0.10, 0.14] as const;
+/** The skin under a wet spot is read from the skin within this share of a face's width, and stays lighter than that by this. */
+const UNDER = 0.1, UNDER_WEAK = 0.14, WET_STAYS_LIGHTER = 1.03;
+/** How far the faint outskirts of a glare are looked for, as a share of a face's width. */
+const GLARE_SPREADS = 0.03, RIM_SPREADS = 0.05;
+
+/**
+ * Oily glare lies openly on a forehead or a cheek, with skin on every side. The sheen that a cheekbone, the bridge of a nose
+ * or the side toward a window has by nature runs along an eye, a nostril, the hair or the edge of the face: it is what gives
+ * the face its shape, and most of it stays. Returns where wet spots lie, 0 to 1, with their faint outskirts: left behind
+ * those would be a pale ring.
+ */
+function wetSpots({ face, height, skin, width }: SkinLook, shine: Float32Array, light: (i: number) => number): { readonly wet: Float32Array; /** The same for spots whose rim is still to be found. */ readonly core: Float32Array } {
+  const core = new Float32Array(shine.length), afar = Math.max(1, Math.round(face * FARTHER)) / Math.max(1, Math.round(face * OPEN_SKIN));
+  const size = shine.length, reach = Math.max(1, Math.round(face * OPEN_SKIN)), wet = new Float32Array(size), part = shine.map((value, i) => (value > 0 ? value / light(i) : 0));
+  const ways = Array.from({ length: 16 }, (_, k) => [Math.round(Math.cos(k * Math.PI / 8) * reach), Math.round(Math.sin(k * Math.PI / 8) * reach)] as const);
+  for (const least of HEIGHTS) {
+    const { components, labels } = labelComponents(Uint8Array.from(part, (value) => value > least ? 1 : 0), width, height, 8), count = components.length + 1;
+    const on = new Float64Array(count), all = new Float64Array(count), most = new Float64Array(count), area = new Float64Array(count), looked = new Float64Array(count), lighter = new Float64Array(count), thrown = new Float64Array(count), seen = new Int32Array(size);
+    for (let i = 0; i < size; i += 1) {
+      const patch = labels[i]!;
+      if (!patch) continue;
+      const x = i % width, y = Math.floor(i / width);
+      most[patch] = Math.max(most[patch]!, part[i]!); thrown[patch] = Math.max(thrown[patch]!, shine[i]!); area[patch]! += 1;
+      for (const [dx, dy] of ways) {
+        const u = x + dx, v = y + dy, at = v * width + u, fu = x + Math.round(dx * afar), fv = y + Math.round(dy * afar), there = fv * width + fu;
+        if (fu >= 0 && fv >= 0 && fu < width && fv < height && skin[there]! > 0.7) { looked[patch]! += 1; if (light(there) > light(i)) lighter[patch]! += 1; }
+        if (u < 0 || v < 0 || u >= width || v >= height) { all[patch]! += 1; continue; }
+        if (labels[at] === patch || seen[at] === patch) continue;
+        seen[at] = patch;
+        all[patch]! += 1;
+        if (skin[at]! > 0.7) on[patch]! += 1;
+      }
+    }
+    const isWet = Float32Array.from(on, (skinRound, patch) => ramp(0.96, 0.99, skinRound / Math.max(1, all[patch]!)) * (1 - ramp(LIGHTER_ROUND[0], LIGHTER_ROUND[1], lighter[patch]! / Math.max(1, looked[patch]!)))
+      * (least === HEIGHTS[0] ? 1 : ramp(STRONG[0], STRONG[1], most[patch]!) * ramp(WIDE[0], WIDE[1], Math.sqrt(area[patch]!) / face)));
+    for (let i = 0; i < size; i += 1) {
+      const patch = labels[i]!;
+      wet[i] = Math.max(wet[i]!, isWet[patch]!);
+      if (least === HEIGHTS[0]) core[i] = isWet[patch]! * (1 - ramp(WEAK[0], WEAK[1], most[patch]!)) * ramp(THROWN[0], THROWN[1], thrown[patch]!);
+    }
+  }
+  // As far as the wet spots reach, and a little further, falling off evenly.
+  for (let twice = 0; twice < 2; twice += 1) boxBlur(wet, width, height, Math.max(1, face * GLARE_SPREADS));
+  return { core, wet };
+}
+
 /**
  * Shine is light that the skin throws back as it came, on top of the light that takes on the skin's color. So a shining
  * place is paler and less saturated relative to its surrounding skin as well as lighter — a strictly lightness-invariant
@@ -180,9 +237,25 @@ export function shineOf(look: SkinLook): { readonly picture: TonePicture; readon
       const satRatio = (Math.hypot(oa, ob) / Math.max(0.03, ol)) / Math.max(0.015, Math.hypot(aa, abb) / Math.max(0.03, al));
       const interior = ramp(0.72, 0.90, broadSkin[i]!);
       const gate = interior * ramp(0.10, 0.24, pale / light) * ramp(1.10, 1.28, light / lightAround) * ramp(0.88, 0.68, satRatio);
-      shine[i] = gate * Math.max(0, Math.min(pale * SHINE_GOES, light - lightAround * STAYS_LIGHTER));
+      const goes = Math.max(0, Math.min(pale * SHINE_GOES, light - lightAround * STAYS_LIGHTER));
+      shine[i] = gate * goes;
     }
     if (round === 0) weight = skin.map((value, i) => shine[i] ? value * (1 - 0.96 * ramp(0.01, 0.10, shine[i]! / linearLuma709(patch[0][i]!, patch[1][i]!, patch[2][i]!))) : value);
+  }
+  const lightAt = (tone: Tone, i: number) => linearLuma709(tone[0][i]!, tone[1][i]!, tone[2][i]!), { core: near, wet } = wetSpots(look, shine, (i) => lightAt(patch, i));
+  // Its rim is as far as it is lighter than the skin round it, and is no guide to that skin: found anew each time that skin is.
+  const rim = wet.map((value) => ramp(0.04, 0.2, value));
+  for (let twice = 0; twice < 2; twice += 1) boxBlur(near, width, height, Math.max(1, face * RIM_SPREADS));
+  const readUnder = (radius: number) => broadTone(look, skin.map((value, i) => value * (1 - rim[i]!) + 1e-4 * value), face * radius), under = readUnder(UNDER);
+  for (let round = 0; round < 4 && near.some((value) => value > 0.01); round += 1) {
+    const wide = readUnder(UNDER_WEAK);
+    for (let i = 0; i < size; i += 1) for (let c = 0; c < 3; c += 1) under[c]![i] = mix(under[c]![i]!, wide[c]![i]!, ramp(0.01, 0.06, near[i]!));
+    for (let i = 0; i < size; i += 1) if (near[i]! > 0.01) rim[i] = Math.max(rim[i]!, ramp(0.01, 0.06, near[i]!) * ramp(1.03, 1.10, lightAt(patch, i) / Math.max(1e-4, lightAt(under, i))));
+  }
+  for (let i = 0; i < size; i += 1) {
+    const own = shine[i]! * SHEEN_GOES, isIn = Math.max(ramp(0.08, 0.45, wet[i]!), rim[i]!) * ramp(0.72, 0.90, broadSkin[i]!);
+    shine[i] = isIn ? mix(own, Math.max(0, lightAt(patch, i) - lightAt(under, i) * WET_STAYS_LIGHTER), isIn) : own;
+    if (isIn) for (let c = 0; c < 3; c += 1) around[c]![i] = mix(around[c]![i]!, under[c]![i]!, isIn);
   }
   const share: Tone = [new Float32Array(size).fill(1), new Float32Array(size).fill(1), new Float32Array(size).fill(1)];
   let most = 0;
@@ -206,6 +279,12 @@ export function shineOf(look: SkinLook): { readonly picture: TonePicture; readon
 export const LINE_REACH = 0.042;
 /** At 100 % the shade reaches close to the cheek right below it without losing pores; the 50 % default keeps natural depth. */
 const TOWARD_CHEEK = 0.92, MOST_LIGHTER = 2.6;
+/** The lid close to the lashes is not part of the ring: above the line the light fades out between these shares of its reach, below it between the others. */
+const LID = [0.42, 1.0] as const, BELOW = [0.60, 1.25] as const;
+/** By this much more blue for its red than the cheek a place is a ring, and takes on the color of the cheek. */
+const BLUER = 0.16;
+/** A place this much warmer than the cheek is a lid or the side of a nose in its own light: lit up like a ring it would glow, so it keeps most of its shade. */
+const WARMER = [0.12, 0.45] as const, WARM_LIFT = 0.3;
 
 /** How far each pixel is from the nearest of the lines, in this look's pixels; far away it is Infinity. */
 function awayFrom({ height, step, width, x, y }: SkinLook, line: readonly Point[], reach: number): Float32Array {
@@ -224,125 +303,112 @@ function awayFrom({ height, step, width, x, y }: SkinLook, line: readonly Point[
   return away;
 }
 
-/**
- * Recovers narrow warm dark-ring dips that `refineSkin`'s dark-line filter dropped along the drawn under-eye band.
- * Strictly refuses non-opaque cut-out pixels, unselected areas, black lashes/pupils, white sclera, and detached
- * non-skin features (such as a brown iris above the line) by seeding BFS only along the drawn centerline itself and
- * requiring intact skin coverage both above and below the narrow dip.
- */
-function underEyeCover(look: SkinLook, away: Float32Array, reach: number, fallbackLight: number): Float32Array {
-  const { face, height, opaque, rawSkin, selected, skin, tone: rawTone, width } = look, size = skin.length;
-  const maxSpan = Math.max(3, Math.ceil(face * 0.045));
-  const minLuma = Math.max(0.004, fallbackLight * 0.05);
-  const fullLuma = Math.max(0.012, fallbackLight * 0.14);
-  const skinAt = (i: number): number => (selected ? (selected[i]! > 0.01 ? Math.min(1, rawSkin[i]! / selected[i]!) : 0) : rawSkin[i]!);
-  const isWarmRing = (i: number): boolean => {
-    if (!opaque[i] || (selected && !(selected[i]! > 0.01))) return false;
-    const r = rawTone[0][i]!, g = rawTone[1][i]!, b = rawTone[2][i]!;
-    const luma = linearLuma709(r, g, b);
-    return r >= g * 0.95 && b / Math.max(1e-4, r) < 0.78 && luma > minLuma && luma < fallbackLight * 0.95;
+/** How high the line runs over each column of the look; past its ends as high as they are. */
+function heightOf({ step, x, y }: SkinLook, line: readonly Point[]): (u: number) => number {
+  const points = line.map((point) => ({ x: (point.x - x) / step - 0.5, y: (point.y - y) / step - 0.5 })).sort((a, b) => a.x - b.x);
+  return (u) => {
+    const next = points.findIndex((point) => point.x >= u), to = points[next < 0 ? points.length - 1 : next]!, from = points[Math.max(0, (next < 0 ? points.length : next) - 1)]!;
+    return to.x > from.x && u > from.x ? mix(from.y, to.y, Math.min(1, (u - from.x) / (to.x - from.x))) : to.y;
   };
-  const isBracketed = (u: number, v: number): boolean => {
-    let above = false, below = false;
-    for (let d = 1; d <= maxSpan && !above; d += 1) if (v - d >= 0 && skinAt((v - d) * width + u) > 0.6) above = true;
-    if (!above) return false;
-    for (let d = 1; d <= maxSpan && !below; d += 1) if (v + d < height && skinAt((v + d) * width + u) > 0.6) below = true;
-    return below;
-  };
-  // Seed BFS strictly on the user's drawn centerline where underlying skin dipped below 0.65.
-  const seedBand = Math.max(2, reach * 0.35), maxBand = reach * 0.95;
-  const visited = new Uint8Array(size), queue: number[] = [];
-  for (let i = 0; i < size; i += 1) {
-    if (away[i]! > seedBand || skinAt(i) >= 0.65 || !isWarmRing(i)) continue;
-    const u = i % width, v = (i / width) | 0;
-    if (!isBracketed(u, v)) continue;
-    visited[i] = 1;
-    queue.push(i);
-  }
-  if (!queue.length) return skin;
-  for (let head = 0; head < queue.length; head += 1) {
-    const cur = queue[head]!, u = cur % width, v = (cur / width) | 0;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const nu = u + dx, nv = v + dy;
-      if (nu < 0 || nv < 0 || nu >= width || nv >= height) continue;
-      const ni = nv * width + nu;
-      if (visited[ni] || away[ni]! > maxBand || skinAt(ni) >= 0.65 || !isWarmRing(ni) || !isBracketed(nu, nv)) continue;
-      visited[ni] = 1;
-      queue.push(ni);
-    }
-  }
-  const delta = new Float32Array(size), combined = new Float32Array(size);
-  for (let i = 0; i < size; i += 1) combined[i] = skinAt(i);
-  for (const i of queue) {
-    const weight = ramp(minLuma, fullLuma, linearLuma709(rawTone[0][i]!, rawTone[1][i]!, rawTone[2][i]!));
-    if (weight > combined[i]!) {
-      delta[i] = weight - combined[i]!;
-      combined[i] = weight;
-    }
-  }
-  const closed = closedIn(combined, width, height, face);
-  // Feather only the recovered dip so surrounding skin edges stay crisp and closed eye interiors stay strictly zero.
-  boxBlur(delta, width, height, Math.max(1, face * 0.004));
-  const eyeSkin = new Float32Array(size);
-  for (let i = 0; i < size; i += 1) {
-    if (!opaque[i]) continue;
-    const sel = selected ? selected[i]! : 1;
-    const add = visited[i] || rawSkin[i]! > 0 ? delta[i]! * sel : 0;
-    eyeSkin[i] = Math.min(sel, (rawSkin[i]! + add) * (1 - closed[i]!));
-  }
-  return eyeSkin;
 }
 
-/** Under each line the shade gets lighter, toward the cheek directly below it. Never darker. Null when no line lies on skin. */
+/**
+ * The skin under an eye as far as a drawn line reaches. A dark ring differs so much from the cheek that it was left out of
+ * the skin as if it were a brow; the line says that it is skin after all. So from the line outward everything counts that
+ * goes on without a step: no lash, no pupil and no white of the eye, nothing clear and nothing that is not selected.
+ */
+function underEyeCover(look: SkinLook, away: Float32Array, reach: number, cheekLight: number): Float32Array {
+  const { face, height, opaque, selected, skin, tone: [red, green, blue], width } = look, size = skin.length;
+  const lightAt = (i: number): number => linearLuma709(red[i]!, green[i]!, blue[i]!), isOpen = (i: number): boolean => opaque[i] === 1 && (!selected || selected[i]! > 0.01);
+  const onLine: number[] = [];
+  for (let i = 0; i < size; i += 1) if (away[i]! < Math.max(1, reach * 0.3) && isOpen(i)) onLine.push(lightAt(i));
+  if (!onLine.length) return skin;
+  const middle = onLine.sort((a, b) => a - b)[onLine.length >> 1]!, least = middle * 0.24 * Math.min(1, middle / 0.2), most = Math.max(cheekLight * 1.05, middle * 1.4);
+  const isUnderEye = (i: number): boolean => {
+    const light = lightAt(i);
+    return isOpen(i) && light > least && light < most && red[i]! >= green[i]! * 0.95 && red[i]! >= blue[i]! * 0.82;
+  };
+  // Upward from the cheek: a line that runs on beyond the skin that was found takes nothing with it.
+  const overCheek = new Uint8Array(size), high = Math.ceil(reach * 2.2), since = new Uint16Array(width).fill(high + 1);
+  for (let i = size - 1; i >= 0; i -= 1) { const u = i % width; since[u] = skin[i]! > (selected ? 0.6 * Math.max(0.02, selected[i]!) : 0.6) ? 0 : Math.min(high + 1, since[u]! + 1); if (since[u]! <= high) overCheek[i] = 1; }
+  const found = new Uint8Array(size), queue: number[] = [];
+  for (let i = 0; i < size; i += 1) if (away[i]! < reach * 0.3 && overCheek[i] && isUnderEye(i)) { found[i] = 1; queue.push(i); }
+  for (let head = 0; head < queue.length; head += 1) {
+    const from = queue[head]!, u = from % width, light = lightAt(from);
+    for (const to of [u > 0 ? from - 1 : -1, u < width - 1 ? from + 1 : -1, from - width, from + width]) {
+      if (to < 0 || to >= size || found[to] || away[to]! > reach * 1.2 || !isUnderEye(to) || lightAt(to) < light * 0.6) continue;
+      found[to] = 1;
+      queue.push(to);
+    }
+  }
+  // Its small gaps, a crease or a glint, belong to it, and its rim is soft.
+  const near = Float32Array.from(found);
+  boxBlur(near, width, height, Math.max(1, face * 0.007));
+  const cover = new Float32Array(size);
+  for (let i = 0; i < size; i += 1) if (isOpen(i)) cover[i] = Math.max(skin[i]!, overCheek[i]! * ramp(0.3, 0.75, near[i]!) * ramp(least * 0.6, least, lightAt(i)) * (selected ? selected[i]! : 1));
+  return cover;
+}
+
+/**
+ * Under each line the shade gets lighter, toward the cheek directly below it. Never darker. Null when no line lies on skin.
+ *
+ * The light rises for red, green and blue alike, so a warm lid stays warm. The color moves only where a place is bluer than
+ * the cheek, on the straight way to the color of the cheek and no further: so nothing under an eye gets greener, yellower
+ * or grayer than both it and the cheek are.
+ */
 export function tiredEyes(look: SkinLook, lines: readonly (readonly Point[])[]): TonePicture | null {
   const { face, height, skin, width } = look, size = skin.length, reach = face * LINE_REACH;
   const share: Tone = [new Float32Array(size).fill(1), new Float32Array(size).fill(1), new Float32Array(size).fill(1)];
   const cheekTone = broadTone(look, skin, Math.max(1, face * 0.015));
+  const cheekLightAt = (i: number) => linearLuma709(cheekTone[0][i]!, cheekTone[1][i]!, cheekTone[2][i]!);
   let touched = false;
   for (const line of lines) {
-    const away = awayFrom(look, line, reach * 3.0);
+    const away = awayFrom(look, line, reach * 3.0), heightAt = heightOf(look, line);
     const middle = line.reduce((sum, point) => sum + (point.y - look.y) / look.step, 0) / Math.max(1, line.length);
-    const near: number[] = [];
-    for (let i = 0; i < size; i += 1) if (skin[i]! > 0.8 && away[i]! > reach * 1.15 && away[i]! < reach * 2.7 && Math.floor(i / width) > middle) near.push(i);
-    if (near.length < 12) continue;
-    const cheekLightAt = (i: number) => linearLuma709(cheekTone[0][i]!, cheekTone[1][i]!, cheekTone[2][i]!);
-    near.sort((a, b) => cheekLightAt(a) - cheekLightAt(b));
-    const cheekPixels = near.slice(Math.floor(near.length * 0.4), Math.ceil(near.length * 0.8));
-    const colTone = [new Float32Array(width), new Float32Array(width), new Float32Array(width)] as const;
-    const colWeight = new Float32Array(width);
-    const sigma = Math.max(4, reach * 2.0);
-    for (const i of cheekPixels) {
-      const cx = i % width;
-      const u0 = Math.max(0, Math.floor(cx - sigma * 2.5)), u1 = Math.min(width - 1, Math.ceil(cx + sigma * 2.5));
-      for (let u = u0; u <= u1; u += 1) {
-        const w = Math.exp(-(((u - cx) / sigma) ** 2));
-        colWeight[u]! += w;
-        colTone[0][u]! += w * cheekTone[0][i]!;
-        colTone[1][u]! += w * cheekTone[1][i]!;
-        colTone[2][u]! += w * cheekTone[2][i]!;
+    // In each column the lightest skin right below the line: further down a cheek may turn into shade.
+    const columns: number[][] = Array.from({ length: width }, () => []);
+    let near = 0;
+    for (let i = 0; i < size; i += 1) if (skin[i]! > 0.8 && away[i]! > reach * 0.8 && away[i]! < reach * 2.7 && Math.floor(i / width) > middle) { columns[i % width]!.push(i); near += 1; }
+    if (near < 12) continue;
+    const colLight = new Float32Array(width), colTint = [new Float32Array(width), new Float32Array(width), new Float32Array(width)] as const;
+    const colWeight = new Float32Array(width), colColor = new Float32Array(width), sigma = Math.max(3, reach * 1.2);
+    const all = [0, 0, 0, 0, 0, 0];
+    columns.forEach((column, cx) => {
+      if (!column.length) return;
+      column.sort((a, b) => cheekLightAt(b) - cheekLightAt(a));
+      const light = cheekLightAt(column[Math.floor(column.length * 0.06)]!), tint = [0, 0, 0];
+      let color = 0;
+      // Shine is pale: the more color a place has, the more it says what color the skin is.
+      for (const i of column) {
+        const own = Math.max(1e-4, cheekLightAt(i)), strong = Math.max(0.02, 1 - cheekTone[2][i]! / Math.max(1e-4, cheekTone[0][i]!)) ** 3;
+        color += strong;
+        for (let c = 0; c < 3; c += 1) tint[c]! += strong * cheekTone[c]![i]! / own;
       }
-    }
-    const fallback = cheekTone.map((plane) => cheekPixels.reduce((sum, i) => sum + plane[i]!, 0) / cheekPixels.length) as [number, number, number];
-    const fallbackLight = linearLuma709(...fallback);
+      all[0]! += light; all[1]! += 1; all[2]! += color;
+      for (let c = 0; c < 3; c += 1) all[3 + c]! += tint[c]!;
+      for (let u = Math.max(0, Math.floor(cx - sigma * 2.5)); u <= Math.min(width - 1, Math.ceil(cx + sigma * 2.5)); u += 1) {
+        const w = Math.exp(-(((u - cx) / sigma) ** 2));
+        colWeight[u]! += w; colLight[u]! += w * light; colColor[u]! += w * color;
+        for (let c = 0; c < 3; c += 1) colTint[c]![u]! += w * tint[c]!;
+      }
+    });
+    const fallbackLight = all[0]! / all[1]!;
     const eyeSkin = underEyeCover(look, away, reach, fallbackLight);
     const localTone = broadTone(look, eyeSkin, Math.max(1, face * 0.007));
-    const cheek = [0, 0, 0];
     for (let i = 0; i < size; i += 1) {
-      const cover = eyeSkin[i]! * (1 - ramp(reach * 0.50, reach * 1.15, away[i]!));
+      const u = i % width, [near, far] = Math.floor(i / width) < heightAt(u) ? LID : BELOW;
+      const cover = eyeSkin[i]! * (1 - ramp(reach * near, reach * far, away[i]!));
       if (!(cover > 0) || !(localTone[0][i]! > 0)) continue;
-      const u = i % width, cw = colWeight[u]!;
-      cheek[0] = cw > 1e-3 ? colTone[0][u]! / cw : fallback[0];
-      cheek[1] = cw > 1e-3 ? colTone[1][u]! / cw : fallback[1];
-      cheek[2] = cw > 1e-3 ? colTone[2][u]! / cw : fallback[2];
-      const cheekLight = linearLuma709(cheek[0]!, cheek[1]!, cheek[2]!);
-      const hereLight = linearLuma709(localTone[0][i]!, localTone[1][i]!, localTone[2][i]!);
-      const lighter = Math.min(MOST_LIGHTER, Math.max(1, cheekLight / Math.max(1e-4, hereLight)));
+      const isKnown = colWeight[u]! > 1e-3, cheekLight = isKnown ? colLight[u]! / colWeight[u]! : fallbackLight;
+      const hereLight = Math.max(1e-4, linearLuma709(localTone[0][i]!, localTone[1][i]!, localTone[2][i]!));
+      const lighter = Math.min(MOST_LIGHTER, Math.max(1, cheekLight / hereLight));
       if (!(lighter > 1.02)) continue;
-      for (let c = 0; c < 3; c += 1) {
-        const tint = Math.min(1.28, Math.max(0.78, cheek[c]! / Math.max(1e-4, localTone[c]![i]!) / (cheekLight / Math.max(1e-4, hereLight))));
-        const gain = Math.max(1, mix(1, lighter * tint, TOWARD_CHEEK * ramp(1.01, 1.07, lighter)));
-        share[c]![i] = Math.min(share[c]![i]!, 1 / mix(1, gain, cover));
-      }
+      const cheek = [0, 1, 2].map((c) => (isKnown ? colTint[c]![u]! / colColor[u]! : all[3 + c]! / all[2]!));
+      const tint = cheek.map((color, c) => color * hereLight / Math.max(1e-4, localTone[c]![i]!)), bluer = Math.log(tint[0]! / Math.max(1e-4, tint[2]!));
+      const light = mix(1, lighter, TOWARD_CHEEK * ramp(1.01, 1.07, lighter) * mix(1, WARM_LIFT, ramp(WARMER[0], WARMER[1], -bluer)));
+      // A divide cannot take light away: where the light rises little, the color moves only as far as no channel falls.
+      const least = Math.min(...tint), toward = Math.min(ramp(0, BLUER, bluer), least < 1 ? (1 - 1 / light) / (1 - least) : 1);
+      for (let c = 0; c < 3; c += 1) share[c]![i] = Math.min(share[c]![i]!, 1 / mix(1, light * mix(1, tint[c]!, toward), cover));
       touched = true;
     }
   }

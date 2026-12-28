@@ -5,6 +5,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import { jpegPlanNeedsOrigin } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol';
 import { BeforePill, COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -50,7 +51,7 @@ function startLoupeSession(ports: LoupeSessionPorts) {
   let running = false;
   let wanted: LoupeJob | null = null;
   let host: WholeLayerFilterWorkerHost | null = null;
-  let noise: string | null = null;
+  let measuredDenoise: { readonly noise: string; readonly jpegRepair: string } | null = null;
   let coverage: WholeLayerFilterCoverage | null = null;
   let filteredOnce = false;
   let cache: { rect: PixelRect; pixels: Uint8ClampedArray } | null = null;
@@ -72,25 +73,35 @@ function startLoupeSession(ports: LoupeSessionPorts) {
   };
   /** The same measurement Apply makes: the whole photo, once per opened dialog. */
   const ensureNoise = async (worker: WholeLayerFilterWorkerHost) => {
-    if (noise !== null) return noise;
+    if (measuredDenoise !== null) return measuredDenoise;
     const pixels = await ports.read(null);
     if (!pixels || disposed) return null;
-    noise = await worker.measureNoise({
+    const input = {
       height: pixels.height,
       identity: worker.nextIdentity('photo-action-loupe', method, 0),
       // The worker takes the buffer away, so a view into a larger one is copied first.
       pixels: pixels.data.byteLength === pixels.data.buffer.byteLength ? bytes(pixels.data) : new Uint8ClampedArray(pixels.data),
       width: pixels.width,
-    });
-    return noise;
+    };
+    if (typeof worker.measurePhotoDenoise === 'function') {
+      const result = await worker.measurePhotoDenoise(input);
+      if (result) measuredDenoise = { noise: result.noise, jpegRepair: result.jpegRepair };
+    } else {
+      const measured = await worker.measureNoise(input);
+      if (measured !== null) measuredDenoise = { noise: measured, jpegRepair: '' };
+    }
+    return measuredDenoise;
   };
 
   /** False when this area cannot be shown. An overtaken job still paints, so a long drag keeps showing something new. */
   const perform = async (job: LoupeJob): Promise<boolean> => {
     let params = resolveWholeLayerFilterParams(method, job.values);
-    const plan = planLoupe(method, params, photo, job.region);
+    if (LOUPE_FILTERS[method]?.needsPhotoNoise && measuredDenoise !== null) {
+      params = { ...params, noise: measuredDenoise.noise, jpegRepair: measuredDenoise.jpegRepair };
+    }
+    let plan = planLoupe(method, params, photo, job.region);
     if (!plan) return false;
-    const read = await readRect(plan.read);
+    let read = await readRect(plan.read);
     if (disposed) return true;
     if (!read) return false;
     const original = cropPixels(read, plan.read, plan.region);
@@ -101,14 +112,27 @@ function startLoupeSession(ports: LoupeSessionPorts) {
     }
     const worker = await ensureHost();
     if (!worker) return false;
-    if (LOUPE_FILTERS[method]?.needsPhotoNoise) {
+    if (LOUPE_FILTERS[method]?.needsPhotoNoise && measuredDenoise === null) {
       const measured = await ensureNoise(worker);
       if (disposed) return true;
       if (measured === null) return false;
-      params = { ...params, noise: measured };
+      params = { ...params, noise: measured.noise, jpegRepair: measured.jpegRepair };
+      const nextPlan = planLoupe(method, params, photo, job.region);
+      if (!nextPlan) return false;
+      if (nextPlan.read.x !== plan.read.x || nextPlan.read.y !== plan.read.y
+        || nextPlan.read.w !== plan.read.w || nextPlan.read.h !== plan.read.h) {
+        plan = nextPlan;
+        const nextRead = await readRect(plan.read);
+        if (disposed) return true;
+        if (!nextRead) return false;
+        read = nextRead;
+      }
     }
+    const runParams = jpegPlanNeedsOrigin(params.jpegRepair)
+      ? { ...params, jpegOriginX: plan.read.x, jpegOriginY: plan.read.y }
+      : params;
     const outcome = await worker.run({
-      ...loupeKernelInput(plan, read), identity: worker.nextIdentity('photo-action-loupe', method, 0), method, params,
+      ...loupeKernelInput(plan, read), identity: worker.nextIdentity('photo-action-loupe', method, 0), method, params: runParams,
     });
     if (disposed) return true;
     if (outcome.kind !== 'ok') return false;

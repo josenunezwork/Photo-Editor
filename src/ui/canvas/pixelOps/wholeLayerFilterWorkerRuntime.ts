@@ -4,7 +4,7 @@ import { enforceLockedTransparency } from './lockedTransparency';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
-import { NOISE_GUIDED_METHODS } from './wholeLayerFilterWorkerProtocol';
+import { NOISE_GUIDED_METHODS, PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -31,6 +31,11 @@ export interface WholeLayerFilterWorkerConfig {
   /** Takes a message that is no filter job and answers it itself; false leaves the message to the filters. */
   readonly answer?: (message: unknown) => boolean;
   readonly measureNoise?: (image: {
+    readonly width: number;
+    readonly height: number;
+    readonly data: Uint8ClampedArray;
+  }) => string;
+  readonly measureJpegRepair?: (image: {
     readonly width: number;
     readonly height: number;
     readonly data: Uint8ClampedArray;
@@ -286,12 +291,15 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
       return;
     }
     let noise: string;
+    let jpegRepair = '';
     try {
-      noise = config.measureNoise({
+      const image = {
         width: request.width,
         height: request.height,
         data: new Uint8ClampedArray(request.pixels),
-      });
+      };
+      noise = config.measureNoise(image);
+      jpegRepair = config.measureJpegRepair ? config.measureJpegRepair(image) : '';
     } catch {
       scope.postMessage({ kind: 'failed', identity: request.identity, reason: 'kernel-threw' }, []);
       return;
@@ -302,6 +310,7 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
         kind: 'noise-ok',
         identity: request.identity,
         noise,
+        ...(jpegRepair.length > 0 ? { jpegRepair } : {}),
         pixels: request.pixels,
       },
       [request.pixels],
@@ -407,18 +416,17 @@ export function installWholeLayerFilterWorker(config: WholeLayerFilterWorkerConf
     const original = request.coverage || request.preserveAlpha ? inputData.slice() : null;
     let result;
     try {
-      const params = NOISE_GUIDED_METHODS.has(request.method)
-        && typeof request.params.noise !== 'string'
-        && config.measureNoise
-        ? {
-            ...request.params,
-            noise: config.measureNoise({
-              width: request.width,
-              height: request.height,
-              data: inputData,
-            }),
-          }
-        : request.params;
+      let params = request.params;
+      const needsNoise = NOISE_GUIDED_METHODS.has(request.method) && typeof params.noise !== 'string' && config.measureNoise !== undefined;
+      const needsJpeg = request.method === PHOTO_NOISE_METHOD && params.jpegRepair === undefined && config.measureJpegRepair !== undefined;
+      if (needsNoise || needsJpeg) {
+        const image = { width: request.width, height: request.height, data: inputData };
+        params = {
+          ...params,
+          ...(needsNoise ? { noise: config.measureNoise!(image) } : {}),
+          ...(needsJpeg ? { jpegRepair: config.measureJpegRepair!(image) } : {}),
+        };
+      }
       result = applyWholeLayerFilter(
         spec,
         {

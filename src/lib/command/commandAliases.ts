@@ -303,7 +303,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
 
   // From-scratch whole-layer algorithm ops (Image menu)
   'ink sketch (xdog)': 'ink charcoal line art drawing outline pen xdog difference of gaussians stylize',
-  'denoise (non-local means)': 'denoise noise reduction clean grain nlm non local means smooth',
+  'denoise (non-local means)': 'denoise noise reduction clean grain nlm non local means smooth jpeg jpg compression artifacts artefacts squares blocks blocky blockiness pixelation pixelated unpixelate deblock',
   'retinex (msrcr)': 'even out light even out lighting retinex msrcr shadow lift dynamic range color constancy enhance haze contrast tone',
   'edge-preserving smooth (anisotropic)': 'smooth keep edges smooth denoise edge preserving anisotropic diffusion perona malik blur',
   'stipple (weighted voronoi)': 'pen dots stipple dots pointillism pen ink voronoi stippling dotwork',
@@ -453,7 +453,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = mergePhrases({
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
-  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
+  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain', 'remove jpeg artifacts', 'remove jpeg artefacts', 'fix jpeg artifacts', 'fix jpeg squares', 'remove jpeg squares', 'jpeg artifacts', 'jpeg artefacts', 'jpeg squares', 'jpeg blocks', 'remove jpeg blocks', 'fix jpeg blocks', 'compression artifacts', 'compression artefacts', 'compression squares', 'compression blocks', 'remove compression artifacts', 'fix compression artifacts', 'blocky', 'its pixelated', "it's pixelated", 'pixelated', 'fix pixelation', 'remove pixelation', 'unpixelate', 'deblock'],
   straighten: ['straighten', 'straighten it', 'level the horizon', 'straighten the horizon', 'fix the horizon', 'fix the tilt', 'level it', 'straighten image', 'straighten picture'],
   'free transform': ['transform', 'straighten it', 'level the horizon', 'perspective', 'fix perspective', 'correct perspective', 'perspective correction'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
@@ -628,7 +628,25 @@ export function commandAliasKeywords(title: string): string | undefined {
   return COMMAND_ALIASES[key];
 }
 
+const JPEG_REPAIR_ACTION_RE = /^(?:remove|fix|clean|clean up|reduce|get rid of|smooth|smooth out|repair|clear|less) (?:(?:the|these|those|some|all|my) )?(?:(?:jpe?g )?(?:compression )?art[ei]facts?|(?:jpe?g |compression )(?:squares?|blocks?)|(?:jpe?g |compression )?blockiness|(?:jpe?g )?compression(?: noise| damage| issues?| problems?)?|pixel(?:l)?ation)(?: (?:on|in|from|of) (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic)))?$/u;
+const JPEG_REPAIR_NOUN_RE = /^(?:(?:the|these|those) )?(?:jpe?g (?:art[ei]facts?|squares?|blocks?|blockiness|compression(?: art[ei]facts?| squares?| blocks?)?)|compression (?:art[ei]facts?|squares?|blocks?|blockiness))$/u;
+const JPEG_REPAIR_BLOCKY_RE = /^(?:(?:(?:it(?:'s| is)|its|this is|that(?:'s| is)|(?:the|this|that|my) (?:photo|image|picture|pic) (?:is|looks?|seems?)|it (?:looks?|seems?)) )?(?:(?:a (?:bit|little)|slightly|too|so|very|really|super|kind of|kinda|sort of|quite|pretty|way|still) )?(?:blocky|pixel(?:l)?ated)(?:,? (?:fix(?: (?:it|this|that))?|clean(?: (?:it|this|that))? up))?|(?:make (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic)) )?less (?:blocky|pixel(?:l)?ated)|fix (?:the |this )?(?:blocky|pixel(?:l)?ated) (?:photo|image|picture|pic|look)|(?:un-?pixel(?:l)?ate|de-?pixel(?:l)?ate|de-?block)(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|pic)))?)$/u;
+
+/** JPEG-square, compression-artifact, blocky and pixelated-complaint requests (never "pixelate this"). */
+export function isJpegRepairRequest(query: string): boolean {
+  const spoken = stripConversationalEdgesV1(query);
+  if (!spoken) return false;
+  return JPEG_REPAIR_ACTION_RE.test(spoken) || JPEG_REPAIR_NOUN_RE.test(spoken) || JPEG_REPAIR_BLOCKY_RE.test(spoken);
+}
+
+/** True when the whole request or any clause of a compound request asks to clean up JPEG squares or artifacts. */
+export function hasJpegRepairClause(query: string): boolean {
+  if (isJpegRepairRequest(query)) return true;
+  const clauses = query.split(/\s*(?:,|;|\band\b|\bthen\b|\balso\b)\s*/iu);
+  return clauses.length > 1 && clauses.some((clause) => isJpegRepairRequest(clause));
+}
+
 /** Ask and Search Commands read noise wording through the same complete-phrase matcher. */
 export function isNoiseReductionRequest(query: string): boolean {
-  return commandPhraseRank('Denoise (Non-Local Means)', query) !== null;
+  return commandPhraseRank('Denoise (Non-Local Means)', query) !== null || isJpegRepairRequest(query);
 }

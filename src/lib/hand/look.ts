@@ -228,19 +228,29 @@ export function riskCrops(
   });
 }
 
-/** Packs 100% before-beside-after risk crops into one clean sheet (no scaling, thin dark gutters). */
-export function composeRiskSheet(crops: readonly HandRiskCrop[]): { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray } | null {
+/** Each place that the strokes changed, whole, with what lies around it: before beside after, as large as fits. */
+export function changedPlaces(before: HandPhoto, after: HandPhoto, works: readonly HandWork[], most = 2): HandCompareLook[] {
+  const boxes: HandRect[] = [];
+  for (const { patch } of works) if (patch) {
+    const by = 0.35 * Math.max(patch.rect.w, patch.rect.h) + 24, box = clampBox(before, { x: patch.rect.x - by, y: patch.rect.y - by, w: patch.rect.w + 2 * by, h: patch.rect.h + 2 * by });
+    const met = boxes.findIndex((one) => box.x < one.x + one.w && box.x + box.w > one.x && box.y < one.y + one.h && box.y + box.h > one.y), one = boxes[met];
+    if (one) { const x = Math.min(one.x, box.x), y = Math.min(one.y, box.y); boxes[met] = { x, y, w: Math.max(one.x + one.w, box.x + box.w) - x, h: Math.max(one.y + one.h, box.y + box.h) - y }; } else boxes.push(box);
+  }
+  return boxes.slice(0, most).map((box) => compareAt(before, after, box, { maxHalf: 500, maxEnlarge: 3, gap: 4 }));
+}
+
+/** Packs whole places first, then 100% before-beside-after risk crops, into one clean sheet (no scaling, thin dark gutters). */
+export function composeRiskSheet(crops: readonly HandRiskCrop[], places: readonly HandCompareLook[] = []): { readonly width: number; readonly height: number; readonly pixels: Uint8ClampedArray } | null {
   if (!crops.length) return null;
   const cols = crops.length > 3 ? 2 : 1, rows = Math.ceil(crops.length / cols), gutter = 6;
   const cellW = Math.max(...crops.map((c) => c.width)), cellH = Math.max(...crops.map((c) => c.height));
-  const width = cols * cellW + (cols + 1) * gutter, height = rows * cellH + (rows + 1) * gutter;
+  const top = places.reduce((sum, one) => sum + one.height + gutter, 0), width = Math.max(cols * cellW + (cols + 1) * gutter, ...places.map((one) => one.width + 2 * gutter)), height = top + rows * cellH + (rows + 1) * gutter;
   const pixels = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < pixels.length; i += 4) pixels.set(SHEET_BG, i);
-  crops.forEach((crop, idx) => {
-    const ox = gutter + (idx % cols) * (cellW + gutter) + Math.floor((cellW - crop.width) / 2);
-    const oy = gutter + Math.floor(idx / cols) * (cellH + gutter) + Math.floor((cellH - crop.height) / 2);
-    for (let y = 0; y < crop.height; y += 1) pixels.set(crop.pixels.subarray(y * crop.width * 4, (y + 1) * crop.width * 4), ((oy + y) * width + ox) * 4);
-  });
+  const lay = (crop: HandCompareLook, ox: number, oy: number) => { for (let y = 0; y < crop.height; y += 1) pixels.set(crop.pixels.subarray(y * crop.width * 4, (y + 1) * crop.width * 4), ((oy + y) * width + ox) * 4); };
+  let down = gutter;
+  for (const place of places) { lay(place, Math.floor((width - place.width) / 2), down); down += place.height + gutter; }
+  crops.forEach((crop, idx) => lay(crop, gutter + (idx % cols) * (cellW + gutter) + Math.floor((cellW - crop.width) / 2), top + gutter + Math.floor(idx / cols) * (cellH + gutter) + Math.floor((cellH - crop.height) / 2)));
   return { width, height, pixels };
 }
 

@@ -2358,7 +2358,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (!documentWorkspace.currentLook()) {
           recordMessage(input.text);
           changeDraft({ text: '', context: null });
-          setFailure(ASK_DOCUMENT_COPY.noEditToRepeat);
+          const byHand = useEditorStore.getState().document;
+          void import('@/ui/dialogs/pasteAdjustments').then(({ offerEditToOthers }) => byHand !== null && offerEditToOthers(byHand), () => false).then(offered => {
+            if (!mounted.current) return;
+            if (offered) setMessages(current => retainAskReply(current, ASK_DOCUMENT_COPY.chooseForEdit, false));
+            else setFailure(ASK_DOCUMENT_COPY.noEditToRepeat);
+          });
           return;
         }
         if (askSet.view.open) askSet.close();

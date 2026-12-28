@@ -5,7 +5,9 @@ import type { Damage, Place } from './handCases';
  * Is the damage gone, and is everything else untouched? All three photos are brought to 1500 pixels, about what a screen shows,
  * and compared there in steps of 255. The bars were set by eye on a row of results before anything was counted.
  */
-export interface Judgement { readonly verdict: 'right' | 'wrong' | 'stopped'; readonly why: string; readonly numbers: Readonly<Record<string, number>>; readonly box: readonly [number, number, number, number] }
+export interface Judgement { readonly verdict: 'right' | 'wrong' | 'stopped'; /** What a person has now, against a photo that nobody touched. */ readonly outcome: Outcome; readonly why: string; readonly numbers: Readonly<Record<string, number>>; readonly box: readonly [number, number, number, number] }
+
+export type Outcome = 'right' | 'better' | 'untouched' | 'worse';
 
 const LONG = 1500;
 interface Small { readonly w: number; readonly h: number; readonly v: Float32Array }
@@ -49,12 +51,15 @@ const BARS: Readonly<Record<Damage['kind'], { readonly left: number; readonly wo
   noShadow: { left: 0, worst: 0, away: 0 }, line: { left: 0.45, worst: 45, away: 12 },
 };
 
+/** So much that got clearly worse, as a share of the damaged place, and a person would rather have the photo as it was. */
+const MUCH_HARM = 0.06;
+
 export function judge(damage: Damage, photo: HandPhoto, result: HandPhoto, truth: HandPhoto): Judgement {
   const { kind } = damage;
   const [p, r, t] = [small(photo), small(result), small(truth)], { w, h } = p, blur = 2, fp = calm(p.v, w, h, blur), fr = calm(r.v, w, h, blur), ft = calm(t.v, w, h, blur), n = w * h;
   const off = (a: Float32Array, b: Float32Array, i: number) => (Math.abs(a[i * 3]! - b[i * 3]!) + Math.abs(a[i * 3 + 1]! - b[i * 3 + 1]!) + Math.abs(a[i * 3 + 2]! - b[i * 3 + 2]!)) / 3;
   const hurt = new Float32Array(n);
-  let x0 = w, y0 = h, x1 = 0, y1 = 0, before = 0, after = 0, changed = 0;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0, before = 0, after = 0, changed = 0, harmed = 0, was = 0, is = 0;
   for (let i = 0; i < n; i += 1) {
     if (off(fp, ft, i) > 4) { hurt[i] = 1; const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     if (off(fp, fr, i) > 4) changed += 1;
@@ -62,16 +67,20 @@ export function judge(damage: Damage, photo: HandPhoto, result: HandPhoto, truth
   const near = calm(hurt, w, h, Math.round(LONG * 0.01), 1), inside: number[] = [], outside: number[] = [];
   let spoiled = 0;
   for (let i = 0; i < n; i += 1) {
+    // A place that is plainly farther from the true photo than it was, whether the damage lay there or not.
+    was += off(fp, ft, i); is += off(fr, ft, i);
+    if (off(fr, ft, i) > off(fp, ft, i) + BARS[kind].worst) harmed += 1;
     if (hurt[i]) { before += off(fp, ft, i); after += off(fr, ft, i); inside.push(off(fr, ft, i)); }
     else if (!near[i]) { const d = off(fr, fp, i); if (d > 1.5) outside.push(d); if (d > BARS[kind].away) spoiled += 1; }
   }
   const box = [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] as const, round = (v: number, digits = 2) => Number(v.toFixed(digits));
-  if (changed < 12) return { verdict: 'stopped', why: 'nothing changed', numbers: { left: 1 }, box };
+  if (changed < 12) return { verdict: 'stopped', outcome: 'untouched', why: 'nothing changed', numbers: { left: 1 }, box };
   if (damage.kind === 'noShadow') return shadow(fp, fr, ft, hurt, near, w, h, box, damage.thing);
   // Paper-thin rims are felt less than places: the worst is the 97th of a hundred.
   const left = after / before, worst = share(inside, 0.97), away = spoiled / n * 1000, bar = BARS[kind];
   const why = left > bar.left ? 'damage still there' : worst > bar.worst ? 'a trace shows' : away > 0.4 ? 'something else changed' : '';
-  return { verdict: why ? 'wrong' : 'right', why, numbers: { left: round(left), worst: round(worst, 1), away: round(away), touched: outside.length }, box };
+  const hurtAll = inside.length, harm = harmed / hurtAll;
+  return { verdict: why ? 'wrong' : 'right', outcome: !why ? 'right' : is >= was || harm > MUCH_HARM ? 'worse' : 'better', why, numbers: { left: round(left), worst: round(worst, 1), away: round(away), harm: round(harm), all: round(is / was), touched: outside.length }, box };
 }
 
 /** For each column of the picture the row where the thing rests on the ground, or -1: a handle that hangs in the air rests nowhere. */
@@ -102,6 +111,8 @@ function besideOf(thing: readonly Place[], w: number, h: number, r: number): Flo
  */
 function shadow(fp: Float32Array, fr: Float32Array, ft: Float32Array, hurt: Float32Array, near: Float32Array, w: number, h: number, box: Judgement['box'], thing: readonly Place[]): Judgement {
   const foot = footOf(thing, w, h), beside = besideOf(thing, w, h, Math.round(LONG * 0.02));
+  // Where the photo's own shadow was a pale one, a pale one is right: deep enough is measured against that.
+  const own = Array.from(hurt, (v, i) => (v && !beside[i] ? stops(lum(fp, i)) - stops(lum(ft, i)) : 0)).filter((v) => v > 0.05), isPale = share(own, 0.97) < 0.35, least = isPale ? share(own, 0.6) : 0.35;
   let mass = 0, wrongPlace = 0, there = 0, seen = 0, want = 0, wild = 0, brighter = 0;
   const depth = new Float32Array(w * h);
   for (let i = 0; i < w * h; i += 1) {
@@ -109,7 +120,7 @@ function shadow(fp: Float32Array, fr: Float32Array, ft: Float32Array, hurt: Floa
     depth[i] = d;
     if (d > 0.05) mass += d;
     if (d < -0.08) brighter += 1;
-    if (wanted > 0.35) { there += 1; seen += Math.max(0, d); want += wanted; }
+    if (wanted > least) { there += 1; seen += Math.max(0, d); want += wanted; }
     if (d > 0.05 && !hurt[i] && !near[i]) wrongPlace += d;
   }
   for (let y = 4; y < h - 4; y += 1) for (let x = 4; x < w - 4; x += 1) { const i = y * w + x; if (hurt[i] && !beside[i] && Math.max(Math.abs(depth[i + 4]! - depth[i - 4]!), Math.abs(depth[i + 4 * w]! - depth[i - 4 * w]!)) > 0.45) wild += 1; }
@@ -124,8 +135,8 @@ function shadow(fp: Float32Array, fr: Float32Array, ft: Float32Array, hurt: Floa
   }
   const touch = share(contact, 0.4), away = share(far, 0.5);
   const deep = seen / Math.max(1, there), astray = mass ? wrongPlace / mass : 1, hard = wild / Math.max(1, there), numbers = { deep: Number(deep.toFixed(2)), wanted: Number((want / Math.max(1, there)).toFixed(2)), astray: Number(astray.toFixed(2)), hard: Number(hard.toFixed(2)), touch: Number(touch.toFixed(2)), away: Number(away.toFixed(2)), brighter };
-  const why = deep < 0.3 ? 'hardly a shadow where one belongs' : deep > 1.6 ? 'too black' : astray > 0.35 ? 'much of it lies where no shadow can be' : hard > 0.12 ? 'a hard rim' : touch < 0.4 ? 'no dark line where the thing rests' : touch < 1.3 * away ? 'as dark far off as at the foot' : brighter > 200 ? 'something got brighter' : '';
-  return { verdict: why ? 'wrong' : 'right', why, numbers, box };
+  const why = deep < (isPale ? 0.5 * want / Math.max(1, there) : 0.3) ? 'hardly a shadow where one belongs' : deep > 1.6 ? 'too black' : astray > 0.35 ? 'much of it lies where no shadow can be' : hard > 0.12 ? 'a hard rim' : touch < 0.4 ? 'no dark line where the thing rests' : touch < 1.3 * away ? 'as dark far off as at the foot' : brighter > 200 ? 'something got brighter' : '';
+  return { verdict: why ? 'wrong' : 'right', outcome: !why ? 'right' : brighter > 200 || deep > 1.6 || hard > 0.12 || (mass > 0 && astray > 0.35) ? 'worse' : 'better', why, numbers, box };
 }
 
 /** Photo, result and truth side by side around the damage, and larger in the middle of it. */

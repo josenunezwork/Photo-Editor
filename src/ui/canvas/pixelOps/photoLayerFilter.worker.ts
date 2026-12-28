@@ -4,13 +4,13 @@ import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { photoWorkerFilterSpec } from './photoLayerFilterRegistry';
 import { PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
 import { readPhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
-import { PHOTO_NOISE_METHOD, type PhotoSoftnessRequest } from './wholeLayerFilterWorkerProtocol';
+import type { PhotoSoftnessRequest } from './wholeLayerFilterWorkerProtocol';
 import { installWholeLayerFilterWorker } from './wholeLayerFilterWorkerRuntime';
 
 /**
- * Dedicated CPU filter worker for the light-repair, local-contrast, noise-reduction and
- * surface-blur filters (`photoLayerFilterRegistry.ts`). Shares the exact message protocol with
- * `wholeLayerFilter.worker.ts`; the host routes each job by method name.
+ * Dedicated CPU filter worker for the light-repair, local-contrast, legacy recipe denoise and
+ * surface-blur filters (`photoLayerFilterRegistry.ts`). Full-size photo noise reduction and JPEG
+ * repair run in `photoNoiseFilter.worker.ts` under the same message protocol.
  */
 
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
@@ -18,7 +18,7 @@ const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'dehazeImage', PHOTO_NOISE_METHOD, PHOTO_MEND_METHOD,
+  'dehazeImage', PHOTO_MEND_METHOD,
 ]);
 
 let filtersLoadSettled = false;

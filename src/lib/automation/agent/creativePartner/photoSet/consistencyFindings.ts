@@ -211,6 +211,8 @@ export function backdropFinding(photo: ConsistencyMeasurement, normals: Consiste
   return level < wantedLevel ? 'darker' : 'brighter';
 }
 
+const SHADED_FRAME = 0.2;
+
 function photoFindings(photo: ConsistencyMeasurement, normals: ConsistencyNormals, bands: ConsistencyBands, chosenColor: boolean): ConsistencyKind[] {
   const found: ConsistencyKind[] = [];
   if (normals.backdropKind && photo.kind !== normals.backdropKind) {
@@ -227,7 +229,8 @@ function photoFindings(photo: ConsistencyMeasurement, normals: ConsistencyNormal
   const relit = found.some(kind => kind === 'darker' || kind === 'brighter' || kind === 'background' || kind === 'scene' || kind === 'cutout');
   if (!relit && normals.light !== null && photo.kind !== 'cutout' && bands.range && photo.highlight - photo.shadow < bands.range.center - bands.range.reach) found.push('flat');
 
-  if (photo.cropped) { if (!bands.crops) found.push('cropped'); }
+  // Where the light falls off this far, a shadow or a patch of sun at the frame reads the same as a product that is cut off.
+  if (photo.cropped) { if (!bands.crops && !(photo.uneven !== null && photo.uneven > SHADED_FRAME)) found.push('cropped'); }
   else if (photo.framing) {
     const over = normals.fill === null ? 0 : photo.framing.fill - normals.fill;
     if (Math.abs(over) > bands.fill || (photo.framing.fill >= TIGHT_FILL && over > 0.08)) found.push(over < 0 ? 'small' : 'large');

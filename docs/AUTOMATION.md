@@ -51,7 +51,7 @@ A search puts the best named command first. When no command has all the words, y
 
 **One place of the photo.** The main thing as a whole is `editor.select.subject`. For any other place do not guess coordinates:
 `editor.select.photo-map` numbers up to 60 parts of the photo and says of each where it lies, how large, of what color, how light and how
-sharp it is. With `{ picture: true }` the answer also holds the photo with the numbers on it (`receipt.picture`, a JPEG as a data address:
+sharp it is. With `{ picture: true }` the answer also holds the photo with the numbers on it (`receipt.map.picture`, a JPEG as a data address:
 hand it to your model as a picture, not as text). Then select by a sum, and run any command inside that selection:
 
 ```js
@@ -65,6 +65,9 @@ edge: end the sum with `grow` and `soft`, each a hundredth of the photo's width,
 
 A sum may also say `the darker half of 7`, `the left third of (9 + 10)`, `the lighter 20% of 5`, `the rim of 5, 8 wide`, `all - 6`, and after a
 comma `shrink`, `smooth` or `fill`. The numbers stay with their places while the photo is edited.
+
+To move a thing, select it without its shadow and run `editor.edit.move-a-thing` with `right` and `down` in pixels, below 0 for left and up.
+Its shadow comes along, the place it left is filled, and one Undo puts it back.
 
 Find, read, run: this works for every command of the menus. What you read in the second step:
 
