@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ensureSalientObjectModel } from '../marketplaceBatch/localObjectModel';
 import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
-import { batchInput, batchOutputRoot } from './batchJournal';
+import { batchInput, batchOutputRoot, missing } from './batchJournal';
 import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
 import { NO_ORIGINALS, scanCatalogueFolder } from './catalogueFolderInput';
 import { consistencyWorkerBytes, largestPhotoPixels, machineWorkerCount, readMachine } from './machineWorkers';
@@ -71,7 +71,7 @@ function readWanted(args: string[]): Wanted {
 }
 
 async function checkFolder(wanted: Wanted): Promise<number> {
-  const input = await batchInput(wanted.input), { images, skipped } = await scanCatalogueFolder(input);
+  const input = await batchInput(wanted.input).catch((error: unknown) => { throw missing(error) ? new Error(`There is no folder ${wanted.input}.`) : error; }), { images, skipped } = await scanCatalogueFolder(input);
   if (images.length === 0 && !skipped.some(({ photo }) => photo)) throw new Error(NO_ORIGINALS.replace(' (or pass --recursive for subfolders)', ''));
   const out = wanted.out === undefined ? undefined : await batchOutputRoot(wanted.out, input);
   if (out) { await mkdir(out, { recursive: true }); if ((await readdir(out)).length > 0) throw new Error(`${out} is not empty. Nothing is ever written over: give a new folder.`); }
