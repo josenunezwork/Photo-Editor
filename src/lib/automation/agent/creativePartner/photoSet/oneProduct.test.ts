@@ -142,6 +142,13 @@ it('keeps contrast steady on another matching gray paper, and never darkens a ba
     expect(rough.leftOut).toEqual([{ refId: 'p3', kind: 'background' }]);
   }
 
+  // Brightening on near-white matching paper with highlight rolloff still picks pure light + paper redraw instead of brightness-contrast.
+  const coralWanted: Rgb[] = [[206, 69, 71], [221, 80, 80], [224, 85, 85], [230, 95, 93], [235, 107, 104], [228, 162, 162]];
+  const coralOwn: Rgb[] = [[191, 63, 65], [206, 74, 74], [209, 79, 78], [215, 87, 85], [221, 99, 95], [216, 154, 153]];
+  const coralRead = productLight({ tones: coralOwn, paper: [248, 248, 248] }, { tones: coralWanted, paper: [248, 248, 248] }, [], false);
+  expect(coralRead?.paper).toBe(true);
+  expect(coralRead?.operations.some(({ kind }) => kind === 'brightness-contrast')).toBe(false);
+
   // Minor shading drift on matching paper stays untouched instead of triggering a backdrop redraw.
   const tones: Rgb[] = [[168, 170, 172], [184, 186, 188], [198, 200, 202], [212, 214, 216], [224, 226, 228], [236, 238, 240]];
   const paper: Rgb = [235, 235, 235];
