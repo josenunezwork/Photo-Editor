@@ -84,6 +84,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
   backgroundAtFullStrength: 'The background replacement is at full strength.',
   noLastChange: 'Nothing changed yet. Try “warmer” or “more contrast”.',
+  /** "Never mind" asks for nothing, so no suggestion follows. */
+  leftAsIs: 'All right. Nothing was changed.',
   nothingToUndo: 'Nothing to undo yet. Try “warmer” or “brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
   alreadyKept: 'Already kept. Undo it in History.',
@@ -910,7 +912,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
     if (follow?.kind === 'undo' || follow?.kind === 'first' || follow?.kind === 'reset') {
       const stepChange = follow.kind === 'first' ? input.conversation?.firstStep : input.conversation?.lastStep;
       if (changesOf(stepChange).length > 0) continue;
-      return changes.length > 0 ? hint('already-kept', copy.alreadyKept) : hint('nothing-to-undo', copy.nothingToUndo);
+      return changes.length > 0 ? hint('already-kept', copy.alreadyKept) : hint('nothing-to-undo', /\bnever ?mind\b/iu.test(clause.wording) ? copy.leftAsIs : copy.nothingToUndo);
     }
     if (follow) {
       if (changes.length === 0) return hint('no-last-change', copy.noLastChange);

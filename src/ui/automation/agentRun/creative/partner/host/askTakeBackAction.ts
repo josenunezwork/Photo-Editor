@@ -7,7 +7,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, askedForStep, recordAskHistoryFollowUpCommand, type MadeStep, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
-import { findNamedStep, nameSteps, readNamedTakeBack, NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
+import { findNamedStep, namesOldBackground, nameSteps, readNamedTakeBack, NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
 import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp, takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { effectName } from '@/lib/effect/effectName';
@@ -37,6 +37,8 @@ export type AskTakeBackState = 'changed' | 'dropped-draft' | 'no-change';
 
 export type AskTakeBackOutcome =
   | Readonly<{ kind: 'drop-draft'; reply: string }>
+  /** One wish leaves the draft; the others are drafted anew without it. */
+  | Readonly<{ kind: 'redraft'; requests: readonly string[]; reply: string }>
   | Readonly<{ kind: 'undo-keep'; name: string; showUndoHistory: boolean; keepOpen: string | null; /** Named beside it, and never on the photo. */ missing?: readonly string[] }>
   | Readonly<{ kind: 'history-undo'; reply: string; showUndoHistory: boolean }>
   | Readonly<{ kind: 'hydrating-undo'; command: Command; name: string; showUndoHistory: boolean; keepOpen: string | null; settled: Promise<ExpectedCommandUndoSettledOutcome> }>
@@ -65,7 +67,7 @@ export function isOnDeviceFollowUp(
   hasOpenDraft: boolean,
   openDraftPendingSteps: readonly string[],
 ): boolean {
-  if (isOnDeviceFollowUpSentence(text) || findAskedStep(text) !== null) return true;
+  if (isOnDeviceFollowUpSentence(text) || findAskedStep(text) !== null || namesOldBackground(text) !== null) return true;
   const pressed = lastCommand();
   if (pressed && sayFollowUpInFull(text, pressed.words) !== null) return true;
   if (hasOpenDraft && openDraftPendingSteps.length > 0) {
@@ -153,10 +155,17 @@ const madeStep = (step: Command): MadeStep => ({ label: step.label, thing: asked
 function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof findAskedStep>): AskTakeBackOutcome | null {
   const named = readNamedTakeBack(input.text);
   // The draft on the photo is what was named: it goes as "undo that" would take it.
-  if (named && input.hasOpenDraft && findNamedStep(named, [{ label: '', words: input.openDraftPendingSteps }]) === 0) {
-    return input.openDraftPendingSteps.length === 1 ? { kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft } : null;
+  const pending = input.openDraftPendingSteps, at = named && input.hasOpenDraft ? findNamedStep(named, pending.map(words => ({ label: '', words: [words] }))) : -1;
+  if (named && at >= 0) {
+    if (pending.length === 1) return { kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft };
+    const requests = pending.filter((_, index) => index !== at);
+    // "A bit more" after the named wish spoke of that wish: without it the words mean something else.
+    const speaksOfIt = pending.slice(at + 1).some(words => creativeAssignmentFollowUpV1(words) !== null || resolveAskBackReferenceV1(words, [pending[at]!], { unkeptCount: 1 }) !== words);
+    return speaksOfIt ? null : { kind: 'redraft', requests, reply: NAMED_TAKE_BACK_COPY.leftDraft(named, requests) };
   }
   const top = asked?.all[0];
+  const gone = asked ? null : namesOldBackground(input.text);
+  if (gone !== null) return { kind: 'plain-reply', reply: NAMED_TAKE_BACK_COPY.noStepFor(gone) };
   if (!asked || !top || openTextEditRefusesUndo()) return null;
   const steps = asked.all.map(madeStep), others = [...(input.hasOpenDraft ? [{ label: NAMED_TAKE_BACK_COPY.theDraft }] : []), ...asked.others.map(madeStep)];
   return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), steps },
@@ -174,6 +183,10 @@ export function goBackInHistory(goBack: NonNullable<AskMessage['goBack']>, settl
   };
   try { if (store.jumpToHistory(at - 1, finish) === 'ran') finish(); } catch { settled(false); }
 }
+
+/** "Never mind" with nothing done asks for nothing, so no suggestion follows. */
+const nothingToTakeBack = (text: string, keepOpen: string | null): string =>
+  ASK_TAKE_BACK_COPY.withOpen(/\bnever ?mind\b/iu.test(text) ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.leftAsIs : ASK_TAKE_BACK_COPY.nothingToTakeBack, keepOpen);
 
 const tookBackReply = (name: string, keepOpen: string | null): string =>
   ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.tookBack(name), keepOpen);
@@ -254,7 +267,7 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
   if (undoStack.length > 0) {
     if (!named && (input.hasBuriedAskKeep || (!input.keptUndoAvailable && hasEngineKeepCommand(undoStack))) && !pressedCommandMovedLast()) return null;
     if (openTextEditRefusesUndo()) {
-      return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.nothingToTakeBack, follow.keepOpen) };
+      return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
     }
     const top = undoStack.at(-1)!, stepsBefore = undoStack.length, name = nameSteps([madeStep(top)])[0] ?? '';
     if (top.spill?.needsHydration()) {
@@ -270,7 +283,7 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     return { kind: 'history-undo', reply: tookBackReply(name, follow.keepOpen), showUndoHistory: stepsBefore > 1 };
   }
 
-  return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.nothingToTakeBack, follow.keepOpen) };
+  return { kind: 'plain-reply', reply: nothingToTakeBack(input.text, follow.keepOpen) };
 }
 
 /** Runs take-back / tone-down directly from the workspace host, keeping the host's own `onInput` compact. */
@@ -279,6 +292,8 @@ export function tryAskTakeBackTurn<TPayload>(
   hooks: Readonly<{
     isMounted: () => boolean;
     dropDraft: () => boolean;
+    /** Drafts these wishes anew, under the person's words and with this answer. */
+    redraft: (requests: readonly string[], reply: string) => void;
     startKeepUndo: () => GeneralImageKeptUndoOutcome<TPayload> | null;
     onKeepUndone: (command: Command | null, documentId: string | null) => void;
     setFailure: (message: string | null) => void;
@@ -317,6 +332,7 @@ export function tryAskTakeBackTurn<TPayload>(
     hooks.attachReply(dropped ? outcome.reply : ASK_TAKE_BACK_COPY.dropDraftFailed, false, dropped ? 'dropped-draft' : 'no-change');
     return true;
   }
+  if (outcome.kind === 'redraft') { hooks.redraft(outcome.requests, outcome.reply); return true; }
   hooks.recordTurn();
   if (outcome.kind === 'go-back') {
     if (!outcome.atOnce) { hooks.attachReply(outcome.reply, false, 'no-change', outcome.goBack); return true; }

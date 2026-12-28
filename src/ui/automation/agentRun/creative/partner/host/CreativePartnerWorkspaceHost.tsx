@@ -2027,6 +2027,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
         newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
       { isMounted: () => mounted.current, dropDraft: () => dropOpenDraft(live),
+        redraft: (requests, reply) => { retireInitialRequest(); changeDraft({ text: '', context: null }); void preparePhotoRequests(requests, true, input.text, { replyOverride: reply }); },
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
         onKeepUndone: (keepCommand, keepDocumentId) => { cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted); if (keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) conversation.redoableKeep = { command: keepCommand, documentId: keepDocumentId }; settledUndoCursor.current = useEditorStore.getState().history; conversation.draftLook = null; conversation.sequence = []; conversation.pending = []; conversation.candidate = []; setUndone(false); },
         setFailure, recordTurn: preserveDiscarded => { const generation = initialRequest.captureDraftGeneration(); retireInitialRequest(); consumeSubmittedKeepUndoWords(input, generation, { preserveDiscarded }); setFailure(null); },
