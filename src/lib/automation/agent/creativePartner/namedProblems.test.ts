@@ -112,6 +112,12 @@ describe('what a person says is wrong is measured on the photo', () => {
     };
     expect(photo((x, y) => x < 30 || x > 66 || y < 20 || y > 80)).toMatchObject([{ kind: 'curves', whitePermille: 0 }]);
     expect(photo((x, y) => x > 60 && y < 40)).toMatchObject([{ kind: 'curves', whitePermille: -124 }]);
+    // "Still" asks for one small step more: on white one that ends at white, elsewhere the ordinary one.
+    const paper = { ...room([1, 1, 1]), standsOnWhite: true };
+    expect(readMeasuredWish('it’s still too bright', paper)).toBe('dim again');
+    expect(measuredEnhancement(paper, 'dim again')).toMatchObject([{ kind: 'curves', midPermille: -40, whitePermille: 0 }]);
+    expect(readMeasuredWish('it’s still too bright', room([1, 1, 1]))).toBeNull();
+    expect(readMeasuredWish('it’s a bit too bright', paper)).toBeNull();
   });
 
   it('finds the side that lies in shade, and none in even light', () => {

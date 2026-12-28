@@ -49,9 +49,9 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
  * everything that still has its drawing; what is cut off cannot come back, and becomes a soft white rather than a flat gray.
  * White that is meant as white, a backdrop or a page, stays white: there the light comes off everything else.
  */
-function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+function lessLight(stats: PhotoStatistics, again = false): readonly CreativeAssignmentOperationValueV1[] {
   if (stats.standsOnWhite) {
-    return [stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
+    return [again || stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
       : { kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -105, shoulderPermille: -90, whitePermille: 0 }];
   }
   // Curves are for whole photos, and only they have a `brightColor`.
@@ -101,7 +101,7 @@ function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOpera
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
-  if (wish === 'dim') return lessLight(stats);
+  if (wish === 'dim' || wish === 'dim again') return lessLight(stats, wish === 'dim again');
   if (wish === 'faded') return withoutFading(stats);
   if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
   // Curves and `brightColor` are for whole photos.
