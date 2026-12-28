@@ -7,7 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { checkedOutlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFault';
+import { checkedOutlineAnswer, outlineFaultOr, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFault';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -1776,13 +1776,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (transform.scale > maxEnlargement + 0.000001) {
       receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill),
         requiredEnlargement: Math.round(transform.scale * 100) / 100, enlargementLimit: maxEnlargement };
-      return refuse('source-enlargement-required');
+      return refuse(outlineFaultOr('source-enlargement-required', outline?.held));
     }
     if (whenTooSmall === 'keep-size' && framingOptions
       && isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions)
       && !keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill)) {
       receipt = { ...receipt, keepSizeEligible: false };
-      return refuse('source-enlargement-required');
+      return refuse(outlineFaultOr('source-enlargement-required', outline?.held));
     }
 
     const tone = measureProductToneSample({ id: source.identity, width: source.width, height: source.height, rgba: cleanSource.rgba, subjectAlpha: mask, sweep });

@@ -160,7 +160,7 @@ export function measureOutline(photo: OutlinePhoto, alpha: Uint8Array): readonly
 /** `seen` is what a person leaves who was told of the fault and used the outline all the same: a place without size, in its middle. */
 export interface ShownFault extends OutlineFault { readonly seen: OutlinePlace }
 
-/** The faults of an outline a person showed, the worst first, less those they were told of (`seen` among `places`). */
+/** The faults of an outline, the worst first, less those they were told of (`seen` among `places`). */
 export function outlineFaults(photo: OutlinePhoto, alpha: Uint8Array, places: readonly OutlinePlace[]): readonly ShownFault[] {
   const told = places.filter(({ left, top, right, bottom }) => left === right && top === bottom);
   return measureOutline(photo, alpha).filter(({ amount, place }) => amount >= 1
@@ -171,10 +171,13 @@ export function outlineFaults(photo: OutlinePhoto, alpha: Uint8Array, places: re
 }
 
 /**
- * What the run says of an outline. Only one that a person showed comes with `places`: they said that it is the product, not
- * that its edge is whole, so one with a fault they were not told of is held for it.
+ * What the run says of an outline, drawn by itself or shown by a person: one that nothing else holds is held for a fault the
+ * person was not told of. An answer given before the run may be about old backdrop alone, so a fault is always asked here.
  */
 export function checkedOutlineAnswer(...asked: Parameters<typeof outlineAnswer>): { readonly mask: Uint8Array; readonly held: NonNullable<ReturnType<typeof outlineAnswer>>['held'] | OutlineFaultReason } | null {
   const answer = outlineAnswer(...asked), [photo, , , , , places] = asked;
-  return answer && !answer.held && places ? { mask: answer.mask, held: outlineFaults(photo, answer.mask, places)[0]?.reason ?? null } : answer;
+  return answer && !answer.held ? { mask: answer.mask, held: outlineFaults(photo, answer.mask, places ?? [])[0]?.reason ?? null } : answer;
 }
+
+/** A bad outline is named before the size: a smaller result would only bring the same outline back. */
+export const outlineFaultOr = (reason: string, held: string | null | undefined): string => held === 'outline-ragged' || held === 'part-torn' ? held : reason;

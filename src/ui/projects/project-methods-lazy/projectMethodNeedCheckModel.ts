@@ -157,6 +157,7 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
+    'ragged-edge': new Set([PROJECT_METHODS_COPY.checkFailed, 'Needs check']),
     'no-product-found': new Set([
       projectMethodReasonText(['no-subject']),
       PROJECT_METHODS_COPY.checkFailed,
@@ -360,8 +361,6 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'contradicts-classical-mask',
   'implausible-subject-size',
   'admitted-matte-required',
-  'outline-ragged',
-  'part-torn',
 ]);
 
 /** Whether the hold is about the product's outline alone, so a person who shows the product answers it. */
@@ -470,6 +469,7 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       // A quiet studio backdrop the product blends into: its cause is tone, not clutter, so it never joins a busy room.
       if (token === 'low-contrast') return 'low-contrast';
       if (token === 'not-separated' && subjectRoute === 'busy-scene') return 'busy-background';
+      if (token === 'outline-ragged' || token === 'part-torn') return 'ragged-edge';
       if (OUTLINE_UNCERTAIN_TOKENS.has(token)) return 'outline-uncertain';
       if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence'
         || token === 'stale-source') {

@@ -116,13 +116,13 @@ describe('catalogueStage: untouched todo photos vs changed-since-export', () => 
 describe('catalogueStage: photos added while others still need the person', () => {
   type Waiting = NonNullable<Parameters<typeof catalogueStage>[0]['waiting']>;
   const review = (section: 'ready' | 'checks', label: string, readyCount?: number): Waiting => ({ label, destination: { kind: 'review', jobId: 'j', section }, ...(readyCount ? { readyCount } : {}) });
-  const added: Waiting = { label: '6 new photos', destination: { kind: 'new-photos', photoIds: ['a', 'b', 'c', 'd', 'e', 'f'], signature: 's' } };
+  const added: Waiting = { label: '6 new photos', destination: { kind: 'new-photos', photoIds: ['a', 'b', 'c', 'd', 'e', 'f'], signature: 's', arrivals: true } };
   const checks = review('checks', '2 need a check');
   const stageWith = (reviewWaiting: Waiting, visibleNewWaiting: Waiting | null, ready = 0) => catalogueStage({
     photoCount: 12, importing: null, importResult: null, exportRun: null, cullWaiting: null, keptCount: 0, canChooseLook: true, delivery: null,
     ...resolveProjectWaitingPair({ reviewWaiting, secondaryReviewWaiting: checks, staleWaiting: null, visibleNewWaiting }),
-    resultGrid: true, needYou: 2, setAside: 1, run: { ready, held: 2, measured: ready },
-  } as Parameters<typeof catalogueStage>[0]);
+    needYou: 2, setAside: 1, run: { ready, held: 2, measured: ready, stopping: false },
+  });
 
   it('offers the look for the added photos once the other results are kept or set aside', () => {
     const aside = stageWith(review('ready', '1 set aside'), added);

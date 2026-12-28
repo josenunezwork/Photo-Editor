@@ -253,7 +253,7 @@ export function defaultTeachStepKindForGroup(
   if (groupKind === 'overlay-text' || groupKind === 'possible-overlay-text') {
     return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 5 };
   }
-  if (groupKind === 'no-product-found' || groupKind === 'outline-uncertain' || groupKind === 'low-contrast') {
+  if (groupKind === 'no-product-found' || groupKind === 'outline-uncertain' || groupKind === 'ragged-edge' || groupKind === 'low-contrast') {
     // Ambiguous cutout refusals never invent a specific reason (like glare); leave unset and require choice.
     return { defaultKind: 'verdict', offersSubjectCutoutChoice: true, defaultVerdictReasonCode: null };
   }

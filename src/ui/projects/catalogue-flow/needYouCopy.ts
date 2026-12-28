@@ -19,6 +19,7 @@ export interface NeedYouReasonCopy {
 export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouReasonCopy>> = {
   'busy-background': { label: 'Busy background', glyph: 'outline' },
   'outline-uncertain': { label: 'Product unclear', glyph: 'outline' },
+  'ragged-edge': { label: 'Ragged edge', glyph: 'outline' },
   'no-product-found': { label: 'No product found', glyph: 'outline' },
   'multiple-products': { label: 'Several products', glyph: 'several' },
   'words-and-pictures': { label: 'Words and pictures', glyph: 'text' },

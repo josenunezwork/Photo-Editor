@@ -17,6 +17,7 @@ export function askHeldPhotoAnswer(kind: ProjectMethodNeedCheckGroupKind): AskHe
   switch (kind) {
     case 'busy-background': return { reason: 'background is too busy', starterId: 'set-white-background' };
     case 'outline-uncertain': return { reason: 'product outline wasn’t clear', line: POINT_AND_SAY };
+    case 'ragged-edge': return { reason: 'edge looks ragged', line: POINT_AND_SAY };
     case 'no-product-found': return { reason: 'no single product found', line: POINT_AND_SAY };
     case 'multiple-products': return { reason: 'more than one product in the photo', line: 'Click the one product to keep on the photo.' };
     case 'words-and-pictures': return { reason: 'words and pictures, not a product photo' };

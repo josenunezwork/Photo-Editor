@@ -6,5 +6,5 @@
     "src/lib/marketplace/outlineFromPhoto.ts"
   ],
   "kind": "identity-change",
-  "reason": "A photo whose outline a person showed in Show the Product can now be held where it was ready before: for a long stretch that wavers where the photo shows no edge, or for a separate part with a torn outline, unless the person was told of it and used the outline all the same. The outline itself and every pixel stay the same, and a photo without a shown outline takes the same lines as before. In outlineFromPhoto.ts one function and one type are only exported, the function under a clearer name."
+  "reason": "A photo that was ready before can now be held: for a long stretch of its outline that wavers where the photo shows no edge, or for a separate part with a torn outline, unless a person was told of it in Show the Product and used the outline all the same. Such a photo is held for that before it is held for being too small. The outline and every pixel stay the same. In outlineFromPhoto.ts one function and one type are only exported, the function under a clearer name."
 }

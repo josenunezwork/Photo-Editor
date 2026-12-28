@@ -833,8 +833,8 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
   'subject-prompt-not-found': 'The product could not be found.',
   'edge-disagreement': 'The product outline is uncertain.',
-  'outline-ragged': 'The outline you showed is ragged where the photo has no clear edge.',
-  'part-torn': 'A part in the outline you showed looks torn off or floats.',
+  'outline-ragged': 'The cutout’s edge is ragged where the photo shows no clear edge.',
+  'part-torn': 'A part of the cutout looks torn off or floats.',
   'model-unsure': 'The product outline is uncertain.',
   'comparable-tone-evidence-unavailable': 'Couldn’t read this photo’s lighting reliably enough to match the look.',
   'reference-white-point-unavailable': 'Couldn’t read a usable white balance from the saved lighting reference.',
@@ -1030,6 +1030,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'outline-uncertain': {
     title: 'Product outline wasn’t clear',
     fix: 'Text over the product or soft edges can confuse the cutout. Open in the editor or select in the project.',
+  },
+  'ragged-edge': {
+    title: 'Ragged or torn edge',
+    fix: 'Show the product, or use the outline as it is if it is right.',
   },
   'no-product-found': {
     title: 'No single product found',
