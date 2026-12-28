@@ -55,6 +55,8 @@ function lightOfThings(stats: PhotoStatistics, cast: LightCast): readonly [red: 
 
 /** More gray than this between the darks and the lights, and the light cannot have a color. In shade warm things turn gray; under green tubes nothing does, but beside a green wall some white is left. */
 const GRAY_LEFT = 0.0672, GRAY_IN_SHADE = 0.1, GRAY_UNDER_TUBES = 0.005, GRAY_UNDER_LAMP = 0.012;
+/** A lamp leaves at least this share of the yellow of the lightest things on the edges; with less, a jar of honey is yellow and not the light. */
+const LAMP_ON_EDGES = 1 / 3;
 
 /**
  * Whether the light itself has a color, though nobody said so. A colored wall, wood or a sunset leaves something gray, or
@@ -71,7 +73,7 @@ export function castNobodyNamed(stats: PhotoStatistics): LightCast | null {
   // Skin, wood and an evening sky are redder for their yellow than any lamp, unless a lamp shines on them too.
   const redder = seen.bright[0] / Math.max(0.01, -seen.bright[1]);
   // A lamp takes blue from the edges too, plainly so where something gray is left. Otherwise only the brightest things are yellow: a hand, wood, paper.
-  if (seen.edges[1] < (stats.faultEvidence.grayShare < GRAY_UNDER_LAMP ? 0 : -0.06) && colder < -0.12 && (both < -0.248 && redder < 0.53 || both < -0.9)) return 'yellow';
+  if (seen.edges[1] < Math.min(stats.faultEvidence.grayShare < GRAY_UNDER_LAMP ? 0 : -0.06, blue * LAMP_ON_EDGES) && colder < -0.12 && (both < -0.248 && redder < 0.53 || both < -0.9)) return 'yellow';
   if (stats.faultEvidence.grayShare < GRAY_UNDER_TUBES && lessGreen < -0.125 && edgesLessGreen < -0.07 && both < 0.4) return 'green';
   return blueish && both > 0.25 ? 'blue' : null;
 }

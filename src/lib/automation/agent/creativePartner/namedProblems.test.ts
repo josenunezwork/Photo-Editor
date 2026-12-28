@@ -62,6 +62,10 @@ describe('what a person says is wrong is measured on the photo', () => {
     // The same photo as the app's own smaller copy shows it: a shade less blue, but gray is still left in it.
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.865] })).toBeNull();
     expect(castNobodyNamed({ ...jar, lightColor: [1.065, 0.8] })).toBe('yellow');
+    // Honey on gray wood: the wood is a little yellow too, but far less than a lamp would make it.
+    const honey = { ...jar, brightColor: [1.095, 0.703], lightestColor: [1.065, 0.673], faultEvidence: { grayShare: 0.027, upperLight: 0.51, cutOffShare: 0.008 } } as const;
+    expect(castNobodyNamed({ ...honey, lightColor: [1.075, 0.793] })).toBeNull();
+    expect(castNobodyNamed({ ...honey, lightColor: [1.075, 0.75] })).toBe('yellow');
   });
 
   it('gives a dark photo the light it lacks, and a second request only one more step', () => {
