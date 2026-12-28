@@ -26,6 +26,8 @@ const DARK = 0.86;
 const CORNER = 24;
 /** The thickest such strip, as a part of the photo's height. */
 const STRIP = 0.08;
+/** Where such a line can be, as a part of the product's height, and how far its color may lie from the paper's. */
+const CONTACT = 0.93, CONTACT_COLOR = 0.024;
 /** The least such opening, as a part of the photo: smaller ones are pale parts as often. */
 const OPENING = 0.008;
 /** Half the widest gap in an outline, in pixels. */
@@ -131,6 +133,17 @@ export function productShare({ width, height, data }: Pixels, { surface, product
     keepShadows();
     measure();
   }
+
+  // The narrow dark line a product stands on begins as sharply as the product. From the paper inward it only gets darker and
+  // keeps the paper's color, up to something of another color; where that is missing it may be the product's own gray foot.
+  const before = Uint8Array.from(soft);
+  flood((i, from) => {
+    if (high(i) < CONTACT || off[i]! * Math.min(1, level[i]! * 1.6) >= CONTACT_COLOR || level[i]! > 0.97 || level[i]! > darkest[from]! + 0.02) return false;
+    darkest[i] = Math.min(level[i]!, darkest[from]!);
+    return true;
+  });
+  const line = every.filter(i => soft[i]! > before[i]!), over = line.flatMap(i => [6, 8, 10].map(up => i - up * width).filter(at => at >= 0 && !soft[at] && product[at]).map(at => off[at]!));
+  if (over.length < line.length * 0.2 || rank(over, 0.5) < CONTACT_COLOR * 1.5) for (const i of line) soft[i] = 0;
 
   // Bare paper that a wide way does not reach: the corner between two legs, the rim just beside an outline.
   const isBare = (i: number) => !edges[i] && level[i]! > 0.965 && level[i]! < 1.03 && step[i]! < 0.008 && Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) < 0.008;
