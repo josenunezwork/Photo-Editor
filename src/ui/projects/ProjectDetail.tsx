@@ -406,7 +406,7 @@ const ProjectLooksDialog = retryableSurface(async () => ({ default: (await impor
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
 const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
-const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), PROJECT_STATUS_BAND_COPY.checksSurface, 'inline');
+const CatalogueNeedYouRuns = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueNeedYouRuns')).CatalogueNeedYouRuns }), PROJECT_STATUS_BAND_COPY.checksSurface, 'inline');
 const CatalogueRunningDetails = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueRunningDetails }), PROJECT_STATUS_BAND_COPY.runSection, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
@@ -3217,7 +3217,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
       ...(runJob.batchSummary ? { done: runDone ?? runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
-    } : measuredRun,
+    } : measuredRun ?? (finishedRunId ? { ready: waiting?.readyCount ?? 0, measured: waiting?.readyCount ?? 0, held: resultPinned.length, stopping: false } : null),
     ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
     ...(runDetails ? { runSummary: true as const } : {}),
     importing: ingestPhase ? {
@@ -3247,8 +3247,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
     // Set-aside results sit in the pinned row but are counted on their own.
-    needYou: setAside.count ? resultPinned.filter(ref => !setAside.ids.has(ref.id)).length : resultPinned.length,
-    ...(setAside.count ? { setAside: setAside.count } : {}),
+    needYou: resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id)).length,
+    ...(setAside.inEveryRun.size ? { setAside: setAside.inEveryRun.size } : {}),
     ...(lookThroughFirst ? { lookFirst: true } : {}),
     ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),
     ...(sinceLine ? { resultsHeadline: own => own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? own.line
@@ -3321,7 +3321,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onStopImport: stopIngest,
     onStopExport: batchExport.stop,
     onStopKeep: () => stopCatalogueKeepAll(project.id),
-  }, resultPinned.filter(ref => !setAside.ids.has(ref.id)).map(ref => ref.id));
+  }, resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id)).map(ref => ref.id));
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !pageWorking && !shopReadyShowing;
@@ -3738,7 +3738,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'}
         lookStateWord={askResult ? askSetTileWord(askResult, lookState === 'none' ? null : projectLookStateWord(lookState))
-          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined} lookStateDetail={askResult?.keepNote?.full}
+          : lookState !== 'none' && setAside.inEveryRun.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined} lookStateDetail={askResult?.keepNote?.full}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -4059,9 +4059,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={() => resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYouRuns project={project} jobId={resultRunId} held={resultPinned} states={photoResolvedStates} ownStates={photoLookStates} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            onOpenFullReview={(photoId, opener) => { seats.openReviewDesk({ jobId: resultRunId, photoId, opener }); }}
+            onOpenFullReview={(jobId, photoId, opener) => { seats.openReviewDesk({ jobId, photoId, opener }); }}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
             secondLine={needYouSecondLine}

@@ -32,8 +32,21 @@ export const CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1: Readonly<Record<CreativeAs
 /** How many examples the plain refusal names per scope; its chips show exactly these, in this order. */
 export const CREATIVE_ASSIGNMENT_REFUSAL_EXAMPLE_COUNT_V1: Readonly<Record<CreativeAssignmentExampleScopeV1, number>> = Object.freeze({ 'whole-photo': 2, area: 3 });
 
-/** The examples a refusal in `scope` names, in the order it names them: the sentence and its chips read this. */
-export function creativeAssignmentRefusalExamplesV1(scope: CreativeAssignmentExampleScopeV1): readonly CreativeAssignmentWorkingExampleV1[] {
+/** The words that have to do with an example. "Add a bird" has nothing to do with "Warmer", and pressed in a hurry it spoils the photo. */
+const TOUCHED_BY: Readonly<Record<string, RegExp>> = {
+  warmer: /\b(?:warm\p{L}*|co[sz]y|golden|sunn\p{L}*|sunset|cold|blue(?:r|ish)?)\b/iu,
+  brighter: /\b(?:bright\p{L}*|dark\p{L}*|dim|light(?:er|en|ing)?|gloomy|dingy)\b/iu,
+  contrast: /\b(?:flat|dull|washed|pop|crisp\p{L}*|contrast|punch\p{L}*)\b/iu,
+  'black-and-white': /\b(?:black (?:and|&) white|b&w|monochrome|old|vintage|retro)\b/iu,
+  'more-colourful': /\b(?:colou?r(?:s|ful)?|vivid|vibrant|dull|faded)\b/iu,
+};
+
+/**
+ * The examples a refusal in `scope` names, in the order it names them. With the words that were refused, only those that have to do
+ * with them, and often none.
+ */
+export function creativeAssignmentRefusalExamplesV1(scope: CreativeAssignmentExampleScopeV1, words?: string): readonly CreativeAssignmentWorkingExampleV1[] {
+  if (words !== undefined && scope === 'whole-photo') return CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1[scope].filter(({ id }) => TOUCHED_BY[id]?.test(words)).slice(0, CREATIVE_ASSIGNMENT_REFUSAL_EXAMPLE_COUNT_V1[scope]);
   return CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1[scope].slice(0, CREATIVE_ASSIGNMENT_REFUSAL_EXAMPLE_COUNT_V1[scope]);
 }
 

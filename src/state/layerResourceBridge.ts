@@ -117,6 +117,8 @@ export interface LayerResourceBridge {
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   /** The box of a raster layer's pixels with any opacity, in top-left source pixels; null when empty or not resident. */
   readLayerPixelBounds?: (layer: Layer) => { x: number; y: number; w: number; h: number } | null;
+  /** The box of what a layer's mask leaves of it, in the same pixels; null when that cannot be told. */
+  readLayerMaskBounds?: (layer: Layer) => { x: number; y: number; w: number; h: number } | null;
   /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; the mask alone for a group or `maskOnly`; null when not resident. */
   readLayerAlphaNear?: (layer: Layer, point: { readonly x: number; readonly y: number }, reach: number, maskOnly?: boolean) => number | null;
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;

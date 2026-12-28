@@ -6,6 +6,7 @@ import {
   buildPrintPageCss,
   defaultPrintOrientation,
   loadLastPrintChoice,
+  paperMadeFor,
   paperSizeMm,
   PRINT_LAST_USED_STORAGE_KEY,
   saveLastPrintChoice,
@@ -15,6 +16,13 @@ import { computePrintDocumentPlan } from './printPlan';
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe('printLayout', () => {
+  it('prints a card made as A5 on A5, either way round, and takes no paper from a picture for screens', () => {
+    expect(paperMadeFor({ width: 1748, height: 2480, dpi: 300 })).toBe('a5');
+    expect(paperMadeFor({ width: 2100, height: 1500, dpi: 300 })).toBe('photo-5-7');
+    expect(paperMadeFor({ width: 1080, height: 1350, dpi: 72 })).toBeNull();
+    expect(paperMadeFor({ width: 612, height: 792, dpi: 72 })).toBeNull();
+  });
+
   it('uses the shared EXPORT_PAPERS list with all nine paper sizes at exact physical dimensions', () => {
     expect(Object.keys(EXPORT_PAPERS)).toEqual([
       'photo-10-15', 'photo-13-18', 'a5', 'a4', 'a3', 'letter', 'photo-4-6', 'photo-5-7', 'photo-8-10',

@@ -274,7 +274,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
       return 'Select an unlocked pixel layer to move it.';
     }
 
-    return 'Drag, or nudge with arrows (Shift: 10 px).';
+    return context.photoInFrame ? 'Double-click to move the photo inside its frame; drag moves the frame with it.' : 'Drag, or nudge with arrows (Shift: 10 px).';
   }
 
   if (activeTool === 'transform') {

@@ -4,6 +4,7 @@ import { findFold } from '@/tools/paint/healShade';
 
 import { bridgeLine, calmBeside, nearestOf, type LineHole } from './bridgeLine';
 import { evenFold } from './evenFold';
+import { evenPieces } from './evenPieces';
 import { faintEnd, wideEnd } from './faintEnd';
 import { SURROUND, fillPieces } from './fillPieces';
 import type { FoundLine } from './findLines';
@@ -57,7 +58,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const whole = isDeep ? [...wideEnd(before, points.slice().reverse(), line.halfWidth, radius).reverse(), ...points, ...wideEnd(before, points, line.halfWidth, radius)] : points;
     const size = { most: line.isFold ? beside : isDeep ? Math.max(beside, own * SWELLS) : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 };
     const hole = holeAlong(ground, whole, line.halfWidth, longEdge, size);
-    const mended = line.isFold ? fillPieces(ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, points, PIECE), native) : acrossRim(ground, hole, isDamage, (u, v) => isDamage(u, v) || mendedAlready[(y + v) * photo.width + x + u] === 1);
+    const mended = line.isFold ? fillPieces(ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, points, PIECE), native) : evenPieces(acrossRim(ground, hole, isDamage, (u, v) => isDamage(u, v) || mendedAlready[(y + v) * photo.width + x + u] === 1), hole, isDamage);
     // Under what is filled there is no rim of a later scratch any more.
     hole.cover.forEach((share, p) => { if (share > 0) mendedAlready[(y + Math.floor(p / rect.width)) * photo.width + x + (p % rect.width)] = 1; });
     const after = [whole, whole.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)

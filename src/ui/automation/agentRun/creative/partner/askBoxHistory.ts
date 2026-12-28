@@ -1,7 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
-import { askSessionAllowsDocumentHistory } from '@/lib/shell/shortcutBoundaries';
+import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The last value each Ask box held after a person's own edit; a box with no entry was never edited by hand. */
@@ -25,6 +26,16 @@ export function askEmptyBoxHistory(event: KeyboardEvent<HTMLElement>, box: HTMLT
     || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || askBoxTypedValue.get(box) === '') return null;
   const key = event.key.toLowerCase();
   return key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey ? 'redo' : null;
+}
+
+/** No open modal, no Hub, no isolation or quarantine, and no tab on its way. */
+function askSessionAllowsDocumentHistory(): boolean {
+  if (hasOpenModalLayer()) return false;
+  const editor = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return !editor.hubOpen && !editor.automationDocumentIsolationActive
+    && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
+    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
 }
 
 /**

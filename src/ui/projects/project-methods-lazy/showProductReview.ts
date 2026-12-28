@@ -2,7 +2,7 @@ import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/datab
 import { rememberEncodedCandidate } from '@/lib/automation/project/jobs/projectMethodCandidateCodec';
 import { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
 import { projectMethodSourceInput, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { methodShownOutlineDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
+import { isMethodOutlineFailure, methodShownOutlineDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
@@ -16,7 +16,7 @@ export interface ShownPhotoInput {
   readonly ordinal: number;
   readonly documentRefId: string;
   readonly project: LibraryProject;
-  readonly database: Pick<AutomationJobsDatabase, 'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate'>;
+  readonly database: Pick<AutomationJobsDatabase, 'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure' | 'storeHeldMethodDraft'>;
   readonly readSource: ProjectMethodSourceReader;
   readonly signal: AbortSignal;
 }
@@ -50,7 +50,8 @@ export async function keepShownOutline(input: ShownPhotoInput, outline: ShownOut
 
 /**
  * Makes a photo with a kept outline again with the run's own look and all its checks, in the worker that makes every photo
- * of a run. `null`: it went on to Ready to keep. Else the photo stays held, and its outline waits to be gone on from.
+ * of a run. `null`: it went on to Ready to keep. Else the photo stays held, and its outline waits to be gone on from. When
+ * the outline holds and something else is left, the photo is held for that from now on, with that reason's own answers.
  */
 export async function runWithShownOutline(input: ShownPhotoInput & { readonly ensureReadPermission: ProjectMethodReadPermission }): Promise<ReviewStillHeld | null> {
   const { jobId, ordinal, documentRefId, project, database, readSource, signal, ensureReadPermission } = input;
@@ -69,7 +70,16 @@ export async function runWithShownOutline(input: ShownPhotoInput & { readonly en
     const made = await pool.prepare(ordinal, await projectMethodSourceInput(project, documentRefId, ensureReadPermission), undefined, sessions);
     signal.throwIfAborted();
     if (made.kind === 'mark-error') return [];
-    if (made.kind === 'skip') return made.failureJson ? (JSON.parse(made.failureJson) as { failures: readonly string[] }).failures : 'photo-changed';
+    if (made.kind === 'skip') {
+      const { failureJson, heldPicture } = made;
+      if (!failureJson) return 'photo-changed';
+      const { failures } = JSON.parse(failureJson) as { failures: readonly string[] };
+      if (!isMethodOutlineFailure(failures)) {
+        const stored = await database.updateReviewedMethodFailure(jobId, ordinal, 'shown-outline', failure, failureJson, made.reason).catch(() => null);
+        if (stored?.status === 'updated' && heldPicture) await database.storeHeldMethodDraft(jobId, ordinal, failureJson, heldPicture).catch(() => false);
+      }
+      return failures;
+    }
     if (made.stored) rememberEncodedCandidate(made.record, made.stored);
     return (await database.stageReviewedMethodCandidate(jobId, failure, made.record)).status === 'updated' ? null : 'not-saved';
   } finally {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -9,6 +9,7 @@ import {
   DOCUMENT_BYTE_ADMISSION_CEILING_BYTES,
   admitDocumentByteGrowth,
   admitPredictedDocumentByteGrowth,
+  documentByteAdmissionCeilingBytes,
   type DocumentByteAdmissionRefusalCode,
   type DocumentByteAdmissionVerdict,
 } from './documentByteAdmission';
@@ -195,5 +196,14 @@ describe('full-image Keep with a live selection', () => {
     expect(keepAdmission(5792, 8688, false, true).admitted).toBe(true);
     // Plus the float32 selection mask the document really keeps: 1,207,701,504 B > 1 GiB.
     expect(refusalOf(keepAdmission(5792, 8688, true, true)).predictedBytes).toBe(5792 * 8688 * 24);
+  });
+});
+
+describe('the ceiling in a browser', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([[undefined, 1], [4, 1], [8, 1], [16, 2], [32, 3]])('with %s GiB reported is %s GiB', (deviceMemory, gib) => {
+    vi.stubGlobal('navigator', { deviceMemory });
+    expect(documentByteAdmissionCeilingBytes()).toBe(gib * 1024 ** 3);
   });
 });
