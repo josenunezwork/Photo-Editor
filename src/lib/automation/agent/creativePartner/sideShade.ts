@@ -2,14 +2,16 @@ import { LINEAR } from './photoStatistics';
 import { placeEdge, stripsAlong, type Strip } from './shadeEdgeLine';
 
 type Photo = Readonly<{ data: ArrayLike<number>; width: number; height: number }>;
+/** Lets the window breathe between two parts of the search. */
+type Pause = () => Promise<void>;
 export interface SideShade {
   readonly side: 'left' | 'right';
   /** The light that is missing in full shade, in stops. */
   readonly stops: number;
   /** So clear that nobody has to name the shade: a photo that is good as it is never looks like this. */
   readonly sure: boolean;
-  /** For a hard edge, which the small sample cannot place: the narrow strips of a photo of this size that show it, and the shade with its edge where they do. */
-  readonly closer: ((width: number, height: number) => Readonly<{ strips: readonly Strip[]; placed(pixels: readonly Photo[]): SideShade }>) | null;
+  /** For a hard edge, which the small sample cannot place: the narrow strips of a photo of this size that show it, and the shade with its edge where they do, or null. */
+  readonly closer: ((width: number, height: number) => Readonly<{ strips: readonly Strip[]; placed(pixels: readonly Photo[]): SideShade | null }>) | null;
   /** What an exposure of `full` stops has to count at each place of a photo of this size: 255 is in full. */
   mask(width: number, height: number, full: number): Uint8Array;
 }
@@ -242,20 +244,25 @@ function stopsToWhite({ data, width, height }: Photo, edge: Edge): number {
 const enlarged = (edge: Edge, by: number): Edge => ({ ...edge, at: (edge.at + 0.5) * by - 0.5, lean: edge.lean * by, bow: edge.bow * by, soft: edge.soft * by });
 
 /** The edge of a shade that explains the photo, on the light it was measured on. Null when none does. */
-function edgeIn(photo: Photo, softened: boolean): Readonly<{ light: Light; edge: Edge; agreed: number; better: number }> | null {
+async function edgeIn(photo: Photo, softened: boolean, pause: Pause): Promise<Readonly<{ light: Light; edge: Edge; agreed: number; better: number }> | null> {
   // Found on a small picture, where the noise is gone, then measured on the large one: a hard edge is placed as finely as it is seen.
   // The edge of a thing can pass for a hard one, so that has to explain the photo as well.
   const agreedOn = (alike: boolean, explained: boolean) => softened ? alike && explained : alike || explained;
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / SMALL)), small = lightOf(photo, by, softened), rough = changes(small);
-  const fits = firstGuesses(rough, small.width, small.height).map(guess => {
+  await pause();
+  const all: Edge[] = [];
+  for (const guess of firstGuesses(rough, small.width, small.height)) {
+    await pause();
     const first = fitted(rough, small.width, small.height, guess, [[0.12, 1, 6], [0.06, 0.4, 7]]);
-    return softened ? fitted(rough, small.width, small.height, deepened(small, first), [[0.12, 0.4, 5], [0.06, 0.2, 7]]) : first;
-  })
+    all.push(softened ? fitted(rough, small.width, small.height, deepened(small, first), [[0.12, 0.4, 5], [0.06, 0.2, 7]]) : first);
+  }
+  const fits = all
     .filter(fit => fit.soft < small.width * SOFTEST * 0.95 && fit.at > small.width * EDGES[0] && fit.at < small.width * EDGES[1] && Math.abs(fit.stops) >= LEAST_STOPS
       && agreedOn(agreement(rough, small.width, small.height, fit) >= LEAST_AGREED, misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
         && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
   if (!fits.length) return null;
   const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
+  await pause();
   const light = by > 1 ? lightOf(photo, 1, softened) : small;
   const best = fits[errors.indexOf(Math.min(...errors))]!, sure = { agreed: agreement(rough, small.width, small.height, best), better: -Math.min(...errors) / small.height };
   if (by === 1) return { light, ...sure, edge: evenedOut(light, found) };
@@ -267,8 +274,8 @@ function edgeIn(photo: Photo, softened: boolean): Readonly<{ light: Light; edge:
  * lean, bow and get softer along its way, and all of it is read on every row at once. A side that would turn white with
  * that much more light is not in shade; it only holds darker things.
  */
-export function sideInShade(photo: Photo): SideShade | null {
-  const plain = edgeIn(photo, false), hard = plain && plain.edge.soft > HARD * 1.5 ? null : edgeIn(photo, true);
+export async function sideInShade(photo: Photo, pause: Pause = async () => {}): Promise<SideShade | null> {
+  const plain = await edgeIn(photo, false, pause), hard = plain && plain.edge.soft > HARD * 1.5 ? null : await edgeIn(photo, true, pause);
   const found = !plain || hard && hard.better > plain.better ? hard : plain, soft = found === plain;
   if (!found) return null;
   const { light, edge } = found, { width } = light, way = Math.sign(edge.stops), white = stopsToWhite(photo, edge) + SPARE_STOPS;
@@ -302,7 +309,7 @@ export function sideInShade(photo: Photo): SideShade | null {
     const strips = stripsAlong(rough, w, h);
     return { strips, placed(pixels) {
       const placed = placeEdge(rough, strips, pixels, h);
-      if (!placed) return shade;
+      if (!placed) return null;
       const stops = Math.abs(placed.stops - edge.stops) < 0.4 ? placed.stops : edge.stops;
       return { ...shade, closer: null, stops: givenOf(stops), mask: lit(stops, (v, to) => (placed.line(v) + 0.5) * to / w - 0.5, (v, to) => Math.max(0.4, placed.soft(v) * to / w)) };
     } };

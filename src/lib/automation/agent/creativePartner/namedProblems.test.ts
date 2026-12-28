@@ -107,26 +107,55 @@ describe('what a person says is wrong is measured on the photo', () => {
     expect(photo((x, y) => x > 60 && y < 40)).toMatchObject([{ kind: 'curves', whitePermille: -124 }]);
   });
 
-  it('finds the side that lies in shade, and none in even light', () => {
+  it('finds the side that lies in shade, and none in even light', async () => {
     for (const words of ['one side is too dark', 'One side is too drak']) expect(readMeasuredWish(words)).toBe('even');
     expect(readMeasuredWish('the light side is too dark')).toBeNull();
-    expect(sideInShade(roomPhoto([1, 1, 1]))).toBeNull();
-    expect(sideInShade({ width: 96, height: 96, data: new Uint8Array(96 * 96 * 4).fill(150) })).toBeNull();
+    expect(await sideInShade(roomPhoto([1, 1, 1]))).toBeNull();
+    expect(await sideInShade({ width: 96, height: 96, data: new Uint8Array(96 * 96 * 4).fill(150) })).toBeNull();
   });
 
-  it('lights a leaning, bowing shade up to its own edge, with no streak of light along it', () => {
+  it('lights a leaning, bowing shade up to its own edge, with no streak of light along it', async () => {
     const width = 160, height = 120, wall = 190, data = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const edge = 92 - 34 * y / height + 14 * (y / height - 0.5) ** 2, lit = 1 / (1 + Math.exp(-(x - edge) / 2)), thing = Math.hypot(x - 80, y - 70) < 18 ? 90 : wall;
       data.set([...[thing, thing, thing].map(v => toByte(toLight(v / 255) * (0.25 + 0.75 * lit))), 255], (y * width + x) * 4);
     }
-    const shade = sideInShade({ width, height, data })!;
+    const shade = await sideInShade({ width, height, data });
+    if (!shade) throw new Error('no shade');
     expect(shade.side).toBe('left');
     const mask = shade.mask(width, height, 3);
     for (const y of [4, 30, 100, 116]) for (let x = 0; x < width; x++) {
       const now = toByte(Math.min(1, toLight(data[(y * width + x) * 4]! / 255) * (1 + 7 * mask[y * width + x]! / 255)));
       expect(now, `${x}, ${y}`).toBeLessThanOrEqual(wall + 4);
       expect(now, `${x}, ${y}`).toBeGreaterThan(wall - 25);
+    }
+  });
+
+  it('ends the light of a hard shade on the edge that the photo itself shows, not where the small sample puts it', async () => {
+    const width = 1600, height = 1200, by = 4, wall = 190, data = new Uint8Array(width * height * 4), small = new Uint8Array(width / by * height / by * 4);
+    const edge = (y: number) => 830 - 200 * y / height + 5 * Math.sin(y / 170);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const v = Math.hypot(x - 800, y - 700) < 180 ? 90 : wall - (x * 7 + y * 13) % 5;
+      data.set([...[v, v, v].map(c => toByte(toLight(c / 255) * (0.25 + 0.75 / (1 + Math.exp(-(x - edge(y)) / 0.8))))), 255], (y * width + x) * 4);
+    }
+    for (let y = 0; y < height / by; y++) for (let x = 0; x < width / by; x++) {
+      let sum = 0;
+      for (let j = 0; j < by; j++) for (let i = 0; i < by; i++) sum += toLight(data[((y * by + j) * width + x * by + i) * 4]! / 255);
+      const mean = toByte(sum / by ** 2);
+      small.set([mean, mean, mean, 255], (y * width / by + x) * 4);
+    }
+    const found = await sideInShade({ width: width / by, height: height / by, data: small }), near = found?.closer?.(width, height);
+    if (!found || !near) throw new Error('no hard shade');
+    expect(found).toMatchObject({ side: 'left', sure: true });
+    expect(near.strips.reduce((sum, { w, h }) => sum + w * h, 0)).toBeLessThan(width * height / 5);
+    const mask = near.placed(near.strips.map(({ x, y, w, h }) => {
+      const strip = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row++) strip.set(data.subarray(((y + row) * width + x) * 4, ((y + row) * width + x + w) * 4), row * w * 4);
+      return { width: w, height: h, data: strip };
+    }))!.mask(width, height, 3);
+    for (const y of [40, 333, 900, 1160]) for (let x = Math.round(edge(y)) - 30; x < edge(y) + 30; x++) {
+      const now = toByte(Math.min(1, toLight(data[(y * width + x) * 4]! / 255) * (1 + 7 * mask[y * width + x]! / 255)));
+      if (Math.hypot(x - 800, y - 700) > 180) expect(Math.abs(now - wall + 2), `${x}, ${y}`).toBeLessThan(14);
     }
   });
 });

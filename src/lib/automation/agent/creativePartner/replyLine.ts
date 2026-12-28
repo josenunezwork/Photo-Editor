@@ -4,7 +4,7 @@ import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyF
 import { hasJpegRepairClause, isJpegRepairRequest } from '@/lib/command/commandAliases';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { blurToUndo } from './photoSharpness';
-import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
+import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, readMeasuredWish, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, type ColorRange } from './colorRanges';
@@ -172,6 +172,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the color: ${details}`,
   smallCastCorrection: (cast: ColourCast, details: string) => `No strong ${cast === 'neutral' ? 'color' : cast} cast; small correction: ${details}`,
+  sideLit: (side: 'left' | 'right') => `Lit ${TARGET_LABEL[side]}, which lay in shade.`,
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `Not much ${range} in this photo.`,
@@ -582,6 +583,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(small ? copy.smallCastCorrection(cast, details) : copy.correctedColour(details));
   }
   const correctionKind = autoCorrectionKind(repairedInput.text);
+  // Ask looked for the side itself, so the answer says which one it was.
+  if ((target === 'left' || target === 'right') && changes.length === 1 && changes[0]!.field === 'exposureMilliEv' && changes[0]!.from === 0 && changes[0]!.to > 0
+    && (correctionKind || readMeasuredWish(repairedInput.text) === 'even')) return reply(copy.sideLit(target), false);
   if (correctionKind) {
     const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
     const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
