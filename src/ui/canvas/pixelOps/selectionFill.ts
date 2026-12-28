@@ -20,6 +20,7 @@ import {
   type RegionTileHistoryPlan,
   type TileCaptureRect,
 } from './regionTileHistory';
+import { widerCoverage } from '@/lib/fill/widerHole';
 import type { RestOfThing } from './restOfThing';
 import { SOLID_ALPHA, selectionFillMargin, type SelectionFillKind } from './selectionFillWorkerProtocol';
 
@@ -523,7 +524,7 @@ export async function runInteractiveSelectionFill(steps: {
   readonly isLive: () => boolean;
   readonly prepare: () => Promise<PreparedSelectionFill | SelectionFillSkip>;
   readonly runWorker: (prepared: PreparedSelectionFill) => Promise<
-    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null }
+    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null; readonly hole?: Uint8Array }
     | { readonly kind: 'cancelled' }
     | { readonly kind: 'failed'; readonly reason: string }
   >;
@@ -541,8 +542,9 @@ export async function runInteractiveSelectionFill(steps: {
   if (filled.kind !== 'ok' || steps.signal.aborted || !steps.isLive()) {
     return filled.kind === 'failed' ? { ok: false, message: filled.reason, tone: 'error' } : cancelled();
   }
-  const result = await applySelectionFillAsync(prepared, filled.pixels, steps.signal, steps.isLive);
-  const other = filled.other ? (await applySelectionFillAsync(prepared, filled.other, steps.signal, steps.isLive))?.output ?? null : null;
+  const laid = filled.hole ? widerCoverage(prepared, filled.hole) : prepared;
+  const result = await applySelectionFillAsync(laid, filled.pixels, steps.signal, steps.isLive);
+  const other = filled.other ? (await applySelectionFillAsync(laid, filled.other, steps.signal, steps.isLive))?.output ?? null : null;
   steps.assertActive();
   if (!result || steps.signal.aborted || !steps.isLive()) return cancelled();
   const backupId = steps.stageBackup();

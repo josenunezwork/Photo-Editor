@@ -6045,7 +6045,7 @@ export function CanvasView() {
           label, signal, assertActive, isLive,
           prepare: () => engine.prepareSelectionFillAsync(liveLayer, sourcePixels, selection, kind, signal, isLive),
           runWorker: (prepared) => engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
-            signal, idea: nobodyAnswers ? 'if-here' : 'ask',
+            signal, idea: nobodyAnswers ? 'if-here' : 'ask', isRough: engine.isDrawnByHand(),
             // Quarters only: each change is also read out by a screen reader.
             onProgress: (fraction) => {
               const quarter = Math.min(3, Math.floor(fraction * 4));

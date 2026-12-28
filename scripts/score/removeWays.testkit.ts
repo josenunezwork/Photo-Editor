@@ -9,6 +9,7 @@ import { solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHea
 import { findCables, snapManualCable } from '@/lib/cables/findCables';
 import { removeCables } from '@/lib/cables/removeCables';
 import { viewForIdea } from '@/lib/fill/contentAwareFill';
+import { widerCoverage } from '@/lib/fill/widerHole';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { fillsLarge } from '@/lib/segmentation/largeFillChoice';
 import { cutOut, layPatch } from '@/lib/hand/patch';
@@ -63,9 +64,9 @@ async function byFill({ damaged }: Scene, hole: Uint8Array): Promise<Done> {
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), { width, height, data: bytes(damaged) }, selection, 'texture');
   if ('skip' in prepared) return { photo: null, how: prepared.skip.message };
   const wants = viewForIdea({ ...prepared.region, width: prepared.region.w, height: prepared.region.h, data: prepared.pixels }, prepared.state) !== null;
-  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal, ...(fillsLarge() ? { idea: 'if-here' } : {}) });
+  const outcome = await runSelectionFillWorker(fillWorker, prepared, { signal, isRough: true, idea: 'if-here' });
   if (outcome.kind !== 'ok') return { photo: null, how: outcome.kind === 'failed' ? outcome.reason : outcome.kind };
-  const { output, rect } = applySelectionFill(prepared, outcome.pixels), photo = { ...damaged, data: damaged.data.slice() };
+  const { output, rect } = applySelectionFill(outcome.hole ? widerCoverage(prepared, outcome.hole) : prepared, outcome.pixels), photo = { ...damaged, data: damaged.data.slice() };
   layPatch(photo, { rect, data: new Uint8ClampedArray(output.buffer) });
   return { photo, how: fillsLarge() ? 'large fill' : wants ? 'fill, would ask for its model' : 'fill' };
 }
