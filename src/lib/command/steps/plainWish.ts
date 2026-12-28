@@ -292,7 +292,7 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
     const part = wants ? spoken.replace(WANTS, 'make $1 ') : spoken.replace(/^i(?: want| need|'d like) (it|them|that|him|her) lifted\b/u, 'lift $1').replace(/^i(?: want| need| would like|'d like) (?=(?:(?:a (?:third|quarter|half|bit|little|lot)|half|much|some|\d+%) )?(?:less|more) (?:colors?|contrast|light|warmth)\b)/u, 'make it ');
     const before = jobs.at(-1), wish = asWish(part.replace(LEAD, ''), part).replace(/^(?:it|that|this) be (?=an? |much |more |less |\w+er\b)/u, 'make it ');
     if (GUARD.test(part)) { if (before && /^not (?:too much|a lot|much)/u.test(part)) before.amount = joined(before.amount, { size: 'small' }); continue; }
-    if (IDIOM.test(wish) || before && RETELLS.test(wish)) continue;
+    if (IDIOM.test(wish) || before && isRetold(wish)) continue;
     if (speck && REQUEST.test(wish) && TAKES_AWAY.test(wish) && (wish.includes(speck) || /\b(?:it|that|this|them|those|these|one)\b/u.test(wish))) {
       if (!before?.say) jobs.push({ change: { quality: 'light', up: true }, place: null, amount: {}, say: `remove the ${speck}` });
       continue;
@@ -365,6 +365,9 @@ export function readPlainWish(message: string, goesOn = false): readonly PlainJo
 const BARE = /^(?:(?:a (?:tiny |little )?(?:bit|little|touch)|much|way|slightly) )?(?:(?:more|less) (?!than\b)[a-z]+|brighter|darker|lighter|warmer|cooler|sharper)(?: (?:a (?:tiny |little )?(?:bit|little|touch)|by .*|please|(?:on|in|at|around|near|over) (?:the|his|her|my) .*))?$/u;
 /** "Make it look like a sunrise", after the wish itself: what it is for. */
 const RETELLS = /^(?:make (?:it|them|that|him|her) look\b|go no\b|go as\b|do (?:it|that) \b|or more\b)/u;
+/** "Like a painting" is no such reason: it asks for another picture. Only a light or an hour of the day says what warmer or brighter is for. */
+const ANOTHER_LOOK = /\blook (?:painted|drawn|sketched|hand-drawn|printed|old|aged|faded|sepia)\b|\blook (?:like|as if)\b(?!.*\b(?:sun\w*|(?:golden|blue) hour|morning|noon|midday|afternoon|evening|dawn|dusk|day(?:light|time)?|summer|spring|(?:candle|lamp|fire)?light|lit|real(?: life)?|normal)\b)/u;
+const isRetold = (wish: string): boolean => RETELLS.test(wish) && !OTHER_JOB.test(wish) && !ANOTHER_LOOK.test(wish);
 const IDIOM = /^(?:take the (?:edge|chill) off|take the harsh|go crazy|push it$|really push it|make sure\b)/u;
 /** "Tone that down near the horizon": the spot belongs to the thing named before; "on the left side of her face" stands alone. */
 function ownSpot(spot: string, about: string | null): string | null {
