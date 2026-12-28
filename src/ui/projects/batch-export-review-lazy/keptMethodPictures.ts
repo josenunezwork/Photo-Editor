@@ -10,6 +10,8 @@ interface KeptResult {
   readonly ordinal: number;
   /** Digest of the full-size result that Keep checked and put into the project. */
   readonly payloadDigest: string;
+  /** Pixels of the photo or of its result, whichever is larger. */
+  readonly pixels: number;
 }
 
 /** The pictures a look's run drew for the photos of one export. The caller disposes it when the export has settled. */
@@ -26,20 +28,26 @@ export function exportsKeptPicturesExactly(settings: BatchExportSettings): boole
 }
 
 async function findKeptResults(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly LibraryDocumentRef[]) {
-  const [{ automationJobsDatabase }, { projectMethodJobs }] = await Promise.all([
+  const [{ automationJobsDatabase }, { projectMethodJobs }, { projectMethodSource }] = await Promise.all([
     import('@/lib/automation/project/jobs/database'),
     import('@/lib/automation/project/jobs/projectMethodCoverage'),
+    import('@/lib/automation/project/jobs/projectMethodTypes'),
   ]);
   const byId = new Map(refs.map(ref => [ref.id, ref]));
   const found = new Map<string, KeptResult>();
   for (const job of projectMethodJobs((await automationJobsDatabase.list()).jobs, project)) {
-    if (!job.plan.projectMethod?.targets.some(target => byId.has(target.documentRefId))) continue;
+    const targets = job.plan.projectMethod?.targets;
+    if (!targets?.some(target => byId.has(target.documentRefId))) continue;
     for (const { documentRefId, ordinal, methodKeep, methodResult } of (await automationJobsDatabase.listItems(job.id)).items) {
       const publication = methodKeep?.state === 'kept' ? methodKeep.publication : undefined;
       // An edit saved after Keep moves the photo's head, so its picture is the edited one.
-      if (documentRefId === undefined || !publication || !methodResult || !matchesProjectPhotoHead(byId.get(documentRefId),
+      const ref = documentRefId === undefined ? undefined : byId.get(documentRefId);
+      const target = targets[ordinal];
+      if (!ref || !target || !publication || !methodResult || !matchesProjectPhotoHead(ref,
         { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision })) continue;
-      found.set(documentRefId, { job, ordinal, payloadDigest: publication.rasterPayloadDigest ?? methodResult.payloadDigest });
+      const source = projectMethodSource(target);
+      found.set(ref.id, { job, ordinal, payloadDigest: publication.rasterPayloadDigest ?? methodResult.payloadDigest,
+        pixels: Math.max(source.width * source.height, ref.width * ref.height) });
     }
   }
   return found;
@@ -51,36 +59,67 @@ async function findKeptResults(project: Pick<LibraryProject, 'id' | 'createdAt'>
  * A result that no longer draws to the digest Keep checked, or cannot be drawn at all, is null: the saved picture goes out.
  */
 export function openKeptMethodPictures(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly LibraryDocumentRef[]): KeptMethodPictures {
-  let results = null as Promise<ReadonlyMap<string, KeptResult>> | null;
+  let results = null as ReturnType<typeof prepare> | null;
   let pool = null as ProjectMethodBatchPool | null;
   let closed = false;
-  let turn: Promise<unknown> = Promise.resolve();
+  let running = 0;
+  let runningBytes = 0;
+  let waiting: (() => void)[] = [];
+
+  const prepare = async () => {
+    const [kept, { ProjectMethodBatchPool, browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, typicalProjectBatchPixels }] = await Promise.all([
+      findKeptResults(project, refs), import('@/lib/automation/project/jobs/projectMethodBatchPool'),
+    ]);
+    const { keepWorkers, poolBudgetBytes } = browserProjectBatchPoolLimits(typicalProjectBatchPixels([...kept.values()].map(({ pixels }) => pixels)), kept.size);
+    if (!closed && kept.size > 0) pool = new ProjectMethodBatchPool(keepWorkers);
+    return { kept, keepWorkers, poolBudgetBytes, peakBytes: projectBatchWorkerPeakBytes };
+  };
 
   const draw = async ({ job, ordinal, payloadDigest }: KeptResult): Promise<PixelBuffer | null> => {
     const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
     let record = await automationJobsDatabase.readMethodCandidate(job.id, ordinal);
     if (record?.candidate.deferredRaster) {
-      const { ProjectMethodBatchPool } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
-      if (closed) return null;
-      pool ??= new ProjectMethodBatchPool(1);
-      const drawn = await pool.materialize(job.plan, record);
-      record = drawn.kind === 'full' ? drawn.record : null;
+      const drawn = await pool?.materialize(job.plan, record);
+      record = drawn?.kind === 'full' ? drawn.record : null;
     }
     if (record?.payloadDigest !== payloadDigest) return null;
     const { width, height, rgba } = record.candidate.preview;
     return { width, height, data: rgba };
   };
 
+  /**
+   * Small photos are drawn side by side; one that would pass Keep's memory budget waits until it can be drawn alone.
+   * The pool has no queue: it refuses a drawing while all its workers are busy, so the count is held here too.
+   */
+  const drawInTurn = async (result: KeptResult, current: () => boolean | Promise<boolean>,
+    { keepWorkers, poolBudgetBytes, peakBytes }: Awaited<ReturnType<typeof prepare>>) => {
+    const bytes = peakBytes(result.pixels);
+    while (running >= keepWorkers || running > 0 && runningBytes + bytes > poolBudgetBytes) {
+      await new Promise<void>(resolve => { waiting.push(resolve); });
+    }
+    running += 1;
+    runningBytes += bytes;
+    try {
+      return !closed && await current() ? await draw(result) : null;
+    } finally {
+      running -= 1;
+      runningBytes -= bytes;
+      const next = waiting;
+      waiting = [];
+      for (const resume of next) resume();
+    }
+  };
+
   return {
-    read: (ref, current) => {
-      // One at a time: a 24-megapixel result holds its photo, cutout and picture while it is drawn.
-      const next = turn.then(async () => {
-        if (closed || ref.source.kind !== 'snapshot' || !await current()) return null;
-        const kept = (await (results ??= findKeptResults(project, refs))).get(ref.id);
-        return kept ? await draw(kept) : null;
-      }).catch(() => null);
-      turn = next;
-      return next;
+    read: async (ref, current) => {
+      if (closed || ref.source.kind !== 'snapshot') return null;
+      try {
+        const prepared = await (results ??= prepare());
+        const result = prepared.kept.get(ref.id);
+        return result ? await drawInTurn(result, current, prepared) : null;
+      } catch {
+        return null;
+      }
     },
     dispose: () => {
       closed = true;

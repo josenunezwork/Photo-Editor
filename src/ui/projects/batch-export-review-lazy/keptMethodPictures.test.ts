@@ -12,8 +12,15 @@ import { exportsKeptPicturesExactly, openKeptMethodPictures } from './keptMethod
 
 vi.mock('@/lib/automation/project/jobs/projectMethodBatchPool', async importOriginal => ({
   ...await importOriginal<object>(),
+  // Draws here instead of in a worker, and like the real pool refuses a drawing while every worker is busy.
   ProjectMethodBatchPool: class {
-    materialize = (plan: AutomationJobPlan, record: ProjectMethodCandidateRecord) => materializeProjectMethodCandidate(plan, record);
+    private busy = 0;
+    constructor(private readonly width: number) {}
+    async materialize(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord) {
+      if (this.busy >= this.width) throw new Error('The local method worker pool is at capacity.');
+      this.busy += 1;
+      try { return await materializeProjectMethodCandidate(plan, record); } finally { this.busy -= 1; }
+    }
     dispose() {}
   },
 }));
@@ -40,7 +47,9 @@ describe('openKeptMethodPictures', () => {
     const drawn = full.record.candidate.preview;
 
     const pictures = openKeptMethodPictures(project, project.documents);
-    expect(await pictures.read(kept!, yes)).toEqual({ width: drawn.width, height: drawn.height, data: drawn.rgba });
+    // The export prepares several photos at once.
+    const picture = { width: drawn.width, height: drawn.height, data: drawn.rgba };
+    expect(await Promise.all([pictures.read(kept!, yes), pictures.read(kept!, yes)])).toEqual([picture, picture]);
     expect(await pictures.read(unkept!, yes)).toBeNull();
     expect(await pictures.read(kept!, () => false)).toBeNull();
     pictures.dispose();
