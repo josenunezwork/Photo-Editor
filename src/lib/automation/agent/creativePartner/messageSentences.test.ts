@@ -55,4 +55,11 @@ describe('a message of several sentences', () => {
     expect(stepsOf('This was my husband’s cup. The crumbs embarrass me, would you wipe them away? And perhaps a warmer tone.')).toEqual(['wipe them away', 'a warmer tone']);
     expect(stepsOf('need this for a banner, so wide format please, 16:9. bit brighter too')).toEqual(['crop it to 16:9', 'bit brighter']);
   });
+
+  it('takes no word of praise and no name of a thing for an order', () => {
+    expect(stepsOf('photo is super dark. and white background please')).toEqual(['it is too dark', 'white background']);
+    expect(stepsOf('It’s a moody shot and we like that. Just a little more light on it and a touch more contrast.')).toEqual(['a little more light', 'a touch more contrast']);
+    expect(stepsOf('For our sale. And the green behind it, could that be a sandy beige?')).toEqual(['make the background beige']);
+    expect(stepsOf('My husband says it looks cold. It is our first place.')).toEqual(['it is too cold']);
+  });
 });
