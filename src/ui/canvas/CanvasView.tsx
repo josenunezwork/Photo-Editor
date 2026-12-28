@@ -2709,8 +2709,8 @@ export function CanvasView() {
           // context. Anything else stays halted and pending (degraded), so a
           // context lost again is retried by its next restore.
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
-            pendingCompositor = null; dirtyRef.current = true; setEngineError(null);
-            compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge();
+            pendingCompositor = null; setEngineError(null);
+            compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge(); dirtyRef.current = true;
             transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
@@ -8291,7 +8291,7 @@ export function CanvasView() {
         {historyScrubPreview ? 'Previewing history step: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
       </div>
       <canvas
-        className="absolute inset-0 h-full w-full"
+        className={`absolute inset-0 h-full w-full${engineError ? ' opacity-0' : ''}`}
         data-canvas-tool-surface="true"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}

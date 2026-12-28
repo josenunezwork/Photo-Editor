@@ -321,7 +321,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
-  let recovering = false, contextLost = false, contextJustRestored = false, lostBridge: Environment['bridge'] | null = null;
+  let recovering = false, contextLost = useEditorStore.getState().document !== null && useEditorStore.getState().resourceBridge === null && ports.readEnvironment() === null, contextJustRestored = false, lostBridge: Environment['bridge'] | null = null;
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let refusalCause: AskRefusalCause | null = null;
@@ -2084,7 +2084,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Transient pointer/tool/viewport state can temporarily close admission
     // without changing the source. A detached ring must not invalidate itself.
     // Native frame and Keep checks still revalidate the full live environment.
-    if (previous.resourceBridge !== null && next.resourceBridge === null) { noteContextLost(previous.resourceBridge); return; }
+    if (previous.resourceBridge !== null && next.resourceBridge === null && next.document !== null) { noteContextLost(previous.resourceBridge); return; }
     const restored = contextLost && !disposed && read() !== null;
     if (restored) photoStatistics.invalidate();
     const changed = restored || next.document !== previous.document || next.history !== previous.history

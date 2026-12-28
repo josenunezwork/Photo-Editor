@@ -3105,4 +3105,34 @@ describe('WebGL context loss and restore', () => {
     expect(f.session.contextRestored?.()).toBe(false);
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'recovery-required' });
   });
+
+  it('starts in contextLost when opened during an active graphics outage and clears once the bridge returns', async () => {
+    const document = createBlankDocument(9, 5, 'Outage');
+    const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 2 };
+    let available = false;
+    useEditorStore.setState({ document, resourceBridge: null });
+    const session = createCreativePartnerCanvasSessionV1({
+      readEnvironment: () => available ? { ...environment } : null,
+      previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })),
+      awaitDisplayedTransientFrame: vi.fn(async () => null), liveFrame: () => null, markDirty: vi.fn(),
+      requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined,
+    });
+    sessions.push(session);
+
+    expect(session.contextLost?.()).toBe(true);
+    expect(await session.admitSource(document)).toEqual({ code: 'refused', reason: 'busy' });
+
+    available = true;
+    useEditorStore.setState({ resourceBridge: environment.bridge });
+    expect(session.contextLost?.()).toBe(false);
+    expect(await session.admitSource(document)).toEqual({ code: 'admitted' });
+  });
+
+  it('does not latch contextLost when closing the open document clears the bridge', () => {
+    const f = fixture();
+    useEditorStore.setState({ resourceBridge: f.environment.bridge });
+    expect(f.session.contextLost?.()).toBe(false);
+    useEditorStore.setState({ document: null, resourceBridge: null });
+    expect(f.session.contextLost?.()).toBe(false);
+  });
 });

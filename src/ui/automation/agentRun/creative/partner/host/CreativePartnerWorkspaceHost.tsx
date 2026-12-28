@@ -836,6 +836,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * column and the canvas strip alike. Read twice it drifted once already: the
    * strip kept announcing a missing document while the document was on screen.
    */
+  useEditorStore(state => state.resourceBridge !== null);
   const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerCompositionRef = useRef(false);
