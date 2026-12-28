@@ -23,7 +23,7 @@ const LEAST = 3, MOST = 0.026, CELL = 0.004;
  * how many pixels of strands there are to the rim's length (`few`, `many`) and at `least`. `loose` is what a stretch may fall
  * to at its ends, `wide` and `smooth` how it is widened and evened out.
  */
-const GATE = { calm: 9, restless: 12, near: 48, apart: 70, ridge: 0.16, few: 0.4, many: 0.8, least: 7, loose: 0.4, strays: 0.3, alike: 0.05, dark: 42, smooth: 2, wide: 0.6, over: 1.5 };
+const GATE = { calm: 9, restless: 12, near: 60, apart: 85, ridge: 0.16, few: 0.4, many: 0.8, least: 7, loose: 0.4, strays: 0.3, alike: 0.05, dark: 42, smooth: 2, wide: 0.6, over: 1.5 };
 /** The solver: `prior` is the weight of each pixel's own first guess, `steps` those of the coarse, middle and full size; `crisp` and `marks` clear what is hardly there, `smooth` and `edge` hold the strands' own color together. */
 const SOLVE = { epsilon: 2e-6, prior: 0.2, steps: [60, 16, 6], tile: 1024, overlap: 48, slack: 2e-4, off: 0.12, far: 0.0004, clear: 0.25, floor: 0.15, crisp: 0.04, joined: 0.08, marks: 0.02, smooth: 5e-3, edge: 0.1 };
 
