@@ -10,11 +10,12 @@ import { disposeHistoryCommands, estimateRetainedMemory, type Command, type Hist
 export interface LostCopies {
   hasLostCopies(): boolean;
   forgetLostCopies(): void;
+  isLayerResourcePaged(layerId: string): boolean;
 }
 
 interface TabWithHistory {
   readonly id: string;
-  readonly session: { readonly history: HistoryState } | null;
+  readonly session: { readonly document: { readonly layers: readonly { readonly id: string }[] } | null; readonly history: HistoryState } | null;
 }
 
 export interface LostStepsPorts<Tab extends TabWithHistory> {
@@ -47,10 +48,10 @@ export function dropLostSteps<Tab extends TabWithHistory>(copies: LostCopies, re
   const { activeSession, activeTabId, publishActiveSession, publishTabs, tabs } = readPorts();
   const history = withoutLostSteps(activeSession.history, copies);
   const session = { ...activeSession, history };
-  // Other photos rest on the disk with their copies, so the open one is asked first and is nearly always the only one.
+  // A photo resting on the disk has its copies there and lost none: letting go of its steps would only delete them.
   const next = tabs.map((tab): Tab => {
     if (tab.id === activeTabId) return { ...tab, session };
-    if (!tab.session) return tab;
+    if (!tab.session?.document?.layers.some(({ id }) => !copies.isLayerResourcePaged(id))) return tab;
     const kept = withoutLostSteps(tab.session.history, copies);
     return kept === tab.session.history ? tab : { ...tab, session: { ...tab.session, history: kept } };
   });
