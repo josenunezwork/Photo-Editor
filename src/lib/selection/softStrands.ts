@@ -43,8 +43,8 @@ const DEPTH = { far: 3, even: 7, uneven: 11, same: 1.6, slack: 8, haze: 0.6, kno
 const PATCH = { around: 3, out: 0.5, most: 0.5, line: 1.5 };
 /** A gap deeper inside than the open band: at most so much of the thing's color, so far off the line between the two colors, and opened with so many pixels round it. */
 const GAP = { mix: 0.6, off: 0.12, wide: 2 };
-/** The solver: `prior` is the weight of each pixel's own first guess, `steps` those of the coarse, middle and full size; `crisp` and `marks` (`known` where hair is known) clear what is hardly there, `smooth`, `edge` and `own` hold the strands' own color together. */
-const SOLVE = { epsilon: 2e-6, prior: 0.2, steps: [60, 16, 6], tile: 1024, overlap: 48, slack: 2e-4, off: 0.12, far: 0.0004, clear: 0.25, floor: 0.15, crisp: 0.04, joined: 0.08, marks: 0.02, known: 0.03, smooth: 5e-3, edge: 0.1, own: 0.2 };
+/** The solver: `prior` is the weight of each pixel's own first guess, `steps` those of the coarse, middle and full size; `crisp` and `marks` (`known` where hair is known, `most` in all) clear what is hardly there, `smooth`, `edge` and `own` hold the strands' own color together. */
+const SOLVE = { epsilon: 2e-6, prior: 0.2, steps: [60, 16, 6], tile: 1024, overlap: 48, slack: 2e-4, off: 0.12, far: 0.0004, clear: 0.25, floor: 0.15, crisp: 0.04, joined: 0.08, marks: 0.02, known: 0.03, most: 0.15, smooth: 5e-3, edge: 0.1, own: 0.2 };
 
 const LINEAR = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 /** Between linear light, where a mix is a line, and what the eye and the noise go by. */
@@ -289,9 +289,9 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
     const from = much.slice(), length = step === 1 ? gw : gh, reach = Math.round(most * GATE.wide / cell);
     for (let l = 0; l < count; l += 1) for (let k = 0; k < length; k += 1) { let top = 0; for (let o = Math.max(0, k - reach); o <= Math.min(length - 1, k + reach); o += 1) top = Math.max(top, from[l * line + o * step]!); much[l * line + k * step] = top; }
   }
-  // Evened out, so that one way passes into the other unseen.
+  // Evened out, so that one way passes into the other unseen. Where a person's ground is only half to be trusted, it goes half the way: a glint on a hair is no gap.
   const soft = summed(much, 1, gw, gh, GATE.smooth), side = (GATE.smooth * 2 + 1) ** 2;
-  for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side : 0;
+  for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side * (hairy ? may[c]! / 255 : 1) : 0;
   return { ...part, known, most, haze: long * MOST * (known ? DEPTH.known : DEPTH.haze), cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
 }
 
@@ -545,7 +545,7 @@ export function keepStrands(mask: Uint8Array, photo: Photo, hair: HairMap | null
     let own = joined[k] ? share[k]! : 0;
     if (lines && zone[k] === OPEN) own = !joined[k] ? 0 : readLine(lines, w, h, sx - off, sy - off, EVEN[data[p]!]!, EVEN[data[p + 1]!]!, EVEN[data[p + 2]!]!);
     // A ground that is not quite calm has marks of its own, which are no hair.
-    const none = SOLVE.crisp + (hair ? SOLVE.known : SOLVE.marks) * Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7) + (patches ? patches[k]! : 0), value = clamp((own - none) / (1 - none - SOLVE.crisp)) * 255;
+    const rough = Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), none = SOLVE.crisp + (hair ? Math.min(SOLVE.most, SOLVE.known * rough) : SOLVE.marks * rough) + (patches ? patches[k]! : 0), value = clamp((own - none) / (1 - none - SOLVE.crisp)) * 255;
     out[i] = Math.round(mask[i]! + (value - mask[i]!) * part);
   });
   return out;
