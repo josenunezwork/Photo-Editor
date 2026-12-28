@@ -14,6 +14,8 @@ export interface HandTold {
   readonly numbers: Readonly<Record<string, number>>;
   /** Color and light where the stroke worked, before and after it, and of what lies around it. */
   readonly place: HandColors | null;
+  /** What the app measured after the stroke that still stands out. */
+  readonly check?: readonly string[];
   /** What the person set on the card: 0 left out, 1 in full. */
   readonly strength: number;
 }
@@ -40,12 +42,12 @@ const LIKE = '"like": [x, y] is one point, in the same picture as the path, on s
 const STEPS: Readonly<Record<HandStep, string>> = {
   look: `Answer "strokes" when you can place them well in the picture you have. When the thing is thin or small in it, answer "places" first: up to ${HAND_PLACES} boxes [x, y, width, height] in the picture, tight around the places to work on. You then get those places at full size. Answer "unfit" only when no strokes could do it, such as a new object, another background or another pose. ${LINES}`,
   place: `Answer "strokes" now, or "unfit" when no strokes could do it. ${LINES}`,
-  mend: `You see each place before and after your strokes, with what the app measured. If it does what the person asked and nothing beside it was hurt, answer "good". If something is off, answer "strokes" with that one thing mended. ${AGAIN} ${LINES}`,
+  mend: `You see each place before and after your strokes, with what the app measured. "check" is what still stands out there, measured: look at that spot first, and mend it unless the photo had it before. If it does what the person asked and nothing beside it was hurt, answer "good". If something is off, answer "strokes" with that one thing mended. ${AGAIN} ${LINES}`,
   choose: 'You see each place after your first and after your second try. Answer "first" or "second": the one that does better what the person asked and leaves less of a trace.',
 };
 
-const told = ({ say, numbers, place, strength }: HandTold, index: number) => ({
-  stroke: index + 1, say, ...(Object.keys(numbers).length ? { numbers } : {}), ...(place ?? {}), ...(strength < 1 ? { strength } : {}),
+const told = ({ say, numbers, check, place, strength }: HandTold, index: number) => ({
+  stroke: index + 1, say, ...(Object.keys(numbers).length ? { numbers } : {}), ...(check?.length ? { check } : {}), ...(place ?? {}), ...(strength < 1 ? { strength } : {}),
 });
 
 /** The whole request for one question: the guide, what this step asks, the person's words, and the pictures. */

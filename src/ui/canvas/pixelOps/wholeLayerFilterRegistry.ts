@@ -1,4 +1,5 @@
-import { PHOTO_LAYER_FILTERS, PHOTO_NOISE_FILTER, photoWorkerFilterSpec } from './photoLayerFilterRegistry';
+import { PHOTO_LAYER_FILTERS, photoWorkerFilterSpec } from './photoLayerFilterRegistry';
+import { noiseWorkerFilterSpec, PHOTO_NOISE_FILTER } from './photoNoiseFilterRegistry';
 import { CORE_WHOLE_LAYER_FILTERS, coreWorkerFilterSpec } from './wholeLayerFilterCoreRegistry';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 
@@ -39,7 +40,7 @@ export const WHOLE_LAYER_FILTERS = {
   equalizeImage: CORE_WHOLE_LAYER_FILTERS.equalizeImage,
 } satisfies Record<string, WholeLayerFilterSpec>;
 
-/** The kernel behind a worker request across both filter workers, or undefined for an unknown name. */
+/** The kernel behind a worker request across all filter workers, or undefined for an unknown name. */
 export function workerFilterSpec(method: string): WholeLayerFilterSpec | undefined {
-  return photoWorkerFilterSpec(method) ?? coreWorkerFilterSpec(method);
+  return noiseWorkerFilterSpec(method) ?? photoWorkerFilterSpec(method) ?? coreWorkerFilterSpec(method);
 }

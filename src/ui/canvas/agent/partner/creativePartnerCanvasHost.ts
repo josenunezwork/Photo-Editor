@@ -50,6 +50,7 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { draftMixRefusalCause } from './draftMixRefusalCause';
+import { applyMeasuredJpegOutcome, withMeasuredJpegRepair } from '@/lib/automation/agent/creativePartner/photoJpegCheck';
 import { selectionCoverageV1, type SelectionCoverageV1 } from './creativePartnerSelectionCoverage';
 import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
 import { withDraftExposure, withPlaceLight, createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
@@ -1709,6 +1710,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const live = bound ?? read();
           if (request.attempt.origin === 'local' && live) interpreted = await withMeasuredSharpening(interpreted, interpretGraph, wholeFrame.text, () => askPhotoSoftness(creativePartnerDocumentWithoutSelectionV1(live.document), live.renderer, live.history.undoStack, signal));
           if (signal.aborted) return refused('cancelled');
+          const checkedJpeg = request.attempt.origin === 'local' && adapter ? await withMeasuredJpegRepair(interpreted, interpretGraph, wholeFrame.text, () => adapter.measureJpegRepair?.(signal) ?? Promise.resolve(null)) : null;
+          if (checkedJpeg) { if (signal.aborted || adapter !== native || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source'); interpreted = applyMeasuredJpegOutcome(checkedJpeg, adapter?.setJpegRepairMode, productSteps.skippedReasons); }
           // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
           const sorted = interpreted;
           const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
@@ -1952,6 +1955,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isMarkedObjectRegion: region => markedObjectRegions.has(region.acceptanceId),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
+    isPhotoJpegBlocked: () => native?.hasDetectedJpegGrid?.() ?? null,
     photoNeedsFlattening: graph => productSteps.blockedByLayers || productSteps.photoBlocks(graph, { kind: 'frame-subject', marginPermille: 75, square: 0 }),
     reasonForSkippedClause: wording => productSteps.skippedReasons.get(wording) ?? null,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.

@@ -4,6 +4,8 @@ import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
 import { applyLight } from './applyLight';
+import { strokeLike } from './likePlace';
+import { lookAgain } from './lookAgain';
 import { matchLight } from './matchLight';
 import { playHand, type HandPorts } from './play';
 import { playPush } from './playPush';
@@ -254,6 +256,22 @@ describe('the hand plays strokes', () => {
     const rows = Array.from({ length: H / 2 }, (_, i) => row(i * 2));
     expect(Math.min(...rows)).toBeGreaterThan(133);
     expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
+  });
+  it('levels a red blotch on a round forehead and leaves the forehead round, but not a shining spot in its middle', async () => {
+    const round = (x: number, y: number) => Math.max(0, 1 - ((x - 160) / 100) ** 2) * Math.max(0, 1 - ((y - 100) / 64) ** 2);
+    const skin = (more: (x: number, y: number) => readonly [number, number, number]) => picture((x, y) => {
+      const k = 1 + 0.22 * round(x, y), own = more(x, y);
+      return [176 * k * own[0], 128 * k * own[1], 104 * k * own[2]];
+    });
+    const oval = Array.from({ length: 20 }, (_, i) => [160 + 100 * Math.cos(i * Math.PI / 10), 100 + 64 * Math.sin(i * Math.PI / 10)]);
+    const mean = (p: HandPhoto, cx: number, cy: number, c: number) => { let sum = 0; for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) sum += p.data[(y * W + x) * 4 + c]!; return sum / 81; };
+    const level = async (p: HandPhoto) => (await playHand(p, plan([{ tool: 'level', area: true, soft: 12, amount: 1, path: oval }]), ports)).photo;
+    const clean = skin(() => [1, 1, 1]), blotch = (x: number, y: number) => Math.exp(-(((x - 190) / 16) ** 2) - ((y - 96) / 14) ** 2);
+    const same = await level(clean), healed = await level(skin((x, y) => [1, 1 - 0.2 * blotch(x, y), 1 - 0.2 * blotch(x, y)]));
+    const shining = skin((x, y) => { const s = 1 + 0.3 * Math.exp(-(((x - 160) / 14) ** 2) - ((y - 100) / 12) ** 2); return [s, s, s]; }), dull = await level(shining);
+    expect(Math.abs(mean(same, 160, 100, 1) - mean(clean, 160, 100, 1))).toBeLessThan(6);
+    expect(Math.abs(mean(healed, 190, 96, 1) - mean(clean, 190, 96, 1))).toBeLessThan(8);
+    expect(mean(shining, 160, 100, 1) - mean(dull, 160, 100, 1)).toBeGreaterThan(24);
   });
   it('levels blotches on a grainy wall down to a third while keeping its grain, ignores a dark thing on the rim, and refuses mixed materials', async () => {
     const box = [[60, 36], [260, 36], [260, 164], [60, 164]];
@@ -602,12 +620,12 @@ describe('what a program may ask', () => {
     expect(works[0]!.report.say).toMatch(/burnt out/);
     for (const x of [130, 140, 160, 180, 190]) expect(Math.abs(after.data[(100 * W + x) * 4]! - (120 + x * 0.12))).toBeLessThan(10);
   });
-  it('darkens a washed-out place without turning its white gray, and darkens as before where nobody asked for that', async () => {
-    const photo = picture((x) => (x < 160 ? [255, 255, 255] : [230, 230, 230])), dark = { tool: 'darken', area: true, corners: true, amount: 1, soft: 1, path: [[-9, -9], [330, -9], [330, 210], [-9, 210]] };
+  it('darkens a washed-out place without turning its white gray, asked or not, and darkens a white wall when that is what lies there', async () => {
+    const photo = picture((x) => (x < 160 ? [255, 255, 255] : [230, 230, 230])), wall = picture(() => [255, 255, 255]), dark = { tool: 'darken', area: true, corners: true, amount: 1, soft: 1, path: [[-9, -9], [330, -9], [330, 210], [-9, 210]] };
     const red = async (stroke: object) => { const { data } = (await playHand(photo, plan([stroke]), ports)).photo; return [80, 240].map((x) => data[(100 * W + x) * 4]!); };
-    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark), said = (await playHand(photo, plan([dark]), ports)).works[0]!.report.say;
-    expect(said).toContain('turned gray');
-    expect(plain).toEqual([188, 169]);
+    const [white, under] = await red({ ...dark, keep: 'white' }), plain = await red(dark);
+    expect(plain).toEqual([white, under]);
+    expect((await playHand(wall, plan([dark]), ports)).photo.data[(100 * W + 80) * 4]).toBe(188);
     expect(white).toBe(255);
     expect(under).toBeLessThan(215);
     expect('wrong' in readHandPlan({ strokes: [{ ...dark, tool: 'lighten', keep: 'white' }] }, photo)).toBe(true);
@@ -832,5 +850,68 @@ describe('what a program may ask', () => {
     const topPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y < 40), horizonPts = points.filter((p) => p.x > 20 && p.x < W - 20 && p.y > 80);
     expect(Math.max(...topPts.map((p) => p.y))).toBeLessThan(0);
     expect(horizonPts.reduce((s, p) => s + Math.abs(p.y - 120), 0) / horizonPts.length).toBeLessThan(1.5);
+  });
+
+  it('gives a gray place back the color around it without touching its light', async () => {
+    const cloth = (x: number, y: number) => 1 + 0.25 * Math.sin((x + y) / 30), gray = (x: number, y: number) => Math.hypot(x - 160, y - 100) < 30;
+    const photo = picture((x, y) => { const k = cloth(x, y); return gray(x, y) ? [118 * k, 118 * k, 118 * k] : [60 * k, 126 * k, 150 * k]; }), at = (100 * W + 160) * 4, light = (p: HandPhoto, i: number) => 0.2126 * p.data[i]! + 0.7152 * p.data[i + 1]! + 0.0722 * p.data[i + 2]!;
+    const { photo: after } = await playHand(photo, plan([{ tool: 'tint', area: true, even: true, corners: true, path: Array.from({ length: 16 }, (_, i) => [160 + 33 * Math.cos(i / 8 * Math.PI), 100 + 33 * Math.sin(i / 8 * Math.PI)]) }]), ports);
+    expect(after.data[at + 2]! / after.data[at]!).toBeGreaterThan(2);
+    expect(Math.abs(light(after, at) - light(photo, at))).toBeLessThan(6);
+  });
+
+  it('heals the line beside the path when the path missed it', async () => {
+    const line = (x: number) => 120 + x * 0.1, photo = picture((x, y) => (Math.abs(y - line(x)) < 2 ? [40, 40, 42] : [200, 198, 190]));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', path: [[10, 100], [160, 116], [310, 130]] }]), ports);
+    expect(after.data[(Math.round(line(160)) * W + 160) * 4]).toBeGreaterThan(170);
+  });
+
+  it('takes burned-in light back up to where it ends, not to a rough outline', async () => {
+    const share = (x: number) => 1 / (1 + Math.exp((x - 120) / 4)), odds = 2 ** 1.8, wall = (x: number, y: number) => 0.18 + 0.05 * Math.sin(x / 40 + y / 30), byte = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    const burnt = picture((x, y) => { const v = wall(x, y), k = 1 + (odds - 1) * share(x), lit = byte(v * k / (1 - v + v * k)); return [lit, lit, lit]; });
+    const { photo: after } = await playHand(burnt, plan([{ tool: 'darken', area: true, corners: true, keep: 'white', amount: 1.8, soft: 20, path: [[-40, -40], [96, -40], [96, 240], [-40, 240]] }]), ports), off = (x: number) => Math.abs(after.data[(100 * W + x) * 4]! - byte(wall(x, 100)));
+    expect(Math.max(off(60), off(108), off(135), off(200))).toBeLessThan(14);
+  });
+
+  it('takes light back that burns a place out, and gives half of it', async () => {
+    const wall = picture(() => [150, 146, 120]), given = async (amount: number) => { const { photo, works } = await playHand(wall, plan([{ tool: 'lighten', area: true, soft: 8, amount, path: [[60, 60], [150, 60], [150, 150], [60, 150]] }]), ports); return { light: photo.data[(100 * W + 100) * 4]!, done: works[0]!.report.done, say: works[0]!.report.say }; };
+    const strong = await given(2.4), mild = await given(0.6), wild = await given(3);
+    expect(strong.say).toContain('taken back'); expect(strong.light).toBeLessThan(238); expect(strong.light).toBeGreaterThan(150);
+    expect(mild.say).not.toContain('taken back');
+    expect(wild.done ? wild.light < 238 : wild.light === 150).toBe(true);
+  });
+
+  it('gives light back where it is missing, not all over a rough outline', () => {
+    const shade = (x: number, y: number) => 1.4 * Math.min(1, Math.max(0, (1.17 - Math.hypot((x - 160) / 40, (y - 110) / 45)) / 0.35)), cloth = (x: number, y: number) => 0.3 * 2 ** (0.2 * Math.sin(x / 9) * Math.sin(y / 11)), byte = (v: number) => 255 * (1.055 * v ** (1 / 2.4) - 0.055);
+    const photo = picture((x, y) => { const v = byte(cloth(x, y) * 2 ** -shade(x, y)); return [v, v * 0.97, v * 0.9]; });
+    const answer = strokeLike(photo, { tool: 'lighten', area: true, like: [40, 100], path: [[115, 40], [200, 45], [205, 150], [120, 155]] }, undefined);
+    if ('wrong' in answer) throw new Error(answer.wrong);
+    const { amount, path } = answer.stroke as { readonly amount: number; readonly path: readonly (readonly [number, number])[] };
+    expect(Math.abs(amount - 1.4)).toBeLessThan(0.35);
+    expect(Math.min(...path.map(([, y]) => y))).toBeGreaterThan(55);
+  });
+
+  it('takes back what spoils its place, and leaves the photo as it was', async () => {
+    // A pale wall that no light burned out, and a stain that a wrong outline would leave darker on one side.
+    const wall = picture((x, y) => { const v = 214 + ((x * 7 + y * 13) % 5); return [v, v, v - 4]; }), before = wall.data.slice();
+    const spoiled = async (stroke: object) => { const { works, photo } = await playHand(wall, plan([stroke]), ports); return { done: works[0]!.report.done, say: works[0]!.report.say, same: photo.data.every((v, i) => v === before[i]) }; };
+    const glare = await spoiled({ tool: 'darken', keep: 'white', area: true, corners: true, amount: 1.8, soft: 12, path: [[60, 40], [240, 40], [240, 160], [60, 160]] });
+    expect(glare).toMatchObject({ done: false, same: true });
+    expect(glare.say).toContain('as it was');
+    // A fill that comes back flat and darker than the wall.
+    const flat = await playHand(wall, plan([{ tool: 'heal', area: true, corners: true, path: [[100, 60], [200, 60], [200, 140], [100, 140]] }]), { ...ports, fill: async (pixels, state) => { const out = pixels.slice(); state.forEach((v, i) => { if (v === 1) out.set([150, 150, 150], i * 4); }); return out; } });
+    expect(flat.works[0]!.patch).toBeNull();
+    expect(flat.photo.data.every((v, i) => v === before[i])).toBe(true);
+    // Darker because somebody asked for darker is nobody's fault.
+    expect((await spoiled({ tool: 'darken', area: true, corners: true, amount: 0.8, soft: 12, path: [[60, 40], [240, 40], [240, 160], [60, 160]] })).done).toBe(true);
+  });
+
+  it('says what still stands out after a stroke, and nothing after a good one', async () => {
+    const stain = (x: number, y: number) => 180 - 90 * Math.min(1, Math.max(0, (33 - Math.hypot(x - 160, y - 100)) / 8)), photo = picture((x, y) => [stain(x, y), stain(x, y), stain(x, y)]);
+    const ring = (r: number, x = 160) => Array.from({ length: 20 }, (_, i) => [x + r * Math.cos(i / 10 * Math.PI), 100 + r * Math.sin(i / 10 * Math.PI)]);
+    const facts = async (stroke: object) => { const read = plan([stroke]), { works, photo: after } = await playHand(photo, read, ports); return lookAgain(photo, after, read.strokes[0]!, works[0]!); };
+    expect(await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 8, path: ring(33) })).toEqual([]);
+    expect((await facts({ tool: 'lighten', area: true, even: true, corners: true, hold: 'none', soft: 4, path: ring(33, 185) })).length).toBeGreaterThan(0);
+    expect((await facts({ tool: 'darken', area: true, corners: true, hold: 'none', soft: 1, amount: 1.5, path: ring(60) })).join(' ')).toContain('edge of its own');
   });
 });

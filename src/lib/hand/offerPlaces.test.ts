@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { faultIn, withPicked } from '@/lib/automation/agent/creativePartner/hand/handOffer';
 import { readHandPlan } from './contract';
 import { offerPlaces } from './offerPlaces';
-import { middleOf } from './pickPlace';
+import { middleOf, strokePicked } from './pickPlace';
 import { findStains } from './placesStain';
 
 /** Gray cloth with a soft fold across it, and a brown stain at (260, 140). */
@@ -27,7 +27,28 @@ describe('places that the app finds and a model picks by number', () => {
     expect(findStains(photo, { x: 90, y: 200 }).every((one) => one.score < 0.2)).toBe(true);
   });
 
+  it('finds the gray place in a colored thing, and nothing where all has its color', async () => {
+    const red = { ...photo, data: photo.data.map((v, i) => (i % 4 === 3 ? 255 : Math.hypot((i >> 2) % 400 - 120, Math.floor(i / 1600) - 200) < 26 ? photo.data[i - i % 4]! : v * [1, 0.45, 0.4][i % 4]!)) }, places = await offerPlaces(red, 'lost color', () => Promise.resolve([]));
+    expect(places.length).toBe(1);
+    expect(Math.hypot(middleOf(places[0]!.outline, red).x - 120, middleOf(places[0]!.outline, red).y - 200)).toBeLessThan(4);
+  });
+
+  it('finds a scratch from one end to the other and takes it out', async () => {
+    const near = (x: number, y: number) => Math.abs(y - 60 - x * 0.3) / 1.044, scratched = { ...photo, data: photo.data.map((v, i) => { const x = (i >> 2) % 400, y = Math.floor(i / 1600); return i % 4 < 3 && x > 40 && x < 360 && near(x, y) < 1.2 ? 40 : v; }) };
+    const places = await offerPlaces(scratched, 'thin line', () => Promise.resolve([])), at = places.findIndex(({ outline }) => outline.every((p) => near(p.x, p.y) < 7)), xs = places[at]?.outline.map((p) => p.x) ?? [0];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(280);
+    expect(strokePicked(places, { what: 'thin line', pick: at + 1 }, photo)).toMatchObject({ stroke: { tool: 'heal' } });
+    expect(strokePicked(places, { what: 'thin line', pick: at + 1, resize: 'larger' }, photo)).toHaveProperty('wrong');
+  });
+
+  it('gives a cable and the dark line under the thing it comes out of a number each', async () => {
+    const foot = (x: number) => 240 - 0.00556 * Math.max(0, x - 110) ** 2, cable = (x: number) => 195 + 0.15 * (x - 200) * Math.exp(-(x - 200) / 60) + 6 * (1 - Math.cos((x - 200) / 28));
+    const lined = { ...photo, data: photo.data.map((v, i) => { const x = (i >> 2) % 400, y = Math.floor(i / 1600), off = x <= 200 ? Math.abs(y - foot(x)) / Math.hypot(1, 0.0111 * Math.max(0, x - 110)) : Math.abs(y - cable(x)); return i % 4 < 3 && x > 60 && x < 380 && off < 3.5 ? 40 : v; }) };
+    const xs = (await offerPlaces(lined, 'thin line', () => Promise.resolve([]))).map(({ outline }) => outline.map((p) => p.x)), cables = xs.filter((one) => Math.max(...one) > 340);
+    expect(cables.map((one) => Math.min(...one) > 160)).toEqual([true]);
+  });
+
   it('looks for something only when the wish says it plainly', () => {
-    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, null]);
+    expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Take the scratch off the wall', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, 'thin line', null]);
   });
 });

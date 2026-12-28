@@ -353,12 +353,12 @@ function ensureHandWorker(): Worker | null {
     if (!job) {
       if (data.kind === 'fill') reply({ kind: 'filled', id: data.id, pixels: null });
       if (data.kind === 'natural') reply({ kind: 'colored', id: data.id, patch: null });
-      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
       if (data.kind === 'hair') reply({ kind: 'haired', id: data.id, mask: null });
       if (data.kind === 'fold') reply({ kind: 'folded', id: data.id, fold: null });
       if (data.kind === 'exact') reply({ kind: 'exacted', id: data.id, done: null });
       if (data.kind === 'push') reply({ kind: 'pushed', id: data.id, done: null });
       if (data.kind === 'judge') reply({ kind: 'judged', id: data.id, shows: null });
+      if (data.kind === 'match') reply({ kind: 'matched', id: data.id, light: null });
       return;
     }
     if (data.kind === 'fill') {

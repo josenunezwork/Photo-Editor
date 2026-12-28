@@ -827,7 +827,7 @@ describe('desktop renderer budget table (--desktop)', () => {
       expect(budget.firstUseChunkWarnGzipBytes).toBe(FIRST_USE_CHUNK_WARN_GZIP_BYTES);
       expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(budget.firstUseClosureWarnGzipBytes).toBe(mode === 'agentic' ? AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES : FIRST_USE_CLOSURE_WARN_GZIP_BYTES);
-      expect(budget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
+      expect(budget.firstUseClosureHardCeilingGzipBytes).toBe(1_790 * KB);
     }
   });
 

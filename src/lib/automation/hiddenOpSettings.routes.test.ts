@@ -34,7 +34,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
- * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-range Hue-Saturation, smooth-shift Glitch and Scanlines, smooth Motion and Radial Blur taps, even Film Grain, Ripple and Waves mirrored at the frame, Comic's brightness steps, and Shadows-Highlights that stops at edges) select an op's newer
+ * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-range Hue-Saturation, smooth-shift Glitch and Scanlines, smooth Motion and Radial Blur taps, even Film Grain, Ripple and Waves mirrored at the frame, Comic's brightness steps, Shadows-Highlights that stops at edges, and Smooth Skin that reads redness as blood) select an op's newer
  * rule. Each route that stores and replays a node must keep them, or a saved edit silently renders with the older
  * rule; AI providers must never be able to set them. Every op that declares one runs through every route below, so a
  * new hidden setting that some strict checker refuses or drops fails here.
@@ -103,16 +103,16 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Hue-Saturation, Glitch, Scanlines, Motion Blur, Radial Blur, Film Grain, Ripple, Waves, Comic and Shadows-Highlights only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'comic', 'film-grain', 'glitch', 'hue-saturation', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'ripple', 'scanlines', 'selective-color', 'shadows-highlights', 'sharpen', 'waves']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Hue-Saturation, Glitch, Scanlines, Motion Blur, Radial Blur, Film Grain, Ripple, Waves, Comic, Shadows-Highlights and Smooth Skin only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'comic', 'film-grain', 'glitch', 'hue-saturation', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'ripple', 'scanlines', 'selective-color', 'shadows-highlights', 'sharpen', 'smooth-skin', 'waves']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
         // The CPU renderer draws none of Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur,
-        // Radial Blur, Film Grain, Ripple, Waves or Comic; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
+        // Radial Blur, Film Grain, Ripple, Waves, Comic or Smooth Skin; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
         // `src/engine/ops/shaderMaths.browser.test.ts`, `src/engine/shaders/ops/stylizeAlpha.browser.test.ts`,
         // `src/engine/shaders/ops/bilinearAlpha.parity.browser.test.ts`, `src/engine/shaders/ops/evenGrain.test.ts`).
-        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur', 'film-grain', 'ripple', 'waves', 'comic'].includes(definition.type)) continue;
+        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur', 'film-grain', 'ripple', 'waves', 'comic', 'smooth-skin'].includes(definition.type)) continue;
         const older = createAdjustmentNode(definition.type);
         // Shadows-Highlights and Hue-Saturation start out changing nothing.
         if (definition.type === 'shadows-highlights') Object.assign(older.params, { highlights: -0.8, radius: 6 });
@@ -122,7 +122,13 @@ describe('hidden versioned settings', () => {
     }
   });
 
-  describe.each(VERSIONED.map((definition) => [definition.type] as const))('%s', (op: AdjustmentOpType) => {
+  it('Smooth Skin, which looks for its own area and so travels by no Look or recording, keeps it in a project file, and an older node stays older', () => {
+    const older = { ...createAdjustmentNode('smooth-skin') }, newer = { ...older, params: { ...older.params, ...opVersionedParams('smooth-skin') } };
+    expect(Object.keys(opVersionedParams('smooth-skin'))).toHaveLength(1);
+    for (const node of [older, newer]) expect(parseEffects(JSON.parse(JSON.stringify([node])))[0]!.params).toEqual(node.params);
+  });
+
+  describe.each(VERSIONED.filter((definition) => !definition.findsItsArea).map((definition) => [definition.type] as const))('%s', (op: AdjustmentOpType) => {
     // An adjustment-layer step replays through the adjustment grammar, which (on main too) offers only some ops.
     const recipeRoutes = (AGENT_ADJUSTMENT_OPS_V1 as readonly string[]).includes(op) ? ['effect', 'adjustment layer'] as const : ['effect'] as const;
     // Seeded ops (Glitch) are not in the reviewed-edit grammar (`AGENT_EFFECT_OPS_V1`), so no step is minted for them.
