@@ -165,5 +165,8 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
 
   const comesBack = useCallback((tabId: string, document: Document | null | undefined): boolean => !!document && photoComesBack(tabId, document), []);
 
-  return { writeCopies, comesBack };
+  /** Ends once every copy asked for so far has landed or failed. */
+  const whenWritten = useCallback((): Promise<unknown> => queueRef.current, []);
+
+  return { writeCopies, comesBack, whenWritten };
 }

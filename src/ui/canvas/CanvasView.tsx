@@ -167,6 +167,7 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { useRecoveryCopies } from './hooks/useRecoveryCopies';
+import { useReloadAdvice } from './hooks/useReloadAdvice';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -4833,7 +4834,7 @@ export function CanvasView() {
       entry.witness,
     );
   }, [showToast]);
-  const { writeCopies, comesBack } = useRecoveryCopies({
+  const { writeCopies, comesBack, whenWritten } = useRecoveryCopies({
     activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
@@ -4853,6 +4854,7 @@ export function CanvasView() {
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
+  useReloadAdvice(engineError, setEngineError, whenWritten);
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is

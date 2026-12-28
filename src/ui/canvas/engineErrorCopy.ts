@@ -94,6 +94,17 @@ export function engineDegradedState(): EngineErrorState {
   return { body: ENGINE_DEGRADED_BODY, kind: 'degraded' };
 }
 
+export const promisesRecoveryCopy = ({ body }: EngineErrorState): boolean => body.endsWith(RECOVERY_AFTER_RELOAD);
+
+/** The same panel once it is known how many of the `unsaved` photos have a recovery copy. */
+export function withReloadAdvice(shown: EngineErrorState, unsaved: number, copied: number): EngineErrorState {
+  if (unsaved > 0 && copied === unsaved) return shown;
+  const advice = unsaved === 0 ? 'Reload, then open your photos again.'
+    : copied === 0 ? 'There is no recovery copy, so the changes you did not save are lost. Reload to keep working.'
+      : 'Only some of your unsaved photos have a recovery copy. Reload to get those back. Restored tabs start with no Undo history.';
+  return { ...shown, body: shown.body.replace(RECOVERY_AFTER_RELOAD, advice) };
+}
+
 export function engineFailureState(failure: 'display' | 'idle-cleanup' = 'display'): EngineErrorState {
   return { body: failure === 'idle-cleanup' ? ENGINE_IDLE_CLEANUP_BODY : ENGINE_FAILURE_BODY, kind: 'failed' };
 }
