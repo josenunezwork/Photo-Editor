@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable, readStoredList, type StoredList } from '@/lib/library/unreadableStoredRows';
 import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 
 export interface LayerStylePreset {
@@ -131,24 +131,12 @@ function isStoredLayerStylePreset(value: unknown): value is LayerStylePreset {
       && (style.enabled === undefined || typeof style.enabled === 'boolean'));
 }
 
+export const CUSTOM_LAYER_STYLE_PRESET_LIST: StoredList<LayerStylePreset> = {
+  key: CUSTOM_LAYER_STYLE_PRESETS_KEY, parse: row => (isStoredLayerStylePreset(row) ? row : null),
+};
+
 export function loadCustomLayerStylePresets(): LayerStylePreset[] {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY) : null;
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed.filter(isStoredLayerStylePreset);
-  } catch {
-    return [];
-  }
+  return readStoredList(CUSTOM_LAYER_STYLE_PRESET_LIST);
 }
 
 export type LayerStylePresetStorageResult = Readonly<{ code: 'stored' }>
