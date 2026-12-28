@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from '@/lib/automation/agent/creativePartner/nearestOnDeviceReply';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
-import { askNoChangeReply, decideAskEnginePrompt, isNonPhotoRequest, isProjectEngineOnlyWish, replyWithoutAnEdit, usableAskSetRequest } from './askEnginePrompt';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { askNoChangeReply, decideAskEnginePrompt, isNonPhotoRequest, isProjectEngineOnlyWish, readAskToolOffer, replyWithoutAnEdit, usableAskSetRequest } from './askEnginePrompt';
 import { ASK_UNREADABLE_REPLY, isUnreadableAskWords } from './askUnreadWords';
 import { offerThatAnswersAll } from './useAskToolOffer';
 
@@ -106,5 +110,101 @@ describe('askUnreadWords and non-edit replies', () => {
 
     const specificExplanation = { currentDraft: null, decision: null, refusal: null, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto } } as never;
     expect(offerThatAnswersAll(specificExplanation, null, commands, 'vignette', null)).toBeNull();
+  });
+
+  it('routes seller privacy redaction, yellow lamp light, listing batch saves, and multi-photo collages without hijacking into set review or Healing Brush', () => {
+    const cmd = (id: string, title: string, group: string): PaletteCommand => ({ id, title, group, enabled: true, run: () => undefined });
+    const commands = [
+      cmd('editor.edit.hide-private-details', 'Hide Private Details', 'Edit'),
+      cmd('editor.image.auto-white-balance', 'Auto White Balance', 'Image'),
+      cmd('editor.file.convert-photos', 'Convert Photos', 'File'),
+      cmd('editor.file.join-panorama', 'Join into a Panorama', 'File'),
+      cmd('editor.layer.toggle-layer', 'Hide Layer', 'Layer'),
+      cmd('tool:crop', 'Crop', 'Tools'),
+      cmd('editor.image.rotate-90-ccw', 'Rotate 90° Counterclockwise', 'Image'),
+    ];
+    const hideWords = 'hide the name and street address on the letter so nobody can bring them back';
+    const yellowWords = 'fix the yellow lamp light so this bag is its true blue color';
+    const listingWords = 'save all of these small enough for a listing, longest side 1600 pixels, under 500 KB, numbered';
+    const collageWords = 'put these four shoe photos in one picture with even gaps';
+
+    expect(sureToolIdForAsk(hideWords)).toBe('editor.edit.hide-private-details');
+    for (const addr of [
+      'hide the return address on the letter so nobody can bring it back',
+      'hide my home address on the letter',
+      'blur the mailing address on the envelope',
+      'redact the shipping address',
+    ]) {
+      expect(sureToolIdForAsk(addr), addr).toBe('editor.edit.hide-private-details');
+    }
+    expect(sureToolIdForAsk(yellowWords)).toBe('editor.image.auto-white-balance');
+    expect(sureToolIdForAsk(listingWords)).toBe('editor.file.convert-photos');
+    expect(readAskSetRequest(collageWords, { hasOpenDocument: true, availableSetCount: 4 })).toBeNull();
+    expect(readAskSetRequest(listingWords, { hasOpenDocument: true, availableSetCount: 4 })).toBeNull();
+
+    // Compound requests, named layers, and non-privacy/non-color-cast prompts must not be hijacked.
+    for (const notSure of [
+      'hide the name and make it brighter',
+      'blur the faces and crop to square',
+      'fix the yellow lamp light and crop it square',
+      'save all open photos small and rotate them left',
+      'hide the name layer',
+      'blur the street behind me',
+      'blur the plate on the table',
+      'hide the plate in the background',
+      'remove the orange light from the background',
+      'remove the blue light on the wall',
+      'remove the man beside the lamp and remove the sign',
+    ]) {
+      expect(sureToolIdForAsk(notSure), notSure).toBeNull();
+    }
+    // Named layer "Name" beats Hide Private Details for "hide the name layer".
+    const prevDoc = useEditorStore.getState().document;
+    try {
+      useEditorStore.getState().setDocument(createDocument({
+        name: 'Doc', width: 100, height: 100,
+        layers: [createRasterLayer({ id: 'bg', name: 'Photo', width: 100, height: 100 }), createRasterLayer({ id: 'n1', name: 'Name', width: 100, height: 100 })],
+      }));
+      const layerOffer = readAskToolOffer(commands, ['hide the name layer'], 'hide the name layer', false, null);
+      expect(layerOffer.commands.map(c => c.id)).toEqual(['editor.layer.toggle-layer@layer:n1']);
+    } finally {
+      useEditorStore.getState().setDocument(prevDoc);
+    }
+
+    // "convert all open photos to black and white / grayscale / sepia" stays on the multi-photo set path.
+    for (const bwSet of [
+      'convert all open photos to black and white',
+      'convert these photos to grayscale',
+      'convert all photos to sepia',
+      'convert the whole project to black and white',
+    ]) {
+      expect(readAskSetRequest(bwSet, { hasOpenDocument: true, availableSetCount: 4 }), bwSet).not.toBeNull();
+    }
+
+    // Multi-photo collage explains Photo Collage in the File menu without offering wrong tools or the paid engine, even after an earlier turn.
+    expect(describeNearestOnDeviceV1(collageWords)).toBe(NEAREST_ON_DEVICE_COPY.collage);
+    const prevOffered = { id: 'editor.edit.hide-private-details', title: 'Hide Private Details', group: 'Edit', words: hideWords };
+    expect(readAskToolOffer(commands, [collageWords], collageWords, false, prevOffered).commands).toEqual([]);
+    expect(decideAskEnginePrompt({
+      canConnect: true,
+      requestText: collageWords,
+      hasDraft: false,
+      hasTools: false,
+      onDeviceCannot: true,
+      alreadyPrompted: false,
+    })).toEqual({ kind: 'none' });
+
+    const needsArea = { currentDraft: null, decision: null, refusal: 'needs-target', reply: { kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea } } as never;
+    expect(offerThatAnswersAll(needsArea, null, commands, hideWords, null)?.commands.map(c => c.id)).toEqual(['editor.edit.hide-private-details']);
+    expect(offerThatAnswersAll(needsArea, null, commands, 'hide the return address on the letter', null)?.commands.map(c => c.id)).toEqual(['editor.edit.hide-private-details']);
+    const asksBack = { currentDraft: null, decision: { kind: 'clarification', clauseIds: [] }, refusal: 'needs-clarification', reply: null } as never;
+    expect(offerThatAnswersAll(asksBack, null, commands, yellowWords, null)?.commands.map(c => c.id)).toEqual(['editor.image.auto-white-balance']);
+    const listingHint = describeCreativeAssignmentHintV1({
+      unserved: [{ wording: listingWords, support: 'unsupported' }],
+      conversation: null,
+      requestText: listingWords,
+    });
+    expect(listingHint?.text).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport);
+    expect(offerThatAnswersAll({ currentDraft: null, decision: null, refusal: 'unsupported', reply: listingHint } as never, listingHint?.text ?? null, commands, listingWords, null)?.commands.map(c => c.id)).toEqual(['editor.file.convert-photos']);
   });
 });

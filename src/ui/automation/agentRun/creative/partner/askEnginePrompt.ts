@@ -11,6 +11,7 @@ import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/l
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from '@/lib/automation/agent/creativePartner/nearestOnDeviceReply';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
@@ -196,6 +197,10 @@ export function usableAskSetRequest<T extends Readonly<{
  * belong to one job, when the message names several.
  */
 export function askToolsFor(commands: readonly PaletteCommand[], ...said: readonly [part: string, message: string, job?: string]): PaletteCommand[] {
+  // Multi-photo collage requests belong to Photo Collage in the File menu; while it is absent from Ask's tool list,
+  // never let the learned command reader guess Panorama, Line Up Photos, or Combine Group Photos in its place.
+  if (said.slice(0, 2).some(words => words && describeNearestOnDeviceV1(words) === NEAREST_ON_DEVICE_COPY.collage)
+    && !commands.some(command => command.id === 'editor.file.new-from-photos')) return [];
   // What age did to a print is one command's job, whichever word of it another command knows as well.
   if (said.slice(0, 2).some(words => isOldPhotoRequest(stripConversationalEdgesV1(words ?? '')))) {
     const restore = commands.filter(command => command.id === 'editor.image.restore-old-photo');
@@ -276,15 +281,23 @@ export interface AskToolOffer {
   readonly takesAway?: PressedCommand;
 }
 
+const isNonBrushSureCommand = (command: PaletteCommand): boolean => command.id !== 'tool:heal' && command.id !== 'tool.heal';
+
 /**
  * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const message = onlyWishOfStoryV1(typed) ?? typed;
+  // Multi-photo collage requests belong to Photo Collage in the File menu; while it is absent from Ask's tool list,
+  // never let the learned command reader guess Panorama, Line Up Photos, or Combine Group Photos in its place.
+  if (!drafted && describeNearestOnDeviceV1(message) === NEAREST_ON_DEVICE_COPY.collage && !commands.some(command => command.id === 'editor.file.new-from-photos')) {
+    return { commands: [], words: new Map(), complete: false, numbered: false, missed: [], answersMessage: false };
+  }
   const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
   // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
-  if (!last && !drafted && needsBrush(plain ?? message)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
+  // A sure non-brush whole-sentence tool (such as Hide Private Details) stands above the brush.
+  if (!last && !drafted && needsBrush(plain ?? message) && !sureCommands(commands, message).some(isNonBrushSureCommand)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
   if (plain && !plain.split(', ').some(readPlacedWish)) {
     // "A little less" steers the last command; "rotate 1.5 degrees to the left" is said in full and starts anew.
     const steers = last !== null && /^(?:undo that|the other way|(?:a little |much )?(?:less|more)|half as much)$/u.test(plain);
@@ -326,6 +339,11 @@ function readOffer(commands: readonly PaletteCommand[], left: readonly string[],
     return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === lastMeta?.commandId) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
+  // A whole sentence matched beyond doubt (e.g. Hide Private Details, Convert Photos, Auto White Balance) must not be split into unrelated sub-jobs,
+  // unless the person named an existing layer (e.g. "hide the name layer") or asked for a brush/tap removal.
+  const namedLayer = ofMessage && !drafted ? byName(message).filter(isForNamedLayer) : [];
+  const sure = ofMessage && !drafted && namedLayer.length === 0 ? sureCommands(commands, message).filter(isNonBrushSureCommand) : [];
+  if (sure.length > 0) return offer(sure.map(command => [command, message]), true);
   // "Remove the man and the sign" is one job with a click for each.
   const away = ofMessage ? takeOutByClick(commands, message) : [];
   if (away.length > 0) return offer(away.map(command => [command, message]), true);
@@ -390,7 +408,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   const requestText = input.requestText.trim();
   if (isNonPhotoRequest(requestText) || isOnDeviceFollowUpSentence(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
-  if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
+  if (imageEngineFallbackKind(requestText) === 'extension' || describeNearestOnDeviceV1(requestText) === NEAREST_ON_DEVICE_COPY.collage) return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly && !readMarkRemovalRequest(requestText)) return { kind: 'none' };
   if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText) && !isGlassRealismEdit(requestText))) return { kind: 'none' };
 
