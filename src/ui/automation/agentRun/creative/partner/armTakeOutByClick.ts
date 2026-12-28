@@ -64,7 +64,12 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       onStage('filling');
       choosePhotoLayer();
       const rim = growSelectionRound(found, Math.max(2, Math.round(Math.max(document.width, document.height) * RIM)));
-      const place = (before && combineSelectionsOwned(before, rim, 'add', document.width, document.height)) ?? rim;
+      const { FADE_EDGE, withFadeAround } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
+      const small = await port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, FADE_EDGE, own.signal, undefined, true);
+      port.redraw();
+      if (own.signal.aborted) return;
+      const faded = small ? withFadeAround(rim, small) : rim;
+      const place = (before && combineSelectionsOwned(before, faded, 'add', document.width, document.height)) ?? faded;
       const last = newest();
       await actions.contentAwareFill({ clicked: place, signal: own.signal }).catch(() => undefined);
       const step = newest();

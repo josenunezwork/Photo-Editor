@@ -22,6 +22,10 @@ describe('the words to be written on the photo', () => {
     ['write come on in on it in white', 'come on in'],
     ['write sale on this weekend at the top', 'sale on this weekend'],
     ['write "put it on it" in white', 'put it on it'],
+    ['write SALE big at the top', 'SALE'],
+    ['write Think big on it', 'Think big'],
+    ['write Jenny in a curve at the bottom', 'Jenny'],
+    ['write Ahead of the curve on it', 'Ahead of the curve'],
     ['write "hands on it" at the top', 'hands on it'],
     ["add the text 'bet on it' in white at the bottom", 'bet on it'],
   ])('reads %s', (sentence, words) => {

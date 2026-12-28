@@ -19,7 +19,7 @@ const COPY = {
   refused: 'Nothing was changed. Click it again to try once more.',
   asks: 'Answer the question over the photo first.',
   asksFinder: 'Answer the question below first.',
-  taken: 'Taken out.',
+  taken: 'Filled in from around it. If you still see some of it, click that too.',
   rest: 'Click What Is Left',
   draw: 'Draw Around It',
   cancel: 'Cancel',
