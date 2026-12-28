@@ -30,7 +30,7 @@ const SOFT = 1500;
 export function mendLines(
   photo: RestoreImage,
   found: readonly FoundLine[],
-  _native: TextureFillNative | null,
+  native: TextureFillNative | null,
   onProgress?: (share: number) => void,
 ): Patch[] {
   const longEdge = Math.max(photo.width, photo.height), radius = Math.max(LEAST_RING, longEdge * RING), room = Math.ceil(radius * 2 + SURROUND);
@@ -53,7 +53,7 @@ export function mendLines(
   const linePatches = lines.flatMap((line, index) => {
     const report = (share: number): void => onProgress?.(baseProgress + (1 - baseProgress) * ((index + share) / lines.length));
     if (line.isFold) {
-      const { patches } = mendFold(photo, line, longEdge, report, true);
+      const { patches } = mendFold(photo, line, longEdge, report, true, native);
       report(1);
       return patches;
     }

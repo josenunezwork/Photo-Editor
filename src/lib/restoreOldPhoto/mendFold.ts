@@ -1,5 +1,8 @@
 
-import { bridgeLine, nearestOf, type LineHole } from './bridgeLine';
+import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
+
+import { bridgeLine, calmBeside, nearestOf, type LineHole } from './bridgeLine';
+import { fillPieces } from './fillPieces';
 import { clampNum as clamp, medianOf as med, trackPath, type FoundFold } from './findFolds';
 import type { FoundLine } from './findLines';
 import { evenly } from './lineHole';
@@ -226,7 +229,7 @@ function liftCh(band: BandModel, row: number, s: 0 | 1, far: number, c: number, 
   return behind < now - NEARLY ? orig : Math.max(now, Math.min(orig, behind));
 }
 
-export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longEdge: number, onProgress?: (share: number) => void, inPlace = false): MendedFold {
+export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longEdge: number, onProgress?: (share: number) => void, inPlace = false, native: TextureFillNative | null = null): MendedFold {
   const { width, height, data } = photo, unit = Math.max(0.5, longEdge / 1500);
   const way = evenly(fold.points, Math.max(2, Math.round(3 * unit))), rows = way.length;
   if (rows < 12) return { image: photo, patches: [] };
@@ -283,6 +286,8 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
     const tL = Array.from({ length: tN }, (_, k) => coreL[s0 + k]! + bridgePad), tR = Array.from({ length: tN }, (_, k) => coreR[s0 + k]! + bridgePad);
     const tileBefore = cutOut(photo, { x: tx0, y: ty0, width: tw, height: th }), tileLifted = new Uint8Array(tileBefore.data), cover = new Float32Array(tw * th);
     const placed = nearestOf({ width: tw, height: th, way: tWay }, reachMap);
+    // The crack of the pieces before and after is no ground to copy from.
+    const ground = new Uint8Array(tileLifted), pieces = new Int16Array(tw * th).fill(-1);
     let anyCore = false;
 
     for (let a = 0; a < placed.length; a += 1) {
@@ -290,14 +295,24 @@ export function mendFold(photo: RestoreImage, fold: FoundFold | FoundLine, longE
       const gi = s0 + k, t = ((a % tw) + 0.5 - tWay[k]!.x) * tSide[k]!.x + (Math.floor(a / tw) + 0.5 - tWay[k]!.y) * tSide[k]!.y, far = Math.abs(t);
       if (band.hasBand && far < maxB) for (let c = 0; c < 3; c += 1) tileLifted[a * 4 + c] = Math.round(liftCh(band, gi, t < 0 ? 0 : 1, far, c, tileBefore.data[a * 4 + c]!));
       const cL = coreL[gi]!, cR = coreR[gi]!;
+      if (t >= -cL - feather && t <= cR + feather) ground[a * 4 + 3] = 0;
       if (gi < r0 || gi >= r1 || t < -cL - feather || t > cR + feather) continue;
       const outD = t < -cL ? -cL - t : t > cR ? t - cR : 0;
       const cov = outD > 0 ? smooth(1 - outD / feather) : 1;
-      if (cov > 0.005) { cover[a] = cov; anyCore = true; }
+      if (cov > 0.005) { cover[a] = cov; pieces[a] = 0; ground[a * 4 + 3] = 255; anyCore = true; }
     }
 
     const hole: LineHole = { width: tw, height: th, cover, way: tWay, side: tSide, left: tL, right: tR, white: null, unit: unit2500 };
     const bridged = anyCore ? bridgeLine({ width: tw, height: th, data: tileLifted }, hole, () => false) : { width: tw, height: th, data: tileLifted };
+    if (anyCore) {
+      // Light drawn across keeps an even ground even; a weave, a knit or a lawn is carried on by its own texture.
+      const calm = calmBeside({ width: tw, height: th, data: tileLifted }, { ...hole, white: { middle: [], half: [], seen: [], whole: hole } }, () => false);
+      if (calm.some((share, k) => share < 1 && s0 + k >= r0 && s0 + k < r1)) {
+        for (let a = 0; a < placed.length; a += 1) if (placed[a]! >= 0) for (let c = 0; c < 3; c += 1) ground[a * 4 + c] = tileLifted[a * 4 + c]!;
+        const filled = fillPieces({ width: tw, height: th, data: ground }, { rect: { x: 0, y: 0, w: tw, h: th }, cover }, pieces, native).data;
+        for (let a = 0; a < placed.length; a += 1) if (cover[a]! > 0) for (let c = 0; c < 3; c += 1) bridged.data[a * 4 + c] = Math.round(filled[a * 4 + c]! + (bridged.data[a * 4 + c]! - filled[a * 4 + c]!) * calm[placed[a]!]!);
+      }
+    }
     const tileOut = new Uint8Array(tileBefore.data);
     for (let a = 0; a < placed.length; a += 1) { const k = placed[a]!; if (k >= 0 && s0 + k >= r0 && s0 + k < r1) for (let c = 0; c < 3; c += 1) tileOut[a * 4 + c] = bridged.data[a * 4 + c]!; }
     allPatches.push(...patchesWhereChanged(tileBefore, { width: tw, height: th, data: tileOut }, tx0, ty0));

@@ -40,6 +40,9 @@ export type HandWorkerAnswer =
 /** What `handLight.worker` is asked; it answers once, with the light it found or null. */
 export interface HandLightAsk { readonly photo: HandPhoto; readonly strokes: readonly RoughStroke[]; readonly options: MatchLightOptions }
 
+/** What `handFold.worker` is asked; it answers once, with the fold it found or null. */
+export interface HandFoldAsk { readonly photo: { readonly width: number; readonly height: number; readonly data: Uint8Array }; readonly way: readonly HandPoint[]; readonly radius: number }
+
 /** What `handFind.worker` is asked: the picture of the whole photo, what to look for in it, and the faces that the app's face finder told, in its pixels. It answers once. */
 export interface HandFindAsk { readonly photo: HandPhoto; readonly what: HandFault; readonly faces: Parameters<typeof facePlaces>[1] }
 
