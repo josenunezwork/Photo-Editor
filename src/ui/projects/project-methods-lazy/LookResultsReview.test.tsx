@@ -789,6 +789,8 @@ it('agrees with the project waiting line and look coverage about the undone and 
     listItems: async () => ({ items: rows, corruptCount: 0 }),
   });
   expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(1));
+  // After an update of the editor Keep refuses this draft, so the look waits and nothing is offered to keep.
+  expect(projectMethodWaiting(job, rows, [{ methodId: job.plan.recipeId, name: 'Shop', stale: true }])?.destination).toEqual({ kind: 'stale-look', methodId: job.plan.recipeId });
   expect(coverage.get('look')).toEqual({ prepared: 1, kept: 1, total: 3, newPhotoIds: [] });
   const footer = renderReview();
   await screen.findByRole('region', { name: COPY.readySection(1) });

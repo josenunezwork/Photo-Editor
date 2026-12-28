@@ -2545,7 +2545,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="relative grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
       <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
         <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} onKeyDown={event => enterFirstCard(event, () => revealPreparedCard(sectionRows[0]!.documentRefId, true))}
-          ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+          ref={initialSection === 'ready' && !staleLook && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {section.heading === null ? keptLabel(sectionRows) : REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
@@ -2770,9 +2770,9 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       </div>
     ) : null}
     {staleLook ? <div
-      className="flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
+      className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2"
       data-project-method-stale-banner={staleBecauseStepsChanged ? 'steps-changed' : 'look-stale'}
-      ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
+      ref={initialSection === 'ready' || initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
       tabIndex={-1}
     >
       <p className="text-[12px] text-secondary" role="status">

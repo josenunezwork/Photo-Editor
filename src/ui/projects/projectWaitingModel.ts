@@ -384,6 +384,9 @@ function readWaitingRun(
   const stopped = !blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length);
   const paused = projectMethodReviewPaused(job);
   const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
+  // After an update of the editor Keep refuses everything this look made: the look waits, not its drafts and checks.
+  const setBack = ready + held + checkPhotoIds.length > 0 ? looks?.find(look => look.stale && look.methodId === job.plan.recipeId) : undefined;
+  if (setBack) return { waiting: projectStaleLookWaiting([setBack]), checkPhotoIds: [], settledPhotoIds, stalePhotoIds: [] };
   // A run Review can resume is shown as stopped or paused even when photos are ready; the ready count rides in the label.
   if (!blockedByStaleLook && (paused || stopped) && projectMethodReviewResumable(job) && (ready > 0 || held > 0)) {
     const reason = COPY.holdReasons[holdReason ?? ''];
