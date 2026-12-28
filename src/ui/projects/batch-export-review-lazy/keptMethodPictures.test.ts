@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import * as jobsDatabase from '@/lib/automation/project/jobs/database';
+import { materializeProjectMethodCandidate } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { keepProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
+import type { ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
+
+import { exportsKeptPicturesExactly, openKeptMethodPictures } from './keptMethodPictures';
+
+vi.mock('@/lib/automation/project/jobs/projectMethodBatchPool', async importOriginal => ({
+  ...await importOriginal<object>(),
+  ProjectMethodBatchPool: class {
+    materialize = (plan: AutomationJobPlan, record: ProjectMethodCandidateRecord) => materializeProjectMethodCandidate(plan, record);
+    dispose() {}
+  },
+}));
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const yes = () => true;
+const DRAFTS = { targetEdge: 720, sourceScale: 13 };
+
+describe('openKeptMethodPictures', () => {
+  it('draws the picture of a kept photo again, and only while Keep’s version is the saved one', async () => {
+    const { project, database, coordinator, publication, submission } = await methodJobTestSetup(undefined, false, [], DRAFTS);
+    await coordinator.runNext();
+    expect(await keepProjectMethodResults('method-job', [0], { database, ...publication })).toEqual(['kept']);
+    vi.spyOn(jobsDatabase.automationJobsDatabase, 'list').mockImplementation(() => database.list());
+    vi.spyOn(jobsDatabase.automationJobsDatabase, 'listItems').mockImplementation(id => database.listItems(id));
+    vi.spyOn(jobsDatabase.automationJobsDatabase, 'readMethodCandidate').mockImplementation((id, ordinal) => database.readMethodCandidate(id, ordinal));
+    const [kept, unkept] = project.documents;
+    // The stored draft is a smaller picture; Keep and the export both draw it at full size.
+    const draft = (await database.readMethodCandidate('method-job', 0))!;
+    expect(draft.candidate.deferredRaster).toBeDefined();
+    const full = await materializeProjectMethodCandidate(submission.plan, draft);
+    if (full.kind !== 'full') throw new Error('expected the full-size result');
+    const drawn = full.record.candidate.preview;
+
+    const pictures = openKeptMethodPictures(project, project.documents);
+    expect(await pictures.read(kept!, yes)).toEqual({ width: drawn.width, height: drawn.height, data: drawn.rgba });
+    expect(await pictures.read(unkept!, yes)).toBeNull();
+    expect(await pictures.read(kept!, () => false)).toBeNull();
+    pictures.dispose();
+    expect(await pictures.read(kept!, yes)).toBeNull();
+
+    // A save after Keep gives the photo another head, and its own saved picture goes out.
+    kept!.source = { kind: 'snapshot', tileDocumentId: 'saved-after-keep', fidelity: 'editable' };
+    expect(await openKeptMethodPictures(project, project.documents).read(kept!, yes)).toBeNull();
+  });
+
+  it('is used for a PNG at the photo’s own size only', () => {
+    const png = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' as const, longEdgePreset: 'full' as const };
+    expect(exportsKeptPicturesExactly(png)).toBe(true);
+    expect(exportsKeptPicturesExactly({ ...png, format: 'jpeg' })).toBe(false);
+    expect(exportsKeptPicturesExactly({ ...png, sourceChoice: 'originals' })).toBe(false);
+    expect(exportsKeptPicturesExactly({ ...png, canvas: { width: 1000, height: 1000 } })).toBe(false);
+  });
+});
