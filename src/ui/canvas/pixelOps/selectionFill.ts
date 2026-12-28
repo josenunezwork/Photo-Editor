@@ -419,6 +419,25 @@ export async function prepareSelectionFillAsync(
   return next.value;
 }
 
+/** The selection's own soft edge within so many pixels of what was added to a hole has to go as well. */
+const SOFT_EDGE = 4;
+
+/** Where and how strongly a fill is laid back, when the hole was made wider: `hole` as `state`, over `region`. */
+export function widerCoverage<Prepared extends Pick<PreparedSelectionFill, 'region' | 'changed' | 'coverage'>>(prepared: Prepared, hole: Uint8Array): Prepared {
+  const { region, changed, coverage } = prepared, at = (x: number, y: number): number => (x < changed.x || y < changed.y || x >= changed.x + changed.w || y >= changed.y + changed.h ? 0 : coverage[(y - changed.y) * changed.w + x - changed.x]!);
+  const isAdded = (x: number, y: number): boolean => x >= region.x && y >= region.y && x < region.x + region.w && y < region.y + region.h && hole[(y - region.y) * region.w + x - region.x] === FILL_HOLE && at(x, y) === 0;
+  let x0 = changed.x, y0 = changed.y, x1 = changed.x + changed.w, y1 = changed.y + changed.h;
+  for (let y = region.y; y < region.y + region.h; y += 1) for (let x = region.x; x < region.x + region.w; x += 1) if (isAdded(x, y)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+  const wider = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, out = new Float32Array(wider.w * wider.h);
+  for (let y = y0, to = 0; y < y1; y += 1) for (let x = x0; x < x1; x += 1, to += 1) {
+    const own = at(x, y);
+    let whole = isAdded(x, y);
+    if (own > 0 && own < 1) for (let v = -SOFT_EDGE; v <= SOFT_EDGE && !whole; v += 1) for (let u = -SOFT_EDGE; u <= SOFT_EDGE && !whole; u += 1) whole = isAdded(x + u, y + v);
+    out[to] = whole ? 1 : own;
+  }
+  return { ...prepared, changed: wider, coverage: out };
+}
+
 /** Scales a grown fill's coverage from a downsampled preview copy back onto the full-size target. */
 export function enlargedFillCoverage(
   prepared: Pick<PreparedSelectionFill, 'changed' | 'coverage' | 'rimGrown'>,
@@ -523,7 +542,7 @@ export async function runInteractiveSelectionFill(steps: {
   readonly isLive: () => boolean;
   readonly prepare: () => Promise<PreparedSelectionFill | SelectionFillSkip>;
   readonly runWorker: (prepared: PreparedSelectionFill) => Promise<
-    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null }
+    | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly other?: Uint8ClampedArray; readonly rest?: RestOfThing | null; readonly hole?: Uint8Array }
     | { readonly kind: 'cancelled' }
     | { readonly kind: 'failed'; readonly reason: string }
   >;
@@ -541,8 +560,9 @@ export async function runInteractiveSelectionFill(steps: {
   if (filled.kind !== 'ok' || steps.signal.aborted || !steps.isLive()) {
     return filled.kind === 'failed' ? { ok: false, message: filled.reason, tone: 'error' } : cancelled();
   }
-  const result = await applySelectionFillAsync(prepared, filled.pixels, steps.signal, steps.isLive);
-  const other = filled.other ? (await applySelectionFillAsync(prepared, filled.other, steps.signal, steps.isLive))?.output ?? null : null;
+  const laid = filled.hole ? widerCoverage(prepared, filled.hole) : prepared;
+  const result = await applySelectionFillAsync(laid, filled.pixels, steps.signal, steps.isLive);
+  const other = filled.other ? (await applySelectionFillAsync(laid, filled.other, steps.signal, steps.isLive))?.output ?? null : null;
   steps.assertActive();
   if (!result || steps.signal.aborted || !steps.isLive()) return cancelled();
   const backupId = steps.stageBackup();

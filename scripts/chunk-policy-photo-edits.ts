@@ -61,7 +61,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // What a fill asks the models on this device, and the question about their download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts', 'src/ui/canvas/segmentation-lazy/largeFillClient.ts'],
   // Whether a piece of the thing still stands beside a fill. It asks the object finder, so it is stored when that is.
-  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
+  'menu-rare-fill-rest': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/leftStanding.ts', 'src/lib/fill/shadowBeside.ts', 'src/lib/fill/widerHole.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
