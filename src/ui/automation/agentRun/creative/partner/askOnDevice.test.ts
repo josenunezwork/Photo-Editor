@@ -146,6 +146,19 @@ describe('createDeferredAskOnDeviceGraphCacheV1', () => {
     vi.advanceTimersByTime(160);
     expect(pendingIdle.size).toBe(1);
 
+    // A pointermove with buttons held (e.g. drag started before listeners attached) also pauses warmup,
+    // and buttons === 0 recovers if pointerup was missed.
+    const moveHeld = Object.assign(new Event('pointermove'), { buttons: 1 });
+    fakeDoc.dispatchEvent(moveHeld);
+    expect(pendingIdle.size).toBe(0);
+    vi.advanceTimersByTime(500);
+    expect(pendingIdle.size).toBe(0);
+
+    const moveReleased = Object.assign(new Event('pointermove'), { buttons: 0 });
+    fakeDoc.dispatchEvent(moveReleased);
+    vi.advanceTimersByTime(160);
+    expect(pendingIdle.size).toBe(1);
+
     cache.dispose();
     expect(pendingIdle.size).toBe(0);
   });
@@ -215,5 +228,12 @@ describe('createDeferredAskOnDeviceGraphCacheV1', () => {
     cache.dispose();
     expect(idle.hasPending()).toBe(false);
     expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  it('tolerates a minimal document stub without event listeners when waiting for warmup', async () => {
+    vi.stubGlobal('document', { createElement: () => ({}) });
+    const warmed = await waitForAskWordReaderWarmV1();
+    expect(warmed).toBe(true);
+    expect(isAskWordReaderWarmV1()).toBe(true);
   });
 });

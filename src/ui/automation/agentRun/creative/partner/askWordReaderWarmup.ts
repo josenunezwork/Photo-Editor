@@ -93,12 +93,19 @@ interface BrowserScheduling {
   readonly isInputPending?: (options?: { readonly includeContinuous?: boolean }) => boolean;
 }
 
+interface EventTargetLike {
+  addEventListener: Document['addEventListener'];
+  removeEventListener: Document['removeEventListener'];
+}
+
 const SAMPLE = 'enhance';
 const EVERYDAY_BATCH = 6;
 const EVERYDAY_HEADROOM_MS = 7;
 const SLICE_BUDGET_MS = 2.5;
 const SLICE_PAUSE_MS = 12;
 const INPUT_QUIET_MS = 150;
+const MAX_LOW_HEADROOM_DEFERS = 12;
+const MIN_FALLBACK_REMAINING_MS = 4;
 
 const WARM_SOURCE = {
   documentId: 'ask-warm-probe',
@@ -155,7 +162,9 @@ let everydayCursor = 0;
 let nextStep = 0;
 let pointerHeld = false;
 let lastInputAtMs = -Infinity;
-let inputListenersAttached = false;
+let deferredLowHeadroom = 0;
+let attachedDoc: EventTargetLike | null = null;
+let attachedWin: EventTargetLike | null = null;
 let scheduledCancel: (() => void) | null = null;
 const warmWaiters = new Set<() => void>();
 const postWarmTasks: PostWarmTask[] = [];
@@ -164,6 +173,14 @@ function nowMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? performance.now()
     : Date.now();
+}
+
+function asEventTarget(value: unknown): EventTargetLike | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const target = value as Partial<EventTargetLike>;
+  return typeof target.addEventListener === 'function' && typeof target.removeEventListener === 'function'
+    ? (target as EventTargetLike)
+    : null;
 }
 
 function isContinuousInputPending(): boolean {
@@ -195,42 +212,82 @@ function cancelScheduled(): void {
 const onPointerDown = () => {
   pointerHeld = true;
   lastInputAtMs = nowMs();
+  deferredLowHeadroom = 0;
   cancelScheduled();
 };
 
 const onPointerUp = () => {
   pointerHeld = false;
   lastInputAtMs = nowMs();
+  deferredLowHeadroom = 0;
   if (hasScheduledWork()) scheduleNext(INPUT_QUIET_MS);
+};
+
+const onPointerMove = (event: Event) => {
+  lastInputAtMs = nowMs();
+  deferredLowHeadroom = 0;
+  if ('buttons' in event) {
+    const held = (event as PointerEvent).buttons !== 0;
+    if (held && !pointerHeld) {
+      pointerHeld = true;
+      cancelScheduled();
+    } else if (!held && pointerHeld) {
+      pointerHeld = false;
+      if (hasScheduledWork()) scheduleNext(INPUT_QUIET_MS);
+    }
+  }
 };
 
 const onRecentInput = () => {
   lastInputAtMs = nowMs();
+  deferredLowHeadroom = 0;
 };
 
+const onVisibilityChange = () => {
+  if (typeof document !== 'undefined' && document.hidden && pointerHeld) pointerHeld = false;
+};
+
+const DOC_LISTENERS: readonly (readonly [string, EventListener, boolean | AddEventListenerOptions])[] = [
+  ['pointerdown', onPointerDown, true],
+  ['pointerup', onPointerUp, true],
+  ['pointercancel', onPointerUp, true],
+  ['pointermove', onPointerMove, { capture: true, passive: true }],
+  ['wheel', onRecentInput, { capture: true, passive: true }],
+  ['keydown', onRecentInput, true],
+  ['visibilitychange', onVisibilityChange, false],
+];
+
 function attachInputListeners(): void {
-  if (inputListenersAttached || typeof document === 'undefined') return;
-  inputListenersAttached = true;
-  document.addEventListener('pointerdown', onPointerDown, true);
-  document.addEventListener('pointerup', onPointerUp, true);
-  document.addEventListener('pointercancel', onPointerUp, true);
-  document.addEventListener('pointermove', onRecentInput, { capture: true, passive: true });
-  document.addEventListener('wheel', onRecentInput, { capture: true, passive: true });
-  document.addEventListener('keydown', onRecentInput, true);
-  if (typeof window !== 'undefined') window.addEventListener('blur', onPointerUp);
+  if (!attachedDoc && typeof document !== 'undefined') {
+    const doc = asEventTarget(document);
+    if (doc) {
+      attachedDoc = doc;
+      for (const [type, fn, opts] of DOC_LISTENERS) doc.addEventListener(type, fn, opts);
+    }
+  }
+  if (!attachedWin && typeof window !== 'undefined') {
+    const win = asEventTarget(window);
+    if (win) {
+      attachedWin = win;
+      win.addEventListener('blur', onPointerUp);
+    }
+  }
 }
 
 function detachInputListeners(): void {
-  if (!inputListenersAttached || typeof document === 'undefined') return;
-  inputListenersAttached = false;
   pointerHeld = false;
-  document.removeEventListener('pointerdown', onPointerDown, true);
-  document.removeEventListener('pointerup', onPointerUp, true);
-  document.removeEventListener('pointercancel', onPointerUp, true);
-  document.removeEventListener('pointermove', onRecentInput, true);
-  document.removeEventListener('wheel', onRecentInput, true);
-  document.removeEventListener('keydown', onRecentInput, true);
-  if (typeof window !== 'undefined') window.removeEventListener('blur', onPointerUp);
+  if (attachedDoc) {
+    const doc = attachedDoc;
+    attachedDoc = null;
+    for (const [type, fn, opts] of DOC_LISTENERS) {
+      doc.removeEventListener(type, fn, typeof opts === 'boolean' ? opts : Boolean(opts.capture));
+    }
+  }
+  if (attachedWin) {
+    const win = attachedWin;
+    attachedWin = null;
+    win.removeEventListener('blur', onPointerUp);
+  }
 }
 
 function flushWarmWaiters(): void {
@@ -262,6 +319,7 @@ export function markAskWordReaderWarmV1(): void {
   if (isAskWordReaderWarmV1()) return;
   everydayCursor = -1;
   nextStep = WARM_STEPS.length;
+  deferredLowHeadroom = 0;
   flushWarmWaiters();
   cleanupIfIdle();
 }
@@ -307,6 +365,21 @@ export function runAskWordReaderWarmupSliceV1(
   return false;
 }
 
+function shouldDeferForHeadroom(hasDeadline: boolean, remaining: number, needed: number): 'run' | 'fallback-one' | 'defer' {
+  if (!hasDeadline || remaining >= needed) {
+    deferredLowHeadroom = 0;
+    return 'run';
+  }
+  if (deferredLowHeadroom < MAX_LOW_HEADROOM_DEFERS || remaining < MIN_FALLBACK_REMAINING_MS) {
+    deferredLowHeadroom += 1;
+    return 'defer';
+  }
+  // On 120 Hz or continuously animated screens where idle time stays below `needed`, run one
+  // unit once the page has been non-interactive for several turns so starters never starve.
+  deferredLowHeadroom = 0;
+  return 'fallback-one';
+}
+
 function runIdleTurn(deadline?: AskIdleDeadline): void {
   scheduledCancel = null;
   if (!hasScheduledWork()) {
@@ -315,6 +388,7 @@ function runIdleTurn(deadline?: AskIdleDeadline): void {
   }
   const now = nowMs();
   if (isInteractionActive(now)) {
+    deferredLowHeadroom = 0;
     if (!pointerHeld) {
       const quietRemaining = lastInputAtMs > -Infinity ? Math.max(SLICE_PAUSE_MS, INPUT_QUIET_MS - (now - lastInputAtMs)) : INPUT_QUIET_MS;
       scheduleNext(quietRemaining);
@@ -326,11 +400,12 @@ function runIdleTurn(deadline?: AskIdleDeadline): void {
   const remaining = hasDeadline ? deadline!.timeRemaining() : 50;
 
   if (!isAskWordReaderWarmV1()) {
-    if (hasDeadline && remaining < nextWarmHeadroomMs()) {
+    const decision = shouldDeferForHeadroom(hasDeadline, remaining, nextWarmHeadroomMs());
+    if (decision === 'defer') {
       scheduleNext(SLICE_PAUSE_MS);
       return;
     }
-    runAskWordReaderWarmupSliceV1(deadline);
+    runAskWordReaderWarmupSliceV1(decision === 'fallback-one' ? undefined : deadline, decision === 'fallback-one' ? 0 : SLICE_BUDGET_MS);
     if (hasScheduledWork()) scheduleNext(SLICE_PAUSE_MS);
     else detachInputListeners();
     return;
@@ -341,12 +416,11 @@ function runIdleTurn(deadline?: AskIdleDeadline): void {
     detachInputListeners();
     return;
   }
-  if (hasDeadline && remaining < task.headroomMs) {
+  if (shouldDeferForHeadroom(hasDeadline, remaining, task.headroomMs) === 'defer') {
     scheduleNext(SLICE_PAUSE_MS);
     return;
   }
-  const keepGoing = task.run();
-  if (!keepGoing) {
+  if (!task.run()) {
     const idx = postWarmTasks.indexOf(task);
     if (idx >= 0) postWarmTasks.splice(idx, 1);
   }
@@ -367,6 +441,12 @@ function scheduleNext(pauseMs: number): void {
   const inputWait = lastInputAtMs > -Infinity ? Math.max(0, INPUT_QUIET_MS - (now - lastInputAtMs)) : 0;
   const delay = Math.max(pauseMs, inputWait);
 
+  if (typeof requestIdleCallback !== 'function' || typeof cancelIdleCallback !== 'function') {
+    const timer = setTimeout(() => runIdleTurn({ didTimeout: false, timeRemaining: () => 50 }), delay);
+    scheduledCancel = () => clearTimeout(timer);
+    return;
+  }
+
   if (delay > 0) {
     const timer = setTimeout(() => {
       scheduledCancel = null;
@@ -377,14 +457,8 @@ function scheduleNext(pauseMs: number): void {
   }
 
   // No `{ timeout }` option: background warmup never forces execution at `timeRemaining() === 0`.
-  if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
-    const id = requestIdleCallback(runIdleTurn);
-    scheduledCancel = () => cancelIdleCallback(id);
-    return;
-  }
-
-  const timer = setTimeout(() => runIdleTurn({ didTimeout: false, timeRemaining: () => 50 }), SLICE_PAUSE_MS);
-  scheduledCancel = () => clearTimeout(timer);
+  const id = requestIdleCallback(runIdleTurn);
+  scheduledCancel = () => cancelIdleCallback(id);
 }
 
 /**
@@ -465,4 +539,5 @@ export function resetAskWordReaderWarmupForTests(): void {
   nextStep = 0;
   pointerHeld = false;
   lastInputAtMs = -Infinity;
+  deferredLowHeadroom = 0;
 }
