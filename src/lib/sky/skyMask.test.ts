@@ -719,6 +719,14 @@ describe('Sky moods', () => {
 
     const hidden = worked.layers.map((layer) => (layer.id === kept.groupId ? { ...layer, visible: false } : layer));
     expect(keptSkyMood({ ...worked, layers: hidden })).toBeNull();
+
+    // A legacy renamed Sky group without a choice-encoded horizon id still falls back to evening.
+    const legacy = first.layers.map((layer) => ({
+      ...layer,
+      name: layer.id === kept.groupId ? 'Custom Sky Group' : layer.name,
+      effects: layer.effects.map((node) => (node.area ? { ...node, area: { ...node.area, id: 'horizon-legacy' } } : node)),
+    }));
+    expect(keptSkyMood({ ...first, layers: legacy })?.choice.mood).toBe('evening');
   });
 
   it('recovers chosen sky sliders after reopening without the in-memory choice cache', () => {

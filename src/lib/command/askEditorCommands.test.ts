@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { askEditorCommands } from './askEditorCommands';
+import { askEditorCommands, sureCommands } from './askEditorCommands';
+import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { commandPaletteToolTitle } from './commandPaletteCore';
 import { commandAliasKeywords, isJpegRepairRequest } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
+import { searchPaletteCommands } from './commandPaletteSearch';
 
 // The words are matched against the menu commands MenuBar really registers, as the catalog pin records them.
 // Tools and crop presets come from their own registries below, under the ids Ask looks up.
@@ -371,5 +373,54 @@ describe('JPEG square repair phrases and tool fallback', () => {
     'pixelate this',
   ])('does not match ordinary object-removal or mosaic wording “%s” as JPEG repair', (words) => {
     expect(isJpegRepairRequest(words)).toBe(false);
+  });
+});
+
+describe('sky moods, room light casts, and search rankings', () => {
+  it.each([
+    'replace the gray sky with a clear blue sky',
+    'replace this gray sky with a clear blue sky',
+    'replace the dull sky with a clear blue sky',
+    'replace the overcast sky with a sunny sky',
+    'replace the washed out sky with a clear blue sky',
+    'replace the sky with a clear blue sky',
+    'replace the gray sky with a believable better one',
+    'make the dull sky brighter',
+    'make this gray sky clearer',
+  ])('routes natural sky improvement “%s” on device to Sky without engine fallback', (words) => {
+    expect(imageEngineFallbackKind(words)).toBeNull();
+    expect(sureCommands(commands, words).map(c => c.id)).toEqual(['editor.image.sky']);
+    expect(askEditorCommands(commands, words).map(c => c.id)).toEqual(['editor.image.sky']);
+  });
+
+  it.each([
+    'replace the gray sky with a starry night sky',
+    'replace the gray sky with fireworks',
+    'replace the gray sky with a galaxy',
+    'replace the sky with a sunset',
+  ])('keeps invented sky “%s” on the engine background fallback', (words) => {
+    expect(imageEngineFallbackKind(words)).toBe('background');
+    expect(sureCommands(commands, words)).toEqual([]);
+    expect(askEditorCommands(commands, words, true).map(c => c.id)).not.toContain('editor.image.sky');
+  });
+
+  it.each([
+    'remove the yellow cast from this photo',
+    'remove this yellow lamp light from the room',
+    'fix the yellow lamp light in this room',
+    'fix this blue light in the bathroom',
+    'fix the blue light in this bathroom',
+    'remove the yellow lamp light and make it look like daylight',
+  ])('routes room lamp-cast “%s” to Auto White Balance', (words) => {
+    expect(sureCommands(commands, words).map(c => c.id)).toEqual(['editor.image.auto-white-balance']);
+  });
+
+  it('includes Auto White Balance for yellow and ranks Print/Collage for a4 in palette search', () => {
+    const titleOf = (command: PaletteCommand) => command.title;
+    const collage: PaletteCommand = { id: 'editor.file.new-from-photos', title: 'New Collage from Photos', group: 'File', enabled: true, run: () => {} };
+    expect(searchPaletteCommands(commands, 'yellow', [], titleOf).matches.map(r => r.command.id)).toContain('editor.image.auto-white-balance');
+    expect(searchPaletteCommands([...commands, collage], 'a4', [], titleOf).matches.slice(0, 2).map(r => r.command.id)).toEqual(
+      ['editor.file.print', 'editor.file.new-from-photos'],
+    );
   });
 });

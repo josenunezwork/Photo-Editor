@@ -51,6 +51,47 @@ describe('Match Color', () => {
     expect(mean(seen, 0) - mean(seen, 2)).toBeLessThan(60);
   });
 
+  it('harmonizes strongly tinted rooms with opposite lighting toward the reference', () => {
+    const coolRoom = makeImage(24, 24, (x, y) => [104 + (x % 20), 136 + (y % 20), 188 + (x % 20), 255]);
+    const warmRoom = makeImage(24, 24, (x, y) => [186 + (x % 20), 138 + (y % 20), 74 + (x % 20), 255]);
+    const beforeDiff = mean(coolRoom, 0) - mean(coolRoom, 2);
+    const seen = matched(coolRoom, warmRoom);
+    const afterDiff = mean(seen, 0) - mean(seen, 2);
+    expect(afterDiff - beforeDiff).toBeGreaterThan(50);
+  });
+
+  it('keeps colorful scenes bounded, avoids over-shifting same-direction pairs, and preserves portrait skin warmth', () => {
+    const sample = (transfer: ReturnType<typeof createColorTransfer>, [r, g, b]: readonly [number, number, number]) => {
+      const out = new Float32Array(3);
+      transfer(r / 255, g / 255, b / 255, out, 0);
+      return [0, 1, 2].map(c => Math.round(linearToSrgbChannel(out[c]!) * 255)) as [number, number, number];
+    };
+
+    // Coastal scene (70% blue sea/sky, 20% neutral gray boat, 10% skin) matched to warm sunset keeps blue sky and neutral boat.
+    const coastal = makeImage(100, 10, (x) => (x < 70 ? [70, 130, 210, 255] : x < 90 ? [160, 160, 160, 255] : [205, 155, 130, 255]));
+    const sunset = makeImage(10, 10, () => [215, 125, 60, 255]);
+    const coastalTransfer = createColorTransfer(labStats(coastal.data, coastal.width, coastal.height), labStats(sunset.data, sunset.width, sunset.height));
+    const sea = sample(coastalTransfer, [70, 130, 210]);
+    const boat = sample(coastalTransfer, [160, 160, 160]);
+    expect(sea[2] - sea[0]).toBeGreaterThan(60);
+    expect(Math.abs(boat[0] - boat[2])).toBeLessThan(15);
+
+    // Same-direction pair (terracotta -> vivid orange) stays within the standard mood shift rather than dyeing grays.
+    const terracotta = makeImage(10, 10, () => [185, 125, 85, 255]);
+    const orange = makeImage(10, 10, () => [245, 95, 25, 255]);
+    const sameDir = createColorTransfer(labStats(terracotta.data, 10, 10), labStats(orange.data, 10, 10));
+    const gray = sample(sameDir, [140, 140, 140]);
+    expect(gray[0] - gray[2]).toBeLessThanOrEqual(25);
+
+    // Warm-room portrait matched to a cool room keeps skin warm (G - B > 10).
+    const warmPortrait = makeImage(100, 10, (x, y) => (x < 80 ? [186 + (x % 20), 138 + (y % 20), 74 + (x % 20), 255] : [205, 155, 130, 255]));
+    const coolRoom = makeImage(24, 24, (x, y) => [104 + (x % 20), 136 + (y % 20), 188 + (x % 20), 255]);
+    const portraitTransfer = createColorTransfer(labStats(warmPortrait.data, 100, 10), labStats(coolRoom.data, 24, 24));
+    const skin = sample(portraitTransfer, [205, 155, 130]);
+    expect(skin[0]).toBeGreaterThan(skin[1] + 25);
+    expect(skin[1]).toBeGreaterThan(skin[2] + 10);
+  });
+
   it('keeps a white studio ground white and skin warm even against a dark or cool reference', () => {
     // Upper half is pure white ground; lower half has warm skin pixels.
     const target = makeImage(32, 32, (x, y) => (y < 16 ? [255, 255, 255, 255] : [204 + (x % 9), 152 + (y % 7), 126 + (x % 5), 255]));

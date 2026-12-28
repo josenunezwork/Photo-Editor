@@ -6,7 +6,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { beginPlacedSet, frameForPlacedImage, notePlaced, placedSetStep } from '@/ui/canvas/hooks/placedSet';
 
 import { coveringPlacement, photoFramesInOrder, photoInFrame } from './photoFrame';
-import { LAYOUT_LEAST, LAYOUT_MOST, layoutsForCount, PHOTO_LAYOUTS, photoLayoutCells } from './photoLayouts';
+import { LAYOUT_LEAST, LAYOUT_MOST, layoutsForCount, PHOTO_LAYOUTS, photoLayoutCells, photoLayoutIn } from './photoLayouts';
 
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -28,6 +28,28 @@ describe('collage layouts', () => {
           if (next) expect(cell.y < next.y || (cell.y === next.y && cell.x <= next.x), layout.id).toBe(true);
         }
       }
+    }
+  });
+
+  it('frames portrait A4 with One over 2×2 while keeping One over four balanced on landscape canvases and recognizable', () => {
+    const portraitCells = photoLayoutCells('five-grid', { w: 2440, h: 3452 }, { gap: 49, margin: 49 });
+    expect(portraitCells).toHaveLength(5);
+    for (const cell of portraitCells.slice(1)) {
+      expect(cell.w / cell.h).toBeGreaterThan(1.1);
+    }
+    const landscapeCells = photoLayoutCells('five-top', { w: 3000, h: 2000 }, { gap: 40, margin: 40 });
+    expect(landscapeCells).toHaveLength(5);
+    for (const cell of landscapeCells.slice(1)) {
+      expect(cell.w / cell.h).toBeLessThan(1.5);
+    }
+
+    for (const [layoutId, canvas] of [['five-top', { w: 3000, h: 2000 }], ['five-grid', { w: 2440, h: 3452 }]] as const) {
+      const blank = createBlankDocument(canvas.w, canvas.h, 'Collage');
+      useEditorStore.getState().setDocument(blank, { dirty: false, startContext: 'blank-canvas' });
+      const cells = photoLayoutCells(layoutId, canvas, { gap: 40, margin: 40 });
+      expect(useEditorStore.getState().applyPhotoLayout({ background: '#ffffff', cells, line: null, radius: 0 }, blank.layers[0]!.id, `rec-${layoutId}`)).toBe(true);
+      expect(photoLayoutIn(useEditorStore.getState().document!)?.id).toBe(layoutId);
+      useEditorStore.getState().setDocument(null);
     }
   });
 });

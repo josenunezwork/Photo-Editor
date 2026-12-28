@@ -42,6 +42,7 @@ export const PHOTO_LAYOUTS: readonly PhotoLayout[] = [
   layout('five', 'Rows', 5, rows(2, 3)),
   layout('five-large', 'One and four', 5, large('across', 1, rows(2, 2))),
   layout('five-top', 'One over four', 5, large('down', 2, evenly('across', 4))),
+  layout('five-grid', 'One over 2×2', 5, large('down', 1, rows(2, 2))),
   layout('five-mosaic', 'Mosaic', 5, cols(2, 1, 2)),
   layout('six', 'Grid', 6, rows(3, 3)),
   layout('six-tall', 'Tall grid', 6, rows(2, 2, 2)),
