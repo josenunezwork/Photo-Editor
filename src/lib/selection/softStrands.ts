@@ -43,6 +43,8 @@ const DEPTH = { far: 3, even: 7, uneven: 11, same: 1.6, slack: 8, haze: 0.6, kno
 const PATCH = { around: 3, out: 0.5, most: 0.5, line: 1.5 };
 /** A gap deeper inside than the open band: at most so much of the thing's color, so far off the line between the two colors, and opened with so many pixels round it. */
 const GAP = { mix: 0.6, off: 0.12, wide: 2 };
+/** Glints in the thing itself: from `from` to `to` inside, shares of the photo's longer side, a pixel is whole although its color says less, by `much` times how far the hair's own color goes to and fro. */
+const GLINT = { much: 3, from: 0.01, to: 0.022, plain: 0.1, most: 0.2 };
 /** The solver: `prior` is the weight of each pixel's own first guess, `steps` those of the coarse, middle and full size; `crisp` and `marks` (`known` where hair is known, `most` in all) clear what is hardly there, `smooth`, `edge` and `own` hold the strands' own color together. */
 const SOLVE = { epsilon: 2e-6, prior: 0.2, steps: [60, 16, 6], tile: 1024, overlap: 48, slack: 2e-4, off: 0.12, far: 0.0004, clear: 0.25, floor: 0.15, crisp: 0.04, joined: 0.08, marks: 0.02, known: 0.03, most: 0.15, smooth: 5e-3, edge: 0.1, own: 0.2 };
 
@@ -536,7 +538,7 @@ function solved({ by, data, h, w }: Rim, zone: Uint8Array, prior: Float32Array, 
 export function keepStrands(mask: Uint8Array, photo: Photo, hair: HairMap | null = null): Uint8Array {
   const rim = findRim(mask, photo, hair ? 'person' : 'photo', hair);
   if (!rim) return mask;
-  const { by, h, left, much, top, w } = rim, { data, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), { lines, share } = solved(rim, zone, prior, trust), out = mask.slice();
+  const { by, h, left, long, much, top, w } = rim, { data, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), { lines, share } = solved(rim, zone, prior, trust), out = mask.slice();
   const joined = joinedTo(zone, share, w, h), off = (1 - 1 / by) / 2, patches = hair ? patchesOf(rim, zone, share) : null;
   eachHairy(rim, (x, y) => {
     const sx = x / by, sy = y / by, k = (sy | 0) * w + (sx | 0), part = smoothly(rim, much, sx + 0.5 / by, sy + 0.5 / by);
@@ -545,10 +547,17 @@ export function keepStrands(mask: Uint8Array, photo: Photo, hair: HairMap | null
     let own = joined[k] ? share[k]! : 0;
     if (lines && zone[k] === OPEN) own = !joined[k] ? 0 : readLine(lines, w, h, sx - off, sy - off, EVEN[data[p]!]!, EVEN[data[p + 1]!]!, EVEN[data[p + 2]!]!);
     // A ground that is not quite calm has marks of its own, which are no hair.
-    const rough = Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), none = SOLVE.crisp + (hair ? Math.min(SOLVE.most, SOLVE.known * rough) : SOLVE.marks * rough) + (patches ? patches[k]! : 0), value = clamp((own - none) / (1 - none - SOLVE.crisp)) * 255;
+    const rough = Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), none = SOLVE.crisp + (hair ? Math.min(SOLVE.most, SOLVE.known * rough) : SOLVE.marks * rough) + (patches ? patches[k]! : 0), deep = hair ? ramp(rim.inside[k]!, GLINT.from * long, GLINT.to * long) : 0, full = SOLVE.crisp + (deep && GLINT.much * deep * glints(rim, sx, sy)), value = clamp((own - none) / Math.max(0.1, 1 - none - full)) * 255;
     out[i] = Math.round(mask[i]! + (value - mask[i]!) * part);
   });
   return out;
+}
+
+/** How far the thing's own color goes to and fro, as a share of what lies between it and the ground, beyond what `plain` hair has. */
+function glints(rim: Rim, x: number, y: number): number {
+  const { ground, thing } = rim, at = (cells: Float32Array, c: number) => smoothly(rim, cells, x, y, 5, c);
+  const between = Math.hypot(at(thing, 1) - at(ground, 1), at(thing, 2) - at(ground, 2), at(thing, 3) - at(ground, 3));
+  return Math.min(GLINT.most, Math.max(0, at(thing, 4) / Math.max(40, between) - GLINT.plain));
 }
 
 /** Per pixel the faint share that a wide, even patch away from the thing has: a hair is thin, so that is a mark of the ground. */
