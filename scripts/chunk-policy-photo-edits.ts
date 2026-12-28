@@ -225,6 +225,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ground-around': ['src/lib/selection/betweenCells.ts', 'src/lib/selection/groundAround.ts', 'src/lib/selection/piecesBeside.ts'],
   // Loose hair strand by strand. The finder's edge and the color of a cut-out's edge read it, and neither needs the other.
   'menu-rare-soft-strands': ['src/lib/selection/softStrands.ts'],
+  // The shadow a thing throws, looked for once something other than a person is found.
+  'menu-rare-thrown-shade': ['src/lib/selection/thrownShade.ts'],
   // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
   'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts', 'src/lib/pixelOps/photoSoftnessSquares.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
