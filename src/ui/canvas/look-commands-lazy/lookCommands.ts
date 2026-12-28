@@ -24,7 +24,7 @@ const COPY = {
   noCanvas: 'The photo cannot be read right now. Run the command again in a moment.',
   failed: 'That did not work. The photo is as it was.',
   compare: 'Before/After compare is on. Run editor.view.toggle-before-after-compare, then this command again.',
-  noSubject: 'The app cannot tell what the subject is. Select it first, for example with editor.select.color-range on the background and then editor.select.invert.',
+  noSubject: 'The app cannot tell what the subject is. Select it first: editor.select.subject with a box close around it, or editor.select.parts by its numbers.',
   selectThing: 'Nothing is selected. Select the thing first, for example with editor.select.color-range, then run this command again.',
   notAThing: 'The selection is the surroundings and not a thing in them. Run editor.select.invert, or select less.',
   face: 'The selection holds a face. Faces and skin are never changed. Select only the thing.',
@@ -177,6 +177,13 @@ async function selectParts({ port, renderer, signal, source, values }: Job): Pro
   applySelection(found.selection, values.mode as SelectionCombineMode, 'Select parts');
   port.markDirty();
   return { note: found.note, ...(found.picture ? { picture: found.picture } : {}) };
+}
+
+async function moveThing({ signal, source, values }: Job): Promise<Made> {
+  const { moveSelectedThing } = await import('@/ui/canvas/move-thing-lazy/moveSelectedThing');
+  const moved = await moveSelectedThing(source, { x: values.right as number, y: values.down as number }, signal);
+  if ('wrong' in moved) throw new Refusal(moved.wrong);
+  return moved;
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
@@ -368,6 +375,7 @@ const RUN = {
   'change-words': changeWords,
   'learn-from-pair': learnFromPair,
   'match-color': matchColor,
+  'move-thing': moveThing,
   'photo-map': photoMap,
   'quiet-a-thing': quietThing,
   'recover-detail': recoverDetail,

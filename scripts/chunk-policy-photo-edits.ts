@@ -187,6 +187,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-move-thing': [
     'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
     'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/moveSelectedThing.ts',
   ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
