@@ -158,7 +158,10 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     onOpenChange={open => { if (!open) onClose(); }} initialFocusRef={top}
     surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]" surfaceClassName="max-h-[min(800px,calc(100vh-64px))]"
     footer={<div className="flex w-full items-center justify-between gap-4">
-      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote, everythingNote].filter(Boolean).join(' ') : ''}</p>
+      {openGroups.length && !choosing ? blocked ? <p className="min-w-0 text-[12px] text-secondary">{blocked}</p> : <div className="min-w-0 grid gap-0.5 text-[12px]">
+        {everythingNote ? <p className="text-primary">{everythingNote}</p> : null}
+        <p className="text-secondary">{[everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote].filter(Boolean).join(' ')}</p>
+      </div> : <span />}
       <div className="flex shrink-0 items-center gap-2">
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.close}</button>
         {everything && !choosing ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked !== null} title={blocked ?? undefined}

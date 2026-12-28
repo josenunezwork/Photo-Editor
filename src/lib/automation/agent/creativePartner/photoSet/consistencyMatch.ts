@@ -289,15 +289,16 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
     if (measurement.kind === 'scene') { leftOut.push({ refId, kind: 'scene' }); continue; }
     const { operations, fill, unable, keptColor } = changeFor(refId, measurement);
     if (unable) leftOut.push({ refId, kind: unable });
+    const cropped = !unable && wants.has('size') && measurement.cropped && normals.fill !== null;
     if (!operations.length && !fill) {
-      if (!unable && wants.has('size') && measurement.cropped && normals.fill !== null) leftOut.push({ refId, kind: 'cropped' });
+      if (cropped) leftOut.push({ refId, kind: 'cropped' });
       continue;
     }
     if (changed.length < most) {
       if (operations.length) photoOperations[refId] = { sourceKey, operations };
       if (fill) photoFills[refId] = fill;
       if (keptColor) leftOut.push({ refId, kind: 'product-color' });
-      if (!unable && wants.has('size') && measurement.cropped && normals.fill !== null) leftOut.push({ refId, kind: 'cropped' });
+      if (cropped) leftOut.push({ refId, kind: 'cropped' });
     }
     changed.push(refId);
   }
