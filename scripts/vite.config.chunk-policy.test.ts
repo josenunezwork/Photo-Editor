@@ -1747,6 +1747,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoSoftnessSquares.ts': ['menu-rare-photo-softness', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],

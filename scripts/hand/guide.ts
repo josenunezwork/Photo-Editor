@@ -56,6 +56,7 @@ select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,
 
 Not with strokes
 Blur behind a thing, move it, "like this pair": docs/AUTOMATION.md. A folder, white ground, an exact size: docs/BATCH_TOOLS.md.
+Which photos of a folder are blurred, crooked, dark or cut off: npm run photos:check -- --in DIR
 
 Which stroke for what
 Stain without a number: heal, area.

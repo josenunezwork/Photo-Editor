@@ -226,7 +226,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Loose hair strand by strand. The finder's edge and the color of a cut-out's edge read it, and neither needs the other.
   'menu-rare-soft-strands': ['src/lib/selection/softStrands.ts'],
   // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
-  'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
+  'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts', 'src/lib/pixelOps/photoSoftnessSquares.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
   'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.

@@ -7,6 +7,7 @@ import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { BLUR_UNDONE_BY, blurFromSteps, blurInSteps, PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
 import type { PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { FoundBlur } from '@/lib/shell/recoverDetailState';
 import { recordAppliedRecoverDetail } from '@/lib/shell/repeatLastFilter';
@@ -29,7 +30,7 @@ import {
   commitBoundedRegionPixelOpTransaction,
 } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
-import { readLayerSoftness, SMALL_EDGE, type readSoftnessInWorker } from '@/ui/canvas/pixelOps/photoSoftnessParts';
+import { readLayerSoftness, type readSoftnessInWorker } from '@/ui/canvas/pixelOps/photoSoftnessParts';
 import { prepareLayerExchange } from '@/ui/canvas/pixelOps/preparedLayerExchange';
 import {
   createCompatibleRegionTileDiffCommandParts,
