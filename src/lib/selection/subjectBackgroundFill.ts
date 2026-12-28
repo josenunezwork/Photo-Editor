@@ -1,3 +1,4 @@
+import { findSoftOpenings } from './softOpening';
 import { encodeLinear as encodeLinearExact, linearRgbToLab, SRGB8_TO_LINEAR as SRGB8_TO_LINEAR_TABLE, srgb8ToLab } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import {
@@ -1922,13 +1923,15 @@ function searchEnclosedBackdrop(input: {
     if (i >= ww && dist[i - ww] === 255) { dist[i - ww] = next; label[i - ww] = l; queue[tail++] = i - ww; }
     if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
-  const verdict = judgeBackdropPatches({ w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size });
+  const patches = { w: ww, h: wn / ww, threshold, productArea, reach, diff, label, dist, queue, tail, seeds, ring, open, product, size };
+  const verdict = judgeBackdropPatches(patches);
   if (input.shows) leaveStitches(verdict, size, PATCH_SMALL_GAP, PATCH_PRODUCT);
   if (input.outlineFound) {
     const sure = new Int32Array(labels + 1);
     for (let i = 0; i < wn; i += 1) if (dist[i] === 0) sure[label[i]!]! += subjectAlpha[(Math.floor(i / ww) + wy0) * width + i % ww + wx0]! >= FOUND_SURE ? 1 : -1;
     for (let l = 1; l <= labels; l += 1) if (sure[l]! > 0) verdict[l] = PATCH_PRODUCT;
   }
+  for (const l of findSoftOpenings(patches, patch => verdict[patch] !== PATCH_PRODUCT)) verdict[l] = PATCH_DOUBT;
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
