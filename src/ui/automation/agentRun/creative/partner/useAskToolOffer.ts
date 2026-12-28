@@ -53,7 +53,7 @@ export function retouchOrFallbackTools(commands: readonly PaletteCommand[], word
 
 /** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
 export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
-  return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;
+  return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.leftAsIs;
 }
 
 /** "Put the stranger back" names a step. Where none answers to the name, Undo would take back another one. */

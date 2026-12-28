@@ -74,6 +74,12 @@ export function readNamedTakeBack(sentence: string): NamedTakeBack | null {
   return null;
 }
 
+/** "Put the old background back": only a step can have changed it, so it is never a wish for a new one. */
+export function namesOldBackground(sentence: string): string | null {
+  const named = readNamedTakeBack(sentence);
+  return named?.brings && /^the (?:old|original|previous|first|former|real) (?:background|backdrop|sky)$/u.test(named.said) ? named.said.replace(/^the \S+ /u, '') : null;
+}
+
 /** "The old blue background" is about the background, "the man with the umbrella" about the man. */
 function headOf(thing: string): string | null {
   const words = wordsOf(thing), end = words.findIndex((word, at) => at > 0 && COMPANY.test(word));
@@ -139,6 +145,9 @@ function listSteps(steps: readonly NamedStep[]): string {
 export const NAMED_TAKE_BACK_COPY = Object.freeze({
   alsoTakesBack: ({ said, brings }: NamedTakeBack, above: readonly NamedStep[]) => `${brings ? `Going back to ${said}` : `Undoing ${said}`} also takes back ${listSteps(above)}.`,
   theDraft: 'the draft',
+  /** One wish of a draft goes, and the others stay in it. */
+  leftDraft: ({ said, brings }: NamedTakeBack, stays: readonly string[]) => `${brings ? `Back to ${said}` : `Took back ${said}`}. Still in the draft: ${stays.join(', ')}.`,
+  noStepFor: (thing: string) => `There is no step to take back for the ${thing}.`,
   goBack: 'Go Back',
   tookBack: (steps: readonly NamedStep[]) => `Took back ${listSteps(steps)}.`,
 });

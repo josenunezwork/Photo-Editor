@@ -112,7 +112,7 @@ export function recoveryReviewSelectionLabel(summary: string, age: string, mayMi
 export const RECOVERY_REVIEW_COPY = {
   label: RECOVERY_REVIEW_LABEL,
   intro: 'Restore a recovery copy to continue a document from an earlier session. A restore brings back visible pixels, masks and the active selection.',
-  subtitle: 'Bring back work from an earlier session.',
+  subtitle: 'Bring back work from an earlier session, without its Undo steps.',
   about: 'How it works',
   aboutFacts: [
     'A photo opened in 16 bits comes back in 16 when its recovery copy had room; any other comes back at 8 bits per channel.',
@@ -146,19 +146,12 @@ export const RECOVERY_REVIEW_COPY = {
  * A browser download request can leave a recovery copy available. Restore opens the review
  * or restores a single recovery copy directly. Not Now hides the notice for this session.
  */
-const RESTORE_NOTE = 'Restore opens it in the editor; undo history starts empty.';
+const RESTORE_NOTE = 'Restore brings back the photo, not its Undo steps.';
 
 export const RECOVERY_STARTUP_NOTICE_COPY = {
-  waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
+  waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session. Restore brings back the photos, not their Undo steps.',
   single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age === NO_TIME ? 'an earlier session' : age}. ${RESTORE_NOTE}`
     + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
-  /**
-   * The sentence the single-copy message ends with. The Hub's banner shows the message without it
-   * and moves the same statement onto Restore as `restoreHint`; the editor toast, which has no
-   * tooltip, keeps the sentence in the message.
-   */
-  restoreNote: RESTORE_NOTE,
-  restoreHint: 'Opens it in the editor. Undo history starts empty.',
   /** Several copies, some written after their document was saved. */
   newerCopies: 'Some have edits made after your last save.',
   olderCopy: olderRecoveryCopy,

@@ -107,6 +107,17 @@ describe('everyday names for text layers on the page', () => {
     expect(offers("it's spelled Katherine", none)).toEqual([]);
   });
 
+  it('puts words that are there already in small letters or capitals', () => {
+    const doc = createDocument({ name: 'Photo', width: 1000, height: 1000, activeLayerId: 'photo', layers: [layer('photo', 'Photo', 1000), textLayer('t1', 'Text 1', 'Fresh Coffee')] });
+    for (const [wish, content] of [['make it lowercase', 'fresh coffee'], ['make the title all lowercase', 'fresh coffee'], ['no capitals please', 'fresh coffee'],
+      ['all caps', 'FRESH COFFEE'], ['put the words in capital letters', 'FRESH COFFEE'], ['make the text uppercase', 'FRESH COFFEE']] as const) {
+      expect(offers(wish, doc).map(({ layerId }) => layerId), wish).toEqual(['t1']);
+      expect(readTextLayerValues(doc, 't1', wish), wish).toMatchObject({ textPatch: { content } });
+    }
+    expect(readTextLayerValues(doc, 't1', 'make the words small')?.textPatch?.content).toBeUndefined();
+    expect(readTextLayerValues(doc, 't1', 'use small caps')?.textPatch?.content).toBeUndefined();
+  });
+
   it('treats "bigger" right after words were put on as the words, and keeps everything else on one-step Undo', () => {
     const doc = createDocument({
       name: 'Photo', width: 1000, height: 1000, activeLayerId: 't1',

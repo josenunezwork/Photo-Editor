@@ -370,7 +370,7 @@ for the image engine.
 | `src/ui/canvas/pixelOps/`, `snapshot/`, `segmentation-lazy/` | Filters and fills; copies of the picture; finding objects |
 | `src/ui/canvas/agent/`, `src/ui/canvas/agent/partner/`, `src/ui/canvas/agent/generalImage/` | Where the edits of Ask and of the engine reach the canvas |
 | `src/ui/creativeStudio/`, `src/ui/canvas/creativeStudio/` | Creative Studio and its way onto the canvas |
-| `hub/`, `whatsNew/`, `src/ui/hosted/` | Start page, What's New, sign-in and backup |
+| `hub/`, `whatsNew/`, `manual/`, `src/ui/hosted/` | Start page, What's New, the manual in the app, sign-in and backup |
 | `projects/` | The project page and the full-size view for picking photos |
 | `home-lazy/`, `overview-lazy/`, `products-lazy/`, `families-lazy/` | The long list of projects, the line of steps, product data, groups of one product |
 | `duplicates-lazy/`, `consistency/`, `src/ui/projects/organization-lazy/`, `project-methods-lazy/` | Copies, photos that do not match, subsets and replacing, saved looks |
