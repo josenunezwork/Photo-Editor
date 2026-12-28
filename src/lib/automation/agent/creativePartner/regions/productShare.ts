@@ -28,6 +28,8 @@ const CORNER = 24;
 const STRIP = 0.08;
 /** Where such a line can be, as a part of the product's height, and how far its color may lie from the paper's. */
 const CONTACT = 0.93, CONTACT_COLOR = 0.024;
+/** The largest such scrap, as a part of the product. */
+const SCRAP = 0.05;
 /** The least such opening, as a part of the photo: smaller ones are pale parts as often. */
 const OPENING = 0.008;
 /** Half the widest gap in an outline, in pixels. */
@@ -169,7 +171,14 @@ export function productShare({ width, height, data }: Pixels, { surface, product
     else if (soft[i] && (color > 0 || hasStrip || high(i) > 0.5)) { share[i] = 0; sure[i] = 0.06 + 0.5 * color * (1 - ramp(off[i]!, near[k]! * 0.6, near[k]!)); }
     else sure[i] = 0.004 + 0.05 * (1 - color) + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
   }
-  return settled(share, sure, between, width, height);
+  const found = settled(share, sure, between, width, height);
+  // A scrap beside the product, or a thread that hangs on it, with no color of its own lies along a shadow's hard edge.
+  const plain = (list: readonly number[], most: number) => rank(list.map(i => off[i]!), 0.5) < most, drop = (list: readonly number[]) => { for (const i of list) found[i] = 0; };
+  const pieces = regions(i => found[i]! > 0.3, every, width, count).sort((one, other) => other.length - one.length);
+  for (const list of pieces.slice(1)) if (list.length < pieces[0]!.length * SCRAP && plain(list, CONTACT_COLOR * 2)) drop(list);
+  const around = widened(Uint8Array.from(found, part => part > 0.3 ? 0 : 1), 2, width, height), body = widened(around.map(on => on ? 0 : 1), GAP, width, height);
+  for (const list of regions(i => found[i]! > 0.02 && !body[i], every, width, count)) if (list.length > 7 && plain(list, CONTACT_COLOR)) drop(list);
+  return found;
 }
 
 /** `product` without what reaches the side of the frame as a thin strip: the line where a wall meets the floor, a shadow. */
