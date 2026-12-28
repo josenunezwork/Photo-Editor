@@ -128,6 +128,8 @@ Ask tells you when it cannot do something, and does not do something else instea
   When two or three tools could be meant, Ask shows them side by side, the likeliest first.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
+  In a message with several wishes Ask does the others first and asks "Where is the marble? Tap it.": one tap on the
+  photo, or the number of a thing, adds that wish to the same draft, and **Skip** leaves it out.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
