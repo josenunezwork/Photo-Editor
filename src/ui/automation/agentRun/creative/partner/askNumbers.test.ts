@@ -10,7 +10,7 @@ describe('Ask numbers the places it finds', () => {
   ])('%s', (words, fault) => { expect(placeNamed(words)).toBe(fault); });
   it.each([
     'make it warmer', 'keep the stain', 'take out the stain and make it warmer', 'make her face darker', 'remove the shadow', 'add a drop shadow to the text', 'remove the spot on her nose',
-    'add a stain on the table', 'the stained glass is too dark', 'remove the stains from every photo', 'remove the watermark', 'put a mark on the wall', 'brighten the photo', 'no shadows please', 'start from scratch', 'remove the scratch on her cheek', 'make the hair on her head darker',
+    'add a stain on the table', 'the stained glass is too dark', 'remove the stains from every photo', 'remove the watermark', 'put a mark on the wall', 'brighten the photo', 'no shadows please', 'start from scratch', 'remove the scratches', 'remove the scratch on her cheek', 'make the hair on her head darker',
   ])('leaves alone: %s', (words) => { expect(placeNamed(words)).toBeNull(); });
   it('hears where the light comes from', () => {
     expect(lightSaid('The cup floats. The light comes from the left.')).toBe('left');
