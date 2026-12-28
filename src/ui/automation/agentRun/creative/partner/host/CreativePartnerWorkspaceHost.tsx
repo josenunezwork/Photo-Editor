@@ -3,7 +3,7 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
+import { askPerspectiveServedOnDevice, perspectiveRequestForCardOrEngine } from './askPerspectiveFaceRoute';
 import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
@@ -2467,7 +2467,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return onInput(input, scopeSettled, expectedSession);
     };
     const canvas = actions?.generalImage;
-    const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
+    const perspective = input.type === 'submit' ? perspectiveRequestForCardOrEngine(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))

@@ -82,11 +82,11 @@ import {
   type CreativeAssignmentSubjectBoundsV1,
   type SquareCropChoiceV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { straightenProposalForCompilerV1, straightenProposalFromAutoLevelV1, withMeasuredStraightenTipV1 } from '@/lib/automation/agent/creativePartner/straightenTip';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { proposeSureAutoLevel } from '@/tools/surePerspective';
 import { straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
-import { proposeStraightenForDocument } from '@/tools/cropGeometry';
-import { cropOutputRect } from '@/tools/cropGeometry';
+import { canApplyCropTip, cropOutputRect, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -728,7 +728,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return proposeSureAutoLevel(tiltSample);
       });
-      return proposal ? { confident: true, angleMillidegrees: straightenTenths(proposal.angle) * 100 } : { confident: false };
+      return straightenProposalFromAutoLevelV1(proposal, straightenTenths, (angle, tip) => canApplyCropTip(live.document, angle, tip));
     } catch { return { confident: false }; }
   };
   /** The message being read. A step of it is no vague request of its own: “clean it up” beside “make it warmer” is part of a specific one. */
@@ -1654,13 +1654,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ...(request.attempt.origin === 'local' && markedAreaRegion && markedMask
               && editWords.some(words => readCropToAreaIntentV1(words, true) || readsCreativeAssignmentAreaPixelateV1(words))
               ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
-            straightenProposal, stepOffset });
+            straightenProposal: straightenProposalForCompilerV1(straightenProposal), stepOffset });
         const back = request.attempt.origin === 'local' && editWords[0]
           ? creativeAssignmentContextualFollowUpV1(editWords[0], { ...unmasked, graph: interpretGraph, scope: interpretScope, conversation })?.kind : undefined;
         const step = back === 'undo' ? conversation?.lastStep?.before : back === 'first' ? conversation?.firstStep?.after : null;
         // Taking a change back is about the draft alone: a kept look shown there would pass for one of its own.
         const keptLooks = request.attempt.origin === 'local' && back !== 'undo' && back !== 'first' && back !== 'reset' && !editWords.some(namesCreativeAssignmentChangeToUndoV1) ? adapter?.readKeptLooks?.() ?? [] : [];
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
+        if (interpreted.code === 'interpreted') interpreted = withMeasuredStraightenTipV1(interpreted, straightenProposal);
         if (step) interpreted = withStepIdsV1(interpreted, step);
         // Not for a part the person named: that may lie in shade in a bright photo.
         if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && askedForLightItHas(request.text,
@@ -2829,12 +2830,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const curRect = cropRectFromOperationV1(source, curCrop);
       const straightenOp = draft.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
       const angle = straightenOp?.kind === 'straighten' ? (straightenOp.angleMillidegrees * Math.PI) / 180_000 : 0;
-      const clamped = cropOutputRect(
-        { x: position.x, y: position.y, w: curRect.w, h: curRect.h },
-        source,
-        angle,
-        true,
-      );
+      const rawTip = straightenOp?.kind === 'straighten' ? ((straightenOp.tipMillidegrees ?? 0) * Math.PI) / 180_000 : 0;
+      const liveDoc = rawTip !== 0 ? read()?.document ?? null : null;
+      const tip = rawTip !== 0 && liveDoc && canApplyCropTip(liveDoc, angle, rawTip) ? rawTip : 0;
+      const clamped = cropOutputRect({ x: position.x, y: position.y, w: curRect.w, h: curRect.h }, source, angle, true, tip);
       const nextCrop = { ...cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight),
         ...cropOutputForV1(clamped, curCrop) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;

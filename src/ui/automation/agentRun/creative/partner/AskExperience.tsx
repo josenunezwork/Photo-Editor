@@ -1401,13 +1401,13 @@ export function AskExperience(props: AskExperienceProps) {
   // The adapter shows the draft from the same answer: no frame means the draft is already cropped.
   const draftCrop = draftOnPhoto && view.currentDraft ? creativeAssignmentDraftCropFrameV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
-  const draftStraightenAngle = draftStraightenOp?.kind === 'straighten' ? draftStraightenOp.angleMillidegrees : 0;
+  const [draftStraightenAngle, draftStraightenTip] = draftStraightenOp?.kind === 'straighten' ? [draftStraightenOp.angleMillidegrees, draftStraightenOp.tipMillidegrees ?? 0] : [0, 0];
   const spotlight = !showProgressive && view.presentation === 'exact-draft' && displayedFrame?.quality === 'exact'
     && displayedFrame.branchId === currentDraft?.branchId && displayedFrame.graphDigest === currentDraft.graphDigest
-    && photo?.captureSpotlight && !draftCrop && !draftStraightenAngle && !orderedCreativeAssignmentFrameV1(currentDraft.graph)
+    && photo?.captureSpotlight && !draftCrop && !draftStraightenAngle && !draftStraightenTip && !orderedCreativeAssignmentFrameV1(currentDraft.graph)
     && (currentDraft.graph.protection || currentDraft.graph.operations.some(op => op.kind === 'mark-removal' || op.scope.kind === 'region'))
     ? { frameId: displayedFrame.frameId, capture: photo.captureSpotlight } : undefined;
-  const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
+  const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && (draftStraightenAngle !== 0 || draftStraightenTip !== 0) && view.currentDraft?.graph.operations.length === 1;
   // Try Again resends a discarded turn's words only where the failure retry would: never Keep, project or review words.
   const discardedTurn = !setReviewOpen && !taskWorkspaceActive && latestMessage?.discarded === true && view.currentDraft === null && viewSettled
     && latestWords.trim().length > 0 && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
@@ -2074,12 +2074,12 @@ export function AskExperience(props: AskExperienceProps) {
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft
-            ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
+            ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} tipMillidegrees={draftStraightenTip} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
             : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef} shareRedoShortcut={canShareRedoShortcut}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
-      {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
+      {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle} tipMillidegrees={draftStraightenTip}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
         holding={holding} onReposition={photo?.onRepositionCrop} /></Suspense> : null}
       {hadDraft.current || photo && presentation === 'column' && !taskWorkspaceActive ? <Suspense fallback={null}><AskBeforePreview
