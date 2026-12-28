@@ -194,11 +194,11 @@ export function placeWordsOnCalmPhoto(
   if (!(maxScale > 0)) return null;
 
   // Keep headlines readable at phone size instead of crushing them to micro-type; never lock scale above 82% of
-  // maxScale so wide text still has room to step off a face, and prefer a photo-tinted soft shade over micro-type.
+  // maxScale so wide text still has room to step off a face or peak, and prefer a photo-tinted soft shade over micro-type.
   const shortTo = Math.min(to.width, to.height);
   const sourceFont = sourceFontSizeOf(words, document, box.h * 0.5);
-  const minFontInTarget = Math.max(shortTo * 0.042, to.width * 0.032);
-  const minReadableScale = Math.min(maxScale * 0.82, Math.max(maxScale * 0.58, minFontInTarget / Math.max(1, sourceFont)));
+  const minFontInTarget = Math.max(shortTo * 0.042, to.width * 0.025);
+  const minReadableScale = Math.min(maxScale * 0.82, Math.max(maxScale * 0.52, minFontInTarget / Math.max(1, sourceFont)));
 
   // Score each crop by how much of the main subject and faces stays visible in the target frame.
   const scoredPhotos = photos.map(({ cost, map }) => {
@@ -218,7 +218,10 @@ export function placeWordsOnCalmPhoto(
       for (const piece of part) if (hasWords(piece)) wordMappings.push({ piece, map });
     }
     if (wordMappings.length === 0) return;
+    // Pick the single best crop for this placement first so 17 crops of one spot never evict calmer spots before ink scoring.
+    let bestForSpot: { readonly score: number; readonly places: readonly Place[]; readonly photo: LayerSetMap; readonly letters: readonly Letters[] } | null = null;
     for (const { cropCost, map: photo } of scoredPhotos) {
+      if (bestForSpot && baseGain - cropCost <= bestForSpot.score) continue;
       if (topCandidates.length >= 24 && baseGain - cropCost <= floorScore) continue;
       const letters: Letters[] = wordMappings.map(({ map, piece }) => {
         const boxOnCanvas = mapped(piece.box, map);
@@ -227,13 +230,16 @@ export function placeWordsOnCalmPhoto(
       const face = faceOverlap(calm, letters);
       const subj = subjectOverlap(calm, letters);
       const groundPenalty = groundCost(calm, letters);
-      const score = baseGain - cropCost - face * 45 - Math.sqrt(subj) * 3.8 - groundPenalty * 1.1;
-      if (topCandidates.length < 24 || score > floorScore) {
-        topCandidates.push({ score, places, photo, letters });
-        topCandidates.sort((a, b) => b.score - a.score);
-        if (topCandidates.length > 24) topCandidates.pop();
-        floorScore = topCandidates[topCandidates.length - 1]!.score;
+      const score = baseGain - cropCost - face * 45 - Math.sqrt(subj) * 3.8 - groundPenalty * 1.8;
+      if (!bestForSpot || score > bestForSpot.score) {
+        bestForSpot = { score, places, photo, letters };
       }
+    }
+    if (bestForSpot && (topCandidates.length < 24 || bestForSpot.score > floorScore)) {
+      topCandidates.push(bestForSpot);
+      topCandidates.sort((a, b) => b.score - a.score);
+      if (topCandidates.length > 24) topCandidates.pop();
+      floorScore = topCandidates[topCandidates.length - 1]!.score;
     }
   };
 
@@ -250,11 +256,11 @@ export function placeWordsOnCalmPhoto(
     if (scales.length === 0) scales.push(maxScale);
 
     for (const scale of scales) {
-      const sizeCost = 1.5 * Math.abs(Math.log(Math.max(1e-4, scale / maxScale)));
+      const sizeCost = 1.35 * Math.abs(Math.log(Math.max(1e-4, scale / maxScale)));
       for (const x of xs) {
         for (const y of ys) {
           const map = placedAt(box, scale, room.x + (room.w - box.w * scale) * x, room.y + (room.h - box.h * scale) * y);
-          const moveCost = 0.32 * Math.hypot(x - was.x, (y - was.y) * 0.6) + (x === was.x ? 0 : offMargin * 0.4);
+          const moveCost = 0.2 * Math.hypot(x - was.x, (y - was.y) * 0.6) + (x === was.x ? 0 : offMargin * 0.4);
           evaluatePlaces([[pieces, map]], -sizeCost - moveCost);
         }
       }
@@ -399,35 +405,30 @@ export function restyleWordsForAnotherSize(
   }
 
   const updated = new Map<number, Layer>();
+  const applyInkAndShade = (entry: TextEntry, nextColor: string, rawShade: ReadableText | null, groupVeil: number) => {
+    const shade: ReadableText | null = rawShade
+      ? { strength: Math.max(rawShade.strength, readableStrengthFor(Math.min(1, groupVeil * 1.75))), ...(rawShade.color ? { color: rawShade.color } : {}) }
+      : null;
+    const nextText = nextColor !== entry.layer.text!.color ? { ...entry.layer.text!, color: nextColor } : entry.layer.text!;
+    const nextStyles = stylesWithReadableText(entry.layer.styles, nextText, shade, entry.scale);
+    const stylesChanged = nextStyles.length !== entry.layer.styles.length
+      || !nextStyles.every((s, i) => s.type === entry.layer.styles[i]?.type && s.params.readable === entry.layer.styles[i]?.params.readable && s.params.color === entry.layer.styles[i]?.params.color);
+    if (nextText !== entry.layer.text || stylesChanged) {
+      updated.set(entry.index, { ...entry.layer, text: nextText, styles: nextStyles });
+    }
+  };
   for (const group of groups) {
     const autoEntries = group.filter((entry) => entry.canAutoInk);
     const fixedEntries = group.filter((entry) => !entry.canAutoInk);
     if (autoEntries.length > 0) {
       const ink = inkForWords(calm, autoEntries.map((entry) => entry.letters), null);
       for (const [at, entry] of autoEntries.entries()) {
-        const rawShade = ink.shades[at] ?? null;
-        const shade: ReadableText | null = rawShade
-          ? { strength: readableStrengthFor(Math.min(1, ink.veil * 1.95)), ...(rawShade.color ? { color: rawShade.color } : {}) }
-          : null;
-        const nextText = ink.color !== entry.layer.text!.color ? { ...entry.layer.text!, color: ink.color } : entry.layer.text!;
-        const nextStyles = stylesWithReadableText(entry.layer.styles, nextText, shade, entry.scale);
-        if (nextText !== entry.layer.text || nextStyles.length !== entry.layer.styles.length
-          || !nextStyles.every((s, i) => s.type === entry.layer.styles[i]?.type && s.params.readable === entry.layer.styles[i]?.params.readable && s.params.color === entry.layer.styles[i]?.params.color)) {
-          updated.set(entry.index, { ...entry.layer, text: nextText, styles: nextStyles });
-        }
+        applyInkAndShade(entry, ink.color, ink.shades[at] ?? null, ink.veil);
       }
     }
     for (const entry of fixedEntries) {
       const ink = inkForWords(calm, [entry.letters], entry.layer.text!.color);
-      const rawShade = ink.shades[0] ?? null;
-      const shade: ReadableText | null = rawShade
-        ? { strength: readableStrengthFor(Math.min(1, ink.veil * 1.95)), ...(rawShade.color ? { color: rawShade.color } : {}) }
-        : null;
-      const nextStyles = stylesWithReadableText(entry.layer.styles, entry.layer.text!, shade, entry.scale);
-      if (nextStyles.length !== entry.layer.styles.length
-        || !nextStyles.every((s, i) => s.type === entry.layer.styles[i]?.type && s.params.readable === entry.layer.styles[i]?.params.readable && s.params.color === entry.layer.styles[i]?.params.color)) {
-        updated.set(entry.index, { ...entry.layer, styles: nextStyles });
-      }
+      applyInkAndShade(entry, entry.layer.text!.color, ink.shades[0] ?? null, ink.veil);
     }
   }
   if (updated.size === 0) return document;

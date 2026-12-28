@@ -20,7 +20,7 @@ export interface WordsInk {
 /** The least contrast with what lies behind the letters, and with its lightest or darkest specks, which large letters bear better. */
 const READS = 4.5, LARGE_READS_ON_SPECKS = 3;
 /** Dark letters look duller than their contrast says: they need this, and a ground at least this light. */
-const DARK_READS = 5.6, LIGHT_GROUND = 0.21;
+const DARK_READS = 5.6, LIGHT_GROUND = 0.285;
 /** This much of what lies behind counts as odd specks, at either end. */
 const SPECKS = 0.05;
 /** Nobody sees a veil this thin: a better color is worth it. */
