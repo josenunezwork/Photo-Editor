@@ -4,8 +4,8 @@ import type { Point, Size } from '@/model/types';
 // A background fill's mask holds the product and the shadow under it as one share, and the two need opposite care: the
 // product keeps its own colour, the shadow only darkens the new one. This small map tells the fill which is which.
 
-/** `floorShadow` is the strength on a coarse grid; `floorShadowPlace` takes a point of the document, 0 to 1 from its top left, to that grid. */
-export type FloorShadowParams = Readonly<{ floorShadow: string; floorShadowPlace: number[] }>;
+/** What a background fill is told beside its color. `strands`: the cut-out has loose hair. `floorShadow` is the strength on a coarse grid; `floorShadowPlace` takes a point of the document, 0 to 1 from its top left, to that grid. */
+export type FloorShadowParams = Readonly<{ floorShadow?: string; floorShadowPlace?: number[]; strands?: true }>;
 
 export interface FloorShadowGrid { readonly width: number; readonly height: number; readonly strength: Uint8Array; readonly place: readonly number[] }
 

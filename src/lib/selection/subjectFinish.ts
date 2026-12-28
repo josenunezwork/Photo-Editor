@@ -10,6 +10,7 @@ import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { outlinePaleOnPaper } from './paleOnPaper';
 import { settlePersonEdge } from './personEdge';
+import { keepStrands } from './softStrands';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
@@ -149,7 +150,7 @@ export async function finishFoundSubject(
     if (inTheDark) return result;
   }
   if (found?.person && result === found) {
-    if (!found.unsure) return found;
+    if (!found.unsure) return { ...found, alpha: await withHair(found.alpha, width, height, small, full) };
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
     let alpha = found.alpha;
@@ -164,7 +165,7 @@ export async function finishFoundSubject(
     // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
     const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
     const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
-    if (read || alpha !== found.alpha) return { alpha: !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), unsure: true };
+    return { ...(read || alpha !== found.alpha ? {} : found), alpha: await withHair(!read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), width, height, small, full), unsure: true };
   }
   if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
@@ -203,6 +204,12 @@ export async function finishFoundSubject(
   if (!result || (found?.person && result === found)) return result;
   const last = await drawnAnew(result.alpha, width, height, small, full, outline);
   return last ? { alpha: last.alpha, unsure: result.unsure || last.doubtful, byEdges: result.byEdges } : result;
+}
+
+/** A person's outline with the single hairs that stand out from it. */
+async function withHair(alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
+  const photo = small.width === width && small.height === height ? small : await full();
+  return photo?.width === width && photo.height === height ? keepStrands(alpha, photo) : alpha;
 }
 
 /** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */

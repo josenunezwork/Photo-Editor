@@ -16,6 +16,7 @@ import { colorManagementGLSL } from '@/engine/shaders/common';
  * A mask may also carry the shadow the product throws on its floor, where `1 - m` is light lost rather than product.
  * `uFloorShadow` says how strong that shadow is here (see `floorShadowMap`); what the mask holds beyond it is product.
  * Without the map every pixel is drawn as product edge.
+ * `uStrands` says that the cut-out has loose hair, whose edge is wide: the colors to unmix are then looked for further off.
  *
  * For transparent fills (`uTransparent == 1`), `Compositor` sets `uPrecomposedMask = 1` so this
  * pass outputs straight-alpha `vec4(hatFgLinear, src.a * (1 - m * uOpacity))` directly: exact
@@ -47,6 +48,7 @@ uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uTransparent;
 uniform int uHasFloorShadow;
+uniform int uStrands;
 uniform sampler2D uFloorShadow;
 uniform vec3 uFloorShadowX;
 uniform vec3 uFloorShadowY;
@@ -128,6 +130,26 @@ void main() {
         vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0) / nm;
         float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
         if (luma < floorLuma) { floorLuma = luma; floorLin = s; }
+      }
+    }
+  }
+
+  // Between loose hairs plain ground lies further off, and beside a single one the thing does.
+  if (uStrands == 1 && !inShadow) {
+    for (int ring = 0; ring < 5 && (bgW == 0.0 || fgW == 0.0); ring++) {
+      bool needBg = bgW == 0.0, needFg = fgW == 0.0;
+      float dist = uSearchRadius * (1.4 + 0.9 * float(ring) + 0.35 * float(ring * ring));
+      for (int dir = 0; dir < 16; dir++) {
+        float ang = float(ring) * 0.19634954 + TWO_PI * float(dir) / 16.0;
+        vec2 uv = clamp(vUv + vec2(cos(ang), sin(ang)) * dist * uTexelSize, vec2(0.0), vec2(1.0));
+        float nm = texture(uMask, uv).r;
+        if (needBg && nm >= 0.96) {
+          bgSum += clamp(texture(uSource, uv).rgb, 0.0, 1.0);
+          bgW += 1.0;
+        } else if (needFg && nm <= 0.04) {
+          fgSum += clamp(texture(uSource, uv).rgb, 0.0, 1.0);
+          fgW += 1.0;
+        }
       }
     }
   }
