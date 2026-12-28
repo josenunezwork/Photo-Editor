@@ -282,7 +282,7 @@ import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepMaskBounds } from '@/ui/canvas/keptMaskBounds';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
-import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
+import { graphicsAtRest, graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { openPhotoNow, readOpenPhotoPixels } from '@/ui/canvas/openPhotoPixels';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
@@ -1962,7 +1962,7 @@ export function CanvasView() {
   const smallPhotoSource = useCallback(() => {
     const renderer = compositorRef.current;
     return renderer && !renderer.isContextLost()
-      ? { renderer, caughtUp: (signal: AbortSignal) => graphicsCaughtUp(renderer, signal), isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
+      ? { renderer, caughtUp: (signal: AbortSignal) => graphicsAtRest(renderer, signal), isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
   }, [sourceDocumentEditIsActive]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
