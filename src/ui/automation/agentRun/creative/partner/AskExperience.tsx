@@ -1133,7 +1133,7 @@ export function AskExperience(props: AskExperienceProps) {
         : requestParts ? askPartsOptions(requestParts)
           : unclear?.options ? unclear.options
             : askClarificationOptions(affectedWords, view.reply, view.currentDraft !== null);
-  const tap = useAskTap({ view, messages, marked: activeAskArea.hasArea, emit, settled: replySettled, drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn, bare: view.currentDraft === null && view.brief !== null && currentFailure !== ASK_REFUSAL_COPY.cancelled && !explicitQuestion && !setReviewOpen && !engineRouted && !props.handTurn }), asksToTap = tap !== null, asksInWords = needsAnswer && !asksToTap,
+  const tap = useAskTap({ view, messages, marked: activeAskArea.hasArea, emit, settled: replySettled, drafted: currentRequestDrafted, ready: draftOnPhoto && !showProgressive && liveDraftActive && !explicitQuestion && !kept && !undone && !props.handTurn, bare: view.currentDraft === null && view.source !== null && (view.refusal === null || ['needs-target', 'needs-clarification', 'unsupported'].includes(view.refusal)) && !explicitQuestion && !setReviewOpen && !engineRouted && !props.handTurn }), asksToTap = tap !== null, asksInWords = needsAnswer && !asksToTap,
     question = asksInWords && replySettled ? options?.question ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(unclear?.wish ?? affectedWords, view.currentDraft !== null)) : null;
@@ -1168,7 +1168,7 @@ export function AskExperience(props: AskExperienceProps) {
     : wholePhotoRefusalStarters.length > 0 ? <div key="refusal-examples" role="group" aria-label={ASK_COPY.starters}
       data-ask-refusal-examples="true" className="flex flex-wrap gap-2">{wholePhotoRefusalStarters.map(starterButton)}</div> : null;
   // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
-  const retainedReplyLine = heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply || asksToTap && view.reply?.kind === 'hint' ? null
+  const retainedReplyLine = asksToTap && view.reply?.kind === 'hint' ? null : heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply ? null
     : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? subjectBackgroundFailure ?? editorToolsLine : unboundRefusal);
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
@@ -1935,7 +1935,7 @@ export function AskExperience(props: AskExperienceProps) {
           onUseWordsAsDraft={onUseRequestAsDraft ? useWordsAsDraft : undefined}
           wordsDraftDisabledReason={composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null}
           {...{ waiting }}
-          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
+          reply={needsAreaPromptShown || engineNeededReply || asksToTap && view.reply?.kind === 'hint' ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : props.handTurn?.reply ?? null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}

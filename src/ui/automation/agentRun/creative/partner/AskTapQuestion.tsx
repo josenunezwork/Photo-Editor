@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
 import { armClickOnPhoto, MOST_OF_THE_PHOTO, shareOfPhoto, surfaceUnderClick, thingUnderClick, wholeToTakeOut } from './armClickOnPhoto';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
-import { answerTapByWords } from './askTapHears';
+import { answerTapByWords, setTapLooks } from './askTapHears';
 import { AskWaitingRow } from './AskWaitingRow';
 import { setAskAreaLitThing, useAskAreaThings, type AskAreaThing } from './area/askAreaThings';
 import type { AskTap, AskTapWish } from './useAskTap';
@@ -60,6 +60,7 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
   const { takesOut } = wish;
   const photo = useEditorStore(state => state.document), { things, lineUp } = useAskAreaThings(photo), list = lineUp && things ? things.list : [];
   const waits = stage !== 'rests';
+  useEffect(() => { setTapLooks(stage === 'looking'); return () => setTapLooks(false); }, [stage]);
   useEffect(() => {
     if (!waits) return undefined;
     let search: AbortController | null = null;

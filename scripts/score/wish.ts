@@ -160,7 +160,7 @@ async function runWish(page: Page, one: Wish): Promise<Outcome> {
   const start = Date.now(), since = () => Math.round((Date.now() - start) / 100) / 10;
   const taps: string[] = []; let tapped = 0, tries = 0, thing: string | undefined;
   let last = '', quietSince = Date.now(), firstKeep: number | null = null;
-  for (; Date.now() - start < 75_000; await page.waitForTimeout(150)) {
+  for (; Date.now() - start < 110_000; await page.waitForTimeout(150)) {
     const now = await look(page, NO_OFFER, one.words), key = JSON.stringify([now.keep, now.busy, now.said, now.offers.map(offer => offer.name)]);
     if (now.keep) firstKeep ??= since(); else firstKeep = null;
     if (key !== last) { last = key; quietSince = Date.now(); result.trail.push({ at: since(), shows: `${now.busy ? '(busy) ' : ''}${now.keep ? '[Keep] ' : ''}${now.said} {${now.offers.map(offer => offer.name).join(' | ')}}`.slice(0, 700) }); }

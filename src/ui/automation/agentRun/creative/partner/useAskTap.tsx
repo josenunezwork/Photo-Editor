@@ -39,6 +39,9 @@ let memory: { readonly key: string; readonly over: readonly string[]; readonly d
 const plain = (words: string): string => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const isSame = (a: string, b: string): boolean => plain(a).includes(plain(b)) || plain(b).includes(plain(a));
 
+/** The same wish, also where Ask keeps it in other words than it was said in. */
+const isSameWish = (a: string, b: string): boolean => { const one = readTapWish(a), other = readTapWish(b); return a === b || one !== null && one.thing === other?.thing && one.takesOut === other.takesOut; };
+
 /** The wishes of the newest message that Ask left out only because it cannot tell where, in the order they were said. */
 function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: readonly CreativeAssignmentClauseV1[], bare: boolean): readonly AskTapWish[] {
   const graph = view.currentDraft?.graph, clauses = view.brief?.clauses ?? [];
@@ -83,7 +86,7 @@ export function useAskTap({ view, messages, ready, bare, drafted, settled, marke
     clearAskMarkedArea(useEditorStore.getState().document);
     if (view.currentDraft?.graphDigest === joining.digest) { set({ joining: null, missed: true }); return; }
     set({ joining: null, missed: false, over: [...mine.over, joining.wording], done: [...mine.done, joining.wording] });
-    const left = view.brief?.clauses.find(clause => clause.wording === joining.wording && clause.support !== 'executable'), context = view.inputContext;
+    const left = view.brief?.clauses.find(clause => clause.support !== 'executable' && isSameWish(clause.wording, joining.wording)), context = view.inputContext;
     if (left && context) emit({ type: 'withdraw-clause', clauseId: left.clauseId, context });
   });
   // The area is only lent for the one wish, also where the draft went away meanwhile.
@@ -92,10 +95,11 @@ export function useAskTap({ view, messages, ready, bare, drafted, settled, marke
   const open = wishes.filter(({ wording }) => !mine.over.includes(wording)).slice(0, MOST - mine.over.length), [wish] = open;
   // The rest of the message is not talked about while a tap joins the draft.
   const quiet = joining ? unmet.map(({ wording }) => wording) : mine.done;
-  if (joining || !wish && ready && unmet.some(({ wording }) => quiet.includes(wording))) return { wish: null, asked: quiet, missed: false, answer: () => false, skip: () => undefined };
+  const asAsk = (said: readonly string[]) => unmet.flatMap(({ wording }) => said.some(one => isSameWish(one, wording)) ? [wording] : []);
+  if (joining || !wish && ready && unmet.some(({ wording }) => quiet.some(said => isSameWish(said, wording)))) return { wish: null, asked: asAsk(quiet), missed: false, answer: () => false, skip: () => undefined };
   if (!wish || marked) return null;
   return {
-    wish, asked: [...quiet, ...open.map(({ wording }) => wording)], missed: mine.missed,
+    wish, asked: asAsk([...quiet, ...open.map(({ wording }) => wording)]), missed: mine.missed,
     answer: place => {
       const { document } = useEditorStore.getState(), context = view.inputContext;
       if (!document || !context && !bare) return false;

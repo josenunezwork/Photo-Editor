@@ -1,7 +1,8 @@
 import { sayPlainly } from '@/lib/command/steps/plainWish';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { canDraftCreativeAssignmentInRegionV1 } from './intentCompiler';
-import { asksForSomething } from './messageSentences';
+import { readStraightenIntentV1 } from './geometryAndNoise';
+import { LEAVES_AS_IT_IS, asksForSomething } from './messageSentences';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { readTapWish, type TapWish } from './tapWish';
 
@@ -17,6 +18,12 @@ const A_LITTLE = /\b(?:a (?:tiny|wee|small|slight) (?:bit|touch)|(?:just )?sligh
 const LITTLE = /\b(?:up )?a (?:little )?(?:bit|little|touch)\b/iu;
 /** The way each order is said of a place. */
 const BECOMES: Readonly<Record<string, string>> = { darken: 'darker', brighten: 'brighter', lighten: 'brighter', sharpen: 'sharper', soften: 'softer', warm: 'warmer', cool: 'cooler', lighter: 'brighter' };
+/** "Would you mind making the bag brighter, and blurring the wall?" */
+const MIND = /\b(?:would|do) you mind\s+/iu;
+const DOING = /\b(mak|tak|remov|blurr|brighten|lighten|darken|sharpen|soften|warm|cool|whiten)ing\b/giu;
+/** "… and leave the black as it is": what nobody asked to change stays as it is anyway. */
+const LEFT_ALONE = /,? (?:and|but) (?:please )?(?:leave|keep) (?:the|my|our|everything)\b[^,.;!?]*? (?:as (?:it|they) (?:is|are)|as is|alone|unchanged|the same)\b/giu;
+const FRAMES = /^(?:please )?(?:crop|straighten|level|cut it|square|make it (?:a )?square|rotate|flip|turn it)\b/iu;
 const EVERYTHING = /\b(?:everything|all of it|it all|the whole thing|the whole lot)\b/iu;
 
 /** "Darken the floor" as a wish for a place. Said plainly, it would darken the whole photo. */
@@ -29,14 +36,17 @@ function atItsPlace(step: string, { thing, say }: TapWish): string {
 
 /**
  * A message of several clear wishes of which at least one lacks only its place, said wish by wish: "it" is the photo
- * there, and no wish gets lost. Null where any part of it is less than clear.
+ * there, and no wish gets lost. Null where most of it is less than clear.
  */
 export function sayWishesByPlaceV1(text: string): readonly string[] | null {
-  const { steps, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(text.replace(/:\s+(?=\p{L})/gu, '. '));
+  const asked = MIND.test(text) ? text.replace(MIND, 'please ').replace(DOING, (_all, verb: string) => verb.replace(/([^aeiou])\1$/iu, '$1').replace(/^(mak|tak|remov)$/iu, '$1e')) : text;
+  const { steps: all, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(asked.replace(/:\s+(?=\p{L})/gu, '. ').replace(LEFT_ALONE, '')), steps = all.filter(step => !LEAVES_AS_IT_IS.test(step));
   if (unboundProtection || exclusion || steps.length < 2) return null;
-  const isServed = (step: string) => readSubjectBackgroundRequest(step, 'local') !== null;
+  const isServed = (step: string) => readSubjectBackgroundRequest(step, 'local') !== null || readStraightenIntentV1(step) !== null || FRAMES.test(step);
   const own = steps.map(step => withoutStory(step).replace(EVERYTHING, 'it').replace(A_LITTLE, 'a bit')), places = own.map(step => isServed(step) ? null : readTapWish(step));
-  if (!places.some(Boolean) || !own.every((step, at) => places[at] || isServed(step) || canDraftCreativeAssignmentInRegionV1(step))) return null;
+  // One odd part is named as not done. More of them, and the message is something else.
+  const unclear = own.filter((step, at) => !places[at] && !isServed(step) && !canDraftCreativeAssignmentInRegionV1(step)).length;
+  if (!places.some(Boolean) || unclear > 1 || unclear * 2 >= own.length) return null;
   return own.map((step, at) => {
     const place = places[at];
     return !place ? step : place.takesOut ? `remove ${place.thing || 'this'}` : atItsPlace(step, place);

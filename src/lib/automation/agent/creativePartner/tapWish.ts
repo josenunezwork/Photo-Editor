@@ -19,7 +19,7 @@ const THING = new RegExp(`\\b${DETERMINER} (?:[\\p{L}'’-]+ ){0,6}?[\\p{L}'’-
 /** The photo, its light and its colors are no thing a finger can point at. */
 const OF_THE_PHOTO = /\b(?:whole|entire|(?:whole|entire|overall) .+|room|kitchen|bathroom|bedroom|house|interior|place|view|garden|food|dish|day|weather|photo|picture|pic|image|shot|scene|light|lighting|colou?rs?|tones?|shadows?|highlights?|contrast|exposure|mood|look|feel|vibe|rest|everything|edges?|corners?|frame|crop|background|backdrop|bg|reds?|greens?|blues?|yellows?|oranges?|pinks?|purples?|whites?|blacks?|gr[ae]ys?)$/iu;
 /** What says a color, an amount or a time stands after the thing and not in it. */
-const IN_NO_THING = /\b(?:is|are|was|were|be|look|looks|seem|seems|a|an|and|or|but|so|to|too|more|less|much|bit|little|very|really|it|than|please|out|away|up|down|there|here|pop|stand|need|needs|want|should|could|can|\p{L}{3,}er)\b/iu;
+const IN_NO_THING = /\b(?:is|are|was|were|be|look|looks|seem|seems|a|an|and|or|but|so|to|too|more|less|much|bit|little|very|really|just|it|than|please|out|away|up|down|there|here|pop|stand|need|needs|want|should|could|can|(?:bright|dark|light|warm|cool|sharp|soft|blu|blurri|redd|green|clean|clear|strong|deep|shini|smooth|small|larg|bigg|whit|rich|pal|crisp|cold|dimm|bold|fresh|nic|yellow|pink|loud|calm)er)\b/iu;
 const BEFORE_IT = /\s+(?:on|in|at|of|for|to|from|over|around)$/iu;
 
 const sayBack = (thing: string): string => thing.replace(/^(?:my|our)\b/iu, 'your').replace(/^(?:this|that)\b/iu, 'the').replace(/^(?:these|those)\b/iu, 'the').replace(/^The\b/u, 'the');
@@ -33,6 +33,15 @@ const GOES = /^(?:(?:can|could|may|might|should) )?((?:the|that|this|my|our|his|
 const HAS_TO_GO = /^((?:the|that|this|my|our|his|her) .+?) (?:has|have|needs?|must|got) (?:to )?(?:go(?: away)?|disappear|be gone)$/iu;
 const CLEARS = /^clear (?:away |off |out )?(?=the |that |this |those |these |my |our )/iu;
 const BESIDE = /,? (?:while (?:you'?re|you are|ur) (?:at it|there)|too|as well|also|if (?:you can|possible)|though)$/iu;
+
+/** "The wool around it", "the linen behind it". */
+const NEXT_TO_IT = / (?:around|behind|beside|next to|under|underneath|below|in front of) (?:it|them|him|her)\b/iu;
+/** Ways to say how a thing should be that only make sense at its place, and what they come down to there. */
+const AT_THE_THING: readonly (readonly [RegExp, string])[] = [
+  [/\b(?:stand|stick) out\b|\bpop\b|\bbring out\b|\bcome (?:forward|alive)\b|\blivelier\b/iu, 'make this more vivid'],
+  [/\bshin(?:e|y|ier)\b|\bgloss(?:y|ier)\b|\bcrisper\b/iu, 'make this more contrast'],
+  [/\bwhite(?:r|n)\b|\bcleaner\b/iu, 'whiten this'],
+];
 
 /** Every name in the words that may be the thing, the longest first at each place. */
 function thingsNamed(words: string): readonly string[] {
@@ -51,7 +60,7 @@ function thingsNamed(words: string): readonly string[] {
  * The wish in `wording` that a tap can complete, or null: where the words are no clear order, and where they are for the whole photo.
  */
 export function readTapWish(wording: string): TapWish | null {
-  const words = stripConversationalEdgesV1(wording).replace(/[\s.!?]+$/u, '').replace(BESIDE, '');
+  const words = stripConversationalEdgesV1(wording).replace(/[\s.!?]+$/u, '').replace(BESIDE, '').replace(NEXT_TO_IT, '');
   if (!words || LEAVES_AS_IT_IS.test(words) || CUTS_OUT.test(words)) return null;
   const goes = (GOES.exec(words) ?? HAS_TO_GO.exec(words))?.[1]?.trim(), away = readThingsToTakeOut(goes ? `remove ${goes}` : words.replace(CLEARS, 'remove '));
   if (away) {
@@ -63,7 +72,7 @@ export function readTapWish(wording: string): TapWish | null {
   for (const name of names) {
     if (OF_THE_PHOTO.test(name)) continue;
     const at = words.indexOf(name), before = words.slice(0, at), after = words.slice(at + name.length);
-    const ways = placed?.place ? [`make this ${placed.say}`, placed.say] : [`${before}this${after}`, `${before.replace(BEFORE_IT, '').trim()}${after}`.trim(), `make this ${after.trim()}`];
+    const ways = placed?.place ? [`make this ${placed.say}`, placed.say] : [`${before}this${after}`, `${before.replace(BEFORE_IT, '').trim()}${after}`.trim(), `make this ${after.trim()}`, ...AT_THE_THING.filter(([said]) => said.test(before + after)).map(([, meant]) => meant)];
     const say = ways.find(way => /\S+ \S+|er$/u.test(way) && canDraftCreativeAssignmentInRegionV1(way));
     if (say) return { thing: sayBack(name), say, takesOut: false };
   }
