@@ -63,6 +63,7 @@ they are not in the list and ⌘Z does not touch them.
 | What happens | Why |
 | --- | --- |
 | ⌘Z does nothing | The cursor is in a text field, which has its own undo. Click the photo first |
+| ⌘Z in a project does not undo Keep | Open **Looks…**, then **Review Results**. Each kept photo has **Undo**, and **More** has **Undo Every Keep** |
 | ⌘Z takes back only one point | You are in the middle of a path or a lasso. Finish it with Enter, or drop it with Esc |
 | ⌘Z changes only the text | You are still typing on the photo. Finish the text first |
 | A step has no small picture | None was made at that moment. Click the step to see it |

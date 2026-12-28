@@ -302,6 +302,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoNewerFirst: 'Nothing undone: something newer was saved first. Undo takes back the newest change.',
   undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
   undoLimit: 'Older changes can no longer be undone.',
+  /** Cmd+Z after Keep on a look's results: the page's Undo never takes a Keep back, Review does. */
+  undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
   progress: (done: number, total: number) => `Processed ${countText(done)} of ${countNoun(total, 'selected photo')}…`,
