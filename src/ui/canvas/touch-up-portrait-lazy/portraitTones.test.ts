@@ -50,6 +50,22 @@ describe('Touch Up Portrait', () => {
     expect(atPeak).toBeLessThan(235);
   });
 
+  it('leaves a cheekbone its sheen beside an eye, and takes the same light away in the middle of the skin', () => {
+    const goes = (atX: number) => {
+      const data = new Uint8Array(SIZE * SIZE * 4), cov = new Float32Array(SIZE * SIZE);
+      for (let y = 0, i = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1, i += 1) {
+        if (Math.hypot(x - MIDDLE, y - MIDDLE) > 140) continue;
+        const isEye = Math.hypot((x - 212) / 1.8, y - 160) < 12, s = 70 * Math.exp(-(((x - atX) / 16) ** 2 + ((y - 188) / 13) ** 2));
+        data.set(isEye ? [30, 22, 20, 255] : [170 + s * 0.7, 122 + s, 100 + s, 255], i * 4);
+        cov[i] = isEye ? 0 : 1;
+      }
+      const { picture: { columns, data: pic, x, y } } = shineOf(lookAtSkin({ width: SIZE, height: SIZE, data }, { coverage: cov, face: 240, height: SIZE, width: SIZE })!), at = ((188 - y) * columns + atX - x) * 4;
+      return pic[at + 3] ? 255 - pic[at + 1]! : 0;
+    };
+    expect(goes(130)).toBeGreaterThan(25);
+    expect(goes(212)).toBeLessThan(goes(130) * 0.6);
+  });
+
   it('marks a red spot by itself, and leaves a mole to the person', () => {
     const spots = findSpots(readMarks(look));
     expect(spots).toHaveLength(1);
