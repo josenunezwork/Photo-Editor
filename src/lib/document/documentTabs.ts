@@ -226,16 +226,15 @@ export function estimateDocumentRetainedBytes(document: Document): number {
   let bytes = estimateLayerEffectCacheBytes(document);
 
   for (const layer of document.layers) {
-    // Raster layers always own a source texture. Group/adjustment layers only
-    // acquire a backing source texture when a mask is created, because masks
-    // live in the same ResourceManager entry as their owner.
+    // A group or an adjustment layer has no pixels: with a mask it holds the
+    // mask and the one pixel that stands in for them, without one nothing.
     if (layer.type !== 'raster' && !layer.hasMask) {
       continue;
     }
 
     const size = layerSourceSize(layer);
     const pixels = size.w * size.h;
-    bytes += pixels * 8;
+    bytes += (layer.type === 'raster' ? pixels : 1) * 8;
 
     if (layer.hasMask) {
       bytes += pixels * 4;

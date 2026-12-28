@@ -53,11 +53,11 @@ function atCeilingDocument(): Document {
   return createDocument({ name: 'At ceiling', width: 16384, height: 8192, layers: [layer] });
 }
 
-/** Masked group retains 12 B/px of the document size, so Canvas Size growth grows bytes. */
+/** Three masked groups retain 12 B/px of the document size, so Canvas Size growth grows bytes. */
 function maskedGroupDocument(width: number, height: number): Document {
-  const group = createGroupLayer({ name: 'Masked group', width, height, hasMask: true });
+  const groups = ['One', 'Two', 'Three'].map((name) => createGroupLayer({ name, width, height, hasMask: true }));
 
-  return createDocument({ name: 'Masked group doc', width, height, layers: [group] });
+  return createDocument({ name: 'Masked group doc', width, height, layers: groups });
 }
 
 function smallDocument(): Document {
