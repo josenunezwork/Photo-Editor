@@ -7,7 +7,7 @@ type Setting = (typeof SETTINGS)[number];
 interface Pixels { readonly width: number; readonly height: number; readonly data: Uint8Array }
 export interface File extends Apart { readonly bytes: number; readonly seconds: number }
 export interface Row {
-  readonly size: (typeof SIZES)[number]; readonly width: number; readonly height: number; readonly setting: string;
+  readonly size: (typeof SIZES)[number] | number; readonly width: number; readonly height: number; readonly setting: string;
   /** Null: the app says that it cannot write this. */
   readonly now: File | null;
   /** What a plain writer makes of the same number: the browser's below 90, full color with standard tables from 90 on. */
@@ -21,8 +21,10 @@ const sheet = (width: number, height: number) => { const canvas = new OffscreenC
 /** Even numbers in a fixed order, so every run makes the same picture. */
 function dice(seed: number) { let s = seed; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
-function make(photo: ImageBitmap, kind: Kind, longest: number): Pixels {
-  const scale = Math.min(1, longest / Math.max(photo.width, photo.height)), width = Math.round(photo.width * scale) - (scale === 1 ? 3 : 0), height = Math.round(photo.height * scale) - (scale === 1 ? 3 : 0);
+function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean): Pixels {
+  const native = Math.max(photo.width, photo.height);
+  const scale = longest === Infinity ? 1 : upscale ? longest / native : Math.min(1, longest / native);
+  const width = Math.round(photo.width * scale) - (scale === 1 ? 3 : 0), height = Math.round(photo.height * scale) - (scale === 1 ? 3 : 0);
   const { pen } = sheet(width, height), unit = Math.max(width, height) / 100, random = dice(width);
   // At its own size three pixels off the blocks of its own JPEG, which would else be met again as nobody meets them after an edit.
   const off = scale === 1 ? 3 : 0;
@@ -70,12 +72,12 @@ async function plainJpeg({ width, height, data }: Pixels, quality: number): Prom
 
 const base64 = async (blob: Blob) => { const bytes = new Uint8Array(await blob.arrayBuffer()); let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(text); };
 
-export async function scoreCase({ photo, kind, sizes, settings, sameLook, keep }: {
-  photo: string; kind: Kind; sizes: readonly (typeof SIZES)[number][]; settings: readonly Setting[]; sameLook: boolean; keep: boolean;
+export async function scoreCase({ photo, kind, sizes, settings, sameLook, keep, upscale = false }: {
+  photo: string; kind: Kind; sizes: readonly ((typeof SIZES)[number] | number)[]; settings: readonly Setting[]; sameLook: boolean; keep: boolean; upscale?: boolean;
 }): Promise<{ rows: Row[]; files: { name: string; bytes: string }[] }> {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(photo), (letter) => letter.charCodeAt(0))])), rows: Row[] = [], files: { name: string; bytes: string }[] = [];
   for (const size of sizes) {
-    const picture = make(bitmap, kind, size === 'full' ? Infinity : size), { width, height } = picture;
+    const picture = make(bitmap, kind, size === 'full' ? Infinity : size, upscale), { width, height } = picture;
     // JPEG has no transparency; the others are compared on white too, where a soft edge shows a halo first.
     const flat = await read(await encodePixelsToBlob(picture, { format: 'png' })), known = prepare(flat, width, height), solid: Pixels = { width, height, data: new Uint8Array(flat) };
     const weigh = async (write: () => Promise<Blob>): Promise<File & { blob: Blob }> => { const start = performance.now(), blob = await write(), seconds = (performance.now() - start) / 1000; return { blob, bytes: blob.size, seconds, ...apart(known, await read(blob)) }; };

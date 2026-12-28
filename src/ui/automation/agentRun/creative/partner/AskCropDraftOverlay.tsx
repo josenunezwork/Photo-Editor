@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import {
   cropRectFromOperationV1,
   formatStraightenDegreesV1,
+  CREATIVE_ASSIGNMENT_STRAIGHTEN_STEP_MILLIDEGREES_V1,
   type CropOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { cropOutputRect } from '@/tools/cropGeometry';
+import { canApplyCropTip, cropOutputRect } from '@/tools/cropGeometry';
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { ASK_CROP_DRAFT_COPY, cropSizeReadout } from './askCropDraftCopy';
@@ -33,6 +34,7 @@ function useCanvasArea(): HTMLElement | null {
 export interface AskCropDraftOverlayProps {
   readonly crop: CropOperationValueV1;
   readonly angleMillidegrees?: number;
+  readonly tipMillidegrees?: number;
   readonly disabled?: boolean;
   readonly holding?: boolean;
   readonly onReposition?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
@@ -54,6 +56,7 @@ interface DragOrigin {
 export function AskCropDraftOverlay({
   crop,
   angleMillidegrees = 0,
+  tipMillidegrees = 0,
   disabled = false,
   holding = false,
   onReposition,
@@ -73,7 +76,7 @@ export function AskCropDraftOverlay({
   const reducedMotion = usePrefersReducedMotion();
   useEffect(() => () => { if (nudgeTimer.current) clearTimeout(nudgeTimer.current); }, []);
 
-  const cropSignature = `${crop.leftPixels}:${crop.topPixels}:${crop.rightPixels}:${crop.bottomPixels}:${crop.aspectWidth}:${crop.aspectHeight}:${angleMillidegrees}`;
+  const cropSignature = `${crop.leftPixels}:${crop.topPixels}:${crop.rightPixels}:${crop.bottomPixels}:${crop.aspectWidth}:${crop.aspectHeight}:${angleMillidegrees}:${tipMillidegrees}`;
   useEffect(() => {
     if (!originRef.current) setDragPos(null);
   }, [cropSignature]);
@@ -83,15 +86,18 @@ export function AskCropDraftOverlay({
   }
 
   const angle = (angleMillidegrees * Math.PI) / 180_000;
+  const rawTip = (tipMillidegrees * Math.PI) / 180_000;
+  const tip = rawTip !== 0 && canApplyCropTip(document, angle, rawTip) ? rawTip : 0;
   const rawRect = cropRectFromOperationV1(document, crop);
   const committedRect = cropOutputRect(
     { x: rawRect.x, y: rawRect.y, w: rawRect.w, h: rawRect.h },
     document,
     angle,
     true,
+    tip,
   );
   const rect = dragPos
-    ? cropOutputRect({ x: dragPos.x, y: dragPos.y, w: committedRect.w, h: committedRect.h }, document, angle, true)
+    ? cropOutputRect({ x: dragPos.x, y: dragPos.y, w: committedRect.w, h: committedRect.h }, document, angle, true, tip)
     : committedRect;
 
   const uncropped = rect.x === 0 && rect.y === 0 && rect.w >= document.width && rect.h >= document.height;
@@ -359,15 +365,34 @@ export function AskSquareCropChoice({ choice, disabled, onChoose }: Readonly<{
 
 export function AskStraightenNudgeControl({
   angleMillidegrees,
+  tipMillidegrees = 0,
   disabled,
   onNudge,
 }: Readonly<{
   angleMillidegrees: number;
+  tipMillidegrees?: number;
   disabled: boolean;
   onNudge: (direction: 'less' | 'more') => void;
 }>) {
+  const document = useEditorStore(s => s.document);
+  const pureTip = angleMillidegrees === 0 && tipMillidegrees !== 0;
+  const nextAngle = angleMillidegrees !== 0
+    ? Math.max(-45000, Math.min(45000, angleMillidegrees + Math.sign(angleMillidegrees) * CREATIVE_ASSIGNMENT_STRAIGHTEN_STEP_MILLIDEGREES_V1))
+    : 0;
+  const nextTip = tipMillidegrees !== 0
+    ? Math.max(-25000, Math.min(25000, tipMillidegrees + Math.sign(tipMillidegrees) * CREATIVE_ASSIGNMENT_STRAIGHTEN_STEP_MILLIDEGREES_V1))
+    : 0;
+  const atLimit = (angleMillidegrees !== 0 && Math.abs(angleMillidegrees) >= 45000)
+    || (tipMillidegrees !== 0 && Math.abs(tipMillidegrees) >= 25000)
+    || (tipMillidegrees !== 0 && document !== null && !canApplyCropTip(document, (nextAngle * Math.PI) / 180_000, (nextTip * Math.PI) / 180_000));
+  const readout = pureTip
+    ? formatStraightenDegreesV1(tipMillidegrees)
+    : tipMillidegrees !== 0
+      ? `${formatStraightenDegreesV1(angleMillidegrees)} · ${formatStraightenDegreesV1(tipMillidegrees)}`
+      : formatStraightenDegreesV1(angleMillidegrees);
+  const groupLabel = pureTip ? 'Vertical' : tipMillidegrees !== 0 ? 'Straighten and Vertical' : ASK_COPY.straightenAngle;
   return (
-    <div role="group" aria-label={ASK_COPY.straightenAngle} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
+    <div role="group" aria-label={groupLabel} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
         className={STEP_BUTTON_CLASS}
@@ -377,8 +402,8 @@ export function AskStraightenNudgeControl({
         disabled={disabled}
         onClick={() => onNudge('less')}
       >−</button>
-      <span data-ask-straighten-value="true" className="min-w-14 text-center text-[11px] tabular-nums text-secondary">
-        {formatStraightenDegreesV1(angleMillidegrees)}
+      <span data-ask-straighten-value="true" className="min-w-12 whitespace-nowrap text-center text-[11px] tabular-nums text-secondary">
+        {readout}
       </span>
       <button
         type="button"
@@ -386,7 +411,7 @@ export function AskStraightenNudgeControl({
         aria-label={ASK_COPY.straightenMore}
         title={ASK_COPY.straightenMore}
         data-ask-straighten-step="more"
-        disabled={disabled || Math.abs(angleMillidegrees) >= 45000}
+        disabled={disabled || atLimit}
         onClick={() => onNudge('more')}
       >+</button>
     </div>

@@ -1,8 +1,12 @@
+import { readFootShadow } from '@/lib/hand/existingShadow';
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { prepareSourceToDocumentPoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { CONTACT_SHADOW_COPY } from './contactShadowCopy';
 
-type Sample = { readonly width: number; readonly height: number; readonly data: Uint8Array };
+type Sample = { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray };
 
 export interface ContactShadow {
   readonly rect: { x: number; y: number; w: number; h: number };
@@ -77,6 +81,134 @@ export function measureContactShadow(layer: Layer, pixels: Sample, mask: Sample 
     rect: { x: (base.left.x + base.right.x - w) / 2, y: middle - h / 2, w, h },
     blur: Math.min(300, Math.max(0.7, thickness * 0.4)),
   };
+}
+
+/**
+ * Whether a cutout's own pixels already carry a preserved soft neutral cast shadow below/beside its feet in document
+ * coordinates, distinct from a uniform or thin (<= 4 px) dark mask feather around the silhouette.
+ */
+export function hasPreservedCutoutShadow(layer: Layer, pixels: Sample, mask: Sample | null = null): boolean {
+  const { width, height, data } = pixels;
+  const place = prepareSourceToDocumentPoint(layer);
+  const across = layer.sourceSize.w / width, down = layer.sourceSize.h / height;
+  const pt = { x: 0, y: 0 };
+  const alphaAt = (x: number, y: number): number => {
+    const i = y * width + x;
+    const maskVal = mask ? mask.data[(Math.min(mask.height - 1, Math.floor((y + 0.5) * mask.height / height)) * mask.width + Math.min(mask.width - 1, Math.floor((x + 0.5) * mask.width / width))) * 4]! / 255 : 1;
+    return data[i * 4 + 3]! * maskVal;
+  };
+  // Measure solid + semi-transparent bounds in document coordinates so rotated/flipped layers keep gravity pointing down.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (alphaAt(x, y) < 16) continue;
+    if (!place((x + 0.5) * across, (y + 0.5) * down, pt)) continue;
+    if (pt.x < minX) minX = pt.x; if (pt.x > maxX) maxX = pt.x;
+    if (pt.y < minY) minY = pt.y; if (pt.y > maxY) maxY = pt.y;
+  }
+  if (!(maxX > minX && maxY > minY)) return false;
+  place(0, 0, pt);
+  const o0x = pt.x, o0y = pt.y;
+  place(across, 0, pt);
+  const pxScale = Math.max(1e-3, Math.hypot(pt.x - o0x, pt.y - o0y));
+  const docW = maxX - minX, docH = maxY - minY;
+  const step = Math.max(pxScale, Math.max(docW, docH) / 384);
+  const gw = Math.max(1, Math.ceil(docW / step) + 1), gh = Math.max(1, Math.ceil(docH / step) + 1);
+  const solidTop = new Int32Array(gw).fill(gh);
+  const solidBot = new Int32Array(gw).fill(-1);
+  const softTop = new Int32Array(gw).fill(gh);
+  const softGrid = new Uint8Array(gw * gh);
+  let footLeft = gw, footRight = -1, maxBot = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const a = alphaAt(x, y);
+    if (a < 16) continue;
+    if (!place((x + 0.5) * across, (y + 0.5) * down, pt)) continue;
+    const gx = Math.min(gw - 1, Math.max(0, Math.round((pt.x - minX) / step)));
+    const gy = Math.min(gh - 1, Math.max(0, Math.round((pt.y - minY) / step)));
+    if (a >= 200) {
+      if (gy < solidTop[gx]!) solidTop[gx] = gy;
+      if (gy > solidBot[gx]!) { solidBot[gx] = gy; if (gy > maxBot) maxBot = gy; }
+      if (gx < footLeft) footLeft = gx;
+      if (gx > footRight) footRight = gx;
+    } else if (a <= 195) {
+      if (gy < softTop[gx]!) softTop[gx] = gy;
+      const p = (y * width + x) * 4, r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
+      if (Math.max(r, g, b) <= 95 && Math.max(r, g, b) - Math.min(r, g, b) <= 32) softGrid[gy * gw + gx] = 1;
+    }
+  }
+  const footW = footRight - footLeft + 1;
+  if (footW < 8 || maxBot < 0) return false;
+  // Estimate any uniform mask feather width from the top edge of the cutout (where cast shadows never lie).
+  const topRims: number[] = [];
+  for (let gx = footLeft; gx <= footRight; gx += 1) {
+    if (solidTop[gx]! < gh && softTop[gx]! <= solidTop[gx]!) topRims.push(solidTop[gx]! - softTop[gx]!);
+  }
+  topRims.sort((a, b) => a - b);
+  const topRim = topRims.length ? topRims[Math.floor(topRims.length * 0.75)]! : 0;
+  // Ignore the tight edge-feather band (`<= 4 px` or `topRim + 2`) right along the solid silhouette so a dark
+  // feathered cutout edge is never mistaken for a cast shadow.
+  const featherSkip = Math.max(4, Math.ceil(topRim) + 2);
+  const reach = Math.max(featherSkip + 4, Math.round(footW * 0.24));
+  let softDark = 0;
+  for (let gx = Math.max(0, footLeft - reach); gx <= Math.min(gw - 1, footRight + reach); gx += 1) {
+    const bot = solidBot[gx]!;
+    // Side columns past the solid foot also skip `featherSkip` horizontally so side feathering never counts.
+    if (bot < 0 && gx >= footLeft - featherSkip && gx <= footRight + featherSkip) continue;
+    const startY = bot >= 0 ? bot + featherSkip + 1 : Math.max(0, Math.round(maxBot - reach * 0.5));
+    const endY = Math.min(gh - 1, (bot >= 0 ? bot : maxBot) + reach);
+    for (let gy = startY; gy <= endY; gy += 1) {
+      if (softGrid[gy * gw + gx]) softDark += 1;
+    }
+  }
+  return softDark >= Math.max(18, footW * 1.2);
+}
+
+/** Whether `ground` already carries a cast shadow along the document-space foot points `foot` on a `canvas`-sized document. */
+export function groundHasFootShadow(ground: Sample, canvas: { readonly w: number; readonly h: number }, foot: readonly { readonly x: number; readonly y: number }[]): boolean {
+  if (foot.length < 2) return false;
+  const sx = ground.width / canvas.w, sy = ground.height / canvas.h;
+  const scaled = foot.map((p) => ({ x: p.x * sx, y: p.y * sy }));
+  return readFootShadow(ground, scaled).hasShadow;
+}
+
+/** A transient document with only the visible layers strictly beneath `target`, or null when nothing lies beneath it. */
+export function documentBelowLayer(source: Document, target: Layer): Document | null {
+  const at = source.layers.indexOf(target);
+  if (at <= 0) return null;
+  if (!source.layers.some((layer, index) => index < at && layer.type !== 'group' && layer.visible && layer.opacity > 0.02)) return null;
+  return {
+    ...source,
+    selection: null,
+    revision: nextTransientRenderRevision(source.revision),
+    layers: source.layers.map((layer, index) => (index >= at && layer.type !== 'group' ? { ...layer, visible: false } : layer)),
+  };
+}
+
+/**
+ * Whether `target` already has a shadow—either a visible shadow layer right beneath it (from a prior Add Contact
+ * Shadow, Project Method, or Add from Another Photo), a soft dark neutral shadow preserved inside its own cutout
+ * pixels, or a cast shadow already sitting on the ground beneath its feet.
+ */
+export function hasExistingContactShadow(
+  source: Pick<Document, 'layers' | 'width' | 'height'>,
+  target: Layer,
+  pixels: Sample,
+  mask: Sample | null,
+  ground?: Sample | null,
+  shadow?: ContactShadow | null,
+): boolean {
+  const beside = source.layers.filter((layer) => layer.parentId === target.parentId);
+  const below = beside[beside.indexOf(target) - 1];
+  const shadowPrefix = CONTACT_SHADOW_COPY.layer.toLowerCase();
+  if (below && below.visible && below.opacity > 0.02 && below.name.toLowerCase().startsWith(shadowPrefix)) {
+    return true;
+  }
+  if (hasPreservedCutoutShadow(target, pixels, mask)) return true;
+  if (ground && shadow) {
+    const y = shadow.rect.y + shadow.rect.h * 0.5;
+    const foot = [{ x: shadow.rect.x, y }, { x: shadow.rect.x + shadow.rect.w, y }];
+    if (groundHasFootShadow(ground, { w: source.width, h: source.height }, foot)) return true;
+  }
+  return false;
 }
 
 /** No floor reaches higher than this share of the photo's height, unless it is seen from right above. */

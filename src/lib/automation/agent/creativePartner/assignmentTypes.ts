@@ -47,7 +47,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'invert'; enabled?: boolean }>
   | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>
   | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number; outputSquarePixels?: number; /** With it `outputSquarePixels` is the width, and the photo keeps the shape of the crop. */ outputHeightPixels?: number }>
-  | Readonly<{ kind: 'straighten'; angleMillidegrees: number }>
+  | Readonly<{ kind: 'straighten'; angleMillidegrees: number; tipMillidegrees?: number }>
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
   | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>

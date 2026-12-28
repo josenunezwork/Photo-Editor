@@ -27,6 +27,10 @@ export interface PhotoLine {
   readonly contrast: number;
   /** Radians its end leans away from its beginning: a horizon that runs on into a dune is no level. */
   readonly kink?: number;
+  /** Width from first seen column to last, in shorter sides (gaps behind a person included). */
+  readonly span?: number;
+  /** Whether collinear same-side pieces across a gap were joined onto this line. */
+  readonly joined?: boolean;
 }
 interface Piece { from: number; to: number; at: number; slope: number; sign: number; points: number[] }
 
@@ -81,7 +85,7 @@ function fit(points: readonly number[]): { at: number; slope: number } {
 }
 
 /** The nearly level lines of a picture given as rows. For the upright ones the caller hands in the picture transposed. */
-function levelLines(soft: Float32Array, width: number, height: number, shorter: number, maxSlope = MAX_SLOPE): PhotoLine[] {
+function levelLines(soft: Float32Array, width: number, height: number, shorter: number, maxSlope = MAX_SLOPE, withJoined = false): { readonly lines: PhotoLine[]; readonly joined: PhotoLine[] } {
   // The change down each column, averaged over three columns; and how strong a change must be to stand out from grain.
   const change = new Float32Array(width * height);
   const counts = new Uint32Array(512);
@@ -140,46 +144,88 @@ function levelLines(soft: Float32Array, width: number, height: number, shorter: 
   };
   for (const { sign, points } of chains) cut(points, sign);
 
-  // Join pieces lying on one line: a table edge goes on behind the vase.
+  // Join pieces lying on one line: `lines` keeps the baseline join for scenes and tables; `joined` bridges wider
+  // gaps across a person with strict collinearity so a stray tilted fragment or rising dune cannot pollute a horizon.
   pieces.sort((a, b) => b.points.length - a.points.length);
-  const used = new Set<Piece>();
-  const lines: PhotoLine[] = [];
-  for (const seed of pieces) {
-    if (used.has(seed)) continue;
-    let line = { at: seed.at, slope: seed.slope }, members = [seed];
-    for (let round = 0; round < 3; round++) {
-      const from = Math.min(...members.map(piece => piece.from)), to = Math.max(...members.map(piece => piece.to));
-      const slack = (x: number) => 1.2 + 0.006 * Math.max(0, from - x, x - to);
-      const joined = pieces.filter(piece => members.includes(piece) || (!used.has(piece) && piece.sign === seed.sign
-        && [piece.from, piece.to].every(x => Math.abs(piece.at + piece.slope * x - line.at - line.slope * x) < slack(x))));
-      if (joined.length === members.length) break;
-      members = joined;
-      line = fit(members.flatMap(piece => piece.points));
-    }
-    for (const piece of members) used.add(piece);
-    const columns = new Set(members.flatMap(piece => piece.points.filter((_, i) => i % 2 === 0)));
-    const from = Math.min(...columns), to = Math.max(...columns);
-    if (columns.size < MIN_LINE * shorter) continue;
-    let contrast = 0, points = 0;
-    for (const piece of members) for (let i = 0; i < piece.points.length; i += 2, points++) contrast += Math.abs(change[Math.round(piece.points[i + 1]!) * width + piece.points[i]!]!);
+  const kinkOf = (group: readonly Piece[], lo: number, hi: number): number => {
     const first: number[] = [], last: number[] = [];
-    for (const piece of members) for (let i = 0; i < piece.points.length; i += 2) {
-      const along = (piece.points[i]! - from) / (to - from);
+    for (const piece of group) for (let i = 0; i < piece.points.length; i += 2) {
+      const along = (piece.points[i]! - lo) / (hi - lo);
       if (along < 0.4) first.push(piece.points[i]!, piece.points[i + 1]!); else if (along > 0.6) last.push(piece.points[i]!, piece.points[i + 1]!);
     }
-    lines.push({
-      kink: first.length > 8 && last.length > 8 ? Math.atan(fit(last).slope) - Math.atan(fit(first).slope) : 0,
+    return first.length > 8 && last.length > 8 ? Math.atan(fit(last).slope) - Math.atan(fit(first).slope) : 0;
+  };
+  const toLine = (members: readonly Piece[], line: { at: number; slope: number }): PhotoLine | null => {
+    const columns = new Set(members.flatMap(piece => piece.points.filter((_, i) => i % 2 === 0)));
+    if (columns.size < MIN_LINE * shorter) return null;
+    const from = Math.min(...columns), to = Math.max(...columns);
+    let contrast = 0, points = 0;
+    for (const piece of members) for (let i = 0; i < piece.points.length; i += 2, points++) contrast += Math.abs(change[Math.round(piece.points[i + 1]!) * width + piece.points[i]!]!);
+    return {
+      kink: kinkOf(members, from, to),
       lean: Math.atan(line.slope),
       seen: columns.size / shorter,
+      span: (to - from) / shorter,
+      joined: members.length > 1 && (to - from + 1) - columns.size >= 0.08 * shorter,
       contrast: contrast / points,
       place: (line.at + line.slope * width / 2) / shorter,
       crosses: columns.size > width * 0.4 && [from, to].every((x, end) => {
         const y = line.at + line.slope * x;
         return (end === 0 ? x < width * 0.06 : x > width * 0.94) || y < height * 0.04 || y > height * 0.96;
       }),
-    });
+    };
+  };
+  const baseUsed = new Set<Piece>(), lines: PhotoLine[] = [];
+  for (const seed of pieces) {
+    if (baseUsed.has(seed)) continue;
+    let line = { at: seed.at, slope: seed.slope }, members = [seed];
+    for (let round = 0; round < 3; round++) {
+      const from = Math.min(...members.map(piece => piece.from)), to = Math.max(...members.map(piece => piece.to));
+      const slack = (x: number) => 1.2 + 0.006 * Math.max(0, from - x, x - to);
+      const next = pieces.filter(piece => members.includes(piece) || (!baseUsed.has(piece) && piece.sign === seed.sign
+        && [piece.from, piece.to].every(x => Math.abs(piece.at + piece.slope * x - line.at - line.slope * x) < slack(x))));
+      if (next.length === members.length) break;
+      members = next;
+      line = fit(members.flatMap(piece => piece.points));
+    }
+    for (const piece of members) baseUsed.add(piece);
+    const built = toLine(members, line);
+    if (built) lines.push(built);
   }
-  return lines;
+  if (!withJoined) return { lines, joined: [] };
+  const slopeTol = (piece: Piece): number => Math.min(1.5 * DEGREE, 0.2 * DEGREE + 0.65 / Math.max(16, piece.to - piece.from));
+  const fitsJoint = (group: readonly Piece[], candidate: { at: number; slope: number }, lo: number, hi: number): boolean => {
+    if (Math.abs(candidate.slope) > maxSlope) return false;
+    const lean = Math.atan(candidate.slope);
+    if (!group.every(member => Math.abs(Math.atan(member.slope) - lean) <= slopeTol(member)
+      && [member.from, member.to].every(x => Math.abs(member.at + member.slope * x - candidate.at - candidate.slope * x) <= 0.85))) return false;
+    return Math.abs(kinkOf(group, lo, hi)) < KINK;
+  };
+  const overlaps = (members: readonly Piece[], piece: Piece): boolean =>
+    members.some(member => Math.min(member.to, piece.to) - Math.max(member.from, piece.from) > 6);
+  const gapUsed = new Set<Piece>(), joined: PhotoLine[] = [];
+  for (const seed of pieces) {
+    if (gapUsed.has(seed)) continue;
+    let line = { at: seed.at, slope: seed.slope }, members = [seed], from = seed.from, to = seed.to;
+    for (let round = 0; round < 3; round++) {
+      let grew = false;
+      for (const piece of pieces) {
+        if (gapUsed.has(piece) || members.includes(piece) || piece.sign !== seed.sign || overlaps(members, piece)) continue;
+        const reach = Math.min(0.018, 0.006 + 0.8 / Math.max(20, to - from));
+        const slack = (x: number) => 1.2 + reach * Math.max(0, from - x, x - to);
+        if (![piece.from, piece.to].every(x => Math.abs(piece.at + piece.slope * x - line.at - line.slope * x) < slack(x))) continue;
+        const next = [...members, piece], nextFrom = Math.min(from, piece.from), nextTo = Math.max(to, piece.to);
+        const candidate = fit(next.flatMap(member => member.points));
+        if (!fitsJoint(next, candidate, nextFrom, nextTo)) continue;
+        members = next; line = candidate; from = nextFrom; to = nextTo; grew = true;
+      }
+      if (!grew) break;
+    }
+    for (const piece of members) gapUsed.add(piece);
+    const built = toLine(members, line);
+    if (built) joined.push(built);
+  }
+  return { lines, joined };
 }
 
 export const total = (lines: readonly PhotoLine[]) => lines.reduce((sum, line) => sum + line.seen, 0);
@@ -241,13 +287,15 @@ function fanAtMiddle(lines: readonly PhotoLine[], middle: number): number {
 export function photoLines(
   sample: StraightenSample,
   options?: { readonly maxUprightSlope?: number },
-): { readonly level: PhotoLine[]; readonly upright: PhotoLine[] } {
+): { readonly level: PhotoLine[]; readonly upright: PhotoLine[]; readonly joinedLevel: PhotoLine[] } {
   const { width, height } = sample, shorter = Math.min(width, height);
   const turned = transpose(luminance(sample), width, height);
   const soft = blurRows(transpose(blurRows(turned, height, width), height, width), width, height);
+  const level = levelLines(soft, width, height, shorter, MAX_SLOPE, true);
   return {
-    level: levelLines(soft, width, height, shorter),
-    upright: levelLines(transpose(soft, width, height), height, width, shorter, options?.maxUprightSlope).map(line => ({ ...line, lean: -line.lean })),
+    level: level.lines,
+    joinedLevel: level.joined,
+    upright: levelLines(transpose(soft, width, height), height, width, shorter, options?.maxUprightSlope).lines.map(line => ({ ...line, lean: -line.lean })),
   };
 }
 
@@ -285,6 +333,7 @@ export function proposeSureStraightenFromLines(
   if (long) return turn(long);
   if (crossing.length > 0) {
     const lean = mean(crossing), same = near(level, lean), strongest = Math.max(...crossing.map(line => line.seen));
+    if (crossing.some(line => Math.abs(line.lean - lean) > SQUARE)) return null;
     if (Math.abs(lean) > HALF_HIDDEN && total(same) < 0.6 * size.width / Math.min(size.width, size.height)) return null;
     if (level.some(line => !same.includes(line) && line.contrast >= edge && (line.crosses || line.seen > 0.65 * strongest))) return null;
     // Uprights that lean another way: a table edge or a floor running away from the camera, not a crooked photo. The two

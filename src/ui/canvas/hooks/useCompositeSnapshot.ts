@@ -47,7 +47,7 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
         compositeSnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, capturedDocumentId, capturedRevision)
         || documentTabsRef.current.some((tab) => tab.session?.document === capturedDocument && capturedDocument.revision === capturedRevision)
       );
-      if (!compositor || !capturedDocument || !documentIsCurrent()) return null;
+      if (!compositor || compositor.isContextLost?.() || !capturedDocument || !documentIsCurrent()) return null;
       // ADR 0033 close-up crop: the trusted-rect idiom — the request rect is
       // re-parsed against this exact captured document's bounds, and anything
       // out of bounds, unbounded, or off the document composite fails closed.

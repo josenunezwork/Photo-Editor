@@ -11,7 +11,7 @@ export type LightKind = 'side' | 'above';
 export type MountKind = 'stand' | 'hang';
 export type MoveThingKind = 'mug' | 'shoe' | 'flask' | 'sign' | 'cup' | 'bag' | 'vase' | 'frame';
 
-export type MoveHalf = 'work' | 'count' | 'count 2' | 'count 3';
+export type MoveHalf = 'work' | 'count' | 'count 2' | 'count 3' | 'count 4';
 
 export interface MoveCase {
   readonly half: MoveHalf;
@@ -180,4 +180,26 @@ export const MOVE_CASES: readonly MoveCase[] = [
   makeCase('count 3', 'new-sneaker', 'floor', 'patterned', 'side', 'stand', 'bag', [0.30, 0.91], [0.90, 0.88], 0.012, { large: true, lightDir: 1 }),
   makeCase('count 3', 'candle-amber', 'floor', 'patterned', 'side', 'stand', 'shoe', [0.90, 0.40], [0.30, 0.55], 0.016, { lightDir: 1 }),
   makeCase('count 3', 'dark-headphones', 'floor', 'patterned', 'above', 'stand', 'mug', [0.84, 0.22], [0.14, 0.80], 0.018),
+
+  // ── COUNT 4 (68..87), sealed before movefloor: 16 patterned (wood, carpet, cloth, tiles, stone), 4 plain ground, 7 at 24 MP
+  makeCase('count 4', 'desk-lamp2', 'table', 'patterned', 'side', 'stand', 'shoe', [0.16, 0.82], [0.84, 0.82], 0.016, { large: true, lightDir: 1 }),
+  makeCase('count 4', 'desk-lamp3', 'table', 'patterned', 'side', 'stand', 'mug', [0.16, 0.82], [0.82, 0.82], 0.018, { lightDir: -1 }),
+  makeCase('count 4', 'brunch', 'table', 'patterned', 'side', 'stand', 'flask', [0.16, 0.26], [0.18, 0.78], 0.018, { lightDir: 1 }),
+  makeCase('count 4', 'desk-lamp', 'table', 'patterned', 'above', 'stand', 'cup', [0.14, 0.84], [0.84, 0.84], 0.016, { large: true }),
+  makeCase('count 4', 'watch-desk', 'table', 'patterned', 'side', 'stand', 'mug', [0.16, 0.42], [0.16, 0.78], 0.018, { lightDir: 1 }),
+  makeCase('count 4', 'box-sneakers', 'floor', 'patterned', 'side', 'stand', 'shoe', [0.14, 0.88], [0.86, 0.88], 0.015, { lightDir: 1 }),
+  makeCase('count 4', 'sneaker', 'floor', 'patterned', 'above', 'stand', 'flask', [0.16, 0.90], [0.82, 0.90], 0.014, { large: true }),
+  makeCase('count 4', 'new-sneaker', 'floor', 'patterned', 'side', 'stand', 'cup', [0.14, 0.91], [0.86, 0.91], 0.011, { lightDir: -1 }),
+  makeCase('count 4', 'candle-amber', 'floor', 'patterned', 'above', 'stand', 'vase', [0.16, 0.76], [0.86, 0.74], 0.018),
+  makeCase('count 4', 'dark-headphones', 'table', 'patterned', 'side', 'stand', 'shoe', [0.16, 0.34], [0.84, 0.34], 0.018, { lightDir: 1 }),
+  makeCase('count 4', 'dark-headphones', 'table', 'patterned', 'above', 'stand', 'flask', [0.16, 0.74], [0.84, 0.74], 0.018, { large: true }),
+  makeCase('count 4', 'cat-cushion', 'floor', 'patterned', 'above', 'stand', 'mug', [0.22, 0.90], [0.76, 0.90], 0.014),
+  makeCase('count 4', 'bath-bottle', 'table', 'patterned', 'side', 'stand', 'mug', [0.16, 0.84], [0.82, 0.80], 0.015, { lightDir: 1 }),
+  makeCase('count 4', 'old-print', 'floor', 'patterned', 'side', 'stand', 'shoe', [0.18, 0.82], [0.82, 0.82], 0.018, { large: true, lightDir: -1 }),
+  makeCase('count 4', 'cat-basket', 'wall', 'patterned', 'side', 'hang', 'frame', [0.22, 0.16], [0.78, 0.16], 0.018, { lightDir: 1 }),
+  makeCase('count 4', 'city-rain', 'floor', 'patterned', 'above', 'stand', 'flask', [0.20, 0.84], [0.80, 0.84], 0.016, { large: true }),
+  makeCase('count 4', 'linen-lamp', 'table', 'even', 'side', 'stand', 'shoe', [0.16, 0.80], [0.84, 0.80], 0.014, { lightDir: 1 }),
+  makeCase('count 4', 'coral-shoe', 'table', 'even', 'side', 'stand', 'mug', [0.16, 0.80], [0.84, 0.80], 0.018, { large: true, lightDir: -1 }),
+  makeCase('count 4', 'cat-lamp', 'wall', 'even', 'above', 'hang', 'sign', [0.18, 0.24], [0.82, 0.24], 0.014),
+  makeCase('count 4', 'cat-vase', 'wall', 'even', 'side', 'hang', 'flask', [0.18, 0.24], [0.82, 0.24], 0.014, { lightDir: 1 }),
 ];

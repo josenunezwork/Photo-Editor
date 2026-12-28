@@ -3,6 +3,7 @@
  * darker may be a mole or a freckle and belongs to the person, so it waits for a click.
  */
 import { SMOOTH_SKIN_LEAST_YELLOW } from '@/engine/ops/smoothSkin';
+import { bloodIndex } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 import { oklabOf } from '@/lib/color/oklab';
 import type { SpeckMask } from '@/lib/specks/speckPatches';
 import type { Point } from '@/model/types';
@@ -42,11 +43,11 @@ const DARKEST = 0.14;
  * lightness just as `darker` does, because Oklab chroma scales with lightness on dark skin), and by this many times
  * what that ring differs in itself.
  */
-const REDDER_PER_LIGHT = 0.019, TIMES_UNEVEN = 2.2;
+const REDDER_PER_LIGHT = 0.019, CLEAR_SPOT_REDDER = 0.0155, TIMES_UNEVEN = 2.2;
 /** Longer for its width than this, on skin less even or darker than these, it is a fold, a shadow or a nostril. */
 const LONGEST = 2.5, UNEVEN = 0.08, DARK = 0.21;
-/** From here on a mark is so red that light falling off evenly over a round forehead need not make one doubt it. */
-const PLAINLY_RED = 0.034;
+/** From here on a mark is so red that light falling off evenly over a round forehead or chin need not make one doubt it. */
+const PLAINLY_RED = 0.024;
 /** Skin darker than this share of what the skin has on average lies in shadow, under a chin or in a neck, and color is no guide there. */
 const IN_SHADOW = 0.6;
 
@@ -122,6 +123,39 @@ function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x
 
 const onPhoto = ({ step, x, y }: LookPlace, at: Point): Point => ({ x: x + (at.x + 0.5) * step, y: y + (at.y + 0.5) * step });
 
+/** Minimum blood-index jump over the surrounding ring for a red spot, excluding shiny pores and warm nose modeling. */
+const SPOT_BLOOD_JUMP = 0.34, CLEAR_BLOOD_JUMP = 0.45, CLEAR_DARKER = 0.04;
+
+/** Blood-index contrast between the pore-smoothed center at `(x, y)` and the clean skin ring around it, invariant to melanin and lighting. */
+function bloodJumpOf(look: SkinLook, { x, y }: Point, radius: number): number {
+  const { face, height, skin, tone, width } = look;
+  const centerR = Math.max(1, Math.min(2, Math.round(face * FINE)));
+  let cr = 0, cg = 0, cb = 0, cw = 0;
+  for (let dy = -centerR; dy <= centerR; dy += 1) for (let dx = -centerR; dx <= centerR; dx += 1) {
+    if (dx * dx + dy * dy > centerR * centerR + 0.5) continue;
+    const u = x + dx, v = y + dy;
+    if (u < 0 || v < 0 || u >= width || v >= height) continue;
+    const i = v * width + u, w = skin[i]!;
+    if (w < 0.5) continue;
+    cr += tone[0][i]! * w; cg += tone[1][i]! * w; cb += tone[2][i]! * w; cw += w;
+  }
+  if (cw <= 0) return 0;
+  const centerBlood = bloodIndex(cr / cw, cg / cw, cb / cw);
+  const inner = Math.max(radius + 2, radius * 1.4), outer = Math.max(inner + 3, radius * 2.2), reach = Math.ceil(outer);
+  let sum = 0, count = 0;
+  for (let dy = -reach; dy <= reach; dy += 2) for (let dx = -reach; dx <= reach; dx += 2) {
+    const far = dx * dx + dy * dy;
+    if (far < inner * inner || far > outer * outer) continue;
+    const u = x + dx, v = y + dy;
+    if (u < 0 || v < 0 || u >= width || v >= height) continue;
+    const i = v * width + u;
+    if (skin[i]! < 0.65) continue;
+    sum += bloodIndex(tone[0][i]!, tone[1][i]!, tone[2][i]!);
+    count += 1;
+  }
+  return count >= 6 ? centerBlood - sum / count : 0;
+}
+
 /** The spots the app marks by itself, the plainest first. */
 export function findSpots(marks: SkinMarks): Spot[] {
   const { light, look, red, redder } = marks, { face, height, skin, step, width } = look, apart = Math.max(4, Math.round(face * APART));
@@ -138,12 +172,16 @@ export function findSpots(marks: SkinMarks): Spot[] {
     const shape = isMost ? shapeOf(redder, look, { x, y }) : null;
     if (!shape || shape.length > LONGEST || shape.radius < face * SMALLEST * 0.7 || shape.radius > face * LARGEST) continue;
     const ring = ringRound(marks, { x, y }, shape.radius), scale = ring.light + DARKEST;
-    const by = (red[i]! - ring.red) / scale, allSides = (red[i]! - ring.maxQuadRed) / scale > REDDER_PER_LIGHT * 0.4;
-    // Reject contiguous non-skin edges (nostrils, lips, hairlines) via per-quadrant coverage without letting a single stray pore/hair pixel reject a real spot.
-    const isEven = ring.skin > 0.92 && ring.minQuadSkin >= 0.84 && ring.collarSkin >= 0.90 && ring.light > least && (by > PLAINLY_RED ? ring.unevenOnSlope : ring.uneven) / scale < UNEVEN && (ring.light - light[i]!) / scale < DARK;
-    if (isEven && allSides && by > Math.max(REDDER_PER_LIGHT, (ring.unevenRed / scale) * TIMES_UNEVEN)) {
-      spots.push({ ...onPhoto(look, { x, y }), by, id: `${x}-${y}`, radius: Math.min(face * LARGEST * 1.35, Math.max(face * SMALLEST, shape.radius) * 1.30) * step });
-    }
+    const by = (red[i]! - ring.red) / scale, allSides = (red[i]! - ring.maxQuadRed) / scale;
+    const darker = (ring.light - light[i]!) / scale;
+    const isEven = ring.skin > 0.92 && ring.minQuadSkin >= 0.84 && ring.collarSkin >= 0.90 && ring.light > least && (by > PLAINLY_RED && darker > -0.02 ? ring.unevenOnSlope : ring.uneven) / scale < UNEVEN && darker < DARK;
+    if (!isEven) continue;
+    const isStandard = allSides > REDDER_PER_LIGHT * 0.4 && by > Math.max(REDDER_PER_LIGHT, (ring.unevenRed / scale) * TIMES_UNEVEN);
+    const isClear = !isStandard && by > CLEAR_SPOT_REDDER && allSides > CLEAR_SPOT_REDDER * 0.78 && darker > CLEAR_DARKER
+      && ring.unevenRed / scale < 0.004 && ring.unevenOnSlope / scale < 0.045;
+    if (!isStandard && !isClear) continue;
+    if (bloodJumpOf(look, { x, y }, shape.radius) <= (isClear ? CLEAR_BLOOD_JUMP : SPOT_BLOOD_JUMP)) continue;
+    spots.push({ ...onPhoto(look, { x, y }), by, id: `${x}-${y}`, radius: Math.min(face * LARGEST * 1.50, Math.max(face * SMALLEST, shape.radius) * 1.45) * step });
   }
   const chosen: Spot[] = [];
   for (const { by: _, ...spot } of spots.sort((a, b) => b.by - a.by)) {

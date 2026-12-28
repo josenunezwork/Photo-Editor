@@ -341,10 +341,17 @@ function PassportPhotoBody({
   const docRevision = doc?.revision ?? 0;
   const hasActions = actions !== null;
 
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
+  const completedKeyRef = useRef<string | null>(null);
+
   // Load bounded preview + run on-device Select Subject outline detection in its worker.
   useEffect(() => {
     const currentActions = actionsRef.current;
-    if (!hasActions || !currentActions || !docId) return undefined;
+    const key = docId ? `${docId}:${docRevision}` : null;
+    if (completedKeyRef.current !== key) completedKeyRef.current = null;
+    if (!hasActions || !currentActions || !docId || !key || completedKeyRef.current === key || (seenBridgeRef.current && !resourceBridge)) return undefined;
     const controller = new AbortController();
     let active = true;
     setDetecting(true);
@@ -393,8 +400,10 @@ function PassportPhotoBody({
           if (!active || controller.signal.aborted) return;
           const subjectAlpha = personMatte ?? result?.alpha ?? null;
           setRawSample({ pixels: working, alpha: subjectAlpha, faceGrid });
+          completedKeyRef.current = key;
         } catch {
           // On-device segmentation unavailable or cancelled: keep the clean manual fallback.
+          if (active && !controller.signal.aborted) completedKeyRef.current = key;
         } finally {
           if (active && !controller.signal.aborted) setDetecting(false);
         }
@@ -407,7 +416,7 @@ function PassportPhotoBody({
       active = false;
       controller.abort();
     };
-  }, [docId, docRevision, hasActions]);
+  }, [docId, docRevision, hasActions, resourceBridge]);
 
   const handleCountryChange = (next: string) => {
     if (!PASSPORT_RULE_ORDER.includes(next as PassportCountryId)) return;

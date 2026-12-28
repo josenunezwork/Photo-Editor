@@ -38,12 +38,15 @@ pub struct Settings {
     pub low_color: u32,
     /// Color may go at half size where hardly a place in the picture loses more than this by it (in code values); 0 never.
     pub half_color: f32,
+    /// Fine color step when color could have been halved but the picture kept full color.
+    pub color_fine_full: f32,
 }
 
 impl Settings {
+    /// `color_fine_full` shares `v[3]` with `color_fine` until a 10th tuning slot is added.
     #[cfg(feature = "tune")]
     pub fn tuned(v: &[f32; 9]) -> Self {
-        Settings { bit_light: v[0], bit_color: v[1], color_broad: v[2], color_fine: v[3], light_fine: v[4], broad: v[5], low_light: v[6] as u32, low_color: v[7] as u32, half_color: v[8] }
+        Settings { bit_light: v[0], bit_color: v[1], color_broad: v[2], color_fine: v[3], light_fine: v[4], broad: v[5], low_light: v[6] as u32, low_color: v[7] as u32, half_color: v[8], color_fine_full: v[3] }
     }
 
     /// Measured with `scripts/score/export.ts` so that a number asks for the same look as it did with Annex K's tables:
@@ -58,6 +61,9 @@ impl Settings {
         Settings {
             bit_light: 0.08 * bit, bit_color: bit_color * bit, broad, light_fine, color_broad, color_fine,
             low_light: 2, low_color: 0, half_color: if full { 0.0 } else { 9.0 },
+            // Below 90, pictures that keep full color (thin colored words, red signs) need finer chroma detail than 4:2:0's 2.0.
+            // At 89, 1.37 keeps 22 * 1.37 = 30.14 >= 90's 20 * 1.5 = 30.0 so chroma steps never coarsen from 89 to 90.
+            color_fine_full: if full { color_fine } else if quality == 89 { 1.37 } else { 1.3 },
         }
     }
 }
@@ -805,11 +811,11 @@ fn all(v: v128) -> f32 {
 pub fn encode(out: &mut Vec<u8>, pixels: &[u8], width: usize, height: usize, quality: u8, progressive: bool, set: Settings) {
     let need = need(pixels, width, height);
     let light = table(&LUMA, quality, need, set.broad, set.light_fine);
-    let color = table(&CHROMA, quality, need, set.color_broad, set.color_fine);
     let (across, down) = (width.div_ceil(8), height.div_ceil(8));
     let mut bright = Plane::new(across * down);
     let (mut blue, mut red) = (Plane::new(0), Plane::new(0));
     let try_half = progressive && set.half_color > 0.0;
+    let mut color = table(&CHROMA, quality, need, set.color_broad, if try_half { set.color_fine } else { set.color_fine_full });
     let stride = across * 4;
     let mut half = Half { width: stride, samples: [0, 1].map(|_| vec![0i16; if try_half { stride * down * 4 } else { 0 }]) };
     // Blocks that lose more than `half_color`, as a root mean square; a few in a large picture are noise.
@@ -837,6 +843,7 @@ pub fn encode(out: &mut Vec<u8>, pixels: &[u8], width: usize, height: usize, qua
         red = half.plane(1, width, height, &color, set.bit_color);
     } else if try_half {
         drop(half);
+        color = table(&CHROMA, quality, need, set.color_broad, set.color_fine_full);
         for by in 0..down {
             for bx in 0..across {
                 let [_, mut b, mut r] = block_at(pixels, width, height, bx * 8, by * 8);

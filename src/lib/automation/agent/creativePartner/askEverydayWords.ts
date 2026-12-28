@@ -223,3 +223,14 @@ export function readEverydayWishesV1(text: string): string {
     .replace(/\b(more|less) ((?!(?:or|and|than|but|then|of)\b)[a-z]+) (more|less) ([a-z]+)\b/giu, '$1 $2 and $3 $4');
   return restraint || rewritten !== base ? rewritten : words;
 }
+
+/** Compiles a slice of `EVERYDAY` patterns so V8 never compiles all rules in one turn; returns next index or `-1`. */
+export function warmEverydayAskWordsSliceV1(from: number, count: number): number {
+  const end = Math.min(EVERYDAY.length, from + count);
+  for (let i = from; i < end; i += 1) {
+    const pattern = EVERYDAY[i]![0];
+    pattern.test('enhance');
+    if (pattern.global || pattern.sticky) pattern.lastIndex = 0;
+  }
+  return end < EVERYDAY.length ? end : -1;
+}

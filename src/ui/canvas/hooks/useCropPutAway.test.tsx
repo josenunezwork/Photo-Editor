@@ -207,3 +207,15 @@ it('preserves drawHorizon when Straighten starts while switching from Move to Cr
   view.rerender({ doc: useEditorStore.getState().document, tool: 'crop' });
   expect(interactionRef.current).toMatchObject({ type: 'crop', drawHorizon: true });
 });
+
+it('re-opens the Crop frame as soon as resourceBridge returns after context loss', () => {
+  const { interactionRef } = openEntry();
+  expect(interactionRef.current).toMatchObject({ type: 'crop' });
+  // Simulate context loss clearing the bridge and active interaction.
+  interactionRef.current = null;
+  act(() => useEditorStore.setState({ resourceBridge: null }));
+  expect(interactionRef.current).toBeNull();
+  // Async context restore publishes a new bridge without changing document or tool.
+  act(() => useEditorStore.setState({ resourceBridge: {} as never }));
+  expect(interactionRef.current).toMatchObject({ type: 'crop' });
+});

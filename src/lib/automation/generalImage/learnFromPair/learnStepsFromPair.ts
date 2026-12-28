@@ -119,12 +119,37 @@ const bulk = ({ kind }: FittedStep): number => (kind === STEP.hues ? 1.5 : kind 
 
 /**
  * Where parts of the photo are another picture, a calm ground may be another one too, and no drawing tells. So the places
- * that surely show the same thing are fitted alone, and a calm one joins only once the steps found so far already explain it.
+ * that surely show the same thing are fitted alone, starting from one step and adding only what clearly helps there; a calm
+ * place joins only once those steps already explain it.
  */
 function withoutReplaced(places: ChosenPlaces): { readonly places: PairPlaces; readonly start: readonly FittedStep[] } {
   const { trust, sure } = places;
   if (sure.reduce((sum, one) => sum + one, 0) < 40) return { places, start: firstGuess(places, false) };
-  let now = createFitter({ ...places, trust: trust.map((share, i) => share * sure[i]!) }), fit = now.fit(firstGuess(places, true), 4, 12);
+  const sureTrust = trust.map((share, i) => share * sure[i]!);
+  const sureFitter = createFitter({ ...places, trust: sureTrust }), readSure = createLeftReader(sureFitter.places, sureTrust);
+  const pool = firstGuess(places, true), orderOf = (kind: StepKind): number => pool.findIndex(step => step.kind === kind);
+  const globalPool = pool.filter(({ kind }) => kind !== STEP.hues), huesStep = pool.find(({ kind }) => kind === STEP.hues)!;
+  let fit = sureFitter.judge([]), best = readSure(fit.left);
+  // Fit global tone and color steps first so 18-value hue-saturation does not hijack a simpler edit on narrow-hue subjects.
+  while (best.usual >= 1 || best.worst >= 3) {
+    let picked: { readonly fit: ReturnType<Fitter['fit']>; readonly left: Left; readonly score: number } | null = null;
+    for (const candidate of globalPool) {
+      if (fit.steps.some(({ kind }) => kind === candidate.kind)) continue;
+      const tried = sureFitter.fit([...fit.steps, candidate].sort((a, b) => orderOf(a.kind) - orderOf(b.kind)), 4, 12), left = readSure(tried.left);
+      if (!looksWorse(best, left)) continue;
+      const score = left.usual + bulk(candidate) * 0.25;
+      if (!picked || score < picked.score) picked = { fit: tried, left, score };
+    }
+    if (!picked) break;
+    fit = picked.fit; best = picked.left;
+  }
+  // Only add hue-saturation if visible error still remains on the sure places after all helpful global steps.
+  if (best.usual >= 1 || best.worst >= 3) {
+    const tried = sureFitter.fit([...fit.steps, huesStep].sort((a, b) => orderOf(a.kind) - orderOf(b.kind)), 4, 12), left = readSure(tried.left);
+    // When global steps already explain part of the edit, require a larger gain before bringing in 18-value hue-saturation ahead of shadows/colorCurve.
+    if (looksWorse(best, left, fit.steps.length ? 1.5 : 1)) { fit = tried; best = left; }
+  }
+  let now = sureFitter;
   for (let round = 0; round < 3; round += 1) {
     const { left } = fit;
     now = createFitter({ ...places, trust: trust.map((share, i) => (sure[i] ? share : share / (1 + (left[i]! / 3) ** 6))) });
@@ -140,30 +165,51 @@ function chooseSteps(fitter: Fitter, start: readonly FittedStep[]): { steps: rea
   const weights = Float32Array.from(fitter.places.trust, (share, i) => share / (1 + (full.left[i]! / 6) ** 4));
   const read = createLeftReader(fitter.places, weights);
   let richest = full, best = read(full.left);
-  const tryRicher = (steps: readonly FittedStep[]) => {
+  const tryRicher = (steps: readonly FittedStep[], share = 1) => {
     if (best.usual < 1 && best.worst < 3) return;
     const richer = fitter.fit(steps, 5, 6), left = read(richer.left);
-    if (looksWorse(best, left)) { richest = richer; best = left; }
+    if (looksWorse(best, left, share)) { richest = richer; best = left; }
   };
-  const curveAt = full.steps.findIndex(({ kind }) => kind === STEP.curve), { values } = full.steps[curveAt]!;
-  tryRicher(replaceAt(full.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }));
+  // If a replaced-ground fit started without a curve, still allow curves or channel curves when visible error remains.
+  if (!richest.steps.some(({ kind }) => kind === STEP.curve)) {
+    const at = richest.steps.findIndex(({ kind }) => kind !== STEP.temperature);
+    const insert = (step: FittedStep) => (at < 0 ? [...richest.steps, step] : [...richest.steps.slice(0, at), step, ...richest.steps.slice(at)]);
+    tryRicher(insert(resting(STEP.curve)));
+    if (!richest.steps.some(({ kind }) => kind === STEP.curve)) tryRicher(insert(resting(STEP.colorCurve)));
+  }
+  const curveAt = richest.steps.findIndex(({ kind }) => kind === STEP.curve);
+  if (curveAt >= 0) {
+    const { values } = richest.steps[curveAt]!;
+    // Channel curves replace the light curve in place, without adding a step.
+    tryRicher(replaceAt(richest.steps, curveAt, { kind: STEP.colorCurve, values: [...values, ...resting(STEP.colorCurve).values.slice(values.length)] }), 0.5);
+  }
   tryRicher([resting(STEP.shadows), ...richest.steps]);
-  // What the others cannot make up for now, they cannot with fewer of them: so every step is tried once, the least needed first.
+  // Always try dropping 18-value hue-saturation before simpler global steps, so it never squats on global saturation or tone and breaks smooth grays.
   let chosen = richest;
-  const needed = (step: FittedStep): number => read(fitter.judge(richest.steps.filter(one => one !== step)).left).usual - bulk(step);
+  const needed = (step: FittedStep): number => (step.kind === STEP.hues ? -Infinity : read(fitter.judge(richest.steps.filter(one => one !== step)).left).usual - bulk(step));
   const order = richest.steps.map(step => ({ kind: step.kind, needed: needed(step) })).sort((one, other) => one.needed - other.needed);
   for (const { kind } of order) {
     let fit = fitter.fit(chosen.steps.filter(step => step.kind !== kind), 2, 6), left = read(fit.left);
-    // Far off after two rounds stays far off.
-    if (left.usual > best.usual + 2) continue;
+    // Far off after two rounds stays far off; give global steps extra room to take over from hue-saturation.
+    if (left.usual > best.usual + (kind === STEP.hues ? 5 : 2)) continue;
     if (looksWorse(left, best)) { fit = fitter.fit(fit.steps, 4, 6); left = read(fit.left); }
-    if (!looksWorse(left, best)) chosen = fit;
+    if (!looksWorse(left, best)) {
+      chosen = fit;
+      if (left.usual < best.usual && left.worst <= best.worst) best = left;
+    }
   }
-  // One slider says it more plainly than a curve, where hardly anything is lost.
+  // One slider says it more plainly than a curve, where hardly anything is lost against either the kept steps or the richest fit.
   const at = chosen.steps.findIndex(({ kind }) => kind.type === 'curves');
-  if (at >= 0) for (const plain of [STEP.exposure, STEP.contrast]) {
-    const fit = fitter.fit(replaceAt(chosen.steps, at, resting(plain)), 8, 6);
-    if (!looksWorse(read(fit.left), read(chosen.left), 0.5)) { chosen = fit; break; }
+  if (at >= 0) {
+    const chosenLeft = read(chosen.left);
+    let plainPick: { readonly fit: ReturnType<Fitter['fit']>; readonly left: Left } | null = null;
+    for (const plain of [STEP.exposure, STEP.contrast]) {
+      const fit = fitter.fit(replaceAt(chosen.steps, at, resting(plain)), 8, 6), left = read(fit.left);
+      if (looksWorse(left, best) || looksWorse(left, chosenLeft, 0.5)) continue;
+      if (!plainPick || looksWorse(plainPick.left, left, 0.5)) plainPick = { fit, left };
+      if (plain === STEP.exposure && left.usual < 1 && left.worst < 3) break;
+    }
+    if (plainPick) chosen = plainPick.fit;
   }
   return { steps: fitter.fit(chosen.steps, 4, 6).steps, weights };
 }

@@ -636,4 +636,122 @@ describe('Clean Up a Page geometry and cleanup', () => {
     const detected = detectPageCorners(scene);
     expect(detected.found).toBe(false);
   });
+
+  it('finds a narrow white-rimmed 3:2 print on a textured light ground without snapping it to Card', () => {
+    // 3:2 print with a narrow ~3.3% white rim and dark colorful scene inside, laid on bright textured pale-pink fur.
+    const print = makeBlankPage(600, 400, [246, 244, 239]);
+    drawRect(print, 20, 20, 560, 160, [132, 162, 204]); // sky
+    drawRect(print, 20, 180, 560, 200, [42, 68, 52]); // dark trees & water
+    drawRect(print, 220, 90, 160, 90, [96, 102, 110]); // mountain
+
+    const camW = 768;
+    const camH = 512;
+    const truth = projectPageCorners({
+      camW,
+      camH,
+      focal: 780,
+      physW: 150,
+      physH: 100,
+      pitchDeg: 4,
+      yawDeg: 22,
+      rollDeg: 2,
+      tz: 320,
+    });
+    const H = homographyFromRect(print.width, print.height, truth);
+    const invH = H ? invertHomography(H) : null;
+    if (!invH) throw new Error('Invalid test quad');
+    const out = new Uint8ClampedArray(camW * camH * 4);
+    const soft = camW * 0.012;
+    for (let y = 0; y < camH; y += 1) {
+      for (let x = 0; x < camW; x += 1) {
+        const p = applyHomography(invH, { x: x + 0.5, y: y + 0.5 });
+        const dst = (y * camW + x) * 4;
+        const light = 0.94 - 0.1 * ((x - camW * 0.5) / camW);
+        if (p && p.x >= 0 && p.x < print.width - 1 && p.y >= 0 && p.y < print.height - 1) {
+          const i = (Math.floor(p.y) * print.width + Math.floor(p.x)) * 4;
+          out[dst] = print.data[i]! * light;
+          out[dst + 1] = print.data[i + 1]! * light;
+          out[dst + 2] = print.data[i + 2]! * light;
+        } else {
+          // Pale pink fur-like texture close in brightness to the white rim, plus soft drop shadow under the print.
+          const fur = Math.sin(x * 0.35 + Math.sin(y * 0.18) * 3) * 14 + Math.cos(y * 0.42 - x * 0.12) * 10;
+          const dx = p ? Math.max(0, -p.x, p.x - print.width) * 0.5 : 40;
+          const dy = p ? Math.max(0, -p.y, p.y - print.height) * 0.5 : 40;
+          const off = Math.hypot(dx, dy);
+          const shadow = 1 - 0.38 * Math.exp(-((off / soft) ** 2));
+          out[dst] = Math.max(0, Math.min(255, (230 + fur) * shadow));
+          out[dst + 1] = Math.max(0, Math.min(255, (206 + fur * 0.85) * shadow));
+          out[dst + 2] = Math.max(0, Math.min(255, (202 + fur * 0.8) * shadow));
+        }
+        out[dst + 3] = 255;
+      }
+    }
+
+    const detected = detectPageCorners({ width: camW, height: camH, data: out });
+    expect(detected.found).toBe(true);
+    expect(maxCornerErrorPx(detected.corners, truth, camW, camH)).toBeLessThan(8);
+    expect(detected.shape.matched).toBeNull();
+    expect(Math.abs(detected.shape.aspect - 1.5)).toBeLessThan(0.04);
+
+    // Same print leaning with its top edge against a smooth white wall (other 3 edges over dark ground).
+    const wallOut = new Uint8ClampedArray(out);
+    for (let y = 0; y < Math.floor(camH * 0.45); y += 1) {
+      for (let x = 0; x < camW; x += 1) {
+        const p = applyHomography(invH, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x < print.width - 1 && p.y >= 0 && p.y < print.height - 1) continue;
+        const dx = p ? Math.max(0, -p.x, p.x - print.width) * 0.5 : 40;
+        const dy = p ? Math.max(0, -p.y, p.y - print.height) * 0.5 : 40;
+        const shadow = 1 - 0.36 * Math.exp(-((Math.hypot(dx, dy) / soft) ** 2));
+        const dst = (y * camW + x) * 4;
+        wallOut[dst] = Math.min(255, 232 * shadow);
+        wallOut[dst + 1] = Math.min(255, 230 * shadow);
+        wallOut[dst + 2] = Math.min(255, 226 * shadow);
+      }
+    }
+    const wallDetected = detectPageCorners({ width: camW, height: camH, data: wallOut });
+    expect(wallDetected.found).toBe(true);
+    expect(maxCornerErrorPx(wallDetected.corners, truth, camW, camH)).toBeLessThan(8);
+  });
+
+  it('leaves already-flat pages with text, white-rimmed prints, or printed table borders untouched', () => {
+    const flatPrint = makeBlankPage(480, 320, [246, 244, 239]);
+    drawRect(flatPrint, 18, 18, 444, 136, [130, 165, 210]);
+    drawRect(flatPrint, 18, 154, 444, 148, [40, 62, 48]);
+    expect(detectPageCorners(flatPrint).found).toBe(false);
+
+    const flatText = makeBlankPage(400, 560, [246, 244, 239]);
+    drawTextBlock(flatText, 38, 48, 324, 16, 22, 2, [34, 34, 38]);
+    expect(detectPageCorners(flatText).found).toBe(false);
+
+    for (const bw of [2, 4, 8]) {
+      const flatTable = makeBlankPage(420, 595, [246, 244, 239]);
+      drawRect(flatTable, 60, 100, 300, bw, [38, 42, 48]);
+      drawRect(flatTable, 60, 470 - bw, 300, bw, [38, 42, 48]);
+      drawRect(flatTable, 60, 100, bw, 370, [38, 42, 48]);
+      drawRect(flatTable, 360 - bw, 100, bw, 370, [38, 42, 48]);
+      expect(detectPageCorners(flatTable).found).toBe(false);
+    }
+
+    // A pale-desk A4 page containing a printed form box must still detect the outer page, not crop to the inner box.
+    const formPage = makeBlankPage(350, 495, [246, 244, 239]);
+    drawRect(formPage, 50, 80, 250, 5, [38, 42, 48]);
+    drawRect(formPage, 50, 340, 250, 5, [38, 42, 48]);
+    drawRect(formPage, 50, 80, 5, 265, [38, 42, 48]);
+    drawRect(formPage, 295, 80, 5, 265, [38, 42, 48]);
+    const truth = projectPageCorners({
+      camW: 520,
+      camH: 520,
+      focal: 520,
+      physW: 210,
+      physH: 297,
+      pitchDeg: 14,
+      yawDeg: -8,
+      rollDeg: 3,
+      tz: 440,
+    });
+    const photo = photographPage(formPage, truth, 520, 520, { deskColor: [228, 226, 221], handShadow: true, seed: 31 });
+    const detected = detectPageCorners(photo);
+    expect(detected.found).toBe(true);
+    expect(maxCornerErrorPx(detected.corners, truth, 520, 520)).toBeLessThan(10);
+  });
 });

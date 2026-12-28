@@ -4,6 +4,7 @@
  * over the union box, computes `MoveFaults`, and creates side-by-side inspection pictures when requested.
  */
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { openMoveThing } from '@/lib/shell/moveThingState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -43,6 +44,13 @@ async function readUnion({ union: { x0, x1, y0, y1 } }: BuiltMoveScene): Promise
   const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(doc, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
   if (!pixels) throw new Error('Composite readback returned null.');
   return new Uint8ClampedArray(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
+}
+
+/** Opens the interactive Move a Thing pick surface on the open document, the same call Edit ▸ Move a Thing… makes. */
+export function startMoveThing(): void {
+  const doc = useEditorStore.getState().document;
+  if (!doc) throw new Error('No open document for Move a Thing.');
+  openMoveThing(doc.id);
 }
 
 /** How far the photo with the thing lifted, and not moved yet, lies off the photo as it was. */

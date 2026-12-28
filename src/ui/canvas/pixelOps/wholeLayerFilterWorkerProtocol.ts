@@ -217,6 +217,17 @@ export function isJpegRepairParamActive(value: unknown): boolean {
   return typeof value === 'string' && value.length > 0;
 }
 
+/** Two-pass vertical (band) and horizontal (loupe/ROI) support radii (px) for BM3D on heavy-grain photos. */
+export const BM3D_BAND_HALO_PX = 22;
+export const BM3D_LOUPE_HALO_PX = 32;
+
+/** True when an encoded noise profile's midtone Y variance exceeds `GRAINY` (`14^2`, `src/lib/photoNoise.ts`). */
+export function isGrainyNoiseParam(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  const parts = value.split(',');
+  return parts.length === 34 && Number(parts[8]) > 14 ** 2;
+}
+
 /** True when an encoded `jpegRepair` plan carries localized pasted-picture ROI bounds. */
 export function hasLocalizedJpegRoi(value: unknown): boolean {
   return typeof value === 'string' && value.length > 0 && (value.includes(';') || value.split(',').length === 11);
