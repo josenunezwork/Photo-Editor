@@ -133,9 +133,10 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     const match = matchSet(check.photos.filter(photo => !fine.has(photo.refId) || (target.kind === 'photo' && target.refId === photo.refId)), target, EVERY_TRAIT, SET_MATCH_COPY.label, SET_MATCH_COPY.label);
     return 'none' in match ? null : match;
   }, [running, askAvailable, openGroups.length, current.leftAlone, check.photos, target]);
-  const startFix = (fix: Pick<AskSetFixRequest, 'refIds' | 'intent'> | null) => {
+  const everythingNote = everything ? matchNote(project, everything) : '';
+  const startFix = (fix: Pick<AskSetFixRequest, 'refIds' | 'intent' | 'note'> | null) => {
     if (!fix || fixBlocked) return;
-    if (!requestAskSetFix({ projectId, refIds: fix.refIds, intent: fix.intent }) || !openHubAskEntry(askAvailable, projectId)) {
+    if (!requestAskSetFix({ projectId, refIds: fix.refIds, intent: fix.intent, ...(fix.note ? { note: fix.note } : {}) }) || !openHubAskEntry(askAvailable, projectId)) {
       cancelAskSetFix();
       setNote(COPY.noFixStarted);
       return;
@@ -157,11 +158,11 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     onOpenChange={open => { if (!open) onClose(); }} initialFocusRef={top}
     surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]" surfaceClassName="max-h-[min(800px,calc(100vh-64px))]"
     footer={<div className="flex w-full items-center justify-between gap-4">
-      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote, everything ? matchNote(project, everything) : ''].filter(Boolean).join(' ') : ''}</p>
+      <p className="min-w-0 text-[12px] text-secondary">{openGroups.length && !choosing ? blocked ?? [everything ? SET_MATCH_COPY.changes(EVERY_TRAIT) : '', COPY.fixNote, everythingNote].filter(Boolean).join(' ') : ''}</p>
       <div className="flex shrink-0 items-center gap-2">
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.close}</button>
         {everything && !choosing ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked !== null} title={blocked ?? undefined}
-          data-consistency-match="true" onClick={() => startFix(everything)}>{SET_MATCH_COPY.button(everything.refIds.length)}</button> : null}
+          data-consistency-match="true" onClick={() => startFix({ ...everything, note: everythingNote })}>{SET_MATCH_COPY.button(everything.refIds.length)}</button> : null}
       </div>
     </div>}>
     <div className="grid gap-4 outline-none" ref={top} tabIndex={-1} data-consistency-check={check.phase}>

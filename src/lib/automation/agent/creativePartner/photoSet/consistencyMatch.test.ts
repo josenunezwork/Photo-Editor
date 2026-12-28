@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readSetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { intentForPhoto } from '@/lib/automation/agent/creativePartner/setPhotoIntent';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
-import { cancelAskSetFix, requestAskSetFix, useAskSetFixStore } from '@/lib/shell/askSetFixRequest';
+import { cancelAskSetFix, MAX_FIX_PHOTOS, requestAskSetFix, takeAskSetFix, useAskSetFixStore } from '@/lib/shell/askSetFixRequest';
 import type { ConsistencyPhoto } from './consistencyFindings';
 import { matchSet, type SetMatch } from './consistencyMatch';
 
@@ -61,5 +61,34 @@ describe('matching a whole set in one draft', () => {
     expect(readSetMatchRequest('match them to the third photo')?.pattern).toBe(3);
     expect([...readSetMatchRequest('same light and same background')!.wants]).toEqual(['light', 'background']);
     for (const words of ['same background as the beach', 'make them the same as last time', 'make them look the same but brighter']) expect(readSetMatchRequest(words)).toBeNull();
+  });
+
+  it('names a tinted photo whose product kept its own color, and stays quiet on colored paper or chosen background color', () => {
+    const greenDark = { backdrop: [209, 218, 210] as const, highlight: 0.85, glint: [124, 177, 214] as const };
+    const mildDark = { backdrop: [202, 200, 196] as const, highlight: 0.79, glint: [213, 154, 123] as const };
+    const croppedGreen = { ...greenDark, cropped: true };
+    const found = match(set({}, {}, {}, { backdrop: [228, 239, 252], glint: [227, 236, 248] }, greenDark, mildDark, croppedGreen));
+    expect(found.intent.photoOperations!.p4!.operations).toMatchObject([{ kind: 'crop', redraw: { paper: [240, 240, 239] } }]);
+    expect(found.leftOut).toEqual([
+      { refId: 'p4', kind: 'product-color' },
+      { refId: 'p5', kind: 'product-color' },
+      { refId: 'p6', kind: 'product-color' },
+      { refId: 'p6', kind: 'cropped' },
+    ]);
+
+    // Once another photo proves colored paper, or the user chose a background color, matching the paper raises no warning.
+    expect(match(set({}, {}, {}, { backdrop: [214, 230, 216], glint: [242, 242, 238] }, greenDark)).leftOut).toEqual([]);
+    expect(match(set(greenDark, greenDark, greenDark, greenDark), { kind: 'color', hex: '#ffffff' }).leftOut).toEqual([]);
+
+    // Photos deferred past one draft's limit are not reported as part of this draft.
+    const many = Array.from({ length: MAX_FIX_PHOTOS + 3 }, (_, i) => i === 0 ? {} : i === MAX_FIX_PHOTOS + 2 ? croppedGreen : { backdrop: [200, 200, 199] as const, highlight: 0.78 });
+    const capped = match(set(...many), { kind: 'photo', refId: 'p0' });
+    expect(capped.refIds).toHaveLength(MAX_FIX_PHOTOS);
+    expect(capped.later).toBe(2);
+    expect(capped.leftOut).toEqual([]);
+
+    // A Check Consistency fix carries its note through to Ask.
+    expect(requestAskSetFix({ projectId: 'project', refIds: found.refIds, intent: found.intent, note: 'Photo 5 note.' })).toBe(true);
+    expect(takeAskSetFix('project')?.note).toBe('Photo 5 note.');
   });
 });

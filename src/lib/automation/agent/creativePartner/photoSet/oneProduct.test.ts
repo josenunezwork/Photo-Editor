@@ -6,6 +6,7 @@ import { matchSet, type SetMatch } from './consistencyMatch';
 import { compileSetPhotoOperations } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
+import { tintIsLight } from './productLight';
 import { glintOf } from './productOutline';
 
 type Rgb = readonly [number, number, number];
@@ -112,4 +113,18 @@ it('leaves the hard shadow of a gray product out of its size and place, even whe
   expect(cropped).toBe(false);
   expect(Math.abs(framing!.x - 0.5)).toBeLessThan(0.015);
   expect(Math.abs(framing!.fill - 0.5)).toBeLessThan(0.03);
+});
+
+it('tells green or pink light from colored paper on a pale cream glaze, and leaves muted or colored products unsure', () => {
+  // Warm cream glaze under green light (-0.3 stops) or pink light: the green/pink shift leaves the glaze.
+  expect(tintIsLight([211, 215, 197], [209, 218, 210], [234, 235, 235])).toBe(true);
+  expect(tintIsLight([245, 220, 224], [242, 224, 238], [235, 235, 235])).toBe(true);
+  // Same warm cream glaze on green paper: removing the green would push the glaze pink.
+  expect(tintIsLight([237, 233, 222], [224, 234, 226], [238, 238, 236])).toBe(false);
+  // Medium-dark blush leather and warm taupe on pink paper must stay unsure so real product color is not stripped.
+  expect(tintIsLight([152, 134, 126], [238, 222, 232], [238, 238, 236])).toBeNull();
+  expect(tintIsLight([141, 126, 121], [238, 222, 232], [238, 238, 236])).toBeNull();
+  // Blue paper without a matching green/pink shift and strongly colored glazes stay unsure.
+  expect(tintIsLight([228, 224, 214], [219, 229, 241], [235, 235, 235])).toBeNull();
+  expect(tintIsLight([124, 177, 214], [230, 235, 215], [237, 230, 220])).toBeNull();
 });

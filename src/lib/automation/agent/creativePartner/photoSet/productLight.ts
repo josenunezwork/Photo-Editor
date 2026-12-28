@@ -167,17 +167,28 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
 
 /**
  * A glint with less color than this is white to the eye, on a cream product too once the tint is out of the light; and so
- * much of its color must go for the one reading to beat the other.
+ * much of its color must go for the one reading to beat the other. A pale warm cream glaze has no green or pink of its own,
+ * so a green or pink cast matching the paper's shift speaks just as plainly.
  */
-const WHITE = 4, CREAM = 5, CLEARER = 0.55;
+const WHITE = 4, CREAM = 5, CLEARER = 0.55, GREEN_NEUTRAL = 1.5, GREEN_CAST = 2.5, CREAM_WARM = 9, PALE_LIGHT = 70;
 /**
  * Whether a tinted paper is a colored paper or a white one in tinted light, as its product tells: what shines on a product
  * is the light itself. Null where nothing on the product is white either way, as on a red mug.
  */
 export function tintIsLight(glint: Rgb, paper: Rgb, untinted: Rgb): boolean | null {
-  const color = (rgb: Rgb) => { const [, a, b] = labOf(rgb); return Math.hypot(a, b); }, level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-  const gain = level(paper) / level(untinted), asItIs = color(glint), without = color(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
-  return without < CREAM && without < asItIs * CLEARER ? true : asItIs < WHITE && asItIs < without * CLEARER ? false : null;
+  const level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const gain = level(paper) / level(untinted);
+  const gLab = labOf(glint), woLab = labOf(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
+  const asItIs = Math.hypot(gLab[1], gLab[2]), without = Math.hypot(woLab[1], woLab[2]);
+  if (without < CREAM && without < asItIs * CLEARER) return true;
+  if (asItIs < WHITE && asItIs < without * CLEARER) return false;
+  const paperA = labOf(paper)[1] - labOf(untinted)[1];
+  const isCream = ([L, a, b]: Triple) => L >= PALE_LIGHT && Math.abs(a) <= GREEN_NEUTRAL && b >= -2 && b <= CREAM_WARM;
+  if (Math.abs(paperA) >= GREEN_CAST && paperA * (gLab[1] - woLab[1]) > 0) {
+    if (isCream(woLab) && Math.abs(gLab[1]) >= GREEN_CAST && Math.abs(woLab[1]) < Math.abs(gLab[1]) * CLEARER) return true;
+    if (isCream(gLab) && Math.abs(woLab[1]) >= GREEN_CAST && Math.abs(gLab[1]) < Math.abs(woLab[1]) * CLEARER) return false;
+  }
+  return null;
 }
 
 /** The tones after `operations`, as the editor would show them. */
