@@ -210,7 +210,7 @@ export function ShowProductDialog({ photos, first, jobId, project, onChanged, on
   };
   const use = () => {
     if (!open || !step.mask) return;
-    if (faults.length && !isWarned) { setWarned(step.mask); setNear({ place: faults[0]!.place, next: left + 1 }); return; }
+    if (faults.length && !isWarned) { setNote(null); setWarned(step.mask); setNear({ place: faults[0]!.place, next: left + 1 }); return; }
     const index = at, { width, height } = open.photo, outline = { width, height, alpha: step.mask, places: isWarned ? [...unclear, ...faults.map(({ seen }) => seen)] : unclear };
     setWork(before => ({ ...before, running: before.running + 1 }));
     const input = inputOf(index, new AbortController().signal), kept = keepShownOutline(input, outline).then(() => true, () => false);

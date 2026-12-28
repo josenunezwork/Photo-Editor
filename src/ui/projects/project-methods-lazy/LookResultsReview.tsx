@@ -762,7 +762,7 @@ const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 af
 
 /** The strip puts focus on a section's heading; J from there goes to its first photo, as J goes on from any photo. */
 function enterFirstCard(event: KeyboardEvent<HTMLElement>, enter: () => void) {
-  if (event.target !== event.currentTarget || event.key.toLowerCase() !== 'j'
+  if (event.target !== event.currentTarget || event.key !== 'ArrowRight' && event.key.toLowerCase() !== 'j'
     || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
   event.stopPropagation();

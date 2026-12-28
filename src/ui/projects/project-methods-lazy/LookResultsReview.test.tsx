@@ -322,6 +322,10 @@ it('steps through Ready cards with J/K and leaves editable targets and modifiers
   expect(document.activeElement).toBe(second);
   expect(fireEvent.keyDown(second, { key: 'k' })).toBe(false);
   expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(second);
+  fireEvent.keyDown(second, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(first);
 });
 
 it('reports the original bulk selection and reveals the photo that failed its full-size check', async () => {

@@ -1618,9 +1618,10 @@ export function ProjectMethodNeedCheckGroups({
           || event.nativeEvent.isComposing
           || !(event.target instanceof Element)
           || event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
-        const key = event.key.toLowerCase();
-        // Home and End keep their usual meaning outside a card, where they scroll the dialog.
-        const edge = (key === 'home' || key === 'end') && event.target.closest('[data-project-method-result]');
+        // Home, End and the arrows keep their usual meaning outside a card, where they scroll the dialog or move in a menu.
+        const inCard = event.target.closest('[data-project-method-result]');
+        const key = inCard && event.key === 'ArrowRight' ? 'j' : inCard && event.key === 'ArrowLeft' ? 'k' : event.key.toLowerCase();
+        const edge = (key === 'home' || key === 'end') && inCard;
         if (key !== 'j' && key !== 'k' && !edge) return;
         event.preventDefault();
         event.stopPropagation();

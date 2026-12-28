@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   recordCalls: 0,
   runIds: null as readonly string[] | null,
   usedLook: null as string | null,
+  looksChanged: vi.fn(),
   lookRefusal: null as string | null,
   passOptions: [] as { paused?: boolean; lookChanged?: boolean }[],
   realPass: false,
@@ -242,7 +243,7 @@ async function mount(next: LibraryProject) {
   useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, cullRequest: null, projectAutomationProjectId: null });
   function Detail() {
     const current = useLibraryStore(state => state.projects.find(item => item.id === project.id));
-    return current ? <ProjectDetail project={current} onBack={vi.fn()} onDialogOpenChange={() => undefined} /> : null;
+    return current ? <ProjectDetail project={current} onBack={vi.fn()} onDialogOpenChange={() => undefined} onLooksChanged={mocks.looksChanged} /> : null;
   }
   return render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
 }
@@ -329,4 +330,11 @@ describe('ProjectDetail: a remembered choice under the band', () => {
       expect(mocks.forgetRuns).toEqual([]);
     } finally { act(() => end()); mocks.forgetDrafts = []; }
   });
+});
+
+it('hears that the suggested look was saved, so photos added next are offered it at once', async () => {
+  await mount(projectOf(ids(3)));
+  mocks.looksChanged.mockClear();
+  fireEvent.click(await screen.findByText(CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(3, 3)));
+  expect(mocks.looksChanged).toHaveBeenCalledOnce();
 });
