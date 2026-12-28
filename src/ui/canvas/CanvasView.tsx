@@ -6811,7 +6811,7 @@ export function CanvasView() {
     if (!current()) return;
     try {
       await awaitPendingFullResolutionUpgrade(source.id);
-      const { measureContactShadow } = await import('@/lib/layer/contactShadow');
+      const { documentBelowLayer, hasExistingContactShadow, measureContactShadow } = await import('@/lib/layer/contactShadow');
       if (!current()) return;
       const footprint = renderer.captureLayerEffectInputSample(source, target, 384);
       const masked = target.hasMask && target.maskEnabled;
@@ -6821,6 +6821,9 @@ export function CanvasView() {
         showToast(CONTACT_SHADOW_COPY.needsCutout, 'info');
         return;
       }
+      const under = footprint ? documentBelowLayer(source, target) : null;
+      const ground = under ? await renderer.captureCompositeSampleAsync(under, 512, undefined, current, true) : null;
+      if (footprint && hasExistingContactShadow(source, target, footprint, mask, ground, shadow)) { showToast(CONTACT_SHADOW_COPY.alreadyHasShadow, 'info'); return; }
       if (current() && !useEditorStore.getState().addContactShadow(source, target, shadow)) {
         showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error');
       }

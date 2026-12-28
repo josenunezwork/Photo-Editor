@@ -90,7 +90,7 @@ async function fitOf(renderer: Compositor, document: Document, at: number, layer
     light: await createLutAsset(createId(PLACED_LIGHT_LUT_ID), lightCube(light, matchColorLutTitle(document.name))),
     blur: blur / own,
     grain: grain && { ...grain, size: Math.min(5, Math.max(0.5, grain.size / own)) },
-    shadow: standingShadow(layer, thing.whole, { w: document.width, h: document.height }, shadowOfThing(document, layer)?.sourceSize),
+    shadow: standingShadow(layer, thing.whole, { w: document.width, h: document.height }, shadowOfThing(document, layer)?.sourceSize, photo),
   };
 }
 

@@ -1,10 +1,11 @@
+import type { HandLightFrom } from './contract';
 import { LINEAR, middleOfList } from './patch';
 import { boxBlurPlane } from './shape';
 import { findStainEdge } from './stainEdge';
 import type { HandPhoto, HandPoint } from './snapPath';
 
 /** A place that something in the photo could be meant by: its outline, or the line it runs along, and how plainly it is there. */
-export interface OfferedPlace { readonly outline: readonly HandPoint[]; readonly soft: number; readonly score: number; /** Stops of light that a face lacks. */ readonly stops?: number }
+export interface OfferedPlace { readonly outline: readonly HandPoint[]; readonly soft: number; readonly score: number; /** Stops of light that a face lacks. */ readonly stops?: number; /** Whether a thing at this foot already has a cast shadow on the ground. */ readonly hasShadow?: boolean; /** Where the light comes from, read from the thing's shadow or shaded side. */ readonly lightFrom?: HandLightFrom }
 
 /** Running sums, so that the mean over any square costs four reads. */
 export function sumsOf(plane: Float32Array, w: number, h: number): Float64Array {
