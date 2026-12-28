@@ -60,6 +60,21 @@ export function giveEditToProject(document: Document, showToast: CanvasActions['
 }
 
 /**
+ * "Do the same to the other photos" after an edit that was made by hand: opens the choice of photos with this photo's
+ * adjustments, those of its project or the open ones. False when there are no adjustments or no other photos.
+ */
+export function offerEditToOthers(document: Document): boolean {
+  const copied = copyAdjustmentsOf(document);
+  if (!copied) return false;
+  const give = useGiveEditStore.getState().offerFor(document.id, copied);
+  if (!give && !useDocumentTabsStore.getState().tabs.some(({ session }) => session?.document && session.document.id !== document.id)) return false;
+  useAdjustmentClipboardStore.setState({ copied });
+  if (give) give.open();
+  else requestPasteAdjustments({ into: 'others' });
+  return true;
+}
+
+/**
  * The adjustments as this photo gets them: what an Auto command measured is measured again here, with everything under it
  * already in place, and left out when the photo needs none of it. Null when the photo could not be measured.
  */
