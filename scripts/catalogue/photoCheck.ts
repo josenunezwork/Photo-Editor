@@ -45,7 +45,7 @@ export function findFaults(seen: PhotoMeasures, least: number): Fault[] {
   const degrees = lean.degrees === null ? 0 : Math.round(lean.degrees * 10) / 10;
   if (lean.sure && Math.abs(degrees) >= LEANS) add('crooked', true, `It leans ${angleText(degrees)}`, 'Run this check again with --straighten.', degrees);
   else if (!lean.sure && Math.abs(degrees) >= MAY_LEAN[0] && Math.abs(degrees) <= MAY_LEAN[1]) add('crooked', false, `It may lean about ${angleText(degrees)}, or the thing in it does`, 'Turn it by hand: editor.image.rotate-by-angle.', degrees);
-  if (seen.missing >= MAYBE_DARK) add('too dark', seen.missing >= DARK, seen.missing >= DARK ? `It is too dark by about ${(seen.missing / 1000).toFixed(1)} stops` : 'It may be a little dark', LIGHT);
+  if (seen.missing >= MAYBE_DARK) add('too dark', seen.missing >= DARK, seen.missing >= DARK ? 'It is too dark' : 'It may be a little dark', LIGHT);
   if (seen.tooLight) add('too bright', seen.cutOffShare >= BRIGHT, seen.cutOffShare >= BRIGHT ? 'It is too bright: its light parts are plain white' : 'It may be too bright', LIGHT);
   else if (seen.onWhite && !seen.plain && !seen.cutout && seen.cutOffShare >= BRIGHT_ON_WHITE) add('too bright', false, 'It may be too bright: much of it is plain white', LIGHT);
   if (seen.cast) add(CAST[seen.cast], true, `The light in it is ${CAST[seen.cast]}`, LIGHT);
