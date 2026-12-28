@@ -1,17 +1,16 @@
 {
-  "base": "dfed105218f771da320a7867e13dd751bbbeede36574fb040e64a3aaad5476dc",
-  "result": "100c64d720e94c85ae6955931ee50ddea58b910311114f352eed1336ff483dc3",
+  "base": "100c64d720e94c85ae6955931ee50ddea58b910311114f352eed1336ff483dc3",
+  "result": "d4d9fb41b270e291013e1e5b1128943747ae8b05384a79389ee36cd57a34b13e",
   "declarations": [
     {
-      "lane": "mb-u5-tints",
+      "lane": "projectday",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
-        "src/lib/automation/generalImage/methodLocalOperations.ts",
-        "src/lib/color/toneCurveEnds.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/marketplace/outlineFault.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts"
       ],
-      "kind": "equivalent",
-      "reason": "The curves step may carry a black point of its own for red and for blue; no saved Look has one. Without them 3000 random curves steps give the same nodes, the same admitted values and the same pixels, byte for byte, as before the change."
+      "kind": "identity-change",
+      "reason": "A photo that was ready before can now be held: for a long stretch of its outline that wavers where the photo shows no edge, or for a separate part with a torn outline, unless a person was told of it in Show the Product and used the outline all the same. Such a photo is held for that before it is held for being too small. The outline and every pixel stay the same. In outlineFromPhoto.ts one function and one type are only exported, the function under a clearer name."
     }
   ]
 }
