@@ -12,17 +12,21 @@ const MOST = 150;
 const LONGEST = 18;
 const FRAME = 6;
 const GAP = 2;
-/** How much a mark stands out from its ground, from the lightest tenth of it, and in units of how much that ground changes. Less is not looked at further. */
-const PLAIN = { ground: 16, lightest: 5, changes: 1.2 } as const;
+/** Where between its ground and its own light a mark is cut out. Where it runs together with something light beside it at the first, the next is tried. */
+const CUTS = [0.5, 0.65, 0.8] as const;
+/** How much a mark stands out from its ground, from the lightest tenth of it, and in units of how much that ground changes. Less is not looked at further, but what is by `alone` lighter than all that lies around it is. */
+const PLAIN = { ground: 16, lightest: 5, changes: 1.2, alone: 25 } as const;
 /** From this logarithm of its odds on a mark is cleaned: on a dusty print about five small things of the photo with some thirty marks. */
 const SURE = 1;
+/** One that is by so many levels lighter, or darker, than all that lies around it catches the eye at once. Left behind it does more harm than a small light of the photo that goes. */
+const GLARING = { over: 60, sure: -0.9 } as const;
 /** A light mark of so many pixels with a rim this soft glows: it is a lamp in the photo. It costs one of a hundred marks of dust. */
 const GLOW = { size: 14, steep: 0.8 } as const;
 
 /** `crowd` is how many marks of its kind lie around it: leaves, stitches and lights come in crowds. */
 interface DustLook {
   readonly isDark: boolean; readonly contrast: number; readonly spread: number; readonly peak: number; readonly size: number; readonly aspect: number; readonly fill: number;
-  readonly steep: number; readonly warm: number; readonly tint: number; readonly ground: number; readonly crowd: number;
+  readonly steep: number; readonly over: number; readonly warm: number; readonly tint: number; readonly ground: number; readonly crowd: number;
 }
 
 /** Fitted on 70 dusty prints by two hands, each photo judged by weights fitted without it. */
@@ -44,8 +48,24 @@ export function findDust(look: RestoreImage, up: number): SpeckFind[] {
   return marks.filter((mark) => {
     if (!mark.look.isDark && mark.look.size >= GLOW.size && mark.look.steep < GLOW.steep) return false;
     const crowd = marks.filter((other) => other !== mark && other.look.isDark === mark.look.isDark && Math.hypot(other.x - mark.x, other.y - mark.y) < near && other.look.contrast > 0.5 * mark.look.contrast && other.look.size < 4 * mark.look.size).length;
-    return oddsOf({ ...mark.look, crowd }) >= SURE;
+    return oddsOf({ ...mark.look, crowd }) >= (mark.look.over >= GLARING.over ? GLARING.sure : SURE);
   }).map((mark) => onPage(mark, look.width, up));
+}
+
+interface Grown { readonly pixels: readonly number[]; readonly own: ReadonlySet<number>; readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+
+/** All that hangs together with `start` and has at least the value `least`. Null where that is too large for dust. */
+function grow(value: Float32Array, w: number, h: number, start: number, least: number): Grown | null {
+  const pixels = [start], own = new Set(pixels);
+  let left = start % w, right = left, top = Math.floor(start / w), bottom = top;
+  for (let k = 0; k < pixels.length; k += 1) for (const by of [-1, 1, -w, w]) {
+    const to = pixels[k]! + by, x = to % w, y = Math.floor(to / w);
+    if (own.has(to) || !(value[to]! >= least)) continue;
+    if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || pixels.length >= MOST) return null;
+    own.add(to); pixels.push(to); left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+    if (Math.max(right - left, bottom - top) > LONGEST) return null;
+  }
+  return { pixels, own, left, top, right, bottom };
 }
 
 function marksOf({ width: w, height: h, data }: RestoreImage, isDark: boolean): Mark[] {
@@ -61,15 +81,10 @@ function marksOf({ width: w, height: h, data }: RestoreImage, isDark: boolean): 
   const seen = new Uint8Array(w * h), marks: Mark[] = [];
   for (const start of starts.sort((a, b) => value[b]! - value[a]!)) {
     if (seen[start]) continue;
-    const base = middleOf(rings.flatMap((ring) => ring.map((by) => value[start + by]!))), least = (value[start]! + base) / 2, pixels = [start], own = new Set(pixels);
-    let left = start % w, right = left, top = Math.floor(start / w), bottom = top, isWhole = true;
-    for (let k = 0; k < pixels.length && isWhole; k += 1) for (const by of [-1, 1, -w, w]) {
-      const to = pixels[k]! + by, x = to % w, y = Math.floor(to / w);
-      if (own.has(to) || !(value[to]! >= least)) continue;
-      if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || pixels.length >= MOST) { isWhole = false; break; }
-      own.add(to); pixels.push(to); left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
-    }
-    if (!isWhole || pixels.length < 3 || Math.max(right - left, bottom - top) > LONGEST) continue;
+    const base = middleOf(rings.flatMap((ring) => ring.map((by) => value[start + by]!)));
+    const grown = CUTS.reduce<Grown | null>((found, cut) => found ?? grow(value, w, h, start, base + (value[start]! - base) * cut), null);
+    if (!grown || grown.pixels.length < 3) continue;
+    const { pixels, own, left, right, top, bottom } = grown;
     for (const at of pixels) seen[at] = 1;
     const around: number[] = [];
     for (let y = Math.max(0, top - FRAME); y <= Math.min(h - 1, bottom + FRAME); y += 1) for (let x = Math.max(0, left - FRAME); x <= Math.min(w - 1, right + FRAME); x += 1) {
@@ -78,14 +93,14 @@ function marksOf({ width: w, height: h, data }: RestoreImage, isDark: boolean): 
     around.sort((a, b) => a - b);
     const part = (share: number): number => around[Math.floor(share * (around.length - 1))]!, meanOf = (each: (at: number) => number): number => pixels.reduce((sum, at) => sum + each(at), 0) / pixels.length;
     const mean = meanOf((at) => value[at]!), contrast = mean - part(0.5), spread = part(0.85) - part(0.15);
-    if (contrast < PLAIN.ground || mean - part(0.9) < PLAIN.lightest || contrast < PLAIN.changes * spread) continue;
+    if (contrast < PLAIN.ground || mean - part(0.9) < PLAIN.lightest || (contrast < PLAIN.changes * spread && mean - part(0.9) < PLAIN.alone)) continue;
     const x = meanOf((at) => at % w), y = meanOf((at) => Math.floor(at / w)), xx = meanOf((at) => (at % w - x) ** 2), yy = meanOf((at) => (Math.floor(at / w) - y) ** 2), xy = meanOf((at) => (at % w - x) * (Math.floor(at / w) - y));
     const sum = xx + yy + 1 / 6, apart = Math.hypot(xx - yy, 2 * xy), color = [0, 1, 2].map((c) => meanOf((at) => data[at * 4 + c]!)) as [number, number, number];
     let fall = 0, sides = 0;
     for (const at of pixels) for (const by of [-1, 1, -w, w]) if (!own.has(at + by)) { fall += value[at]! - value[at + 2 * by]!; sides += 1; }
     marks.push({ x, y, pixels, left, top, right, bottom, look: {
       isDark, contrast, spread, peak: value[start]! / 255, size: pixels.length, aspect: Math.sqrt((sum + apart) / Math.max(0.08, sum - apart)), fill: pixels.length / ((right - left + 1) * (bottom - top + 1)),
-      steep: fall / Math.max(1, sides) / contrast, warm: (color[0] - color[2]) / 255, tint: (Math.max(...color) - Math.min(...color)) / 255, ground: part(0.5) / 255,
+      steep: fall / Math.max(1, sides) / contrast, over: mean - part(0.9), warm: (color[0] - color[2]) / 255, tint: (Math.max(...color) - Math.min(...color)) / 255, ground: part(0.5) / 255,
     } });
   }
   return marks;
