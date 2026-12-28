@@ -65,7 +65,7 @@ export interface AskSetTileAnalyzeOutput {
   /** Asked for by `measureGeometry`. Bounds are fractions of the photo, null where no product stands out for certain. */
   readonly geometry?: {
     readonly subject: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
-    readonly straighten: { readonly confident: true; readonly angleMillidegrees: number } | { readonly confident: false };
+    readonly straighten: { readonly confident: true; readonly angleMillidegrees: number; readonly tipMillidegrees?: number } | { readonly confident: false };
   };
 }
 
@@ -281,9 +281,10 @@ async function measureTileGeometry(rgba: Uint8Array, width: number, height: numb
   const bounds = subjectBoundsFromRgbaAlphaV1(sample, sample)
     ?? subjectBoundsFromAlphaMaskV1(plainBackgroundCutout(sample), width, height, width, height);
   const line = proposeSureAutoLevel(downsampleRgbaBox(rgba, width, height, SURE_STRAIGHTEN_SAMPLE_EDGE));
+  const tipMillidegrees = line ? straightenTenths(line.tip) * 100 : 0;
   return {
     subject: bounds && { x: bounds.x / width, y: bounds.y / height, width: bounds.width / width, height: bounds.height / height },
-    straighten: line ? { confident: true, angleMillidegrees: straightenTenths(line.angle) * 100 } : { confident: false },
+    straighten: line ? { confident: true, angleMillidegrees: straightenTenths(line.angle) * 100, ...(tipMillidegrees !== 0 ? { tipMillidegrees } : {}) } : { confident: false },
   };
 }
 

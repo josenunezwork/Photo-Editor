@@ -41,7 +41,7 @@ moods.
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
 | One color kept | "black and white but keep the red" |
 | Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise" |
-| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "resize it to 1200 wide" |
+| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "straighten the walls", "resize it to 1200 wide" |
 | A selection | "select the sky", "select everything but the dog", "select the mug" |
 | A page or a sign | "make the page flat", "straighten the receipt" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |

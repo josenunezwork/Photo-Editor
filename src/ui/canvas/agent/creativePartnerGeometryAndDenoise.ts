@@ -33,7 +33,8 @@ import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { layerWithMappedAreas } from '@/lib/layer/layerSetTransform';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { canApplyCropTip, constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { MAX_CROP_TIP } from '@/tools/cropOutput';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
@@ -105,7 +106,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       return false;
     }
     if (op.kind === 'straighten') {
-      if (op.angleMillidegrees !== 0) {
+      if (op.angleMillidegrees !== 0 || (op.tipMillidegrees ?? 0) !== 0) {
         const { instanceId: _id, scope: _scope, ...value } = op;
         straighten = value;
       }
@@ -259,10 +260,12 @@ export function applyStraightenPreviewTransformV1(
   hasExplicitCrop: boolean,
 ): Document {
   const angle = (straighten.angleMillidegrees * Math.PI) / 180_000;
-  if (!angle) return document;
-  const rotated = documentForCropRotation(document, angle);
+  const rawTip = ((straighten.tipMillidegrees ?? 0) * Math.PI) / 180_000;
+  const tip = rawTip !== 0 && canApplyCropTip(document, angle, rawTip) ? rawTip : 0;
+  if (!angle && !tip) return document;
+  const rotated = documentForCropRotation(document, angle, tip);
   if (hasExplicitCrop) return rotated;
-  const fitted = constrainRotatedCrop({ x: 0, y: 0, w: document.width, h: document.height }, document, angle);
+  const fitted = constrainRotatedCrop({ x: 0, y: 0, w: document.width, h: document.height }, document, angle, tip);
   if (!(fitted.w > 0) || !(fitted.h > 0)) return rotated;
   const zoomFactor = Math.max(document.width / fitted.w, document.height / fitted.h);
   const center = { x: document.width / 2, y: document.height / 2 };
@@ -354,16 +357,26 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   return { document: previewDocument, previewLayerId };
 }
 
+/** False when `straighten` asks for a vertical tip that `canApplyCropTip` refuses on `document`. */
+export function straightenTipAllowedV1(document: Document, straighten: StraightenOperationValueV1 | null): boolean {
+  const rawTip = straighten ? ((straighten.tipMillidegrees ?? 0) * Math.PI) / 180_000 : 0;
+  if (!rawTip) return true;
+  const angle = straighten ? (straighten.angleMillidegrees * Math.PI) / 180_000 : 0;
+  return canApplyCropTip(document, angle, rawTip);
+}
+
 export function buildGeometryKeepOperationV1(
-  size: Readonly<{ width: number; height: number }>,
+  size: Document | Readonly<{ width: number; height: number }>,
   crop: CropOperationValueV1 | null,
   straighten: StraightenOperationValueV1 | null,
 ): Extract<DocumentGeometryOperation, { kind: 'crop' }> {
   const angle = straighten ? (straighten.angleMillidegrees * Math.PI) / 180_000 : 0;
+  const rawTip = straighten ? ((straighten.tipMillidegrees ?? 0) * Math.PI) / 180_000 : 0;
+  const tip = rawTip !== 0 && ('layers' in size ? canApplyCropTip(size, angle, rawTip) : Math.abs(rawTip) <= MAX_CROP_TIP) ? rawTip : 0;
   const baseRect = crop
     ? cropRectFromOperationV1(size, crop)
     : { x: 0, y: 0, w: size.width, h: size.height };
-  const out = cropOutputRect({ x: baseRect.x, y: baseRect.y, w: baseRect.w, h: baseRect.h }, size, angle, true);
+  const out = cropOutputRect({ x: baseRect.x, y: baseRect.y, w: baseRect.w, h: baseRect.h }, size, angle, true, tip);
   return {
     kind: 'crop',
     x: out.x,
@@ -371,6 +384,7 @@ export function buildGeometryKeepOperationV1(
     width: out.w,
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
+    ...(tip !== 0 ? { tip } : {}),
     ...cropOutputForV1(out, crop),
   };
 }

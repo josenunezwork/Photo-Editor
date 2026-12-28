@@ -152,6 +152,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropped: 'Cropped',
   cropRemoved: 'Full photo restored',
   straightened: (angle: string) => `Straightened, ${angle}`,
+  straightenedUpright: (tip: string) => `Set leaning lines upright, ${tip}`,
+  straightenedAndUpright: (angle: string, tip: string) => `Straightened, ${angle}, and set leaning lines upright (${tip})`,
   cropQuality: 'framing',
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
@@ -255,6 +257,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   blockPixels: fw('pixelation', 'Pixelated', 'Finer pixelation', 'finer pixelation', 'coarser pixelation'),
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
+  tipMillidegrees: fw('upright lines', 'Set leaning lines upright', 'Set leaning lines upright', 'less upright correction', 'less upright correction'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
   retouchPermille: fw('mark removal', 'Removed the mark', 'Less cleanup', 'less cleanup', 'more cleanup'),
   marginPermille: fwl('margin', 'More margin', 'Less margin', 'margin', 'tight'),
@@ -348,7 +351,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   saturationPermille: ['saturation boost', 'desaturation'], amountPermille: ['clarity boost', 'softening'],
   stdDevMilliPixels: ['blur', 'blur reduction'], blockPixels: ['pixelation', 'pixelation reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
   shadowsPermille: ['shadow lift', 'shadow deepening'], highlightsPermille: ['highlight brightening', 'highlight recovery'],
-  angleMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
+  angleMillidegrees: ['straightening', 'straightening'], tipMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
   midPermille: ['midtone brightening', 'midtone darkening'], shoulderPermille: ['highlight brightening', 'highlight compression'],
   whitePermille: ['white brightening', 'white softening'], present: ['color inversion', 'removal of the color inversion'],
@@ -620,9 +623,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
-  if (changes.length === 1 && changes[0]!.kind === 'straighten') {
-    const toAngle = changes[0]!.to;
-    return reply(toAngle === 0 ? copy.backToPhoto : copy.straightened(formatStraightenDegreesV1(toAngle)));
+  if (changes.every(change => change.kind === 'straighten')) {
+    const op = after.operations.find(item => item.kind === 'straighten' && item.scope.kind === 'whole-photo');
+    const toAngle = op?.kind === 'straighten' ? op.angleMillidegrees : 0;
+    const toTip = op?.kind === 'straighten' ? (op.tipMillidegrees ?? 0) : 0;
+    if (toAngle === 0 && toTip === 0) return reply(copy.backToPhoto);
+    if (toTip === 0) return reply(copy.straightened(formatStraightenDegreesV1(toAngle)));
+    if (toAngle === 0) return reply(copy.straightenedUpright(formatStraightenDegreesV1(toTip)));
+    return reply(copy.straightenedAndUpright(formatStraightenDegreesV1(toAngle), formatStraightenDegreesV1(toTip)));
   }
   // Centring or a shadow drafted with a new background: the reply names both.
   const newFill = changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region') ? findSubjectBackdropV1(after) : null;
@@ -1151,8 +1159,8 @@ export function describeCreativeAssignmentGraphSummaryV1(
         }
         break;
       case 'straighten':
-        if (op.angleMillidegrees !== 0) {
-          record('straightened', Math.min(780, 260 + Math.abs(op.angleMillidegrees) / 25));
+        if (op.angleMillidegrees !== 0 || (op.tipMillidegrees ?? 0) !== 0) {
+          record('straightened', Math.min(780, 260 + Math.max(Math.abs(op.angleMillidegrees), Math.abs(op.tipMillidegrees ?? 0)) / 25));
         }
         break;
       case 'pixelate':

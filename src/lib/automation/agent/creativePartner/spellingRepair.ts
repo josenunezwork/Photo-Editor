@@ -95,6 +95,8 @@ const VALID_NON_TARGET_VOCABULARY = [
   'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
   'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
   'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness', 'squared', 'squares',
+  'straight', 'upright', 'vertical', 'verticals', 'leaning', 'slanted', 'crooked', 'plumb',
+  'building', 'buildings', 'walls', 'perspective', 'keystone', 'keystoning',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([
@@ -158,7 +160,7 @@ function findUniqueRepairTarget(word: string): string | null {
 
   const dist2: string[] = [];
   for (const target of COMPILER_REPAIR_TARGETS) {
-    if (word.length - target.length === 2 && (word.startsWith(target) || word.endsWith(target))) continue;
+    if (Math.abs(word.length - target.length) === 2 && (word.startsWith(target) || word.endsWith(target) || target.startsWith(word) || target.endsWith(word))) continue;
     if (boundedEditDistanceV1(word, target, 2) === 2) {
       dist2.push(target);
       if (dist2.length > 1) return null;
