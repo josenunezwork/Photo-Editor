@@ -6,7 +6,7 @@ import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { canApplyCropTip, documentForCropRotation } from './cropGeometry';
 import { CROP_TIP_FOCAL, cropInversePoint, cropMapPoint, cropOutputRect } from './cropOutput';
 import { proposeSureAutoLevel, voteOfHorizon, voteOfScene, voteOfThing } from './surePerspective';
-import type { PhotoLine } from './sureStraighten';
+import { photoLines, proposeSureStraightenFromLines, type PhotoLine } from './sureStraighten';
 
 const DEG = Math.PI / 180;
 const line = (place: number, degrees: number, seen = 0.5, contrast = 20, crosses = false): PhotoLine => (
@@ -123,10 +123,39 @@ describe('one thing and a horizon', () => {
   });
 
   it('believes a horizon that posts stand square on, and not a shore with few of them or one that bends', () => {
+    const landscape = { width: 600, height: 400 };
     const sea = line(0.4, 2, 0.9), posts = [0.1, 0.3, 0.5, 0.8, 1.1].map((place, i) => line(place, i % 2 ? 1 : 3, 0.2));
-    expect(voteOfHorizon(posts, [sea])!.turn / DEG).toBeCloseTo(2, 5);
-    expect(voteOfHorizon(posts.slice(0, 3), [sea])).toBeNull();
-    expect(voteOfHorizon(posts, [{ ...sea, kink: 1.5 * DEG }])).toBeNull();
+    expect(voteOfHorizon(posts, [sea], landscape)!.turn / DEG).toBeCloseTo(2, 5);
+    expect(voteOfHorizon(posts.slice(0, 3), [sea], landscape)).toBeNull();
+    expect(voteOfHorizon(posts, [{ ...sea, kink: 1.5 * DEG }], landscape)).toBeNull();
+    // A short kinked pier just above the straight sea horizon does not hide it.
+    expect(voteOfHorizon(posts, [{ ...line(0.38, 2.7, 0.45), kink: 1.4 * DEG }, sea], landscape)!.turn / DEG).toBeCloseTo(2, 5);
+  });
+
+  it('takes a joined horizon across a gap only when it crosses the upper frame without contradiction or receding-edge signals', () => {
+    const landscape = { width: 600, height: 400 };
+    const horizon: PhotoLine = { ...line(0.42, 3.2, 0.65, 20, true), span: 1.35, joined: true };
+    expect(voteOfHorizon([], [horizon], landscape)!.turn / DEG).toBeCloseTo(3.2, 5);
+    // A second long line at another angle (a receding promenade or counter) vetoes it without confirming posts.
+    expect(voteOfHorizon([], [horizon, line(0.68, -2.5, 0.6)], landscape)).toBeNull();
+    // Uprights standing systematically at 0° veto a slanted receding shelf or mirror edge.
+    const verticals = [0.3, 0.5, 0.7, 0.9].map(place => line(place, 0.2, 0.35));
+    expect(voteOfHorizon(verticals, [horizon], landscape)).toBeNull();
+    // A steep (> 4°), half-hidden edge turns nothing, even with a second parallel molding line summing past 0.6 * widthSpan.
+    const shelfA: PhotoLine = { ...line(0.42, 5.5, 0.58, 20, true), span: 1.35, joined: true };
+    const shelfB: PhotoLine = { ...line(0.45, 5.5, 0.40, 20, false), span: 1.1, joined: true };
+    expect(voteOfHorizon([], [shelfA, shelfB], landscape)).toBeNull();
+    // A non-crossing or low-in-frame receding table edge turns nothing.
+    expect(voteOfHorizon([], [{ ...line(0.65, 3.8, 0.58, 20, false), span: 1.1, joined: true }], landscape)).toBeNull();
+    expect(voteOfHorizon([], [{ ...line(0.77, 1.4, 1.1, 15, true), span: 1.24, joined: true }], landscape)).toBeNull();
+    // A faint line cannot beat a sharp contradicting line, and any line > 0.15 above still vetoes a joined horizon.
+    expect(voteOfHorizon([], [{ ...horizon, contrast: 2 }, line(0.72, 0, 0.40, 45, false)], landscape)).toBeNull();
+    expect(voteOfHorizon([], [horizon, line(0.20, 0, 0.22, 15, false)], landscape)).toBeNull();
+    // Converging receding room lines (skirting-board class) never straighten.
+    expect(proposeSureStraightenFromLines({
+      level: [line(0.61, 8.1, 0.46, 10, true), line(0.74, 9.0, 0.51, 18, true)],
+      upright: [],
+    }, { width: 400, height: 500 })).toBeNull();
   });
 });
 
@@ -177,6 +206,44 @@ describe('crop tip preview, filled corners and one-step commit', () => {
     expect(result).not.toBeNull();
     expect(result!.tip).toBe(0);
     expect(Math.abs(result!.angle / DEG + 4)).toBeLessThan(0.6);
+  });
+
+  it('joins a tilted horizon split across a person via voteOfHorizon, and refuses flipped sides or a rising dune bend', () => {
+    const width = 360, height = 480, rad = 3.5 * DEG, c = Math.cos(rad), s = Math.sin(rad);
+    const paint = (mode: 'same' | 'flip' | 'dune') => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        const dx = x - width / 2, dy = y - height / 2;
+        const ux = dx * c + dy * s, uy = -dx * s + dy * c;
+        // Person standing upright in the tilted frame (hiding ~50% of the horizon), plus a short shore edge below.
+        const px = ux - 10;
+        const inHead = (px / 34) ** 2 + ((uy + 58) / 38) ** 2 < 1;
+        const inTorso = uy > -24 && Math.abs(px) < 92 + Math.max(0, uy + 24) * 0.38 && (Math.abs(px) < 30 || uy > -24 + ((Math.abs(px) - 30) / 62) * 32);
+        const inPerson = inHead || inTorso;
+        const shoreY = 165 - (ux + 80) * 0.14;
+        const inShore = ux > -165 && ux < -22 && Math.abs(uy - shoreY) < 4;
+        // In 'dune' mode the right side rises into a coast/dune 4 px above and 1.1° steeper than the left sea.
+        const horizonY = mode === 'dune' && ux > 10 ? 12 - 4 - (ux - 100) * Math.tan(1.1 * DEG) : 12;
+        const brightTop = mode === 'flip' && ux > 10 ? uy > horizonY : uy < horizonY;
+        const value = inShore ? 240 : inPerson ? 52 : brightTop ? 225 : 155;
+        const i = (y * width + x) * 4;
+        data[i] = data[i + 1] = data[i + 2] = value; data[i + 3] = 255;
+      }
+      return { width, height, data };
+    };
+    const sample = paint('same');
+    const lines = photoLines(sample);
+    // Specifically proves voteOfHorizon takes the joined horizon where proposeSureStraightenFromLines stops on the shore line.
+    expect(proposeSureStraightenFromLines(lines, sample)).toBeNull();
+    const horizonVote = voteOfHorizon(lines.upright, lines.joinedLevel, sample);
+    expect(horizonVote).not.toBeNull();
+    expect(Math.abs(horizonVote!.turn / DEG - 3.5)).toBeLessThan(0.3);
+    const sameSide = proposeSureAutoLevel(sample);
+    expect(sameSide).not.toBeNull();
+    expect(sameSide!.tip).toBe(0);
+    expect(Math.abs(sameSide!.angle / DEG + 3.5)).toBeLessThan(0.3);
+    expect(proposeSureAutoLevel(paint('flip'))).toBeNull();
+    expect(proposeSureAutoLevel(paint('dune'))).toBeNull();
   });
 
   it('recovers steep outer verticals past 14° on a pitched and turned synthetic facade', () => {
