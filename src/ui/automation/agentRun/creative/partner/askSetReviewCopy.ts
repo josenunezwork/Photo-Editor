@@ -1,3 +1,4 @@
+import { readSetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
 import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
@@ -220,6 +221,8 @@ export const ASK_SET_REVIEW_COPY = {
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
+  /** Asked of open photos; a project's page does it here, without the engine. */
+  matchedInProject: 'Photos are made to match on a project’s page. Put these in a project, then ask for it there: it is done on this device.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
@@ -403,6 +406,11 @@ export const ASK_SET_REVIEW_COPY = {
     return `${base} ${countNoun(keptCount, 'kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`;
   },
 };
+
+const MATCH_THE_REST_RE = /^(?:please )?match (?:all )?(?:the )?(?:others?|other photos|rest) (?:to|with) (?:this|it)\b/iu;
+/** What a build without the engine says of `words`. To look like one set needs none, only a project. */
+export const askSetEngineMissing = (words: string): string =>
+  (readSetMatchRequest(words) !== null || MATCH_THE_REST_RE.test(words) ? ASK_SET_REVIEW_COPY.matchedInProject : ASK_SET_REVIEW_COPY.engineUnavailableInBuild);
 
 /**
  * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one
