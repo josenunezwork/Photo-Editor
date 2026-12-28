@@ -210,8 +210,11 @@ function unmixSoft(
 
 /** What each edge pixel of a cut-out looks like without the old background in it, or null when nothing is mixed in. */
 function cutoutEdgeColors(photo: CutoutEdgePhoto): CutoutEdgeColors | null {
-  const rim = rimColors(photo), hair = strandColors(photo.kept, { width: photo.width, height: photo.height, data: photo.rgba });
-  if (!hair) return rim;
+  const hair = strandColors(photo.kept, { width: photo.width, height: photo.height, data: photo.rgba });
+  if (!hair) return rimColors(photo);
+  const told = new Uint8Array(photo.kept.length);
+  hair.at.forEach((at, k) => { if (hair.much[k]! >= 1) told[at] = 1; });
+  const rim = rimColors(photo, told);
   // Where strands are, their own colors; one way passes into the other as in the mask.
   const before = new Map<number, number>();
   rim?.at.forEach((at, n) => { before.set(at, n); });
@@ -226,8 +229,8 @@ function cutoutEdgeColors(photo: CutoutEdgePhoto): CutoutEdgeColors | null {
   return { at, rgb };
 }
 
-/** The same without a look at strands: along a hard rim, and in a soft one pixel by pixel. */
-function rimColors({ width, height, rgba, kept }: CutoutEdgePhoto): CutoutEdgeColors | null {
+/** The same without a look at strands: along a hard rim, and in a soft one pixel by pixel. `leave` marks what is told already. */
+function rimColors({ width, height, rgba, kept }: CutoutEdgePhoto, leave?: Uint8Array): CutoutEdgeColors | null {
   const depths = Math.min(DEPTH_MAX, Math.max(DEPTH_MIN, Math.round(Math.min(width, height) / SIDE_PER_DEPTH) + 2));
   const { rim, depth } = findRim(kept, width, height, depths);
   const count = rim.length;
@@ -247,7 +250,7 @@ function rimColors({ width, height, rgba, kept }: CutoutEdgePhoto): CutoutEdgeCo
 
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
-    if (rgba[at * 4 + 3]! === 0) continue;
+    if (rgba[at * 4 + 3]! === 0 || leave?.[at]) continue;
     if (kept[at]! < SOLID && softRgb && softOk) {
       const read = unmixSoft(rgba, kept, depth, width, height, at, fgCands, bgCands, tmpRgb);
       told[at] = read ? 1 : -1;

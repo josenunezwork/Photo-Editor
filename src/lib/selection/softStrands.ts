@@ -11,8 +11,8 @@ type Bytes = Uint8Array | Uint8ClampedArray;
 interface Photo { readonly width: number; readonly height: number; readonly data: Bytes }
 
 const GROUND = 0, OPEN = 1, THING = 2;
-/** From this many pixels on a photo is read at half its size, and the lines of color are carried up. */
-const LARGE = 12_000_000;
+/** The most pixels that are worked on: a larger photo is read at a half or a third of its size, and the lines of color are carried up. */
+const MOST_PIXELS = 4_500_000;
 /** The open band's least width in pixels, its most and the side of a cell as shares of the photo's longer side. */
 const LEAST = 3, MOST = 0.026, CELL = 0.004;
 /** Unrest of the ground, in levels, up to which it is calm, and from which nothing is read. */
@@ -75,24 +75,21 @@ interface Rim {
   readonly much: Float32Array;
 }
 
-/** The part of the photo round the thing, at half the size where the photo is large; null without a thing. */
+/** The part of the photo round the thing, smaller where the photo is large; null without a thing. */
 function partOf(kept: Uint8Array, { data, height, width }: Photo): Pick<Rim, 'by' | 'w' | 'h' | 'data' | 'kept' | 'left' | 'top' | 'long'> | null {
-  const by = width * height > LARGE ? 2 : 1, side = Math.max(width, height), round = Math.ceil(side * MOST * 3);
+  const by = Math.ceil(Math.sqrt(width * height / MOST_PIXELS)), side = Math.max(width, height), round = Math.ceil(side * MOST * 3);
   let left = width, right = -1, top = height, foot = -1;
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (kept[i]! >= 128) { if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; foot = y; }
   if (right < 0) return null;
-  left = Math.max(0, left - round) & ~1; top = Math.max(0, top - round) & ~1;
-  const w = Math.floor((Math.min(width, right + round) - left) / by), h = Math.floor((Math.min(height, foot + round) - top) / by), colors = new Uint8Array(w * h * 4), small = new Uint8Array(w * h);
+  left = Math.max(0, left - round); top = Math.max(0, top - round); left -= left % by; top -= top % by;
+  const w = Math.floor((Math.min(width, right + round) - left) / by), h = Math.floor((Math.min(height, foot + round) - top) / by), colors = new Uint8Array(w * h * 4), small = new Uint8Array(w * h), all = by * by;
   for (let y = 0, i = 0; y < h; y += 1) {
     const from = (y * by + top) * width + left;
     if (by === 1) { colors.set(data.subarray(from * 4, (from + w) * 4), i * 4); small.set(kept.subarray(from, from + w), i); i += w; continue; }
-    for (let x = 0, a = from; x < w; x += 1, i += 1, a += 2) {
-      const p = a * 4, q = p + width * 4, o = i * 4;
-      small[i] = (kept[a]! + kept[a + 1]! + kept[a + width]! + kept[a + width + 1]! + 2) >> 2;
-      colors[o] = (data[p]! + data[p + 4]! + data[q]! + data[q + 4]! + 2) >> 2;
-      colors[o + 1] = (data[p + 1]! + data[p + 5]! + data[q + 1]! + data[q + 5]! + 2) >> 2;
-      colors[o + 2] = (data[p + 2]! + data[p + 6]! + data[q + 2]! + data[q + 6]! + 2) >> 2;
-      colors[o + 3] = Math.min(data[p + 3]!, data[p + 7]!, data[q + 3]!, data[q + 7]!);
+    for (let x = 0; x < w; x += 1, i += 1) {
+      let share = 0, r = 0, g = 0, b = 0, clear = 255;
+      for (let line = 0, a = from + x * by; line < by; line += 1, a += width) for (let k = a; k < a + by; k += 1) { share += kept[k]!; r += data[k * 4]!; g += data[k * 4 + 1]!; b += data[k * 4 + 2]!; if (data[k * 4 + 3]! < clear) clear = data[k * 4 + 3]!; }
+      small[i] = share / all + 0.5; colors[i * 4] = r / all + 0.5; colors[i * 4 + 1] = g / all + 0.5; colors[i * 4 + 2] = b / all + 0.5; colors[i * 4 + 3] = clear;
     }
   }
   return { by, w, h, data: colors, kept: small, left, top, long: side / by };
@@ -424,7 +421,7 @@ function* squares(w: number, h: number, tile: number, overlap: number, take: (i:
 
 /** The shares, and for a large photo the lines to read them by at its full size. */
 function solved({ by, data, h, w }: Rim, zone: Uint8Array, prior: Float32Array, trust: Float32Array): { readonly share: Float32Array; readonly lines: Float32Array | null } {
-  const out = prior.slice(), lines = by === 2 ? new Float32Array(w * h * 4) : null;
+  const out = prior.slice(), lines = by > 1 ? new Float32Array(w * h * 4) : null;
   for (const part of squares(w, h, knobs.tile, knobs.overlap, (i) => zone[i] === OPEN)) {
     const size = part.w * part.h, rgb = new Float32Array(size * 3), own = new Uint8Array(size), before = new Float32Array(size), sure = new Float32Array(size);
     for (let y = 0, at = 0; y < part.h; y += 1) for (let x = 0, i = (y + part.top) * w + part.left; x < part.w; x += 1, i += 1, at += 1) {
@@ -445,13 +442,13 @@ export function keepStrands(mask: Uint8Array, photo: Photo): Uint8Array {
   const rim = findRim(mask, photo);
   if (!rim) return mask;
   const { by, h, left, much, top, w } = rim, { data, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), { lines, share } = solved(rim, zone, prior, trust), out = mask.slice();
-  const joined = joinedTo(zone, share, w, h);
+  const joined = joinedTo(zone, share, w, h), off = (1 - 1 / by) / 2;
   eachHairy(rim, (x, y) => {
     const sx = x / by, sy = y / by, k = (sy | 0) * w + (sx | 0), part = smoothly(rim, much, sx + 0.5 / by, sy + 0.5 / by);
     if (part === 0) return;
     const i = (y + top) * width + x + left, p = i * 4;
     let own = joined[k] ? share[k]! : 0;
-    if (lines && zone[k] === OPEN) own = !joined[k] ? 0 : readLine(lines, w, h, sx - 0.25, sy - 0.25, EVEN[data[p]!]!, EVEN[data[p + 1]!]!, EVEN[data[p + 2]!]!);
+    if (lines && zone[k] === OPEN) own = !joined[k] ? 0 : readLine(lines, w, h, sx - off, sy - off, EVEN[data[p]!]!, EVEN[data[p + 1]!]!, EVEN[data[p + 2]!]!);
     // A ground that is not quite calm has marks of its own, which are no hair.
     const none = knobs.crisp + knobs.marks * Math.max(0, smoothly(rim, rim.ground, sx, sy, 5, 4) - 7), value = clamp((own - none) / (1 - none - knobs.crisp)) * 255;
     out[i] = Math.round(mask[i]! + (value - mask[i]!) * part);
