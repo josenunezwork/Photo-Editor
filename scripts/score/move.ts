@@ -1,7 +1,7 @@
 /**
  * How well Move a Thing moves an object (and its shade) from Place A to Place B within the same photo, offline and free.
- *   npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/     all 52 cases, table + final JSON line
- *   … --half 'work' | 'count' | 'count 2'   one part (only inspect pictures of `work`)
+ *   npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/     all 68 cases, table + final JSON line
+ *   … --half 'work' | 'count' | 'count 2' | 'count 3'   one part (only inspect pictures of `work`)
  *   … --only <regex>           cases matching `<photo> <surface> <ground> <light> <mount> <thing> [24mp] [overlap]`
  *   … --cases 0,1,3            specific case indices
  *   … --out <folder>           writes side-by-side pictures and `cases.json`
