@@ -171,7 +171,7 @@ export function wishesOfMessage(text: string, split: (sentence: string) => reado
       if (color && /^make the background [\p{L} -]+$/iu.test(color) && serves(color, true)) { list[list.length - 1] = before = color; continue; }
       if (faultNamed && MEND_THAT.test(said)) continue;
       // Light and warmth for a part no mask finds still go to the whole photo. A blur of all of it would be the opposite of the wish.
-      const meant = it && !about && (it === 'the background' || /^(?:blur|soften)\b|\bwhiter$/iu.test(said)) ? meaning(said).replace(/\b(?:it|them|that)\b/iu, it) : said;
+      const meant = before?.startsWith('it is too ') && /^(?:dark|dim|flat|dull|blurry|grainy|noisy)$/iu.test(said) ? `it is too ${said}` : it && !about && (it === 'the background' || /^(?:blur|soften)\b|\bwhiter$/iu.test(said)) ? meaning(said).replace(/\b(?:it|them|that)\b/iu, it) : said;
       const makes = before && HOW.test(said) ? MAKES.exec(before)?.[1] : null;
       const whole = makes ? `${makes} ${said}` : meant, goesOn = isLimit && (!hasOwnVerb(said) || !said.includes(' '));
       // "I took this at dusk, with a shadow": what goes on with the story is no wish, unless it says how the photo should be or what is wrong with it.
