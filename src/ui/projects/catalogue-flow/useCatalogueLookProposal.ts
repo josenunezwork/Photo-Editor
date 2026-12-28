@@ -386,7 +386,33 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
   const canAdjust = !committing && mayRun && Boolean(version) && samples.length > 0
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
-  const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
+  // The margin the look came with, and the one a size chosen here had to widen it to. Neither is the person's own choice.
+  const ownMargin = useRef<number | null>(null);
+  if (!chips.adjusted && version) ownMargin.current = handBuiltSettingsOf(version)?.margin ?? null;
+  const widenedTo = useRef<number | null>(null);
+  const widenedSizes = useRef(new Set<string>());
+  const sizeKey = authoring.settings.size ? `${authoring.settings.size.width}x${authoring.settings.size.height}` : '';
+  // A larger size keeps the margin that fitted the last one and then refuses every product as too small for it: the card
+  // stood there with no result and no way on. It is widened once for that size, as the first look's own margin is.
+  const sizeNeedsMargin = chips.adjusted && chips.fresh && canAdjust && step.kind === 'stuck' && sizingFix?.margin !== undefined
+    && authoring.settings.margin === ownMargin.current && !widenedSizes.current.has(sizeKey);
+  useEffect(() => {
+    if (!sizeNeedsMargin || sizingFix?.margin === undefined) return;
+    widenedSizes.current.add(sizeKey);
+    widenedTo.current = sizingFix.margin;
+    setWidening({ from: authoring.settings.margin, to: sizingFix.margin, size: authoring.settings.size ?? HAND_BUILT_DEFAULTS.size, framings: [] });
+    chips.revise({ ...authoring.settings, margin: sizingFix.margin }, chips.view.size === 'photos');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one change per size, made when the need for it appears.
+  }, [sizeNeedsMargin]);
+  const adjust = (chip: LookChip) => {
+    if (!canAdjust) return false;
+    // Another size starts from the look's own margin again, not from what the last size needed.
+    if (chip.kind === 'size' && ownMargin.current !== null && authoring.settings.margin === widenedTo.current) {
+      widenedSizes.current.clear();
+      return chips.revise({ ...authoring.settings, margin: ownMargin.current, ...(chip.value === 'photos' ? {} : { size: HAND_BUILT_SIZES[chip.value] }) }, chip.value === 'photos');
+    }
+    return chips.choose(chip);
+  };
   const undoChange = () => { if (canAdjust) chips.undo(); };
   /**
    * A typed change: read on this device into whole settings, then made through the chips' own path (one change, one

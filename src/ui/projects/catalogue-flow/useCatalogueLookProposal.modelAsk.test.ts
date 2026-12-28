@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   newLookSettings: { name: '', request: '', margin: 0.08, background: '#ffffff', shadow: 'none' },
   apply: vi.fn(), save: vi.fn(), version: { definition: {} } as object,
   adjusted: true,
+  revise: vi.fn(() => true), settings: {} as object, sizingFix: undefined as { margin: number } | undefined,
   step: { kind: 'ready' } as { kind: string },
   samples: [] as readonly string[],
   cancelPendingTrial: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock('./useProjectLookAuthoring', () => ({
   readSource: vi.fn(),
   useProjectLookAuthoring: ({ onLookSaved }: { onLookSaved: (saved: object) => void }) => ({
     version: mocks.version, trials: [], samples: mocks.samples, previousTrials: [], trialProgress: null, failedSuggestedTrials: [],
-    projectPhotoIds: ['a', 'b'], settings: {}, remaining: [], allAccepted: true, proof: {}, saving: false, trialNeed: { photos: 0 },
+    projectPhotoIds: ['a', 'b'], settings: mocks.settings, sizingFix: mocks.sizingFix, remaining: [], allAccepted: true, proof: {}, saving: false, trialNeed: { photos: 0 },
     sizeChoice: null,
     handSettingsEdited: mocks.handSettingsEdited,
     cancelPendingTrial: mocks.cancelPendingTrial,
@@ -56,7 +57,7 @@ vi.mock('./useProjectLookAuthoring', () => ({
 vi.mock('./catalogueLookProposalSteps', async original => ({
   ...await original<typeof import('./catalogueLookProposalSteps')>(), nextProposalStep: () => mocks.step,
 }));
-vi.mock('./useCatalogueLookChips', () => ({ useCatalogueLookChips: () => ({ busy: false, adjusted: mocks.adjusted, fresh: true, view: {} }) }));
+vi.mock('./useCatalogueLookChips', () => ({ useCatalogueLookChips: () => ({ busy: false, adjusted: mocks.adjusted, fresh: true, view: {}, revise: mocks.revise }) }));
 vi.mock('@/ui/projects/away/usePlainPhotoCheck', () => ({ usePlainPhotoCheck: () => 'plain' }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', async original => ({
   ...await original<typeof import('@/ui/projects/project-methods-lazy/projectMethodFlow')>(),
@@ -70,6 +71,8 @@ afterEach(() => {
   mocks.adjusted = true;
   mocks.step = { kind: 'ready' };
   mocks.samples = [];
+  mocks.settings = {};
+  mocks.sizingFix = undefined;
   mocks.handSettingsEdited.current = false;
 });
 
@@ -195,4 +198,24 @@ describe('live reset when photos are edited or undone on the grid', () => {
     expect(mocks.cancelPendingTrial).not.toHaveBeenCalled();
     expect(mocks.resetProof).not.toHaveBeenCalled();
   });
+});
+
+it('a size that is too large for the look’s own margin widens that margin once, and leaves a margin the person set alone', async () => {
+  const HAND = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
+  vi.spyOn(HAND, 'handBuiltSettingsOf').mockReturnValue({ margin: 0.17 } as ReturnType<typeof HAND.handBuiltSettingsOf>);
+  mocks.samples = ['a'];
+  mocks.adjusted = false;
+  mocks.settings = { margin: 0.17, size: { width: 1600, height: 1600 } };
+  const hook = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
+  await waitFor(() => expect(hook.result.current.availability).toBe('available'));
+  mocks.adjusted = true;
+  mocks.step = { kind: 'stuck' };
+  mocks.sizingFix = { margin: 0.28 };
+  mocks.settings = { margin: 0.1, size: { width: 2000, height: 2000 } };
+  hook.rerender();
+  expect(mocks.revise).not.toHaveBeenCalled();
+  mocks.settings = { margin: 0.17, size: { width: 2000, height: 2000 } };
+  hook.rerender();
+  hook.rerender();
+  expect(mocks.revise).toHaveBeenCalledExactlyOnceWith({ margin: 0.28, size: { width: 2000, height: 2000 } }, false);
 });
