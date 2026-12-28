@@ -5,9 +5,9 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/undoneKeepNames';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
-import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, recordAskHistoryFollowUpCommand, type PressedCommand } from '@/lib/command/commandFollowUp';
+import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, askedForStep, recordAskHistoryFollowUpCommand, type MadeStep, type PressedCommand } from '@/lib/command/commandFollowUp';
 import { sayFollowUpInFull } from '@/lib/command/steps/sayFollowUpInFull';
-import { findNamedStep, readNamedTakeBack, NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
+import { findNamedStep, nameSteps, readNamedTakeBack, NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
 import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp, takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
 import { effectName } from '@/lib/effect/effectName';
@@ -143,6 +143,8 @@ function findStrengthTargetForCommand(
   return null;
 }
 
+const madeStep = (step: Command): MadeStep => ({ label: step.label, thing: askedForStep(step)?.thing });
+
 /** A step named by its words or its name, with others above it (or a draft): Ask says what goes along and waits for the press. */
 function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof findAskedStep>): AskTakeBackOutcome | null {
   const named = readNamedTakeBack(input.text);
@@ -152,9 +154,9 @@ function runNamedTakeBack(input: AskTakeBackInput, asked: ReturnType<typeof find
   }
   const top = asked?.all[0];
   if (!asked || !top || openTextEditRefusesUndo()) return null;
-  const labels = asked.all.map(step => step.label), others = [...(input.hasOpenDraft ? [NAMED_TAKE_BACK_COPY.theDraft] : []), ...asked.others.map(step => step.label)];
-  return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), labels },
-    reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(labels) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };
+  const steps = asked.all.map(madeStep), others = [...(input.hasOpenDraft ? [{ label: NAMED_TAKE_BACK_COPY.theDraft }] : []), ...asked.others.map(madeStep)];
+  return { kind: 'go-back', atOnce: others.length === 0, goBack: { to: new WeakRef(asked.from), top: new WeakRef(top), steps },
+    reply: others.length === 0 ? NAMED_TAKE_BACK_COPY.tookBack(steps) : NAMED_TAKE_BACK_COPY.alsoTakesBack(asked.named, others) };
 }
 
 /** Takes back every step down to `goBack.to`, as History does when an earlier step is clicked. `settled` hears once whether it came about. */
@@ -250,7 +252,7 @@ export function runAskTakeBackAction(input: AskTakeBackInput): AskTakeBackOutcom
     if (openTextEditRefusesUndo()) {
       return { kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.withOpen(ASK_TAKE_BACK_COPY.nothingToTakeBack, follow.keepOpen) };
     }
-    const top = undoStack.at(-1)!, stepsBefore = undoStack.length, name = takeBackStepName(top.label);
+    const top = undoStack.at(-1)!, stepsBefore = undoStack.length, name = nameSteps([madeStep(top)])[0] ?? '';
     if (top.spill?.needsHydration()) {
       const outcome = store.undoExpectedCommand(top);
       if (outcome.code === 'hydrating') return { kind: 'hydrating-undo', command: top, name, showUndoHistory: stepsBefore > 1, keepOpen: follow.keepOpen, settled: outcome.settled };

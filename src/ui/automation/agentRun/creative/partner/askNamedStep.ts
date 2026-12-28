@@ -1,4 +1,5 @@
 import { askedForStep } from '@/lib/command/commandFollowUp';
+import { readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
 import { findNamedStep, readNamedTakeBack, type NameableStep, type NamedTakeBack } from '@/lib/command/steps/namedTakeBack';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -31,3 +32,6 @@ export function findAskedStep(sentence: string): AskNamedStep | null {
   const from = together[0]!, all = undoStack.slice(undoStack.indexOf(from)).reverse();
   return { named, from, all, others: all.filter(step => !together.includes(step)) };
 }
+
+/** "Undo that", "too much", "put the stranger back": Ask answers it from History, on the device and at once. */
+export const isWayBack = (sentence: string): boolean => readTakeBackFollowUp(sentence) !== null || findAskedStep(sentence) !== null;

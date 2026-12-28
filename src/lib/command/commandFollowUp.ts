@@ -100,10 +100,16 @@ export const hasOpenPress = (): boolean => pressed.some(entry => !entry.offeredU
 export function subscribePressedCommands(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export const pressedCommandsVersion = (): number => version;
 
-/** What the buttons, windows and clicks under one message made: the names History gives its steps, on the photo and taken back. */
+/** A step by the name History gives it, and what a click took out with it. */
+export interface MadeStep {
+  readonly label: string;
+  readonly thing?: string | undefined;
+}
+
+/** What the buttons, windows and clicks under one message made, on the photo and taken back. */
 export interface AskTurnSteps {
-  readonly standing: readonly string[];
-  readonly undone: readonly string[];
+  readonly standing: readonly MadeStep[];
+  readonly undone: readonly MadeStep[];
   /** Wishes of the message that stand on the photo, and all of them. */
   readonly done: number;
   readonly wishes: number;
@@ -120,13 +126,13 @@ export function readStepsByTurn(documentId: string | null, undoStack: readonly C
   const maker = new Map(pressed.flatMap(entry => (entry.made ? [[entry.made, entry] as const] : [])));
   for (const entry of pressed) {
     if (!entry.answers || entry.documentId !== documentId || !entry.left && (!entry.made || maker.get(entry.made) !== entry || isKeep(entry.made))) continue;
-    const { turnKey, wishes } = entry.answers, before = turns.get(turnKey), name = entry.made?.label;
+    const { turnKey, wishes } = entry.answers, before = turns.get(turnKey), step = entry.made && { label: entry.made.label, thing: entry.thing };
     const stands = entry.made !== undefined && undoStack.includes(entry.made), waits = entry.made !== undefined && redoStack.includes(entry.made);
     const met = wishesDone.get(turnKey) ?? new Set<string>();
     if (stands) met.add(entry.thing ?? entry.words);
     wishesDone.set(turnKey, met);
     turns.set(turnKey, {
-      standing: [...before?.standing ?? [], ...(stands && name ? [name] : [])], undone: [...before?.undone ?? [], ...(waits && name ? [name] : [])],
+      standing: [...before?.standing ?? [], ...(stands && step ? [step] : [])], undone: [...before?.undone ?? [], ...(waits && step ? [step] : [])],
       done: met.size, wishes: Math.max(wishes, before?.wishes ?? 1), unknown: before?.unknown === true || entry.left !== undefined && !entry.undone,
     });
   }

@@ -173,8 +173,8 @@ import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import { goBackInHistory, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
 import { NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
-import { findAskedStep } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
-import { ASK_TAKE_BACK_COPY, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
+import { isWayBack } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
+import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
 import type { Command } from '@/state/history';
 import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
@@ -1983,7 +1983,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (live && view?.currentDraft && view.publication !== 'committed' && !dropOpenDraft(live)) { setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return; }
     goBackInHistory(goBack, done => {
       if (!mounted.current) return;
-      if (done) setMessages(current => current.map(entry => entry.id === message.id ? { ...entry, goBack: undefined, takeBack: 'changed', showUndoHistory: true, reply: NAMED_TAKE_BACK_COPY.tookBack(goBack.labels) } : entry));
+      if (done) setMessages(current => current.map(entry => entry.id === message.id ? { ...entry, goBack: undefined, takeBack: 'changed', showUndoHistory: true, reply: NAMED_TAKE_BACK_COPY.tookBack(goBack.steps) } : entry));
       else setFailure(ASK_TAKE_BACK_COPY.undoFailed);
     });
   };
@@ -2880,7 +2880,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || findAskedStep(text) !== null || directNoChangeReply(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || isWayBack(text) || directNoChangeReply(text) !== null) return null;
     if (projectSetWords(text)) return null;
     const reuse = askPhotoReuseRequest(text);
     if (reuse === 'all' || reuse === 'others' || reuse === 'next') return null;
@@ -2925,7 +2925,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
       || (projectWorkspace && askProjectExportRequest(text) !== null)
       || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || findAskedStep(text) !== null || directNoChangeReply(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || isWayBack(text) || directNoChangeReply(text) !== null) return null;
     const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
     return count > 0 ? usableSetRequest(readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }), text) : null;
   };

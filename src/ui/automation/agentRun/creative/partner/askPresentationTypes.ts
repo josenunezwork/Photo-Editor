@@ -1,6 +1,7 @@
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import type { MadeStep } from '@/lib/command/commandFollowUp';
 import type { Command } from '@/state/history';
 import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
@@ -60,7 +61,7 @@ export interface AskMessage {
   /** Set when Ask handled this turn as a take-back or tone-down follow-up, so no stray button stands under it. */
   readonly takeBack?: 'changed' | 'dropped-draft' | 'no-change';
   /** The step this turn named lies under others: Go Back takes all of them back, down to `to`, while `top` is still the newest. In memory only. */
-  readonly goBack?: Readonly<{ to: WeakRef<Command>; top: WeakRef<Command>; labels: readonly string[] }>;
+  readonly goBack?: Readonly<{ to: WeakRef<Command>; top: WeakRef<Command>; steps: readonly MadeStep[] }>;
 }
 
 /**

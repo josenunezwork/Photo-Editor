@@ -1,6 +1,6 @@
 import type { AskMessage } from './askPresentationTypes';
-import type { AskTurnSteps } from '@/lib/command/commandFollowUp';
-import { takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
+import type { AskTurnSteps, MadeStep } from '@/lib/command/commandFollowUp';
+import { nameSteps } from '@/lib/command/steps/namedTakeBack';
 import { askTurnFate, askTurnKey, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
 
@@ -69,9 +69,9 @@ function toneOf(message: AskTurnMessage, keeps: AskKeepStanding, steps: AskTurnS
 }
 
 /** A turn a button, a window or a click has worked on: it reads as History names its steps, beside what a draft of it kept. */
-function madeSummary(message: AskTurnMessage, tone: AskStepTone, steps: AskTurnSteps, made: readonly string[], keeps: AskKeepStanding): AskStepSummary {
+function madeSummary(message: AskTurnMessage, tone: AskStepTone, steps: AskTurnSteps, made: readonly MadeStep[], keeps: AskKeepStanding): AskStepSummary {
   const drafted = message.replyDrafted === true, keepStands = drafted && keeps.standing.has(askTurnKey(message));
-  const names = [...(drafted && (tone === 'undone' || keepStands) ? [formatAskDraftName(message.reply) ?? ''] : []), ...made.map(takeBackStepName)];
+  const names = [...(drafted && (tone === 'undone' || keepStands) ? [formatAskDraftName(message.reply) ?? ''] : []), ...nameSteps(made)];
   const done = steps.done + (keepStands ? 1 : 0), wishes = steps.wishes + (drafted ? 1 : 0);
   return { id: message.id, tone, primary: [...new Set(names)].filter(Boolean).join(', ') || askTurnWords(message),
     meta: tone === 'undone' ? ASK_STEP_COPY.state.undone : done < wishes ? ASK_STEP_COPY.partlyDone(done, wishes) : ASK_STEP_COPY.done, muted: false, glyph: GLYPH[tone], message };

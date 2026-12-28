@@ -90,6 +90,8 @@ function fitOf({ said, brings }: NamedTakeBack, step: NameableStep): number {
     const content = contentOf(text), stems = content.map(stem), at = stems.indexOf(head);
     const byColor = brings && /^colou?rs?$/u.test(headOf(said)!) && CHANGES_COLOR.test(text);
     if (at < 0 && !byColor) continue;
+    // "The stranger in the background" took out a stranger, no background.
+    if (step.thing && stem(headOf(step.thing) ?? '') !== head) continue;
     if (brings && !step.thing && !byColor) {
       const lead = wordsOf(text)[0] ?? '';
       // What a step brought in or made does not come back by taking the step away: "bring the text back", "bring the blur back".
@@ -112,17 +114,29 @@ export function findNamedStep(named: NamedTakeBack, steps: readonly NameableStep
   return found;
 }
 
+type NamedStep = Pick<NameableStep, 'label' | 'thing'>;
+/** The names of some steps as a person reads them, each once: "Content-aware fill (spoon, crumbs)", "Clear Sky". */
+export function nameSteps(steps: readonly NamedStep[]): readonly string[] {
+  const things = new Map<string, Set<string>>();
+  for (const { label, thing } of steps) {
+    const name = takeBackStepName(label), known = things.get(name) ?? new Set<string>();
+    if (thing) known.add(thing);
+    if (name) things.set(name, known);
+  }
+  return [...things].map(([name, of]) => (of.size > 0 ? `${name} (${[...of].join(', ')})` : name));
+}
+
 const SHOWN = 3;
-/** "Warmer, +16%, Clear Sky and 2 more steps", newest first; a step made twice is named once. */
-function listSteps(labels: readonly string[]): string {
-  const names = [...new Set(labels.map(takeBackStepName))], rest = names.length - SHOWN;
+/** "Warmer, +16%, Clear Sky and 2 more steps", newest first. */
+function listSteps(steps: readonly NamedStep[]): string {
+  const names = nameSteps(steps), rest = names.length - SHOWN;
   const shown = rest > 0 ? [...names.slice(0, SHOWN), `${rest} more ${rest === 1 ? 'step' : 'steps'}`] : names;
   return shown.length < 2 ? shown[0] ?? '' : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
 
 export const NAMED_TAKE_BACK_COPY = Object.freeze({
-  alsoTakesBack: ({ said, brings }: NamedTakeBack, above: readonly string[]) => `${brings ? `Going back to ${said}` : `Undoing ${said}`} also takes back ${listSteps(above)}.`,
+  alsoTakesBack: ({ said, brings }: NamedTakeBack, above: readonly NamedStep[]) => `${brings ? `Going back to ${said}` : `Undoing ${said}`} also takes back ${listSteps(above)}.`,
   theDraft: 'the draft',
   goBack: 'Go Back',
-  tookBack: (labels: readonly string[]) => `Took back ${listSteps(labels)}.`,
+  tookBack: (steps: readonly NamedStep[]) => `Took back ${listSteps(steps)}.`,
 });

@@ -99,10 +99,10 @@ import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMA
 import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
 import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer, withoutOtherUndo } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
-import { AskGoBack } from './AskGoBack';
-import { findAskedStep } from './askNamedStep';
+import { AskBringBack, AskTakeBackActions } from './AskTakeBackActions';
+import { isWayBack } from './askNamedStep';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
-import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
+import { isOnDeviceFollowUpSentence } from '@/lib/command/steps/takeBackFollowUp';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -333,8 +333,8 @@ export function AskExperience(props: AskExperienceProps) {
   const unsafe = !setReviewOpen && ((!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch || (!taskWorkspaceActive && keptUndo?.restoring === true));
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
-  const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && (readTakeBackFollowUp(draft.text) !== null || findAskedStep(draft.text) !== null);
-  const readsPhoto = checkingPhoto && Boolean(view.source) && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it.
+  const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true, takeBackWhileChanged = !setReviewOpen && !taskWorkspaceActive && Boolean(view.source) && view.sourceStatus === 'changed' && view.publication !== 'committing' && view.publication !== 'uncertain' && keptUndo?.restoring !== true && !checkingPhoto && isWayBack(draft.text);
+  const readsPhoto = checkingPhoto && !unboundAdmission && !setReviewOpen && !taskWorkspaceActive; // It takes no words then: a send is held and goes out after it.
   const canSubmit = projectReview || projectRequestReady || takeBackWhileChanged || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe && !readsPhoto)) && draft.text.trim().length > 0;
   const disabledReason = projectReview || setReviewOpen || takeBackWhileChanged ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? (ownPhotoChange ? ASK_COPY.checkingPhoto : ASK_COPY.sourceChanged) : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
@@ -1306,7 +1306,7 @@ export function AskExperience(props: AskExperienceProps) {
       if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
       keptUndo.onRedo?.();
     })}>{ASK_KEPT_PILL_COPY.keepAgain}</button> : null;
-  const replyAction = setReviewOpen ? null : takeBackTurn ? (latestMessage?.goBack && props.onGoBack ? <AskGoBack goBack={latestMessage.goBack} onGoBack={props.onGoBack} /> : latestMessage?.showUndoHistory ? <button type="button" data-ask-undo-history="true" className={ASK_CONTROL_CLASS} onClick={() => useEditorStore.getState().focusPanel('history')}>{ASK_TAKE_BACK_COPY.undoHistory}</button> : latestMessage?.takeBack === 'dropped-draft' && props.discardedDraft ? <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => { const owned = document.activeElement === event.currentTarget; props.discardedDraft?.onBringBack(); if (owned) inputRef.current?.focus({ preventScroll: true }); }}>{ASK_KEPT_PILL_COPY.bringBack}</button> : null) : retouchReply ? keptUndoAction
+  const replyAction = setReviewOpen ? null : takeBackTurn ? (latestMessage?.goBack || latestMessage?.showUndoHistory || latestMessage?.takeBack === 'dropped-draft' && props.discardedDraft ? <AskTakeBackActions message={latestMessage} onGoBack={props.onGoBack} onBringBack={props.discardedDraft?.onBringBack} composerRef={inputRef} /> : null) : retouchReply ? keptUndoAction
     : engineNeededReply ? engineNeededReply : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptUndoAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
@@ -1443,12 +1443,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
   const bringBack = (discardedTurn || offTopic && !setReviewOpen && !taskWorkspaceActive && view.currentDraft === null && viewSettled) && props.discardedDraft ? <div className="flex shrink-0 px-1" data-ask-bring-back-row="true">
-    <button type="button" data-ask-bring-back="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
-      // The button leaves with the discarded turn; focus goes on to the box, never to the page.
-      const owned = document.activeElement === event.currentTarget;
-      props.discardedDraft?.onBringBack();
-      if (owned) inputRef.current?.focus({ preventScroll: true });
-    }}>{ASK_KEPT_PILL_COPY.bringBack}</button>
+    <AskBringBack onBringBack={props.discardedDraft.onBringBack} composerRef={inputRef} />
   </div> : null;
   // The device draft's stack on the photo (EXPERIENCE "Judging"): the refine row above the bar means "change this draft",
   // so each chip steers through the box's own path. No device correction can be scoped to a mark yet, so Only here is
