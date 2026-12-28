@@ -1,3 +1,4 @@
+import { BLOOD_FLOOR, BLOOD_PIGMENT } from '@/engine/ops/smoothSkin';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { srgb8ToLabInto } from '@/lib/marketplace/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
@@ -8,6 +9,14 @@ export interface PhotoPart { readonly x: number; readonly y: number; readonly wi
 
 /** Shared 8-bit sRGB to linear-light table for skin and portrait passes. */
 export const SRGB_TO_LINEAR_U8 = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+
+/** How much light blood has swallowed in linear RGB: invariant to pigment depth and shade. */
+export function bloodIndex(r: number, g: number, b: number): number {
+  const lr = Math.log(Math.max(r, 0) + BLOOD_FLOOR);
+  const lg = Math.log(Math.max(g, 0) + BLOOD_FLOOR);
+  const lb = Math.log(Math.max(b, 0) + BLOOD_FLOOR);
+  return lr - lg - BLOOD_PIGMENT * (lg - lb);
+}
 
 /** How far, in Lab, a pixel may lie from the skin round it: shine may be much lighter, brows and lashes are not much darker. */
 const DARKER = 26, LIGHTER = 46, REDDER = 26, PALER = 15, YELLOWER = 17;

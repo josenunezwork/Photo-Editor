@@ -2,7 +2,8 @@
  * Spots that come and go are redder than the skin round them, small and round: those are marked by themselves. What is only
  * darker may be a mole or a freckle and belongs to the person, so it waits for a click.
  */
-import { SMOOTH_SKIN_LEAST_YELLOW, bloodIndex } from '@/engine/ops/smoothSkin';
+import { SMOOTH_SKIN_LEAST_YELLOW } from '@/engine/ops/smoothSkin';
+import { bloodIndex } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 import { oklabOf } from '@/lib/color/oklab';
 import type { SpeckMask } from '@/lib/specks/speckPatches';
 import type { Point } from '@/model/types';

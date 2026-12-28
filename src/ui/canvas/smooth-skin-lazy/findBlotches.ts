@@ -3,10 +3,10 @@
  * Each blotch is returned as five normalized numbers `[cx, cy, rx, ry, baseBlood]` (0..1 top-left coordinates),
  * where `baseBlood` is the surrounding clean skin's blood index (preserving any natural symmetric cheek blush underneath).
  */
-import { BLOOD_FLOOR, MAX_BLOOD_BLOTCHES, bloodIndex } from '@/engine/ops/smoothSkin';
+import { BLOOD_FLOOR, MAX_BLOOD_BLOTCHES } from '@/engine/ops/smoothSkin';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
-import { SRGB_TO_LINEAR_U8, boxBlur, weightedMean, type PhotoPart, type SkinPhoto } from './skinArea';
+import { SRGB_TO_LINEAR_U8, bloodIndex, boxBlur, weightedMean, type PhotoPart, type SkinPhoto } from './skinArea';
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 const skBlood = (r: number, g: number, b: number): number => clamp(bloodIndex(r, g, b), -1, 1.5);

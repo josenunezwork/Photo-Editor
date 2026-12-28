@@ -1,3 +1,10 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Job Input — settings, halos, selection coverage and the payload of one run.
+// 2. Rows and Bands — how a photo is cut for several workers, and how large the pool may be.
+// 3. Answers and Pending Jobs — what a worker may answer and what waits for it.
+// 4. The Host — noise measuring, band runs, idle workers, cancel and failure.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import { PHOTO_MEND_METHOD, photoMendHalo } from '@/lib/photoBlurShape';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
@@ -26,6 +33,8 @@ import type {
   WholeLayerFilterWorkerCoverage,
   WholeLayerFilterWorkerResponse,
 } from './wholeLayerFilterWorkerProtocol';
+
+// ── 1. Job Input ─────────────────────────────────────────────────────────────────────────────────
 
 /**
  * The main thread's half of the whole-layer CPU filter boundary (GR1 Lane H).
@@ -266,6 +275,8 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
   },
 });
 
+// ── 2. Rows and Bands ────────────────────────────────────────────────────────────────────────────
+
 /** Pool size: `min(most, hardwareConcurrency - 2)`, clamped to at least 1. */
 export function resolveBandPoolSize(hardwareConcurrency?: number, most = WHOLE_LAYER_BAND_MAX_WORKERS): number {
   const detected = hardwareConcurrency
@@ -388,6 +399,8 @@ const FAILURE_REASONS: Readonly<Record<string, string>> = Object.freeze({
   'bad-output': PIXEL_EDIT_FAILURE_COPY.failed,
 });
 
+// ── 3. Answers and Pending Jobs ──────────────────────────────────────────────────────────────────
+
 function identityMatches(
   expected: WholeLayerFilterJobIdentity,
   actual: WholeLayerFilterJobIdentity,
@@ -479,6 +492,8 @@ const IDLE_STAGE: BandStageState = {
   preserveAlpha: false,
   onComplete: () => undefined,
 };
+
+// ── 4. The Host ──────────────────────────────────────────────────────────────────────────────────
 
 export class WholeLayerFilterWorkerHost {
   readonly #createWorker: WholeLayerFilterWorkerFactory;

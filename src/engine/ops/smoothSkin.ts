@@ -63,14 +63,6 @@ export const BLOOD_SKY_FROM = 0.1;
 /** What one step of the index is worth in the logarithms of green and of blue. */
 export const BLOOD_GIVES_BACK = [1.13, 1.29] as const;
 
-/** How much light blood has swallowed in linear RGB: invariant to pigment depth and shade. */
-export function bloodIndex(r: number, g: number, b: number): number {
-  const lr = Math.log(Math.max(r, 0) + BLOOD_FLOOR);
-  const lg = Math.log(Math.max(g, 0) + BLOOD_FLOOR);
-  const lb = Math.log(Math.max(b, 0) + BLOOD_FLOOR);
-  return lr - lg - BLOOD_PIGMENT * (lg - lb);
-}
-
 /** Read here and not through `curveMath`, which loads later than the registry does. */
 function numberParam(node: AdjustmentNode, name: keyof typeof SMOOTH_SKIN_DEFAULTS): number {
   const value = node.params[name];

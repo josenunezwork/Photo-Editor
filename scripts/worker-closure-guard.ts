@@ -150,13 +150,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
-  'worker-lazy/findCables.worker': 45 * KB,
+  // 2026-12-27: raised from 45 kB; a removed cable takes its soft shadow along (53.64 kB measured).
+  'worker-lazy/findCables.worker': 56 * KB,
   // 2026-12-26: raised from 38 kB; Ask's strokes also write, draw signs, move an edge and follow a thing's outline and hair (51.4 kB measured).
   // 2026-12-26: raised from 52 kB; the same strokes also run on a photo file from the command line, with its own size and camera data (52.5 kB measured).
   // 2026-12-26: raised from 54 kB; the pieces of a healed line are cut where the ground changes and meet without a tick here too (55.31 kB measured).
   // 2026-12-27: raised from 57 kB; a stroke is looked at again and taken back where it spoiled its place, glare and thin lines are found, color comes back (66.30 kB measured).
-  // 2026-12-27: raised from 67 kB; a shadow that is already there is read and made stronger, a careless mark takes the whole thing, stains (74.95 kB measured).
-  'worker-lazy/hand.worker': 79 * KB,
+  // 2026-12-27: raised from 67 kB; a shadow that is already there is read and made stronger, a careless mark takes the whole thing, stains, the soft shadow beside a healed line (82.53 kB measured).
+  'worker-lazy/hand.worker': 86 * KB,
   // 2026-12-27: dedicated worker that looks through a photo for a stain, a dark face or a thing without a shadow, loaded with the first such wish.
   // 2026-12-27: raised from 12 kB; it also says whether a thing has a shadow already, and numbers stains (18.23 kB measured).
   'worker-lazy/handFind.worker': 20 * KB,
@@ -197,9 +198,11 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast and surface-blur filters (~17.57 kB esbuild gzip-9).
   // 2026-12-27: raised from 19 kB; it undoes a photo's own blur and cleans its grain first (22.50 kB measured). It loads with the first such filter, never at the start.
-  'worker-lazy/photoLayerFilter.worker': 24 * KB,
+  // 2026-12-27: raised from 24 kB; heavy grain in dark photos is cleaned in groups of like patches (25.87 kB measured).
+  'worker-lazy/photoLayerFilter.worker': 27 * KB,
   // 2026-12-27: dedicated worker for full-size photo noise reduction and JPEG square repair (~10.36 kB esbuild gzip-9).
-  'worker-lazy/photoNoiseFilter.worker': 14 * KB,
+  // 2026-12-27: raised from 14 kB; the same cleaning in groups of like patches (16.43 kB measured).
+  'worker-lazy/photoNoiseFilter.worker': 18 * KB,
   // 2026-12-26: print cell resample, mirrored 3 mm bleed, shadow lift and multi-page print PDF assembly (~6.65 kB esbuild gzip-9).
   'worker-lazy/printRender.worker': 10 * KB,
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
