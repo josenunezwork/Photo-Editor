@@ -44,10 +44,10 @@ function largeFrame(width: number, height: number, withRedLetters: boolean) {
   const data = new Uint8Array(width * height * 4);
   data.fill(255);
   if (withRedLetters) {
-    // 8 lines of ~2 px thin red letter strokes inside a 560x220 px text block near the top-left.
+    // 4 lines of ~2 px thin red letter strokes inside a 480x112 px banner (~75 spoiled blocks, below blocks/500 at 12.8 MP).
     const boxLeft = 16;
-    const boxRight = Math.min(width - 16, 576);
-    for (let line = 0; line < 8; line += 1) {
+    const boxRight = Math.min(width - 16, 496);
+    for (let line = 0; line < 4; line += 1) {
       const top = 16 + line * 28;
       for (let y = top; y < top + 14 && y < height; y += 1) {
         for (let x = boxLeft; x < boxRight; x += 1) {

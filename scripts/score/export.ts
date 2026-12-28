@@ -33,21 +33,14 @@ const mark = ({ now, plain }: Result): Mark => !now ? 'stopped' : now.worst <= S
 
 type Size = (typeof SIZES)[number] | number;
 function parseSizes(raw: string | undefined): Size[] {
-  const parts = (raw ?? SIZES.join()).split(',').map((part) => part.trim()).filter((part) => part.length > 0);
-  if (parts.length === 0) throw new Error('Invalid --sizes: specify at least one positive integer pixel edge or "full".');
-  const seen = new Set<Size>();
-  const parsed: Size[] = [];
-  for (const part of parts) {
-    const size: Size = part === 'full' ? 'full' : Number(part);
-    if (size !== 'full' && (!Number.isInteger(size) || size <= 0)) {
-      throw new Error(`Invalid --sizes entry "${part}": expected a positive integer pixel edge or "full".`);
-    }
-    if (!seen.has(size)) {
-      seen.add(size);
-      parsed.push(size);
-    }
-  }
-  return parsed;
+  const parts = (raw ?? SIZES.join()).split(',').map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) throw new Error('Invalid --sizes: expected positive integers or "full".');
+  return [...new Set(parts.map((part): Size => {
+    if (part === 'full') return 'full';
+    const size = Number(part);
+    if (!Number.isInteger(size) || size <= 0) throw new Error(`Invalid --sizes entry "${part}": expected a positive integer or "full".`);
+    return size;
+  }))];
 }
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
 const sizes: Size[] = parseSizes(option('--sizes'));

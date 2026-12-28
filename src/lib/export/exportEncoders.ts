@@ -303,6 +303,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const ownBytes = options.format === 'jpeg' && quality !== undefined && !mozjpegBytes
     ? await (await import('./jpegWasmEncode')).encodeJpegWasm(raster.data, raster.width, raster.height, Math.max(1, Math.round(quality * 100)))
     : null;
+  if (options.format === 'webp' && quality !== undefined && quality < 1) {
+    assertWebpSize(raster);
+  }
   if (mozjpegBytes ?? ownBytes) {
     encoded = new Blob([(mozjpegBytes ?? ownBytes) as BlobPart], { type: mimeType });
   } else if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
@@ -311,21 +314,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encoded = new Blob([data as BlobPart], { type: mimeType });
   } else if (options.format === 'webp' && quality === 1) {
     encoded = await encodeFullQualityWebp(raster, alpha);
-  } else if (options.format === 'webp' && quality !== undefined) {
-    assertWebpSize(raster);
-    if (webpEncoder && !await canvasWritesWebp()) {
-      encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), needsSharpColor(raster)) as BlobPart], { type: mimeType });
-    } else if (webpEncoder && needsSharpColor(raster)) {
-      // Not loaded, without a connection for example: the canvas writes the file, with duller letters.
-      const sharp = await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), true).catch(() => null);
-      encoded = sharp ? new Blob([sharp as BlobPart], { type: mimeType }) : await encodeBrowserRaster(raster, mimeType, quality, alpha);
-    } else {
-      encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
-      // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
-      if (!(await blobMatchesExportFormat(encoded, options.format))) {
-        throw new Error('This browser cannot save as WEBP. Choose PNG or JPEG.');
-      }
-    }
+  } else if (options.format === 'webp' && quality !== undefined && webpEncoder && !await canvasWritesWebp()) {
+    encoded = new Blob([await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), needsSharpColor(raster)) as BlobPart], { type: mimeType });
+  } else if (options.format === 'webp' && quality !== undefined && webpEncoder && needsSharpColor(raster)) {
+    // Not loaded, without a connection for example: the canvas writes the file, with duller letters.
+    const sharp = await webpEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100), true).catch(() => null);
+    encoded = sharp ? new Blob([sharp as BlobPart], { type: mimeType }) : await encodeBrowserRaster(raster, mimeType, quality, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
