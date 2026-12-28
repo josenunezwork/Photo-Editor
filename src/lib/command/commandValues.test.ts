@@ -27,6 +27,8 @@ describe('the figures of a sentence', () => {
     const tooLarge = read(size, '90000 wide');
     expect(tooLarge?.window).toBeUndefined();
     expect(tooLarge?.note).toBeTruthy();
+    expect(read(file, 'make a small one for e-mail')?.export).toMatchObject({ format: 'jpeg', longEdge: 2048 });
+    expect(read(file, 'a png for email, 1200 wide')?.export).toMatchObject({ format: 'png', longEdge: 1200 });
     const enlarged = read(file, 'export a png 9000 wide');
     expect(enlarged?.export).toMatchObject({ format: 'png', longEdge: undefined });
     expect(enlarged?.note).toBeTruthy();

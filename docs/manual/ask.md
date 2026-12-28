@@ -75,7 +75,9 @@ part that finds objects (97 MB, once). It runs on your computer. With **Not Now*
 
 "Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
 around it. For "the lamp and the mug" you click each. If a piece stays, press **Click What Is Left**; **Undo** brings it
-back. This works on your computer. Thin or see-through things often need the brush.
+back. This works on your computer, best with the part that finds objects: Ask offers that download at your first click.
+With **Not Now** Ask goes by color and edges, and changes nothing where it cannot tell the thing from what is around it.
+Thin or see-through things often need the brush.
 
 **Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
 the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
