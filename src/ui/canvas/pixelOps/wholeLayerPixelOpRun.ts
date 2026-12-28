@@ -12,6 +12,7 @@ import { type CanvasMutationOptions, type CanvasActionOutcome } from '@/ui/canva
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { commitBoundedRegionPixelOpTransaction, BoundedRegionPixelOpIntegrityError } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
+import { prepareLayerExchange } from '@/ui/canvas/pixelOps/preparedLayerExchange';
 import { type RegionTileDiff, imagePixelsRegion, fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { type WholeLayerFilterCatalogEntry } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
@@ -146,6 +147,8 @@ export async function executeWholeLayerPixelOp({
 
   try {
     await deferHeavyWork(entry.label, async () => {
+      // The window lives while the card finishes what it was given; everything is looked at after that.
+      await compositor.whenGpuIdle?.(readbackAbort.signal);
       // This is deliberately the first work after the two-frame yield. Do
       // not move a GPU readback, CPU process, or resource allocation above
       // this exact identity/revision fence.
@@ -272,15 +275,9 @@ export async function executeWholeLayerPixelOp({
     const regionExpected = regionPlan
       ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(output, sourcePixels.width, regionPlan.rect) }
       : null;
-    const preparedUpload = !regionPlan && output.byteLength > 1_048_576
-      && await compositor.prepareWholeLayerPixelsAsync(
-        backupId,
-        finalId,
-        sourcePixels.width,
-        sourcePixels.height,
-        output,
-        readbackAbort.signal,
-      );
+    const prepared = !regionPlan && output.byteLength > 1_048_576 ? await prepareLayerExchange(
+      compositor, layer.id, backupId, finalId, { width: sourcePixels.width, height: sourcePixels.height, data: output }, readbackAbort.signal,
+    ) : null;
     let historyOwnsSnapshots = false;
 
     try {
@@ -348,17 +345,13 @@ export async function executeWholeLayerPixelOp({
           expectedRevision: currentDocument.revision + 1,
           original: null,
           expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-          copyLayer: (sourceId, targetId) => (
-            preparedUpload && sourceId === layer.id && targetId === finalId
-              ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-              : copyLayerChecked(sourceId, targetId)
-          ),
+          copyLayer: prepared?.copyLayer ?? copyLayerChecked,
           upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
           readback: () => compositor.readLayerPixelsSrgb(layer),
           uploadAndVerify: () => regionExpected
             ? uploadRegion() && wholeLayerPixelOpReadbackMatches(regionExpected, readRegion())
-            : preparedUpload
-            ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
+            : prepared
+            ? prepared.uploadAndVerify()
             : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
           verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
           restoreLayer: restoreLayerChecked,
@@ -406,10 +399,7 @@ export async function executeWholeLayerPixelOp({
       dirtyRef.current = true;
       return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
     } finally {
-      if (preparedUpload && !historyOwnsSnapshots) {
-        try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-        try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-      }
+      if (!historyOwnsSnapshots) prepared?.discard();
     }
   } finally {
     options?.signal?.removeEventListener('abort', abortReadback);

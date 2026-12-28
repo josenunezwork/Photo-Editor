@@ -21,7 +21,7 @@ import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDepende
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { noteAskAreaBrushStroke, readAskAreaBrushUse } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
-import { waitForState } from '@/test/waitForState';
+import { waitForStateUnderLoad as waitForState } from '@/test/waitForUnderLoad';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
@@ -122,7 +122,7 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal), null);
+    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal), null, null, false);
   expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
@@ -137,7 +137,7 @@ it('drafts the named corner logo repair while preserving the rest of the locker 
   expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
   await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
-    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal), null);
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal), null, null, false);
   expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(before.document);
@@ -192,7 +192,7 @@ it.each(['Remove this text', 'Remove this', 'Remove this and keep everything els
   await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
   expect(prepare).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ origin: 'local' }), expect.objectContaining({ supported: true }),
-    expect.any(AbortSignal), Uint8Array.from(mask, value => value * 255),
+    expect.any(AbortSignal), Uint8Array.from(mask, value => value * 255), null, false,
   );
   expect(f.session.client.getView().currentDraft?.graph.regions).toEqual([]);
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
@@ -212,7 +212,7 @@ it('records that a brushed repair used the stroke exactly, so the outline shows 
   await waitForState(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
   expect(readAskAreaBrushUse(mask)).toBe('stroke');
   expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(AbortSignal),
-    Uint8Array.from(mask, value => value * 255));
+    Uint8Array.from(mask, value => value * 255), null, false);
 });
 
 it('withdraws an in-flight brushed repair when the marked area is cleared', async () => {
@@ -938,7 +938,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     const { session, document, adapter } = fixture();
     await session.admitSource(document);
     const before = useEditorStore.getState();
-    const text = 'Warm it, but keep the labels unchanged';
+    const text = 'Remove the logo, but keep the labels unchanged';
     session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext });
     await waitForState(() => expect(session.client.getView()).toMatchObject({ refusal: 'needs-clarification', currentDraft: null }));
     expect(session.client.getView().brief?.clauses).toMatchObject([{ wording: 'keep the labels unchanged', support: 'needs-clarification' }]);
@@ -2936,13 +2936,19 @@ describe('Ask looks that leave a part of the photo out', () => {
   it.each([
     ['busy', 'none', 'darken it, but not the background', 'not the background'],
     ['busy', 'found', 'darken it, but not the label', 'not the label'],
-    ['white', 'found', 'make it warmer, but keep the label readable', 'keep the label readable'],
   ] as const)('drafts nothing and asks when the part cannot be told apart (%s, %s: %s)', async (backdrop, cutout, text, asked) => {
     const { say, view } = await open(backdrop, cutout);
     await say(text);
     expect(view().currentDraft).toBeNull();
     expect(view().refusal).toBe('needs-clarification');
     expect(view().brief!.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording).toBe(asked);
+  });
+
+  it('drafts a look and names the limit no mask can hold', async () => {
+    const { say, view } = await open('white', 'found');
+    await say('make it warmer, but keep the label readable');
+    expect(view().currentDraft?.graph.operations.map(operation => operation.kind)).toEqual(['temperature']);
+    expect(view().brief!.clauses.find(clause => clause.wording === 'keep the label readable')?.support).not.toBe('executable');
   });
 
   it('leaves an open draft as it was when a later exclusion cannot be served', async () => {

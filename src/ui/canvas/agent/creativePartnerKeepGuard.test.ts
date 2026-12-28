@@ -3,7 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { commitDestructiveKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
+import { commitDestructiveKeepV1, commitFullSizeDenoiseKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 afterEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.setState({ resourceBridge: null }); });
 
@@ -51,5 +51,29 @@ describe('the check every destructive Ask Keep writes through', () => {
       storage: 'rgba8', allowTranslucent: false, signal: new AbortController().signal, runDenoise: vi.fn(), keepCurrent: () => true, onRecovery: vi.fn(),
     } as unknown as Parameters<typeof commitDestructiveKeepV1>[0])).toEqual({ code: 'refused', reason: 'unsupported' });
     expect(commitDocumentGeometry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Escape', 'cancelled'], ['an edit or Undo', 'stale-source'], ['another photo', 'stale-source'], ['a closed tab', 'stale-source'], ['a lost graphics card', 'stale-source'],
+  ])('keeps nothing and lets its copies go when %s comes while the result is being checked', async (what, reason) => {
+    const t = setup(), stop = new AbortController(), store = useEditorStore.getState(), data = new Uint8Array(8 * 6 * 4).fill(255), exchangeLayerPixels = vi.fn(), disposed: string[] = [];
+    const happen = () => {
+      if (what === 'Escape') stop.abort();
+      else if (what === 'an edit or Undo') store.setLayerOpacity('base', 0.5);
+      else if (what === 'another photo') store.setDocument(createDocument({ name: 'Other', width: 8, height: 6, layers: [createRasterLayer({ name: 'Other', width: 8, height: 6 })] }));
+      else if (what === 'a closed tab') store.setDocument(null);
+      else t.gone.context = true;
+    };
+    Object.assign(t.renderer, {
+      readLayerPixelsSrgbAsync: async () => ({ width: 8, height: 6, data }), exchangeLayerPixels, disposeBackupResource: (id: string) => { disposed.push(id); },
+      prepareLayerExchangeAsync: async () => { happen(); return () => true; },
+    });
+    Object.assign(t.bridge, { copyLayerChecked: vi.fn(), restoreLayerChecked: vi.fn(), disposeBackup: vi.fn() });
+    expect(await commitFullSizeDenoiseKeepV1({
+      beforeDocument: t.document, afterModelDocument: t.document, guard: t.guard, renderer: t.renderer, bridge: t.bridge, denoisePermille: 500,
+      hasModelAdjustments: false, label: 'Denoise', lookMasks: null, signal: stop.signal, runDenoise: async pixels => pixels,
+    })).toEqual({ code: 'refused', reason });
+    expect(exchangeLayerPixels).not.toHaveBeenCalled();
+    expect(disposed).toHaveLength(2);
   });
 });

@@ -3,6 +3,10 @@ import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLea
 import { glBatchClean, glCallClean } from './glErrorPolicy';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { isLiveHandle } from './keptGlState';
+import { Program } from './program';
+import { rememberedParameter } from './rememberedGlState';
+import { whenGpuCaughtUp } from './waitGpuFence';
 
 const MAX_REDUCED_EDGE = 256;
 const REDUCTION_STRIDE = 8;
@@ -173,43 +177,6 @@ interface ScratchTarget {
   readonly height: number;
 }
 
-function compileProgram(gl: WebGL2RenderingContext, vertexSrc: string, fragmentSrc: string): WebGLProgram | null {
-  const vs = gl.createShader(gl.VERTEX_SHADER);
-  const fs = gl.createShader(gl.FRAGMENT_SHADER);
-  const program = gl.createProgram();
-  if (!vs || !fs || !program) {
-    if (vs) gl.deleteShader(vs);
-    if (fs) gl.deleteShader(fs);
-    if (program) gl.deleteProgram(program);
-    return null;
-  }
-  try {
-    gl.shaderSource(vs, vertexSrc);
-    gl.compileShader(vs);
-    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
-      gl.deleteProgram(program);
-      return null;
-    }
-    gl.shaderSource(fs, fragmentSrc);
-    gl.compileShader(fs);
-    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-      gl.deleteProgram(program);
-      return null;
-    }
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      gl.deleteProgram(program);
-      return null;
-    }
-    return program;
-  } finally {
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-  }
-}
-
 function createScratchTarget(
   gl: WebGL2RenderingContext,
   width: number,
@@ -248,27 +215,34 @@ function destroyScratchTarget(gl: WebGL2RenderingContext, target: ScratchTarget 
   gl.deleteTexture(target.texture);
 }
 
-function readScratchPixels(
-  gl: WebGL2RenderingContext,
-  target: ScratchTarget,
-  type: number,
-  destination: Uint8Array | Float32Array,
-): void {
+/** Has the card write a drawn answer into a buffer, which is read once the fence after it has passed. */
+function submitScratchRead(gl: WebGL2RenderingContext, target: ScratchTarget, type: number): WebGLBuffer | null {
+  const buffer = gl.createBuffer();
+  if (!buffer) return null;
   const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
   const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
-  const previousPack = packFields.map(field => gl.getParameter(field) as number);
+  const previousPack = packFields.map(field => rememberedParameter(gl, field) as number);
   try {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.framebuffer);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, target.width * target.height * (type === gl.FLOAT ? 16 : 4), gl.STREAM_READ);
     for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
-    gl.readPixels(0, 0, target.width, target.height, gl.RGBA, type, destination);
+    gl.readPixels(0, 0, target.width, target.height, gl.RGBA, type, 0);
+    return buffer;
   } finally {
     for (let i = 0; i < packFields.length; i += 1) gl.pixelStorei(packFields[i]!, previousPack[i]!);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead && gl.isFramebuffer(previousRead) ? previousRead : null);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead && isLiveHandle(previousRead) ? previousRead : null);
   }
+}
+
+function takeScratchRead(gl: WebGL2RenderingContext, buffer: WebGLBuffer, destination: Uint8Array | Float32Array): void {
+  const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+  gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, destination);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
 }
 
 async function digestDomainBytes(domain: string, payload: Uint8Array): Promise<string | null> {
@@ -316,6 +290,8 @@ export function creativePartnerComplementAlphaRuleV1(input: Readonly<{
 
 export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   let vao: WebGLVertexArrayObject | null = null;
+  let reduceLink: Program | null = null;
+  let complementLink: Program | null = null;
   let reduceProg: CompiledReduceProgram | null = null;
   let complementProg: CompiledComplementProgram | null = null;
   let disposed = false;
@@ -326,10 +302,28 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     return vao;
   };
 
+  const startReduceProgram = () => reduceLink ??= new Program(gl, gpuProofVertexShader, nativeReduceFragmentShader, 'compositor', true);
+  const startComplementProgram = () => complementLink ??= new Program(gl, gpuProofVertexShader, complementPass0FragmentShader, 'compositor', true);
+  const linked = (program: Program): WebGLProgram | null => {
+    try { program.ensureReady(); return program.handle; } catch { return null; }
+  };
+
+  /** The programs linked and the card done with what it was given before: a proof submitted now holds the page for neither. */
+  const whenReady = async (signal?: AbortSignal): Promise<void> => {
+    if (disposed || gl.isContextLost()) return;
+    try {
+      const programs = [startReduceProgram(), startComplementProgram()];
+      while (!disposed && !signal?.aborted && programs.some(program => program.poll() === 'issued')) {
+        await new Promise<void>(resolve => { setTimeout(resolve, 4); });
+      }
+    } catch { /* a program the card refuses is reported by the proof that needs it */ }
+    await whenGpuCaughtUp(gl, signal);
+  };
+
   const ensureReduceProgram = (): CompiledReduceProgram | null => {
     if (disposed) return null;
     if (reduceProg) return reduceProg;
-    const program = compileProgram(gl, gpuProofVertexShader, nativeReduceFragmentShader);
+    const program = linked(startReduceProgram());
     if (!program) return null;
     reduceProg = {
       program,
@@ -345,7 +339,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   const ensureComplementProgram = (): CompiledComplementProgram | null => {
     if (disposed) return null;
     if (complementProg) return complementProg;
-    const program = compileProgram(gl, gpuProofVertexShader, complementPass0FragmentShader);
+    const program = linked(startComplementProgram());
     if (!program) return null;
     complementProg = {
       program,
@@ -367,8 +361,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     readonly sourceWidth: number;
     readonly sourceHeight: number;
     readonly target: ScratchTarget;
+    readonly answer: WebGLBuffer;
     readonly sync: WebGLSync | null;
-    readonly readType: number;
     readonly storage: 'rgba8' | 'rgba16f-float32';
     readonly passCount: number;
     readonly allowTranslucent: boolean;
@@ -392,7 +386,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       || srcWidth < 1
       || srcHeight < 1
       || !Number.isSafeInteger(srcWidth * srcHeight)
-      || !gl.isTexture(handle)
+      || !isLiveHandle(handle)
       || !isCurrent()
     ) {
       return null;
@@ -463,8 +457,12 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           passCount += 1;
         }
 
+        const answer = prevTarget && submitScratchRead(gl, prevTarget, readType);
         // Boundary before the fence wait yields the context to other callers.
-        if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
+        if (!prevTarget || !answer || !glBatchClean(gl) || !stillValid()) {
+          gl.deleteBuffer(answer);
+          return null;
+        }
         const sync = typeof gl.fenceSync === 'function'
           ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
           : null;
@@ -476,8 +474,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           sourceWidth: srcWidth,
           sourceHeight: srcHeight,
           target: retainedTarget,
+          answer,
           sync,
-          readType,
           storage,
           passCount,
           allowTranslucent,
@@ -487,6 +485,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             cleaned = true;
             if (!gl.isContextLost()) {
               destroyScratchTarget(gl, retainedTarget);
+              gl.deleteBuffer(answer);
             }
           },
         };
@@ -518,9 +517,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       const pixels = pending.storage === 'rgba8'
         ? new Uint8Array(pending.target.width * pending.target.height * 4)
         : new Float32Array(pending.target.width * pending.target.height * 4);
-      withCreativePartnerCaptureGlStateV1(gl, () => {
-        readScratchPixels(gl, pending.target, pending.readType, pixels);
-      });
+      takeScratchRead(gl, pending.answer, pixels);
       if (!glBatchClean(gl) || !pending.stillValid()) {
         pixels.fill(0);
         return null;
@@ -566,6 +563,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   };
 
   return Object.freeze({
+    whenReady,
+
     submitReduceCapture(
       texture: CapturableTexture,
       input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowTranslucent?: boolean }>,
@@ -600,6 +599,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     },
 
     async isTextureOpaque(texture: CapturableTexture, isCurrent: () => boolean): Promise<boolean> {
+      await whenReady();
       const pending = submitReduceTexture(texture, isCurrent);
       if (!pending) return false;
       return (await finishReduceSubmission(pending)) !== null;
@@ -630,8 +630,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         || !Number.isSafeInteger(width * height)
         || coverageValues.length !== width * height
         || !(coverageValues instanceof Uint8Array || coverageValues instanceof Float32Array)
-        || !gl.isTexture(before.handle)
-        || !gl.isTexture(after.handle)
+        || !isLiveHandle(before.handle)
+        || !isLiveHandle(after.handle)
         || input.signal.aborted
         || !input.isCurrent()
       ) {
@@ -744,7 +744,11 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             curH = dstH;
           }
 
-          if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
+          const answer = submitScratchRead(gl, prevTarget, gl.UNSIGNED_BYTE);
+          if (!answer || !glBatchClean(gl) || !stillValid()) {
+            gl.deleteBuffer(answer);
+            return null;
+          }
           const sync = typeof gl.fenceSync === 'function'
             ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             : null;
@@ -754,6 +758,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           handedOff = true;
           return {
             target: retainedTarget,
+            answer,
             sync,
             stillValid,
             dispose() {
@@ -761,6 +766,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
               cleaned = true;
               if (!gl.isContextLost()) {
                 destroyScratchTarget(gl, retainedTarget);
+                gl.deleteBuffer(answer);
               }
             },
           };
@@ -779,6 +785,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     async finishComplement(
       pending: Readonly<{
         target: ScratchTarget;
+        answer: WebGLBuffer;
         sync: WebGLSync | null;
         stillValid: () => boolean;
         dispose(): void;
@@ -788,9 +795,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
         if (!ready || !glCallClean(gl) || !pending.stillValid()) return false;
         const pixels = new Uint8Array(pending.target.width * pending.target.height * 4);
-        withCreativePartnerCaptureGlStateV1(gl, () => {
-          readScratchPixels(gl, pending.target, gl.UNSIGNED_BYTE, pixels);
-        });
+        takeScratchRead(gl, pending.answer, pixels);
         if (!glBatchClean(gl) || !pending.stillValid()) return false;
         for (let i = 0; i < pixels.length; i += 4) {
           if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
@@ -806,14 +811,10 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      if (reduceProg) {
-        gl.deleteProgram(reduceProg.program);
-        reduceProg = null;
-      }
-      if (complementProg) {
-        gl.deleteProgram(complementProg.program);
-        complementProg = null;
-      }
+      reduceLink?.destroy();
+      complementLink?.destroy();
+      reduceProg = null;
+      complementProg = null;
       if (vao) {
         gl.deleteVertexArray(vao);
         vao = null;

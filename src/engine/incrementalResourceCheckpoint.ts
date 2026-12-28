@@ -22,6 +22,7 @@ import {
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
 import type { Texture } from './gl/texture';
+import { whenGpuCaughtUp } from './gl/waitGpuFence';
 import {
   RESOURCE_MANAGER_SNAPSHOT_VERSION,
   type CheckpointLayerResourceSnapshot,
@@ -253,6 +254,8 @@ export class IncrementalResourceCheckpoint {
           return { cached: previous, bytes: previous.snapshot.data.byteLength };
         }
         if (regions && rect) {
+          await whenGpuCaughtUp(gl, signal);
+          assertUnchanged();
           const staged = await stageRawTextureSnapshotRegionAsync(gl, texture, previous.snapshot, role, rect, signal);
           if (staged) patches.push(() => staged.apply());
           bytesRead += staged?.readBytes ?? 0;
@@ -260,6 +263,9 @@ export class IncrementalResourceCheckpoint {
           return { cached: previous, bytes: staged?.byteLength ?? previous.snapshot.data.byteLength };
         }
       }
+      // The first question of a read would otherwise hold the page until the card has done everything before it.
+      await whenGpuCaughtUp(gl, signal);
+      assertUnchanged();
       const snapshot = await read();
       bytesRead += snapshot.data.byteLength;
       texturesRead += 1;

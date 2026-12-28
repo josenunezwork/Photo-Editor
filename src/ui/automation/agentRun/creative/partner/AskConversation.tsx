@@ -52,7 +52,7 @@ const askOpenWords = (text: string) => normalizeUnmetWording(stripConversational
  * The clauses this assignment has not served. Steering words and served requests are never unmet items,
  * and only the runtime decides whether a result is Partial.
  */
-function askUnmetClauses(view: CreativeAssignmentViewV1, messages: readonly AskMessage[] = []): readonly CreativeAssignmentClauseV1[] {
+export function askUnmetClauses(view: CreativeAssignmentViewV1, messages: readonly AskMessage[] = []): readonly CreativeAssignmentClauseV1[] {
   const servedWordings = new Set(
     messages
       .filter(message => message.role === 'user' && message.replyDrafted === true && !message.discarded)
@@ -184,6 +184,8 @@ export interface AskConversationProps {
   readonly turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   readonly view: CreativeAssignmentViewV1;
   readonly messages?: readonly AskMessage[];
+  /** The wordings a tap on the photo is being asked for: those are not listed as left out. */
+  readonly asked?: readonly string[] | undefined;
   /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
   readonly onWithdrawClause?: (input: Extract<CreativeAssignmentInputV1, { type: 'withdraw-clause' }>) => void;
   readonly latestRequestRef?: Ref<HTMLLIElement>;
@@ -559,7 +561,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, onePicture = false, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, asked, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, onePicture = false, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -611,7 +613,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // A Keep leaves its graph as `currentDraft` with the photo showing the document; a later request moves publication
   // off `committed` without a new draft, so open parts are listed only while the photo presents a draft.
   const draftPresented = view.presentation !== 'live-document';
-  const unmet = showDraftDetails && draftPresented && (latestMessage?.replyDrafted !== false || view.decision?.kind === 'partial' && view.reply?.kind === 'draft') && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
+  const unmet = showDraftDetails && draftPresented && (latestMessage?.replyDrafted !== false || view.decision?.kind === 'partial' && view.reply?.kind === 'draft') && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages).filter(({ wording }) => !asked?.includes(wording)) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   const listed: readonly AskTurnMessage[] = acknowledged && !messages.some(message => message.id === acknowledged.id) ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;

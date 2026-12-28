@@ -17,14 +17,14 @@
  * Pure, deterministic, no GPU. Dynamically imported so it never enters the boot bundle.
  */
 
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-
 import {
   assertMergeInputs,
   blendImagesByWeightMaps,
   gaussianBlurPlane,
   laplacian3x3,
+  linToSrgbByte,
   maxFilter3x3,
+  SRGB_TO_LIN,
   visibleLumaPlane,
 } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
@@ -39,10 +39,6 @@ export const FUSION_WEIGHT_EPSILON = 1e-12;
 export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
 
 const BYTE_TO_UNIT_F64 = Float64Array.from({ length: 256 }, (_, v) => v / 255);
-const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, v) => srgbToLinearChannel(v / 255));
-const LIN_LUT_SIZE = 8192;
-const LIN_TO_SRGB = Uint8Array.from({ length: LIN_LUT_SIZE + 1 }, (_, i) =>
-  Math.round(linearToSrgbChannel(i / LIN_LUT_SIZE) * 255));
 
 const WELL_EXPOSED_CHANNEL_LUT = Float64Array.from({ length: 256 }, (_, v) => {
   const e = v / 255 - 0.5;
@@ -200,12 +196,6 @@ function detectExposureBracket(images: readonly RgbaImage[]): BracketInfo | null
   for (const g of radGains) if (g > maxRadGain) maxRadGain = g;
 
   return { refIdx, relGains, radGains, maxRadGain };
-}
-
-function linToSrgbByte(v: number): number {
-  if (v <= 0) return 0;
-  if (v >= 1) return 255;
-  return LIN_TO_SRGB[(v * LIN_LUT_SIZE + 0.5) | 0]!;
 }
 
 /**

@@ -27,8 +27,8 @@ const SAME_OUTLINE = 0.06, SURE_TURN = 0.035, TURN_EXPLAINS = 1.4;
 const SEEN_TURN = 1.5, MOST_TURN = 5;
 /** So many of a product's spots may be taken for paper in one photo alone: past it a part of the product is missing there. */
 const MISSED_SPOTS = 5;
-/** So many products must show tinted light before it is believed of one that shows nothing. */
-const CHANGING_LIGHT = 3;
+/** So many products must show tinted light, and none a colored paper, before it is believed of one that shows nothing. */
+const CHANGING_LIGHT = 2;
 
 export interface SetMatch {
   readonly refIds: readonly string[];
@@ -69,13 +69,16 @@ function towardNeutral(own: Rgb, goal: Rgb): Rgb {
  * the one closest to all of them, and the lightest where that says nothing.
  */
 function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals['backdrop'] {
-  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven, product } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0, product }] : []);
+  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven, glint } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0, glint }] : []);
   const neutral = plain.filter(({ backdrop }) => tintSeen(backdrop) <= NEUTRAL);
-  const isTintedLight = ({ product, backdrop }: typeof plain[number]) => product !== null && tintIsLight(product.glint, backdrop, WHITE_PAPER) === true;
+  const isTintedLight = ({ glint, backdrop }: typeof plain[number]) => glint !== null && tintIsLight(glint, backdrop, WHITE_PAPER) === true;
   // Two white papers can stand in much the same warm light: only where half the photos share such a tint is it their paper's own.
   const largest = plain.map(({ backdrop }) => plain.filter(other => tintDistance(tintOf(backdrop), tintOf(other.backdrop)) <= SAME_PAPER))
     .filter(group => group.length >= plain.length / 2 || group.filter(isTintedLight).length < group.length / 2).reduce((best, group) => group.length > best.length ? group : best, []);
-  const kind = Math.max(neutral.length, largest.length) < 2 ? plain : neutral.length >= largest.length ? neutral : largest;
+  // One white paper among tinted lights is the paper all of them stand on, where the lights tint it one way as much as the other.
+  const tints = plain.map(({ backdrop }) => tintOf(backdrop)), isWhiteAmongLights = plain.filter(isTintedLight).length >= CHANGING_LIGHT && Math.hypot(middle(tints.map(({ warm }) => warm)), middle(tints.map(({ green }) => green)) * 2) <= NEUTRAL;
+  const enough = isWhiteAmongLights ? 1 : 2;
+  const kind = Math.max(neutral.length, largest.length) < 2 && neutral.length < enough ? plain : neutral.length >= largest.length || largest.length < 2 ? neutral : largest;
   // Light that falls off over a backdrop leaves no one color to read there, so an even one speaks for the set.
   const even = middle(kind.map(({ uneven }) => uneven)) + 0.05, evenOnes = (of: typeof plain) => of.flatMap(({ backdrop, uneven }) => uneven <= even ? [backdrop] : []), colors = evenOnes(kind);
   // How light the set's paper is, white paper in tinted light says as well.
@@ -207,21 +210,22 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
 
   const tintLeft = (own: Rgb) => { const to = towardNeutral(own, backdrop); return { to, tinted: tintDistance(tintOf(own), tintOf(to)) > SEEN_TINT * 2 }; };
-  const shown = photos.flatMap(({ measurement: { kind, backdrop: own, product } }) => {
-    if (kind !== 'plain' || !own || !product) return [];
+  const shown = photos.flatMap(({ measurement: { kind, backdrop: own, glint } }) => {
+    if (kind !== 'plain' || !own || !glint) return [];
     const { to, tinted } = tintLeft(own);
-    return tinted ? [tintIsLight(product.glint, own, to)] : [];
+    return tinted ? [tintIsLight(glint, own, to)] : [];
   });
   const tintedLights = shown.filter(says => says === true).length, coloredPapers = shown.filter(says => says === false).length;
+  const isLightChanging = tintedLights >= CHANGING_LIGHT && coloredPapers === 0;
   /**
    * The light a photo with a product of its own stood in, read from its paper: only what lies on the product as well. A paper
    * that no light brings to the set's color is another paper, and says nothing about how light the photo is either. Where
    * the product does not say it keeps its color, unless the set was plainly shot in changing light: a wrong color would be sold.
    */
   const lightOf = (photo: ConsistencyMeasurement, near: boolean) => {
-    const { to, tinted } = tintLeft(photo.backdrop!), says = tinted && photo.product ? tintIsLight(photo.product.glint, photo.backdrop!, to) : null;
+    const { to, tinted } = tintLeft(photo.backdrop!), says = tinted && photo.glint ? tintIsLight(photo.glint, photo.backdrop!, to) : null;
     const another = !folder && tintDistance(tintOf(to), tintOf(backdrop)) > SAME_PAPER;
-    const isLight = tinted ? says ?? (folder || !another && near && tintedLights >= CHANGING_LIGHT && tintedLights > shown.length / 2 && coloredPapers === 0) : near && !another && coloredPapers <= tintedLights;
+    const isLight = tinted ? says ?? (folder || !another && near && isLightChanging) : near && !another && coloredPapers <= tintedLights;
     return isLight ? byPaper(photo, to) : [];
   };
 

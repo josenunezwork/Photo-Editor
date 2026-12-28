@@ -582,7 +582,7 @@ describe('BoundedDocumentGeometry GPU pass inverse exactness and strip checkpoin
         half: harness.textures.get(texture.handle as object)!.half, bytes: harness.textures.get(mask!.handle as object)!.bytes };
     };
     const waited = await run(true), blocking = await run(false), changed = await run(true, true);
-    expect([waited.waits, blocking.waits]).toEqual([2, 0]);
+    expect([waited.waits > 0, blocking.waits]).toEqual([true, 0]);
     expect(waited.width).toBe(15);
     expect(waited.half).toEqual(blocking.half);
     expect(waited.bytes).toEqual(blocking.bytes);

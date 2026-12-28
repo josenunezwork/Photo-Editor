@@ -1,5 +1,5 @@
 import type { Texture } from './texture';
-import { glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
+import { glErrorsSeen, glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
 import {
   acquireHalfPackStrip,
   MAX_HALF_PACK_STRIP_BYTES,
@@ -7,7 +7,8 @@ import {
   withHalfPackStripPass,
 } from './halfPacker';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './rawTextureLimits';
-import { waitGpuFenceAsync } from './waitGpuFence';
+import { waitGpuFenceAsync, whenGpuCaughtUp } from './waitGpuFence';
+import { rememberedParameter } from './rememberedGlState';
 
 export { MAX_RAW_TEXTURE_SNAPSHOT_BYTES };
 export const RAW_TEXTURE_SNAPSHOT_VERSION = 1 as const;
@@ -730,7 +731,7 @@ function captureTextureSnapshot(
   ];
   const framebuffer = gl.createFramebuffer();
   const previousPackAlignment = isSingleChannelStorage(storage)
-    ? gl.getParameter(gl.PACK_ALIGNMENT) as number
+    ? rememberedParameter(gl, gl.PACK_ALIGNMENT) as number
     : null;
 
   if (!framebuffer) {
@@ -996,7 +997,7 @@ function readRawTextureRect(
   const previousReadFramebuffer = separateBindings
     ? (gl.getParameter(maybeGl.READ_FRAMEBUFFER_BINDING!) as WebGLFramebuffer | null)
     : previousFramebuffer;
-  const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPackAlignment = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const framebuffer = gl.createFramebuffer();
   if (!framebuffer) {
     throw new Error('Unable to create a framebuffer for raw texture capture.');
@@ -1059,10 +1060,10 @@ async function readHalfPackedRectAsync(
         throw new Error('Unable to acquire half-pack strip framebuffer for raw texture capture.');
       }
       const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-      const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-      const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-      const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-      const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+      const previousPackAlignment = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+      const previousPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+      const previousPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+      const previousPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
       try {
         withHalfPackStripPass(gl, packer, texture.handle, (drawStrip) => {
           gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
@@ -1232,10 +1233,10 @@ async function readRawTextureRectAsync(
         const previousFramebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousReadFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-        const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-        const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-        const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const previousPackAlignment = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
+        const previousPackRowLength = rememberedParameter(gl, gl.PACK_ROW_LENGTH) as number;
+        const previousPackSkipRows = rememberedParameter(gl, gl.PACK_SKIP_ROWS) as number;
+        const previousPackSkipPixels = rememberedParameter(gl, gl.PACK_SKIP_PIXELS) as number;
         const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
         const previousViewport: readonly [number, number, number, number] = [
           viewportValue[0] ?? 0,
@@ -1252,7 +1253,8 @@ async function readRawTextureRectAsync(
             texture.handle,
             0,
           );
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          // The same texture every time, so the first answer holds for all strips.
+          if (stripY === 0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
             throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
           }
           gl.viewport(0, 0, texture.width, texture.height);
@@ -1359,8 +1361,10 @@ async function readRawTextureRectAsync(
       }
     }
 
+    const errorsBefore = glErrorsSeen(gl);
+    await whenGpuCaughtUp(gl, signal);
+    if (signal?.aborted || gl.isContextLost() || glErrorsSeen(gl) !== errorsBefore) throw new Error('Raw texture capture invalidated after strip readback.');
     throwOnGlBatchError(gl, 'Raw texture async readback');
-
     return data;
   } finally {
     if (sync) {

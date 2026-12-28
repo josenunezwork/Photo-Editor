@@ -1,6 +1,6 @@
 /**
  * Builds multi-shot input stacks and exact ground truth for `stacks.ts`, in linear light.
- * Uses only `~/.gimpshop-tools/film-photos` and `scripts/score/pickOutlines.json`.
+ * Uses only `~/.gimpshop-tools/film-photos` and `scripts/score/pickLines.json`.
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -185,7 +185,7 @@ const cutoutCache = new Map<string, Cutout>();
 
 function getOutlines(): Record<string, OutlineEntry> {
   if (!outlinesCache) {
-    outlinesCache = JSON.parse(readFileSync(new URL('./pickOutlines.json', import.meta.url), 'utf8')) as Record<string, OutlineEntry>;
+    outlinesCache = JSON.parse(readFileSync(new URL('./pickLines.json', import.meta.url), 'utf8')) as Record<string, OutlineEntry>;
   }
   return outlinesCache;
 }
@@ -194,7 +194,7 @@ function loadCutout(thing: string): Cutout {
   const cached = cutoutCache.get(thing);
   if (cached) return cached;
   const entry = getOutlines()[thing];
-  if (!entry) throw new Error(`Unknown pickOutlines cutout: ${thing}`);
+  if (!entry) throw new Error(`Unknown pickLines cutout: ${thing}`);
   const [ow, oh] = entry.size;
   const loops = entry.loops.map((text) => {
     let x = 0;

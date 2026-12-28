@@ -82,7 +82,7 @@ async function inPage<T>(page: Page, body: string): Promise<T> {
     const steps = () => S().history.undoStack.map((step: { label: string }) => step.label);
     /** The textures still held once History and the spares kept for speed are let go, so the next step starts from none. */
     const held = () => { S().clearHistory(); r.releaseTransientGpuMemory(); return textures.size; };
-    const kit = { docs, layers, moves, whole, selections, held, S, r, set, open, look, refuse, steps, card, useEditorStore };
+    const kit = { policy, docs, layers, moves, whole, selections, held, S, r, set, open, look, refuse, steps, card, useEditorStore };
     const run = new Function('kit', `return (async () => { const { ${Object.keys(kit).join(', ')} } = kit; ${source} })()`);
     try { return await run(kit); } finally { r.dispose(); }
   }, body) as T;
@@ -273,6 +273,19 @@ it('a filter that finds the card full after it wrote the layer puts the layer ba
     return { wrong, refused };`);
   expect(result.wrong).toEqual([]);
   expect(result.refused).toBeGreaterThan(1);
+}, 60_000);
+
+it('a read the card refused gives no picture, even when another step has picked up the error', async () => {
+  const result = await run<boolean[]>(`
+    open('b');
+    const layer = S().document.layers.find((one) => one.id === 'b');
+    const first = await r.readLayerPixelsSrgbAsync(layer); // Loads what the read needs, so the next one is sent off at once.
+    const reading = r.readLayerPixelsSrgbAsync(layer);
+    await Promise.resolve();
+    card.pending = true;
+    policy.glBatchClean(r.gl);
+    return [first !== null, await reading === null, await r.readLayerPixelsSrgbAsync(layer) !== null];`);
+  expect(result).toEqual([true, true, true]);
 }, 60_000);
 
 it('an old graphics error left waiting refuses no edit', async () => {

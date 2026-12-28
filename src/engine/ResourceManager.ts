@@ -88,6 +88,10 @@ function loadAgentDocumentGeometryResourceCodecFactory(): Promise<AgentDocumentG
   return pendingAgentDocumentGeometryResourceCodecFactory;
 }
 
+export function sameStorage(a: Texture, b: Texture): boolean {
+  return a.width === b.width && a.height === b.height && a.internalFormat === b.internalFormat && a.format === b.format && a.type === b.type;
+}
+
 export interface LayerResources {
   texture: Texture;
   mask?: Texture;
@@ -239,6 +243,7 @@ export class ResourceManager {
    */
   async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0, goesOn: () => boolean = () => true): Promise<boolean> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
+    this.fillCopies?.(id, true);
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
     this.pagingStarted = true;
@@ -259,7 +264,8 @@ export class ResourceManager {
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
     const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
     let madeWay = false;
-    const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null, (kind, rect) => {
+    const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null, async (kind, rect) => {
+      await this.cardReady();
       if (!goesOn()) { madeWay = true; throw new Error('The photo stays loaded.'); }
       return captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!, kind === 'layer' ? 'resource-color' : 'resource-mask', rect);
     }).catch((error: unknown) => { if (madeWay) return null; throw error; });
@@ -272,6 +278,15 @@ export class ResourceManager {
     return true;
   }
 
+  /**
+   * Each step of a photo's way to its local page and back asks the card something, and the answer waits for all the card
+   * still has to do. So the page goes on until the card has caught up. A hidden window goes without: its timers run once a
+   * second or less, and nobody sees it stand.
+   */
+  private async cardReady(): Promise<void> {
+    if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl);
+  }
+
   async hydrateLayerResource(id: string): Promise<void> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const pending = this.pendingHydration.get(id);
@@ -279,10 +294,8 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
-      // Every step from here asks the card whether it had room, and the answer waits for all the card still has to do. So the
-      // page goes on until the card has caught up: once before the first of them, which makes the empty textures, and again
-      // before each strip. A hidden window goes without: its timers run once a second or less, and nobody sees it stand.
-      const cardReady = async () => { if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); };
+      // Asked once before the empty textures are made, and again before each strip.
+      const cardReady = () => this.cardReady();
       // Asked again after every wait: the layer or the whole renderer can go meanwhile, and then nothing more is written.
       const stillWanted = () => {
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
@@ -342,6 +355,8 @@ export class ResourceManager {
    * repeat mask edits overwrite one key rather than adding entries.
    */
   private maskGenerations = new Map<string, number>();
+  /** The last layer an Undo took off the photo, whole, for its Redo. One at a time: this never holds more than one photo. */
+  private setAside: { readonly id: string; readonly resource: LayerResources } | null = null;
   private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
@@ -420,8 +435,20 @@ export class ResourceManager {
     return this.ensureLayerTexture(layer.id, sourceSize.w, sourceSize.h);
   }
 
+  /**
+   * Set by the renderer: gives a History copy that is filled on demand (`layerExchange.ts`) its pixels before anybody has it,
+   * and with `ofIt` every copy that is filled from `id`. Throws, with nothing changed, when the graphics card refuses.
+   */
+  fillCopies: ((id: string, ofIt?: boolean) => void) | null = null;
+
   getTexture(layerId: string): Texture | null {
     this.assertResourceResident(layerId);
+    this.fillCopies?.(layerId);
+    return this.resources.get(layerId)?.texture ?? null;
+  }
+
+  /** The texture of an id whatever is in it by now; whoever wants the picture asks {@link getTexture}. */
+  textureAsItIs(layerId: string): Texture | null {
     return this.resources.get(layerId)?.texture ?? null;
   }
 
@@ -437,6 +464,32 @@ export class ResourceManager {
     this.resources = next;
     try { target.texture.destroy(); } catch { /* the live map already holds the staged replacement */ }
     return true;
+  }
+
+  /**
+   * Two ids exchange their pixels without a copy; each keeps its own mask. What `heldId` holds stays the same picture for
+   * History, whose proof follows it onto the other texture. The caller sees to it that the texture gets those pixels.
+   */
+  exchangeLayerTextures(firstId: string, secondId: string, heldId?: string): boolean {
+    const first = this.resources.get(firstId), second = this.resources.get(secondId);
+    if (!first || !second || firstId === secondId || !sameStorage(first.texture, second.texture)) return false;
+    const held = heldId === undefined ? undefined : this.resources.get(heldId);
+    const token = held && this.currentContent(heldId!, held)?.token;
+    const next = new Map(this.resources);
+    next.set(firstId, { ...first, texture: second.texture });
+    next.set(secondId, { ...second, texture: first.texture });
+    this.resources = next;
+    if (token) this.residentContent.set(next.get(heldId!)!, this.contentIdentity(heldId!, next.get(heldId!)!, token));
+    return true;
+  }
+
+  /** The same picture written once more: a page or a checkpoint that is just being read from it starts again. */
+  renewResource(id: string): void {
+    const resource = this.resources.get(id);
+    if (!resource) return;
+    const token = this.currentContent(id, resource)?.token, next = { ...resource };
+    this.resources.set(id, next);
+    if (token) this.residentContent.set(next, this.contentIdentity(id, next, token));
   }
 
   setMask(layerId: string, mask: Texture | undefined): void {
@@ -1132,7 +1185,7 @@ export class ResourceManager {
 
   // ── 5. Release and Restore Helpers ─────────────────────────────────────────
 
-  dispose(layerId: string, retainPageOwner = false): void {
+  dispose(layerId: string, retainPageOwner = false, forRedo = false): void {
     if (!retainPageOwner) {
       this.pageSourceRevisions.delete(layerId);
       for (const [documentId, ids] of this.documentPageResources) {
@@ -1153,13 +1206,35 @@ export class ResourceManager {
       return;
     }
 
-    resource.texture.destroy();
+    if (forRedo) {
+      this.letGoOfSetAside();
+      this.setAside = { id: layerId, resource };
+    } else resource.texture.destroy();
     // The stamp outlives the resource on purpose: it is what proves to an
     // already-issued residency witness that this layer's mask was destroyed.
     // See the maskGenerations field for why it is not pruned here.
     if (resource.mask) this.bumpMaskGeneration(layerId);
-    resource.mask?.destroy();
+    if (!forRedo) resource.mask?.destroy();
     this.resources.delete(layerId);
+  }
+
+  /** Puts a layer that was set aside for its Redo back as it was. Nothing could reach it meanwhile, so nothing is asked. */
+  takeBack(layerId: string): boolean {
+    const kept = this.setAside;
+    if (kept?.id !== layerId || this.resources.has(layerId) || this.pagedResources.has(layerId) || this.gl.isContextLost()) return false;
+    this.setAside = null;
+    this.resources.set(layerId, kept.resource);
+    if (kept.resource.mask) this.bumpMaskGeneration(layerId);
+    return true;
+  }
+
+  /** Frees the layer that was set aside; with an id, only when it is that one. */
+  letGoOfSetAside(layerId = this.setAside?.id): void {
+    const kept = this.setAside;
+    if (!kept || kept.id !== layerId) return;
+    this.setAside = null;
+    kept.resource.texture.destroy();
+    kept.resource.mask?.destroy();
   }
 
   /** Counts all unique retained native textures, including non-document history IDs.
@@ -1176,11 +1251,14 @@ export class ResourceManager {
     let sourceBytes = 0, maskBytes = 0;
     for (const resource of this.resources.values()) sourceBytes += count(resource.texture);
     for (const resource of this.resources.values()) maskBytes += count(resource.mask);
+    sourceBytes += count(this.setAside?.resource.texture);
+    maskBytes += count(this.setAside?.resource.mask);
     const selectionBytes = count(this.selection);
     return Object.freeze({ textures: seen.size, sourceBytes, maskBytes, selectionBytes, estimatedTextureBytes: sourceBytes + maskBytes + selectionBytes, unclassifiedTextures });
   }
 
   disposeAll(): void {
+    this.letGoOfSetAside();
     for (const id of this.pagedResources.keys()) this.dispose(id);
     for (const layerId of this.resources.keys()) {
       this.dispose(layerId);

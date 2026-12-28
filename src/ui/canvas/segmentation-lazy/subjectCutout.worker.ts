@@ -7,6 +7,7 @@ import {
   type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 import type { SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
+import type { PhotoPart } from '@/lib/selection/thingFromCloseLook';
 import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse, SubjectFinishAnswer } from './subjectCutoutWorkerClient';
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest } from '@/lib/library/photoMeasurementWorker';
 import { analyzeProjectPhotoSubject } from './projectPhotoSubjectAnalyzer';
@@ -209,15 +210,15 @@ async function runPointObject(
 const asks = new Map<number, (answer: Omit<SubjectFinishAnswer, 'kind' | 'ask'>) => void>();
 let lastAsk = 0;
 
-/** Asks the page for the photo at its own size, or for `seed` fitted to it there; nothing comes once the job is cancelled. */
-function askPage(id: number, signal: AbortSignal, seed: Uint8Array | null, width = 0, height = 0): Promise<Omit<SubjectFinishAnswer, 'kind' | 'ask'>> {
+/** Asks the page for the photo at its own size or a part of it, or for `seed` fitted to it there; nothing comes once the job is cancelled. */
+function askPage(id: number, signal: AbortSignal, seed: Uint8Array | null, width = 0, height = 0, part?: PhotoPart): Promise<Omit<SubjectFinishAnswer, 'kind' | 'ask'>> {
   const ask = lastAsk += 1;
   return new Promise(resolve => {
     const gone = () => { asks.get(ask)?.({ photo: null, alpha: null }); };
     asks.set(ask, answer => { asks.delete(ask); signal.removeEventListener('abort', gone); resolve(answer); });
     if (signal.aborted) { gone(); return; }
     signal.addEventListener('abort', gone, { once: true });
-    self.postMessage({ id, ok: true, kind: 'finish-ask', ask, seed, width, height } satisfies SubjectCutoutWorkerResponse);
+    self.postMessage({ id, ok: true, kind: 'finish-ask', ask, seed, width, height, ...(part ? { part } : {}) } satisfies SubjectCutoutWorkerResponse);
   });
 }
 
@@ -231,18 +232,20 @@ async function runLastLook(
   const ports: SubjectFinishPorts = {
     preview: async () => preview,
     full: () => (photo ??= askPage(id, signal, null).then(answer => answer.photo)),
+    part: part => askPage(id, signal, null, 0, 0, part).then(answer => answer.photo),
     refine: async (seed, grid) => (await askPage(id, signal, seed, grid.width, grid.height)).alpha,
   };
-  const moved = (...masks: (Uint8Array | null | undefined)[]) => masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []);
+  // Each buffer once: two masks may be one and the same, and a buffer named twice makes the answer fail and the page wait for ever.
+  const moved = (...masks: (Uint8Array | null | undefined)[]) => [...new Set(masks.flatMap(mask => mask?.buffer instanceof ArrayBuffer ? [mask.buffer] : []))];
   try {
     if (data.kind === 'thing') {
       const { cutThingInRing, cutThingUnderClick, draftOutlined, joinLooks } = await import('@/lib/selection/subjectFinish');
       const { told } = data;
       const thing: ThingCutOut | null = await (told && 'ring' in told ? cutThingInRing(told.ring, width, height, ports)
-        : told && 'own' in told ? { thing: await joinLooks(told.own, told.marked, told.close, width, height, preview, ports.full), larger: null }
-          : told?.draft ? draftOutlined(told.outline, width, height, ports)
-            : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports, told?.outline, told?.close));
-      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data, thing?.inLarger) };
+        : told && 'own' in told ? joinLooks(told.own, told.marked, told.close, width, height, preview, ports, told.isDrawn)
+          : told ? draftOutlined(told.outline, width, height, ports)
+            : cutThingUnderClick(data.x, data.y, data.withLarger, width, height, ports));
+      return { response: { id, ok: true, kind: 'thing', thing }, transfer: moved(thing?.thing, thing?.larger, thing?.holes?.data, thing?.drawn?.alpha) };
     }
     const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
     const found = await finishFoundSubject(data.found, width, height, ports);
@@ -258,6 +261,16 @@ async function runEdge({ id, job }: Extract<SubjectCutoutWorkerRequest, { kind: 
     const { cutoutEdge } = await import('@/lib/selection/cutoutEdgeColor');
     const tiles = cutoutEdge(job);
     return { response: { id, ok: true, kind: 'edge', tiles }, transfer: tiles.flatMap(({ pixels }) => pixels.buffer instanceof ArrayBuffer ? [pixels.buffer] : []) };
+  } catch (error) {
+    return { response: { id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };
+  }
+}
+
+/** A cut-out's mask with its single strands (`keepStrands`). */
+async function runStrands({ id, mask, photo }: Extract<SubjectCutoutWorkerRequest, { kind: 'strands' }>): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  try {
+    const { keepStrands } = await import('@/lib/selection/softStrands'), kept = keepStrands(mask, photo);
+    return { response: { id, ok: true, kind: 'strands', mask: kept }, transfer: kept.buffer instanceof ArrayBuffer ? [kept.buffer] : [] };
   } catch (error) {
     return { response: { id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };
   }
@@ -322,9 +335,9 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     }
     return;
   }
-  if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge') {
+  if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge' || data.kind === 'strands') {
     const { response, transfer } = data.kind === 'point-object' ? await runPointObject(data, controller.signal)
-      : data.kind === 'edge' ? await runEdge(data) : await runLastLook(data, controller.signal);
+      : data.kind === 'edge' ? await runEdge(data) : data.kind === 'strands' ? await runStrands(data) : await runLastLook(data, controller.signal);
     jobs.delete(data.id);
     self.postMessage(response, { transfer });
     return;

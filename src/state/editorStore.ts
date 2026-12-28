@@ -5547,6 +5547,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
           if (inheritedResources?.freshStartContext) set({ documentStartContext: inheritedResources.freshStartContext });
         },
+        // The pixels it brings back are held on.
+        ...(inheritedResources ? { memoryBytes: top?.memoryBytes, structuralSnapshot: top?.structuralSnapshot } : {}),
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;

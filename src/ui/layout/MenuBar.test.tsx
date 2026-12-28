@@ -350,7 +350,7 @@ import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory } from '@/engine/ops/registry';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
-import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { endDocumentRedoForCommand, noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDockView';
@@ -635,6 +635,16 @@ describe('a box the canvas closed', () => {
       } finally {
         act(releaseText);
       }
+
+      // Ending Redo after editing a reopened Ask draft disables Edit > Redo, Clear History, and automation Redo.
+      act(() => useEditorStore.getState().setActiveTool('move'));
+      const clearRow = () => capturedMenu('Edit').find((item) => item.label === 'Clear History')!;
+      expect(clearRow().disabled).toBe(false);
+      act(() => { endDocumentRedoForCommand(edit); });
+      expect(row().disabled).toBe(true);
+      expect(clearRow().disabled).toBe(true);
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo', enabled: false, disabledReason: 'Nothing to redo' });
+      expect(automationCommand('editor.edit.step-forward')).toMatchObject({ enabled: false, disabledReason: 'Nothing to redo' });
     } finally {
       act(() => { release(); noteCanvasDraft(null); });
       useEditorStore.setState({ redo: nativeRedo });

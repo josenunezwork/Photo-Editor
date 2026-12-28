@@ -17,7 +17,7 @@ import type { AskHandMemory } from '@/ui/automation/agentRun/creative/partner/as
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askTurnKey, type AskKeepStanding } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import type { Command } from '@/state/history';
+import type { Command, HistoryState } from '@/state/history';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { projectAskPhotoBakeScopes } from '@/ui/projects/projectAskPhotoMemory';
 
@@ -82,12 +82,27 @@ export function askKeepReceipt(command: Command | null): AskKeptUndoReceipt | un
   return command ? askKeepReceipts.get(command) : undefined;
 }
 
+/** Tracks a draft reopened by Undo of an Ask Keep so edits to it end Redo across tab switches and Bring back. */
+export interface AskRestoredKeepDraftState {
+  readonly command: Command;
+  /** Canonical JSON of the reopened draft's graph (sourceDigest normalized) when known from `receipt.restorable.graph`. */
+  expectedCanonicalGraph: string | null;
+  /** First observed `currentDraft.graphDigest` for that restored draft. */
+  initialGraphDigest: string | null;
+  /** True once a live draft for this restored Keep has been seen on the session. */
+  seenLiveDraft: boolean;
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
   readonly keptUndo: AskDocumentKeptUndoMemory;
   /** The Ask Keep an Undo moved to the top of Redo for this photo, kept across photo tab switches. */
   redoableKeep: Readonly<{ command: Command; documentId: string }> | null;
+  /** The reopened draft currently standing for an undone Ask Keep, kept across photo tab switches. */
+  restoredKeepDraft: AskRestoredKeepDraftState | null;
+  /** Last History snapshot Ask already settled for external Undo/Redo on this photo, kept across photo tab switches. */
+  settledUndoCursor: HistoryState | null;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
@@ -202,7 +217,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, redoableKeep: null, restoredKeepDraft: null, settledUndoCursor: null, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }
@@ -235,6 +250,8 @@ export class AskDocumentConversations {
     for (const [id, conversation] of this.documents) if (!ids.has(id)) {
       conversation.keptUndo.offer = null;
       conversation.redoableKeep = null;
+      conversation.restoredKeepDraft = null;
+      conversation.settledUndoCursor = null;
       conversation.draftLook = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);

@@ -249,7 +249,8 @@ export interface LayerResourceBridge {
   getLayerSourceRevision?: (layerId: string) => number;
   captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
-  captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
+  /** `averaged`: each pixel the mean of the area it covers, as the object finder wants it. */
+  captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal, averaged?: boolean) => Promise<ScopeSourceData | null>;
   /** Resolves once the GPU has finished the frame drawn for the newest edit; a readback after it does not stall. */
   whenPhotoDrawn?: (signal?: AbortSignal) => Promise<void>;
   getPerfStats: () => PerfStats | null;

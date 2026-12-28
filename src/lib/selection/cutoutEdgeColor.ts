@@ -2,6 +2,8 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { documentSelectionToSource, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { Selection } from '@/model/Selection';
 
+import { strandColors } from './softStrands';
+
 // A cut-out's edge is photographed against its old background: the outermost pixels and semi-transparent hair, fur and
 // leaf strands are a mix of both, and on a new background they show as a line of the old wall or a pale rim on black.
 // The batches unmix that while they lay the new background (`decontaminateSubjectForeground`); this gives the thing's
@@ -207,7 +209,28 @@ function unmixSoft(
 }
 
 /** What each edge pixel of a cut-out looks like without the old background in it, or null when nothing is mixed in. */
-function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): CutoutEdgeColors | null {
+function cutoutEdgeColors(photo: CutoutEdgePhoto): CutoutEdgeColors | null {
+  const hair = strandColors(photo.kept, { width: photo.width, height: photo.height, data: photo.rgba });
+  if (!hair) return rimColors(photo);
+  const told = new Uint8Array(photo.kept.length);
+  hair.at.forEach((at, k) => { if (hair.much[k]! >= 1) told[at] = 1; });
+  const rim = rimColors(photo, told);
+  // Where strands are, their own colors; one way passes into the other as in the mask.
+  const before = new Map<number, number>();
+  rim?.at.forEach((at, n) => { before.set(at, n); });
+  const added = hair.at.filter((at) => !before.has(at)), at = new Int32Array((rim?.at.length ?? 0) + added.length), rgb = new Float32Array(at.length * 3);
+  if (rim) { at.set(rim.at); rgb.set(rim.rgb); }
+  let next = rim?.at.length ?? 0;
+  hair.at.forEach((pixel, k) => {
+    let n = before.get(pixel);
+    if (n === undefined) { n = next; next += 1; at[n] = pixel; for (let c = 0; c < 3; c += 1) rgb[n * 3 + c] = LINEAR[photo.rgba[pixel * 4 + c]!]!; }
+    for (let c = 0; c < 3; c += 1) rgb[n * 3 + c]! += (hair.rgb[k * 3 + c]! - rgb[n * 3 + c]!) * hair.much[k]!;
+  });
+  return { at, rgb };
+}
+
+/** The same without a look at strands: along a hard rim, and in a soft one pixel by pixel. `leave` marks what is told already. */
+function rimColors({ width, height, rgba, kept }: CutoutEdgePhoto, leave?: Uint8Array): CutoutEdgeColors | null {
   const depths = Math.min(DEPTH_MAX, Math.max(DEPTH_MIN, Math.round(Math.min(width, height) / SIDE_PER_DEPTH) + 2));
   const { rim, depth } = findRim(kept, width, height, depths);
   const count = rim.length;
@@ -227,7 +250,7 @@ function cutoutEdgeColors({ width, height, rgba, kept }: CutoutEdgePhoto): Cutou
 
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
-    if (rgba[at * 4 + 3]! === 0) continue;
+    if (rgba[at * 4 + 3]! === 0 || leave?.[at]) continue;
     if (kept[at]! < SOLID && softRgb && softOk) {
       const read = unmixSoft(rgba, kept, depth, width, height, at, fgCands, bgCands, tmpRgb);
       told[at] = read ? 1 : -1;

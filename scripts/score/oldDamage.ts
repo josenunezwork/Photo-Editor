@@ -100,11 +100,60 @@ export function damagePrint(good: Print, one: OldCase): DamagedPrint {
   }
   const photo: Print = { width, height, data: new Uint8ClampedArray(was.data) };
 
+  /** The second hand draws curved, broken, soft and dark lines as well, as wide as chance has it. `paint` keeps the truth for both. */
+  const chance = (part: number): boolean => random() < part;
+  const inkOf = (): Color => { const isLight = chance(0.72), base = isLight ? between(205, 254) : between(8, 80); return isLight ? [base, base - between(0, 12), base - between(0, 45)] : [base + between(0, 14), base + between(0, 8), base]; };
+  const wander = (from: Spot, angle: number, length: number, turning: number): Spot[] => {
+    const bends = waves(random, length * between(0.15, 0.6)), way: Spot[] = [];
+    let { x, y } = from, heading = angle;
+    for (let i = 0; i < Math.max(4, length); i += 1) { heading += (turning * 3 * bends(i, 0)) / length; x += Math.cos(heading); y += Math.sin(heading); way.push({ x, y }); }
+    return way;
+  };
+  interface Stroke { readonly half: number; readonly uneven: number; readonly color: Color; readonly strength: number; readonly isSoft: boolean; readonly isBroken: boolean; readonly taper: number }
+  const stroke = (way: readonly Spot[], { half, uneven, color, strength, isSoft, isBroken, taper }: Stroke): void => {
+    const swell = waves(random, between(20, 200) * unit), gaps = waves(random, between(12, 70) * unit), bias = between(-0.05, 0.45);
+    along(way, half * (1 + uneven) * (isSoft ? 2.2 : 1) + 1.5, (x, y, side, i) => {
+      const share = i / way.length, ends = taper ? Math.min(1, Math.min(share, 1 - share) / taper) : 1, own = Math.max(0.3, half * Math.min(2, Math.max(0.2, 1 + uneven * swell(i, 0))) * ends), far = Math.abs(side);
+      const shape = isSoft ? Math.exp(-((far / (own * 0.9 + 0.3)) ** 2)) : Math.min(1, Math.max(0, own + 0.5 - far)), there = isBroken ? smooth((gaps(i, 0) + bias) / 0.2) : 1;
+      paint(photo, x, y, color, shape * strength * there * Math.min(1, 0.4 + ends), true);
+    });
+  };
+  const secondScratch = (isFine: boolean, given?: { readonly way: readonly Spot[]; readonly color: Color }): void => {
+    const wide = (isFine ? between(0.9, 3.6) : between(3.6, 16)) * unit, turning = [0.1, 0.1, 0.1, 0.1, 0.4, 0.4, 0.4, 1.2, 1.2, 2.5][Math.floor(random() * 10)]!;
+    const way = given?.way ?? wander(anywhere(), between(0, 2 * Math.PI), Math.exp(between(Math.log(isFine ? 0.04 : 0.15), Math.log(0.7))) * long, turning), color = given?.color ?? inkOf(), uneven = between(0.1, 0.7);
+    if (!isFine && color[0] > 150 && chance(0.6)) stroke(way, { half: (wide / 2) * between(1.4, 2.2), uneven, color: [45, 38, 30], strength: between(0.15, 0.5), isSoft: true, isBroken: false, taper: 0.1 });
+    stroke(way, { half: wide / 2, uneven, color, strength: between(0.4, 1), isSoft: chance(0.4), isBroken: chance(0.45), taper: [0, 0.05, 0.2, 0.5][Math.floor(random() * 4)]! });
+  };
+  const secondScratches = (count: number, isFine: boolean): void => {
+    // Scuffs that run side by side, then single ones.
+    if (isFine && chance(0.35)) {
+      const way = wander(anywhere(), between(0, 6.3), between(0.05, 0.4) * long, 0.3), color = inkOf(), lean = between(0, 6.3);
+      for (let i = 0; i < Math.floor(between(2, 9)); i += 1) {
+        const cut = Math.floor(between(0, way.length / 2)), off = between(-1, 1) * 0.03 * long;
+        secondScratch(true, { color, way: way.slice(cut, cut + Math.max(20, Math.floor(way.length * between(0.3, 1)))).map(({ x, y }) => ({ x: x + Math.cos(lean) * off, y: y + Math.sin(lean) * off })) });
+      }
+    }
+    for (let i = 0; i < count; i += 1) secondScratch(isFine);
+  };
+  const secondDust = (count: number): void => {
+    for (let i = 0; i < count; i += 1) {
+      const at = anywhere(), color = inkOf(), strength = between(0.4, 1);
+      if (chance(0.25)) { stroke(wander(at, between(0, 6.3), between(0.006, 0.03) * long, 4), { half: between(0.5, 1.2) * unit, uneven: 0.1, color, strength, isSoft: false, isBroken: false, taper: 0.1 }); continue; }
+      const r = between(1, 9) * unit, flat = between(0.5, 1), angle = between(0, 3), soft = between(0.2, 1), lump = waves(random, r);
+      for (let y = Math.floor(at.y - 2 * r); y <= at.y + 2 * r; y += 1) for (let x = Math.floor(at.x - 2 * r); x <= at.x + 2 * r; x += 1) {
+        const u = (x - at.x) * Math.cos(angle) + (y - at.y) * Math.sin(angle), v = (y - at.y) * Math.cos(angle) - (x - at.x) * Math.sin(angle);
+        paint(photo, x, y, color, smooth((1.15 + 0.35 * lump(x, y) - Math.hypot(u, v / flat) / r) / soft) * strength, true);
+      }
+    }
+  };
+
   const fineScratches = (count: number): void => {
+    if (one.hand === 2) { secondScratches(Math.ceil(count * 0.6), true); return; }
     const lean = between(1.1, 2);
     for (let i = 0; i < count; i += 1) scratch(photo, lineThrough(anywhere(), i % 3 ? lean + between(-0.12, 0.12) : between(0, Math.PI), between(0.1, 0.42) * long, 0.03), between(1.4, 3), between(0.45, 0.9), 0);
   };
   const dust = (count: number): void => {
+    if (one.hand === 2) { secondDust(Math.ceil(count * 0.6)); return; }
     for (let i = 0; i < count; i += 1) {
       const at = anywhere(), r = between(1.5, 5) * unit, flat = between(0.5, 1), angle = between(0, 3), isDark = random() < 0.35, lump = waves(random, r);
       if (i % 9 === 8) { scratch(photo, lineThrough(at, angle, between(0.012, 0.03) * long, 0.16), 1.8, 0.8, 0); continue; }
@@ -115,6 +164,7 @@ export function damagePrint(good: Print, one: OldCase): DamagedPrint {
     }
   };
   const deepScratches = (): void => {
+    if (one.hand === 2) { secondScratches(3, false); return; }
     const turnBy = between(0.5, 1.1) * (random() < 0.5 ? 1 : -1);
     scratch(photo, lineThrough(inside(one.through), Math.PI / 2 + turnBy, between(0.4, 0.6) * long, 0.04), between(8, 12), 0.96, 0.4);
     scratch(photo, lineThrough(anywhere(), between(0, Math.PI), between(0.3, 0.55) * long, 0.03), between(6, 10), 0.94, 0.35);

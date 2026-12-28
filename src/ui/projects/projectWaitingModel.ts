@@ -169,14 +169,16 @@ export function selectProjectWaitingReview(
     }
     return [{ job, key, ...run }];
   });
-  const openPhotos = new Set<string>();
+  // `openChecks` is what the grid pins and counts. A photo changed since its run is in `openPhotos` too, so that its run
+  // stays reachable, but it is named only when nothing else is open.
+  const openPhotos = new Set<string>(), openChecks = new Set<string>();
   const reviewBatches: ProjectWaitingReviewBatch[] = [];
   type WaitingRun = { readonly job: AutomationJobRecord; readonly waiting: ProjectWaiting };
   let firstReady: WaitingRun | null = null;
   let firstNonReady: WaitingRun | null = null;
   for (const { job, key, waiting, checkPhotoIds, stalePhotoIds } of runs) {
     const before = openPhotos.size;
-    for (const id of checkPhotoIds) openPhotos.add(id);
+    for (const id of checkPhotoIds) { openPhotos.add(id); openChecks.add(id); }
     // A check on an obsolete head is a fallback even if its run is newer than a current result.
     const currentResults = key ? settledByLook.get(key) : undefined;
     for (const id of stalePhotoIds) {
@@ -197,7 +199,7 @@ export function selectProjectWaitingReview(
   const primary = firstReady ?? firstNonReady;
   const newestCheckBatch = reviewBatches[0];
   const checksWaiting: ProjectWaiting | null = newestCheckBatch ? {
-    label: COPY.checks(openPhotos.size), destination: newestCheckBatch.destination,
+    label: COPY.checks(openChecks.size || openPhotos.size), destination: newestCheckBatch.destination,
     ...(reviewBatches.length > 1 ? { reviewBatches } : {}),
   } : null;
   if (primary?.waiting.destination.kind === 'review' && primary.waiting.destination.section === 'checks'
@@ -397,7 +399,7 @@ function readWaitingRun(
       : COPY.stopped(done, targets.length);
     return result({ ...review('stopped', label), ...(projectMethodReviewResumable(job) ? { compactLabel: COPY.stoppedCompact, resumable: true as const } : {}), ...pendingNote });
   }
-  const checkCount = checkPhotoIds.length + stalePhotoIds.length;
+  const checkCount = checkPhotoIds.length || stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
   if (paused) {
     const hold = COPY.holdReasons[holdReason ?? ''];

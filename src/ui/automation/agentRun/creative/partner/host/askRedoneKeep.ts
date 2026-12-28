@@ -1,11 +1,17 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { endDocumentRedoForCommand, isDocumentRedoEnded } from '@/lib/shell/canvasDraftUndo';
 import type { Document } from '@/model/Document';
 import { documentStandsAtCommandResult, useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { askKeepReceipt, isAskKeepCommand, type AskDocumentConversation, type AskKeptUndoReceipt } from './askDocumentConversations';
+import { askKeepReceipt, isAskKeepCommand, type AskDocumentConversation, type AskKeptUndoReceipt, type AskRestoredKeepDraftState } from './askDocumentConversations';
 import { UNDO_ADMISSION_DELAY_MS } from './useAskTakesUpPhoto';
 
 export type RedoableAskKeep = Readonly<{ command: Command; documentId: string; commands?: readonly Command[] }>;
@@ -20,6 +26,162 @@ export interface AskRedoAdmissionTracker {
   timer: number | null;
   token: number;
   document: Document | null;
+}
+
+/**
+ * Semantic fingerprint of a draft graph, normalizing transient bindings (`sourceDigest`, re-bound `regionId` /
+ * `acceptanceId` / `source` / `referenceBranchId` / `referenceFrameId` when Undo restores a marked-area Keep).
+ */
+function canonicalDraftGraphKey(graph: CreativeAssignmentGraphV1 | null | undefined): string | null {
+  if (!graph) return null;
+  const regionIndex = new Map(graph.regions.map((region, index) => [region.regionId, index]));
+  const mapScope = (scope: CreativeAssignmentScopeV1) => scope.kind === 'region'
+    ? { kind: 'region' as const, regionIndex: regionIndex.get(scope.regionId) ?? -1 }
+    : { kind: 'whole-photo' as const };
+  return canonicalStableJson({
+    operationOrder: graph.operationOrder ?? null,
+    operations: graph.operations.map(({ scope, ...rest }) => ({ ...rest, scope: mapScope(scope) })),
+    regions: graph.regions.map(region => ({
+      width: region.width, height: region.height, maskDigest: region.maskDigest,
+      provenance: region.provenance, polarity: region.polarity,
+    })),
+    protection: graph.protection ? { regionIndex: regionIndex.get(graph.protection.regionId) ?? -1 } : null,
+  }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+}
+
+function scopesMatch(left: CreativeAssignmentScopeV1 | undefined, right: CreativeAssignmentScopeV1 | undefined): boolean {
+  if (!left || !right) return left === right;
+  return left.kind === right.kind && (left.kind === 'whole-photo' || (right.kind === 'region' && left.regionId === right.regionId));
+}
+
+/** Ref-shaped view onto `conversation.settledUndoCursor` so settled Undo/Redo survives photo tab switches. */
+export function settledUndoCursorRef(conversation: AskDocumentConversation): MutableRefObject<HistoryState | null> {
+  return {
+    get current() { return conversation.settledUndoCursor; },
+    set current(value) { conversation.settledUndoCursor = value; },
+  };
+}
+
+export function trackRestoredKeepDraft(
+  conversation: AskDocumentConversation,
+  live: CreativePartnerCanvasSessionV1 | null,
+  receipt?: AskKeptUndoReceipt,
+): void {
+  const command = useEditorStore.getState().history.redoStack.at(-1) ?? null;
+  if (!command) {
+    conversation.restoredKeepDraft = null;
+    return;
+  }
+  const liveView = live?.client.getView();
+  const liveDraft = liveView?.currentDraft && liveView.publication !== 'committed' ? liveView.currentDraft : null;
+  // Record the restored Keep's expected graph synchronously so a steer/submit arriving during a slow 24 MP restore
+  // cannot supersede it and have the changed draft latched as the baseline.
+  const expectedCanonicalGraph = canonicalDraftGraphKey(receipt?.restorable?.graph ?? liveDraft?.graph);
+  conversation.restoredKeepDraft = {
+    command,
+    expectedCanonicalGraph,
+    initialGraphDigest: liveDraft?.graphDigest ?? null,
+    seenLiveDraft: liveDraft !== null,
+  };
+}
+
+export function reattachRestoredKeepDraft(
+  conversation: AskDocumentConversation,
+  saved: AskRestoredKeepDraftState | undefined,
+  history: HistoryState,
+): void {
+  if (!saved || history.redoStack.at(-1) !== saved.command || isDocumentRedoEnded(saved.command)) return;
+  conversation.restoredKeepDraft = { ...saved, initialGraphDigest: null, seenLiveDraft: false };
+}
+
+export function syncRestoredKeepDraftBaseline(
+  conversation: AskDocumentConversation,
+  view: CreativeAssignmentViewV1 | null,
+): void {
+  const state = conversation.restoredKeepDraft;
+  if (!state) return;
+  const liveDraft = view?.currentDraft && view.publication !== 'committed' ? view.currentDraft : null;
+  if (!liveDraft) return;
+  state.expectedCanonicalGraph = canonicalDraftGraphKey(liveDraft.graph) ?? state.expectedCanonicalGraph;
+  state.initialGraphDigest = liveDraft.graphDigest;
+  state.seenLiveDraft = true;
+}
+
+export function endRestoredKeepRedo(conversation: AskDocumentConversation): void {
+  const state = conversation.restoredKeepDraft;
+  if (!state) return;
+  conversation.restoredKeepDraft = null;
+  if (conversation.redoableKeep?.command === state.command) conversation.redoableKeep = null;
+  endDocumentRedoForCommand(state.command);
+}
+
+export function noteRestoredKeepDraftInput(
+  conversation: AskDocumentConversation,
+  input: CreativeAssignmentInputV1,
+  beforeStrength: number | undefined,
+  beforeScope: CreativeAssignmentScopeV1 | undefined,
+  resultCode: string,
+): void {
+  if (!conversation.restoredKeepDraft) return;
+  if ((input.type === 'steer' || input.type === 'submit') && (resultCode === 'accepted' || resultCode === 'queued')) {
+    endRestoredKeepRedo(conversation);
+    return;
+  }
+  if (resultCode !== 'accepted') return;
+  if (input.type === 'set-strength' && input.percent !== beforeStrength) {
+    endRestoredKeepRedo(conversation);
+    return;
+  }
+  if (input.type === 'set-scope' && !scopesMatch(input.scope, beforeScope)) {
+    endRestoredKeepRedo(conversation);
+    return;
+  }
+  if (
+    input.type === 'withdraw-clause'
+    || input.type === 'choose-direction'
+    || input.type === 'accept-region'
+    || input.type === 'accept-demonstration'
+    || input.type === 'answer-taste'
+    || input.type === 'finish-taste'
+  ) {
+    endRestoredKeepRedo(conversation);
+  }
+}
+
+export function observeRestoredKeepDraft(
+  conversation: AskDocumentConversation,
+  history: HistoryState,
+  view: CreativeAssignmentViewV1 | null,
+  replaying = false,
+): void {
+  const state = conversation.restoredKeepDraft;
+  if (!state) return;
+  if (history.redoStack.at(-1) !== state.command) {
+    conversation.restoredKeepDraft = null;
+    return;
+  }
+  if (replaying) return;
+  const liveDraft = view?.currentDraft && view.publication !== 'committed' ? view.currentDraft : null;
+  if (liveDraft) {
+    if (state.expectedCanonicalGraph !== null) {
+      const actualKey = canonicalDraftGraphKey(liveDraft.graph);
+      if (actualKey !== null && actualKey !== state.expectedCanonicalGraph) {
+        endRestoredKeepRedo(conversation);
+        return;
+      }
+    }
+    if (state.initialGraphDigest === null) {
+      state.initialGraphDigest = liveDraft.graphDigest;
+      state.seenLiveDraft = true;
+    } else if (liveDraft.graphDigest !== state.initialGraphDigest) {
+      endRestoredKeepRedo(conversation);
+    }
+    return;
+  }
+  // Draft dismissed without changing (e.g. Discard): leave Redo available, stop watching while no draft is staged.
+  if (state.seenLiveDraft && view?.execution === 'idle' && conversation.pending.length === 0) {
+    conversation.restoredKeepDraft = null;
+  }
 }
 
 export type AskRedoAdmissionState = Readonly<{ document: Document; token: number }>;
@@ -193,6 +355,7 @@ export function settleAskRedoneKeep(
   // Several Keeps undone in turn: the next one down Redo is what Keep again puts back next.
   const nextRedo = after.history.redoStack.at(-1) ?? null;
   conversation.redoableKeep = nextRedo && isAskKeepCommand(nextRedo) ? { command: nextRedo, documentId: target.documentId } : null;
+  conversation.restoredKeepDraft = null;
   settledUndoCursor.current = after.history;
   admittedDocument.current = redoneDocument;
   conversation.generation++;

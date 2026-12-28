@@ -3,6 +3,7 @@ import { Program } from './program';
 import { FullscreenQuad } from './quad';
 import { Texture } from './texture';
 import { makeWholeTexture } from './wholeTexture';
+import { rememberedParameter } from './rememberedGlState';
 
 const vertexShader = `#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -76,7 +77,7 @@ function withGlStateKept(gl: WebGL2RenderingContext, run: () => void): void {
   const framebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const scissor = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const scissored = gl.isEnabled(gl.SCISSOR_TEST);
   const active = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
   const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;

@@ -8,6 +8,7 @@ import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automat
 import { readProjectMethodCoverage, readProjectPhotoLooks } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import * as shownOutlines from '@/lib/library/shownOutlineStore';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import * as subjectCutout from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
@@ -455,6 +456,40 @@ describe('resolveNeedCheckGroupInReview', () => {
     const afterItems = (await s.database.listItems('method-job')).items;
     expect(afterItems[ord]!.status).toBe('skipped');
     expect(afterItems[ord]!.methodFailureJson).toBe(origFailureJson);
+  });
+
+  it('a photo whose shown outline holds is held for what is left, and that reason answers with the same outline', async () => {
+    const s = await methodJobTestSetup(undefined, false, [await makeSmallEligibleSource('small-shown', 18)]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const read = async () => (await s.database.listItems('method-job')).items;
+    const ord = (await read()).findIndex(item => item.documentRefId === 'small-shown');
+    const tooSmall = (await read())[ord]!.methodFailureJson!;
+    const outline = methodJobJson({ ...JSON.parse(tooSmall) as object, failures: ['not-separated'] });
+    await new Promise<void>((resolve, reject) => {
+      const req = s.indexedDb.open(s.databaseName);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result, tx = db.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite'), store = tx.objectStore(AUTOMATION_JOB_ITEMS_STORE);
+        const get = store.get(['method-job', ord]);
+        get.onsuccess = () => { store.put({ ...get.result, methodFailureJson: outline }); };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+    const update = (next: string) => s.database.updateReviewedMethodFailure('method-job', ord, 'shown-outline', outline, next, 'Too small.');
+    // Still about the outline, or about other pixels: the reason the person sees stands.
+    expect(await update(methodJobJson({ ...JSON.parse(outline) as object, failures: ['low-contrast'] }))).toEqual({ status: 'invalid-transition' });
+    expect(await update(methodJobJson({ ...JSON.parse(tooSmall) as object, pixelDigest: '0'.repeat(64) }))).toEqual({ status: 'invalid-transition' });
+    expect((await read())[ord]!.methodFailureJson).toBe(outline);
+    expect(await update(tooSmall)).toMatchObject({ status: 'updated' });
+    expect((await read())[ord]).toMatchObject({ status: 'skipped', needsCheck: true, methodFailureJson: tooSmall, skipReason: 'Too small.' });
+    // 18 px tall and 14 px wide, in the middle of 32, as the source draws it.
+    const alpha = Uint8Array.from({ length: 32 * 32 }, (_, i) => i % 32 >= 9 && i % 32 < 23 && i >= 7 * 32 && i < 25 * 32 ? 255 : 0);
+    const asked = vi.spyOn(shownOutlines, 'readShownOutline').mockResolvedValue({ width: 32, height: 32, alpha });
+    expect(await resolveNeedCheckGroupInReview({ jobId: 'method-job', ordinals: [ord], override: 'keep-size', project: s.project, database: s.database,
+      readSource: s.publication.readSource })).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ photoId: 'small-shown' }), expect.objectContaining({ pixelDigest: (JSON.parse(tooSmall) as { pixelDigest: string }).pixelDigest }));
+    expect((JSON.parse((await read())[ord]!.methodResult!.executionJson) as { subject?: { route?: string } }).subject?.route).toBe('person-outline');
   });
 
   it('R5 writes nothing at all (no receipt rewrite or digest change) when an action is applied to a row it does not fit', async () => {

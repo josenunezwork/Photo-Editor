@@ -8,10 +8,14 @@ import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 export const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 /** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
-export const fileOf = (photo: string): string => {
+const find = (photo: string) => {
   const clean = photo.replace(/\.jpg$/u, '');
   if (/(?:holdout|heldout)/iu.test(clean)) throw new Error(`Refused path: ${clean}`);
-  const found = [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`), join('src/ui/canvas/segmentation-lazy/__fixtures__/generated-products', `${clean}.jpg`)].find(existsSync);
+  return [join(photos, `${clean}.jpg`), join(photos, 'skin', `${clean}.jpg`), join('src/ui/canvas/segmentation-lazy/__fixtures__/generated-products', `${clean}.jpg`)].find(existsSync);
+};
+export const hasPhoto = (photo: string): boolean => find(photo) !== undefined;
+export const fileOf = (photo: string): string => {
+  const found = find(photo);
   if (!found) throw new Error(`No demo photo ${photo}.`);
   return found;
 };
@@ -150,5 +154,5 @@ export function reportMarks(area: string, marked: readonly Readonly<{ mark: Mark
   }
   if (marked.length < asked) console.log(`${(asked - marked.length).toString()} cases did not run.`);
   const line = (some: typeof marked) => ({ of: some.length, right: count(some, 'right'), wrong: count(some, 'wrong'), stopped: count(some, 'stopped') });
-  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count', 'work 2', 'count 2'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
+  console.log(JSON.stringify({ area, ...line(marked), ...Object.fromEntries((['work', 'count', 'work 2', 'count 2', 'count 3'] as const).map(which => [which, line(marked.filter(r => r.half === which))])) }));
 }

@@ -620,7 +620,7 @@ function harness(options: { readonly failAllocation?: boolean; readonly failBand
     checkFramebufferStatus: vi.fn(() => GL.FRAMEBUFFER_COMPLETE), clear: vi.fn(), clearColor: vi.fn(),
     createFramebuffer: vi.fn(() => ({}) as WebGLFramebuffer), createTexture: vi.fn(() => ({}) as WebGLTexture),
     deleteFramebuffer: vi.fn(), deleteTexture: vi.fn(), disable: vi.fn(), enable: vi.fn(),
-    fenceSync: vi.fn(() => ({}) as WebGLSync), framebufferTexture2D: vi.fn(), getBufferSubData: vi.fn(),
+    fenceSync: vi.fn(() => ({}) as WebGLSync), clientWaitSync: () => 1, ALREADY_SIGNALED: 1, deleteSync: vi.fn(), flush: vi.fn(), framebufferTexture2D: vi.fn(), getBufferSubData: vi.fn(),
     getError: vi.fn(() => queue.shift() ?? GL.NO_ERROR),
     getParameter: vi.fn((parameter: number) => {
       if (parameter === GL.VIEWPORT || parameter === GL.SCISSOR_BOX) return new Int32Array([0, 0, 16, 16]);
@@ -857,7 +857,7 @@ describe('Compositor.asyncCheckedInstall', () => {
       enable: vi.fn((cap: number) => {
         if (cap === GL.SCISSOR_TEST) scissorEnabled = true;
       }),
-      fenceSync: vi.fn(() => ({}) as WebGLSync),
+      fenceSync: vi.fn(() => ({}) as WebGLSync), clientWaitSync: () => 1, ALREADY_SIGNALED: 1, deleteSync: vi.fn(), flush: vi.fn(),
       framebufferTexture2D: vi.fn(),
       getBufferSubData: vi.fn(),
       getError: vi.fn(() => GL.NO_ERROR),

@@ -25,3 +25,10 @@ it('never reads a Check Consistency fix again as typed words', () => {
   expect(readAskProjectSetWords('same as last time', [fix], 6)).toEqual({ kind: 'repeat', request: null });
   expect(readAskProjectSetWords('same as last time', [turn('make them cooler', 'Made all 6 cooler.'), fix], 6)).toMatchObject({ request: { originalText: 'make them cooler' } });
 });
+
+it('measures the set for a named photo, whichever way the others are called', () => {
+  for (const words of ['make them all look like Photo 3', 'match the others to photo 3', 'make the rest look like the third photo', 'Match all the other photos to #3.']) {
+    expect(readAskProjectSetWords(words, [], 6)).toMatchObject({ kind: 'match', match: { pattern: 3 } });
+  }
+  expect(readAskProjectSetWords('make the others brighter', [], 6)?.kind).not.toBe('match');
+});

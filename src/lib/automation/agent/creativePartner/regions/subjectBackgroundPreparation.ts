@@ -63,6 +63,8 @@ export interface SubjectBackgroundPreparationPorts {
   canUpgradeQuickCutout?(): Promise<boolean> | boolean;
   /** The last look at a cut-out that is about to be shown or kept as one; null leaves it as found. Never part of idle preparation. */
   lastLook?(work: WorkingSubjectCutout, pixels: Uint8Array, person: boolean, signal: AbortSignal): Promise<Uint8Array | null>;
+  /** A cut-out at the photo's own size with its single hairs, which the smaller one had to let go; null where they cannot be read. */
+  strands?(source: SubjectBackgroundSource, alpha: Uint8Array, signal: AbortSignal): Promise<Uint8Array | null>;
 }
 
 export interface WorkingSubjectCutout {
@@ -206,6 +208,25 @@ function releaseBackdrop(subject: Uint8Array, most: Uint8Array | null): Uint8Arr
 function keepParts(subject: Uint8Array, least: Uint8Array | null): Uint8Array {
   if (least) for (let i = 0; i < subject.length; i += 1) if (least[i]! > subject[i]!) subject[i] = least[i]!;
   return subject;
+}
+
+/** What the fill is told of a cut-out: its floor shadow, unless the background goes clear, and whether its edge holds loose hair. */
+function toldToFill({ alpha, height, width }: WorkingSubjectCutout, transparent: boolean): FloorShadowParams | null {
+  const shadow = transparent ? null : replacementDetails.get(alpha)?.floorShadow ?? null;
+  return hasLooseHair(alpha, width, height) ? { ...shadow, strands: true } : shadow;
+}
+
+/** Whether the edge is soft far and wide, as only loose hair is: a thing's own soft edge is a line, which a circle round it crosses twice. */
+function hasLooseHair(alpha: Uint8Array, width: number, height: number): boolean {
+  const reach = Math.max(4, Math.round(Math.min(width, height) * 0.007)), soft = (i: number) => alpha[i]! > 10 && alpha[i]! < 245;
+  const round = Array.from({ length: 24 }, (_, k) => { const far = reach * (k < 12 ? 2 : 3), turn = k * Math.PI / 6 + (k < 12 ? 0 : 0.26); return Math.round(Math.sin(turn) * far) * width + Math.round(Math.cos(turn) * far); });
+  let all = 0, wide = 0;
+  for (let y = reach * 3; y < height - reach * 3; y += 2) for (let x = reach * 3; x < width - reach * 3; x += 1) {
+    const i = y * width + x; if (!soft(i)) continue;
+    let near = 0; for (const step of round) if (soft(i + step)) near += 1;
+    all += 1; if (near >= 8) wide += 1;
+  }
+  return wide > all * 0.04;
 }
 
 function limitReplacementSpill(subject: Uint8Array, tightened: Uint8Array): Uint8Array {
@@ -921,7 +942,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const { width, height } = work;
       if (width === expected.width && height === expected.height) {
         const alpha = await preparation.getReplacementBackground(signal, transparent);
-        return alpha && current() ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
+        return alpha && current() ? { width, height, alpha, floorShadow: toldToFill(work, transparent) } : null;
       }
       let subject = work.alpha;
       if (!work.sourceAlphaCutout) {
@@ -936,7 +957,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (shadow && !transparent) groundSubject(subject, shadow);
       }
       const alpha = regionComplementMaskV1(subject);
-      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: transparent ? null : replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
+      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: toldToFill(work, transparent) } : null;
     },
     async getReplacementBackground(signal: AbortSignal, transparent = false): Promise<Uint8Array | null> {
       const work = await getFinished(signal);
@@ -956,7 +977,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         return bgMask.slice();
       }
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
-      const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
+      const preview = large || expected.sourceTier === 'S1'
+        ? await (ports.capturePreviewAsync?.(expected, signal) ?? ports.capturePreview?.(expected)) ?? null : null;
+      if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
       const { tightened, shadow, most, least } = await replacementMatteDetails(work, workingPixels, faceGrid !== null && !work.fromObjectFinder, work.alpha !== working?.alpha);
       if (least === 'unsure') return null;
@@ -968,6 +991,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
       releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
       keepParts(subjectFull, least && upsampleAlpha8Bilinear(least, work.width, work.height, expected.width, expected.height));
+      if (ports.strands && work.width !== expected.width) {
+        subjectFull = await ports.strands(expected, subjectFull, signal).catch(() => null) ?? subjectFull;
+        if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
+      }
       if (shadow && !transparent) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
       const bgMask = regionComplementMaskV1(subjectFull);
       if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
