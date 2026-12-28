@@ -1,7 +1,7 @@
 import type { HandFault, HandLightFrom } from '@/lib/hand/contract';
 import { shrunk } from '@/lib/hand/patch';
 import { strokePicked } from '@/lib/hand/pickPlace';
-import { findStains, type OfferedPlace } from '@/lib/hand/placesStain';
+import { findStains, SURE_STAIN, type OfferedPlace } from '@/lib/hand/placesStain';
 import type { HandPoint } from '@/lib/hand/snapPath';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -10,7 +10,7 @@ import { handCanvasPort } from './handCanvasPort';
 import { handCanvasPorts } from './handCanvasPorts';
 
 /** A person sees at once which place is meant: what the finder is far less sure of than of the best one only stands in the way. */
-const NEAR_BEST = 0.35, LEAST_STAIN = 0.2;
+const NEAR_BEST = 0.35;
 
 const openCanvas = (name: string) => {
   const port = handCanvasPort();
@@ -23,8 +23,9 @@ export async function findNumberedPlaces(what: HandFault, signal: AbortSignal): 
   canvas?.release();
   const found = look && await handCanvasPorts.offer!(what, look, signal);
   if (!found) return null;
+  if (what === 'stain') return found;
   const best = Math.max(0, ...found.map((one) => one.score));
-  return found.filter((one) => one.score >= NEAR_BEST * best && (what !== 'stain' || one.score >= LEAST_STAIN));
+  return found.filter((one) => one.score >= NEAR_BEST * best);
 }
 
 /** The picture a pointed place is looked for in, and how much of it around the point, as in `offerPlaces`. */
@@ -38,7 +39,7 @@ export async function findPointedStain(at: HandPoint, signal: AbortSignal): Prom
   const { seen: { box: [, , across], size: [width, height] }, pixels: data } = look, k = Math.max(1, Math.max(width, height) / LOOKED), long = Math.max(width, height) / k, half = Math.round(long * AROUND);
   const all = shrunk({ width, height, data }, { x: 0, y: 0, w: width, h: height }, k), size = across / all.width, px = at.x / size, py = at.y / size, x = Math.max(0, Math.round(px - half)), y = Math.max(0, Math.round(py - half));
   const piece = shrunk(all, { x, y, w: Math.min(all.width - x, 2 * half), h: Math.min(all.height - y, 2 * half) }, 1), [found] = findStains(piece, { x: px - x, y: py - y }, long);
-  return found && found.score >= LEAST_STAIN ? { ...found, soft: found.soft * size, outline: found.outline.map((p) => ({ x: (p.x + x) * size, y: (p.y + y) * size })) } : null;
+  return found && found.score >= SURE_STAIN ? { ...found, soft: found.soft * size, outline: found.outline.map((p) => ({ x: (p.x + x) * size, y: (p.y + y) * size })) } : null;
 }
 
 /** How a click on a place is to be done: `size` counts presses of Larger, or below nothing of Smaller. */

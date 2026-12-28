@@ -48,6 +48,81 @@ describe('places that the app finds and a model picks by number', () => {
     expect(cables.map((one) => Math.min(...one) > 160)).toEqual([true]);
   });
 
+  it('finds a plain stain on yellow folded cloth as #1 and returns nothing on clean folded cloth', async () => {
+    const yellowCloth = (withStain: boolean) => {
+      const p = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+      for (let i = 0; i < 400 * 300; i += 1) {
+        const x = i % 400, y = Math.floor(i / 400), fold = 0.86 + 0.14 * Math.sin((x + y * 0.6) / 36), weave = 1 + ((x * 13 + y * 7) % 5 - 2) * 0.015;
+        const stain = withStain ? Math.min(1, Math.max(0, (28 - Math.hypot(x - 210, y - 165)) / 4)) : 0;
+        const r = 188 * fold * weave * (1 - 0.36 * stain), g = 140 * fold * weave * (1 - 0.50 * stain), b = 45 * fold * weave * (1 - 0.56 * stain);
+        p.data.set([r, g, b, 255], i * 4);
+      }
+      return p;
+    };
+    expect(await offerPlaces(yellowCloth(false), 'stain', () => Promise.resolve([]))).toEqual([]);
+    const places = await offerPlaces(yellowCloth(true), 'stain', () => Promise.resolve([]));
+    expect(places.length).toBeGreaterThanOrEqual(1);
+    const { x, y } = middleOf(places[0]!.outline, { width: 400, height: 300 });
+    expect(Math.hypot(x - 210, y - 165)).toBeLessThan(8);
+  });
+
+  it('ranks a plain stain ahead of a fainter stain above it', async () => {
+    const p = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+    for (let i = 0; i < 400 * 300; i += 1) {
+      const x = i % 400, y = Math.floor(i / 400), weave = 168 + ((x * 17 + y * 11) % 7 - 3);
+      const faint = Math.min(1, Math.max(0, (19 - Math.hypot(x - 130, y - 75)) / 3));
+      const plain = Math.min(1, Math.max(0, (28 - Math.hypot(x - 260, y - 215)) / 3));
+      const r = weave * (1 - 0.14 * faint) * (1 - 0.35 * plain), g = weave * (1 - 0.22 * faint) * (1 - 0.48 * plain), b = weave * (1 - 0.34 * faint) * (1 - 0.62 * plain);
+      p.data.set([r, g, b, 255], i * 4);
+    }
+    const places = await offerPlaces(p, 'stain', () => Promise.resolve([]));
+    expect(places.length).toBeGreaterThanOrEqual(2);
+    const first = middleOf(places[0]!.outline, p), second = middleOf(places[1]!.outline, p);
+    expect(Math.hypot(first.x - 260, first.y - 215)).toBeLessThan(8);
+    expect(Math.hypot(second.x - 130, second.y - 75)).toBeLessThan(8);
+  });
+
+  it('rejects repeating polka dots and flat dark logos, while keeping low-chroma grease and dark-red stains', async () => {
+    const dots = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+    const centers = [[100, 90], [200, 90], [300, 90], [150, 200], [250, 200]] as const;
+    for (let i = 0; i < 400 * 300; i += 1) {
+      const x = i % 400, y = Math.floor(i / 400), weave = 1 + ((x * 13 + y * 7) % 5 - 2) * 0.015;
+      const dot = centers.reduce((m, [cx, cy]) => Math.max(m, Math.min(1, Math.max(0, (16 - Math.hypot(x - cx, y - cy)) / 2))), 0);
+      dots.data.set([185 * weave * (1 - 0.36 * dot), 140 * weave * (1 - 0.50 * dot), 48 * weave * (1 - 0.56 * dot), 255], i * 4);
+    }
+    expect(await offerPlaces(dots, 'stain', () => Promise.resolve([]))).toEqual([]);
+
+    const logo = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+    for (let i = 0; i < 400 * 300; i += 1) {
+      const x = i % 400, y = Math.floor(i / 400), weave = 1 + ((x * 13 + y * 7) % 5 - 2) * 0.05;
+      const mark = Math.hypot(x - 200, y - 150) < 26;
+      logo.data.set(mark ? [68, 42, 22, 255] : [185 * weave, 140 * weave, 48 * weave, 255], i * 4);
+    }
+    expect(await offerPlaces(logo, 'stain', () => Promise.resolve([]))).toEqual([]);
+
+    const grease = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+    for (let i = 0; i < 400 * 300; i += 1) {
+      const x = i % 400, y = Math.floor(i / 400), n = 215 + ((x * 17 + y * 11) % 7 - 3);
+      const s = Math.min(1, Math.max(0, (24 - Math.hypot(x - 220, y - 150)) / 3));
+      grease.data.set([n * (1 - 0.25 * s), n * (1 - 0.27 * s), n * (1 - 0.30 * s), 255], i * 4);
+    }
+    const gPlaces = await offerPlaces(grease, 'stain', () => Promise.resolve([]));
+    expect(gPlaces.length).toBeGreaterThanOrEqual(1);
+    expect(Math.hypot(middleOf(gPlaces[0]!.outline, grease).x - 220, middleOf(gPlaces[0]!.outline, grease).y - 150)).toBeLessThan(8);
+
+    const burgundy = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4) };
+    const toSrgb = (v: number) => Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * (v ** (1 / 2.4)) - 0.055) * 255);
+    for (let i = 0; i < 400 * 300; i += 1) {
+      const x = i % 400, y = Math.floor(i / 400), grain = (((x * 19 + y * 23) % 5) - 2) * 0.0004;
+      const s = Math.min(1, Math.max(0, (26 - Math.hypot(x - 200, y - 150)) / 3));
+      const r = Math.max(0, 0.188 + grain) * (1 - 0.62 * s), g = Math.max(0, 0.0048 + grain) * (1 - 0.76 * s), b = Math.max(0, 0.0048 + grain) * (1 - 0.84 * s);
+      burgundy.data.set([toSrgb(r), toSrgb(g), toSrgb(b), 255], i * 4);
+    }
+    const bPlaces = await offerPlaces(burgundy, 'stain', () => Promise.resolve([]));
+    expect(bPlaces.length).toBeGreaterThanOrEqual(1);
+    expect(Math.hypot(middleOf(bPlaces[0]!.outline, burgundy).x - 200, middleOf(bPlaces[0]!.outline, burgundy).y - 150)).toBeLessThan(8);
+  });
+
   it('looks for something only when the wish says it plainly', () => {
     expect(['Take the coffee stain off the shirt', 'Her face is much too dark', 'The window is washed out, bring it down', 'The mug floats, give it a soft shadow', 'Remove the shadow under the mug', 'Remove the cable', 'Take the scratch off the wall', 'Make the wall blue'].map(faultIn)).toEqual(['stain', 'dark face', null, 'missing shadow', null, null, 'thin line', null]);
   });
