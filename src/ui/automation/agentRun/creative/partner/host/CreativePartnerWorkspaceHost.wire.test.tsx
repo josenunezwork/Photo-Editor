@@ -483,6 +483,60 @@ describe('a discarded draft can come back', () => {
     act(() => { hooks().onBringBack!(); });
     await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'set-strength', percent: 60 })));
   });
+
+  it.each(['asdf qwer', 'asd qwe', 'asdf 😊', '😊', 'thanks', 'what can you do?'])(
+    'keeps an open draft and follow-up intact after %j without dispatching or opening the engine',
+    async nonEdit => {
+      const { checked, stub } = await draftedTurn();
+      stub.dispatch.mockClear();
+      act(() => { effects.props!.onInput({ type: 'submit', text: nonEdit, context: checked.inputContext }); });
+      expect(stub.dispatch).not.toHaveBeenCalled();
+      expect(messages().at(-1)?.reply).toBeTruthy();
+      expect(messages().at(-1)?.reply).not.toMatch(/image engine/iu);
+      // Follow-up still reaches the session right after the non-edit turn.
+      act(() => { effects.props!.onInput({ type: 'steer', text: 'a bit more', context: checked.inputContext! }); });
+      expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'a bit more' }));
+    },
+  );
+
+  it.each(['thanks', 'what can you do?', '😊', 'asdf qwer'])(
+    'preserves a discarded draft’s Bring it back offer after %j',
+    async nonEdit => {
+      const { checked, stub } = await draftedTurn();
+      act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+      stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+      await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+      act(() => { effects.props!.onInput({ type: 'submit', text: nonEdit, context: checked.inputContext }); });
+      expect(hooks().onBringBack).toBeTypeOf('function');
+    },
+  );
+
+  it('recovers cleanly for the next plain wish after a failed photo admission and closes engine setup on a question', async () => {
+    const base = creativeAssignmentViewFixtureV1({ brief: null, source: null, sourceStatus: 'unavailable', inputContext: null });
+    const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>()
+      .mockRejectedValueOnce(new Error('read failed'))
+      .mockResolvedValue({ code: 'admitted' });
+    const stub = stubSession(base, { admitSource });
+    useEditorStore.setState({ document: createBlankDocument(20, 20, 'Photo') });
+    render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    await waitFor(() => expect(effects.props).not.toBeNull());
+    // 1. Failed photo admission leaves the next plain wish working cleanly.
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'make it warmer', context: null }); });
+    await waitFor(() => expect(admitSource).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(effects.props!.checkingPhoto).toBe(false));
+    stub.dispatch.mockClear();
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'make it brighter', context: null }); });
+    await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'make it brighter' })));
+
+    // 2. Answering a question ("what can you do?") closes an open engine setup card (Finding 6).
+    const hostProps = () => effects.props as AskExperienceHostProps;
+    if (effects.props!.onConnectEngine) {
+      act(() => { effects.props!.onConnectEngine!('remove the lamp'); });
+      await waitFor(() => expect(hostProps().engineSetupOpen).toBe(true));
+      act(() => { effects.props!.onInput({ type: 'submit', text: 'what can you do?', context: null }); });
+      await waitFor(() => expect(hostProps().engineSetupOpen).toBe(false));
+    }
+  });
 });
 
 describe('project Ask routes look words to the look on the page first', () => {

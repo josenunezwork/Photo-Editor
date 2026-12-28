@@ -1034,5 +1034,46 @@ describe('Ask back-references through the coordinator', () => {
       'only the crop part', 'now the same for the right side', 'less blur',
     ]);
   });
+
+  it('keeps brief.clauses clean after unrecognized steer, cancelled wish, or failed render so next wishes and a bit more work', async () => {
+    // 1. Unrecognized steer over an open draft ("blargle florp", "asd qwe") never pollutes brief.clauses.
+    const f = fixture();
+    await f.say('Make it warmer');
+    expect(f.warmth()).toBe(480);
+    await sayNothing(f, 'blargle florp');
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    await f.say('a bit more');
+    expect(f.warmth()).toBe(600);
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+
+    // 2. Cancelled wish (Stop mid-render) over an open draft keeps "a bit more" following the prior draft.
+    let releaseStopped!: () => void;
+    const stopGate = new Promise<void>(resolve => { releaseStopped = resolve; });
+    const realRender = f.stages.render.getMockImplementation()!;
+    f.stages.render.mockImplementationOnce(async (request, signal) => {
+      await stopGate;
+      if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+      return realRender(request, signal);
+    });
+    const steerDispatch = f.controller.client.dispatch({ type: 'steer', text: 'more contrast', context: f.view().inputContext! });
+    expect(steerDispatch.code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'rendering');
+    expect(f.controller.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    releaseStopped();
+    await until(f.controller, view => view.execution === 'stopped');
+    await f.say('a bit more');
+    expect(f.warmth()).toBe(720);
+    expect(f.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+
+    // 3. Failed render on a first wish never blocks the next plain wish.
+    const fresh = fixture();
+    fresh.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    fresh.controller.client.dispatch({ type: 'submit', text: 'Make it warmer', context: null });
+    await until(fresh.controller, view => view.refusal === 'proof-unavailable');
+    await fresh.say('make it brighter');
+    expect(fresh.view().currentDraft).not.toBeNull();
+    expect(fresh.view().refusal).toBeNull();
+    expect(fresh.view().brief?.clauses.every(clause => clause.support === 'executable')).toBe(true);
+  });
 });
 });

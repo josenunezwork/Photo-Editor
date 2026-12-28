@@ -1891,3 +1891,42 @@ it('refuses an out-of-range reference photo match with the project count instead
   expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
   expect(result.current.view.tiles).toBe(openTiles);
 });
+
+it('releases standalone whole-set wishes after a failed or stopped set with no ready drafts', async () => {
+  const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockRejectedValue(new Error('boom'));
+  try {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+    expect(result.current.view.open).toBe(true);
+    expect(result.current.view.tiles.every(tile => tile.status === 'error')).toBe(true);
+    expect(result.current.draftCounts().drafts).toBe(0);
+    // Standalone whole-set wish must start a fresh set rather than steering dead error tiles.
+    expect(result.current.takesWords('make it brighter')).toBe(false);
+    await expect(act(() => result.current.handleFollowUp('make it brighter', reply))).resolves.toBe(false);
+  } finally {
+    renderSpy.mockRestore();
+  }
+
+  // Cancelled/stopped mid-preparation with 0 ready drafts also releases standalone wishes.
+  let releasePending!: () => void;
+  const gate = new Promise<void>(resolve => { releasePending = resolve; });
+  const slowSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async () => {
+    await gate;
+    throw new DOMException('Aborted', 'AbortError');
+  });
+  try {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    act(() => { void result.current.startSetDraft(compile('make all photos warmer')); });
+    await waitFor(() => expect(result.current.view.preparing).toBe(true));
+    act(() => { result.current.stop(); });
+    releasePending();
+    await waitFor(() => expect(result.current.view.preparing).toBe(false));
+    expect(result.current.draftCounts().drafts).toBe(0);
+    expect(result.current.takesWords('make it brighter')).toBe(false);
+    await expect(act(() => result.current.handleFollowUp('make it brighter', reply))).resolves.toBe(false);
+  } finally {
+    slowSpy.mockRestore();
+  }
+});
