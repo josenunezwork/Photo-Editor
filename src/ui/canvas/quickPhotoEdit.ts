@@ -17,7 +17,8 @@ import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePa
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isBrightEnough } from '@/lib/automation/agent/creativePartner/measuredEnhancement';
 import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
-import { sampleSelectionCoverage, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { sampleSelectionCoverage } from '@/lib/automation/agent/creativePartner/sampleSelectionCoverage';
 import {
   describeAlreadySatisfiedReplyV1,
   describeCreativeAssignmentDraftReplyV1,

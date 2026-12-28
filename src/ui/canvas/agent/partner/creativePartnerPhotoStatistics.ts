@@ -4,9 +4,9 @@ import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
   analysePhotoStatistics,
-  sampleSelectionCoverage,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { sampleSelectionCoverage } from '@/lib/automation/agent/creativePartner/sampleSelectionCoverage';
 import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';

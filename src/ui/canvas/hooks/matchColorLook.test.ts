@@ -26,35 +26,33 @@ const workerHarness = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock('@/ui/canvas/overlay/matchColorCube.worker?worker', () => ({
-  default: class FakeMatchColorCubeWorker {
-    onmessage: ((event: MessageEvent<MatchColorCubeResponse>) => void) | null = null;
-    onerror: ((event: Event) => void) | null = null;
-    onmessageerror: ((event: Event) => void) | null = null;
-    constructor() {
-      workerHarness.instances.push(this);
-    }
-    postMessage(msg: MatchColorCubeRequest, transfer?: Transferable[]) {
-      workerHarness.posted.push({ msg, transfer });
-      if (workerHarness.mode === 'hang') return;
-      queueMicrotask(() => {
-        if (workerHarness.mode === 'onerror') {
-          this.onerror?.(new Event('error'));
-          return;
-        }
-        if (workerHarness.mode === 'error-reply') {
-          this.onmessage?.({ data: { kind: 'error', message: 'boom' } } as MessageEvent<MatchColorCubeResponse>);
-          return;
-        }
-        const cube = handleMatchColorCubeRequest(msg);
-        this.onmessage?.({ data: { kind: 'ok', cube } } as MessageEvent<MatchColorCubeResponse>);
-      });
-    }
-    terminate() {
-      workerHarness.terminated += 1;
-    }
-  },
-}));
+class FakeMatchColorCubeWorker {
+  onmessage: ((event: MessageEvent<MatchColorCubeResponse>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onmessageerror: ((event: Event) => void) | null = null;
+  constructor() {
+    workerHarness.instances.push(this);
+  }
+  postMessage(msg: MatchColorCubeRequest, transfer?: Transferable[]) {
+    workerHarness.posted.push({ msg, transfer });
+    if (workerHarness.mode === 'hang') return;
+    queueMicrotask(() => {
+      if (workerHarness.mode === 'onerror') {
+        this.onerror?.(new Event('error'));
+        return;
+      }
+      if (workerHarness.mode === 'error-reply') {
+        this.onmessage?.({ data: { kind: 'error', message: 'boom' } } as MessageEvent<MatchColorCubeResponse>);
+        return;
+      }
+      const cube = handleMatchColorCubeRequest(msg);
+      this.onmessage?.({ data: { kind: 'ok', cube } } as MessageEvent<MatchColorCubeResponse>);
+    });
+  }
+  terminate() {
+    workerHarness.terminated += 1;
+  }
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -125,7 +123,7 @@ describe('the look of the photo below', () => {
   });
 
   it('runs through the Web Worker with copied transferable buffers, terminates on mid-flight abort, and surfaces worker errors', async () => {
-    vi.stubGlobal('Worker', class {});
+    vi.stubGlobal('Worker', FakeMatchColorCubeWorker);
 
     // 1. Successful match LUT over the worker path (caller buffers copied, not transferred).
     const syncMatch = createMatchColorCube(samples.poster!, samples.room!, 'Room');

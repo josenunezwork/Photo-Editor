@@ -1,6 +1,5 @@
 import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
 
-import MatchColorCubeWorker from './matchColorCube.worker?worker';
 import type { MatchColorCubeRequest, MatchColorCubeResponse } from './matchColorCube.worker';
 
 /** Dynamically loads the synchronous LUT builders only when Web Workers are unavailable, avoiding a cross-chunk cycle. */
@@ -29,7 +28,7 @@ export function computeMatchColorCubeAsync(
   return new Promise<CubeLut3D | null>((resolve, reject) => {
     let worker: Worker;
     try {
-      worker = new MatchColorCubeWorker();
+      worker = new Worker(new URL('./matchColorCube.worker.ts', import.meta.url), { type: 'module' });
     } catch {
       void computeSync(request, signal).then(resolve, reject);
       return;
