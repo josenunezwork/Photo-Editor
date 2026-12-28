@@ -1,3 +1,4 @@
+import { PICKED_BEND } from '@/lib/text/textBend';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { TEXT_BEND_STYLES, type TextBendStyle, type TextContent } from '@/model/Layer';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -11,9 +12,6 @@ const WAY_WORDS: Readonly<Record<TextBendStyle, { label: string; tooltip: string
   circle: { label: 'Circle', tooltip: 'Round a circle, at 100 closed. More lines run inside' },
   wave: { label: 'Wave', tooltip: 'Up and down' },
 };
-
-/** How far straight words bend when a way is picked: enough to see at once what it does. */
-const PICKED: Readonly<Record<TextBendStyle, number>> = { arc: 50, circle: 100, wave: 50 };
 
 /** The words off their path: straight, with their middle where it was. */
 function straightened(text: TextContent): TextBendChange {
@@ -53,7 +51,7 @@ export function TextBendMenu({ onChange, onCommit, onStraightWay, straightWay, t
           onValueChange={(next) => {
             const style = next as TextBendStyle;
             onStraightWay(style);
-            change({ bend: { style, amount: curve.amount || PICKED[style] } });
+            change({ bend: { style, amount: curve.amount || PICKED_BEND[style] } });
           }}
           value={curve.amount ? curve.style : ''}
         />

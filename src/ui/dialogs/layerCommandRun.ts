@@ -14,12 +14,13 @@ import {
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
+import { PICKED_BEND } from '@/lib/text/textBend';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { flattenAllLayersTopDown, type Document } from '@/model/Document';
 import type { CanvasAnchor, LayerFill } from '@/model/EditorValueTypes';
-import { createTextContent, findLayerById, startingTextFontSize, type Layer, type TextAlign, type TextContent } from '@/model/Layer';
+import { createTextContent, findLayerById, startingTextFontSize, type Layer, type TextAlign, type TextBendStyle, type TextContent } from '@/model/Layer';
 import type { BlendMode, Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { placeLayer } from '@/state/sharpLayerScale';
@@ -63,24 +64,30 @@ function ungroupLayer(document: Document, { layer: row }: { readonly layer: numb
   return null;
 }
 
+type RunActions = Pick<CanvasActions, 'hasInlineTextDraft' | 'smallPhotoSource'> | null | undefined;
+
 interface AddTextValues {
   readonly words: string;
   readonly size?: number;
-  readonly color: string;
+  /** Left out, the words get the ink that shows up where they stand. */
+  readonly color?: string;
   readonly align?: TextAlign;
+  readonly bend?: TextBendStyle;
   readonly place: CanvasAnchor;
   readonly font?: string;
   readonly edge?: number;
 }
 
-function addText({ height, width }: Document, { align, color, edge: wanted, font, place, size: given, words }: AddTextValues): Refusal {
+async function addText(document: Document, { align, bend, color, edge: wanted, font, place, size: given, words }: AddTextValues, actions: RunActions): Promise<Refusal> {
+  const { height, width } = document;
   const { addTextLayer, textFontSizeAutomatic, toolOptions } = useEditorStore.getState();
   const size = given ?? (textFontSizeAutomatic ? startingTextFontSize(width, height) : toolOptions.textFontSize);
   // What has no value here starts as it does in the window.
   const style = {
-    align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color, content: words,
+    align: align ?? toolOptions.textAlign, bold: toolOptions.textBold, color: color ?? '#ffffff', content: words,
     fontFamily: TEXT_FONT_OPTIONS.find(({ label }) => label === font)?.value ?? toolOptions.textFontFamily, fontSize: size,
     italic: toolOptions.textItalic, letterSpacing: toolOptions.textLetterSpacing, lineHeight: toolOptions.textLineHeight,
+    ...(bend ? { bend: { amount: PICKED_BEND[bend], style: bend } } : {}),
   };
   const text: TextContent = { ...createTextContent(width, height), ...style, fontWeight: style.bold ? 700 : 400, x: 0, y: 0 };
   const ink = textInkBox(text);
@@ -92,7 +99,12 @@ function addText({ height, width }: Document, { align, color, edge: wanted, font
   if (wanted !== undefined && wanted > Math.min(width, height) / 2) return `The edge can be at most ${Math.floor(Math.min(width, height) / 2).toString()} on this photo: half its shorter side.`;
   const edge = wanted ?? Math.min(width, height) * EDGE_SHARE, { x: across, y: down } = CANVAS_ANCHOR_FACTORS[place];
   const at = (room: number, ink: number, factor: number) => { const margin = Math.min(edge, (room - ink) / 2); return margin + (room - ink - 2 * margin) * factor; };
-  addTextLayer({ ...style, name: textLayerNameFromContent(words), position: { x: at(width, ink.w, across) - ink.x, y: at(height, ink.h, down) - ink.y } });
+  const position = { x: Math.round(at(width, ink.w, across) - ink.x), y: Math.round(at(height, ink.h, down) - ink.y) }, name = textLayerNameFromContent(words);
+  if (color !== undefined) { addTextLayer({ ...style, name, position }); return null; }
+  const [{ photoUnderText }, { readableAsNeeded }] = await Promise.all([import('@/lib/text/photoUnderText'), import('@/lib/text/textStyleOnPhoto')]);
+  if (useEditorStore.getState().document !== document) return 'The photo changed meanwhile. Run the command again.';
+  const photo = photoUnderText(document, null, actions?.smallPhotoSource?.()), { readable, text: inked } = readableAsNeeded({ ...text, ...position }, photo, photo.place);
+  addTextLayer({ ...style, color: inked.color, ...(inked.runs ? { runs: inked.runs } : {}), ...(readable.strength > 0 ? { readable } : {}), name, position });
   return null;
 }
 
@@ -248,7 +260,7 @@ const RUNS = {
   },
   addGroup: (_: Document, values: EditorCommandParameters): Refusal => { useEditorStore.getState().addGroup({ name: values.name as string }); return null; },
   addLayer: (_: Document, values: EditorCommandParameters): Refusal => { useEditorStore.getState().addLayer({ fill: values.fill as LayerFill, name: values.name as string }); return null; },
-  addText: (document: Document, values: EditorCommandParameters) => addText(document, values as Values<AddTextValues>),
+  addText: (document: Document, values: EditorCommandParameters, actions: RunActions) => addText(document, values as Values<AddTextValues>, actions),
   addWords: async (document: Document, values: EditorCommandParameters) => (await import('@/ui/dialogs/wordsOnPhoto/addWords')).addWords(document, values as Values<AddWordsValues>),
   changeText: (document: Document, values: EditorCommandParameters) => changeText(document, values as Values<ChangeTextValues>),
   placeLayer: (document: Document, values: EditorCommandParameters) => placeChosenLayer(document, values as Values<{ width: number; x: number; y: number }>),
@@ -282,12 +294,12 @@ export async function runLayerCommand(
   name: LayerCommandName,
   asked: Document | null,
   values: EditorCommandParameters,
-  actions?: Pick<CanvasActions, 'hasInlineTextDraft'> | null,
+  actions?: RunActions,
 ): Promise<unknown> {
   if (!asked) return refused('run-document-missing', 'No photo is open: open one first with openImageDataUrl.');
   if (useEditorStore.getState().document !== asked) return refused('run-no-op', 'The photo changed meanwhile. Run the command again.');
   if (actions?.hasInlineTextDraft?.(asked.id)) return refused('run-no-op', textPlacementCopy.finishCanvasDraft);
-  const reason = await RUNS[name](asked, values);
+  const reason = await RUNS[name](asked, values, actions);
   if (reason) return refused('run-no-op', reason);
   const after = useEditorStore.getState().document;
   if (!after || after === asked) {
