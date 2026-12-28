@@ -1,5 +1,5 @@
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
-import { sha256Text } from '@/lib/automation/core/digest';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
@@ -20,8 +20,8 @@ import {
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import {
-  adoptEncodedCandidate, decodeHeldPicture, decodeStoredCandidate, encodeHeldPicture, encodeStoredCandidate, takeEncodedCandidate,
-  type EncodedStoredCandidate, type RawHeldPicture, type StoredHeldPicture,
+  adoptEncodedCandidate, decodeHeldPicture, decodeStoredCandidate, decodeStoredCandidateGlance, encodeHeldPicture, encodeStoredCandidate, takeEncodedCandidate,
+  type EncodedStoredCandidate, type RawHeldPicture, type StoredCandidateGlance, type StoredHeldPicture,
 } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
@@ -680,6 +680,17 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         || (item.methodResult.sourceHead && candidate.sourceHead
           && !sameProjectMethodSourceHead(item.methodResult.sourceHead, candidate.sourceHead))) return null;
       return await validateMethodCandidate(job.plan, candidate) ? candidate : null;
+    },
+
+    /** The small picture of a prepared result, checked against its receipt. Never a result: Keep reads the whole record. */
+    async readMethodCandidateGlance(jobId: string, ordinal: number): Promise<StoredCandidateGlance | null> {
+      const { item, stored } = await ports.transact([AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
+        item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
+        stored: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as unknown,
+      }));
+      const glance = await decodeStoredCandidateGlance(stored);
+      return glance && glance.jobId === jobId && glance.ordinal === ordinal && item?.methodResult?.payloadDigest === glance.payloadDigest
+        && await sha256Bytes(glance.preview.rgba) === glance.outputPixelDigest ? glance : null;
     },
 
     /**

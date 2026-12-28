@@ -63,7 +63,8 @@ const TRYING_ENERGY = energyView('working');
 // result whose background matches the panel (white on white, light grey on grey, any look in dark) still shows where
 // the canvas ends, square or not.
 const FRAME_LINE = 'rounded border border-[var(--border-strong)] bg-inset';
-const FRAME = `relative grid aspect-square w-full place-items-center overflow-hidden ${FRAME_LINE}`;
+// The one row has the frame's own height, so an upright picture is held inside it by its height too.
+const FRAME = `relative grid aspect-square w-full grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden ${FRAME_LINE}`;
 /** An After nobody has started making: dashed is "not there yet". The photo dimmed there read as the look being a dark picture. */
 const AFTER_TO_COME = 'relative block aspect-square w-full rounded border border-dashed border-control';
 const PICTURE_EDGE = 'rounded-[2px] outline outline-1 outline-[var(--border-strong)]';
@@ -140,7 +141,7 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
     if (!fadeIn || reducedMotion() || typeof host.current?.animate !== 'function') return;
     host.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.arrive, easing: EASE });
   }, [fadeIn]);
-  return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
+  return <div className="absolute inset-0 grid grid-rows-[minmax(0,1fr)] place-items-center" ref={host}>{children}</div>;
 }
 
 /** The swap token: one result replacing another in place. */

@@ -10,7 +10,7 @@ import { photoDecidedCounts } from '@/ui/projects/overview/photoDecided';
 import { partitionChangedDelivery, projectOverview, sortingIsNext, type ProjectOverviewInput } from '@/ui/projects/overview/projectOverview';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting } from '@/ui/projects/projectWaitingModel';
-import { catalogueStage, projectStatusBandFillsPrimary, projectStatusBandOffersExport } from './catalogueStage';
+import { catalogueHeaderLooksFills, catalogueStage, projectStatusBandFillsPrimary, projectStatusBandOffersExport } from './catalogueStage';
 
 const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id: `p${index.toString()}`, title: `IMG_${(4001 + index).toString()}.jpg`, width: 1000, height: 1000, layerCount: 1, thumbnail: null,
@@ -110,5 +110,23 @@ describe('catalogueStage: untouched todo photos vs changed-since-export', () => 
       expect(projectStatusBandFillsPrimary(stage)).toBe(false);
       expect(readyToExport).toHaveLength(0);
     }
+  });
+});
+
+describe('catalogueStage: photos added while others still need the person', () => {
+  const stageWith = (secondaryWaiting: Parameters<typeof catalogueStage>[0]['secondaryWaiting']) => catalogueStage({
+    photoCount: 12, importing: null, importResult: null, exportRun: null, cullWaiting: null, keptCount: 0, canChooseLook: true, delivery: null,
+    waiting: { jobId: 'j', label: '2 need a check', destination: { kind: 'review', jobId: 'j', section: 'checks' }, resumable: false } as unknown as NonNullable<Parameters<typeof catalogueStage>[0]['waiting']>,
+    secondaryWaiting, resultGrid: true, needYou: 2,
+  } as Parameters<typeof catalogueStage>[0]);
+  const added = { jobId: 'j', label: '6 new photos', destination: { kind: 'new-photos', photoIds: ['a', 'b', 'c', 'd', 'e', 'f'] }, resumable: false } as unknown as NonNullable<Parameters<typeof catalogueStage>[0]['secondaryWaiting']>;
+
+  it('offers the look for the added photos beside the checks, and no button when only checks are left', () => {
+    const both = stageWith(added), alone = stageWith(null);
+    expect(both.primary).toMatchObject({ kind: 'waiting', label: 'Apply to 6 New Photos', waiting: added });
+    expect(both.headline).toBe(alone.headline);
+    expect(projectStatusBandFillsPrimary(both)).toBe(true);
+    expect(catalogueHeaderLooksFills(both)).toBe(false);
+    expect(alone.primary).toBeUndefined();
   });
 });

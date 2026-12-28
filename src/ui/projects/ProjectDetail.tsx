@@ -4145,7 +4145,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
         titleOf={id => projectDocumentsById.get(id)?.title ?? id}
         onNotThisOne={id => { const ref = projectDocumentsById.get(id); return ref ? setAside.setAside(ref) : false; }}
-        onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
+        onPutBack={id => { const ref = projectDocumentsById.get(id); if (ref) setAside.putBack([ref]); }} onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
         returnFocus={resultWalk.opener} isReady={isResultReady} /></Suspense> : null}
       {setupDialog && projectsHome ? <projectsHome.ProjectSetupDialog mode={setupDialog} onClose={() => setSetupDialog(null)}
         onCreated={created => {

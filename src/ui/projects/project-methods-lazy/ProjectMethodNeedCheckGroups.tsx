@@ -50,7 +50,8 @@ import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projec
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
-import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, needCheckStoredReason, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { NEED_YOU_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';
+import { canPointCutoutFix, canShowNeedCheckProduct, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, needCheckStoredReason, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -138,7 +139,7 @@ const NEED_CHECK_CARD_MIN_WIDTH = 240;
 const NEED_CHECK_CARD_GAP_X = 8;
 const NEED_CHECK_CARD_GAP_Y = 16;
 const NEED_CHECK_CARD_ESTIMATED_HEIGHT = 340;
-/** A group's action row: two named actions, then More. */
+/** A group's action row: Show the Product where it helps, two named actions, then More. */
 const GROUP_ACTIONS_SHOWN = 2;
 const ENLARGE_FIXES: ReadonlySet<string> = new Set(['try-smaller-results', 'keep-own-size']);
 
@@ -333,6 +334,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly marginMarkSetDigest?: string | null;
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
+  /** Opens the window where the person shows the product, on the first photo of the group and on through the rest. */
+  readonly onShowProduct?: (row: ProjectMethodResultRow, among: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
   readonly onTrySmallerResults?: (ordinals: readonly number[]) => void;
   readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup, opener: HTMLButtonElement) => void;
@@ -773,6 +776,7 @@ export function ProjectMethodNeedCheckGroups({
   marginMarkSetDigest,
   onLeaveOutMarginText,
   onFindLargerOriginals,
+  onShowProduct,
   onKeepOwnSize,
   onTrySmallerResults,
   onTeachStep,
@@ -1749,7 +1753,14 @@ export function ProjectMethodNeedCheckGroups({
         const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         // Every named group action in its usual order. The first two show as buttons; the rest wait in More.
         const offersStorageRelease = group.kind === 'storage-full' && !!storageRelease && storageRelease.bytes > 0 && storageRelease.runs > 0;
+        // A product cut off by the photo's edge stays cut off however it is shown.
+        const showable = terminal && onShowProduct && group.kind !== 'cropped-at-edge' ? group.rows.filter(canShowNeedCheckProduct) : [];
+        const firstShown = showable[0];
         const actions: GroupAction[] = [
+          ...(firstShown ? [{
+            key: 'show-product', action: 'show-product', label: NEED_YOU_COPY.showProduct, title: NEED_YOU_COPY.showProductTitle(showable.length), disabled: busy,
+            run: () => { onShowProduct?.(firstShown, showable); },
+          }] : []),
           // Freeing room is the fix for this group, so it comes before Leave Out and Use the Originals.
           ...(offersStorageRelease ? [{
             key: 'free-stopped-runs', action: 'free-stopped-runs', title: RELEASE_COPY.freeHelp,
@@ -1813,8 +1824,9 @@ export function ProjectMethodNeedCheckGroups({
         if (group.kind === 'would-enlarge') {
           actions.sort((a, b) => Number(ENLARGE_FIXES.has(b.key)) - Number(ENLARGE_FIXES.has(a.key)));
         }
-        const shownActions = actions.slice(0, GROUP_ACTIONS_SHOWN);
-        const moreActions = actions.slice(GROUP_ACTIONS_SHOWN);
+        const shownCount = GROUP_ACTIONS_SHOWN + Number(firstShown !== undefined);
+        const shownActions = actions.slice(0, shownCount);
+        const moreActions = actions.slice(shownCount);
         const moreTrigger = () => [...queue.current?.querySelectorAll<HTMLButtonElement>('[data-project-method-group-more]') ?? []]
           .find(trigger => trigger.dataset.projectMethodGroupMore === group.groupKey) ?? null;
 

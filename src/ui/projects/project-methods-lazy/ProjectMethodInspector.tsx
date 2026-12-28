@@ -6,7 +6,7 @@ import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/
 import { ProjectMethodInspectorReferencePair, ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { ArrowLeft, ChevronLeft, ChevronRight, CircleMinus } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleMinus, Undo2 } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -26,12 +26,23 @@ import { compareWithReference, measureResult, referenceDifferenceLine } from './
  */
 export type ProjectMethodInspectorPrefetch = (ordinals: readonly number[]) => void;
 
+/** What the inspector draws from. Review's rasters are one; the look-through brings its own, which can show a photo at once. */
+export interface InspectorPictures extends Pick<ProjectMethodReviewRasters, 'subscribe' | 'snapshot' | 'matches' | 'release'> {
+  readonly inspect: (ordinal: number) => Promise<InspectorPicture | undefined>;
+  /** What is here already: the full result, or its small draft on the same plane until the full one has come. */
+  readonly now?: (ordinal: number) => { readonly inspection?: InspectorPicture; readonly glance?: InspectorViewportCandidate };
+  readonly glance?: (ordinal: number) => Promise<InspectorViewportCandidate | null>;
+}
+type InspectorPicture = Pick<ProjectMethodInspection, 'jobId' | 'ordinal'> & {
+  readonly result: Extract<ProjectMethodInspection['result'], { kind: 'needs-check' }> | { readonly kind: 'full'; readonly record: { readonly candidate: InspectorViewportCandidate } };
+};
+
 interface InspectorProps {
   readonly jobId: string;
   readonly plan?: AutomationJobPlan;
   readonly ordinal: number;
   readonly title: string;
-  readonly rasters: ProjectMethodReviewRasters | null;
+  readonly rasters: InspectorPictures | null;
   readonly refresh: unknown;
   readonly ready: boolean;
   readonly previous?: () => void;
@@ -39,6 +50,10 @@ interface InspectorProps {
   readonly held?: boolean;
   readonly holdDisabled?: boolean;
   readonly onHold?: (ordinal: number) => void;
+  /** Takes the last decision back; without it there is no Undo button. */
+  readonly undo?: () => void;
+  /** 100% when omitted. */
+  readonly opensIn?: InspectorMode;
   readonly keepDisabled?: boolean;
   readonly keeping?: boolean;
   readonly onKeep?: (ordinal: number) => void;
@@ -106,7 +121,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled: keepUnavailable = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
-    reference = null, labels, position, onShown, keyHelp = false, notice = null,
+    reference = null, labels, position, onShown, keyHelp = false, notice = null, undo, opensIn = 'actual',
   } = props;
   const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -130,7 +145,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const keepHeld = useHeldAfterSwap(`keep-after-${seen.movedOn}`);
   const keepDisabled = keepUnavailable || keepHeld;
   // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
-  const [mode, setMode] = useState<InspectorMode>('actual');
+  const [mode, setMode] = useState<InspectorMode>(opensIn);
   const [side, setSide] = useState<InspectorSide>('after');
   const [splitShare, setSplitShare] = useState(0.5);
   const beginBeforePeek = useBeforeKeyPeek();
@@ -259,7 +274,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
             if (!onHold || holdDisabled) return;
             event.preventDefault();
             event.stopPropagation();
-            hold();
+            // Held down, H would set photo after photo aside.
+            if (!event.repeat) hold();
             return;
           }
           if ((key === 'g' && !guides) || (key === 'a' && !onAutoAdvance) || (key === 'e' && (!onOpenInEditor || !editorButton.current))
@@ -302,6 +318,11 @@ export function ProjectMethodInspector(props: InspectorProps) {
           </div>
           <div className="flex justify-center" ref={setControlsSlot} />
           <div className="flex min-w-0 items-center justify-end gap-1">
+            {undo ? <Tooltip content={COPY.undoTip} side="bottom">
+              <button onClick={undo} aria-label={COPY.undo} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
+                <Undo2 aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip> : null}
             {/* Hold, Previous, Next and Keep refuse a press while they cannot act but stay focusable: natively disabled, the one just clicked would drop focus to the page and the dialog's keys would stop. */}
             {onHold ? <button {...busyRefusal(holdDisabled, hold)} aria-pressed={held} className={PROJECT_TOOLBAR_GHOST} type="button">{held ? <CircleMinus aria-hidden="true" className="h-3.5 w-3.5" /> : null}{held ? labels?.held ?? COPY.held : labels?.hold ?? COPY.hold}</button> : null}
             {onHold && onAutoAdvance ? <Tooltip content={COPY.autoAdvanceTip} side="bottom">
@@ -358,13 +379,15 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   readonly splitShare: number;
   readonly onSplitShare: (share: number) => void;
 }) {
-  const [load, setLoad] = useState<ProjectMethodInspection | null | undefined>(undefined);
+  const [load, setLoad] = useState<InspectorPicture | null | undefined>(() => rasters?.now?.(ordinal).inspection);
+  const [glance, setGlance] = useState<InspectorViewportCandidate | null | undefined>(() => rasters?.now?.(ordinal).glance);
   useEffect(() => {
     let active = true;
     if (!rasters) {
       if (!keeping) setLoad(null);
       return;
     }
+    void rasters.glance?.(ordinal).then(value => { if (active) setGlance(value); });
     void rasters.inspect(ordinal).then(value => {
       if (active) setLoad(value?.jobId === jobId && value.ordinal === ordinal ? value : null);
     }).catch(() => { if (active) setLoad(null); });
@@ -386,6 +409,14 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   useEffect(() => {
     if (full) shownRef.current?.(ordinal, 'full-size');
   }, [ordinal, full]);
+  // The small draft stands on the plane of the result, so the result sharpens where it is. It has no Before of its own.
+  const glanced = !drawsDraft && !result && side === 'after' ? glance : null;
+  const glancing = Boolean(glanced);
+  // A failed full-size check is what the person sees of this photo, so it can be decided too.
+  const saysWhy = !drawsDraft && result?.kind === 'needs-check';
+  useEffect(() => {
+    if (glancing || saysWhy) shownRef.current?.(ordinal, 'draft');
+  }, [ordinal, glancing, saysWhy]);
   // The draft view reads its own pixels; only a caller that asked is told what they were.
   const read: ProjectMethodInspectorDraftReader | undefined = onShown && readDraft ? async at => {
     const value = await readDraft(at);
@@ -394,8 +425,11 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   } : readDraft;
   if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
     controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} splitShare={splitShare} onSplitShare={onSplitShare} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
-  if (!result) return <p className="wait-quiet p-4 text-[13px]" role="status">{COPY.loading}</p>;
-  if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
+  const controls = controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={mode} side={side} onMode={onMode} onSide={onSide}
+    reference={reference ? { disabledReason: reference.disabledReason } : null} />, controlsSlot) : null;
+  const picture = result?.kind === 'full' ? result.record.candidate : glanced;
+  if (!result && !picture) return <>{rasters?.now ? controls : null}<p className="wait-quiet min-h-0 flex-1 p-4 text-[13px]" role="status">{COPY.loading}</p></>;
+  if (result?.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
     subjectRoute: result.receipt.subject?.route,
     capability: {
       failedCapability: result.receipt.failedCapability,
@@ -403,12 +437,11 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
       capabilityMeasurements: result.receipt.capabilityMeasurements,
     },
   })}</p>;
-  const controls = controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={mode} side={side} onMode={onMode} onSide={onSide}
-    reference={reference ? { disabledReason: reference.disabledReason } : null} />, controlsSlot) : null;
+  if (!picture) return null;
   if (side === 'reference' && reference) {
     const pinned = reference.load?.candidate;
     if (!pinned) return <>{controls}<p className="wait-quiet p-4 text-[13px]" role="status">{COPY.referenceLoading}</p></>;
-    const current = result.record.candidate;
+    const current = picture;
     const pair = reference.swapped
       ? { left: current, right: pinned, leftLabel: COPY.thisSide, rightLabel: COPY.referenceSide }
       : { left: pinned, right: current, leftLabel: COPY.referenceSide, rightLabel: COPY.thisSide };
@@ -420,7 +453,8 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   }
   return <>
     {controls}
-    <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} onSplitShare={onSplitShare} side={side} splitShare={splitShare} />
+    <ProjectMethodInspectorViewport candidate={picture} centerOnProduct guides={guides} mode={mode} onSplitShare={onSplitShare} side={side} splitShare={splitShare} />
+    {result ? null : <p className="wait-quiet pointer-events-none absolute bottom-12 left-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm" data-inspector-draft role="status">{COPY.loading}</p>}
   </>;
 }
 

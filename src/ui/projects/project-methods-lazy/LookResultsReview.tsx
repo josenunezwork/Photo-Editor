@@ -780,7 +780,7 @@ function stepReadyCard(
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
     || event.nativeEvent.isComposing || !(event.target instanceof Element)
     || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
-  const key = event.key.toLowerCase();
+  const key = event.key === 'ArrowRight' ? 'j' : event.key === 'ArrowLeft' ? 'k' : event.key.toLowerCase();
   if (key !== 'j' && key !== 'k' && key !== 'home' && key !== 'end'
     && !(key === 'h' && onHold)
     && !(key === 'enter' && onInspect) && !(key === 'x' && onFix)) return;
@@ -2833,6 +2833,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
             return { id: item.documentRefId, title: ref?.title ?? item.documentRefId, width, height };
           }));
         }}
+        onShowProduct={staleLook ? undefined : showProduct.open}
         onKeepOwnSize={ordinals => void resolveGroup('keep-size', ordinals)}
         onTrySmallerResults={ordinals => void resolveGroup('smaller-result', ordinals)}
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}

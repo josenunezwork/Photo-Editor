@@ -7,6 +7,7 @@ const KEYS: readonly ResultWalkKey[] = [
   { cap: '←', does: 'Back' },
   { cap: 'Enter', does: 'Keep' },
   { cap: 'H', does: 'Set Aside' },
+  { cap: '⌘Z', does: 'Undo' },
   { cap: 'B', does: 'Before' },
   { cap: 'Esc', does: 'Close' },
 ];
@@ -17,6 +18,9 @@ export const RESULT_WALK_COPY = {
   setAside: 'Set aside',
   spotCheck: (index: number, total: number) => `Spot check ${index} of ${total}`,
   ofRest: (index: number, total: number) => `${index} of ${total}`,
+  notKept: (title: string, reason: string) => `${title} was not kept, and is back here. ${reason}`,
+  stillKept: (title: string) => `${title} could not be taken back, so it stays kept. Open Review to undo it.`,
+  notPutBack: (title: string) => `${title} could not be put back. It is still set aside.`,
   keys: KEYS,
   help: KEYS.map(key => `${key.cap} ${key.does}`).join(' · '),
 } as const;

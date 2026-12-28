@@ -1014,7 +1014,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Try another result size for these photos, or open in the editor.',
   },
   'busy-background': {
-    title: 'Background is too busy',
+    title: 'Busy background',
     fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
   },
   'low-contrast': {
