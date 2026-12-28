@@ -1,7 +1,7 @@
 /**
  * How cleanly the app takes things out, on the device and without a picture engine. By hand:
  *
- *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new|sealed|careless-sealed] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
+ *   npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new|sealed|careless-sealed|rough-sealed] [--strict] [--only 3,17] [--pictures FOLDER] [--large --url http://127.0.0.1:5173/]
  *
  * `--large`: as for a person who has downloaded the large fill model; the dev server has to run.
  *
@@ -30,14 +30,27 @@ function bestOf({ truth, damaged }: Scene, result: HandPhoto, hole: Uint8Array):
   return { ...truth, data };
 }
 
+/** Whether a person would see that something was taken off the thing beside it. */
+function isNeighborHurt({ damaged, kept, mark }: Scene, result: HandPhoto, whole: Uint8Array): boolean {
+  let all = 0, hurt = 0;
+  kept?.forEach((hides, p) => {
+    if (hides < 0.9 || mark[p]! > 0.004 || whole[p]) return;
+    all += 1;
+    if ([0, 1, 2].some((c) => Math.abs(result.data[p * 4 + c]! - damaged.data[p * 4 + c]!) > 12)) hurt += 1;
+  });
+  return hurt > 0.01 * all;
+}
+
 interface Outcome { readonly n: number; readonly one: RemoveCase; readonly verdict: 'right' | 'wrong' | 'stopped'; readonly how: string; readonly faults: Faults | null; readonly over: readonly string[]; readonly ms: number }
 
 async function run(n: number, one: RemoveCase, pictures: string | null): Promise<Outcome> {
   const scene = await sceneOf(one, n), { hole, box } = roughMark(scene, n), start = performance.now();
   const done = await takeOut(one, scene, hole, n);
   const checkOutside = one.thing === 'cable' || one.thing === 'scratch' || one.thing === 'dust';
-  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(one.leaves ? bestOf(scene, done.photo, hole) : scene.truth, done.photo, hole, box, checkOutside);
-  const over = faults ? (Object.keys(BAR) as (keyof Faults)[]).filter((key) => Math.abs(faults[key]) > BAR[key]) : [];
+  const isStrict = args.includes('--strict') || one.half === 'rough-sealed', { leftOut: _, ...all } = scene, whole = isStrict ? roughMark(all, n) : { hole, box };
+  const ms = Math.round(performance.now() - start), faults = done.photo && faultsOf(one.leaves && !isStrict ? bestOf(scene, done.photo, hole) : scene.truth, done.photo, whole.hole, whole.box, checkOutside);
+  const over: string[] = faults ? (Object.keys(BAR) as (keyof Faults)[]).filter((key) => Math.abs(faults[key]) > BAR[key]) : [];
+  if (done.photo && isNeighborHurt(scene, done.photo, whole.hole)) over.push('neighbor');
   if (pictures) await picture(join(pictures, `${String(n).padStart(2, '0')}.jpg`), scene, done.photo ?? scene.damaged, hole, box);
   return { n, one, verdict: !faults ? 'stopped' : over.length ? 'wrong' : 'right', how: done.how, faults, over, ms };
 }
