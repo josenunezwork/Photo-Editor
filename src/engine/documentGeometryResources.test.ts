@@ -339,6 +339,17 @@ describe('agentDocumentGeometryResources', () => {
       },
     );
 
+    it('finds a mask the same whatever its alpha, and another one by a single value', () => {
+      const { plan, bundle } = fixture();
+      const changed = (channel: number) => {
+        const other = fixture().bundle;
+        other.entries[0]!.mask!.data[4 + channel] = 77;
+        return other;
+      };
+      expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, changed(3), 4096)).toBe(true);
+      expect(agentDocumentGeometryResourceBundlesEqual(plan, bundle, changed(0), 4096)).toBe(false);
+    });
+
     it('rejects missing, extra, mismatched, duplicate, and over-budget bundles before transforming', () => {
       const { plan, bundle } = fixture();
       expect(() => normalizeAgentDocumentGeometryResourceBundle(plan, { ...bundle, entries: bundle.entries.slice(1) }, 4096)).toThrow();
