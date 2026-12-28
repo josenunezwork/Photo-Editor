@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { MARK_REMOVAL_LAYER_NAME } from '@/lib/layer/photoPatch';
+import { isTextMovedByHand, markTextMovedByHand } from '@/lib/text/readableInk';
+import { readableTextOf, refitReadableText } from '@/lib/text/readableText';
+import { readCalmMap, withFindings } from '@/lib/text/wordsOnPhoto/calmMap';
 import { createBlankDocument, type Document } from '@/model/Document';
-import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createTextContent, type LayerStyle } from '@/model/Layer';
 
+import { restyleWordsForAnotherSize } from './groundRoom';
 import { documentInAnotherSize, planAnotherSize, type GroundFit } from './sameInAnotherSize';
 import { isSameIn, linkHavingGiven, linkToGive, linkWithNews, newsFor, type SizeInHand } from './sizeNews';
 
@@ -105,6 +109,78 @@ describe('the same picture in another size', () => {
     const whole = inSize(1080, 1080, 'whole', photo);
     expect([whole.box.photo, whole.plan.needsFill]).toEqual([{ x: 0, y: 180, w: 1080, h: 720 }, true]);
     expect(inSize(1080, 1080, 'cover', photo).plan.needsFill).toBe(false);
+  });
+
+  it('moves auto-placed words off a face onto calm ground with photo-tinted shade, while keeping hand-moved words in place', () => {
+    const autoWords = { ...part('auto-words', 420, 380, 560, 180), text: { ...createTextContent(1500, 1000), color: '#ffffff', content: 'AUTUMN' } };
+    const photo = { ...createBlankDocument(1500, 1000, 'Portrait'), layers: [part('photo', 0, 0, 1500, 1000), autoWords] };
+    // Warm terracotta photo with a face occupying the center-right.
+    const w = 120, h = 80;
+    const data = Uint8Array.from({ length: w * h * 4 }, (_, at) => {
+      const ch = at % 4;
+      if (ch === 3) return 255;
+      const px = (at >> 2) % w;
+      // Add light-dark speckles on the left so a soft shade is needed behind white letters.
+      const speck = px < 50 && ((at >> 2) % 3 === 0) ? 45 : 0;
+      return ch === 0 ? Math.min(255, 165 + speck) : ch === 1 ? Math.min(255, 110 + speck) : Math.min(255, 92 + speck);
+    });
+    const face = { x: 650, y: 180, w: 420, h: 520 };
+    const calm = withFindings(readCalmMap({ width: w, height: h, data }, photo), { faces: [face] });
+    const look = { width: w, height: h, data, front: null, edge: null, calm };
+
+    const plan = planAnotherSize(photo, { width: 1600, height: 600 }, 'cover', layerDocumentBounds, look, face);
+    const styled = restyleWordsForAnotherSize(documentInAnotherSize(photo, { width: 1600, height: 600 }, plan), plan.maps, plan.ground, calm);
+    const placedLayer = styled.layers[1]!;
+    const placedBox = layerDocumentBounds(placedLayer);
+    const photoMap = plan.maps.get('photo')!;
+    const faceInBanner = { x: face.x * photoMap.a + photoMap.e, y: face.y * photoMap.d + photoMap.f, w: face.w * photoMap.a, h: face.h * photoMap.d };
+    const overlapsFace = placedBox.x < faceInBanner.x + faceInBanner.w && placedBox.x + placedBox.w > faceInBanner.x
+      && placedBox.y < faceInBanner.y + faceInBanner.h && placedBox.y + placedBox.h > faceInBanner.y;
+    expect(overlapsFace).toBe(false);
+    const readable = readableTextOf(placedLayer.styles);
+    if (readable) expect(readable.color).toMatch(/^#[0-9a-f]{6}$/i);
+
+    // Words moved by hand keep their relative place instead of relocating across the banner, and revert on Undo.
+    const handWords = { ...part('hand-words', 560, 420, 400, 140), text: { ...createTextContent(1500, 1000), color: '#ffffff', content: 'FIXED' } };
+    markTextMovedByHand(handWords.id, { x: 100, y: 100 });
+    expect(isTextMovedByHand(handWords.id, handWords.offset)).toBe(true);
+    expect(isTextMovedByHand(handWords.id, { x: 100, y: 100 })).toBe(false);
+    const handDoc = { ...createBlankDocument(1500, 1000, 'Hand'), layers: [part('photo', 0, 0, 1500, 1000), handWords] };
+    const handPlan = planAnotherSize(handDoc, { width: 1600, height: 600 }, 'cover', layerDocumentBounds, look, face);
+    const handBox = layerDocumentBounds(documentInAnotherSize(handDoc, { width: 1600, height: 600 }, handPlan).layers[1]!);
+    expect(Math.abs((handBox.x + handBox.w / 2) / 1600 - (560 + 200) / 1500)).toBeLessThan(0.12);
+
+    // Sibling text layers inside a group receive one coherent ink; masked text skips color changes.
+    const group = createGroupLayer({ id: 'words-group', name: 'Words', width: 1500, height: 1000 });
+    const title = { ...part('g-title', 60, 60, 400, 90), parentId: group.id, text: { ...createTextContent(1500, 1000), color: '#ffffff', content: 'TITLE' } };
+    const sub = { ...part('g-sub', 60, 160, 320, 50), parentId: group.id, text: { ...createTextContent(1500, 1000), color: '#ffffff', content: 'Subtitle' } };
+    const masked = { ...part('masked-text', 60, 300, 320, 60), hasMask: true, text: { ...createTextContent(1500, 1000), color: '#ffffff', content: 'MASKED' } };
+    const lightData = Uint8Array.from({ length: w * h * 4 }, (_, at) => (at % 4 === 3 ? 255 : 242));
+    const lightCalm = readCalmMap({ width: w, height: h, data: lightData }, photo);
+    const groupedDoc = { ...createBlankDocument(1500, 1000, 'Group'), layers: [part('photo', 0, 0, 1500, 1000), group, title, sub, masked] };
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    const restyled = restyleWordsForAnotherSize(
+      groupedDoc,
+      new Map([['photo', identity], ['g-title', identity], ['g-sub', identity], ['masked-text', identity]]),
+      new Set(['photo']),
+      lightCalm,
+    );
+    expect(restyled.layers[2]!.text!.color).toBe(restyled.layers[3]!.text!.color);
+    expect(restyled.layers[2]!.text!.color).not.toBe('#ffffff');
+    expect(restyled.layers[4]!.text!.color).toBe('#ffffff');
+  });
+
+  it('refits legacy 2-style readable shadows when saved text color or size changes', () => {
+    const before = { color: '#ffffff', fontSize: 100 };
+    const legacyStyles: LayerStyle[] = [
+      { id: 's1', type: 'outer-glow', enabled: true, params: { color: '#000000', opacity: 0.45, size: 24, readable: 50 } },
+      { id: 's2', type: 'drop-shadow', enabled: true, params: { color: '#000000', opacity: 0.5, distance: 2, angle: 90, size: 14, readable: 50 } },
+    ];
+    const refitted = refitReadableText(legacyStyles, before, { color: '#000000', fontSize: 200 }, 1);
+    expect(refitted[0]!.params.color).toBe('#ffffff');
+    expect(refitted[1]!.params.color).toBe('#ffffff');
+    expect(refitted[0]!.params.size).toBe(48);
+    expect(refitted[1]!.params.size).toBe(29);
   });
 });
 

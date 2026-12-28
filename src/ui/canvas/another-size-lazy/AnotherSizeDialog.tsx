@@ -44,9 +44,10 @@ const FACE_WAIT_MS = 1500;
 interface Preview { readonly url: string; readonly fill: Rgb | null; readonly place: string }
 
 function previewPlace(picture: PictureInHand, size: FrameSize, fit: GroundFit): string {
-  if (fit !== 'cover') return '0.5000';
-  const share = placementShare(picture, size, fit).toFixed(4);
-  return picture.look && picture.keep ? `${share}|k` : share;
+  const share = fit === 'cover' ? placementShare(picture, size, fit).toFixed(4) : '0.5000';
+  const calm = picture.look?.calm;
+  const flags = `${fit === 'cover' && picture.look && picture.keep ? '|k' : ''}${calm?.hasFindings ? '|s' : ''}${calm?.faces || calm?.people ? '|f' : ''}`;
+  return `${share}${flags}`;
 }
 
 /** The picture as it will be, drawn small. The layout is all proportions, so a small canvas shows the large one. */

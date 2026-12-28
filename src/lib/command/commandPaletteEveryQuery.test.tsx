@@ -119,6 +119,14 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['add labels', 'Layer > Add Badge'],
   ['rezie', 'Image > Image Size'],
   ['invery', 'Image > Invert'],
+  ['save look', 'Looks > Save Look'],
+  ['my looks', 'Looks > Browse Looks'],
+  ['proof', 'File > Print'],
+  ['draw line', 'Tool Options > Draw Line'],
+  ['replace photo', 'File > Replace Contents'],
+  ['swap photo', 'File > Replace Contents'],
+  ['add layer', 'Layer > New Layer'],
+  ['whiten teeth', 'Tools > Dodge / Burn'],
 ];
 
 describe('sixty things a person types into Search Commands', () => {

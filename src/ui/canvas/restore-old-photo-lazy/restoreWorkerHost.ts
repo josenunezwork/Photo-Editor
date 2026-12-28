@@ -1,8 +1,7 @@
 import type { OldPhoto } from '@/lib/restoreOldPhoto/restoreTypes';
-import type { FoundFold } from '@/tools/paint/healAlong';
 
 import RestoreOldPhotoWorker from './restoreOldPhoto.worker?worker';
-import type { MendedFolds, RestoreFoldRequest, RestoreNamedFoldsRequest, RestoreWorkerRequest, RestoreWorkerResponse } from './restoreWorkerProtocol';
+import type { MendedFolds, RestoreNamedFoldsRequest, RestoreWorkerRequest, RestoreWorkerResponse } from './restoreWorkerProtocol';
 
 /** Reads the photo in a worker of its own; ending the worker stops it. Null when stopped, and it rejects when the work failed. */
 export function readOldPhotoInWorker(request: RestoreWorkerRequest, signal: AbortSignal, onProgress: (share: number) => void): Promise<OldPhoto | null> {
@@ -29,7 +28,7 @@ export function readOldPhotoInWorker(request: RestoreWorkerRequest, signal: Abor
 }
 
 /** One question to a worker of its own, which ends with the answer; null when it was stopped or failed. */
-function askOnce<T>(request: RestoreFoldRequest | RestoreNamedFoldsRequest, signal: AbortSignal, read: (answer: RestoreWorkerResponse) => T | null): Promise<T | null> {
+function askOnce<T>(request: RestoreNamedFoldsRequest, signal: AbortSignal, read: (answer: RestoreWorkerResponse) => T | null): Promise<T | null> {
   if (signal.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const worker = new RestoreOldPhotoWorker();
@@ -50,10 +49,6 @@ function askOnce<T>(request: RestoreFoldRequest | RestoreNamedFoldsRequest, sign
     try { worker.postMessage(request, [request.pixels]); } catch { finish(null); }
   });
 }
-
-/** Detects a paper fold or scratch along `way` in the existing `restoreOldPhoto.worker`. */
-export const findFoldInWorker = (request: RestoreFoldRequest, signal: AbortSignal): Promise<FoundFold | null> =>
-  askOnce(request, signal, (answer) => (answer.kind === 'folded' ? answer.fold : null));
 
 /** Mends the scratches and folds that lie in a box, and nothing else of the print. */
 export const mendNamedFoldsInWorker = (request: RestoreNamedFoldsRequest, signal: AbortSignal): Promise<MendedFolds | null> =>

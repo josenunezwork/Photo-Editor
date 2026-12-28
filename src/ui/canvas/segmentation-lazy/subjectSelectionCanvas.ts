@@ -82,6 +82,9 @@ let pickSamples = 0;
 /** Nobody reads this: it ends a preparation. */
 const LOST = 'The photo changed while it was prepared.';
 
+/** A photo comes to the front a moment before its pixels are back from the device's store; to read them before that throws. */
+const isLoaded = (document: Document, renderer: Compositor): boolean => !document.layers.some(layer => renderer.resources.isLayerResourcePaged?.(layer.id));
+
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
   /** The photo is being prepared before anybody asked: what is read for it shows nothing, so the canvas is not drawn again. */
   let warming = false;
@@ -98,7 +101,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
   const outOfPicture = (): 'review' => { notify(SUBJECT_SELECTION_COPY.noSubject); return 'review'; };
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
-    if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
+    if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine || !isLoaded(document, renderer)) return null;
     let publicationToken = publicationTokens.get(state.history);
     if (!publicationToken) { publicationToken = {}; publicationTokens.set(state.history, publicationToken); }
     const photo = photoToRead(document, renderer).document;
@@ -399,12 +402,14 @@ const MOST_PIXELS = 40_000_000;
 export function createCanvasSubjectSelectionController(readRenderer: () => Compositor | null,
   ports: () => { editIsActive(): boolean; canWarm(): boolean; notify(message: string): void; markDirty(): void }) {
   let selecting = false;
+  const frontIsLoaded = () => { const { document } = useEditorStore.getState(), renderer = readRenderer(); return !document || !renderer || isLoaded(document, renderer); };
   const service = createCanvasSubjectSelection(readRenderer, () => ports().editIsActive(), message => ports().notify(message), () => ports().markDirty());
   const ahead = startPhotoHeadStart({
-    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && !isBackgroundDraftUnderWay() && ports().canWarm(),
+    canRun: () => !selecting && headStartAllowed() && !saveIsWaiting() && !isBackgroundDraftUnderWay() && ports().canWarm() && frontIsLoaded(),
     version: () => {
       const document = useEditorStore.getState().document, renderer = readRenderer();
-      return document && renderer && document.width * document.height <= MOST_PIXELS ? subjectPhotoContentKey(photoToRead(document, renderer).document, renderer) : null;
+      if (!document || !renderer || document.width * document.height > MOST_PIXELS) return null;
+      return subjectPhotoContentKey(isLoaded(document, renderer) ? photoToRead(document, renderer).document : document, renderer);
     },
     prepare: service.prepare,
   });

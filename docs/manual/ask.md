@@ -16,6 +16,7 @@ page. If you do not want it with every photo, turn off **Show Ask when a photo o
    you do not want goes away with the **×** beside its name. This also works after a button Ask has shown you: "no, to
    the right", "half of that", "back to how it was". Saying "change it back" or "I liked it before" drops an open draft
    or undoes the last step, while "too much" lowers a step's strength by half.
+   "Put the stranger back" or "undo the flip" finds that step by its name; if later steps have to go too, Ask names them and waits for **Go Back**.
 4. **Keep it or drop it.** **Keep**, or Enter in the empty box, makes it part of the photo. **Discard** drops it, and
    **Bring Back** fetches it once more.
 
@@ -36,12 +37,12 @@ moods.
 | --- | --- |
 | Everything at once | "make it better", "fix the lighting", "fix the colors" |
 | Light | "brighter", "less contrast", "open the shadows", "recover the highlights" |
-| Color | "warmer", "too yellow", "less saturated", "black and white", "teal and orange" |
+| Color | "warmer", "too yellow", "it's greenish", "hazy and blue", "less saturated", "black and white", "teal and orange" |
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
 | One color kept | "black and white but keep the red" |
 | Finish | "vignette", "film grain", "glow", "sharper", "reduce the noise", "remove the JPEG squares" |
-| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "resize it to 1200 wide" |
+| Shape and size | "crop to a square", "crop to 4:5", "rotate it 3 degrees", "straighten the walls", "resize it to 1200 wide" |
 | A selection | "select the sky", "select everything but the dog", "select the mug" |
 | A page or a sign | "make the page flat", "straighten the receipt" |
 | Background | "white background", "remove the background", "white background, square, 10% margin", "blur the background" |
@@ -115,7 +116,7 @@ To carry over a change you just kept to other photos, use **Apply to Other Photo
 Without a model and without sending anything, say "take out the stain", "remove the scratch on the wall", "the bag has a gray patch", "her face is too dark" or "the shoe has no shadow". Ask
 draws a thin line around each place it could be and gives it a number. Click the right one, or press its number: each click is
 one step in History, and **Smaller**, **Larger** and **Undo** stand beside it. A shadow falls
-away from the bright side of the thing; if that is wrong, choose where the light comes from. Esc takes the numbers away. If a
+away from the bright side of the thing; if that is wrong, choose where the light comes from. If the thing already has a shadow, Ask says so before changing anything and offers **Make It Stronger** (deepening that shadow on the same side) or **Add One Anyway**. Esc takes the numbers away. If a
 stain has no number, click the stain itself. For anything else, choose the brush that Ask offers under your words.
 
 ## When Ask cannot do it
@@ -128,6 +129,7 @@ Ask tells you when it cannot do something, and does not do something else instea
   **Gaussian Blur 40 px**. What the tool cannot take is said above its button.
   You can also say what bothers you, "I look tired here", or ask for the way, "how do I save this for my sister".
   When two or three tools could be meant, Ask shows them side by side, the likeliest first.
+  A collage, a calendar, a film or the same photo in another size has a window of its own; Ask shows the button that opens it.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
   In a message with several wishes Ask does the others first and asks "Where is the marble? Tap it.": one tap on the
@@ -147,7 +149,7 @@ me".
 
 ## Your earlier requests
 
-Earlier requests stand above the box with what became of them: Kept, Draft or Discarded. **Ask Again** puts the words
+Earlier requests stand above the box with what became of them: Kept, Draft or Discarded, and Done for what a button, a window or a click did. **Ask Again** puts the words
 back into the box. The Up arrow in an empty box does the same with your last request. **Clear Steps** tidies the list;
 kept changes stay in the photo. In a project, the words are still there the next time you open the photo.
 

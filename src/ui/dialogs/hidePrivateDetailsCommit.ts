@@ -18,6 +18,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { expandedLayerTreeIds, removeLayerForest } from '@/state/layerStateHelpers';
 import { paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { FinderDownload, FinderUse, PressedPicture, PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
@@ -157,6 +158,67 @@ function drawCover(bridge: Painter, cover: Layer, { unionRect, tiles }: Rendered
   ));
 }
 
+/** One dropped layer behind Cleaned Page, with the GPU copies Undo restores. */
+interface DroppedLayerBackup {
+  readonly layer: Layer;
+  readonly layerBackup: string | null;
+  readonly maskBackup: string | null;
+  readonly bytes: number;
+}
+
+function restoreDroppedLayers(bridge: LayerResourceBridge, backups: readonly DroppedLayerBackup[]): void {
+  for (const backup of backups) {
+    if (backup.layerBackup) {
+      bridge.replaceLayer(backup.layerBackup, backup.layer.id, backup.maskBackup ?? undefined);
+    } else if (backup.maskBackup) {
+      bridge.createMask(backup.layer, 1);
+      bridge.replaceMask(backup.maskBackup, backup.layer.id);
+    }
+  }
+}
+
+/**
+ * Top-level hidden layer roots strictly below a visible full-canvas `Cleaned Page` layer.
+ * Only these raw source layers hidden by Clean Up a Page are dropped on destructive redaction —
+ * unrelated hidden layers in the document or above Cleaned Page are left untouched.
+ */
+export function cleanedPageHiddenSourceRootIds(doc: EditorDocument): readonly string[] {
+  let cleanedIndex = -1;
+  for (let index = doc.layers.length - 1; index >= 0; index -= 1) {
+    const layer = doc.layers[index]!;
+    if (
+      layer.id.startsWith('cleaned-page-')
+      && layer.type === 'raster'
+      && layer.visible
+      && layer.parentId === null
+      && !layer.clipToBelow
+      && layer.opacity >= 0.99
+      && layer.blendMode === 'normal'
+      && !layer.hasMask
+      && !layer.rotation
+      && !layer.quad
+      && layer.offset.x <= 0
+      && layer.offset.y <= 0
+      && layer.offset.x + layer.size.w >= doc.width
+      && layer.offset.y + layer.size.h >= doc.height
+    ) {
+      cleanedIndex = index;
+      break;
+    }
+  }
+  if (cleanedIndex <= 0) return [];
+  const topLevelBelow = doc.layers.slice(0, cleanedIndex).filter((layer) => layer.parentId === null);
+  const rootIds: string[] = [];
+  for (let i = 0; i < topLevelBelow.length; i += 1) {
+    const layer = topLevelBelow[i]!;
+    if (layer.visible) continue;
+    const nextVisible = topLevelBelow.slice(i + 1).find((sibling) => sibling.visible);
+    if (nextVisible?.clipToBelow) continue;
+    rootIds.push(layer.id);
+  }
+  return rootIds;
+}
+
 /**
  * Puts one layer, "Hidden details", over the document, as one step of Undo. With `clearBelow` nothing of what it hides is
  * left in the layers under it, so no file made of the document holds it. Stopped or failed, it changes nothing.
@@ -201,23 +263,58 @@ export async function commitHiddenDetailsToDocument(options: {
     offset: { x: unionRect.x, y: unionRect.y },
   });
 
+  const dropRootIds = clearBelow ? cleanedPageHiddenSourceRootIds(doc) : [];
+  const droppedIds = dropRootIds.length > 0 ? expandedLayerTreeIds(doc, dropRootIds) : new Set<string>();
+  const droppedLayers = droppedIds.size > 0 ? doc.layers.filter((layer) => droppedIds.has(layer.id)) : [];
+  const droppedEffectIds = droppedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
+
   const cleared: Cleared[] = [];
-  const copies = () => cleared.flatMap(({ before, after }) => [before, after]);
+  const droppedBackups: DroppedLayerBackup[] = [];
+  const capturedDropBackupIds: string[] = [];
+  let disposedDropped = false;
+  const copies = () => [
+    ...cleared.flatMap(({ before, after }) => [before, after]),
+    ...capturedDropBackupIds,
+  ];
   try {
+    for (const dropped of droppedLayers) {
+      if (dropped.type !== 'raster' && !dropped.hasMask) continue;
+      const sourceSize = layerSourceSize(dropped);
+      const layerBackup = dropped.type === 'raster' ? createId('hide-drop-layer') : null;
+      const maskBackup = dropped.hasMask ? createId('hide-drop-mask') : null;
+      if (layerBackup) {
+        bridge.copyLayer(dropped.id, layerBackup);
+        capturedDropBackupIds.push(layerBackup);
+      }
+      if (maskBackup) {
+        bridge.copyMask(dropped.id, maskBackup);
+        capturedDropBackupIds.push(maskBackup);
+      }
+      const retainedTextures = Number(layerBackup !== null) + Number(maskBackup !== null);
+      droppedBackups.push({ layer: dropped, layerBackup, maskBackup, bytes: sourceSize.w * sourceSize.h * 8 * retainedTextures });
+    }
+
+    const baseDoc = dropRootIds.length > 0 ? removeLayerForest(doc, dropRootIds) : doc;
     const layers: Layer[] = [];
-    for (const [index, layer] of doc.layers.entries()) {
+    for (const [index, layer] of baseDoc.layers.entries()) {
       const clear = (kind: Cleared['kind']) => clearUnderneath(bridge, layer, kind, tiles, signal, (item) => { cleared.push(item); });
       const pictureCleared = clearBelow && layer.type === 'raster' && await clear('layer');
       if (clearBelow && layer.hasMask) await clear('mask');
       layers.push(pictureCleared ? asPlainPixels(layer) : layer);
-      onProgress?.(0.6 + ((index + 1) / doc.layers.length) * 0.3);
+      onProgress?.(0.6 + ((index + 1) / Math.max(1, baseDoc.layers.length)) * 0.3);
     }
     if (useEditorStore.getState().document !== doc || !drawCover(bridge, cover, tileSet)) throw new Error(COPY.commitFailed);
+
+    if (droppedIds.size > 0) {
+      for (const layerId of droppedIds) bridge.disposeLayer(layerId);
+      bridge.invalidateEffectCaches?.(droppedEffectIds);
+      disposedDropped = true;
+    }
 
     // The files that placed layers came from leave the document with the last layer that needs them.
     const needed = new Set(layers.flatMap(({ smartObject }) => smartObject?.originalSourceId ?? []));
     const after: EditorDocument = {
-      ...doc,
+      ...baseDoc,
       layers: [...layers, cover],
       activeLayerId: cover.id,
       originalEmbeddedSources: Object.fromEntries(Object.entries(doc.originalEmbeddedSources).filter(([id]) => needed.has(id))),
@@ -227,21 +324,29 @@ export async function commitHiddenDetailsToDocument(options: {
       const target = live();
       if (!target) return;
       for (const item of cleared) putBack(target, item, item.after);
+      if (droppedIds.size > 0) {
+        for (const layerId of droppedIds) target.disposeLayer(layerId);
+        target.invalidateEffectCaches?.(droppedEffectIds);
+      }
       drawCover(target, cover, tileSet);
     };
     const undo = () => {
       const target = live();
       if (!target) return;
       target.disposeLayer(cover.id);
+      if (droppedBackups.length > 0) restoreDroppedLayers(target, droppedBackups);
       for (const item of cleared) putBack(target, item, item.before);
     };
-    const bytes = tiles.reduce((sum, tile) => sum + tile.rgba.byteLength + tile.mask.byteLength, 0) + cleared.reduce((sum, item) => sum + item.bytes, 0);
+    const bytes = tiles.reduce((sum, tile) => sum + tile.rgba.byteLength + tile.mask.byteLength, 0)
+      + cleared.reduce((sum, item) => sum + item.bytes, 0)
+      + droppedBackups.reduce((sum, item) => sum + item.bytes, 0);
     if (!useEditorStore.getState().commitCompletedDocumentResourceCommand(
       'Hide Private Details', doc, after, redo, undo, copies(), bytes, { selectedLayerIdsAfter: [cover.id] },
     )) throw new Error(COPY.commitFailed);
     return true;
   } catch (error) {
     // Whatever went wrong, the photo is as it was.
+    if (disposedDropped) restoreDroppedLayers(bridge, droppedBackups);
     for (const item of cleared) putBack(bridge, item, item.before);
     for (const copy of copies()) bridge.disposeBackup(copy);
     bridge.disposeLayer(cover.id);

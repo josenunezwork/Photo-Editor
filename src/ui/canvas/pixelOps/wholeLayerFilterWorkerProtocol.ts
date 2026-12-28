@@ -146,12 +146,16 @@ export interface WholeLayerFilterResampleBandRequest {
   readonly preserveAlpha?: boolean;
 }
 
+export type WholeLayerFilterNoOpReason = 'no-haze' | 'zero-strength';
+
 export interface WholeLayerFilterWorkerSuccess {
   readonly kind: 'ok';
   readonly identity: WholeLayerFilterJobIdentity;
   readonly width: number;
   readonly height: number;
   readonly pixels: ArrayBuffer;
+  /** Closed reason when a kernel intentionally left every pixel unchanged (e.g. Dehaze on a clear photo). */
+  readonly noOpReason?: WholeLayerFilterNoOpReason;
 }
 
 export interface WholeLayerFilterMeasureNoiseSuccess {
@@ -215,6 +219,17 @@ export const JPEG_REPAIR_HALO_PX = 24;
 /** True when a `jpegRepair` parameter carries a non-empty whole-photo JPEG repair plan. */
 export function isJpegRepairParamActive(value: unknown): boolean {
   return typeof value === 'string' && value.length > 0;
+}
+
+/** Two-pass vertical (band) and horizontal (loupe/ROI) support radii (px) for BM3D on heavy-grain photos. */
+export const BM3D_BAND_HALO_PX = 22;
+export const BM3D_LOUPE_HALO_PX = 32;
+
+/** True when an encoded noise profile's midtone Y variance exceeds `GRAINY` (`14^2`, `src/lib/photoNoise.ts`). */
+export function isGrainyNoiseParam(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  const parts = value.split(',');
+  return parts.length === 34 && Number(parts[8]) > 14 ** 2;
 }
 
 /** True when an encoded `jpegRepair` plan carries localized pasted-picture ROI bounds. */

@@ -575,6 +575,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/hairMap.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
   { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
   { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
@@ -619,6 +620,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Method engine cuts smooth backdrops out with it. On the marketplace/ prefix it put the batch dialog, and through
   // it all of Ask, in the static closure of Make These Consistent.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
+  // The batch dialog and Ask's Compare view both sum a set up with it. In the Compare view's chunk it put all of Ask in the
+  // static closure of the batch dialog and of Make Shop-Ready for a project.
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneSampling.ts' },
@@ -626,6 +630,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchors.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneCompactHardware.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/backdropPatchShapes.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/softOpening.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   // Import-free. Ask, the image engine and the project screens read it, all on demand, and all load this chunk already.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/tools/autoStraighten.ts' },
@@ -760,7 +765,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
-  { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts' },
@@ -2155,6 +2159,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCloserOutline.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLogoSigns.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.

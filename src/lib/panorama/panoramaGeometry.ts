@@ -14,6 +14,7 @@ import { solveLinearSystem } from '@/lib/linearSystem';
 import {
   fitHomographyDlt,
   histogramSimilarity,
+  multiply3x3 as mat3Mul,
   refineHomographyLm,
   type FeatureSet,
   type PairwiseMatchResult,
@@ -103,14 +104,6 @@ export interface PanoramaCanvasBounds {
 const IDENTITY_MAT3: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 // ── 3x3 Matrix & SO(3) helpers ───────────────────────────────────────────────
-
-function mat3Mul(A: Mat3, B: Mat3): Mat3 {
-  return [
-    A[0] * B[0] + A[1] * B[3] + A[2] * B[6], A[0] * B[1] + A[1] * B[4] + A[2] * B[7], A[0] * B[2] + A[1] * B[5] + A[2] * B[8],
-    A[3] * B[0] + A[4] * B[3] + A[5] * B[6], A[3] * B[1] + A[4] * B[4] + A[5] * B[7], A[3] * B[2] + A[4] * B[5] + A[5] * B[8],
-    A[6] * B[0] + A[7] * B[3] + A[8] * B[6], A[6] * B[1] + A[7] * B[4] + A[8] * B[7], A[6] * B[2] + A[7] * B[5] + A[8] * B[8],
-  ];
-}
 
 function mat3Transpose(A: Mat3): Mat3 {
   return [A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]];
@@ -959,7 +952,7 @@ export function solvePanoramaGeometry(
   }
 
   const isFlatWallMotion = planarSafe && planarChainRms < ba.rmsPx * 0.68 && ba.rmsPx > 0.9 && maxPlanarStretch <= 2.2;
-  const isNarrowPlanar = planarSafe && horizontalFovDeg <= 76 && maxPlanarStretch <= 1.75;
+  const isNarrowPlanar = planarSafe && horizontalFovDeg <= 60 && maxPlanarStretch <= 1.4;
   const projection: PanoramaProjection = (isFlatWallMotion || isNarrowPlanar) ? 'planar' : 'cylindrical';
 
   // For flat-wall motion where pure rotation had higher residual than planar homographies, refit with radial
@@ -968,7 +961,9 @@ export function solvePanoramaGeometry(
   let flatK1 = 0;
   let flatLevelTransform: Homography | null = null;
   let finalOrderedLocals = orderedLocals;
+  let isVerticalFlat = false;
 
+  const flatFwdRaw: Homography[] = [];
   if (isFlatWallMotion) {
     // Helper to refit the MST planar homography chain for a candidate radial distortion coefficient `kCand`.
     const evalFlatWallForK1 = (kCand: number): { readonly chain: Homography[]; readonly rms: number } | null => {
@@ -1054,16 +1049,13 @@ export function solvePanoramaGeometry(
 
     // Build full-res root-centered homographies, then level the horizon along the shot-center path and center at origin.
     const rootShot = shots[bestComp[rootLocal]!]!;
-    const sxRoot = rootShot.fullWidth / rootShot.workWidth;
-    const syRoot = rootShot.fullHeight / rootShot.workHeight;
-    const S_root: Homography = [sxRoot, 0, -rootShot.fullWidth * 0.5, 0, syRoot, -rootShot.fullHeight * 0.5, 0, 0, 1];
+    const S_root: Homography = [rootShot.fullWidth / rootShot.workWidth, 0, -rootShot.fullWidth * 0.5, 0, rootShot.fullHeight / rootShot.workHeight, -rootShot.fullHeight * 0.5, 0, 0, 1];
     const centers: { readonly loc: number; readonly x: number; readonly y: number }[] = [];
     for (let loc = 0; loc < M; loc += 1) {
       const s = shots[bestComp[loc]!]!;
-      const sxShot = s.fullWidth / s.workWidth;
-      const syShot = s.fullHeight / s.workHeight;
-      const S_shotInv: Homography = [1 / sxShot, 0, 0, 0, 1 / syShot, 0, 0, 0, 1];
+      const S_shotInv: Homography = [s.workWidth / s.fullWidth, 0, 0, 0, s.workHeight / s.fullHeight, 0, 0, 0, 1];
       const fwdRaw = mat3Mul(S_root, mat3Mul(activeFlatChainH[loc]!, S_shotInv));
+      flatFwdRaw[loc] = fwdRaw;
       const cPt = applyHomography(fwdRaw, { x: s.fullWidth * 0.5, y: s.fullHeight * 0.5 });
       if (cPt) centers.push({ loc, x: cPt.x, y: cPt.y });
     }
@@ -1097,10 +1089,16 @@ export function solvePanoramaGeometry(
         sinL, cosL, -(sinL * meanX + cosL * meanY),
         0, 0, 1,
       ];
-      // Order shots left-to-right along the leveled flat-wall plane.
+      isVerticalFlat = cyy > cxx * 1.5;
+      // Order shots top-to-bottom for a vertical flat stack, otherwise left-to-right along the leveled plane.
       finalOrderedLocals = [...centers]
-        .map((c) => ({ loc: c.loc, lx: cosL * (c.x - meanX) - sinL * (c.y - meanY) }))
-        .sort((a, b) => a.lx - b.lx)
+        .map((c) => ({
+          loc: c.loc,
+          coord: isVerticalFlat
+            ? sinL * (c.x - meanX) + cosL * (c.y - meanY)
+            : cosL * (c.x - meanX) - sinL * (c.y - meanY),
+        }))
+        .sort((a, b) => a.coord - b.coord)
         .map((item) => item.loc);
     }
   }
@@ -1112,19 +1110,8 @@ export function solvePanoramaGeometry(
     const fullF = yaws.find((y) => y.local === loc)!.fullF;
     const R = leveledR[loc]!;
     const Rt = mat3Transpose(R);
-    let planarBackH: Homography | null = null;
-    if (isFlatWallMotion) {
-      const rootShot = shots[bestComp[rootLocal]!]!;
-      const sxRoot = rootShot.fullWidth / rootShot.workWidth;
-      const syRoot = rootShot.fullHeight / rootShot.workHeight;
-      const sxShot = s.fullWidth / s.workWidth;
-      const syShot = s.fullHeight / s.workHeight;
-      const S_root: Homography = [sxRoot, 0, -rootShot.fullWidth * 0.5, 0, syRoot, -rootShot.fullHeight * 0.5, 0, 0, 1];
-      const S_shotInv: Homography = [1 / sxShot, 0, 0, 0, 1 / syShot, 0, 0, 0, 1];
-      const fullFwdRaw = mat3Mul(S_root, mat3Mul(activeFlatChainH[loc]!, S_shotInv));
-      const fullFwd = flatLevelTransform ? mat3Mul(flatLevelTransform, fullFwdRaw) : fullFwdRaw;
-      planarBackH = invertHomography(fullFwd);
-    }
+    const fwdRaw = flatFwdRaw[loc];
+    const planarBackH = fwdRaw ? invertHomography(flatLevelTransform ? mat3Mul(flatLevelTransform, fwdRaw) : fwdRaw) : null;
     return {
       shotIndex: orig,
       fullWidth: s.fullWidth,
@@ -1146,7 +1133,7 @@ export function solvePanoramaGeometry(
     outputFocalFullPx,
     needsHorizonRefine,
     horizonRefineMode,
-    isVertical: isVerticalPan,
+    isVertical: isVerticalPan || isVerticalFlat,
   };
 }
 
@@ -1169,68 +1156,50 @@ export function panoramaPointToSource(
   const rx = cosTilt * X + sinTilt * Y;
   const ry = -sinTilt * X + cosTilt * Y;
 
+  const halfW = cam.fullWidth * 0.5;
+  const halfH = cam.fullHeight * 0.5;
+  let uu: number;
+  let vu: number;
   if (cam.planarBackH) {
     const H = cam.planarBackH;
     const w = H[6] * rx + H[7] * ry + H[8];
     if (w <= 1e-4) return null;
-    const uUnd = (H[0] * rx + H[1] * ry + H[2]) / w;
-    const vUnd = (H[3] * rx + H[4] * ry + H[5]) / w;
-    let u = uUnd;
-    let v = vUnd;
-    if (Math.abs(cam.k1) > 1e-7) {
-      const halfW = cam.fullWidth * 0.5;
-      const halfH = cam.fullHeight * 0.5;
-      const uu = uUnd - halfW;
-      const vu = vUnd - halfH;
-      const halfDiag = 0.5 * Math.hypot(cam.fullWidth, cam.fullHeight);
-      const rn2 = (uu * uu + vu * vu) / (halfDiag * halfDiag);
-      if (rn2 > 1.65 || (cam.k1 < 0 && 1 + 3 * cam.k1 * rn2 <= 0.05)) return null;
-      const s = 1 + cam.k1 * rn2;
-      u = uu * s + halfW;
-      v = vu * s + halfH;
-    }
-    if (u < 0 || v < 0 || u > cam.fullWidth - 1 || v > cam.fullHeight - 1) return null;
-    return { u, v };
-  }
-
-  let wx: number;
-  let wy: number;
-  let wz: number;
-  if (projection === 'cylindrical') {
-    const theta = rx / outputFocal;
-    if (Math.abs(theta) > Math.PI * 0.98) return null;
-    wx = Math.sin(theta);
-    wy = ry / outputFocal;
-    wz = Math.cos(theta);
+    uu = (H[0] * rx + H[1] * ry + H[2]) / w - halfW;
+    vu = (H[3] * rx + H[4] * ry + H[5]) / w - halfH;
   } else {
-    wx = rx / outputFocal;
-    wy = ry / outputFocal;
-    wz = 1;
+    let wx: number;
+    let wy: number;
+    let wz: number;
+    if (projection === 'cylindrical') {
+      const theta = X / outputFocal;
+      if (Math.abs(theta) > Math.PI * 0.98) return null;
+      const wxt = Math.sin(theta);
+      const wyt = Y / outputFocal;
+      wx = cosTilt * wxt + sinTilt * wyt;
+      wy = -sinTilt * wxt + cosTilt * wyt;
+      wz = Math.cos(theta);
+    } else {
+      wx = rx / outputFocal;
+      wy = ry / outputFocal;
+      wz = 1;
+    }
+    const Rt = cam.Rt;
+    const qz = Rt[6] * wx + Rt[7] * wy + Rt[8] * wz;
+    if (qz <= 0.05) return null;
+    const f = cam.focalFullPx / qz;
+    uu = (Rt[0] * wx + Rt[1] * wy + Rt[2] * wz) * f;
+    vu = (Rt[3] * wx + Rt[4] * wy + Rt[5] * wz) * f;
   }
 
-  const Rt = cam.Rt;
-  const qz = Rt[6] * wx + Rt[7] * wy + Rt[8] * wz;
-  if (qz <= 0.05) return null;
-  const qx = Rt[0] * wx + Rt[1] * wy + Rt[2] * wz;
-  const qy = Rt[3] * wx + Rt[4] * wy + Rt[5] * wz;
-  const f = cam.focalFullPx;
-  const uu = (qx / qz) * f;
-  const vu = (qy / qz) * f;
-
-  let sx = uu;
-  let sy = vu;
   if (Math.abs(cam.k1) > 1e-7) {
-    const halfDiag = 0.5 * Math.hypot(cam.fullWidth, cam.fullHeight);
-    const rn2 = (uu * uu + vu * vu) / (halfDiag * halfDiag);
-    // Reject rays past the monotonic domain of r_d = r_u * (1 + k1 * r_u^2) so barrel distortion (k1 < 0)
-    // can never fold far off-axis angles back inside the source photo bounds.
+    const rn2 = (4 * (uu * uu + vu * vu)) / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight);
     if (rn2 > 1.65 || (cam.k1 < 0 && 1 + 3 * cam.k1 * rn2 <= 0.05)) return null;
     const s = 1 + cam.k1 * rn2;
-    sx = uu * s;
-    sy = vu * s;
+    uu *= s;
+    vu *= s;
   }
-  const u = sx + cam.fullWidth * 0.5;
-  const v = sy + cam.fullHeight * 0.5;
+  const u = uu + halfW;
+  const v = vu + halfH;
   if (u < 0 || v < 0 || u > cam.fullWidth - 1 || v > cam.fullHeight - 1) return null;
   return { u, v };
 }
@@ -1274,15 +1243,15 @@ export function sourcePointToPanorama(
     const wy = R[3] * dx + R[4] * dy + R[5];
     const wz = R[6] * dx + R[7] * dy + R[8];
     if (projection === 'cylindrical') {
-      const horiz = Math.hypot(wx, wz);
+      const wxt = cosTilt * wx - sinTilt * wy;
+      const wyt = sinTilt * wx + cosTilt * wy;
+      const horiz = Math.hypot(wxt, wz);
       if (horiz < 1e-6) return null;
-      rx = Math.atan2(wx, wz) * outputFocal;
-      ry = (wy / horiz) * outputFocal;
-    } else {
-      if (wz <= 0.1) return null;
-      rx = (wx / wz) * outputFocal;
-      ry = (wy / wz) * outputFocal;
+      return { X: Math.atan2(wxt, wz) * outputFocal, Y: (wyt / horiz) * outputFocal };
     }
+    if (wz <= 0.1) return null;
+    rx = (wx / wz) * outputFocal;
+    ry = (wy / wz) * outputFocal;
   }
   return {
     X: cosTilt * rx - sinTilt * ry,

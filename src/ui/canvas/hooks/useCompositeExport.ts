@@ -106,7 +106,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects, hideAdjustmentLayers }) => {
         const isCurrent = () => !signal.aborted && useEditorStore.getState().document === document && document.revision === revision;
         const compositor = compositorRef.current;
-        if (!compositor || !isCurrent()) return null;
+        if (!compositor || compositor.isContextLost?.() || !isCurrent()) return null;
         const { awaitPendingFullResolutionUpgrade } = await import('@/lib/shell/hubOpenTransition');
         await awaitPendingFullResolutionUpgrade(document.id);
         if (!isCurrent()) return null;

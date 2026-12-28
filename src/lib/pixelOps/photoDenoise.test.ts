@@ -3,7 +3,7 @@ import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import { filters2WasmCallCount, resetFilters2WasmForTests, setFilters2WasmEnabled } from './filters2Wasm';
 import { nonLocalMeans } from './nlm';
 import { photoDenoise } from './photoDenoise';
-import { decodeNoiseProfile, encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { decodeNoiseProfile, encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import type { RgbaImage } from './rgbaImage';
 
 const DEFAULTS = { patchRadius: 2, searchRadius: 5, strength: 1 } as const;
@@ -171,6 +171,47 @@ describe('photoDenoise', () => {
     expect([...wasm.data.slice(c, c + 4)]).toEqual([255, 255, 255, 255]);
     expect([...js.data.slice(c, c + 4)]).toEqual([255, 255, 255, 255]);
   });
+
+  it('matches WebAssembly and JavaScript within one step on heavy grain with Ask\'s wider window (patch 4, search 7)', () => {
+    const image = withNoise(scene(120, 96), 16, 11);
+    const noise = encodeNoiseProfile(measurePhotoNoise(image));
+    resetFilters2WasmForTests(null);
+    const wasm = photoDenoise(image, { patchRadius: 4, searchRadius: 7, strength: 1, noise });
+    expect(filters2WasmCallCount()).toBe(2);
+    setFilters2WasmEnabled(false);
+    const js = photoDenoise(image, { patchRadius: 4, searchRadius: 7, strength: 1, noise }).data;
+    const steps = wasm.data.map((value, i) => Math.abs(value - js[i]!));
+    expect(steps.reduce((a, b) => Math.max(a, b))).toBeLessThanOrEqual(1);
+    expect(steps.filter(step => step > 0).length / steps.length).toBeLessThan(0.01);
+  });
+
+  it('is horizontally flip-symmetric at the left and right edges on heavy grain (no SIMD-overrun matching)', () => {
+    const w = 100, h = 100;
+    const noisy = withNoise(scene(w, h), 18, 17);
+    const flip = (img: RgbaImage): RgbaImage => {
+      const data = new Uint8ClampedArray(img.data.length);
+      for (let y = 0; y < img.height; y += 1) {
+        for (let x = 0; x < img.width; x += 1) {
+          const s = (y * img.width + x) * 4, d = (y * img.width + (img.width - 1 - x)) * 4;
+          data[d] = img.data[s]!; data[d + 1] = img.data[s + 1]!; data[d + 2] = img.data[s + 2]!; data[d + 3] = img.data[s + 3]!;
+        }
+      }
+      return { width: img.width, height: img.height, data };
+    };
+    const noise = encodeNoiseProfile(measurePhotoNoise(noisy));
+    const direct = photoDenoise(noisy, { patchRadius: 4, searchRadius: 7, strength: 1, noise });
+    const flippedBack = flip(photoDenoise(flip(noisy), { patchRadius: 4, searchRadius: 7, strength: 1, noise }));
+    let edgeMaxDiff = 0;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        for (const col of [x, w - 1 - x]) {
+          const i = (y * w + col) * 4;
+          for (let c = 0; c < 3; c += 1) edgeMaxDiff = Math.max(edgeMaxDiff, Math.abs(direct.data[i + c]! - flippedBack.data[i + c]!));
+        }
+      }
+    }
+    expect(edgeMaxDiff).toBeLessThanOrEqual(2);
+  });
 });
 
 describe('measurePhotoNoise', () => {
@@ -182,5 +223,22 @@ describe('measurePhotoNoise', () => {
     expect(Math.sqrt(middle / 6)).toBeLessThan(9.5);
     expect([...decodeNoiseProfile(encodeNoiseProfile(profile))!].map(value => Math.round(value))).toEqual([...profile].map(value => Math.round(value)));
     expect(decodeNoiseProfile('1,2,nonsense')).toBeNull();
+  });
+
+  it('attenuates photo-wide blurred 2D weave instead of reading it as heavy luma grain', () => {
+    const w = 192, h = 192, data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        // 7-px isotropic 2D weave (passes 1D anisotropy `even`, positive lag-1 and negative lag-3 residual correlation).
+        const weave = Math.round(12 * Math.sin((2 * Math.PI * x) / 7) * Math.sin((2 * Math.PI * y) / 7));
+        const v = Math.max(0, Math.min(255, 130 + weave));
+        data.set([v, v, v, 255], (y * w + x) * 4);
+      }
+    }
+    const weaveProfile = measurePhotoNoise({ width: w, height: h, data });
+    expect(isGrainyPhoto(weaveProfile)).toBe(false);
+    // Pure heavy noise of similar energy must still count as grainy.
+    const heavyNoiseProfile = measurePhotoNoise(withNoise(scene(w, h), 16, 13));
+    expect(isGrainyPhoto(heavyNoiseProfile)).toBe(true);
   });
 });

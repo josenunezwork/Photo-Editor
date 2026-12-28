@@ -3,7 +3,7 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
+import { askPerspectiveServedOnDevice, perspectiveRequestForCardOrEngine } from './askPerspectiveFaceRoute';
 import { askCutoutServedOnDevice, askFrameGoesToCard } from './askCutoutRoute';
 import { lacksPicture, pictureGoesWith, reviewedHandOff, staysOnDevice, unsentCardHandOff, useEngineTaskPicture, useUnsentEngineCard, type EngineHandOff, type EngineOpenRequest, type UnsentEngineCard } from './engineHandOff';
 import { useEngineThreadSeat } from './useEngineThreadSeat';
@@ -146,7 +146,8 @@ import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANew
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
-import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
+import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
+import { hasFreeToolBeforeCard, hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
@@ -171,8 +172,10 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { SavedSeriesReviewBody } from './SavedSeriesReviewBody';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
-import { isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
-import { readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
+import { goBackInHistory, hasDraftOnPhoto, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
+import { NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
+import { isWayBack } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
+import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
 import type { Command } from '@/state/history';
 import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
@@ -833,7 +836,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * column and the canvas strip alike. Read twice it drifted once already: the
    * strip kept announcing a missing document while the document was on screen.
    */
-  const canAdmitCurrentPhoto = currentDocumentName !== null && !checking;
+  useEditorStore(state => state.resourceBridge !== null);
+  const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerCompositionRef = useRef(false);
   const [composerComposing, setComposerComposing] = useState(false);
@@ -1133,6 +1137,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
       });
     }
+    if (displayLost) return withoutClearedUnmet({ ...view, viewRevision: view.viewRevision + 1, refusal: view.refusal === 'needs-source' ? null : view.refusal, announcement: null });
     if (restoring) {
       return withoutClearedUnmet({
         ...view,
@@ -1174,7 +1179,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     return withoutClearedUnmet(view);
-  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
+  }, [activeInstantUnserved, clearedUnmetIds, displayLost, failure, latestUserMessage, messages.length, restoring, reuseReplyOverride, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -1234,21 +1239,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // draw with. The first draft of a session otherwise waits on those compiles. Opening is never held for it.
   useEffect(() => {
     if (!active || !session?.warmAudition || currentDocumentId === null) return;
-    const warm = () => {
-      const document = useEditorStore.getState().document;
-      if (!document || document.id !== currentDocumentId) return;
-      const photo = { documentId: document.id, width: document.width, height: document.height };
-      for (const words of FIRST_REQUEST_WARM_WORDS) {
-        const graph = askOnDeviceGraphV1(words, photo, session.peekPhotoStatistics?.() ?? null);
-        if (graph) session.warmAudition?.(graph);
-      }
-    };
-    if (typeof requestIdleCallback !== 'function') {
-      const timer = window.setTimeout(warm, 600);
-      return () => window.clearTimeout(timer);
-    }
-    const idle = requestIdleCallback(warm, { timeout: 3000 });
-    return () => cancelIdleCallback(idle);
+    return scheduleAskFirstRequestWarmupV1(
+      FIRST_REQUEST_WARM_WORDS,
+      () => {
+        const document = useEditorStore.getState().document;
+        return document && document.id === currentDocumentId ? { documentId: document.id, width: document.width, height: document.height } : null;
+      },
+      () => session.peekPhotoStatistics?.() ?? null,
+      askOnDeviceGraphV1,
+      graph => session.warmAudition?.(graph),
+    );
   }, [active, currentDocumentId, session]);
   const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
   // Rendered off-screen on this device for the engine panel's stand-in; nothing is sent, kept or recorded.
@@ -1968,6 +1968,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     conversation.pending = []; conversation.candidate = []; conversation.sequence = []; conversation.interrupted = null; conversation.draftLook = null;
     setMessages(current => settleAskMessages(current, 'discard'));
   };
+  const dropOpenDraft = (live: CreativePartnerCanvasSessionV1): boolean => {
+    const dismissingView = live.client.getView();
+    if (live.client.dispatch({ type: 'dismiss-preview' }).code !== 'accepted') return false;
+    conversation.generation++; finishDismissPreview(dismissingView); return true;
+  };
+  /** Go Back under the latest request: the draft goes first, then every step it named. */
+  const goBackToNamedStep = (): void => {
+    const live = sessionRef.current, message = messages.filter(entry => entry.role === 'user').at(-1), goBack = message?.goBack;
+    if (!goBack) return;
+    const view = live?.client.getView();
+    if (live && view?.currentDraft && view.publication !== 'committed' && !dropOpenDraft(live)) { setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return; }
+    goBackInHistory(goBack, done => {
+      if (!mounted.current) return;
+      if (done) setMessages(current => current.map(entry => entry.id === message.id ? { ...entry, goBack: undefined, takeBack: 'changed', showUndoHistory: true, reply: NAMED_TAKE_BACK_COPY.tookBack(goBack.steps) } : entry));
+      else setFailure(ASK_TAKE_BACK_COPY.undoFailed);
+    });
+  };
   const resetTurnUi = () => {
     endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); setSubjectSourceFailure(null); setReuseReplyOverride(null);
     if (engineSetupRequest > 0) { setEngineSetupRequest(0); setConnectionGoal(null); }
@@ -2004,14 +2021,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // A Keep History still holds is always undone through History first.
     if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     if ((input.type === 'submit' || input.type === 'steer') && tryAskTakeBackTurn(
-      { text: input.text, hasOpenDraft: live.client.getView().currentDraft !== null && live.client.getView().publication !== 'committed', openDraftPendingSteps: conversation.pending,
+      { text: input.text, hasOpenDraft: hasDraftOnPhoto(live.client.getView(), messages), openDraftPendingSteps: conversation.pending,
         keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
         newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
-      { isMounted: () => mounted.current, dropDraft: () => { const dismissingView = live.client.getView(); if (live.client.dispatch({ type: 'dismiss-preview' }).code !== 'accepted') return false; conversation.generation++; finishDismissPreview(dismissingView); return true; },
+      { isMounted: () => mounted.current, dropDraft: () => dropOpenDraft(live),
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
         onKeepUndone: (keepCommand, keepDocumentId) => { cancelAskRedoAdmission(redoAdmissionTracker.current, setRedoAdmission, mounted); if (keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) conversation.redoableKeep = { command: keepCommand, documentId: keepDocumentId }; settledUndoCursor.current = useEditorStore.getState().history; conversation.draftLook = null; conversation.sequence = []; conversation.pending = []; conversation.candidate = []; setUndone(false); },
         setFailure, recordTurn: preserveDiscarded => { const generation = initialRequest.captureDraftGeneration(); retireInitialRequest(); consumeSubmittedKeepUndoWords(input, generation, { preserveDiscarded }); setFailure(null); },
-        attachReply: (reply, showUndoHistory, takeBack) => setMessages(current => retainAskReply(current, reply, false, { showUndoHistory, takeBack })) },
+        attachReply: (reply, showUndoHistory, takeBack, goBack) => setMessages(current => retainAskReply(current, reply, false, { showUndoHistory, takeBack, goBack })) },
     )) return { code: 'accepted' as const };
     // With nothing drafted and no photo prepared, a bare "undo" has nothing of Ask's to step back: answer at once,
     // never by preparing the photo (which could fail and answer about the photo instead).
@@ -2471,7 +2488,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return onInput(input, scopeSettled, expectedSession);
     };
     const canvas = actions?.generalImage;
-    const perspective = input.type === 'submit' ? readPerspectiveStraightenRequest(input.text) : null;
+    const perspective = input.type === 'submit' ? perspectiveRequestForCardOrEngine(input.text) : null;
     const resize = input.type === 'submit' ? readLocalResizeRequest(input.text) : null;
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || askFrameGoesToCard(input.text))
@@ -2847,7 +2864,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
     // Retouch starts on the device. The optional engine gets its own explicit send review.
-    && !readRetouchRemoveTarget(text);
+    && !readRetouchRemoveTarget(text)
+    // Free tools stand before the Send card, which opens from the button below them. A press that sends at once still does.
+    && !(!liveEngineKeep && askEngineOpenTarget(engineHandOffFor(text).sink, () => false, allowsPaidImages(generalImageSessionSetup.get())) === 'review' && hasFreeToolBeforeCard(commandCatalog.getCommands(), text));
   // Ask's box sends a steer, not a submit, exactly when AskExperience's `action` says so.
   const draftSteers = !setPanelOpen && view?.actions.steer.enabled === true && draft.context !== null;
   /**
@@ -2861,7 +2880,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || directNoChangeReply(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || isWayBack(text) || directNoChangeReply(text) !== null) return null;
     if (projectSetWords(text)) return null;
     const reuse = askPhotoReuseRequest(text);
     if (reuse === 'all' || reuse === 'others' || reuse === 'next') return null;
@@ -2906,7 +2925,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
       || (projectWorkspace && askProjectExportRequest(text) !== null)
       || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || directNoChangeReply(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || isWayBack(text) || directNoChangeReply(text) !== null) return null;
     const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
     return count > 0 ? usableSetRequest(readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }), text) : null;
   };
@@ -3267,8 +3286,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {/* An acknowledged first request says it is working under its own words, with Stop beside it. */}
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
-      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
+      <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
+        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3492,7 +3511,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
-      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
+      {compact && peek.peekHost && !displayLost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       {hand.onPhoto}
       <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}

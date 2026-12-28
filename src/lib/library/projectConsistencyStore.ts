@@ -11,7 +11,7 @@ import {
 } from './projectConsistencyDatabase';
 
 /** Bump when a measurement means something new: older rows are then measured again. */
-export const CONSISTENCY_RULE = 4;
+export const CONSISTENCY_RULE = 5;
 /** About 30 MB of rows. Past this the oldest measurements go; they are only a cache. */
 export const MAX_CONSISTENCY_PHOTO_ROWS = 40_000;
 export const MAX_LEFT_ALONE_PER_KIND = 5_000;
@@ -60,6 +60,10 @@ export interface ConsistencyMeasurement {
   readonly product: ConsistencyProduct | null;
   /** The color of the product's brightest places, a good way inside its rim: what shines there is the light itself. Read of a product the frame cuts off as well. */
   readonly glint: readonly [number, number, number] | null;
+  /** The levels, 0-255 each for red, green and blue, that no more than 0.3% of the photo passes; paper and what is cut off already are not counted. */
+  readonly lights: readonly [number, number, number];
+  /** A page of text: it is no photo to be made like the others, and says nothing about them. */
+  readonly text: boolean;
 }
 
 export interface ConsistencyPhotoRow {
@@ -92,16 +96,16 @@ const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(valu
 
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
   if (!isRecord(value)) return null;
-  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product, glint } = value;
+  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product, glint, lights, text: isText } = value;
   if (!number(width, 1, 1e6) || !number(height, 1, 1e6) || (kind !== 'plain' && kind !== 'scene' && kind !== 'cutout')
-    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || (product !== null && !isProduct(product))
+    || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || typeof isText !== 'boolean' || (product !== null && !isProduct(product)) || !isColor(lights)
     || (uneven !== null && !number(uneven, 0, 1)) || (sharpness !== null && !number(sharpness, 0, 1))) return null;
   if (kind === 'plain' ? !isColor(backdrop) : backdrop !== null) return null;
   if (glint !== null && !isColor(glint)) return null;
   if (neutral !== null && !(isRecord(neutral) && number(neutral.warm, -1, 1) && number(neutral.green, -1, 1))) return null;
   if (framing !== null && !(isRecord(framing) && number(framing.fill, 0, 1) && number(framing.x, 0, 1) && number(framing.y, 0, 1))) return null;
   return {
-    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product, glint,
+    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product, glint, lights, text: isText,
     backdrop: backdrop as ConsistencyMeasurement['backdrop'],
     neutral: neutral as ConsistencyTint | null,
     framing: framing as ConsistencyMeasurement['framing'],

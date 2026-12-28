@@ -20,8 +20,8 @@ const lightValue = (name: 'size' | 'softness' | 'strength' | 'warmth') => whole(
 
 /** What the commands that change a photo's look and background take instead of opening their window. `lookCommands.ts` runs them. */
 export const LOOK_COMMAND_VALUES: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = {
-  // `color` counts only for the background `color`, and has to be there then.
-  'editor.select.replace-background': [choice('background', ['color', 'transparent']), { kind: 'color', name: 'color', optional: true }],
+  // `color` counts only for the background `color`, and has to be there then. `photo` is the 1-based tab index for `photo` (optional when exactly one other photo is open).
+  'editor.select.replace-background': [choice('background', ['color', 'transparent', 'photo']), { kind: 'color', name: 'color', optional: true }, { ...whole('photo', 1, 1000), optional: true }],
   // The box around one line of old words, from 0 to 1 across and down the photo. Font, size, color and capitals come from the old words.
   'editor.edit.change-words-in-photo': [
     { kind: 'text', maxLength: LONGEST_LINE, minLength: 1, multiline: false, name: 'words' },

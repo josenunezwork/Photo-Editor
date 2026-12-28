@@ -52,6 +52,8 @@ export interface MethodWork extends MethodWorkContext, MethodPhoto {}
 export interface CatalogueLogoReceipt {
   readonly status: 'kept-unsafe' | 'kept-no-mark' | 'kept-not-native' | 'retry-held';
   readonly refusal: string;
+  /** What the refused look saw where it could not take a logo off. */
+  readonly logoSeen?: string;
   readonly removalCornerResidual?: number;
   readonly scale?: number;
   readonly sameCornerAndInset?: boolean;
@@ -107,7 +109,7 @@ const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
-  logoRetry?: { readonly refusal: string; readonly removalCornerResidual?: number }) {
+  logoRetry?: { readonly refusal: string; readonly logoSeen?: string; readonly removalCornerResidual?: number }) {
   const { matteDirectory: _matteDirectory, ...input } = work;
   const subject = subjectSupport ? await subjectSupport() : undefined;
   const sessions = capabilitySessions ? await capabilitySessions() : undefined;
@@ -171,11 +173,14 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
   const refusal = result.receipt.failures.length === 1 ? result.receipt.failures[0]! : '';
   if (releaseEnabled && result.status === 'needs-check' && LOGO_RELEASE_REFUSALS.has(refusal)
     && method?.schema === 'general-image-method-v6' && method.artifact.logos?.policy === 'remove') {
+    // What reaches the product stays in the picture when the ground goes, so keeping it would release half a badge.
+    const logoSeen = 'logoSeen' in result.receipt ? result.receipt.logoSeen : undefined;
+    if (logoSeen === 'across-the-product' || logoSeen === 'unsure') return result;
     // Recompile from original bytes; a failed removal or caption attempt is never an input image.
     const { roleProgram: _roleProgram, ...original } = effectiveWork;
     return executeMethodWorkInner({ ...original, method: { ...method,
       artifact: { ...method.artifact, logos: { policy: 'keep' } } } }, colorDecoder, subjectSupport, capabilitySessions,
-    { refusal, ...('logoRemoval' in result.receipt && result.receipt.logoRemoval
+    { refusal, ...(logoSeen ? { logoSeen } : {}), ...('logoRemoval' in result.receipt && result.receipt.logoRemoval
       ? { removalCornerResidual: result.receipt.logoRemoval.cornerResidual } : {}) });
   }
   return result;

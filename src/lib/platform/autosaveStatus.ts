@@ -38,15 +38,16 @@ import type { TiledRecoverySaveStatus } from './sessionRecovery';
  * - `limit` — the document is too large for a checkpoint.
  * - `quota` — the browser is out of storage.
  * - `unavailable` — this browser exposes no IndexedDB at all.
+ * - `late` — nothing failed, but a change has waited too long for its copy.
  */
-export type AutosaveProtectionCode = 'protected' | 'failed' | 'limit' | 'quota' | 'unavailable';
+export type AutosaveProtectionCode = 'protected' | 'late' | 'failed' | 'limit' | 'quota' | 'unavailable';
 
 /**
  * Worst-first. `unavailable` and `quota` are permanent until the environment
  * changes; `limit` is a document too large for a checkpoint, and saving
  * protects it; `failed` is the residual unknown.
  */
-const SEVERITY: readonly AutosaveProtectionCode[] = ['unavailable', 'quota', 'limit', 'failed'];
+const SEVERITY: readonly AutosaveProtectionCode[] = ['unavailable', 'quota', 'limit', 'failed', 'late'];
 
 export interface AutosaveProtectionSnapshot {
   /** The worst code across every tracked tab, or `protected` when all are healthy. */
@@ -141,6 +142,7 @@ function publish(): void {
 
 const TAB_SNAPSHOTS: Record<AutosaveProtectionCode, AutosaveProtectionSnapshot> = {
   protected: PROTECTED_SNAPSHOT,
+  late: Object.freeze({ code: 'late', tabCount: 1 }),
   failed: Object.freeze({ code: 'failed', tabCount: 1 }),
   limit: Object.freeze({ code: 'limit', tabCount: 1 }),
   quota: Object.freeze({ code: 'quota', tabCount: 1 }),
@@ -219,6 +221,25 @@ export function reportAutosaveOutcome(
   publish();
 }
 
+/** The photos whose changes wait too long for a copy, all of them each time. A known failure says more, so it stays. */
+export function reportLateRecoveryCopies(tabs: readonly { readonly tabId: string; readonly documentName?: string }[]): void {
+  const late = new Set(tabs.map(({ tabId }) => tabId));
+  let changed = false;
+  for (const [tabId, code] of codeByTab) {
+    if (code !== 'late' || late.has(tabId)) continue;
+    codeByTab.delete(tabId);
+    changed = true;
+  }
+  for (const { tabId, documentName } of tabs) {
+    const code = codeByTab.get(tabId);
+    if (code !== undefined && code !== 'protected') continue;
+    codeByTab.set(tabId, 'late');
+    documentNameByTab.set(tabId, documentName?.trim() || 'Untitled');
+    changed = true;
+  }
+  if (changed) publish();
+}
+
 /** Drop a tab that is clean or closed; its last outcome no longer describes anything. */
 export function forgetAutosaveTab(tabId: string): void {
   documentNameByTab.delete(tabId);
@@ -278,6 +299,9 @@ export function autosaveDocumentProtectionMessage(
   }
   if (code === 'limit') {
     return `Crash recovery reached a document limit for “${name}”. Save the project to keep your work.`;
+  }
+  if (code === 'late') {
+    return `The last changes to “${name}” have no copy on this device yet. Save the project to keep them.`;
   }
   return `Crash recovery could not save “${name}”. Save the project to keep your work.`;
 }

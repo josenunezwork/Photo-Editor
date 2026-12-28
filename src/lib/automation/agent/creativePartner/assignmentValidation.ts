@@ -72,9 +72,11 @@ type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, n
  * value against the live registry, so this table can never exceed what the effect accepts.
  */
 const pm = (field: string) => [field, -1000, 1000] as const;
+/** Only haze with a color of its own has them; a step whose value is 0 is written without, as it always was. */
+const CHANNEL_BLACKS = ['redBlackPermille', 'blueBlackPermille'] as const;
 const OP_PARAMS: FieldRanges = Object.freeze({
   exposure: [['exposureMilliEv', -8000, 8000]],
-  curves: 'blackPermille toePermille midPermille shoulderPermille whitePermille'.split(' ').map(pm),
+  curves: ['blackPermille', 'toePermille', 'midPermille', 'shoulderPermille', 'whitePermille', ...CHANNEL_BLACKS].map(pm),
   'brightness-contrast': [pm('brightnessPermille'), pm('contrastPermille')],
   temperature: [pm('temperaturePermille'), pm('tintPermille')],
   vibrance: [pm('vibrancePermille'), pm('saturationPermille')],
@@ -91,7 +93,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   recolor: [['redByte', 0, 255], ['greenByte', 0, 255], ['blueByte', 0, 255], ['referenceLumaPermille', 1, 1000], ['amountPermille', 0, 1000]],
   'split-tone': [pm('splitTonePermille')],
   crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION], ['outputHeightPixels', 0, MAX_PROJECT_DIMENSION]],
-  straighten: [['angleMillidegrees', -45000, 45000]],
+  straighten: [['angleMillidegrees', -45000, 45000], ['tipMillidegrees', -25000, 25000]],
   denoise: [['denoisePermille', 0, 1000]],
   'frame-subject': [['marginPermille', 20, 350], ['square', 0, 1]],
   'floor-shadow': [['strengthPermille', 100, 1000]],
@@ -117,17 +119,18 @@ export function creativeAssignmentFieldRangesV1(origin: CreativeAssignmentAttemp
   return origin === 'model' ? MODEL_PARAMS : OP_PARAMS;
 }
 const OP_ORDER = Object.keys(OP_PARAMS);
-/** A crop without them keeps the pixels it cuts. */
-const OUTPUT_SIZE_FIELDS: ReadonlySet<string> = new Set(['outputSquarePixels', 'outputHeightPixels']);
+/** Optional numeric fields whose omission means zero or none, so saved drafts stay readable. */
+const OPTIONAL_PARAM_FIELDS: ReadonlySet<string> = new Set(['outputSquarePixels', 'outputHeightPixels', 'tipMillidegrees', ...CHANNEL_BLACKS]);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
-  const requiredParams = params.map(([key]) => key).filter(key => !OUTPUT_SIZE_FIELDS.has(key));
+  const requiredParams = params.map(([key]) => key).filter(key => !OPTIONAL_PARAM_FIELDS.has(key));
   const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
       : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
-        : value.kind === 'crop' ? 'outputSquarePixels outputHeightPixels' : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers'
-          : value.kind === 'sharpen' ? 'blurMilliPixels blurDegrees blurHeldBack' : '';
+        : value.kind === 'crop' ? 'outputSquarePixels outputHeightPixels' : value.kind === 'straighten' ? 'tipMillidegrees' : value.kind === 'curves' ? 'redBlackPermille blueBlackPermille'
+          : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers'
+            : value.kind === 'sharpen' ? 'blurMilliPixels blurDegrees blurHeldBack' : '';
   return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
     && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
@@ -139,7 +142,7 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
-    && params.every(([key, min, max]) => OUTPUT_SIZE_FIELDS.has(key) && !Object.hasOwn(value, key) || integer(value[key], min, max))
+    && params.every(([key, min, max]) => OPTIONAL_PARAM_FIELDS.has(key) && !Object.hasOwn(value, key) || integer(value[key], min, max))
     && (!scoped || id(value.instanceId) && scope(value.scope));
 }
 function region(value: unknown): boolean {
@@ -536,7 +539,13 @@ function contextMaterial(value: unknown, manifest: ProjectContextManifestV1): bo
 
 const parser = <T>(check: (data: unknown) => boolean) => (value: unknown): T | null => parse<T>(value, check);
 export const parseCreativeAssignmentSourceV1 = parser<CreativeAssignmentSourceV1>(source);
-export const parseCreativeAssignmentOperationValueV1 = parser<CreativeAssignmentOperationValueV1>(item => operation(item, false));
+const parseOperationValue = parser<CreativeAssignmentOperationValueV1>(item => operation(item, false));
+/** Who works a step out field by field also gets a 0 for the black points hardly any step has; those stay unwritten. */
+export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null {
+  const step = parseOperationValue(value);
+  return step?.kind === 'curves' && CHANNEL_BLACKS.some(field => step[field] === 0)
+    ? Object.freeze(Object.fromEntries(Object.entries(step).filter(([field, amount]) => amount !== 0 || !(CHANNEL_BLACKS as readonly string[]).includes(field)))) as unknown as CreativeAssignmentOperationValueV1 : step;
+}
 /** ADR 0099: an operation value as a model-backed route may propose it — CP2 § 2's ranges, never the native ones. */
 export const parseCreativeAssignmentCp2OperationValueV1 = parser<CreativeAssignmentOperationValueV1>(item => operation(item, false, MODEL_PARAMS));
 /**

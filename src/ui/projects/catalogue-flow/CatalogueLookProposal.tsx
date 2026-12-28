@@ -485,7 +485,7 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onMakeShopReady, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
   /** Photos are selected and the selection bar holds the page's filled button, so this strip's takes the quiet fill. */
   readonly quiet?: boolean;
   readonly project: LibraryProject;
@@ -500,6 +500,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly onChange?: (handoff: ProjectLookProposalHandoff) => void;
   /** Opens Ask with focus in its box and this look attached. Without it the strip offers no Change button. */
   readonly onChangeWithAsk?: (handoff: ProjectLookProposalHandoff) => void;
+  /** Runs on-device Make Shop-Ready across the project when the person does not want to wait on the look model download. */
+  readonly onMakeShopReady?: (opener: HTMLElement) => void;
   readonly onNotNow: () => void;
   /** The full dialog is open over the page: the panel stays mounted, out of sight, so its settings and results wait for it. */
   readonly suspended?: boolean;
@@ -707,10 +709,20 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {COPY.keepLogos}
           </button></p> : null}
       </div>
-      {waitsForModel && modelQuestion ? <div className="mb-1 [&>[data-object-model-ask]]:gap-y-1.5" data-catalogue-look-proposal-model-question>{modelQuestion}</div> : null}
-      {asksForModel
-        ? <ObjectModelAsk quiet={quiet} onNotNow={() => proposal.goOnAfterModelAsk(true)} onReady={() => proposal.goOnAfterModelAsk(false)} />
-        : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
+      {(() => {
+        const modelRowClass = 'mb-1 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] leading-4 text-secondary [&>[data-object-model-ask]]:contents';
+        const shopReadyButton = onMakeShopReady ? <button className={SECONDARY} data-catalogue-look-proposal-shop-ready
+          disabled={committing} onClick={event => onMakeShopReady(event.currentTarget)} type="button">{COPY.makeShopReady}</button> : null;
+        return <>
+          {waitsForModel && modelQuestion ? <div className={modelRowClass} data-catalogue-look-proposal-model-question>{modelQuestion}{shopReadyButton}</div> : null}
+          {asksForModel
+            ? <div className={modelRowClass}>
+              <ObjectModelAsk quiet={quiet} onNotNow={() => proposal.goOnAfterModelAsk(true)} onReady={() => proposal.goOnAfterModelAsk(false)} />
+              {shopReadyButton}
+            </div>
+            : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
+        </>;
+      })()}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"

@@ -8,7 +8,7 @@ website, a shop, a print or a friend. You usually do both.
 | To go on working later | Save, ⌘S |
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
-| Paper from your own printer or a print shop | **File ▸ Print…** (⌘P) — pick exact photo, paper, square or frame sizes, move the crop on the sheet, pack copies or chosen project photos onto the fewest sheets, print contact sheets with names, preview glossy, matte or plain paper with optional print-only shadow lift, or save a PDF with 3 mm mirrored bleed and crop marks |
+| Paper from your own printer or a print shop | **File ▸ Print…** (⌘P) — pick exact photo, paper, square or frame sizes, move the crop on the sheet, pack copies, open tabs or chosen project photos onto the fewest sheets, print contact sheets with names, preview glossy, matte or plain paper with optional print-only shadow lift, or save a PDF with 3 mm mirrored bleed and crop marks |
 | A passport or visa photo | **File ▸ Make from Photos ▸ Passport or ID Photo…** Choose the country, drag the two lines to the chin and the top of the head, then save one photo or a sheet to print and cut |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
@@ -113,6 +113,7 @@ A list of what will change appears before the file is made.
 
 ## Many pictures
 
+- **Many photos in another format, a smaller size, renamed, or without location:** **File ▸ Make from Photos ▸ Convert Photos…** takes files from disk or your open photos and saves them into one folder or ZIP.
 - **Every open photo with the same settings:** open **File ▸ Export Image…** and press **Export All … Photos** beside Export.
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
   [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes). While they are open, **Export

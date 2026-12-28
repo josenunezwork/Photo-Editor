@@ -42,6 +42,8 @@ export interface WorkspaceSliceState {
   textFontSizeAutomatic: boolean;
   /** See `NextTextSize`. */
   textFontSizeSetOn: number | null;
+  /** True until the person picks a stroke width by hand; lines/arrows scale with photo size while automatic. */
+  vectorStrokeWidthAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   /** See `PanelDockLayoutPrefs`; both belong to the Pro column. */
@@ -129,7 +131,7 @@ export interface WorkspaceSliceActions {
 export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
   /** `firstControl`: a just-added adjustment is ready to use, so focus skips its region and lands on its first control. */
   | { kind: 'effect'; nodeId: string; firstControl?: true }
-  | { kind: 'disclosure'; id: InspectorDisclosureId; field?: 'x' | 'angle' }
+  | { kind: 'disclosure'; id: InspectorDisclosureId; field?: 'x' | 'angle'; openSaveLook?: true }
   | { kind: 'layer-control'; control: 'opacity' | 'blend-mode' }
 );
 
@@ -252,6 +254,11 @@ function persistCanvasViewPreferences(preferences: CanvasViewPreferences): void 
   }
 }
 
+/** Keeps new lines and arrows clearly visible on large photographs without changing the 4 px default on small canvases. */
+export function startingLineStrokeWidth(width: number, height: number): number {
+  return Math.max(4, Math.min(32, Math.round(Math.min(width, height) * 0.005)));
+}
+
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   moveAutoSelect: 'layer', selectionMode: 'replace', marqueeShape: 'rectangle', marqueeAspectRatio: 'free', marqueeStyle: 'normal', marqueeFixedWidth: 200, marqueeFixedHeight: 200, lassoMode: 'freehand', lassoSteady: false, brushSteady: false, eraserSteady: false, dodgeBurnSteady: false, spongeSteady: false, blurSharpenSteady: false, magneticContrast: 50, magneticSampleMerged: true, featherRadius: 0, wandThreshold: 15, wandCriterion: 'composite', wandContiguous: true, wandDiagonal: false, wandSampleMerged: false, wandAntialias: true, wandFeather: 0, wandPreview: true, quickSelectSize: 60, quickSelectMode: 'add', quickSelectSampleMerged: true, brushSize: 48, brushHardness: 80, healHardness: 80, brushOpacity: 100, brushFlow: 100, brushSpacing: 10, brushSmoothing: 0, brushTipId: null, brushTipAngle: 0, brushTipFollowDirection: false, eraserTipId: null, eraserTipAngle: 0, eraserTipFollowDirection: false, symmetryMode: 'off', symmetrySegments: 6, symmetryMirror: false, cloneAligned: false, cloneSampleMerged: false, cloneSourceArmed: false, healAutomatic: true, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50, spongeMode: 'saturate', spongeRate: 50, blurSharpenMode: 'blur', blurSharpenRate: 50, smudgeRate: 50, liquifyMode: 'push', liquifySize: 120, liquifyStrength: 50, paintBlendMode: 'normal', bucketThreshold: 15, bucketCriterion: 'composite', bucketContiguous: true, bucketDiagonal: false, bucketSampleMerged: false, bucketAntialias: true, fillOpacity: 100, gradientShape: 'linear', gradientColorMode: 'fg-transparent', gradientBlendSpace: 'perceptual', gradientDither: true, gradientReverse: false, gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })), pickerTarget: 'foreground', pickerSampleMerged: true, pickerSampleSize: 1, textAlign: 'left', textBold: true, textContent: 'New text', textFontFamily: DEFAULT_TEXT_FONT_FAMILY, textFontSize: 48, textItalic: false, textLetterSpacing: 0, textLineHeight: 1.25, shapeKind: 'rect', shapeSides: 5, shapeCornerRadius: 0, shapeLineHeads: 'none', vectorFillEnabled: true, vectorFillColor: null, vectorStrokeEnabled: false, vectorStrokeColor: null, vectorStrokeWidth: 4, cropAspectRatio: 'free',
 };
@@ -332,11 +339,14 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, textFontSizeSetOn: null, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, textFontSizeSetOn: null, vectorStrokeWidthAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.document
         ? { toolOptions: { ...state.toolOptions, textFontSize: textFontSizeOnPhoto(state, state.document) },
-          ...(state.textFontSizeAutomatic ? {} : { textFontSizeSetOn: startingTextFontSize(state.document.width, state.document.height) }) } : {}),
+          ...(state.textFontSizeAutomatic ? {} : { textFontSizeSetOn: startingTextFontSize(state.document.width, state.document.height) }) }
+        : (activeTool === 'shape' || activeTool === 'pen') && state.vectorStrokeWidthAutomatic && state.document
+          ? { toolOptions: { ...state.toolOptions, vectorStrokeWidth: activeTool === 'shape' && state.toolOptions.shapeKind === 'line' ? startingLineStrokeWidth(state.document.width, state.document.height) : DEFAULT_TOOL_OPTIONS.vectorStrokeWidth } }
+          : {}),
     })),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
@@ -372,9 +382,17 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
         return DEFAULT_COLORS;
       });
     },
-    updateToolOptions: (options) => set((state) => ({
-      toolOptions: toolOptionsChange(state.toolOptions, options) ? { ...state.toolOptions, ...options } : state.toolOptions,
-      ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false, textFontSizeSetOn: state.document ? startingTextFontSize(state.document.width, state.document.height) : null } : {}) })),
+    updateToolOptions: (options) => set((state) => {
+      const autoLineWidth = options.vectorStrokeWidth === undefined && options.shapeKind !== undefined && state.vectorStrokeWidthAutomatic && state.document
+        ? { vectorStrokeWidth: options.shapeKind === 'line' ? startingLineStrokeWidth(state.document.width, state.document.height) : DEFAULT_TOOL_OPTIONS.vectorStrokeWidth }
+        : null;
+      const merged = autoLineWidth ? { ...options, ...autoLineWidth } : options;
+      return {
+        toolOptions: toolOptionsChange(state.toolOptions, merged) ? { ...state.toolOptions, ...merged } : state.toolOptions,
+        ...(options.vectorStrokeWidth !== undefined ? { vectorStrokeWidthAutomatic: false } : {}),
+        ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false, textFontSizeSetOn: state.document ? startingTextFontSize(state.document.width, state.document.height) : null } : {}),
+      };
+    }),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel }); }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.experienceMode, collapsed) }; for (const id of state.hiddenPanels) if (id !== 'automation') collapsedPanels[id] = true; return panelLayoutChange(state, { collapsedPanels }); }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel: panel }); } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; return panelLayoutChange(state, { collapsedPanels }); }),

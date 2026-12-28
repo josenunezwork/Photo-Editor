@@ -211,6 +211,37 @@ it('prepares each state of a photo once in a quiet moment, unseen, and the press
   }
 });
 
+it('waits for a photo whose pixels are still on their way back from the store, and prepares it once they are here', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+  Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true });
+  useEditorStore.getState().newDocument(300, 200, 'white');
+  const front = useEditorStore.getState().document!;
+  let isPaged = true;
+  const renderer = {
+    getSourceRevision: () => 1,
+    resources: {
+      getTexture: () => { if (isPaged) throw new Error('Load the local photo page before reading its pixels.'); return true; },
+      getMaskGeneration: () => 0, isLayerResourcePaged: () => isPaged,
+    },
+    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    captureCompositeSampleAsync: async () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    captureCompositeReadbackWitness: () => null,
+    warmSubjectCutoutGpuRefiner: vi.fn(),
+  } as unknown as Compositor;
+  const controller = createCanvasSubjectSelectionController(() => renderer, () => ({ editIsActive: () => false, canWarm: () => true, notify: vi.fn(), markDirty: vi.fn() }));
+  try {
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(controller.select('subject', 'replace', new AbortController().signal)).resolves.toMatchObject({ status: 'no-op' });
+    expect(useEditorStore.getState().document).toBe(front);
+    isPaged = false;
+    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(front, renderer))).toBe(true); }, { timeout: 3000 });
+  } finally {
+    controller.dispose();
+    vi.useRealTimers();
+  }
+});
+
 it('forwards the AbortSignal to refineSubjectCutoutGpu and skips markDirty when cancelled during refinement', async () => {
   useEditorStore.getState().newDocument(2001, 1500, 'white');
   useEditorStore.getState().clearHistory();

@@ -7,7 +7,7 @@ import type { FilledPlace, LiftedThing, PlaceToFill } from '@/ui/canvas/move-thi
 import type { PressedPicture } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 
 import OtherPhotoWorker from './otherPhoto.worker?worker';
-import type { CutThing, OtherPhotoAnswer, OtherPhotoRequest, PhotoPixels } from './otherPhoto.worker';
+import type { CutThing, OtherPhotoAnswer, OtherPhotoRequest, PhotoPixels, PixelBox } from './otherPhoto.worker';
 
 /** Long side of the copy that the window shows and looks for things in. */
 const LOOK_EDGE = 2048;
@@ -17,8 +17,15 @@ export interface OtherPhoto extends PressedPicture {
   readonly name: string;
   /** What a layer made from it has to keep. */
   readonly origin: Pick<Layer, 'aiMade' | 'sourceProvenance'>;
+  /** The photo's full width and height before preview scaling. */
+  readonly fullWidth: number;
+  readonly fullHeight: number;
   /** The small copy. */
   readonly look: PhotoPixels;
+  /** Reads a region of the full-resolution photo, scaled to `width × height`. */
+  readonly readPart: (from: PixelBox, width: number, height: number) => Promise<PhotoPixels>;
+  /** Reads the full-resolution photo back from the worker. */
+  readonly readFull: () => Promise<PhotoPixels>;
   /** Marks here are as large as the small copy, 0 to 1. This one takes the ground out of a found thing's mark and adds the pieces it lacks; `mark` is given away, `first` is what it was before the closer look. */
   readonly settle: (mark: Float32Array, first: Float32Array) => Promise<Float32Array>;
   /** Cuts out what `mark` covers. Null when it covers nothing. */
@@ -58,8 +65,9 @@ export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<Ot
   if (signal.aborted) close();
   signal.throwIfAborted();
 
-  const smaller = Math.min(1, LOOK_EDGE / Math.max(given.width, given.height));
-  const width = Math.max(1, Math.round(given.width * smaller)), height = Math.max(1, Math.round(given.height * smaller));
+  const fullWidth = given.width, fullHeight = given.height;
+  const smaller = Math.min(1, LOOK_EDGE / Math.max(fullWidth, fullHeight));
+  const width = Math.max(1, Math.round(fullWidth * smaller)), height = Math.max(1, Math.round(fullHeight * smaller));
   try {
     try {
       await ask({ kind: 'open', photo: given }, ['data' in given ? given.data.buffer as ArrayBuffer : given]);
@@ -75,8 +83,35 @@ export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<Ot
       return scale >= 1 ? { ...look, data: look.data.slice() } : smallerCopy(look, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
     };
     return {
-      ...facts, id, sampleKey: id, width, height, look, read, close,
-      readAsync: (longest) => Promise.resolve(read(longest)),
+      ...facts, id, sampleKey: id, width, height, fullWidth, fullHeight, look, read, close,
+      readPart: (from, partW, partH) => ask<PhotoPixels>({ kind: 'read', from, width: partW, height: partH, keepLook: false }),
+      readFull: () => ask<PhotoPixels>({ kind: 'read', width: fullWidth, height: fullHeight, keepLook: false }),
+      readAsync: (longest, stopSignal) => {
+        if (stopSignal.aborted) return Promise.resolve(null);
+        const scale = longest / Math.max(width, height);
+        if (scale >= 1) return Promise.resolve({ ...look, data: look.data.slice() });
+        return new Promise<PhotoPixels | null>((resolve) => {
+          let settled = false;
+          const finish = (value: PhotoPixels | null) => {
+            if (settled) return;
+            settled = true;
+            stopSignal.removeEventListener('abort', onAbort);
+            resolve(value);
+          };
+          const onAbort = () => finish(null);
+          stopSignal.addEventListener('abort', onAbort, { once: true });
+          void ask<PhotoPixels>({
+            kind: 'read',
+            width: Math.max(1, Math.round(width * scale)),
+            height: Math.max(1, Math.round(height * scale)),
+            keepLook: false,
+            fromLook: true,
+          }).then(
+            (pixels) => finish(stopSignal.aborted ? null : pixels),
+            () => finish(null),
+          );
+        });
+      },
       refine: async (seed, grid, until) => {
         const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
         return refineFullSubjectCutout(width, height, look.data.slice(), seed, grid, until);

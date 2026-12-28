@@ -92,7 +92,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Edit > Change Words in Photo'], ['change words', 'change text', 'replace words', 'replace text', 'edit text in photo', 'words in photo', 'change sign', 'change label', 'change date', 'change price', 'fix typo', 'wrong word']],
   [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble', 'chalk', 'sign']],
   [['Tools > Measure'], ['measure', 'measuring tool', 'ruler', 'ruler tool', 'dimensions', 'add dimensions', 'size line', 'add size', 'how long', 'how wide', 'straighten by line', 'inches', 'centimeters', 'cm', 'mm']],
-  [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
+  [['Tools > Shape'], ['make circle', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Move a Thing'], [
@@ -112,7 +112,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
-    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
+    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'a4 page', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['File > Export Moving Picture'], [
     'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'soft wipe', 'slow zoom', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['File > Export Before and After'], [
@@ -125,6 +125,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['Looks > Browse Looks'], ['update look', 'update saved look', 'change look', 'change saved look', 'edit look', 'edit saved look', 'rename look', 'duplicate look']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
   [['File > New from a Design'], [
     'design', 'designs', 'card', 'birthday card', 'birthday', 'invite', 'wedding', 'wedding invitation', 'save the date',
@@ -178,20 +179,20 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'blur text', 'hide text', 'redact', 'anonymize', 'black out',
     'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'hide private', 'private things', 'what is private', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
-  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
+  [['Tools > Healing Brush', 'Image > Restore Old Photo', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
     'remove tear', 'remove fold', 'remove crease', 'remove crack', 'fix tear', 'fix fold', 'fix crease',
     'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
   [['Image > Restore Old Photo', 'Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'missing corner', 'missing piece', 'missing part']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
-    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'torn photo', 'torn print', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
+    'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'torn photo', 'torn print', 'folded photo', 'folded print', 'creased photo', 'creased print', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
   [['Image > Restore Old Photo', 'Tools > Healing Brush'], ['water stain', 'water stains', 'water damage', 'old stain', 'old stains', 'remove water stain']],
   [['Image > Color an Old Photo', 'Image > Restore Old Photo'], [
     'color old photo', 'color an old photo', 'colour old photo', 'colorize', 'colourise', 'colorize photo', 'colorize old photo', 'colorize black and white',
     'black and white to color', 'add color to old photo', 'grandparents photo', 'hand color', 'hand tint']],
   [['Tools > History Brush', 'File > Revert to Saved', 'Tools > Healing Brush'], ['restore']],
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
-  [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
+  [['Image > Color Temperature', 'Image > Auto White Balance', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
   // What the years took, not the look of it: that is "faded" alone.
   [['Image > Restore Old Photo', 'Image > Auto Color'], ['less faded', 'not faded', 'is faded', 'looks faded', 'has faded', 'too faded', 'fix faded']],
@@ -203,7 +204,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'remove shadow from paper', 'save as pdf', 'multi page pdf']],
   [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
   [['File > Export Image', 'Tool Options > Crop: 3:2'], ['10×15', '10×15 cm', '4×6']],
-  [['File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],
+  [['File > Print', 'File > New Collage from Photos', 'File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'print size']],
   // The marks on a picture that explains something: a numbered step, a pointer, a frame round the place.
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'step', 'step number', 'numbered step', 'add number', 'numbered circle', 'circle with number', 'number in circle',
@@ -227,7 +228,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Screenshot'], [
     'screenshot', 'make it presentable', 'presentable', 'mockup', 'browser frame', 'window frame', 'phone frame', 'laptop frame',
     'screenshot frame', 'frame screenshot', 'clean screenshot']],
-  [['Tool Options > Straighten', 'Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines', 'fix perspective', 'vertical perspective']],
+  [['Tool Options > Straighten', 'Edit > Free Transform'], ['walls', 'perspective', 'tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines', 'fix perspective', 'vertical perspective']],
   [['Edit > Free Transform'], ['scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly', 'rotate by angle', 'rotate degrees', 'turn by angle', 'turn degrees']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
@@ -301,7 +302,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Help > Keyboard Shortcuts', 'Help > What’s New', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support', 'manual', 'user guide', 'documentation']],
   [['Tools > Lasso', 'Select > Subject', 'Tools > Crop', 'Edit > Cut Pixels', 'Layer > Layer via Cut'], ['cut piece out', 'cut out piece', 'cut a piece out', 'cut out a piece', 'cut part out']],
   [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
-  [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
+  [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page', 'a4 collage', 'a4 layout', 'print a4 page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
   [['File > Export Image', 'Window > Project Hub', 'File > Prepare Image Sizes'], ['export all', 'export all open photos', 'export all photos', 'export open photos', 'export every photo', 'save all as jpeg', 'save all as jpg']],
   [['Layer > Put on a Surface', 'File > Place as Layer', 'Edit > Free Transform'], ['mockup', 'mock up', 'logo on mug', 'design on mug', 'design on bag', 'logo on bag', 'logo on shirt', 'design on shirt', 'put design on bag', 'put on surface', 'wrap around']],

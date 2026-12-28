@@ -134,7 +134,8 @@ async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, 
     ...editorPageSettings(process.cwd()),
     cacheDir,
     logLevel: 'silent',
-    server: { host: '127.0.0.1', port: 0 },
+    // No file watcher: Vite reloads the page when any tsconfig.json below the project changes, and the photo in hand is lost.
+    server: { host: '127.0.0.1', port: 0, watch: null },
     plugins: [{
       name: 'catalogue-editor-loopback',
       configureServer(vite) {

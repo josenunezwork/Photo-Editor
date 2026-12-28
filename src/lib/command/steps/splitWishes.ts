@@ -6,7 +6,7 @@ const ONE_WISH = /\b(?:black (?:and|&|n) white|salt (?:and|&) pepper|teal (?:and
 /** Words in quotes belong whole to the wish they stand in, also after a comma: `a caption at the bottom, "June, 1968"`. */
 const QUOTED = /,?\s*(["“][^"“”]+["”])/gu;
 /** "Put Happy Birthday in the middle, big and white": how the words look is no wish of its own. */
-const LOOK = String.raw`(?:(?:very|really|nice and)\s+)?(?:in\s+)?(?:big|large|huge|small|tiny|bold|thin|italic|curved|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold)(?:\s+(?:letters|text|writing|font))?`;
+const LOOK = String.raw`(?:(?:very|really|nice and)\s+)?(?:in\s+)?(?:big|large|huge|small|tiny|bold|thin|italic|curved|all[- ]caps|(?:lower|upper)[- ]?case|white|black|red|orange|yellow|green|blue|purple|pink|brown|gr[ae]y|gold)(?:\s+(?:letters|text|writing|font))?`;
 const HOW_THE_WORDS_LOOK = new RegExp(String.raw`(?:\s*,\s*|\s+and\s+|\s*,\s+and\s+)${LOOK}(?:(?:\s*,\s*|\s+and\s+)${LOOK})*\s*[.!]?$`, 'iu');
 const FILLER = /^(?:i'd|i would|i want|i'd like|can you|could you|a|an|the|some|it|this|that|too|also|please|make it|add|give it|thanks?|thank you)$/u;
 /** How a wish begins: a verb of the editor, or a word that says how the photo should be. */

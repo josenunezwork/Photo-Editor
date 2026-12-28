@@ -1,9 +1,11 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Document } from '@/model/Document';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
-import { closerLooks, cutPart, enlarge, refineSkin, shrink, type SkinPhoto } from './skinArea';
+import { findBlotches } from './findBlotches';
+import { closerLooks, cutPart, enlarge, refineSkin, shrink, type PhotoPart, type SkinPhoto } from './skinArea';
 
 /** Skin without a face shows a face's width in about this much of the root of its area. */
 const FACELESS = 0.6;
@@ -12,7 +14,13 @@ const SURE = 0.85, SURE_SHARE = 0.4;
 /** The side the people model works at. */
 const MODEL_SIDE = 256;
 
-interface RoughSkin { readonly mask: Uint8Array | null; /** In this picture's pixels; null without a face. */ readonly face: number | null; readonly sure: boolean }
+interface RoughSkin {
+  readonly mask: Uint8Array | null;
+  /** In this picture's pixels; null without a face. */
+  readonly face: number | null;
+  readonly faceBoxes: readonly PhotoPart[];
+  readonly sure: boolean;
+}
 export type SkinDocumentRef = Pick<Document, 'id' | 'revision'>;
 export interface SkinAreaSize { readonly width: number; readonly height: number }
 export interface FoundSkin {
@@ -20,6 +28,7 @@ export interface FoundSkin {
   readonly face: number;
   readonly width?: number;
   readonly height?: number;
+  readonly blotches?: readonly number[];
 }
 
 const covered = (mask: Uint8Array | null): number => mask ? mask.reduce((sum, value) => sum + (value ? 1 : 0), 0) : 0;
@@ -44,7 +53,24 @@ async function roughSkin(
   };
   const { face } = await model.segmentSubjectAndFace({ binding, rgba, ...(signal ? { signal } : {}) });
   let cells = 0;
-  for (const value of face?.grid ?? []) if (value > 0.5) cells += 1;
+  const faceBoxes: PhotoPart[] = [];
+  if (face) {
+    const side = Math.round(Math.sqrt(face.grid.length));
+    const faceMask = new Uint8Array(face.grid.length);
+    for (let i = 0; i < face.grid.length; i += 1) if (face.grid[i]! > 0.5) { faceMask[i] = 1; cells += 1; }
+    if (cells >= 16 && side * side === face.grid.length) {
+      const { padLeft, padTop, resizedHeight, resizedWidth } = face.preprocess;
+      const { components } = labelComponents(faceMask, side, side, 8);
+      for (const comp of [...components].sort((a, b) => b.pixels - a.pixels).slice(0, 6)) {
+        if (comp.pixels < 16) continue;
+        const x0 = Math.max(0, Math.floor(((comp.box.x - padLeft) / resizedWidth) * photo.width));
+        const y0 = Math.max(0, Math.floor(((comp.box.y - padTop) / resizedHeight) * photo.height));
+        const x1 = Math.min(photo.width, Math.ceil(((comp.box.x + comp.box.width - padLeft) / resizedWidth) * photo.width));
+        const y1 = Math.min(photo.height, Math.ceil(((comp.box.y + comp.box.height - padTop) / resizedHeight) * photo.height));
+        if (x1 - x0 >= 16 && y1 - y0 >= 16) faceBoxes.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+      }
+    }
+  }
   const found = await look();
   let mask: Uint8Array | null = null;
   if (found) {
@@ -56,6 +82,7 @@ async function roughSkin(
     sure: found !== null && covered(await look(SURE)) >= covered(found) * SURE_SHARE,
     // A face is about as wide as the root of its area.
     face: face && cells ? Math.sqrt(cells) * photo.width / face.preprocess.resizedWidth : null,
+    faceBoxes,
   };
 }
 
@@ -78,11 +105,22 @@ async function smallPeople(
   return all;
 }
 
-function sized(photo: SkinPhoto, coverage: Float32Array, face: number, areaSize?: SkinAreaSize): FoundSkin {
+function sized(
+  photo: SkinPhoto,
+  coverage: Float32Array,
+  face: number,
+  areaSize?: SkinAreaSize,
+  faceBoxes?: readonly PhotoPart[],
+  signal?: AbortSignal,
+): FoundSkin {
+  // Smooth Skin passes `areaSize` and needs localized blotches computed off the main thread before enlarging the matte.
+  const blotches = areaSize
+    ? findBlotches(photo, { width: photo.width, height: photo.height, coverage, face, ...(faceBoxes?.length ? { faceBoxes } : {}) }, signal)
+    : undefined;
   const width = areaSize?.width ?? photo.width;
   const height = areaSize?.height ?? photo.height;
   const scaled = width === photo.width && height === photo.height ? coverage : enlarge(coverage, photo.width, photo.height, width, height);
-  return { coverage: scaled, face, width, height };
+  return { coverage: scaled, face, width, height, ...(blotches?.length ? { blotches } : {}) };
 }
 
 /** Runs skin detection, refinement and optional area enlargement inside a supplied LiteRT runtime (worker-safe). */
@@ -103,9 +141,10 @@ export async function findSkinInRuntime(
     if (whole.mask && !whole.sure) return null;
     const face = faceOf({ ...whole, mask });
     const coverage = refineSkin(photo, mask, face);
-    return coverage && sized(photo, coverage, face, areaSize);
+    return coverage && sized(photo, coverage, face, areaSize, whole.faceBoxes, signal);
   }
   const coverage = new Float32Array(photo.width * photo.height);
+  const faceBoxes: PhotoPart[] = [];
   let widest = 0;
   for (const part of parts) {
     signal?.throwIfAborted();
@@ -117,7 +156,8 @@ export async function findSkinInRuntime(
     const skin = refineSkin(near, closer.mask, face);
     if (!skin) continue;
     widest = Math.max(widest, face);
+    for (const box of closer.faceBoxes) faceBoxes.push({ x: part.x + box.x, y: part.y + box.y, width: box.width, height: box.height });
     for (let y = 0; y < part.height; y += 1) coverage.set(skin.subarray(y * part.width, (y + 1) * part.width), (part.y + y) * photo.width + part.x);
   }
-  return widest ? sized(photo, coverage, widest, areaSize) : null;
+  return widest ? sized(photo, coverage, widest, areaSize, faceBoxes.length ? faceBoxes : whole.faceBoxes, signal) : null;
 }

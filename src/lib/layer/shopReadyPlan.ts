@@ -133,16 +133,69 @@ function groundShadow(layer: Layer, { data, height, width }: ShopReadySample, ca
   const product = components.find(({ pixels }) => pixels === maxPixels);
   const base = product && byComponentId.get(product.id);
   if (!product || !base?.segments.length) return null;
+  // A lamp hangs from the top edge and ends in a tip. A bottle whose top is cut off stands on most of its width.
+  const left = Math.min(...base.segments.map(({ start }) => start)), right = Math.max(...base.segments.map(({ end }) => end));
+  if (product.box.y <= 1 && right - left < product.box.width / 2) return null;
   const narrowest = Math.min(...base.segments.map(({ end, start }) => end - start));
   // Between legs, a wide part that ends higher up is the underside, not a foot.
   const feet = base.segments.filter(({ bottom, columns, end, start }) => bottom - columns.reduce((least, y) => Math.min(least, y), bottom) <= product.box.height * MOST_RISE
     && (!base.multiSupport || end - start <= narrowest * 2.5 || base.deepest - bottom <= base.scale * 0.02));
-  if (!feet.length) return null;
   const scale = layer.size.w / width;
   const tall = product.box.height * scale;
   const pools: { path: VectorPath; alpha: number }[] = [];
   const ground: Point[] = [];
   let deepest = 0;
+  if (!feet.length) {
+    // Cut off below: the ground it lies on is not in the photo.
+    if (base.deepest >= height - 2) return null;
+    // Map base columns into document space first so a Straighten rotation still casts a horizontal ground shadow.
+    const docBase: Point[] = [];
+    let docDeepest = -Infinity, docLeft = Infinity, docRight = -Infinity;
+    for (const seg of base.segments) {
+      for (let col = 0; col < seg.columns.length; col += 1) {
+        const point = trySourceToDocumentPoint(layer, {
+          x: (seg.start + col + 0.5) * layer.sourceSize.w / width,
+          y: (seg.columns[col]! + 1) * layer.sourceSize.h / height,
+        });
+        if (!point) return null;
+        docBase.push(point);
+        if (point.y > docDeepest) docDeepest = point.y;
+        if (point.x < docLeft) docLeft = point.x;
+        if (point.x > docRight) docRight = point.x;
+      }
+    }
+    if (!docBase.length) return null;
+    const band = tall * 0.25;
+    let lowLeft = Infinity, lowRight = -Infinity;
+    for (const point of docBase) {
+      if (docDeepest - point.y <= band) {
+        if (point.x < lowLeft) lowLeft = point.x;
+        if (point.x > lowRight) lowRight = point.x;
+      }
+    }
+    if (lowRight < lowLeft) return null;
+    const docWidth = Math.max(1, docRight - docLeft);
+    const minSpan = Math.max(2, docWidth * 0.45);
+    const center = (lowLeft + lowRight) / 2;
+    const span = Math.max(lowRight - lowLeft, minSpan);
+    const startX = Math.max(docLeft, center - span / 2);
+    const endX = Math.min(docRight, center + span / 2);
+    const wide = Math.max(1, endX - startX);
+    const drop = Math.max(2, Math.min(wide * 0.16, tall * 0.055));
+    if (docDeepest + drop > canvas.height - 2) return null;
+    const spread = Math.max(wide * 0.08, drop * 0.5);
+    const count = Math.min(FOOT_POINTS, Math.max(8, Math.round(wide / Math.max(1, scale))));
+    const top: Point[] = [], bottom: Point[] = [];
+    for (let step = 0; step < count; step += 1) {
+      const along = step / (count - 1);
+      const x = startX + along * (endX - startX) + (along - 0.5) * spread;
+      const arc = drop * Math.sqrt(Math.max(0, 1 - (2 * along - 1) ** 2));
+      top.push({ x, y: docDeepest - drop * 0.2 });
+      bottom.push({ x, y: docDeepest - drop * 0.2 + arc });
+    }
+    pools.push({ path: { subpaths: [{ closed: true, anchors: [...top, ...bottom.reverse()] }] }, alpha: 0.72 });
+    return { pools, blur: Math.min(300, Math.max(0.7, drop * 0.65)) };
+  }
   for (const { columns, end, start } of feet) {
     const wide = (end - start) * scale;
     const drop = Math.max(2, base.multiSupport ? tall * 0.014 : 0, Math.min(wide * 0.2, tall * 0.055));

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
+import { useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { closeGiveEdit, useGiveEditStore } from '@/state/giveEditStore';
@@ -72,4 +73,22 @@ it('offers nothing for a photo that is in no project', () => {
   expect(useGiveEditStore.getState().request).toBeNull();
   giveEditToProject(lit(), showToast);
   expect(showToast.mock.lastCall![1]).toBe('refused');
+});
+
+it('falls back to other open photo tabs when the photo is not in a project', () => {
+  const first = lit();
+  const second = makeSingleLayerDocument({}, { name: 'b photo' }) as unknown as Document;
+  useAdjustmentClipboardStore.setState({ copied: null, request: null });
+  useDocumentTabsStore.setState({
+    activeTabId: 'tab-1',
+    tabs: [
+      { id: 'tab-1', title: 'a photo', session: { document: first } },
+      { id: 'tab-2', title: 'b photo', session: { document: second } },
+    ] as unknown as ReturnType<typeof useDocumentTabsStore.getState>['tabs'],
+  });
+  const showToast = vi.fn();
+  giveEditToProject(first, showToast);
+  expect(showToast).not.toHaveBeenCalled();
+  expect(useAdjustmentClipboardStore.getState().request).toMatchObject({ into: 'others' });
+  useAdjustmentClipboardStore.setState({ copied: null, request: null });
 });

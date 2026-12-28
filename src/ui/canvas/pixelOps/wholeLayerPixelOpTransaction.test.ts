@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { Compositor } from '@/engine/Compositor';
+import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
+import type { WholeLayerFilterWorkerHost, WholeLayerFilterWorkerOutcome } from './wholeLayerFilterWorkerHost';
+import { executeWholeLayerPixelOp } from './wholeLayerPixelOpRun';
 import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpReadback';
 import {
   commitWholeLayerPixelOpTransaction,
@@ -199,5 +204,104 @@ describe('whole-layer pixel operation transaction', () => {
       disposeBackup: (id) => { calls.push(`dispose:${id}`); },
     }))).toThrow('post-operation snapshot');
     expect(calls).toEqual(['copy:backup', 'copy:final', 'restore', 'dispose:final', 'dispose:backup']);
+  });
+});
+
+describe('executeWholeLayerPixelOp Dehaze no-op and History handling', () => {
+  const runDehaze = async (
+    params: Record<string, number>,
+    workerOutcome: WholeLayerFilterWorkerOutcome,
+  ) => {
+    const layer = createRasterLayer({ name: 'Photo', width: 4, height: 4 });
+    const doc = createDocument({ id: 'dehaze-doc', name: 'Photo', width: 4, height: 4, layers: [layer], activeLayerId: layer.id });
+    const sourceBytes = new Uint8ClampedArray(4 * 4 * 4).fill(180);
+    const showToast = vi.fn();
+    const resourceBridge = { disposeBackup: vi.fn(), restoreLayer: vi.fn(() => true) } as unknown as LayerResourceBridge;
+    const compositor = {
+      isContextLost: () => false,
+      readLayerPixelsSrgb: () => ({ width: 4, height: 4, data: new Uint8Array(sourceBytes) }),
+      uploadPixelsToLayer: vi.fn(),
+      uploadAndVerifyPixelsToLayerChecked: vi.fn(() => true),
+      verifyLayerMatchesBackupBitExact: vi.fn(() => true),
+    } as unknown as Compositor;
+    const prev = useEditorStore.getState();
+    useEditorStore.setState({ document: doc, resourceBridge, history: { ...prev.history, undoStack: [] } });
+    try {
+      const workerHost = {
+        generation: 1,
+        nextIdentity: () => ({ requestId: 1, generation: 1, documentId: doc.id, layerId: layer.id, revision: doc.revision }),
+        run: vi.fn(async () => workerOutcome),
+        cancel: vi.fn(),
+      } as unknown as WholeLayerFilterWorkerHost;
+      const commitCompletedResourceCommand = vi.fn((label: string, redo: () => void, undo: () => void, backupIds?: string[], memoryBytes?: number) =>
+        useEditorStore.getState().commitCompletedResourceCommand(label, redo, undo, backupIds, memoryBytes));
+      const outcome = await executeWholeLayerPixelOp({
+        workerHost,
+        currentDocument: doc,
+        layer,
+        strokeRef: { current: null },
+        healStrokeRef: { current: null },
+        cloneRef: { current: null },
+        liquifyRef: { current: null },
+        options: undefined,
+        entry: WHOLE_LAYER_FILTER_CATALOG.dehazeImage,
+        deferHeavyWorkRef: { current: new Set() },
+        setBusyLabel: vi.fn(),
+        setCancellableBusyWork: vi.fn(),
+        deferHeavyWork: async (_label, work) => { await work(); },
+        assertCanvasMutationActive: vi.fn(),
+        activeRasterLayer: (d) => (d?.layers[0] ?? null),
+        compositorRef: { current: compositor },
+        compositor,
+        resourceBridge,
+        method: 'dehazeImage',
+        selectionScope: 'selection',
+        showToast,
+        canvasActionNoOp: (reason, revisionBefore) => ({
+          status: 'no-op', reason, documentRevisionBefore: revisionBefore, documentRevisionAfter: revisionBefore, sideEffect: 'document',
+        }),
+        revisionBefore: doc.revision,
+        params,
+        commitLayerTileCommand: vi.fn(() => null),
+        label: 'Dehaze',
+        copyLayerChecked: () => true,
+        restoreLayerChecked: () => true,
+        commitCompletedResourceCommand,
+        successMsg: 'Dehaze applied',
+        dirtyRef: { current: false },
+        canvasActionAppliedAtRevision: (historyLabel, revisionBefore, revisionAfter) => ({
+          status: 'applied', historyLabel, documentRevisionBefore: revisionBefore, documentRevisionAfter: revisionAfter, sideEffect: 'document',
+        }),
+      });
+      return {
+        outcome,
+        showToast,
+        commitCalls: commitCompletedResourceCommand.mock.calls.length,
+        undoLen: useEditorStore.getState().history.undoStack.length,
+      };
+    } finally {
+      useEditorStore.setState({ document: prev.document, resourceBridge: prev.resourceBridge, history: prev.history });
+    }
+  };
+
+  it('shows the no-haze toast and leaves History untouched when the worker reports no-haze or zero-strength', async () => {
+    const unchanged = new Uint8ClampedArray(4 * 4 * 4).fill(180);
+    const clear = await runDehaze({ omega: 0.5, patchRadius: 7, smoothRadius: 24 }, { kind: 'ok', width: 4, height: 4, data: unchanged, noOpReason: 'no-haze' });
+    expect(clear.outcome.status).toBe('no-op');
+    expect(clear.showToast).toHaveBeenCalledWith('This photo has no haze to clear.', 'info');
+    expect(clear.commitCalls).toBe(0);
+    expect(clear.undoLen).toBe(0);
+
+    const zero = await runDehaze({ omega: 0, patchRadius: 7, smoothRadius: 24 }, { kind: 'ok', width: 4, height: 4, data: unchanged, noOpReason: 'zero-strength' });
+    expect(zero.outcome.status).toBe('no-op');
+    expect(zero.showToast).toHaveBeenCalledWith('Haze removal is at 0%, so nothing changed.', 'info');
+    expect(zero.commitCalls).toBe(0);
+    expect(zero.undoLen).toBe(0);
+
+    const added = new Uint8ClampedArray(4 * 4 * 4).fill(210);
+    const addHaze = await runDehaze({ omega: -0.35, patchRadius: 7, smoothRadius: 24 }, { kind: 'ok', width: 4, height: 4, data: added });
+    expect(addHaze.outcome.status).toBe('applied');
+    expect(addHaze.commitCalls).toBe(1);
+    expect(addHaze.undoLen).toBe(1);
   });
 });

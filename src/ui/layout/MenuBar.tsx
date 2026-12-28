@@ -599,6 +599,12 @@ export function MenuBar() {
     if (!document || !layer) return;
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
+  const openSaveLook = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id, openSaveLook: true });
+  }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -2131,6 +2137,8 @@ export function MenuBar() {
     setOpenMenuLabel(label);
   }, []);
 
+  const saveLookDisabledReason = photoMenus?.saveLookDisabledReason(document, hasActiveLayer) ?? null;
+
   // ~330 commands, every one a fresh object with derived automation metadata.
   // Keyed on the memoized menu tree plus the four preset lists and the
   // eligibility flags the non-menu commands read.
@@ -2140,12 +2148,12 @@ export function MenuBar() {
       actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
       canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
       hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
-      setActiveTool, updateToolOptions,
+      openSaveLook, saveLookDisabledReason, setActiveTool, updateToolOptions,
     });
   }, [
     applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument, photoMenus,
+    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, openSaveLook, saveLookDisabledReason, setActiveTool, updateToolOptions, actions, hasDocument, photoMenus,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen

@@ -4590,7 +4590,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
-        onNotNow={() => { setLookProposalDismissed(project.id, true); focusProjectStatusBand(); }}
+        onMakeShopReady={hasPhotos && !shopReadyElsewhere && !working && !ingestBusy ? opener => { if (waitsForKeep()) return; rememberDialogOpener(opener); setShopReady({ projectId: project.id, refIds: [], start: !shopReadyRunning }); } : undefined} onNotNow={() => { setLookProposalDismissed(project.id, true); focusProjectStatusBand(); }}
         leftAloneIds={leftAloneIds} onLookUsed={id => { onLooksChanged?.(); void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}

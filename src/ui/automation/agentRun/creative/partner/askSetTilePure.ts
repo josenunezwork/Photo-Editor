@@ -214,6 +214,7 @@ export async function cutTileSubject(
       seedGrid: grid,
       details: outcome.details ?? null,
       hasFace,
+      hair: (outcome.faceGrid ?? reportedFace)?.hair ?? null,
       ...(faceUnchecked ? { faceUnchecked } : {}),
       ...(outcome.litBackdropChecked ? { litBackdropChecked: true } : {}),
       ...(openings ? { openings } : {}),

@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -150,10 +151,12 @@ describe('template fallback', () => {
       }));
       // Suppress only the new fallback to retain a held source with the original v1 cleaner's pixels.
       const build = vi.spyOn(markEvidence, 'buildLocalMethodMarkEvidence').mockResolvedValue(undefined);
-      const first = (await runCatalogue(options, () => {}))!;
+      // Another program keeps saving a tsconfig.json below the project meanwhile: no photo in hand is lost by it.
+      const saving = setInterval(() => writeFileSync(join(root, 'tsconfig.json'), '{}'), 300);
+      const first = (await runCatalogue(options, () => {}).finally(() => clearInterval(saving)))!;
       build.mockRestore();
       const held = first.rows.find(row => row.sourceImage === 'near-leg.png')!;
-      expect(held).toMatchObject({ status: 'held', approvedForRelease: false });
+      expect(held, JSON.stringify(held.exceptions)).toMatchObject({ status: 'held', approvedForRelease: false });
       expect(held.exceptions).toContainEqual(expect.objectContaining({ reason: 'vendor-mark-present' }));
       const second = (await runCatalogue({ ...options, resume: true }, () => {}))!;
       const clean = second.rows.find(row => row.sourceImage === 'near-leg.png')!;

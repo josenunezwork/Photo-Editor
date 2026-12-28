@@ -74,9 +74,54 @@ async function subjectOf({ port, source }: Job): Promise<{ readonly subject: Sel
 }
 
 async function replaceBackground(job: Job): Promise<Made> {
+  if (job.values.background === 'photo') {
+    const [{ useDocumentTabsStore }, { backdropUnder, findCutOutPhoto, findPhotoMaskTarget }, { applyPhotoBackdropFromTab }, { DEFAULT_PHOTO_BACKDROP_OPTIONS }] = await Promise.all([
+      import('@/state/documentTabsStore'),
+      import('@/ui/canvas/photoMask'),
+      import('@/ui/canvas/backdrop-photo-lazy/photoBackdropSession'),
+      import('@/ui/canvas/backdrop-photo-lazy/photoBackdropFit'),
+    ]);
+    const { activeTabId, tabs } = useDocumentTabsStore.getState();
+    const otherTabs = tabs.filter(({ id, session }) => id !== activeTabId && session?.document);
+    const wantedIndex = job.values.photo as number | undefined;
+    const chosenTab = wantedIndex !== undefined ? tabs[wantedIndex - 1] : otherTabs.length === 1 ? otherTabs[0] : undefined;
+    if (wantedIndex !== undefined && !chosenTab) throw new Refusal(`There is no photo ${String(wantedIndex)}: ${String(tabs.length)} are open. Open the background photo in a tab of its own first.`);
+    if (chosenTab && chosenTab.id === activeTabId) throw new Refusal(`Photo ${String(wantedIndex)} is the one that changes. Send the number of another open photo.`);
+    if (wantedIndex !== undefined && !chosenTab?.session?.document) throw new Refusal(`Photo ${String(wantedIndex)} cannot be read. Bring its tab to the front once, then go back and run this command again.`);
+    if (!chosenTab?.session?.document) throw new Refusal(otherTabs.length === 0 ? 'Open the background photo in another tab first.' : 'More than one other photo is open. Send photo with its tab number.');
+    const refuse = (reason: string) => { throw new Refusal(reason); };
+    const cutOut = findCutOutPhoto(job.source, job.renderer, refuse);
+    let target: NonNullable<ReturnType<typeof findPhotoMaskTarget>>;
+    let subject: Selection | null = null;
+    let note: string | undefined;
+    if (cutOut) {
+      const ground = backdropUnder(job.source, cutOut.layer, job.renderer);
+      target = ground && !ground.layer.locked ? { ...cutOut, ground: ground.layer } : cutOut;
+    } else {
+      const found = await subjectOf(job);
+      if (job.port.editIsActive()) throw new Refusal(COPY.busy);
+      subject = found.subject;
+      note = found.note;
+      const made = findPhotoMaskTarget(job.source, subject, job.renderer, refuse);
+      if (!made) throw new Refusal(COPY.failed);
+      target = made;
+    }
+    const kept = await applyPhotoBackdropFromTab(
+      job.source,
+      target,
+      subject,
+      chosenTab,
+      job.actions,
+      DEFAULT_PHOTO_BACKDROP_OPTIONS,
+      job.signal,
+      () => !job.port.editIsActive(),
+    );
+    if (kept !== true) throw new Refusal(typeof kept === 'string' ? kept : COPY.failed);
+    return { note };
+  }
   if (job.values.background === 'color' && job.values.color === undefined) throw new Refusal('Give the color too, such as #ffffff.');
   const { renderer, source, values } = job, color = values.background === 'color' ? values.color as string : null;
-  const { findCutOutPhoto, findPhotoMaskTarget, groundUnder } = await import('@/ui/canvas/photoMask');
+  const { backdropUnder, findCutOutPhoto, findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
   const refuse = (reason: string) => { throw new Refusal(reason); };
   const { replaceLayerBackground, resourceBridge } = useEditorStore.getState();
   if (!resourceBridge) throw new Refusal(COPY.noCanvas);
@@ -87,7 +132,7 @@ async function replaceBackground(job: Job): Promise<Made> {
 
   const cutOut = findCutOutPhoto(source, renderer, refuse);
   if (cutOut) {
-    const ground = groundUnder(source, cutOut.layer, renderer);
+    const ground = backdropUnder(source, cutOut.layer, renderer);
     if (color === null && !ground) throw new Refusal(COPY.alreadyClear);
     if (color === null && ground?.layer.locked) throw new Refusal(`“${ground.layer.name}” is locked. Unlock it first.`);
     if (ground?.fills && ground.color === color) throw new Refusal(COPY.sameColor);
@@ -187,25 +232,30 @@ async function moveThing({ signal, source, values }: Job): Promise<Made> {
 }
 
 async function changeSky({ renderer, signal, source, values }: Job): Promise<Made> {
-  const [{ findSky }, { keepSky }, { SKY_MOOD_COPY }, { buildSkyMoodPlan, createSkyMoodLayerIds, keptSkyMood, landMask8 }] = await Promise.all([
-    import('@/ui/canvas/sky-lazy/findSky'), import('@/ui/canvas/sky-lazy/keepSky'), import('@/ui/canvas/sky-lazy/skyMoodCopy'), import('@/lib/sky/skyMood'),
+  const [{ findSky }, { keepSky }, { SKY_MOOD_COPY }, { buildSkyMoodPlan, createSkyMoodLayerIds, keptSkyMood, landMask8Async }, { readCompositeStrips }] = await Promise.all([
+    import('@/ui/canvas/sky-lazy/findSky'), import('@/ui/canvas/sky-lazy/keepSky'), import('@/ui/canvas/sky-lazy/skyMoodCopy'), import('@/lib/sky/skyMood'), import('@/ui/canvas/readCompositeStrips'),
   ]);
   const kept = keptSkyMood(source), strength = (values.strength as number) / 100;
   if (strength === 0 && !kept) throw new Refusal(COPY.nothingToKeep);
-  const seen = await renderer.readCompositePixelsSrgbAsync(kept?.under ?? source, signal);
+  const seen = await readCompositeStrips(renderer, kept?.under ?? source, signal, () => useEditorStore.getState().document === source);
+  signal.throwIfAborted();
+  if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
   if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
   const sky = await findSky(seen.data, seen.width, seen.height, { strictness: 0.55, signal });
   if (!sky.hasSky) throw new NothingFound(SKY_MOOD_COPY.noSky);
+  const land8 = await landMask8Async(sky.alpha8, signal);
+  signal.throwIfAborted();
+  if (!land8) throw new Refusal(COPY.noCanvas);
   refuseWith(keepSky(source, buildSkyMoodPlan({
     document: source, mood: values.mood as Parameters<typeof buildSkyMoodPlan>[0]['mood'], strength, landLight: (values.landLight as number) / 100,
-    sky, land8: landMask8(sky.alpha8), ids: createSkyMoodLayerIds('sky'), kept,
+    sky, land8, ids: createSkyMoodLayerIds('sky'), kept,
   })), SKY_MOOD_COPY);
   return { found: 1 };
 }
 
 async function addLight({ renderer, signal, source, values }: Job): Promise<Made> {
-  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }] = await Promise.all([
-    import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'),
+  const [{ keepLights }, { ADD_LIGHT_COPY }, { lightsInGroup }, { createLightFieldSession }, { readCompositeStrips }] = await Promise.all([
+    import('@/ui/canvas/light-lazy/keepLights'), import('@/ui/canvas/light-lazy/addLightCopy'), import('@/lib/light/addLightPlan'), import('@/lib/light/lightFieldWorkerClient'), import('@/ui/canvas/readCompositeStrips'),
   ]);
   const group = lightToEdit(source), lights = group ? lightsInGroup(source, group) : [], at = (values.light as number) - 1;
   if (group) refuseWith(addedLightEditRefusalReason(source, group) ?? null, ADD_LIGHT_COPY);
@@ -217,7 +267,9 @@ async function addLight({ renderer, signal, source, values }: Job): Promise<Made
 
   // What faces which way is read from the photo without its light, and without whatever lies over the light.
   const unlit = group ? { ...source, layers: source.layers.slice(0, source.layers.indexOf(group)), revision: nextTransientRenderRevision(0) } : source;
-  const seen = await renderer.readCompositePixelsSrgbAsync(unlit, signal);
+  const seen = await readCompositeStrips(renderer, unlit, signal, () => useEditorStore.getState().document === source);
+  signal.throwIfAborted();
+  if (useEditorStore.getState().document !== source) throw new Refusal(COPY.changed);
   if (!seen || seen.width !== source.width || seen.height !== source.height) throw new Refusal(COPY.noCanvas);
   const session = createLightFieldSession();
   try {

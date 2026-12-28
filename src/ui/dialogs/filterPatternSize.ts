@@ -9,6 +9,7 @@ import type { Document } from '@/model/Document';
  * settings gets. Marks are written for a photo 1000 px wide.
  */
 const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
+  adaptiveEqualize: { clipLimit: 0.8 },
   cannyEdges: { highPercentile: 0.9 },
   dehazeImage: { omega: 0.5, smoothRadius: 24 },
   generateNormalMap: { strength: 3 },
@@ -17,6 +18,7 @@ const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
   stippleImage: { density: 0.12, dotRadius: 1, iterations: 3 },
   superpixelMosaic: { compactness: 40 },
   surfaceBlur: { radius: 6, rangeSigma: 45 },
+  tvDenoise: { iterations: 20, lambda: 4 },
 };
 
 /** Sizes measured on the reduced copy a filter works on: its longest edge, and the size as a share of that. */

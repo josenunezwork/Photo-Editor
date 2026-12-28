@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OpPreset } from '@/engine/ops/presets';
-import { effectsOnPartOnly, effectsSeenOn } from '@/lib/effect/lookOnLayer';
-import { captureLookPreset, includedLookNodes, type LookCaptureRow } from '@/lib/effect/lookPresetCapture';
+import { captureLayerLook } from '@/lib/effect/lookOnLayer';
+import { includedLookNodes, type LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import { createId, findLayerById } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -43,11 +43,8 @@ function ownedLookSource(owner: LookOwner) {
 
 /** What a look can hold of this layer. What changed only part of the photo waits for the person's tick, unless there is nothing else. */
 function captureRows(document: Document, layerId: string): Pick<SaveLookReview, 'rows' | 'included' | 'partOnly'> {
-  const rows = captureLookPreset(effectsSeenOn(document, layerId));
-  const partOnly = effectsOnPartOnly(document, layerId);
-  const portable = rows.filter(row => row.node);
-  const whole = portable.filter(row => !partOnly.has(row.id));
-  return { rows, partOnly, included: new Set((whole.length ? whole : portable).map(row => row.id)) };
+  const { rows, partOnly, included } = captureLayerLook(document, layerId);
+  return { rows, partOnly, included };
 }
 
 /** Review owns detached parameters; synchronous observation permanently retires departed owners. */
@@ -112,6 +109,21 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
       ...captured, stale: false,
       phase: 'review', candidate: null, result: null, message: '' });
   };
+  const openRef = useRef(open);
+  openRef.current = open;
+  const saveLookDockRequest = useEditorStore((state) => {
+    const request = state.panelDockFocusRequest;
+    return request?.panel === 'properties' && request.target?.kind === 'disclosure'
+      && request.target.id === 'looks' && request.target.openSaveLook
+      ? request : null;
+  });
+  useEffect(() => {
+    const target = saveLookDockRequest?.target;
+    if (!active || !saveLookDockRequest || target?.kind !== 'disclosure'
+      || target.documentId !== documentId || target.layerId !== layerId) return;
+    useEditorStore.getState().acknowledgePanelDockFocus(saveLookDockRequest.generation);
+    openRef.current();
+  }, [active, documentId, layerId, saveLookDockRequest]);
   const refresh = () => {
     const captured = reviewRef.current;
     if (!captured || captured.phase === 'writing' || captured.result?.code === 'stored') return;

@@ -219,16 +219,31 @@ export function createColorTransfer(src: Stats, ref: Stats) {
   const scaleL = Math.min(1.25, Math.max(0.82, 1 + (rawScaleL - 1) * 0.55));
 
   // Bounded chromatic mood tint (vector-capped so hue direction is preserved without inventing garish casts).
-  const rawDa = rMean[1] - sMean[1];
-  const rawDb = rMean[2] - sMean[2];
-  const rawMag = Math.hypot(rawDa, rawDb);
-  const cappedMag = rawMag > 1e-6 ? MAX_CHROMA_SHIFT * Math.tanh((rawMag * 0.7) / MAX_CHROMA_SHIFT) : 0;
-  const shiftA = rawMag > 1e-6 ? (rawDa / rawMag) * cappedMag : 0;
-  const shiftB = rawMag > 1e-6 ? (rawDb / rawMag) * cappedMag : 0;
-
-  // Isotropic vibrancy scale (plus tiny per-axis balance) so hues stay faithful and never invent alien colors.
+  // When the target carries a uniform lighting color cast (high mean cast relative to chromatic spread, e.g. cold blue
+  // vs warm lamp room), neutralize only the opposing cast component toward neutral before applying the bounded mood tint
+  // so naturally colorful scenes and same-direction pairs stay within MAX_CHROMA_SHIFT.
   const srcCStd = Math.hypot(sStd[1], sStd[2]);
   const refCStd = Math.hypot(rStd[1], rStd[2]);
+  const rawDa = rMean[1] - sMean[1];
+  const rawDb = rMean[2] - sMean[2];
+  const srcCast = Math.hypot(sMean[1], sMean[2]);
+  const castUniformity = smoothstep(0.58, 0.76, srcCast / (srcCast + srcCStd + 1e-6));
+  const opposing = srcCast > 1e-6 ? -(rawDa * sMean[1] + rawDb * sMean[2]) / srcCast : 0;
+  const neutralize = Math.max(0, Math.min(srcCast, opposing));
+  const extraCast = Math.min(0.085, neutralize * 0.9) * castUniformity;
+  const neutShift = extraCast > 1e-6 ? extraCast * Math.tanh((neutralize * 0.85) / extraCast) : 0;
+  const neutA = srcCast > 1e-6 ? (-sMean[1] / srcCast) * neutShift : 0;
+  const neutB = srcCast > 1e-6 ? (-sMean[2] / srcCast) * neutShift : 0;
+  const moodDa = rawDa - neutA;
+  const moodDb = rawDb - neutB;
+  const moodMag = Math.hypot(moodDa, moodDb);
+  const moodCapped = moodMag > 1e-6 ? MAX_CHROMA_SHIFT * Math.tanh((moodMag * 0.7) / MAX_CHROMA_SHIFT) : 0;
+  const shiftA = neutA + (moodMag > 1e-6 ? (moodDa / moodMag) * moodCapped : 0);
+  const shiftB = neutB + (moodMag > 1e-6 ? (moodDb / moodMag) * moodCapped : 0);
+  const shiftMag = Math.hypot(shiftA, shiftB);
+  const skinShiftFloor = 0.28 * Math.min(1, MAX_CHROMA_SHIFT / Math.max(shiftMag, MAX_CHROMA_SHIFT));
+
+  // Isotropic vibrancy scale (plus tiny per-axis balance) so hues stay faithful and never invent alien colors.
   const isoScale = srcCStd > 0.008
     ? Math.min(1.22, Math.max(0.76, 1 + (refCStd / Math.max(srcCStd, 0.02) - 1) * 0.45))
     : 1;
@@ -263,7 +278,7 @@ export function createColorTransfer(src: Stats, ref: Stats) {
     // Protect human skin tones from turning blue, green, or neon pink while still letting warm/cool mood harmonize.
     const skin = skinWeight(L, a, b);
     const lumaWeight = keep * (1 - 0.4 * skin);
-    const chromaShiftWeight = keep * (1 - 0.72 * skin);
+    const chromaShiftWeight = keep * (1 - (1 - skinShiftFloor) * skin);
     const chromaScaleBlend = keep * (1 - 0.55 * skin);
 
     // Lightness transfer (monotonic and anchored away from clipping).

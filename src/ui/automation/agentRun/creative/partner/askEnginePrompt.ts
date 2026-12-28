@@ -7,13 +7,15 @@ import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creative
 import { isCreativeAssignmentInspectionQuestionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { describeAskQuestionV1, isNearestToolReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from '@/lib/automation/agent/creativePartner/nearestOnDeviceReply';
 import { asksForNewPicture, continuesRequest, namesAColorLast } from '@/lib/automation/generalImage/newPictureRequest';
 import { asksForNoChange, ordersTheAppItself } from '@/lib/automation/generalImage/noChangeRequest';
 import { askEditorCommands, sureCommands, withoutOppositeSwitch } from '@/lib/command/askEditorCommands';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { commandForFigures } from '@/lib/command/commandValues';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { withPartsInFigures } from '@/lib/command/values/spokenFigures';
@@ -28,6 +30,8 @@ import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandEx
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
+import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from './nearestFreeTools';
+import { windowsWishedFor } from '@/lib/command/windowWishes';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';
 import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
@@ -117,7 +121,7 @@ export function engineWaitsForAPress(text: string): boolean {
 /** Requests for other kinds of work should never open the image engine. "How do I save it for my son" is a job of the app. */
 export function isNonPhotoRequest(text: string): boolean {
   if (isUnreadableAskWords(text)) return true;
-  if (surelyMeansACommand(text) || isProbablyAJob(text)) return false;
+  if (surelyMeansACommand(text) || isProbablyAJob(text) || asksSomebodyForAJob(text)) return false;
   const normalized = stripConversationalEdgesV1(text);
   const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (politeOnlyKind(text) !== null || politeOnlyKind(words) !== null) return true;
@@ -134,9 +138,11 @@ export function isNonPhotoRequest(text: string): boolean {
  */
 export function answerWithoutAnEdit(words: string, hint: string | null, commands: readonly PaletteCommand[]): 'tool' | 'hint' | 'nothing' | null {
   if (!asksForNoChange(words)) return null;
+  if (windowsWishedFor(commands, words).length > 0) return 'tool';
   if (hint !== null && isNearestToolReplyV1(hint) || describeAskQuestionV1(words) !== null) return 'hint';
   const surely = surelyMeansACommand(words) || isProbablyAJob(words);
-  if (!surely && !ordersTheAppItself(words)) return 'nothing';
+  // "Is it possible for anyone to remove the box?" is built like a question and is a wish.
+  if (!surely && !ordersTheAppItself(words)) return nearestFreeTools(commands, words).length > 0 ? 'tool' : 'nothing';
   // Of "is it on the desktop, I need it as a jpg" the first half stays open; the button for the other is an answer all the same.
   const offer = readAskToolOffer(commands, [words], words, false, null);
   return offer.complete || surely && offer.commands.length > 0 || askEditorCommands(commands, words, true).length > 0 ? 'tool' : 'nothing';
@@ -181,6 +187,9 @@ export function usableAskSetRequest<T extends Readonly<{
   const engineOnly = compiled.engineStepWords !== null && !compiled.backgroundFill && compiled.toneMatch === 'none'
     && !compiled.referenceLook && !compiled.directAdjustmentWords;
   if (!engineOnly) return compiled;
+  const said = stripConversationalEdgesV1(text);
+  if (sureToolIdForAsk(normalizeEverydayCommandWordsV1(said)) === 'editor.file.convert-photos'
+    || sureToolIdForAsk(said.toLowerCase()) === 'editor.file.convert-photos') return null;
   const step = compiled.engineStepWords!;
   if (isNonPhotoRequest(step) || asksForNoChange(step)) return null;
   return reshapes(step) || isProjectEngineOnlyWish(step) || isGenerationOnlyRequest(text) || isExplicitImageEngineRequest(text) ? compiled : null;
@@ -192,6 +201,10 @@ export function usableAskSetRequest<T extends Readonly<{
  * belong to one job, when the message names several.
  */
 export function askToolsFor(commands: readonly PaletteCommand[], ...said: readonly [part: string, message: string, job?: string]): PaletteCommand[] {
+  // Multi-photo collage requests belong to Photo Collage in the File menu; while it is absent from Ask's tool list,
+  // never let the learned command reader guess Panorama, Line Up Photos, or Combine Group Photos in its place.
+  if (said.slice(0, 2).some(words => words && describeNearestOnDeviceV1(words) === NEAREST_ON_DEVICE_COPY.collage)
+    && !commands.some(command => command.id === 'editor.file.new-from-photos')) return [];
   // What age did to a print is one command's job, whichever word of it another command knows as well.
   if (said.slice(0, 2).some(words => isOldPhotoRequest(stripConversationalEdgesV1(words ?? '')))) {
     const restore = commands.filter(command => command.id === 'editor.image.restore-old-photo');
@@ -268,19 +281,42 @@ export interface AskToolOffer {
   readonly complete: boolean;
   /** It goes on from the last command, so what Ask says of its own drafts ("nothing to repeat") does not apply. */
   readonly followsUp?: true;
+  /** Nothing answered the words, and these come closest. The paid way stands below them, one press away. */
+  readonly nearest?: true;
   /** "Never mind" after this button, which nobody pressed: it goes away, and there is nothing to undo. */
   readonly takesAway?: PressedCommand;
 }
+
+const isNonBrushSureCommand = (command: PaletteCommand): boolean => command.id !== 'tool:heal' && command.id !== 'tool.heal';
+const ASKS_OF_IT = /^(?:(?:and|but|so|ok|okay|oh|now|then)[, ]+)*(?:can|could|would|might) (?:it|that|they|those) (?:also |maybe |please )?be\b/iu;
 
 /**
  * The buttons that answer a message. `open` holds the wordings Ask did not draft; `drafted` says that it drafted others.
  * First what goes on from the last command, then every job the sentence names, then the sentence as one wish.
  */
 export function readAskToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
+  const windows = windowsWishedFor(commands, typed);
+  if (windows.length > 0) return { commands: windows, words: new Map(windows.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true };
+  // Several photos in one picture is Photo Collage's job. Where its window is not on the list, the hint names it, and no
+  // Panorama, Line Up Photos or Combine Group Photos is guessed in its place.
+  if (!drafted && describeNearestOnDeviceV1(onlyWishOfStoryV1(typed) ?? typed) === NEAREST_ON_DEVICE_COPY.collage && !commands.some(command => command.id === 'editor.file.new-from-photos')) {
+    return { commands: [], words: new Map(), complete: false, numbered: false, missed: [], answersMessage: false };
+  }
+  const offer = readToolOffer(commands, left, typed, drafted, last);
+  // What a tap or a brush will answer stays theirs, and beside a draft a guess would only be in the way.
+  if (offer.takesAway || offer.followsUp || drafted || needsBrush(typed) || offer.commands.some(command => isForNamedLayer(command) || command.id === 'editor.edit.content-aware-fill')) return offer;
+  // "Could it be in white?" after a button speaks of what that button made, and a guess would speak of the photo.
+  if (last && offer.commands.length === 0 && ASKS_OF_IT.test(typed.trim())) return offer;
+  const nearest = offer.commands.length > 0 ? clearlyMeantInstead(commands, typed, offer.commands) : nearestFreeTools(commands, typed);
+  return nearest.length === 0 ? offer : { commands: nearest, words: new Map(nearest.map(({ id }) => [id, typed])), numbered: false, missed: [], answersMessage: true, complete: true, nearest: true };
+}
+
+function readToolOffer(commands: readonly PaletteCommand[], left: readonly string[], typed: string, drafted: boolean, last: PressedCommand | null): AskToolOffer {
   const message = onlyWishOfStoryV1(typed) ?? typed;
   const plain = drafted ? null : last ? sayNextPlainly(message, last.words) : sayPlainly(message);
   // A wish for one thing in the photo is answered with the brush; a button beside it would change all of the photo.
-  if (!last && !drafted && needsBrush(plain ?? message)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
+  // A sure non-brush whole-sentence tool (such as Hide Private Details) stands above the brush.
+  if (!last && !drafted && needsBrush(plain ?? message) && !sureCommands(commands, message).some(isNonBrushSureCommand)) return { ...readOffer(commands, left, message, drafted, last), commands: [] };
   if (plain && !plain.split(', ').some(readPlacedWish)) {
     // "A little less" steers the last command; "rotate 1.5 degrees to the left" is said in full and starts anew.
     const steers = last !== null && /^(?:undo that|the other way|(?:a little |much )?(?:less|more)|half as much)$/u.test(plain);
@@ -294,8 +330,8 @@ function readOffer(commands: readonly PaletteCommand[], left: readonly string[],
   // Beside a draft, "please fix it" and "but keep the head in" are no jobs of their own.
   const open = drafted ? left.filter(words => !onlyAsksForTheRest(words) && !/^(?:but )?(?:keep|leave|without)\b/iu.test(words)) : left;
   const read = (words: string) => askToolsFor(commands, words, message);
-  // The reader of layer names takes a sentence only when it understands all of it.
-  const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || commandKnowsEveryWord(commands, command, words);
+  // The reader of layer names takes a sentence only when it understands all of it; a sure whole-sentence match already does.
+  const knowsAll = (command: PaletteCommand, words: string) => isForNamedLayer(command) || sureCommands([command], words).length > 0 || commandKnowsEveryWord(commands, command, words);
   // "A little less" after "a third brighter": the part said in words is a figure to go down from.
   const full = !drafted && last ? sayFollowUpInFull(message, last.words) ?? sayFollowUpInFull(message, withPartsInFigures(last.words)) : null;
   const ofMessage = !drafted && message.length > 0 && [message, full ?? ''].some(said => said !== '' && wordingsOfLatest(open, said).length > 0);
@@ -322,6 +358,11 @@ function readOffer(commands: readonly PaletteCommand[], left: readonly string[],
     return { commands: found.length === 0 && last && withoutFigures(full) === withoutFigures(last.words) ? commands.filter(({ id }) => id === lastMeta?.commandId) : found, words: full };
   }) : null;
   if (followed && followed.commands.length > 0) return { ...offer(followed.commands.slice(0, 3).map(command => [command, followed.words]), true), followsUp: true };
+  // A whole sentence matched beyond doubt (e.g. Hide Private Details, Convert Photos, Auto White Balance) must not be split into unrelated sub-jobs,
+  // unless the person named an existing layer (e.g. "hide the name layer") or asked for a brush/tap removal.
+  const namedLayer = ofMessage && !drafted ? byName(message).filter(isForNamedLayer) : [];
+  const sure = ofMessage && !drafted && namedLayer.length === 0 ? sureCommands(commands, message).filter(isNonBrushSureCommand) : [];
+  if (sure.length > 0) return offer(sure.map(command => [command, message]), true);
   // "Remove the man and the sign" is one job with a click for each.
   const away = ofMessage ? takeOutByClick(commands, message) : [];
   if (away.length > 0) return offer(away.map(command => [command, message]), true);
@@ -386,7 +427,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   const requestText = input.requestText.trim();
   if (isNonPhotoRequest(requestText) || isOnDeviceFollowUpSentence(requestText)) return { kind: 'none' };
   // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
-  if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
+  if (imageEngineFallbackKind(requestText) === 'extension' || describeNearestOnDeviceV1(requestText) === NEAREST_ON_DEVICE_COPY.collage) return { kind: 'none' };
   if (input.hasTools && readRetouchRemoveTarget(requestText)?.toolsOnly && !readMarkRemovalRequest(requestText)) return { kind: 'none' };
   if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null && !isRetouchRemoveRequest(requestText) && !isGlassRealismEdit(requestText))) return { kind: 'none' };
 

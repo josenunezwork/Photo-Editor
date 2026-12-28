@@ -4,8 +4,10 @@ import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
 import { floorShadowOfRegionV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentProgramLayerV1 } from './assignmentProgram';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { Document } from '@/model/Document';
 import { withNewOpVersionedParams } from '@/engine/ops/registry';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { isPhotoPatch } from '@/lib/layer/photoPatch';
+import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isCanonicalAgentDocumentAfter } from '@/lib/automation/agent/execution/agentCanonicalDocumentAfter';
 import { creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
@@ -19,6 +21,10 @@ import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentDefaultRelea
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { preservesCreativePartnerExistingGraphV1, snapshotCreativePartnerExistingGraphV1 } from './existingGraphSnapshot';
+import { consolidateCreativeAssignmentClausesV1 } from './clauseLedger';
+import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 type EffectId = Readonly<{ instanceId: string; effectId: string }>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
@@ -186,6 +192,67 @@ function streamedTierAdmitsSource(graph: CreativeAssignmentGraphV1, width: numbe
   return graph.operations.every(operation => operation.scope.kind === 'whole-photo' && qualification!.operations.includes(operation.kind));
 }
 
+/** Instance-id prefix marking whole-photo darkening/calming placed beneath trailing words, shapes and painted drawings. */
+const BENEATH_OVERLAYS_INSTANCE_PREFIX = 'beneath-overlays-';
+
+/**
+ * Where a photo/background adjustment sits when words, shapes or drawings lie on top of the photo: directly beneath
+ * those trailing overlays so every pixel of words, shapes and drawings stays untouched. Null when no overlays sit on
+ * top (or when a clipped layer would be split from its base).
+ */
+export function photoOverlayInsertionIndexV1(layers: readonly Layer[], includePaintedOverlays = false): number | null {
+  const base = layers[0];
+  if (!base || base.type !== 'raster' || !base.visible || base.parentId !== null || base.text || base.vector || layers.length < 2) return null;
+  const byId = new Map(layers.map(layer => [layer.id, layer]));
+  const rootOf = (layer: Layer): Layer => {
+    let at = layer;
+    for (let steps = 0; at.parentId && steps < 64; steps += 1) {
+      const parent = byId.get(at.parentId);
+      if (!parent) break;
+      at = parent;
+    }
+    return at;
+  };
+  const isPaintedOverlay = (layer: Layer) => includePaintedOverlays && layer.type === 'raster'
+    && layer.visible && !layer.locked && !layer.hasMask && !layer.clipToBelow
+    && !layer.sourceProvenance && !layer.smartObject && !layer.aiMade
+    && layer.blendMode === 'normal' && layer.opacity === 1
+    && layer.styles.length === 0 && layer.effects.length === 0 && !isPhotoPatch(layer);
+  const isOverlayLeaf = (layer: Layer) => Boolean(layer.text || layer.vector || isPaintedOverlay(layer));
+  const isOverlayUnit = (root: Layer, members: readonly Layer[]): boolean => {
+    if (root.id === base.id || root.clipToBelow) return false;
+    if (root.type === 'group') {
+      const leaves = members.filter(member => member.type !== 'group');
+      return leaves.length > 0 && leaves.every(isOverlayLeaf);
+    }
+    return isOverlayLeaf(root);
+  };
+  let insertAt = layers.length;
+  while (insertAt > 1) {
+    const top = layers[insertAt - 1]!;
+    const root = rootOf(top);
+    let start = insertAt - 1;
+    while (start > 0 && rootOf(layers[start - 1]!).id === root.id) start -= 1;
+    if (start === 0) break;
+    const members = layers.slice(start, insertAt);
+    if (!isOverlayUnit(root, members)) break;
+    insertAt = start;
+  }
+  if (insertAt >= layers.length || insertAt < 1) return null;
+  if (layers[insertAt]?.clipToBelow) return null;
+  return insertAt;
+}
+
+/** The same document with trailing words, shapes and drawings hidden so subject/background finders read only the photo. */
+export function photoBeneathOverlaysV1(document: Document, includePaintedOverlays = false): Document {
+  const insertAt = photoOverlayInsertionIndexV1(document.layers, includePaintedOverlays);
+  if (insertAt === null) return document;
+  return {
+    ...document,
+    layers: document.layers.map((layer, index) => (index >= insertAt && layer.visible ? { ...layer, visible: false } : layer)),
+  };
+}
+
 /**
  * Pure S0/S2/S3/S4 compiler. The native adapter must establish the source's opaque pixels,
  * source digest/resource witnesses, and exact private live anchor before use.
@@ -255,7 +322,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const baseStage = !ordered && ids.adjustmentLayerId === null && globals.length > 0;
     if (adjustments.length + Number(baseStage) !== stageSpecs.length) return refused('ownership-changed');
     const planned = new Map(program.pre.map(layer => [layer.id, layer]));
-    const adjustmentStages: { targetId: string; regionId: string | null; nodes: AdjustmentNode[] }[] = [];
+    const adjustmentStages: { targetId: string; regionId: string | null; nodes: AdjustmentNode[]; subjectBackground: boolean }[] = [];
     for (const [index, stage] of stageSpecs.entries()) {
       const onBase = baseStage && index === 0;
       const adjustment = onBase
@@ -268,13 +335,17 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       const nodes = mappedStage(stage.operations, planned, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur,
         region && subjectBackground ? floorShadowOfRegionV1(input.subjectBackgroundCapability, region) : null);
       if (!nodes) return refused('unsupported');
-      adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, nodes });
+      adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, nodes, subjectBackground });
     }
 
     const document = structuredClone(source);
     document.revision = anchor.revision;
     const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
     const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
+    const includePaintedOverlays = adjustmentStages.some(stage => stage.subjectBackground)
+      || graph.operations.some(op => op.instanceId.startsWith(BENEATH_OVERLAYS_INSTANCE_PREFIX));
+    const overlayInsert = graph.protection === null ? photoOverlayInsertionIndexV1(source.layers, includePaintedOverlays) : null;
+    const insertedLayers: Layer[] = [];
     for (const stage of adjustmentStages) {
       const effects = stage.nodes;
       // Keep a mask around its stack so partial alpha is applied once, as in the native draft.
@@ -283,12 +354,16 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
         continue;
       }
       const layer = createAdjustmentLayer({ id: stage.targetId, name: source.name, width: source.width, height: source.height, effects });
-      document.layers.push(layer);
+      insertedLayers.push(layer);
       if (stage.regionId !== null) {
         layer.hasMask = true;
         resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: stage.regionId });
         proofStages.push({ regionId: stage.regionId, adjustmentLayerId: layer.id });
       }
+    }
+    if (insertedLayers.length > 0) {
+      if (overlayInsert !== null) document.layers.splice(overlayInsert, 0, ...insertedLayers);
+      else document.layers.push(...insertedLayers);
     }
     if (graph.protection !== null && ids.protectionLayerId !== null) {
       const protection = graph.protection;
@@ -302,6 +377,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       if (snapshot.code !== 'snapshotted' || !preservesCreativePartnerExistingGraphV1(snapshot, document, {
         baseEffectIds: tier === 'S2' ? ids.globalEffects.map(entry => entry.effectId) : [],
         layerIds,
+        ...(overlayInsert !== null ? { insertIndex: overlayInsert } : {}),
       })) return refused('ownership-changed');
     }
     if (!isCanonicalAgentDocumentAfter(anchor, document)) return refused('invalid-input');
@@ -324,9 +400,11 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   const stack = adjustmentIds(ids);
   const usesBase = ids.adjustmentLayerId === null && ids.orderedAdjustments === undefined;
   const protectedCount = ids.protectionLayerId === null ? 0 : 1;
-  const start = layers.length - stack.length - protectedCount;
+  const start = stack.length > 0 && protectedCount === 0
+    ? layers.findIndex(layer => layer.id === stack[0]!.layerId)
+    : layers.length - stack.length - protectedCount;
   // Base effects sit on the only source layer; with none, an area-only stack may follow a layered source.
-  if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || start < 1
+  if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || start < 1 || start + stack.length + protectedCount > layers.length
     || (usesBase && ids.globalEffects.length > 0 && start !== 1) || layers[0]?.id !== ids.baseLayerId) return false;
   if (usesBase && ids.globalEffects.length > 0
     && !sameModel(layers[0]!.effects.slice(-ids.globalEffects.length).map(effect => effect.id), ids.globalEffects.map(entry => entry.effectId))) return false;
@@ -396,6 +474,52 @@ export function creativeAssignmentPreparedGraphsMatchV1(
     const proofStages = preview.proofStages.map(stage => ({ ...stage, adjustmentLayerId: mapping.get(stage.adjustmentLayerId) ?? stage.adjustmentLayerId }));
     return sameModel(normalized, committed.document) && sameModel(resources, committed.resourcePlan) && sameModel(proofStages, committed.proofStages);
   } catch { return false; }
+}
+
+/**
+ * Builds a whole-photo darkening or calming interpretation when words, shapes or drawings sit on top of the photo:
+ * `compileCreativeAssignmentGraphV1` inserts the resulting adjustment layer directly beneath those overlays.
+ */
+export function interpretPhotoBeneathOverlaysV1(
+  request: Readonly<{
+    attempt: Readonly<{ intentRevision: number }>;
+    graph: CreativeAssignmentGraphV1;
+    brief: CreativeAssignmentBriefV1;
+    text: string;
+    stepOffset?: number;
+  }>,
+  values: readonly CreativeAssignmentOperationValueV1[],
+): Readonly<{ code: 'interpreted'; graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1; submittedClauseIds: readonly string[] }> | CreativeAssignmentRefusedV1 {
+  const operations = [...request.graph.operations];
+  const clauses = [...request.brief.clauses];
+  const submittedClauseIds: string[] = [];
+  for (const [index, value] of values.entries()) {
+    const slot = operations.findIndex(op => op.kind === value.kind && op.scope.kind === 'whole-photo');
+    const prevClause = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'whole-photo');
+    const suffix = `${request.attempt.intentRevision}-${index + (request.stepOffset ?? 0)}`;
+    const instanceId = slot < 0 ? `${BENEATH_OVERLAYS_INSTANCE_PREFIX}${suffix}` : operations[slot]!.instanceId;
+    const clauseId = prevClause < 0 ? `intent-${suffix}` : clauses[prevClause]!.clauseId;
+    const operation = { ...value, scope: { kind: 'whole-photo' as const }, instanceId };
+    if (slot < 0) operations.push(operation); else operations[slot] = operation;
+    const clause = {
+      clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const,
+      operation: { ...value }, scope: { kind: 'whole-photo' as const }, support: 'executable' as const,
+      assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [],
+    };
+    if (prevClause < 0) clauses.push(clause); else clauses[prevClause] = clause;
+    submittedClauseIds.push(clauseId);
+  }
+  const ordered = request.stepOffset !== undefined || request.graph.operationOrder === 'request';
+  if (!ordered) {
+    const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
+    operations.sort((a, b) => (a.scope.kind === 'whole-photo' ? -1 : 0) - (b.scope.kind === 'whole-photo' ? -1 : 0)
+      || order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
+  const boundedSubmitted = submittedClauseIds.slice(0, 8);
+  const consolidatedClauses = consolidateCreativeAssignmentClausesV1({ clauses, operations, submittedIds: new Set(boundedSubmitted) });
+  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, operations, ...(ordered ? { operationOrder: 'request' } : {}) });
+  const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
+  return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : refused('invalid-input');
 }
 
 export const CREATIVE_ASSIGNMENT_COMPILER_V1: CreativeAssignmentCompilerPortV1 = Object.freeze({

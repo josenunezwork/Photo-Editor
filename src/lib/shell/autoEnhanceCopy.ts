@@ -15,6 +15,9 @@ export type AutoEnhanceHistogramRefusalReason = 'unavailable' | 'empty';
 export const NO_COLOR_CAST_FOUND = 'Auto White Balance found no color cast it is sure of, so nothing changed. '
   + 'Add White Balance in Adjust (or Filter ▸ Color) and click something gray or white with its picker.';
 
+/** Auto Color found no light or color fault to correct. */
+export const PHOTO_ALREADY_BALANCED = 'This photo already looks balanced, so nothing changed.';
+
 export const HISTOGRAM_COPY = {
   title: 'Histogram',
   needsLayer: 'Select a layer to inspect its histogram',

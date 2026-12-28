@@ -130,8 +130,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
-  // The cutout worker looks for the skin with these two, so no page code may join them.
+  // The cutout worker looks for the skin with these files, so no page code may join them.
   'menu-rare-find-skin': [
+    'src/ui/canvas/smooth-skin-lazy/findBlotches.ts',
     'src/ui/canvas/smooth-skin-lazy/findSkinRuntime.ts',
     'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
   ],
@@ -785,6 +786,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/oldPhotoRequest.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',
+  'src/lib/command/steps/namedTakeBack.ts',
   'src/lib/command/steps/plainFollowUp.ts',
   'src/lib/command/steps/plainWish.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
@@ -800,6 +802,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/values/startValues.ts',
   'src/lib/command/values/tableValues.ts',
   'src/lib/command/values/textLayerWishes.ts',
+  'src/lib/command/windowWishes.ts',
   'src/lib/library/projectAskFixNote.ts',
   'src/lib/library/providerKeyMigration.ts',
   'src/lib/referenceImages/encodedImage.ts',

@@ -95,6 +95,19 @@ describe('catalogue release handoff and report', () => {
       'Release complete: 1 of 4 photos released, 3 held, 1 not read.', '  held 2: y', '  held 1: x',
       '  not read: e.webp (unsupported-format)', 'Report: /r/report.json (exit 2)']);
   });
+  it('reports clamped baselines for both Prepare and Method releases and aggregates them across recursive trees', () => {
+    const prepClamped = { ...prepared('a.jpg', 'prepared'), exceptions: [{ reason: 'baseline-clamped', blocking: false }] };
+    const report = combineReleaseReport(
+      [prepClamped, prepared('b.jpg', 'held')],
+      [method('b.jpg', 'written', [], { baseline: { status: 'clamped' } })],
+    );
+    expect(report.baselineClamped).toBe(2);
+    expect(report.rows.every(row => row.baselineClamped === true)).toBe(true);
+    expect(releaseSummaryText(report, '/r/report.json')).toContain('baseline: 2 released photo(s) were clamped');
+    const tree = combineReleaseTree([{ folder: 'one', report }], []);
+    expect(tree.baselineClamped).toBe(2);
+    expect(releaseTreeSummaryText(tree, '/r/release-tree.json')).toContain('baseline: 2 released photo(s) were clamped');
+  });
   it('groups holds by the check that held them and keeps measured details in each row', () => {
     const framing = (fill: string) => `qualification:framing(segmentation=subject-matte-needs-check,fill=${fill},centreOffset=0.000)`;
     const rows = [prepared('a.jpg', 'held', [framing('0.851')]), prepared('b.jpg', 'held', [framing('0.850')]),

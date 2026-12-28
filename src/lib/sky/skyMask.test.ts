@@ -719,6 +719,14 @@ describe('Sky moods', () => {
 
     const hidden = worked.layers.map((layer) => (layer.id === kept.groupId ? { ...layer, visible: false } : layer));
     expect(keptSkyMood({ ...worked, layers: hidden })).toBeNull();
+
+    // A legacy renamed Sky group without a choice-encoded horizon id still falls back to evening.
+    const legacy = first.layers.map((layer) => ({
+      ...layer,
+      name: layer.id === kept.groupId ? 'Custom Sky Group' : layer.name,
+      effects: layer.effects.map((node) => (node.area ? { ...node, area: { ...node.area, id: 'horizon-legacy' } } : node)),
+    }));
+    expect(keptSkyMood({ ...first, layers: legacy })?.choice.mood).toBe('evening');
   });
 
   it('recovers chosen sky sliders after reopening without the in-memory choice cache', () => {
@@ -753,7 +761,8 @@ describe('Sky moods', () => {
       return admitSkyMoodKeep({ beforeDocument: photo.base, plan: plan75(photo), historyBytes: 0 }).admitted;
     };
     expect(admits(6000, 4000)).toBe(true);
-    expect(admits(9000, 6000)).toBe(false);
+    // 18 bytes a pixel of 1 GiB: 8 for the photo, 4 for each of the two masks, 1 for each mask that Undo keeps.
+    expect(admits(10000, 7000)).toBe(false);
   });
 
   it.each([[0, 0, 0], [255, 255, 255], [255, 120, 0]] as const)('gives numbers the adjustments can use for a sky of %i, %i, %i', (...color) => {

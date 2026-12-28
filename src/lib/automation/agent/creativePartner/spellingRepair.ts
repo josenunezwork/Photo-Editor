@@ -36,7 +36,8 @@ const COMPILER_REPAIR_TARGETS_RAW = [
   'square', 'crop', 'noisy',
 ] as const;
 
-const COMPILER_REPAIR_TARGETS = Object.freeze([...new Set(COMPILER_REPAIR_TARGETS_RAW)]);
+// Marked pure, so a worker that reads no words does not carry the list.
+const COMPILER_REPAIR_TARGETS = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Array.from(/* @__PURE__ */ new Set(COMPILER_REPAIR_TARGETS_RAW)));
 
 const VALID_NON_TARGET_VOCABULARY = [
   // Conversational fillers, grammar words, and look names that are already valid words.
@@ -103,6 +104,8 @@ const VALID_NON_TARGET_VOCABULARY = [
   'strand', 'train', 'brain', 'drain', 'slack', 'knight', 'eight', 'lightning', 'fighting', 'fairy', 'dairy', 'hairy', 'woody', 'buddy',
   'mower', 'praise', 'roost', 'boast', 'keeper', 'entrance', 'extras', 'platter', 'latte', 'shark', 'mashed', 'fellow', 'mellow', 'lunch', 'bunch', 'dream',
   'dreams', 'originals', 'reads', 'divider', 'tighten',
+  'straight', 'upright', 'vertical', 'verticals', 'leaning', 'slanted', 'crooked', 'plumb',
+  'building', 'buildings', 'walls', 'perspective', 'keystone', 'keystoning',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([
@@ -166,7 +169,7 @@ function findUniqueRepairTarget(word: string): string | null {
 
   const dist2: string[] = [];
   for (const target of COMPILER_REPAIR_TARGETS) {
-    if (word.length - target.length === 2 && (word.startsWith(target) || word.endsWith(target))) continue;
+    if (Math.abs(word.length - target.length) === 2 && (word.startsWith(target) || word.endsWith(target) || target.startsWith(word) || target.endsWith(word))) continue;
     if (boundedEditDistanceV1(word, target, 2) === 2) {
       dist2.push(target);
       if (dist2.length > 1) return null;
@@ -189,7 +192,7 @@ const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur', briter: 'brighter', mak: 'make', mkae: 'make', maek: 'make', squar: 'square', crp: 'crop', sharpn: 'sharpen', croped: 'cropped', drak: 'dark', teh: 'the',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
-const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
+const SHORTHAND_RE = /* @__PURE__ */ new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
 
 /**
  * Repairs standalone misspellings over the compiler vocabulary: edit distance 1 for words of 5+ letters

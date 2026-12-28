@@ -275,6 +275,10 @@ export interface CreativePartnerCanvasSessionV1 {
    * to change, so the host admits the live photo itself instead of waiting for Continue From This Photo.
    */
   selectionOnlyChange?(): boolean;
+  /** True while the browser graphics context is lost and waiting to return. */
+  contextLost?(): boolean;
+  /** True once a lost graphics context has returned, so the host takes the restored photo up on its own. */
+  contextRestored?(): boolean;
   /** MAGIC1 T — see `CreativePartnerSelectedAreaControlsV1`. Optional only for fakes; the canvas host always provides it. */
   readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   /**

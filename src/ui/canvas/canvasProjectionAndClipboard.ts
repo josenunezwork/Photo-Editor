@@ -1,8 +1,16 @@
-import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
+import { clearLastCopiedImage, imageCopyInProgress, lastCopiedImage } from '@/lib/clipboard/clipboardImageWrite';
 import { svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import type { Document as EditorDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+
+// Release any in-memory clipboard image once the last open document closes.
+useDocumentTabsStore.subscribe((state, prev) => {
+  const hadOpen = prev.tabs.some((tab) => tab.session !== null);
+  const hasOpen = state.tabs.some((tab) => tab.session !== null);
+  if (hadOpen && !hasOpen) clearLastCopiedImage();
+});
 
 export interface InlineTextVisibilityTarget {
   readonly documentId: string;
@@ -57,11 +65,24 @@ export async function readImageFileFromClipboard(): Promise<File | null> {
   const copying = imageCopyInProgress();
   const copied = copying && await copying;
   if (copied) return new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type });
+  const fallback = () => {
+    const held = lastCopiedImage();
+    return held ? new File([held], `${PASTED_IMAGE_NAME}.png`, { type: held.type }) : null;
+  };
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+    const inApp = fallback();
+    if (inApp) return inApp;
     throw new Error('Reading images from the clipboard is not supported in this browser.');
   }
 
-  const items = await navigator.clipboard.read();
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch (error) {
+    const inApp = fallback();
+    if (inApp) return inApp;
+    throw error;
+  }
 
   for (const item of items) {
     const type = preferredClipboardImageType(item.types);
@@ -77,5 +98,7 @@ export async function readImageFileFromClipboard(): Promise<File | null> {
     if (drawing) return drawing;
   }
 
+  // The browser successfully read the system clipboard and confirmed it holds no image; drop any stale in-app copy.
+  clearLastCopiedImage();
   return null;
 }

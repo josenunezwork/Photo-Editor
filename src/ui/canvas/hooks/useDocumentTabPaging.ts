@@ -54,11 +54,11 @@ export function useDocumentTabPaging({
     commitDocumentTabState(documentTabsRef.current.map(tab => ({ ...tab, memoryBytes: residentTabBytes(renderer, tab) })));
   }, [commitDocumentTabState, compositorRef, documentTabsRef]);
 
-  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false, keepLoadedId?: string) => {
+  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false, keepLoaded?: ReadonlySet<string>) => {
     const renderer = compositorRef.current;
     if (!renderer) return;
     await (await import('./documentTabPaging')).pageOtherTabsForVisit(
-      renderer, () => documentTabsRef.current, resourceVisitOwned, keepLoadedId,
+      renderer, () => documentTabsRef.current, resourceVisitOwned, keepLoaded,
       () => tabTransitionRef.current, cancelDeferredPaging, refreshPagedTabBytes,
     );
   }, [cancelDeferredPaging, compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);

@@ -13,6 +13,11 @@ describe('new words on the photo', () => {
   it.each([
     ['write SALE at the top', { words: 'SALE', place: 'top' }, '“SALE”, top'],
     ['write SALE big at the top', { words: 'SALE', size: 200, place: 'top' }, '“SALE”, top'],
+    ['put 14 Oak Lane in small letters at the bottom', { words: '14 Oak Lane', size: 50, place: 'bottom' }, '“14 Oak Lane”, bottom'],
+    ['write "Hello World" in lower case at the top', { words: 'hello world', place: 'top' }, '“hello world”, top'],
+    ['write Hello World, no capitals', { words: 'hello world' }, '“hello world”'],
+    ['write hello at the top in upper case and big', { words: 'HELLO', size: 200, place: 'top' }, '“HELLO”, top'],
+    ['write hello in all caps at the top', { words: 'HELLO', place: 'top' }, '“HELLO”, top'],
     ['write Jenny Clay in a curve at the bottom', { words: 'Jenny Clay', bend: 'arc', place: 'bottom' }, '“Jenny Clay”, bottom, curve'],
     ['write Jenny Clay in a circle', { words: 'Jenny Clay', bend: 'circle' }, '“Jenny Clay”, circle'],
   ])('reads %s', (words, parameters, label) => {

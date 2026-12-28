@@ -1,3 +1,4 @@
+import { PARTIAL_CLIP_MIN, stopsToWhite as sharedStopsToWhite } from '@/lib/color/photoLightFaults';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { whiteBalanceOf, type MeasuredWish } from './namedProblems';
 import { linear, type PhotoStatistics } from './photoStatistics';
@@ -14,7 +15,7 @@ export function isBrightEnough(stats: PhotoStatistics): boolean {
 }
 
 /** So many stops brighter, and the brightest things of a photo are as white as in a well lit one. */
-export const stopsToWhite = (brightest: number): number => Math.log2(0.882 / Math.max(0.01, linear(brightest)));
+export const stopsToWhite = sharedStopsToWhite;
 
 /** How light a well lit thing is where it is light, in linear light; the most that one is lifted; and below this it is black by nature, or may be. */
 const LIT_THING = 0.6, MOST_FOR_A_THING = 2.2, BLACK_THING = 0.06;
@@ -30,7 +31,8 @@ function thingLacks(lightest: number): number {
  */
 function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
   const drafted = stats.draftExposureMilliEv ?? 0;
-  const missing = Math.round((stats.thingsLight === undefined ? stopsToWhite(stats.highlightChannel) : thingLacks(stats.thingsLight)) * 1000) - drafted;
+  const highlight = stats.faultEvidence?.effectiveHighlight ?? stats.highlightChannel;
+  const missing = Math.round((stats.thingsLight === undefined ? stopsToWhite(highlight) : thingLacks(stats.thingsLight)) * 1000) - drafted;
   if (missing >= LIGHT_STEP) return [{ kind: 'exposure', exposureMilliEv: Math.min(4000, missing) }];
   // The draft has given it already, and the person wants more.
   if (drafted > 0) return [{ kind: 'exposure', exposureMilliEv: LIGHT_STEP }];
@@ -49,9 +51,11 @@ function missingLight(stats: PhotoStatistics): readonly CreativeAssignmentOperat
  * everything that still has its drawing; what is cut off cannot come back, and becomes a soft white rather than a flat gray.
  * White that is meant as white, a backdrop or a page, stays white: there the light comes off everything else.
  */
-function lessLight(stats: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
-  if (stats.standsOnWhite) {
-    return [stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
+function lessLight(stats: PhotoStatistics, again = false): readonly CreativeAssignmentOperationValueV1[] {
+  // Channel-agnostic partial highlight clipping proves an overexposed colored subject even when its light backdrop clipped to white.
+  const subjectClipsChannel = !again && (stats.faultEvidence?.partialClipShare ?? 0) > PARTIAL_CLIP_MIN;
+  if (stats.standsOnWhite && !subjectClipsChannel) {
+    return [again || stats.draftBendsTones ? { kind: 'curves', blackPermille: 0, toePermille: -20, midPermille: -40, shoulderPermille: -35, whitePermille: 0 }
       : { kind: 'curves', blackPermille: 0, toePermille: -55, midPermille: -105, shoulderPermille: -90, whitePermille: 0 }];
   }
   // Curves are for whole photos, and only they have a `brightColor`.
@@ -71,11 +75,25 @@ export function veilOf(stats: PhotoStatistics, most = 1): number {
   const darkest = linear(Math.max(0, (stats.safeShadowByte ?? 0) - 1) / 255);
   return darkest > most ? most * most / darkest : darkest;
 }
+/** `veilOf` for each color, where the person has named the haze and its color. Null where the darkest things are black, or were not measured. */
+export function coloredVeilOf(stats: PhotoStatistics): readonly [number, number, number] | null {
+  const darkest = stats.faultEvidence?.darkest;
+  if (!darkest || Math.max(...darkest) < LEAST_VEIL) return null;
+  // A photo of pale things only keeps most of what is light in its darkest.
+  const share = Math.min(1, MOST_VEIL / darkest[1]) ** 2;
+  return [darkest[0] * share, darkest[1] * share, darkest[2] * share];
+}
+/** What red and blue lose beforehand, so that with the black point all three share each loses its own veil. */
+function ownBlacks([red, green, blue]: readonly [number, number, number]): Readonly<{ redBlackPermille?: number; blueBlackPermille?: number }> {
+  const [r, b] = [red, blue].map(veil => Math.round((veil - green) / (1 - green) * 1000)) as [number, number];
+  return { ...(r ? { redBlackPermille: r } : {}), ...(b ? { blueBlackPermille: b } : {}) };
+}
 /** Less than this is an ordinary photo's black. */
-const LEAST_VEIL = 0.02;
+const LEAST_VEIL = 0.02, MOST_VEIL = 0.265;
 /** Takes the veil away and lets the brightest things be white again. A photo with nothing near white in it is stretched only so far. */
-function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): CreativeAssignmentOperationValueV1 {
-  const white = Math.max(0.69, Math.min(1, linear(stats.highlightChannel) / 0.92));
+function withoutVeil(stats: PhotoStatistics, veil: number, middle = 0): Extract<CreativeAssignmentOperationValueV1, { kind: 'curves' }> {
+  // The white balance that follows takes light away. Half of it is given back here; with all of it the lamp's brightest channel is cut off.
+  const white = Math.max(0.69, Math.min(1, linear(stats.highlightChannel * Math.sqrt(stats.keepsLight ?? 1)) / 0.92));
   return { kind: 'curves', blackPermille: Math.round(veil * -1000) || 0, toePermille: Math.round(middle * 0.7), midPermille: middle,
     shoulderPermille: Math.round(middle * 0.6), whitePermille: Math.round((1 - white) * 1000) };
 }
@@ -93,22 +111,31 @@ function withoutFading(stats: PhotoStatistics): readonly CreativeAssignmentOpera
   const curve = withoutVeil(stats, veil, -70);
   // A black-and-white print must not get a tint.
   if ((stats.meanChroma ?? 0) < 0.015) return [curve];
-  const [temperature, tint] = whiteBalanceOf(Math.min(1 + YELLOWED, Math.max(1 / (1 + YELLOWED), bright[0])), Math.min(1 + YELLOWED, Math.max(1 / (1 + 2 * YELLOWED), bright[1])));
-  // The whites show little of the red that has crept into the middle tones.
-  return [curve, { kind: 'temperature', temperaturePermille: Math.round(temperature * 0.9 - 135), tintPermille: Math.round(tint * 0.5) }];
+  // Measure yellowing in highlights and red dye creep in midtones (`neutralMean`) so both strong neutral faded
+  // prints and warm-toned rooms recover cleanly without over-cooling warm scenes or adding magenta onto red dye lift.
+  const redHighlight = Math.min(1 + YELLOWED, Math.max(1 / (1 + YELLOWED), bright[0]));
+  const blueHighlight = Math.min(1 + YELLOWED, Math.max(1 / (1 + 2 * YELLOWED), bright[1]));
+  const [nR, nG, nB] = stats.neutralMean;
+  const hasMid = stats.neutralCount >= 8 && nG > 0.05 && nR > 0 && nB > 0;
+  const midRedRatio = hasMid ? nR / nG : redHighlight;
+  const midRedExcess = Math.max(0.055, Math.min(0.28, midRedRatio - redHighlight));
+  const redMix = Math.min(1.28, redHighlight + midRedExcess * 0.88);
+  const [temperature, tint] = whiteBalanceOf(redMix, blueHighlight);
+  const clampedTint = Math.round(Math.max(-320, Math.min(80, tint)));
+  return [curve, { kind: 'temperature', temperaturePermille: Math.round(temperature * 0.9), tintPermille: clampedTint }];
 }
 
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {
   if (wish === 'light') return missingLight(stats);
-  if (wish === 'dim') return lessLight(stats);
+  if (wish === 'dim' || wish === 'dim again') return lessLight(stats, wish === 'dim again');
   if (wish === 'faded') return withoutFading(stats);
   if (wish === 'even') return [{ kind: 'shadows-highlights', shadowsPermille: SHADE_LIFT, highlightsPermille: 0 }];
   // Curves and `brightColor` are for whole photos.
   if (wish === 'vitality' && stats.brightColor && !stats.draftBendsTones) {
-    const veil = veilOf(stats, 0.265);
-    // Haze leaves the colors duller than its light alone explains.
-    if (veil >= LEAST_VEIL) return [withoutVeil(stats, veil), ...((stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
+    const own = stats.coloredVeil, veil = own ? own[1] : veilOf(stats, MOST_VEIL);
+    // Haze leaves the colors duller than its light alone explains. Its own color is only taken off where the person has named one.
+    if (own || veil >= LEAST_VEIL) return [{ ...withoutVeil(stats, veil), ...(own ? ownBlacks(own) : {}) }, ...(!own && (stats.meanChroma ?? 0) > 0.015 ? [{ kind: 'vibrance', vibrancePermille: 60, saturationPermille: 0 } as const] : [])];
   }
   const studio = isStudioLightBackground(stats);
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);

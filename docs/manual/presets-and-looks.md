@@ -30,8 +30,8 @@ down, hide it or delete it. With something selected, the look changes only that 
 | Soft or small | Dreamy Glow, Tilt-Shift Mini |
 | Drawn and printed | Pencil Sketch, Comic Book, Oil Painting, Risograph, Retro Dither |
 
-The search field above them finds one by name. **Search commands** (⌘K) does too: type `vivid`. The star on a picture
-puts a look in a group of its own at the top, **Favorites**.
+The search field above them finds one by name. **Search commands** (⌘K) does too: type `vivid`. A look's **⋯** menu
+puts it in **Favorites** at the top or makes an editable copy with **Duplicate**.
 
 ## Keep your own
 
@@ -39,8 +39,10 @@ puts a look in a group of its own at the top, **Favorites**.
 2. Press the button at the end of the search field, **Save … effects as a look**.
 3. Give it a name and untick what does not belong to it.
 
-It appears under **Saved** and works like the others. Its **⋯** menu renames, copies and deletes it. Deleting a look
-changes no photo you used it on.
+It appears under **Saved** and works like the others. Its **⋯** menu updates it from the open photo with **Update with
+This Photo**, renames, copies and deletes it. Updating keeps the look's name and place, and offers **Undo**; photos
+already done and finished project runs stay as they are, while new ones get the updated look. Deleting a look changes
+no photo you used it on.
 
 To get the look of pictures you like, choose **Make a Look from Photos…** in the **⋯** menu beside the search field and
 drop one to ten of them. The open photo shows the look at once. Set its **Strength**, leave out a picture that does not

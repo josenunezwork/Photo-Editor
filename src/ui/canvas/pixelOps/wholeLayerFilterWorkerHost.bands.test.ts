@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
-import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { PHOTO_MEND_METHOD } from '@/lib/photoBlurShape';
+import { encodeNoiseProfile, isGrainyPhoto, measurePhotoNoise } from '@/lib/photoNoise';
 import { encodeJpegRepairPlan, measurePhotoJpegRepair } from '@/lib/pixelOps/photoJpegRepair';
 import { cropPixels, loupeKernelInput, loupeResult, planLoupe } from '@/ui/dialogs/filterDialogLoupePlan';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
@@ -811,6 +812,122 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         const loupeOut = loupeResult(plan, read, loupeFiltered.data, 'whole');
         const wholeRegion = cropPixels(single.outcome.data, { x: 0, y: 0, w: width, h: height }, region);
         expect(diffStats(loupeOut, wholeRegion)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+      }
+    } finally {
+      workerEnv.cleanup();
+    }
+  }, 30_000);
+
+  it('matches 1-worker, K-worker, and odd-origin loupe bit-for-bit on heavy grain for Denoise window and mendPhoto (odd heights)', async () => {
+    const workerEnv = await loadRealWorkerHandler();
+    try {
+      workerEnv.setWasmEnabled(true);
+      const makeHeavyGrain = (width: number, height: number, seed: number): Uint8ClampedArray => {
+        const out = new Uint8ClampedArray(width * height * 4);
+        let s = seed >>> 0;
+        const next = () => {
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+          return ((s >>> 8) & 0xff) / 255;
+        };
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            const i = (y * width + x) * 4;
+            const base = 90 + Math.floor((x / width) * 60) + (((x >> 4) + (y >> 4)) % 2 === 0 ? 18 : -18);
+            for (let c = 0; c < 3; c += 1) {
+              const g = Math.sqrt(-2 * Math.log(next() + 1e-6)) * Math.cos(2 * Math.PI * next()) * 20;
+              out[i + c] = Math.max(0, Math.min(255, Math.round(base + g)));
+            }
+            out[i + 3] = 255;
+          }
+        }
+        return out;
+      };
+      const runWithPool = async (
+        hardwareConcurrency: number,
+        method: string,
+        params: Record<string, boolean | number | string>,
+        width: number,
+        height: number,
+        pixels: Uint8ClampedArray,
+      ) => {
+        const workers: InProcessRealWorker[] = [];
+        const host = new WholeLayerFilterWorkerHost(
+          (kind) => {
+            const w = new InProcessRealWorker((data, reply) => workerEnv.dispatch(kind, data, reply));
+            workers.push(w);
+            return w as unknown as Worker;
+          },
+          { hardwareConcurrency, minBandPixels: 100 },
+        );
+        const outcome = await host.run({
+          identity: host.nextIdentity('doc-bm3d-parity', 'layer-1', 1),
+          method,
+          params,
+          width,
+          height,
+          pixels: pixels.slice(),
+        });
+        host.dispose();
+        return { outcome, workers };
+      };
+
+      const width = 200;
+      for (const height of [201, 203]) {
+        const src = makeHeavyGrain(width, height, 9101 + height);
+        const profile = measurePhotoNoise({ width, height, data: src });
+        expect(isGrainyPhoto(profile)).toBe(true);
+        const noise = encodeNoiseProfile(profile);
+
+        // 1. mendPhoto clean-only and blur+clean on odd heights (band rowAlign: 2 keeps BM3D's 2-px grid locked).
+        const mendCases: readonly Record<string, boolean | number | string>[] = [
+          { clean: 1, amount: 0, noise },
+          { clean: 1, radius: 1.5, amount: 1, noise },
+        ];
+        for (const params of mendCases) {
+          const single = await runWithPool(3, PHOTO_MEND_METHOD, params, width, height, src);
+          const banded = await runWithPool(6, PHOTO_MEND_METHOD, params, width, height, src);
+          expect(single.outcome.kind).toBe('ok');
+          expect(banded.outcome.kind).toBe('ok');
+          expect(banded.workers.length).toBeGreaterThan(1);
+          if (single.outcome.kind === 'ok' && banded.outcome.kind === 'ok') {
+            expect(diffStats(single.outcome.data, banded.outcome.data)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+          }
+        }
+
+        // 2. Denoise window defaults (2,5) and reduced sliders (1,4) take the exact same BM3D path as Ask (4,7),
+        //    match 1-vs-K bands bit-for-bit, and match the 100% loupe preview at odd coordinates (61,61).
+        const askRun = await runWithPool(3, 'denoiseImage', { patchRadius: 4, searchRadius: 7, grainWindow: 1, h: 32, noise, jpegRepair: '' }, width, height, src);
+        expect(askRun.outcome.kind).toBe('ok');
+        for (const sliderParams of [
+          { patchRadius: 2, searchRadius: 5, h: 32, jpegRepair: '' },
+          { patchRadius: 1, searchRadius: 4, h: 32, jpegRepair: '' },
+        ]) {
+          const single = await runWithPool(3, 'denoiseImage', sliderParams, width, height, src);
+          const banded = await runWithPool(6, 'denoiseImage', sliderParams, width, height, src);
+          expect(single.outcome.kind).toBe('ok');
+          expect(banded.outcome.kind).toBe('ok');
+          expect(banded.workers.length).toBeGreaterThan(1);
+          if (single.outcome.kind === 'ok' && banded.outcome.kind === 'ok' && askRun.outcome.kind === 'ok') {
+            expect(diffStats(single.outcome.data, banded.outcome.data)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+            expect(diffStats(single.outcome.data, askRun.outcome.data)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+
+            const loupeParams = { ...sliderParams, noise, jpegRepair: '' };
+            const region = { x: 61, y: 61, w: 64, h: 64 };
+            const plan = planLoupe('denoiseImage', loupeParams, { width, height }, region)!;
+            expect(plan.read.x % 2).toBe(0);
+            expect(plan.read.y % 2).toBe(0);
+            const read = cropPixels(src, { x: 0, y: 0, w: width, h: height }, plan.read);
+            const kernelInput = loupeKernelInput(plan, read);
+            const loupeFiltered = PHOTO_NOISE_FILTER.process(
+              { width: kernelInput.width, height: kernelInput.height, data: kernelInput.pixels },
+              loupeParams,
+              false,
+            );
+            const loupeOut = loupeResult(plan, read, loupeFiltered.data, 'whole');
+            const wholeRegion = cropPixels(single.outcome.data, { x: 0, y: 0, w: width, h: height }, region);
+            expect(diffStats(loupeOut, wholeRegion)).toEqual({ diffs: 0, maxDiff: 0, firstIdx: -1 });
+          }
+        }
       }
     } finally {
       workerEnv.cleanup();

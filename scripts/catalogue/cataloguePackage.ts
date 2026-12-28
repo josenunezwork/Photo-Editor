@@ -1,18 +1,19 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
-import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { isRecord } from '@/lib/guards';
 import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
 import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
 import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
+import { readSkuNames } from './skuNames';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
-import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
+import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowOutputs, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
 import { acceptedFolder } from './reviewPack/accepted';
 import { namedAccepts, type NamedAccept } from './reviewPack/report';
-import { directory, inside, message, outputPath } from './storage';
+import { readReleaseShown, shownFiles } from './showProduct/record';
+import { directory, inside, message, outputPath, shellQuote } from './storage';
 
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
@@ -260,37 +261,7 @@ async function readSkuMap(
   releasedSources: ReadonlySet<string>,
 ): Promise<ReadonlyMap<string, string>> {
   const bytes = await readRegularMethodFile(refuseHeldOutPath(resolve(skuMapPath)), MAX_SKU_MAP_BYTES);
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  if (!hasNoDuplicateJsonKeys(text, 2)) {
-    throw new Error('--sku-map requires a JSON object with unique source paths.');
-  }
-  const raw: unknown = JSON.parse(text);
-  if (!isRecord(raw)) {
-    throw new Error('--sku-map requires a JSON object from source paths to SKUs.');
-  }
-  const skus = new Map<string, string>();
-  const seenSkus = new Set<string>();
-  for (const [source, sku] of Object.entries(raw)) {
-    if (!allSources.has(source)) {
-      throw new Error(`Unknown --sku-map source ${JSON.stringify(source)}.`);
-    }
-    if (typeof sku !== 'string' || !/^[a-z\d][a-z\d_-]{0,63}$/iu.test(sku)
-      || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])$/iu.test(sku)) {
-      throw new Error(`Invalid portable SKU for ${JSON.stringify(source)}. Use 1–64 letters, digits, hyphens or underscores.`);
-    }
-    const key = sku.toLowerCase();
-    if (seenSkus.has(key)) {
-      throw new Error(`Duplicate --sku-map SKU ${JSON.stringify(sku)}.`);
-    }
-    seenSkus.add(key);
-    skus.set(source, sku);
-  }
-  for (const source of releasedSources) {
-    if (!skus.has(source)) {
-      throw new Error(`Missing --sku-map SKU for ${JSON.stringify(source)}.`);
-    }
-  }
-  return skus;
+  return readSkuNames(bytes, allSources, releasedSources);
 }
 
 function sourceStem(source: string): string {
@@ -386,14 +357,17 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       inputs.push(refuseHeldOutPath(resolve(run.input)));
     }
 
+    const shown = await readReleaseShown(base);
     for (const row of parsed.rows) {
       totalCount++;
       const treeSource = folder ? `${folder}/${row.source}` : row.source;
       allSources.add(treeSource);
       const held = row.status !== 'released';
       if (held) totalHeld++;
+      const shownOut = held ? shownFiles(shown.photos, { source: row.source, sourceSha256: row.sourceSha256 ?? null }, shown.methodDigest) : undefined;
+      const decidable = shownOut ? { ...row, shownOutputs: shownOut } : row;
       const marks = releaseReviewMarks(row);
-      const standing = standingDecision(rowIn(within, { ...row, source: treeSource }), decisions);
+      const standing = standingDecision(rowIn(within, { ...decidable, source: treeSource }), decisions);
       const disputed = standing !== null && standing !== 'changed' && standing.disputed;
       const accepted = standing !== null && standing !== 'changed' && standing.decision === 'accept' ? standing : null;
       const named = held && !accepted ? byName.get(within ? `${within}/${treeSource}` : treeSource) : undefined;
@@ -405,8 +379,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       if (!held && !row.route) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no route in ${reportLabel}.`);
       }
-      const outputs = named?.files ?? (held ? row.draft!.outputs : row.outputs);
-      const images = named ? named.files.filter(file => !hasProjectFileExtension(file.path)) : rowPictures(row);
+      const outputs = named?.files ?? rowOutputs(decidable);
+      const images = named ? named.files.filter(file => !hasProjectFileExtension(file.path)) : rowPictures(decidable);
       if (!images.length) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no image output in ${reportLabel}.`);
       }
@@ -414,7 +388,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       releasedSources.add(treeSource);
       releasedRows.push({
         source: treeSource,
-        route: held ? row.draft?.stage ?? 'method' : row.paidOutline ? 'outline' : row.route!,
+        route: held ? (shownOut ? 'method' : row.draft?.stage ?? 'method') : row.paidOutline ? 'outline' : row.route!,
         folder,
         base,
         images,
@@ -692,10 +666,11 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
     ...(result.skippedPhotos ? [`${result.skippedPhotos} not read`] : []),
   ].filter(Boolean).join('; ');
   const undecided = result.leftOut.some(item => item.why !== 'rejected');
+  const releaseArg = shellQuote(result.release);
   return [`Packaged ${result.packagedPhotos} of ${result.count} photos to ${result.destination} (${extras}; exit ${result.exitCode}).`,
     ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []),
     ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut),
-    ...(undecided ? ['To include one, accept its picture on the review sheet: npm run catalogue:review -- --release DIR'] : [])].join('\n');
+    ...(undecided ? [`To include one, accept its picture on the review sheet: npm run catalogue:review -- --release ${releaseArg}`] : [])].join('\n');
 }
 
 export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]

@@ -30,6 +30,9 @@ import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
+import { createRecoveryCaptureTurn } from './recoveryCaptureTurn';
+import { carriedLayer, carryCapture, dropCarriedCapture } from './recoveryCarriedCapture';
+import { erasedElsewhere, watchForErase } from './recoveryErase';
 import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
 import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
@@ -302,6 +305,17 @@ export interface SaveTiledRecoverySessionOptions {
   savedSelections?: readonly SavedSelection[];
   /** Revalidate both document and saved-selection array identity before capture/readback. */
   isCurrent?: () => boolean;
+  /**
+   * Asked instead of `isCurrent` once every pixel is read: the capture then holds one moment of the photo, so it is
+   * stored even when the photo was changed or left meanwhile. An older copy is worth more than none.
+   */
+  isStillWanted?: () => boolean;
+  /** Asked before each layer but the first: false ends the capture there, and the next one goes on from what this one read. */
+  mayReadNextLayer?: () => boolean;
+  /** Called once, when this write needs the renderer no more: every pixel is read, or the capture ended early. */
+  onPixelsRead?: () => void;
+  /** The last question: there was room for every pixel and they are stored, only the small record that names them is not. False ends the write. */
+  mayLand?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   /** Optional regional RGBA8 readback for dirty 512×512 tiles of large layers (>= 4 MP). */
   readLayerPixelsRegion?: (
@@ -368,6 +382,7 @@ interface RecoveryCaptureIdentity {
   checkpointId: string;
   document: Document;
   savedSelections: WeakRef<readonly SavedSelection[]>;
+  projectLink?: RecoveryProjectLink;
 }
 
 interface SavedTabResourceState extends RecoveryCaptureIdentity {
@@ -377,6 +392,8 @@ interface SavedTabResourceState extends RecoveryCaptureIdentity {
   selectionData: WeakRef<Float32Array> | null;
   selectionHeight: number;
   selectionWidth: number;
+  /** False when a 16-bit photo has only its 8-bit values in the copy. */
+  whole: boolean;
 }
 
 const DB_NAME = 'gimpshop-recovery';
@@ -385,6 +402,8 @@ const STORE = 'session';
 const KEY = 'current';
 const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
+// Erase deletes the copies too, also when another window ran it.
+globalThis.addEventListener?.('gimpshop:workspace-erase', () => { lastSavedDocumentByTab.clear(); });
 const clearGenerationByTab = new Map<string, number>();
 let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
@@ -409,6 +428,22 @@ export function recoveryCheckpointIdsForDeparture(
   }
   return [...ids];
 }
+
+/** Whether a copy that landed on this device holds this tab's photo as it is now, or a save does; one still being written does not count. */
+export function recoveryCopyIsStored(
+  tabId: string,
+  document: Document,
+  matchesDocument: (captured: Document) => boolean,
+  savedSelections: readonly SavedSelection[],
+  projectLink?: RecoveryProjectLink,
+): boolean {
+  const saved = lastSavedDocumentByTab.get(tabId);
+  return (saved !== undefined && !erasedElsewhere() && saved.savedSelections.deref() === savedSelections && matchesDocument(saved.document)
+    && sameRecoveryProjectLink(saved.projectLink, projectLink)) || recoverySavepointCovers(tabId, document, savedSelections);
+}
+
+/** Whether the tab's copy holds the photo in its full depth, once `recoveryCopyIsStored` said that it holds the photo. */
+export const recoveryCopyIsWhole = (tabId: string): boolean => lastSavedDocumentByTab.get(tabId)?.whole !== false;
 
 function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -613,14 +648,20 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
  * caller covered without reopening that decision.
  */
 export async function saveTiledRecoverySession(
-  options: SaveTiledRecoverySessionOptions,
+  given: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
-  const clearGeneration = tabClearGeneration(options.tabId);
+  const clearGeneration = tabClearGeneration(given.tabId), outlivesErase = watchForErase();
+  const options = { ...given, isCurrent: () => outlivesErase() && (given.isCurrent?.() ?? true),
+    isStillWanted: () => outlivesErase() && ((given.isStillWanted ?? given.isCurrent)?.() ?? true) };
   let result = await runCollectedRecoverySave(options, clearGeneration);
   // The 8-bit pixels are what every restore needs, so a 16-bit copy that does not fit gives way to them.
   if (options.readLayerDeepPixels && options.document.bitDepth === 16
     && (result.status === 'quota' || result.status === 'limit' || result.status === 'failed')) {
     result = await runCollectedRecoverySave({ ...options, readLayerDeepPixels: undefined }, clearGeneration);
+  }
+  if (!outlivesErase()) {
+    lastSavedDocumentByTab.delete(options.tabId);
+    result = emptySaveResult('failed');
   }
   // A tab cleared while this write was in flight is already clean or closed; a late failure must not linger.
   if (tabClearGeneration(options.tabId) === clearGeneration) {
@@ -711,17 +752,7 @@ async function checkpointWithoutPixels(
     // A link added, moved to a new head or forgotten without a document change still needs writing.
     && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
   ) {
-    return {
-      estimatedBytes: previousRecord?.estimatedBytes ?? 0,
-      status: 'unchanged',
-      unchangedTiles: 0,
-      writtenTiles: 0,
-      writtenBytes: 0,
-      reusedResources: 0,
-      writtenResources: 0,
-      collectedResources: 0,
-      elapsedMs: elapsedMilliseconds(startedAt),
-    };
+    return { ...emptySaveResult('unchanged'), estimatedBytes: previousRecord?.estimatedBytes ?? 0, elapsedMs: elapsedMilliseconds(startedAt) };
   }
   return null;
 }
@@ -760,6 +791,10 @@ async function runTiledRecoverySave({
   readMaskGeometry,
   savedSelections = EMPTY_SAVED_SELECTIONS,
   isCurrent,
+  isStillWanted = isCurrent,
+  mayReadNextLayer,
+  onPixelsRead,
+  mayLand,
   readLayerPixels,
   readLayerPixelsRegion,
   readLayerDeepPixels,
@@ -871,7 +906,8 @@ async function runTiledRecoverySave({
       const captured = await captureContentAddressedResources({
         document: storedDocument,
         savedAt,
-        isCurrent,
+        tabId,
+        turn: { isCurrent, isStillWanted, mayReadNextLayer, onPixelsRead },
         readLayerPixels,
         readLayerPixelsRegion,
         ...(storedDocument.bitDepth === 16 ? { readLayerDeepPixels } : {}),
@@ -919,17 +955,11 @@ async function runTiledRecoverySave({
         collectedResources += gcBeforeQuota.deletedCount;
         const headroomAfterGc = await readOriginStorageHeadroomBytes();
         if (headroomAfterGc !== null && headroomAfterGc < requiredNewBytes) {
-          return {
-            ...emptySaveResult('quota'),
-            estimatedBytes,
-            requiredBytes,
-            collectedResources,
-            elapsedMs: elapsedMilliseconds(startedAt),
-          };
+          return { ...emptySaveResult('quota'), estimatedBytes, requiredBytes, collectedResources, elapsedMs: elapsedMilliseconds(startedAt) };
         }
       }
 
-      if (isCurrent && !isCurrent()) {
+      if (isStillWanted && !isStillWanted()) {
         return { ...emptySaveResult('superseded'), estimatedBytes, collectedResources, elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
@@ -950,7 +980,7 @@ async function runTiledRecoverySave({
           writtenBytes += batchResult.writtenBytes;
         }
 
-        if (isCurrent && !isCurrent()) {
+        if ((isStillWanted && !isStillWanted()) || mayLand?.() === false) {
           return {
             ...emptySaveResult('superseded'),
             estimatedBytes,
@@ -974,6 +1004,7 @@ async function runTiledRecoverySave({
         };
         await tileStore.commitResourceDocument(record, requiredHashes, deepHashes);
         committed = true;
+        dropCarriedCapture(tabId);
         writtenBytes += metadataRecordBytes;
       } finally {
         unpin();
@@ -992,9 +1023,11 @@ async function runTiledRecoverySave({
         layerSourceRevisions: captured.layerSourceRevisions,
         maskGeometry,
         savedSelections: savedSelectionsRef,
+        ...(projectLink ? { projectLink } : {}),
         selectionData: heldSelection ? new WeakRef(heldSelection.data) : null,
         selectionHeight: heldSelection?.height ?? 0,
         selectionWidth: heldSelection?.width ?? 0,
+        whole: document.bitDepth !== 16 || storedDocument.layers.every((layer, at) => layer.type !== 'raster' || !!captured.layerResources[at]?.deepSource),
       });
       // A checkpoint now exists and this context is the live editor of it, so
       // a second window must not be offered — or allowed to discard — the
@@ -2181,6 +2214,7 @@ export async function cleanupRecoveryCheckpoint(
 export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   if (recoveryCopyIsHeld(tabId)) return false;
   clearGenerationByTab.set(tabId, tabClearGeneration(tabId) + 1);
+  dropCarriedCapture(tabId);
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
@@ -2405,7 +2439,8 @@ function collectSessionResourceHashes(session: StoredTiledSession): string[] {
 async function captureContentAddressedResources({
   document,
   savedAt,
-  isCurrent,
+  tabId,
+  turn,
   readLayerPixels,
   readLayerPixelsRegion,
   readLayerDeepPixels,
@@ -2419,7 +2454,8 @@ async function captureContentAddressedResources({
 }: {
   document: Document;
   savedAt: number;
-  isCurrent?: () => boolean;
+  tabId: string;
+  turn: Pick<SaveTiledRecoverySessionOptions, 'isCurrent' | 'isStillWanted' | 'mayReadNextLayer' | 'onPixelsRead'>;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelsRegion?: (
     layer: Layer,
@@ -2565,9 +2601,37 @@ async function captureContentAddressedResources({
     uncommittedEncodes = 0;
   };
 
-  const abortCapture = () => {
+  // Every layer's own pixels, their 16-bit values and its mask are one read each.
+  const { beginLayer, goesOn, noteRead, release: releaseRenderer } = createRecoveryCaptureTurn({ ...turn,
+    reads: document.layers.reduce((count, layer) => count + (layer.type === 'raster' ? (readLayerDeepPixels && deepSourceSize(layer) ? 2 : 1) : 0) + (layer.hasMask ? 1 : 0), 0) });
+  const layersRead = new Set<string>();
+  /** One layer at least is read each time, so that a capture which is always interrupted still ends one day. */
+  let readHere = false;
+
+  const abortCapture = async () => {
+    releaseRenderer();
+    // What was read is compressed to the end and kept for the next try.
+    if (layersRead.size > 0) {
+      await drainAllSlots();
+      carryCapture({ tabId, writes: pendingWrites, layers: new Map([...layersRead].map((id) => [id, {
+        refs: layerResources.find((refs) => refs.layerId === id)!, deep: readLayerDeepPixels !== undefined,
+        sourceRevision: layerSourceRevisions.get(id) ?? null, maskRevision: layerMaskRevisions.get(id) ?? null,
+      }] as const)) });
+    }
     silencePendingSlots();
     return aborted();
+  };
+
+  const takeCarried = (layer: Layer, entry: RecoveryLayerTileReferences, sourceRevision: string | null): boolean => {
+    const maskRevision = layer.hasMask ? readMaskPixelRevision?.(layer) ?? null : null;
+    const kept = carriedLayer(tabId, layer, { deep: readLayerDeepPixels !== undefined, sourceRevision, maskRevision }, knownHashes);
+    if (!kept) return false;
+    for (const [hash, write] of kept.writes) { pendingWrites.set(hash, write); knownHashes.add(hash); }
+    Object.assign(entry, kept.refs);
+    for (const reference of kept.references) { resourceIds.push(reference.resourceId); reusedResources += 1; }
+    if (sourceRevision !== null) layerSourceRevisions.set(layer.id, sourceRevision);
+    if (maskRevision !== null) layerMaskRevisions.set(layer.id, maskRevision);
+    return true;
   };
 
   const commitSlot = async (slot: PendingCaptureSlot): Promise<void> => {
@@ -2690,7 +2754,16 @@ async function captureContentAddressedResources({
       // Read once, before either grid's pixels, so a later paint can never pass for one both grids already hold.
       const sourceRevision = layer.type === 'raster' ? readLayerPixelRevision?.(layer) ?? null : null;
       const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
-      for (const plane of rasterPlanes(layer, layerEntry, previousRefs)) {
+      const planes = rasterPlanes(layer, layerEntry, previousRefs);
+      beginLayer(() => `${readLayerPixelRevision?.(layer)} ${readMaskPixelRevision?.(layer)}`);
+      if (takeCarried(layer, layerEntry, sourceRevision)) {
+        noteRead(planes.length + (layer.hasMask ? 1 : 0));
+        layersRead.add(layer.id);
+        continue;
+      }
+      if (readHere && turn.mayReadNextLayer?.() === false) return abortCapture();
+      readHere = true;
+      for (const plane of planes) {
         const { resourceId, size: planeSize, previous: previousSource } = plane;
         if (
           sourceRevision !== null
@@ -2704,6 +2777,7 @@ async function captureContentAddressedResources({
             resourceId,
             apply: () => { plane.store(retained); },
           });
+          noteRead();
         } else if (planeSize.w * planeSize.h >= RECOVERY_TILED_CAS_MIN_PIXELS) {
           const tileSize = RECOVERY_CAS_TILE_SIZE;
           const allAddresses = tilesForRect(planeSize.w, planeSize.h, { x: 0, y: 0, w: planeSize.w, h: planeSize.h }, tileSize);
@@ -2729,6 +2803,7 @@ async function captureContentAddressedResources({
                 resourceId,
                 apply: () => { plane.store(retained); },
               });
+              noteRead();
             } else {
               const nextTiles: RecoveryCasTileEntry[] = previousSource!.tiles!.map((tile) => ({ ...tile }));
               let dirtyRasterTiles = null as RasterTile[] | null;
@@ -2741,7 +2816,7 @@ async function captureContentAddressedResources({
                 const readTiles: RasterTile[] = [];
                 let regionOk = true;
                 for (const address of dirtyAddresses) {
-                  if (isCurrent && !isCurrent()) return abortCapture();
+                  if (!goesOn()) return abortCapture();
                   const originX = address.column * tileSize;
                   const originY = address.row * tileSize;
                   const tileWidth = Math.min(tileSize, planeSize.w - originX);
@@ -2752,7 +2827,7 @@ async function captureContentAddressedResources({
                     w: tileWidth,
                     h: tileHeight,
                   });
-                  if (isCurrent && !isCurrent()) return abortCapture();
+                  if (!goesOn()) return abortCapture();
                   if (
                     !regionPixels
                     || regionPixels.width !== tileWidth
@@ -2779,11 +2854,11 @@ async function captureContentAddressedResources({
               if (dirtyRasterTiles === null) {
                 while (uncommittedEncodes >= maxInFlight) {
                   await drainOneEncodeSlot();
-                  if (isCurrent && !isCurrent()) return abortCapture();
+                  if (!goesOn()) return abortCapture();
                 }
-                if (isCurrent && !isCurrent()) return abortCapture();
+                if (!goesOn()) return abortCapture();
                 const fullPixels = await plane.read();
-                if (isCurrent && !isCurrent()) return abortCapture();
+                if (!goesOn()) return abortCapture();
                 assertReadbackMatches(fullPixels, planeSize.w, planeSize.h, plane.label);
                 dirtyRasterTiles = extractRgbaTiles(fullPixels.data, planeSize.w, planeSize.h, dirtyAddresses, tileSize);
                 transferTileInput = true;
@@ -2792,12 +2867,13 @@ async function captureContentAddressedResources({
               if (sourceRevision !== null) {
                 layerSourceRevisions.set(layer.id, sourceRevision);
               }
+              noteRead();
               for (const tile of dirtyRasterTiles) {
                 while (uncommittedEncodes >= maxInFlight) {
                   await drainOneEncodeSlot();
-                  if (isCurrent && !isCurrent()) return abortCapture();
+                  if (!goesOn()) return abortCapture();
                 }
-                if (isCurrent && !isCurrent()) return abortCapture();
+                if (!goesOn()) return abortCapture();
                 const gridIndex = tile.row * gridColumns + tile.column;
                 const promise = encodeRecoveryPixelResourceAsync({
                   kind: 'rgba8',
@@ -2831,12 +2907,13 @@ async function captureContentAddressedResources({
           } else {
             while (uncommittedEncodes >= maxInFlight) {
               await drainOneEncodeSlot();
-              if (isCurrent && !isCurrent()) return abortCapture();
+              if (!goesOn()) return abortCapture();
             }
-            if (isCurrent && !isCurrent()) return abortCapture();
+            if (!goesOn()) return abortCapture();
             const fullPixels = await plane.read();
-            if (isCurrent && !isCurrent()) return abortCapture();
+            if (!goesOn()) return abortCapture();
             assertReadbackMatches(fullPixels, planeSize.w, planeSize.h, plane.label);
+            noteRead();
             if (sourceRevision !== null) {
               layerSourceRevisions.set(layer.id, sourceRevision);
             }
@@ -2846,9 +2923,9 @@ async function captureContentAddressedResources({
               const tile = extractedTiles[tileIndex]!;
               while (uncommittedEncodes >= maxInFlight) {
                 await drainOneEncodeSlot();
-                if (isCurrent && !isCurrent()) return abortCapture();
+                if (!goesOn()) return abortCapture();
               }
-              if (isCurrent && !isCurrent()) return abortCapture();
+              if (!goesOn()) return abortCapture();
               const promise = encodeRecoveryPixelResourceAsync({
                 kind: 'rgba8',
                 width: tile.width,
@@ -2881,12 +2958,13 @@ async function captureContentAddressedResources({
         } else {
           while (uncommittedEncodes >= maxInFlight) {
             await drainOneEncodeSlot();
-            if (isCurrent && !isCurrent()) return abortCapture();
+            if (!goesOn()) return abortCapture();
           }
-          if (isCurrent && !isCurrent()) return abortCapture();
+          if (!goesOn()) return abortCapture();
           const pixels = await plane.read();
-          if (isCurrent && !isCurrent()) return abortCapture();
+          if (!goesOn()) return abortCapture();
           assertReadbackMatches(pixels, planeSize.w, planeSize.h, plane.label);
+          noteRead();
           if (sourceRevision !== null) {
             layerSourceRevisions.set(layer.id, sourceRevision);
           }
@@ -2928,15 +3006,17 @@ async function captureContentAddressedResources({
             resourceId,
             apply: () => { layerEntry.mask = retained; },
           });
+          noteRead();
         } else {
           while (uncommittedEncodes >= maxInFlight) {
             await drainOneEncodeSlot();
-            if (isCurrent && !isCurrent()) return abortCapture();
+            if (!goesOn()) return abortCapture();
           }
-          if (isCurrent && !isCurrent()) return abortCapture();
+          if (!goesOn()) return abortCapture();
           const pixels = await readMaskPixels(layer);
-          if (isCurrent && !isCurrent()) return abortCapture();
+          if (!goesOn()) return abortCapture();
           assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
+          noteRead();
           if (maskRevision !== null) {
             layerMaskRevisions.set(layer.id, maskRevision);
           }
@@ -2962,6 +3042,7 @@ async function captureContentAddressedResources({
           });
         }
       }
+      layersRead.add(layer.id);
     }
 
     if (document.selection) {
@@ -2984,9 +3065,9 @@ async function captureContentAddressedResources({
       } else {
         while (uncommittedEncodes >= maxInFlight) {
           await drainOneEncodeSlot();
-          if (isCurrent && !isCurrent()) return abortCapture();
+          if (!goesOn()) return abortCapture();
         }
-        if (isCurrent && !isCurrent()) return abortCapture();
+        if (!goesOn()) return abortCapture();
         const mask8 = quantizeSelectionToMask8(selWidth, selHeight, document.selection.data);
         const promise = encodeRecoveryPixelResourceAsync({
           kind: 'mask8',

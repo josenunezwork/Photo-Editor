@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { colorOfLight } from './colorOfLight';
+import { castNobodyNamed, colorOfLight } from './colorOfLight';
 import type { PhotoStatistics } from './photoStatistics';
 import { boundedEditDistanceV1, repairAskSpellingV1 } from './spellingRepair';
 import { readVagueAsk } from './vagueAskReading';
@@ -105,7 +105,8 @@ export function measuredColourCastCorrection(
   existing?: ExistingWhiteBalance,
 ): CreativeAssignmentOperationValueV1 {
   const [r, g, b] = stats.neutralMean;
-  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : null) ?? stats.lightColor;
+  const detected = cast === 'neutral' ? castNobodyNamed(stats) : null;
+  const light = (cast === 'yellow' || cast === 'orange' ? colorOfLight(stats, 'yellow') : cast === 'blue' || cast === 'green' ? colorOfLight(stats, cast) : detected ? colorOfLight(stats, detected) : null) ?? stats.lightColor;
   const weight = light ? 1 : stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
   const [temperature, tint] = (light ? whiteBalanceOf(...light) : stats.neutralCount >= 8 && r > 0 && g > 0 && b > 0 ? whiteBalanceOf(r / g, b / g) : [0, 0])
     .map(value => value * weight) as [number, number];
@@ -136,7 +137,7 @@ export function measuredColourCastCorrection(
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
 
-export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'faded' | 'even';
+export type MeasuredWish = 'pop' | 'professional' | 'nicer' | 'vitality' | 'light' | 'dim' | 'dim again' | 'faded' | 'even';
 const FADED_RE = /^(?:(?:bring|get|give me) (?:back )?(?:the |its |my )?(?:original |old |lost )?colou?rs?(?: back)?|restore (?:the |its )?(?:original |old |lost |faded )?colou?rs?|(?:fix|repair) the (?:faded colou?rs?|fading)|(?:the |its )?colou?rs? (?:(?:has|have) faded|(?:is|are|looks?) (?:so |too |all |very )?faded)|(?:it|this|the (?:photo|picture|print)) has lost (?:its |the |all )?(?:the )?colou?rs?)$/u;
 const HAZE_RE = /^(?:(?:remove|clear|take away|get rid of|reduce) (?:the |this |that )?(?:haze|fog)|dehaze(?: (?:it|this|the photo))?|(?:make it )?less (?:hazy|foggy|washed out))$/u;
 /** Light that is missing on a side of the photo; "her face is too dark" names a thing and still wants its click. */
@@ -148,7 +149,7 @@ export const saysThingIsDark = (text: string): boolean => { const words = wordsO
 const SENTENCE_WORDS = 'side half part left right hand photo image picture dark shade shadow light lighting uneven bring back original color colors restore faded fading'.split(' ');
 const mended = (words: string) => words.replace(/[a-z]{4,}/gu, word => SENTENCE_WORDS.includes(word) ? word
   : SENTENCE_WORDS.find(known => boundedEditDistanceV1(word, known, 1) === 1) ?? word);
-/** `statistics` admits the wishes only a photo open in Ask serves ("make it look expensive"); see `measuredCorrectionKind`. */
+/** `statistics` admits the wishes only some photos serve: "make it look expensive" one open in Ask (see `measuredCorrectionKind`), "still too bright" one on white. */
 export function readMeasuredWish(text: string, statistics?: PhotoStatistics | null): MeasuredWish | null {
   const said = wordsOf(repairAskSpellingV1(text).text), guess = mended(said);
   const words = UNEVEN_RE.test(guess) || FADED_RE.test(guess) ? guess : said;
@@ -161,6 +162,8 @@ export function readMeasuredWish(text: string, statistics?: PhotoStatistics | nu
     if (PHOTO_FAULTS[complaint] === 'too dark') return 'light';
     if (PHOTO_FAULTS[complaint] === 'too bright') return 'dim';
   }
+  // The ordinary step takes the light off everything, and white paper turns gray. Without statistics the answer has to wait for them.
+  if (complaint && PHOTO_FAULTS[complaint] === 'too bright' && /\bstill\b/u.test(words) && (!statistics || statistics.standsOnWhite)) return 'dim again';
   if (/^(?:make it (?:look )?)?(?:pop|punchy|punchier)$/u.test(words)) return 'pop';
   if (/^make it (?:look )?professional$/u.test(words)) return 'professional';
   if (/^make it (?:look )?nicer$/u.test(words)) return 'nicer';

@@ -12,11 +12,12 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { addLayer, type Document as EditorDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createId, createRasterLayer } from '@/model/Layer';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import {
   commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels,
 } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
+import { readCompositeStrips, STRIP_READ_PIXEL_THRESHOLD } from '@/ui/canvas/readCompositeStrips';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -29,6 +30,35 @@ export function isCleanPageCommitBlocked(): boolean {
     || automationDocumentIsolationActive
     || automationIsolationQuarantine,
   );
+}
+
+/** A fast small copy of the open photo so the window shows the picture at once while full-size pixels read in strips. */
+export async function readOpenDocumentPreview(
+  expectedDocumentId: string,
+  maxEdge: number,
+  signal?: AbortSignal,
+): Promise<RgbaImage | null> {
+  if (signal?.aborted) return null;
+  const live = useEditorStore.getState().document;
+  const compositor = shopReadyPort()?.renderer();
+  if (
+    !live
+    || live.id !== expectedDocumentId
+    || live.width * live.height <= STRIP_READ_PIXEL_THRESHOLD
+    || !compositor
+    || typeof compositor.captureCompositeSampleAsync !== 'function'
+  ) return null;
+  const sample = await readPixelOnlyDocumentOutput(
+    'editor-composite-readback',
+    live,
+    (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal, undefined, true),
+  ).catch(() => null);
+  if (!sample || signal?.aborted || useEditorStore.getState().document !== live) return null;
+  return {
+    width: sample.width,
+    height: sample.height,
+    data: new Uint8ClampedArray(sample.data.buffer, sample.data.byteOffset, sample.data.byteLength),
+  };
 }
 
 /** The open photo as it is seen, in full size. Null when it was closed or cannot be read. */
@@ -44,12 +74,10 @@ export async function readOpenDocumentRgba(
   const pixels = await readPixelOnlyDocumentOutput(
     'editor-composite-readback',
     live,
-    (target) => (typeof compositor.readCompositePixelsSrgbAsync === 'function'
-      ? compositor.readCompositePixelsSrgbAsync(target, signal)
-      : compositor.readCompositePixelsSrgb(target)),
+    (target) => readCompositeStrips(compositor, target, signal, () => useEditorStore.getState().document === live),
   );
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (!pixels) return null;
+  if (!pixels || useEditorStore.getState().document !== live) return null;
   return {
     document: live,
     image: {
@@ -66,8 +94,10 @@ export async function readOpenDocumentRgba(
  */
 function withPage(document: EditorDocument, { width, height }: RgbaImage) {
   const offset = { x: Math.round((document.width - width) / 2), y: Math.round((document.height - height) / 2) };
-  const layer = createRasterLayer({ name: freeLayerName(document, COPY.layerBaseName), width, height, offset, aiMade: aiMadeIn(document) });
-  const laid = addLayer(document, layer);
+  const layer = createRasterLayer({ id: createId('cleaned-page'), name: freeLayerName(document, COPY.layerBaseName), width, height, offset, aiMade: aiMadeIn(document) });
+  // Hide the raw tilted layers underneath so moving the cleaned page does not reveal the desk photo and destructive redaction can identify them.
+  const hidden = { ...document, layers: document.layers.map((existing) => (existing.visible ? { ...existing, visible: false } : existing)) };
+  const laid = addLayer(hidden, layer);
   const crop = planDocumentGeometry(laid, { kind: 'crop', ...offset, width, height, pastEdges: true });
   const plan = crop.kind === 'planned' && planDocumentGeometryResources(crop).beforePlan.length === 0 ? crop : null;
   const cropped = plan && materializeDocumentGeometryPlan(plan, laid);

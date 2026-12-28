@@ -5,8 +5,8 @@
  * views, moving objects in the overlap, two-row grids, low-texture walls/skies, and 4 sets with an unrelated photo.
  */
 
-export type Half = 'work' | 'count' | 'new';
-export type Kind = 'narrow' | 'wide' | 'moving' | 'two rows' | 'plain' | 'stranger' | 'dim';
+export type Half = 'work' | 'count' | 'new' | 'count 2';
+export type Kind = 'narrow' | 'wide' | 'moving' | 'two rows' | 'plain' | 'stranger' | 'dim' | 'lines';
 export type Orientation = 'landscape' | 'upright';
 
 export interface PanoramaCase {
@@ -445,6 +445,137 @@ export function panoramaCases(): readonly PanoramaCase[] {
       rows: 1, cols: 4, orientation: 'upright', focalMm: 32, withExif: false,
       overlap: 0.35, baseRollDeg: 1.4, jitterDeg: 1.0, exposureStops: 0.50, wbSpreadK: 400,
       vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'blue-candle', seed: 316,
+    },
+
+    // ── SEALED 20 NEW SETS (`count 2`: 6 straight lines, 5 moving, 4 plain, 3 two rows, 2 stranger) ──
+    // Straight lines across the join (6)
+    {
+      id: 's01-lines-sofa-3v', half: 'count 2', kind: 'lines', photo: 'green-sofa',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.34, baseRollDeg: 2.2, jitterDeg: 0.9, exposureStops: 0.60, wbSpreadK: 500,
+      vignette: 0.22, noise: 0.009, large: true, shuffle: true, seed: 401,
+    },
+    {
+      id: 's02-lines-garage-2v', half: 'count 2', kind: 'lines', photo: 'floor-backpack',
+      rows: 1, cols: 2, orientation: 'landscape', focalMm: 45, withExif: true,
+      overlap: 0.36, baseRollDeg: -2.3, jitterDeg: 0.7, exposureStops: 0.55, wbSpreadK: 440,
+      vignette: 0.20, noise: 0.009, large: false, shuffle: false, seed: 402,
+    },
+    {
+      id: 's03-lines-bath-4v', half: 'count 2', kind: 'lines', photo: 'bath-bottle',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: true,
+      overlap: 0.35, baseRollDeg: 1.9, jitterDeg: 1.0, exposureStops: 0.64, wbSpreadK: 520,
+      vignette: 0.24, noise: 0.009, large: false, shuffle: true, seed: 403,
+    },
+    {
+      id: 's04-lines-railing-3v', half: 'count 2', kind: 'lines', photo: 'seaside-1960s',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.36, baseRollDeg: -2.0, jitterDeg: 0.8, exposureStops: 0.58, wbSpreadK: 480,
+      vignette: 0.21, noise: 0.008, large: true, shuffle: false, seed: 404,
+    },
+    {
+      id: 's05-lines-street-4v', half: 'count 2', kind: 'lines', photo: 'city-rain',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: false,
+      overlap: 0.35, baseRollDeg: 2.4, jitterDeg: 1.0, exposureStops: 0.66, wbSpreadK: 560,
+      vignette: 0.23, noise: 0.010, large: true, shuffle: true, seed: 405,
+    },
+    {
+      id: 's06-lines-desk-2v', half: 'count 2', kind: 'lines', photo: 'desk-lamp2',
+      rows: 1, cols: 2, orientation: 'landscape', focalMm: 50, withExif: false,
+      overlap: 0.35, baseRollDeg: -2.1, jitterDeg: 0.8, exposureStops: 0.52, wbSpreadK: 420,
+      vignette: 0.18, noise: 0.009, large: false, shuffle: false, seed: 406,
+    },
+
+    // Something near or moving (5)
+    {
+      id: 's07-moving-seaside-3v', half: 'count 2', kind: 'moving', photo: 'seaside-1960s',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.38, baseRollDeg: 1.5, jitterDeg: 1.0, exposureStops: 0.50, wbSpreadK: 380,
+      vignette: 0.18, noise: 0.008, large: true, shuffle: false, moverPhoto: 'beach-dog', seed: 407,
+    },
+    {
+      id: 's08-moving-sofa-2v', half: 'count 2', kind: 'moving', photo: 'green-sofa',
+      rows: 1, cols: 2, orientation: 'landscape', focalMm: 40, withExif: true,
+      overlap: 0.40, baseRollDeg: -1.8, jitterDeg: 0.9, exposureStops: 0.52, wbSpreadK: 400,
+      vignette: 0.18, noise: 0.009, large: false, shuffle: false, moverPhoto: 'cat-cushion', seed: 408,
+    },
+    {
+      id: 's09-moving-garage-4v', half: 'count 2', kind: 'moving', photo: 'floor-backpack',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: false,
+      overlap: 0.36, baseRollDeg: 1.6, jitterDeg: 1.1, exposureStops: 0.60, wbSpreadK: 480,
+      vignette: 0.20, noise: 0.010, large: false, shuffle: true, moverPhoto: 'box-sneakers', seed: 409,
+    },
+    {
+      id: 's10-moving-brunch-3v', half: 'count 2', kind: 'moving', photo: 'brunch',
+      rows: 1, cols: 3, orientation: 'upright', focalMm: 50, withExif: true,
+      overlap: 0.40, baseRollDeg: -1.2, jitterDeg: 1.2, exposureStops: 0.45, wbSpreadK: 340,
+      vignette: 0.16, noise: 0.008, large: false, shuffle: true, moverPhoto: 'green-mug', seed: 410,
+    },
+    {
+      id: 's11-moving-print-5v', half: 'count 2', kind: 'moving', photo: 'old-print',
+      rows: 1, cols: 5, orientation: 'upright', focalMm: 24, withExif: false,
+      overlap: 0.38, baseRollDeg: 1.4, jitterDeg: 1.1, exposureStops: 0.62, wbSpreadK: 500,
+      vignette: 0.22, noise: 0.009, large: true, shuffle: true, moverPhoto: 'coral-shoe', seed: 411,
+    },
+
+    // Skies or walls with little to hold on to (4)
+    {
+      id: 's12-plain-terracotta-4v', half: 'count 2', kind: 'plain', photo: 'portrait-curls',
+      rows: 1, cols: 4, orientation: 'landscape', focalMm: 28, withExif: true,
+      overlap: 0.42, baseRollDeg: -1.6, jitterDeg: 0.9, exposureStops: 0.50, wbSpreadK: 400,
+      vignette: 0.22, noise: 0.008, large: false, shuffle: false, seed: 412,
+    },
+    {
+      id: 's13-plain-wall-3v', half: 'count 2', kind: 'plain', photo: 'portrait-day',
+      rows: 1, cols: 3, orientation: 'upright', focalMm: 35, withExif: false,
+      overlap: 0.36, baseRollDeg: 1.4, jitterDeg: 1.0, exposureStops: 0.55, wbSpreadK: 440,
+      vignette: 0.20, noise: 0.009, large: false, shuffle: true, seed: 413,
+    },
+    {
+      id: 's14-plain-studio-3v', half: 'count 2', kind: 'plain', photo: 'cat-mug',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 40, withExif: true,
+      overlap: 0.38, baseRollDeg: -1.3, jitterDeg: 0.9, exposureStops: 0.48, wbSpreadK: 380,
+      vignette: 0.18, noise: 0.008, large: false, shuffle: false, bandBiasY: -0.06, seed: 414,
+    },
+    {
+      id: 's15-plain-sky-4v', half: 'count 2', kind: 'plain', photo: 'alpine-lake',
+      rows: 1, cols: 4, orientation: 'landscape', focalMm: 28, withExif: true,
+      overlap: 0.36, baseRollDeg: 1.8, jitterDeg: 0.9, exposureStops: 0.64, wbSpreadK: 520,
+      vignette: 0.22, noise: 0.009, large: true, shuffle: true, bandBiasY: -0.15, seed: 415,
+    },
+
+    // Two rows (3)
+    {
+      id: 's16-tworows-sofa-2x2', half: 'count 2', kind: 'two rows', photo: 'green-sofa',
+      rows: 2, cols: 2, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.36, rowOverlap: 0.36, baseRollDeg: -2.0, jitterDeg: 1.2, exposureStops: 0.54, wbSpreadK: 440,
+      vignette: 0.20, noise: 0.009, large: true, shuffle: true, seed: 416,
+    },
+    {
+      id: 's17-tworows-street-2x3', half: 'count 2', kind: 'two rows', photo: 'city-rain',
+      rows: 2, cols: 3, orientation: 'upright', focalMm: 28, withExif: false,
+      overlap: 0.36, rowOverlap: 0.34, baseRollDeg: 1.8, jitterDeg: 1.1, exposureStops: 0.60, wbSpreadK: 500,
+      vignette: 0.22, noise: 0.010, large: false, shuffle: true, seed: 417,
+    },
+    {
+      id: 's18-tworows-lake-2x2', half: 'count 2', kind: 'two rows', photo: 'alpine-lake',
+      rows: 2, cols: 2, orientation: 'upright', focalMm: 40, withExif: true,
+      overlap: 0.36, rowOverlap: 0.36, baseRollDeg: -1.5, jitterDeg: 1.3, exposureStops: 0.52, wbSpreadK: 420,
+      vignette: 0.19, noise: 0.008, large: true, shuffle: true, seed: 418,
+    },
+
+    // Two that do not belong together (2)
+    {
+      id: 's19-stranger-beach-3plus1', half: 'count 2', kind: 'stranger', photo: 'beach-dog',
+      rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
+      overlap: 0.36, baseRollDeg: 1.5, jitterDeg: 1.0, exposureStops: 0.48, wbSpreadK: 380,
+      vignette: 0.18, noise: 0.008, large: false, shuffle: true, strangerPhoto: 'dark-headphones', seed: 419,
+    },
+    {
+      id: 's20-stranger-watch-4plus1', half: 'count 2', kind: 'stranger', photo: 'watch-desk',
+      rows: 1, cols: 4, orientation: 'upright', focalMm: 32, withExif: false,
+      overlap: 0.36, baseRollDeg: -1.4, jitterDeg: 1.0, exposureStops: 0.52, wbSpreadK: 420,
+      vignette: 0.19, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'coral-shoe', seed: 420,
     },
   ];
 }

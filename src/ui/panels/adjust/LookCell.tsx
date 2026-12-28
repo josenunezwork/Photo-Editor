@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
-import { Check, Star } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { lookFavoriteLabel } from './lookListCopy';
 import { useSmallPicture, type SmallPictureShelf } from './useSmallPhotoPictures';
 
 export const LOOK_PRESET_AUDITION_HELP_ID = 'look-preset-audition-help';
@@ -99,24 +98,5 @@ export function LookPresetButton({ ariaLabel, index, label, on, onKeyDown, prese
     <button {...events} aria-describedby={LOOK_PRESET_AUDITION_HELP_ID} aria-label={ariaLabel} aria-pressed={on} className={className}
       data-look-preset-id={presetId} data-look-previewing={previewing ? 'true' : 'false'} onKeyDown={onKeyDown}
       tabIndex={tabIndex} type="button">{face}</button>
-  );
-}
-
-interface LookFavoriteButtonProps {
-  readonly favorite: boolean;
-  readonly label: string;
-  readonly onToggle: () => void;
-  readonly tabbable: boolean;
-}
-
-export function LookFavoriteButton({ favorite, label, onToggle, tabbable }: LookFavoriteButtonProps) {
-  const name = lookFavoriteLabel(label, favorite);
-  return (
-    <Tooltip content={name} side="bottom">
-      <button aria-label={name} className={clsx(LOOK_CELL_ACTION_CLASS, !favorite && LOOK_CELL_ACTION_HIDDEN_CLASS)}
-        data-look-favorite="true" onClick={onToggle} tabIndex={tabbable ? 0 : -1} type="button">
-        <Star aria-hidden="true" className={clsx('h-3 w-3', favorite && 'fill-current')} />
-      </button>
-    </Tooltip>
   );
 }

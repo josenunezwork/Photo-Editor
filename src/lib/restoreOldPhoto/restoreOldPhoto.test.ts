@@ -5,12 +5,14 @@ import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 import { bridgeLines } from './bridgeLines';
 import { findDust } from './findDust';
 import { findFading } from './findFading';
+import { findFolds, mergeWithFolds, type FoundFold } from './findFolds';
 import { findLines } from './findLines';
 import { findStains } from './findStains';
 import { findTorn } from './findTorn';
 import { findWaterStains } from './findWaterStains';
 import { holeAlong } from './lineHole';
 import { liftStainsInPlace } from './measureStain';
+import { mendFold } from './mendFold';
 import { mendLines } from './mendLines';
 import { mendStainRims } from './mendStainRims';
 import { layPatches } from './patches';
@@ -52,6 +54,57 @@ it('takes the tint out of a gray print that yellowed more on one side, and leave
   expect(findFading(uneven).contrast).not.toBeNull();
   const beige = photo((gray, x) => { const share = (x >> 5) % 3; return [pale(gray), pale(gray) * (1 - 0.03 * share), pale(gray) * (1 - 0.05 * share)]; });
   expect(findFading(beige).isMonochrome).toBe(false);
+});
+
+it('finds lifted blacks on bordered or damaged monochrome prints, tolerates one torn corner, and leaves clean high-key or borderless warm photos alone', () => {
+  // Clean high-key neutral B&W photo (borderless, bright whites): must not auto-flag Low contrast.
+  const highKeyBw = photo((gray) => { const v = 38 + gray * 0.82; return [v, v, v]; });
+  expect(findFading(highKeyBw).isMonochrome).toBe(true);
+  expect(findFading(highKeyBw).contrast).toBeNull();
+  // When corroborated by damage on a borderless print, offer contrast as unsure; on a bordered print, mark sure.
+  const damagedHighKey = findFading(highKeyBw, true);
+  expect(damagedHighKey.contrast).not.toBeNull();
+  expect(damagedHighKey.isSure).toBe(false);
+  const borderedPaleBw = photo((gray, x, y) => {
+    if (x < 14 || x >= WIDTH - 14 || y < 14 || y >= HEIGHT - 14) return [236, 236, 236];
+    const v = 42 + gray * 0.78;
+    return [v, v, v];
+  });
+  const borderedBwRes = findFading(borderedPaleBw);
+  expect(borderedBwRes.isSure).toBe(true);
+  expect(borderedBwRes.contrast).not.toBeNull();
+
+  // Yellowed white-bordered print with a single torn corner.
+  const borderedYellow = photo((gray, x, y) => {
+    const inBorder = x < 14 || x >= WIDTH - 14 || y < 14 || y >= HEIGHT - 14;
+    const inTear = x > WIDTH - 48 && y > HEIGHT - 42 && (x - (WIDTH - 48)) + (y - (HEIGHT - 42)) > 45;
+    if (inTear) return [248, 246, 240];
+    if (inBorder) return [236, 226, 200];
+    const v = 30 + gray * 0.78;
+    return [v * 1.06, v * 1.0, v * 0.78];
+  });
+  const res = findFading(borderedYellow);
+  expect(res.isSure).toBe(true);
+  expect(res.yellowing).not.toBeNull();
+
+  // Borderless photo with a warm light background touching ~82% of all four edges must not be read as a yellowed border.
+  const warmBg = photo((gray, x, y) => {
+    const onEdge = x < 24 || x >= WIDTH - 24 || y < 24 || y >= HEIGHT - 24;
+    const touches = (x > 130 && x < 188) || (y > 95 && y < 138);
+    if (onEdge && !touches) return [234, 224, 200];
+    const shift = (x / WIDTH - 0.5) * 80;
+    return [gray + shift, gray, gray - shift];
+  });
+  expect(findFading(warmBg).yellowing).toBeNull();
+
+  // Tiny and ultra-narrow bordered images do not read out of bounds or produce empty crops in border detection.
+  expect(() => findFading({ width: 3, height: 3, data: new Uint8Array(3 * 3 * 4).fill(220) })).not.toThrow();
+  const narrow = new Uint8Array(30 * 530 * 4).fill(255);
+  for (let y = 0; y < 530; y += 1) for (let x = 0; x < 30; x += 1) {
+    const v = x < 5 || x >= 25 || y < 20 || y >= 510 ? 236 : 90;
+    narrow.set([v, v, v, 255], (y * 30 + x) * 4);
+  }
+  expect(() => findFading({ width: 30, height: 530, data: narrow })).not.toThrow();
 });
 
 it('mends a deep scratch with its dark rim, so that no scar stays beside it', () => {
@@ -274,4 +327,101 @@ it('sees a speck that touches a scratch once the scratch is bridged, and takes n
   const found = findDust(bridgeLines({ width, height, data }, [thin, deep]), 1);
   expect(found).toHaveLength(1);
   expect(Math.hypot(found[0]!.x - 105.5, found[0]!.y - 60.5)).toBeLessThan(1.5);
+});
+
+it('lifts pale bands around a rim-to-rim fold while keeping grain, carries an edge across a jump, and ignores a horizon', () => {
+  const width = 600, height = 450;
+  const clean = new Uint8Array(width * height * 4);
+  const grainAt = (x: number, y: number): number => (((x * 7919 + y * 104729) % 15) - 7);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const isTop = y < 225;
+    const g = grainAt(x, y);
+    const rgb = isTop ? [170 + g, 180 + g, 190 + g] : [72 + g, 64 + g, 56 + g];
+    clean.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+  }
+  // A sharp straight horizon alone must never be mistaken for a fold.
+  expect(findFolds({ width, height, data: clean })).toEqual([]);
+
+  // Apply a vertical fold at x = 300 with a 1px jump, pale gray bands on both sides, and a frayed white core.
+  const damaged = new Uint8Array(clean);
+  const bandPts: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const side = x - 300;
+    const far = Math.abs(side);
+    const at = (y * width + x) * 4;
+    if (side > 0) {
+      const sy = Math.max(0, Math.min(height - 1, y - 1));
+      const src = (sy * width + x) * 4;
+      damaged[at] = clean[src]!; damaged[at + 1] = clean[src + 1]!; damaged[at + 2] = clean[src + 2]!;
+    }
+    if (far <= 10) {
+      const veil = 0.42 * Math.exp(-((far / 5.5) ** 2));
+      for (let c = 0; c < 3; c += 1) damaged[at + c] = Math.round(damaged[at + c]! * (1 - veil) + 212 * veil);
+      if (far >= 3 && far <= 7 && (y < 200 || y > 250)) bandPts.push(at);
+    }
+    const coreHalf = 0.9 + 0.45 * Math.sin(y / 5);
+    const coreShare = Math.max(0, Math.min(1, coreHalf + 0.4 - far)) * 0.96;
+    if (coreShare > 0) {
+      for (let c = 0; c < 3; c += 1) damaged[at + c] = Math.round(damaged[at + c]! + (236 - damaged[at + c]!) * coreShare);
+    }
+  }
+  const folds = findFolds({ width, height, data: damaged });
+  expect(folds).toHaveLength(1);
+  const { image: mended } = mendFold({ width, height, data: damaged }, folds[0]!, width);
+  const errOf = (buf: ArrayLike<number>): number => bandPts.reduce((sum, at) => sum + Math.abs(buf[at]! - clean[at]!), 0) / bandPts.length;
+  expect(errOf(mended.data)).toBeLessThan(errOf(damaged) * 0.4);
+  // Crossing edge at y = 225 stays sharp right through the middle of the core (x = 300).
+  const aboveCore = mended.data[(217 * width + 300) * 4]!;
+  const belowCore = mended.data[(233 * width + 300) * 4]!;
+  expect(aboveCore - belowCore).toBeGreaterThan(70);
+});
+
+it('leaves no white streak of a fold on bright sky, and no tint in the dark gaps of a weave', () => {
+  const width = 600, height = 450, clean = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const grain = ((x * 7919 + y * 104729) % 7) - 3, weave = (x + (y >> 1)) & 1 ? 150 : 24;
+    clean.set(y < 220 ? [236 + grain, 235 + grain, 232 + grain, 255] : [weave * 1.1 + grain, weave * 0.85 + grain, weave * 0.6 + grain, 255], (y * width + x) * 4);
+  }
+  // Only light on one side and shade on the other: the light is cut off at white on the sky.
+  const damaged = new Uint8Array(clean);
+  for (let y = 0; y < height; y += 1) for (let x = 280; x <= 320; x += 1) {
+    const side = x - 300, far = Math.abs(side), light = side < 0 ? 1 + 0.16 * Math.exp(-((far / 7) ** 2)) : 1 - 0.38 * Math.exp(-((far / 8) ** 2)), core = Math.max(0, Math.min(1, 1.6 - far));
+    for (let c = 0; c < 3; c += 1) { const at = (y * width + x) * 4 + c; damaged[at] = Math.min(255, Math.round(clean[at]! * light * (1 - core) + [238, 233, 222][c]! * core)); }
+  }
+  const fold = { points: [{ x: 300.5, y: 0 }, { x: 300.5, y: 449 }], halfWidth: 1.5, isFold: true, bandLeft: 14, bandRight: 14, bandKind: 'shade' } as unknown as Parameters<typeof mendFold>[1];
+  const { data } = mendFold({ width, height, data: damaged }, fold, 1000).image;
+  const meanOf = (of: ArrayLike<number>, c: number, y0: number, y1: number, isIn: (at: number) => boolean): number => {
+    let sum = 0, n = 0;
+    for (let y = y0; y < y1; y += 1) for (let x = 292; x < 297; x += 1) { const at = (y * width + x) * 4; if (isIn(at)) { sum += of[at + c]!; n += 1; } }
+    return sum / n;
+  };
+  expect(meanOf(data, 0, 20, 200, () => true) - meanOf(clean, 0, 20, 200, () => true)).toBeLessThan(4);
+  const isGap = (at: number): boolean => clean[at]! < 40;
+  for (const c of [0, 1, 2]) expect(Math.abs(meanOf(data, c, 240, 430, isGap) - meanOf(clean, c, 240, 430, isGap))).toBeLessThan(5);
+});
+
+it('carries a pattern on over the crack of a fold instead of smearing it', () => {
+  const size = 480, clean = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+    const value = (Math.floor(x / 5) + Math.floor(y / 5)) & 1 ? 190 : 90;
+    clean.set([value, value - 10, value - 30, 255], (y * size + x) * 4);
+  }
+  const damaged = new Uint8Array(clean);
+  for (let y = 0; y < size; y += 1) for (let x = 236; x <= 244; x += 1) damaged.set([238, 233, 222], (y * size + x) * 4);
+  const fold = { points: [{ x: 240.5, y: 0 }, { x: 240.5, y: 479 }], halfWidth: 4.5, isFold: true, bandLeft: 14, bandRight: 14, bandKind: 'shade' } as unknown as Parameters<typeof mendFold>[1];
+  const { data } = mendFold({ width: size, height: size, data: damaged }, fold, 1000).image;
+  const spreadOf = (of: ArrayLike<number>): number => {
+    let n = 0, sum = 0, squares = 0;
+    for (let y = 40; y < 440; y += 1) for (let x = 238; x < 243; x += 1) { const value = of[(y * size + x) * 4]!; n += 1; sum += value; squares += value * value; }
+    return Math.sqrt(squares / n - (sum / n) ** 2);
+  };
+  expect(spreadOf(data)).toBeGreaterThan(spreadOf(clean) * 0.65);
+});
+
+it('takes a scratch that goes over a fold for a scratch, and a piece of the fold for the fold', () => {
+  const line = { halfWidth: 2, certainty: 0.3, among: 0.8, weighed: 0.9 };
+  const fold = { ...line, isFold: true, bandLeft: 12, bandRight: 17, bandKind: 'shade', points: [{ x: 0, y: 300 }, { x: 450, y: 316 }, { x: 900, y: 320 }] } as unknown as FoundFold;
+  const over = { ...line, points: [{ x: 200, y: 270 }, { x: 260, y: 290 }, { x: 320, y: 312 }, { x: 380, y: 330 }, { x: 440, y: 350 }] } as unknown as FoundFold;
+  const piece = { ...line, points: [{ x: 100, y: 305 }, { x: 450, y: 317 }, { x: 901, y: 321 }] } as unknown as FoundFold;
+  expect(mergeWithFolds([fold], [over, piece])).toEqual([fold, over]);
 });

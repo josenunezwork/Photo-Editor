@@ -6,7 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { effectName } from '@/lib/effect/effectName';
+import { effectName, madeByPlacedLight } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextPlacementEligibleV1, textBoxReachV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_PERSPECTIVE_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -34,8 +34,8 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createWorkspaceSlice, startingLineStrokeWidth, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetUpdateResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -66,7 +66,7 @@ import {
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
-import { createAddFromAnotherPhotoSlice, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
+import { createAddFromAnotherPhotoSlice, fitted, shadowOfThing, softened, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -139,6 +139,7 @@ import { requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import {
   autoEnhanceHistogramRefusalMessage,
   NO_COLOR_CAST_FOUND,
+  PHOTO_ALREADY_BALANCED,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
@@ -160,6 +161,7 @@ import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
   createBlankDocument,
+  pruneUnreferencedLutAssets,
   replaceLayers,
   setDocumentActiveLayer,
   setDocumentSelection,
@@ -172,7 +174,7 @@ import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, creat
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
-import type { ReadableText } from '@/lib/text/readableText';
+import { calmSpotAndShadeForNewText, type ReadableText } from '@/lib/text/readableText';
 import type { PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -244,6 +246,7 @@ import {
   planPushCommand,
   redoCommand,
   registerCommandBottomEvictionResources,
+  withFreedCopies,
   undoCommand,
   warmHistoryNearCursor,
   type Command,
@@ -858,6 +861,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
   textFontSizeSetOn: number | null;
+  vectorStrokeWidthAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelOrder: readonly PanelColumnId[];
@@ -1142,6 +1146,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  updateCustomPreset: (presetId: string, nodes: readonly OpPreset['nodes'][number][], options?: { readonly allowEmpty?: boolean }) => LookPresetUpdateResult;
   renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
@@ -2464,6 +2469,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertEffectDraftSettled();
   };
 
+  const autoLineStrokeFor = (state: Pick<EditorState, 'activeTool' | 'toolOptions' | 'vectorStrokeWidthAutomatic'>, next: Document | null) => (
+    next && state.activeTool === 'shape' && state.toolOptions.shapeKind === 'line' && state.vectorStrokeWidthAutomatic
+      ? { toolOptions: { ...state.toolOptions, vectorStrokeWidth: startingLineStrokeWidth(next.width, next.height) } }
+      : {}
+  );
+
   // The public restore action opens its own transaction. Variant cleanup is
   // already inside one, so it uses this shared body to avoid a reentrancy gap.
   const restoreDocumentSessionWithinTransaction = (
@@ -2526,6 +2537,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailCache,
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
+        ...autoLineStrokeFor(get(), document),
       });
     } catch (error) { publicationErrors.push(error); }
     refreshMaskTokens(get().document, get().resourceBridge);
@@ -3753,7 +3765,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const ids = [...backupIds];
-    return () => {
+    return withFreedCopies(() => {
       const bridge = get().resourceBridge;
 
       if (!bridge) {
@@ -3772,7 +3784,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (errors.length > 0) {
         throw new CleanupAggregateError(errors, 'Could not dispose every document backup.');
       }
-    };
+    }, ids);
   };
 
   // History may reach a command through several legitimate retirement paths
@@ -3795,7 +3807,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     let disposed = false;
-    return () => {
+    return withFreedCopies(() => {
       if (disposed) {
         return;
       }
@@ -3813,7 +3825,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (errors.length > 0) {
         throw new CleanupAggregateError(errors, 'Could not dispose every retained completed command resource.');
       }
-    };
+    }, backupIds ?? []);
   };
 
   const runDocumentCommand = (
@@ -4259,7 +4271,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const params = autoCommandParams(label, histogram);
-    if (!params) return tellRefusedEdit(NO_COLOR_CAST_FOUND);
+    if (!params) return tellRefusedEdit(label === 'Auto White Balance' ? NO_COLOR_CAST_FOUND : PHOTO_ALREADY_BALANCED);
     const node = createAdjustmentNode(label === 'Auto White Balance' ? 'channel-mixer' : 'levels');
     node.params = { ...node.params, ...params };
     noteMeasuredOnPhoto(node.id, label, node.params, label);
@@ -5411,9 +5423,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (bridge && session.document) {
         for (const layer of session.document.layers) {
           // disposeLayer is intentionally idempotent. Raster layers own a source
-          // texture, while masked groups/adjustments own a dummy source plus the
-          // mask in the same resource entry. Visiting every model id also cleans
-          // up a non-raster backing texture left by an older document version.
+          // texture, masked groups/adjustments their mask and one pixel in the
+          // same resource entry. Visiting every model id also cleans up a non-raster
+          // backing texture left by an older document version.
           try {
             bridge.disposeLayer(layer.id);
           } catch (error) {
@@ -5491,6 +5503,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           pendingInitialFit: installedDocument !== null && !canFit,
           viewport: canFit ? fitViewport(installedDocument, state.canvasSize) : state.viewport,
           viewportFollowsCanvas: canFit,
+          ...autoLineStrokeFor(state, installedDocument),
         };
       });
       } catch (error) { publicationErrors.push(error); }
@@ -7164,7 +7177,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       layer.text = text;
       layer = planNewPointTextLayerV1(layer);
-      if (options.readable) layer = layerWithReadableText(layer, options.readable);
+      let autoReadable = options.readable;
+      if (!mutationOptions && !position && !autoReadable && !boxWidth && !boxHeight && !isTextBendActive(bend) && beforeState.resourceBridge?.captureCompositeSample) {
+        try {
+          const sample = beforeState.resourceBridge.captureCompositeSample(128);
+          const avoid = before.layers.filter((l) => l.visible && (l.text || l.vector)).map(layerContentBounds);
+          const placed = sample ? calmSpotAndShadeForNewText(sample, before.width, before.height, layerContentBounds(layer), text.color, avoid) : null;
+          if (placed) {
+            if (placed.dx !== 0 || placed.dy !== 0) {
+              layer = planNewPointTextLayerV1({ ...layer, text: { ...layer.text!, x: layer.text!.x + placed.dx, y: layer.text!.y + placed.dy } });
+            }
+            if (placed.shade) autoReadable = placed.shade;
+          }
+        } catch { /* Non-fatal: keep default placement if readback is unavailable. */ }
+      }
+      if (autoReadable) layer = layerWithReadableText(layer, autoReadable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
       const index = insertionIndexForWords(before, layer.parentId);
@@ -8224,15 +8251,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
         || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
-      const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
+      const { backdrop, fill, layers: plannedLayers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
+      const { ground } = target ?? {};
+      const maybeShadow = ground ? shadowOfThing(source, layer) : null;
+      const oldShadow = maybeShadow && ground && source.layers.indexOf(maybeShadow) === source.layers.indexOf(ground) + 1 ? maybeShadow : null;
+      const clearPlacedFit = Boolean(ground && (oldShadow || layer.effects.some(madeByPlacedLight)));
+      const layers = plannedLayers
+        .filter((kept) => kept !== oldShadow)
+        .map((entry) => (clearPlacedFit && entry.id === layer.id
+          ? { ...entry, effects: fitted(entry.effects, { light: null, blur: 0, grain: null }), maskProperties: softened(entry, 0) }
+          : entry));
       const newGround = label === BACKGROUND_REPLACEMENT_COPY.history;
       // A mask made from the selection takes it, as in `addLayerMask`; a mended cut-out began as that selection.
       const taken = !layer.hasMask && subject && (newGround || subject === source.selection) ? source.selection : null;
-      const replaced = replaceLayers(source, layers, layer.id);
+      const replaced = clearPlacedFit ? pruneUnreferencedLutAssets(replaceLayers(source, layers, layer.id)) : replaceLayers(source, layers, layer.id);
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null;
+      const edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null, oldShadowBackup = oldShadow ? createId('replaced-shadow') : null;
       const chosen = layer.id === source.activeLayerId;
       // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
       const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;
@@ -8241,10 +8277,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
 
       let restoreEdges: ((live: LayerResourceBridge) => void) | null = null, groundKept = false;
+      const backups = [...(oldGround ? [oldGround] : []), ...(oldShadowBackup ? [oldShadowBackup] : [])];
       executeCommand({
         label,
-        memoryBytes: (coverage?.data.byteLength ?? 0) + cutoutEdgeBytes(edges) + (oldGround && ground ? ground.size.w * ground.size.h * 8 : 0),
-        dispose: disposeBackups(oldGround ? [oldGround] : undefined),
+        memoryBytes: (coverage?.data.byteLength ?? 0) + cutoutEdgeBytes(edges) + (oldGround && ground ? ground.size.w * ground.size.h * 8 : 0) + (oldShadowBackup && oldShadow ? oldShadow.size.w * oldShadow.size.h * 8 : 0),
+        dispose: disposeBackups(backups.length > 0 ? backups : undefined),
         do: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop source is unavailable.');
@@ -8259,6 +8296,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             restoreEdges = cleanCutoutEdges(bridge, edges);
             if (oldGround && ground && !groundKept) bridge.copyLayer(ground.id, oldGround);
+            if (oldShadowBackup && oldShadow && !groundKept) bridge.copyLayer(oldShadow.id, oldShadowBackup);
             groundKept = true;
             if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
           } catch (error) {
@@ -8272,6 +8310,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             throw error;
           }
           if (oldGround && ground) bridge.disposeLayer(ground.id);
+          if (oldShadowBackup && oldShadow) bridge.disposeLayer(oldShadow.id);
           setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
           if (taken) set({ droppedSelection: { documentId: source.id, selection: taken } });
         },
@@ -8282,6 +8321,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (coverage) releaseMask(bridge);
           if (backdrop) bridge.disposeLayer(backdrop.id);
           if (oldGround && ground) bridge.replaceLayer(oldGround, ground.id);
+          if (oldShadowBackup && oldShadow) bridge.replaceLayer(oldShadowBackup, oldShadow.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },
       }, taken && subject === taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);

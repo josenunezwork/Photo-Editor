@@ -26,7 +26,8 @@ It is normal to mix them: start with **Subject**, then add what it missed with a
 These run on your computer; nothing is sent anywhere. The first time takes a moment longer. On a busy background, it may
 offer a one-time 176 MB download for a stronger on-device finder; nothing downloads unless you press **Download**.
 
-1. Press **Subject**. A selection appears around the main thing.
+1. Press **Subject**. A selection appears around the main thing. The shadow it throws on the table is left out
+   where the app can tell the two apart.
 2. If the app is unsure of the edge it says so and opens **Mend Cut-Out**. Paint with **Add** over what is missing and with
    **Take Away** over what does not belong. **Follow Edges** makes the brush stop at edges. **Choose Parts** lets you click
    whole pieces in or out. Press **Keep Selection** when it is right.
@@ -130,7 +131,7 @@ Only Brush, Pencil and Eraser work here. If a tool will not paint and the photo 
   turns its outline into a selection.
 - **Edit ▸ Copy & Paste More ▸ Paste Into Selection** (⌥⇧⌘V) puts a copied picture inside the selection, for example a view into a window.
   Drag it with Move; the window stays where it is.
-- **Select ▸ Replace Background…** puts a color or another photo behind the thing you selected.
+- **Select ▸ Replace Background…** puts a color, transparency, or another photo behind the subject. With **Photo…**, choose an open photo or a file from your computer, drag and size it behind the subject, and turn light, softness, grain, or shadow off with one click.
 
 ## If something does not work
 

@@ -231,6 +231,8 @@ describe('reopenContextFromSources', () => {
     expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-b'], undoCleared: false, resumedAtCheckpoint: true });
     expect(h.calls).toEqual(['prepare:doc-b', 'snapshot', 'install:doc-b', 'tabs', 'adopt']);
     expect(h.publishedTabs[0]?.map((entry) => entry.session?.label)).toEqual(['captured', 'live']);
+    // The one that came back older counts as unsaved; the one read again from its file does not.
+    expect(h.publishedTabs[0]?.map((entry) => 'dirty' in entry)).toEqual([true, false]);
     expect(h.publishedSessions).toEqual([]);
   });
 
@@ -355,13 +357,15 @@ describe('re-open wiring', async () => {
     expect(initialize).toContain('|| settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());');
     expect(initialize).toContain('} else if (!reopening) {\n        setEngineError(engineDegradedState());');
     const settle = initialize.slice(initialize.indexOf('const settleReopen'));
-    expect(settle).toContain('if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;');
+    // The one in preparation stands apart from the one that draws, so nothing uses it before it is settled.
+    expect(initialize).toContain('const compositor = new Compositor(canvas); pendingCompositor = compositor;');
+    expect(settle).toContain('if (pendingCompositor !== compositor || !contextRestorePendingRef.current) return;');
     expect(settle.indexOf('setEngineError(engineDegradedState());')).toBeGreaterThan(settle.indexOf('settleContextRestore('));
   });
 
   it('re-checks the live context, halt, pending restore and both stores after the await', () => {
     const request = canvasView.slice(canvasView.indexOf('const contextReopenRequestFor = ('), canvasView.indexOf('const initialize = ({ Compositor }'));
-    expect(request).toContain('stillAllowed: () => compositorRef.current === compositor && !compositor.isContextLost()\n        && renderHaltedRef.current && contextRestorePendingRef.current,');
+    expect(request).toContain('stillAllowed: () => pendingCompositor === compositor && !compositor.isContextLost()\n        && renderHaltedRef.current && contextRestorePendingRef.current,');
     expect(request).toContain('signature: resourceCheckpointSignature(documentTabsRef.current),');
     expect(request).toContain('storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),');
     expect(request).toContain('tabTransitionActive: tabTransitionRef.current,');
@@ -371,6 +375,8 @@ describe('re-open wiring', async () => {
     const lost = canvasView.slice(canvasView.indexOf('const handleContextLost ='), canvasView.indexOf('const handleContextRestored ='));
     // The rule itself (owner kept while pending) is tested in contextRestoreSettle.test.ts.
     expect(lost).toContain('noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);');
+    // The re-open that was under way is let go, so its late result settles nothing.
+    expect(lost).toContain('pendingCompositor = null; compositorRef.current = null;');
   });
 
   it('round 2: a settle on a context lost again keeps it halted and pending; only a live re-open clears pending', () => {

@@ -1238,8 +1238,10 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/photoSet/consistencyFixes.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/consistencyMatch.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/paleParts.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/productLight.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/photoSet/textPage.ts': ['catalogue-check', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
@@ -1491,6 +1493,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalContactShadow.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts': ['project-method-engine', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalLogoSigns.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPaperSubject.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-core'],
@@ -1697,7 +1700,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
-  'src/lib/marketplace/setSummary.ts': ['ask-set-compare', 'marketplace-batch'],
+  'src/lib/marketplace/setSummary.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/smoothBackdropCutout.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/subject.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/toneAnchorEvidence.ts': ['set-photo-math', 'marketplace-batch'],
@@ -1709,6 +1712,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/borderedPhotoPrint.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/clahe.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/cleanPageProtocol.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
@@ -1738,11 +1742,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pageClosedQuad.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoSoftnessSquares.ts': ['menu-rare-photo-softness', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2371,7 +2377,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchors.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneCompactHardware.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
-  { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
   { chunk: 'image-file-headers', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
@@ -3290,5 +3296,24 @@ describe('the project page sections of waves 3 and 4', () => {
       expect(manualChunkForPinnedSource('/project/src/ui/canvas/quickPhotoEdit.worker.ts', mode)).toBe('menu-rare-quick-photo-edit');
     }
     expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps photo background replacement in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/PhotoBackdropSection.tsx', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropFit.ts', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropSession.ts', mode)).toBe('menu-rare-backdrop-photo');
+    }
+    expect(emittedChunkFileName('menu-rare-backdrop-photo')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps Match Color LUT worker and shared strip readback in their own on-demand chunks', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/overlay/matchColorCube.worker.ts', mode)).toBe('menu-rare-match-color-cube');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/overlay/matchColorCubeWorkerClient.ts', mode)).toBe('menu-rare-match-color-cube');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/readCompositeStrips.ts', mode)).toBe('menu-rare-read-strips');
+    }
+    expect(emittedChunkFileName('menu-rare-match-color-cube')).toBe('menu-rare-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('menu-rare-read-strips')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 });

@@ -596,7 +596,11 @@ export async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input'
 }
 
 async function resolveMethodSourceEntries(input: string, sources: unknown): Promise<string[]> {
-  if (sources === undefined) return sourceEntries(input);
+  if (sources === undefined) {
+    const found = await sourceEntries(input);
+    if (!found.length) throw new Error(`No supported photos found in ${input}. Add PNG, JPEG, WebP, HEIC or DNG files and run again.`);
+    return found;
+  }
   if (!Array.isArray(sources) || !sources.length || new Set(sources).size !== sources.length) {
     throw new Error('Invalid method source set.');
   }

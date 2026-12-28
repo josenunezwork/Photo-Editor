@@ -1,3 +1,5 @@
+import { asksForReadabilityBehindOverlays } from '@/lib/automation/agent/creativePartner/askEverydayWords';
+import { interpretPhotoBeneathOverlaysV1, photoBeneathOverlaysV1, photoOverlayInsertionIndexV1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
@@ -13,7 +15,7 @@ import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPho
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { alreadyDoneClauses, withoutUnheldLook } from './creativePartnerUnheldLook';
-import { askedForLightItHas, saysOneSideIsDark, shadeSample, sideShadeStep } from './creativePartnerMissingLight';
+import { askedForLightItHas, sideShadeStep } from './creativePartnerMissingLight';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -82,11 +84,11 @@ import {
   type CreativeAssignmentSubjectBoundsV1,
   type SquareCropChoiceV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { straightenProposalForCompilerV1, straightenProposalFromAutoLevelV1, withMeasuredStraightenTipV1 } from '@/lib/automation/agent/creativePartner/straightenTip';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { proposeSureAutoLevel } from '@/tools/surePerspective';
 import { straightenTenths, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
-import { proposeStraightenForDocument } from '@/tools/cropGeometry';
-import { cropOutputRect } from '@/tools/cropGeometry';
+import { canApplyCropTip, cropOutputRect, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -322,7 +324,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
-  let recovering = false;
+  let recovering = false, contextLost = useEditorStore.getState().document !== null && useEditorStore.getState().resourceBridge === null && ports.readEnvironment() === null, contextJustRestored = false, lostBridge: Environment['bridge'] | null = null;
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let refusalCause: AskRefusalCause | null = null;
@@ -356,7 +358,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const sessionId = createId('creative-partner-session');
   const assignmentId = createId('assignment');
 
-  const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  const read = (): Environment | null => { try {
+    const live = ports.readEnvironment(); if (!contextLost) return live;
+    if (!live || (lostBridge !== null && live.bridge === lostBridge)) return null;
+    contextLost = false; lostBridge = null; if (bound && bound.document.id === live.document.id) contextJustRestored = true; return live;
+  } catch { return null; } };
   const photoStatistics = createCreativePartnerPhotoStatistics(read);
   type PhotoSnapshot = NonNullable<ReturnType<typeof photoStatistics.peek>>;
   // Keyed on the cutout's alpha plane, not the cutout: `peekWorking` builds a new wrapper on every call, and Ask reads
@@ -393,7 +399,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const invalidate = () => {
     releaseReviewedPreview();
     if (disposed || publishing || !bound || environmentCurrent()) return;
-    const available = useEditorStore.getState().document !== null;
+    const available = !contextLost && useEditorStore.getState().document !== null;
     if (invalidationAvailable === available) return;
     invalidationAvailable = available;
     admission += 1;
@@ -728,7 +734,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return proposeSureAutoLevel(tiltSample);
       });
-      return proposal ? { confident: true, angleMillidegrees: straightenTenths(proposal.angle) * 100 } : { confident: false };
+      return straightenProposalFromAutoLevelV1(proposal, straightenTenths, (angle, tip) => canApplyCropTip(live.document, angle, tip));
     } catch { return { confident: false }; }
   };
   /** The message being read. A step of it is no vague request of its own: “clean it up” beside “make it warmer” is part of a specific one. */
@@ -1350,11 +1356,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         const adapter = native;
-        const preparation = await loadSubjectBackground();
+        const hasPhotoOverlays = Boolean(bound && photoOverlayInsertionIndexV1(bound.document.layers, true) !== null);
+        const isBackgroundToneOrCalm = targets.length === 1 && targets[0]!.target === 'background'
+          && targets[0]!.operations.length > 0 && !targets[0]!.protectMarkedLettering
+          && targets[0]!.operations.every(op => op.kind === 'exposure' || op.kind === 'gaussian-blur');
+        if (hasPhotoOverlays && isBackgroundToneOrCalm && !hasMarkedAskArea && asksForReadabilityBehindOverlays(request.text)) {
+          interpreted = interpretPhotoBeneathOverlaysV1({ ...subjectRequest, stepOffset }, targets[0]!.operations);
+        }
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }[] = [];
         const supersededBackgroundRegionIds = new Set<string>();
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
-        for (const target of targets) {
+        const preparation = interpreted ? null : await loadSubjectBackground();
+        if (preparation) for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
           const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea && !target.protectMarkedLettering
             // Wording that names a part ("make the flap red") keeps the brushed mark exactly.
@@ -1467,9 +1480,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (!resolved && selectionAlpha) resolved = { alpha8: selectionAlpha, precomputed: undefined };
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
+              // When words, shapes or drawings sit on top of a photo with no isolated subject (e.g. a busy table),
+              // darken or calm the photo beneath them instead of refusing.
+              if (hasPhotoOverlays && isBackgroundToneOrCalm && !hasMarkedAskArea) {
+                interpreted = interpretPhotoBeneathOverlaysV1({ ...subjectRequest, stepOffset }, target.operations);
+                break;
+              }
               if (
-                ((target.target === 'face' || preparation.subjectNeedsPick()) && !preparation.getFailure())
-                || preparation.getRefusalReason() === 'more-than-one-product'
+                ((target.target === 'face' || preparation!.subjectNeedsPick()) && !preparation!.getFailure())
+                || preparation!.getRefusalReason() === 'more-than-one-product'
               ) {
                 return needsAreaInterpretation();
               }
@@ -1506,19 +1525,21 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-        interpreted = interpretSubjectBackgroundRequestV1({
-          ...subjectRequest,
-          brief: named ? withoutNamedQuestionV1(request.brief, named) : correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
-            clause.support !== 'needs-target'
-            || (clause.wording !== request.text && clause.wording !== priorBackgroundWording),
-          ) } : request.brief,
-          stepOffset,
-          subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
-          studioLightBackground,
-          nearWhiteBackground,
-          ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
-          ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
-        }, bindings);
+        if (!interpreted) {
+          interpreted = interpretSubjectBackgroundRequestV1({
+            ...subjectRequest,
+            brief: named ? withoutNamedQuestionV1(request.brief, named) : correctedWording ? { ...request.brief, clauses: request.brief.clauses.filter(clause =>
+              clause.support !== 'needs-target'
+              || (clause.wording !== request.text && clause.wording !== priorBackgroundWording),
+            ) } : request.brief,
+            stepOffset,
+            subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
+            studioLightBackground,
+            nearWhiteBackground,
+            ...(recolorRevision ? { recolorRevision: recolorRevision.request } : {}),
+            ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
+          }, bindings);
+        }
         if (named) interpreted = withPersonsWordsV1(interpreted, request.text);
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
@@ -1654,13 +1675,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ...(request.attempt.origin === 'local' && markedAreaRegion && markedMask
               && editWords.some(words => readCropToAreaIntentV1(words, true) || readsCreativeAssignmentAreaPixelateV1(words))
               ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
-            straightenProposal, stepOffset });
+            straightenProposal: straightenProposalForCompilerV1(straightenProposal), stepOffset });
         const back = request.attempt.origin === 'local' && editWords[0]
           ? creativeAssignmentContextualFollowUpV1(editWords[0], { ...unmasked, graph: interpretGraph, scope: interpretScope, conversation })?.kind : undefined;
         const step = back === 'undo' ? conversation?.lastStep?.before : back === 'first' ? conversation?.firstStep?.after : null;
         // Taking a change back is about the draft alone: a kept look shown there would pass for one of its own.
         const keptLooks = request.attempt.origin === 'local' && back !== 'undo' && back !== 'first' && back !== 'reset' && !editWords.some(namesCreativeAssignmentChangeToUndoV1) ? adapter?.readKeptLooks?.() ?? [] : [];
         interpreted = keptLooks.length ? readWithKeptLooksV1(interpretGraph, unmasked.brief, keptLooks, markedAreaRegion, interpretIn) : interpretIn(interpretGraph);
+        if (interpreted.code === 'interpreted') interpreted = withMeasuredStraightenTipV1(interpreted, straightenProposal);
         if (step) interpreted = withStepIdsV1(interpreted, step);
         // Not for a part the person named: that may lie in shade in a bright photo.
         if (request.attempt.origin === 'local' && stepOffset === undefined && interpretScope.kind === 'whole-photo' && interpreted.code === 'interpreted' && askedForLightItHas(request.text,
@@ -1769,16 +1791,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
       const lit = bound ?? read();
-      const said = compound && !compound.unboundProtection && !compound.exclusion ? compound.steps : [request.text], uneven = said.find(saysOneSideIsDark);
-      const shade = lit && uneven && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && !resolveActiveAskArea(lit.document).hasArea
-        ? sideShadeStep(uneven, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
+      const said = compound && !compound.unboundProtection && !compound.exclusion ? compound.steps : [request.text];
+      const shade = lit && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && !resolveActiveAskArea(lit.document).hasArea
+        ? await sideShadeStep(said, lit, signal, () => photoStatistics.get(signal), request.graph, placeOfRegion) : null;
       if (signal.aborted) return refused('cancelled');
       const backdrop = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps && !shade && !backgroundFrame ? await backdropWords(request, signal) : null;
       if (signal.aborted) return refused('cancelled');
       const asked = backdrop ? { ...request, text: backdrop } : request;
       if (shade) {
         if (shade.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
-        interpreted = await interpretPlacedSteps(request, signal, briefWhite, said.map(text => text === uneven ? shade.step : { text, placed: null }));
+        interpreted = await interpretPlacedSteps(request, signal, briefWhite, said.map(text => text === shade.said ? shade.step : { text, placed: null }));
       } else if (backgroundFrame) {
         // The background named comes last, so that a sized frame's own white never covers it.
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrame.frameWording, backgroundFrame.backgroundWording]);
@@ -2044,22 +2066,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Preparing the review in the next microtask observes that settled boundary.
     queueMicrotask(prepareReview);
   });
+  const noteContextLost = (bridge: Environment['bridge'] | null) => {
+    if (contextLost || disposed) return;
+    contextLost = true; contextJustRestored = false; lostBridge = bridge; admission += 1; nativeReview = null;
+    clearProgressive(); discardPrepared(); photoStatistics.invalidate(); notifyInvalidation(); clearRegion(); clearTaste(); dropProtection(); provider.invalidate();
+    if (bound) { invalidationAvailable = false; controller.host.notify({ type: 'source-invalidated', available: false }); }
+  };
   const unsubscribeStore = useEditorStore.subscribe((next, previous) => {
     // Transient pointer/tool/viewport state can temporarily close admission
     // without changing the source. A detached ring must not invalidate itself.
     // Native frame and Keep checks still revalidate the full live environment.
-    if (next.document !== previous.document || next.history !== previous.history
-      || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
-      || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
-    if (next.document !== previous.document || next.history !== previous.history || next.resourceBridge !== previous.resourceBridge
-      || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
+    if (previous.resourceBridge !== null && next.resourceBridge === null && next.document !== null) { noteContextLost(previous.resourceBridge); return; }
+    const restored = contextLost && !disposed && read() !== null;
+    if (restored) photoStatistics.invalidate();
+    const changed = restored || next.document !== previous.document || next.history !== previous.history
+      || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch;
+    if (changed || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
+    if (changed) schedulePreparation();
     // Every timed try is spent: the editor's next change is the remaining sign that the photo is free.
     if (waitingFrameId !== null && reviewTimer === null) queueMicrotask(prepareReview);
   });
-  const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
-    recovering = true; photoStatistics.invalidate(); notifyInvalidation();
-    if (!disposed) { clearRegion(); dropProtection(); controller.host.notify({ type: 'source-invalidated', available: false }); }
-  });
+  const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => { noteContextLost(read()?.bridge ?? null); });
 
   const direction = () => {
     const view = controller.client.getView(), raw = rawFrameFor(view.displayedFrame), draft = view.currentDraft;
@@ -2276,7 +2303,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return doc && lightCutoutRefused.has(doc) ? null : subjectBackground?.peekWorking(reliableProductOnly) ?? null;
   };
   const schedulePreparation = () => {
-    if (!preparationEnabled || disposed || recovering) return;
+    if (!preparationEnabled || disposed || recovering || contextLost) return;
     photoStatistics.prepare();
     warmLightCutout();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
@@ -2418,14 +2445,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!env) return null;
         const storage = env.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
         if (source.width * source.height <= CREATIVE_MAX_SOURCE_PIXELS_V1 && !creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
-        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), Math.max(source.width, source.height));
+        const sample = env.renderer.captureCompositeSample(photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true), Math.max(source.width, source.height));
         ports.markDirty();
         return sample.width === source.width && sample.height === source.height ? sample.data : null;
       },
       capturePreview: source => {
         const env = activeSubjectEnv(source.identity);
         if (!env) return null;
-        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+        const sample = env.renderer.captureCompositeSample(photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true), 1500);
         env.renderer.warmSubjectCutoutGpuRefiner?.();
         ports.markDirty();
         return sample;
@@ -2433,14 +2460,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       capturePreviewAsync: async (source, signal) => {
         const env = activeSubjectEnv(source.identity);
         if (!env) return null;
+        const photoDoc = photoBeneathOverlaysV1(creativePartnerDocumentWithoutSelectionV1(env.document), true);
         if (typeof env.renderer.captureCompositeSampleAsync !== 'function') {
-          const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+          const sample = env.renderer.captureCompositeSample(photoDoc, 1500);
           env.renderer.warmSubjectCutoutGpuRefiner?.();
           ports.markDirty();
           return sample;
         }
         const sample = await env.renderer.captureCompositeSampleAsync(
-          creativePartnerDocumentWithoutSelectionV1(env.document),
+          photoDoc,
           1500,
           signal,
         );
@@ -2460,11 +2488,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
       canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
       lastLook: async (...input) => (await import('@/ui/canvas/segmentation-lazy/askCutoutFinish')).finishAskCutout(...input),
-      strands: async (source, alpha, signal) => {
+      strands: async (source, alpha, hair, signal) => {
         const env = activeSubjectEnv(source.identity);
         const photo = await env?.renderer.captureCompositeSampleAsync?.(creativePartnerDocumentWithoutSelectionV1(env.document), Math.max(source.width, source.height), signal);
         ports.markDirty();
-        return photo?.width === source.width && photo.height === source.height ? (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runStrandsWorker(alpha, photo, signal) : null;
+        return photo?.width === source.width && photo.height === source.height ? (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runStrandsWorker(alpha, photo, hair, signal) : null;
       },
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });
@@ -2558,9 +2586,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     }),
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
     async admitSource(expectedDocument, wanted = () => true) {
-      if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
-      if (publishing) return refused('busy');
-      reviewedWork++; admitting++; releaseReviewedPreview();
+      read(); if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
+      if (contextLost || publishing) return refused('busy');
+      contextJustRestored = false; reviewedWork++; admitting++; releaseReviewedPreview();
       try {
       const sequence = ++admission;
       // MAGIC1 S1. A background preparation for exactly this photo is awaited and bound rather than
@@ -2604,7 +2632,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (held) held.bound = true;
       const previousBound = bound;
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null;
-      if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
+      if (previousBound && (previousBound.document !== expectedDocument || previousBound.renderer !== live.renderer)) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
       subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); markedObjectRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
       markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear(); narrowedRegionIds.clear();
@@ -2642,6 +2670,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const photo = (document: Document) => creativePartnerDocumentModelV1({ ...creativePartnerDocumentWithoutSelectionV1(document), revision: 0 });
       return photo(live.document) === photo(bound.document);
     },
+    contextLost: () => !disposed && contextLost, contextRestored: () => !disposed && !recovering && !contextLost && contextJustRestored && !native?.recoveryRequired(),
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
@@ -2741,7 +2770,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (rules.protectLabelColours || rules.protectWhiteBackground) return refused('unsupported');
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
-      if (publishing || currentRegion || preparingReview) return refused('busy');
+      if (read() === null && contextLost || publishing || currentRegion || preparingReview) return refused('busy');
       // How much is read in the photo first; the fixed step, shown until then, would be another picture.
       if (graph.operations.some(sharpensAsMeasured)) return refused('unsupported');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
@@ -2829,12 +2858,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const curRect = cropRectFromOperationV1(source, curCrop);
       const straightenOp = draft.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
       const angle = straightenOp?.kind === 'straighten' ? (straightenOp.angleMillidegrees * Math.PI) / 180_000 : 0;
-      const clamped = cropOutputRect(
-        { x: position.x, y: position.y, w: curRect.w, h: curRect.h },
-        source,
-        angle,
-        true,
-      );
+      const rawTip = straightenOp?.kind === 'straighten' ? ((straightenOp.tipMillidegrees ?? 0) * Math.PI) / 180_000 : 0;
+      const liveDoc = rawTip !== 0 ? read()?.document ?? null : null;
+      const tip = rawTip !== 0 && liveDoc && canApplyCropTip(liveDoc, angle, rawTip) ? rawTip : 0;
+      const clamped = cropOutputRect({ x: position.x, y: position.y, w: curRect.w, h: curRect.h }, source, angle, true, tip);
       const nextCrop = { ...cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight),
         ...cropOutputForV1(clamped, curCrop) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;

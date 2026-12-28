@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { DrawnLayer } from '@/state/slices/addFromAnotherPhoto';
 import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
+import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
 import { holdPhoto, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 
 import type { LiftedPart, LiftedThing } from './liftWork';
@@ -42,9 +43,9 @@ export async function openPhotoHere(signal: AbortSignal): Promise<PhotoHere | nu
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
     layers: layers.map((layer, index) => (index >= at && layer.type !== 'group' ? { ...layer, visible: false } : layer)),
   };
-  const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(below, { x: 0, y: 0, w: width, h: height }, signal);
+  const pixels = await readCompositeStrips(renderer, below, signal, () => useEditorStore.getState().document === document);
   canvas.markDirty();
-  if (!pixels) return null;
+  if (!pixels || useEditorStore.getState().document !== document) return null;
   const aiMade = aiMadeIn(below), photo = await holdPhoto({ width, height, data: new Uint8Array(pixels.data.buffer as ArrayBuffer, pixels.data.byteOffset, pixels.data.byteLength) }, { name: document.name, origin: aiMade ? { aiMade } : {} }, signal);
   return { document, at, parentId: picture.parentId, photo };
 }

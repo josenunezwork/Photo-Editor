@@ -24,11 +24,16 @@ export async function readOpenPhotoPixels(
   const whole = source.width * source.height <= maxPixels;
   try {
     await graphicsCaughtUp(compositor);
-    const pixels = await readPixelOnlyDocumentOutput('editor-composite-readback', document, (target) => whole
-      ? compositor.readCompositePixelsSrgbAsync(target)
-      : compositor.captureCompositeSampleAsync(target, Math.floor(Math.sqrt(maxPixels)), undefined, undefined, true));
+    const isCurrent = () => useEditorStore.getState().document === document && readGeneration() === source.generation;
+    const pixels = await readPixelOnlyDocumentOutput('editor-composite-readback', document, async (target) => {
+      if (!whole) {
+        return compositor.captureCompositeSampleAsync(target, Math.floor(Math.sqrt(maxPixels)), undefined, undefined, true);
+      }
+      const { readCompositeStrips } = await import('@/ui/canvas/readCompositeStrips');
+      return readCompositeStrips(compositor, target, undefined, isCurrent);
+    });
     if (!pixels || (whole && (pixels.width !== source.width || pixels.height !== source.height))) return null;
-    return useEditorStore.getState().document === document && readGeneration() === source.generation
+    return isCurrent()
       ? Object.freeze({ ...source, rgba: pixels.data, rgbaWidth: pixels.width, rgbaHeight: pixels.height }) : null;
   } catch {
     return null;

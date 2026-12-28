@@ -9,7 +9,7 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
   as often as you want.
 - **Filter ▸ Color ▸ Quiet a Thing…** makes a loud object less noticeable: click it, and it takes on the colors and light
   around it, as a masked adjustment layer you can change later. Faces and skin are never changed.
-- **Filter ▸ Auto Fix ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
+- **Filter ▸ Auto Fix ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) fixes missing light, haze, clipping or a color cast while leaving a balanced photo unchanged,
   **Auto Contrast** (⌥⇧⌘L) changes only the contrast, and **Auto White Balance** only the color of the light. Each adds an
   adjustment you can open and change.
 - Click a picture under **Looks** and set **Strength**. See [Looks](presets-and-looks.md).
@@ -115,8 +115,8 @@ It becomes an adjustment like the others.
 1. On the finished photo choose **Edit ▸ Copy & Paste Edits ▸ Copy Adjustments** (⇧⌘C).
 2. In another open photo choose **Edit ▸ Copy & Paste Edits ▸ Paste Adjustments…** (⇧⌘V), or **Paste Adjustments to Other Photos…** for all of
    them. A window shows each photo before and after; untick what you do not want.
-3. If the photo belongs to a project, **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** does it for the other photos of the project without
-   opening them. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
+3. **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…** copies the edit and offers it to the other photos of the project without
+   opening them, or to your other open photos when the photo is not in a project. Each keeps its earlier version. In a photo with layers the edit goes on the layer that was chosen last.
 
 Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are measured again on each photo that gets them. Save a mix you like as a [look](presets-and-looks.md) instead when you will need it again.
 
@@ -136,5 +136,5 @@ Crops, paint and masks stay behind. Auto Levels and the other **Auto** steps are
 | Auto does nothing | Choose the photo's layer first, not a group or an adjustment |
 | A slider changes nothing | Its **Strength** is 0, its eye is closed, or the layer is hidden behind another |
 | With a group chosen, **Add** makes a new layer | A group holds no adjustments of its own, so it gets one in front |
-| *This adjustment has no settings* | **Invert** has none. Use **Strength** |
+| *This adjustment has no settings* | **Invert** has none. Use **Strength**. On an adjustment layer, ⌘I inverts its mask instead of the photo beneath |
 | An imported color table is refused | Only 3D tables with 2 to 32 steps are read |

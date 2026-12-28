@@ -2,7 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { createBlankDocument } from '@/model/Document';
+import { createAdjustmentLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -133,5 +136,57 @@ it('focuses the active roving menuitem on F10 and ignores hidden or inert menu b
     expect(document.activeElement).toBe(stage);
   } finally {
     rects.mockRestore();
+  }
+});
+
+it('inverts an adjustment layer mask on Cmd+I, says when it has no mask, and keeps color Invert on a photo layer', () => {
+  const showToast = vi.fn();
+  const addEffectToActiveLayer = vi.fn();
+  const setLayerMaskProperties = vi.fn();
+  const baseDoc = createBlankDocument(8, 8, 'Photo');
+  const photoLayer = baseDoc.layers[0]!;
+  const maskedAdj = { ...createAdjustmentLayer({ effects: [], name: 'Levels', width: 8, height: 8 }), hasMask: true, maskProperties: { inverted: false } };
+  const unmaskedAdj = createAdjustmentLayer({ effects: [], name: 'Curves', width: 8, height: 8 });
+  const docWith = (layer: typeof photoLayer) => ({ ...baseDoc, layers: [photoLayer, ...(layer.id === photoLayer.id ? [] : [layer])], activeLayerId: layer.id });
+
+  function Host() {
+    useGlobalKeymap({ showToast } as unknown as CanvasActions, {
+      toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Canvas</button>;
+  }
+
+  const prevAdd = useEditorStore.getState().addEffectToActiveLayer;
+  const prevMask = useEditorStore.getState().setLayerMaskProperties;
+  try {
+    useEditorStore.setState({ hubOpen: false, activeEditTarget: null, addEffectToActiveLayer, setLayerMaskProperties, document: docWith(maskedAdj) });
+    render(<Host />);
+    const canvas = screen.getByRole('button', { name: 'Canvas' });
+
+    fireEvent.keyDown(canvas, { key: 'i', metaKey: true });
+    expect(setLayerMaskProperties).toHaveBeenCalledWith(maskedAdj.id, { inverted: true });
+    expect(addEffectToActiveLayer).not.toHaveBeenCalled();
+
+    useEditorStore.setState({ document: docWith(unmaskedAdj) });
+    fireEvent.keyDown(canvas, { key: 'i', metaKey: true });
+    expect(showToast).toHaveBeenCalledWith('This adjustment layer has no mask to invert.', 'info');
+    expect(addEffectToActiveLayer).not.toHaveBeenCalled();
+
+    // During a full-resolution hold, admitEdit() runs first and shows the hold notice instead of the no-mask toast.
+    showToast.mockClear();
+    registerPendingFullResolutionUpgrade(baseDoc.id, new Promise<void>(() => undefined));
+    try {
+      fireEvent.keyDown(canvas, { key: 'i', metaKey: true });
+      expect(showToast).toHaveBeenCalledWith(FULL_RESOLUTION_COPY.pending, 'info');
+      expect(addEffectToActiveLayer).not.toHaveBeenCalled();
+    } finally {
+      forgetFullResolutionUpgrade(baseDoc.id);
+    }
+
+    useEditorStore.setState({ document: docWith(photoLayer) });
+    fireEvent.keyDown(canvas, { key: 'i', metaKey: true });
+    expect(addEffectToActiveLayer).toHaveBeenCalledWith('invert-perceptual');
+  } finally {
+    useEditorStore.setState({ addEffectToActiveLayer: prevAdd, setLayerMaskProperties: prevMask, activeEditTarget: null });
   }
 });

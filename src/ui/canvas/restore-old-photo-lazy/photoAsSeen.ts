@@ -4,6 +4,7 @@ import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
 
 /** The photo with everything that was done to it, but without the words and drawn shapes on it: they stay on top of the repairs. */
 export interface SeenPhoto {
@@ -37,7 +38,7 @@ export const readSmall = (compositor: Compositor, { seen }: SeenPhoto, edge: num
   'editor-composite-readback', seen, (target) => compositor.captureCompositeSampleAsync(target, edge, signal, undefined, true));
 
 export const readWhole = (compositor: Compositor, { seen }: SeenPhoto, signal: AbortSignal): Promise<ReadbackPixels | null> => readPixelOnlyDocumentOutput(
-  'editor-composite-readback', seen, (target) => compositor.readCompositePixelsSrgbAsync(target, signal));
+  'editor-composite-readback', seen, (target) => readCompositeStrips(compositor, target, signal));
 
 /** Whether cropping the canvas only moves its layers. A canvas mask would have to be cut as well, which this window does not do. */
 export function cropMovesOnlyLayers(document: Document): boolean {

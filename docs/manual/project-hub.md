@@ -93,7 +93,7 @@ again in this or another project. A look can also be saved to a file and
 
 ### Make a whole project shop-ready
 
-**Project options ▸ Make Shop-Ready** puts every product on a white square at the same size, with a soft shadow. It
+**Project options ▸ Make Shop-Ready** (or **Make Shop-Ready** on the **Suggested look** strip) puts every product on a white square at the same size, with a soft shadow. It
 starts at once, leaves out photos you have already edited, and shows each photo as it is done. Press **Keep Working**
 (or close the window) to rate, rename, search, or open photos while it finishes on one line above the grid. **Undo All**
 puts everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
@@ -106,7 +106,8 @@ listed photo to open it ready to mend and step through the rest with **Save & Ne
 **Check Consistency** measures background, light, size, position and shape, and names the photos that differ from the rest
 of the set. For each you can say **Fine, Leave It** or **Draft the Fix**. **Match All** drafts light, tint, background and size
 for the whole set at once, and leaves the products' own colors alone. In Ask, "make them all look the same" does it too, and
-"match them to the first photo" follows one photo.
+"match them to the first photo" follows one photo. A pale thing never gets so much light that it turns plain white: its background is
+changed instead, or the photo stays a little darker and the answer names it.
 
 ## Pick the best photos
 

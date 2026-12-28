@@ -41,6 +41,14 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     };
   }
 
+  if (state.code === 'late') {
+    return {
+      ariaLabel: 'The last changes in ' + scope + ' have no copy on this device yet — keep the page open, or save the project',
+      label: 'No copy yet',
+      tooltip: 'The last changes in ' + scope + ' have no copy on this device yet — keep this page open until this note goes, or save the project',
+    };
+  }
+
   return {
     ariaLabel: 'Crash recovery failed in ' + scope + ' — save the project to keep your work',
     label: 'Autosave failed',

@@ -15,7 +15,7 @@ const colors = (count: number): FilterDialogPreset => ({ label: `${String(count)
 
 /** Starting points, mildest first. A filter with one short control has none. */
 const PRESETS: Readonly<Record<string, readonly FilterDialogPreset[]>> = {
-  adaptiveEqualize: [{ label: 'Gentle', values: { clipLimit: 1.5 } }, STANDARD, { label: 'Strong', values: { clipLimit: 5 } }, { label: 'Local', values: { tiles: 16, clipLimit: 4 } }],
+  adaptiveEqualize: [{ label: 'Gentle', values: { clipLimit: 0.5 } }, STANDARD, { label: 'Strong', values: { clipLimit: 2.5 } }, { label: 'Local', values: { tiles: 16, clipLimit: 2.5 } }],
   anisotropicSmooth: [{ label: 'Subtle', values: { iterations: 8, kappa: 12 } }, STANDARD, { label: 'Smooth', values: { iterations: 25, kappa: 30 } }, { label: 'Painted', values: { iterations: 30, kappa: 70, lambda: 0.25 } }],
   cannyEdges: [{ label: 'Detailed', values: { sigma: 0.8, highPercentile: 0.8 } }, STANDARD, { label: 'Clean', values: { sigma: 2, highPercentile: 0.92, lowRatio: 0.5 } }, { label: 'Outline', values: { sigma: 3.5, highPercentile: 0.94, lowRatio: 0.5 } }],
   crosshatchImage: [{ label: 'Fine', values: { spacing: 3, lineWidth: 0.8 } }, STANDARD, { label: 'Bold', values: { spacing: 8, lineWidth: 2 } }, { label: 'Open', values: { spacing: 14, lineWidth: 1.5 } }],
@@ -34,7 +34,7 @@ const PRESETS: Readonly<Record<string, readonly FilterDialogPreset[]>> = {
   stippleImage: [{ label: 'Light', values: { dotRadius: 0.8 } }, STANDARD, { label: 'Open', values: { density: 0.04, dotRadius: 1.6 } }, { label: 'Bold', values: { density: 0.02, dotRadius: 2.4 } }],
   superpixelMosaic: [{ label: 'Fine', pieces: 0.3, values: {} }, { label: 'Medium', pieces: 0.6, values: {} }, STANDARD, { label: 'Organic', values: { compactness: 3 } }],
   surfaceBlur: [{ label: 'Subtle', values: { radius: 3, rangeSigma: 20 } }, STANDARD, { label: 'Smooth', values: { rangeSigma: 65 } }, { label: 'Flat', values: { rangeSigma: 95 } }],
-  tvDenoise: [{ label: 'Light', values: { lambda: 6 } }, STANDARD, { label: 'Strong', values: { lambda: 28, iterations: 60 } }, { label: 'Flat', values: { lambda: 50, iterations: 80 } }],
+  tvDenoise: [{ label: 'Light', values: { iterations: 12, lambda: 2 } }, STANDARD, { label: 'Strong', values: { iterations: 40, lambda: 14 } }, { label: 'Flat', values: { lambda: 50, iterations: 80 } }],
 };
 
 export function filterDialogPresets(method: string): readonly FilterDialogPreset[] {

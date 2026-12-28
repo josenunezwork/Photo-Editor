@@ -93,9 +93,10 @@ const quantile = (values: ArrayLike<number>, part: number): number => {
  */
 function insideBorder(small: Small): { readonly picture: Small; readonly paper: readonly number[] } | null {
   const { width, height, channels } = small, AWAY = 14, WIDEST = 0.25, PAPER_LIGHT = 150, rest = Math.round(0.02 * Math.max(width, height));
+  const inset = Math.min(2, Math.max(1, Math.floor(Math.min(width, height) / 16)));
   const rim: number[] = [];
-  for (let x = 1; x < width - 1; x += 1) rim.push(width + x, (height - 2) * width + x);
-  for (let y = 1; y < height - 1; y += 1) rim.push(y * width + 1, y * width + width - 2);
+  for (let x = inset; x < width - inset; x += 1) rim.push(inset * width + x, (height - 1 - inset) * width + x);
+  for (let y = inset; y < height - inset; y += 1) rim.push(y * width + inset, y * width + width - 1 - inset);
   const paper = channels.map((channel) => quantile(rim.map((index) => channel[index]!), 0.5));
   if (paper.reduce((sum, value, c) => sum + LUMA[c]! * value, 0) < PAPER_LIGHT) return null;
   const share = (from: number, step: number, count: number): number => {
@@ -103,15 +104,29 @@ function insideBorder(small: Small): { readonly picture: Small; readonly paper: 
     for (let k = 0; k < count; k += 1) same += Number(channels.every((channel, c) => Math.abs(channel[from + k * step]! - paper[c]!) < AWAY));
     return same / count;
   };
-  /** How far the paper reaches in from one edge, and a little more where the print lies aslant. */
-  const depth = (shareAt: (k: number) => number, size: number): number => {
+  /** How far the paper reaches in from one edge, tolerating a torn corner or a narrow outer sliver. */
+  const depth = (shareAt: (k: number) => number, size: number, least: number): number => {
+    const limit = WIDEST * size;
     let k = 1;
-    while (k < WIDEST * size && shareAt(k) > 0.9) k += 1;
-    return k > 1 && k < WIDEST * size && shareAt(k + rest) < 0.75 ? k + rest : 0;
+    while (k <= 3 && k < limit && shareAt(k) <= least) k += 1;
+    const start = k;
+    while (k < limit && shareAt(k) > least) k += 1;
+    return k > start && k < limit && k + rest < size / 2 && shareAt(k + rest) < 0.72 ? k + rest : 0;
   };
-  const top = depth((k) => share(k * width, 1, width), height), bottom = depth((k) => share((height - 1 - k) * width, 1, width), height);
-  const left = depth((k) => share(k, width, height), width), right = depth((k) => share(width - 1 - k, width, height), width);
-  return Math.min(top, bottom, left, right) ? { picture: partOf(small, left, top, width - right, height - bottom), paper } : null;
+  const sides = [
+    [(k: number) => share(k * width, 1, width), height],
+    [(k: number) => share(width - 1 - k, width, height), width],
+    [(k: number) => share((height - 1 - k) * width, 1, width), height],
+    [(k: number) => share(k, width, height), width],
+  ] as const;
+  const strict = sides.map(([shareAt, size]) => depth(shareAt, size, 0.9));
+  const relaxed = sides.map(([shareAt, size], i) => strict[i]! || depth(shareAt, size, 0.78));
+  if (Math.min(...relaxed) === 0) return null;
+  // A single torn corner lowers the paper share on at most two adjacent sides; keep strict 0.90 on the rest.
+  const soft = [0, 1, 2, 3].filter((i) => strict[i] === 0);
+  if (soft.length > 2 || (soft.length === 2 && soft[1]! - soft[0]! === 2)) return null;
+  const [top, right, bottom, left] = relaxed as [number, number, number, number];
+  return { picture: partOf(small, left, top, width - right, height - bottom), paper };
 }
 const logOf = (value: number): number => Math.log(Math.max(1.5, value) / 255);
 
@@ -238,7 +253,7 @@ export function findFading(image: RestoreImage, isDamaged = false): Fading {
   const white = quantile(luma, 0.995);
   const light = small.channels.map((channel) => logOf(quantile(channel, 0.995))), lights = light[2]! - light[GREEN]!;
   const paper = readPaper(small, lights), { isMonochrome } = paper;
-  const isPale = isMonochrome ? paper.isYellow : black >= PALE.black && lights <= PALE.lights;
+  const isPale = isMonochrome ? (paper.isYellow || (black >= PALE.black && (border !== null || isDamaged))) : black >= PALE.black && lights <= PALE.lights;
   const isVeiled = black >= VEILED.black && blackest <= VEILED.blackest && (white <= VEILED.white || isPale);
 
   let contrast: ContrastParams | null = null;
@@ -247,7 +262,8 @@ export function findFading(image: RestoreImage, isDamaged = false): Fading {
     contrast = { lowInput: rounded(low), highInput: rounded(Math.min(1, low + (white / 255 - low) / bright)), gamma: 1 };
   }
   if (isMonochrome) {
-    return { isMonochrome, isSure: true, contrast, faded: null, yellowing: paper.isYellow ? { monochrome: true, gains: [...LUMA] } : null };
+    const isMonoSure = !contrast || paper.isYellow || white <= VEILED.white || border !== null;
+    return { isMonochrome, isSure: isMonoSure, contrast, faded: null, yellowing: paper.isYellow ? { monochrome: true, gains: [...LUMA] } : null };
   }
 
   const low = contrast?.lowInput ?? 0, high = contrast?.highInput ?? 1;

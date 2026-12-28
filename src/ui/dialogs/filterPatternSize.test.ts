@@ -33,4 +33,8 @@ it('starts every filter inside its sliders at any photo size, and larger on a la
 
 it('leaves a stored step that names no size with the size it was saved under', () => {
   expect(createAdjustmentNode('gaussian-blur').params.stdDevX).toBe(1.5);
+  expect(WHOLE_LAYER_FILTER_PARAMS.adaptiveEqualize.defaults).toEqual({ tiles: 8, clipLimit: 2.5 });
+  expect(WHOLE_LAYER_FILTER_PARAMS.tvDenoise.defaults).toEqual({ lambda: 14, iterations: 40 });
+  expect(filterStartValues('adaptiveEqualize', 1)).toEqual({ tiles: 8, clipLimit: 0.8 });
+  expect(filterStartValues('tvDenoise', 1)).toEqual({ lambda: 4, iterations: 20 });
 });

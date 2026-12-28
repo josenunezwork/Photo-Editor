@@ -1,6 +1,46 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { handleOtherPhotoRequest, type CutThing, type OtherPhotoState } from './otherPhoto.worker';
+import { holdPhoto } from './otherPhoto';
+import {
+  handleOtherPhotoRequest,
+  type CutThing,
+  type OtherPhotoAnswer,
+  type OtherPhotoRequest,
+  type OtherPhotoState,
+  type PhotoPixels,
+} from './otherPhoto.worker';
+
+const otherWorkerHarness = vi.hoisted(() => ({
+  deferredRead: null as (() => void) | null,
+  terminated: 0,
+}));
+
+vi.mock('./otherPhoto.worker?worker', () => ({
+  default: class FakeOtherPhotoWorker {
+    onmessage: ((event: MessageEvent<OtherPhotoAnswer>) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    private readonly state: OtherPhotoState = { photo: null };
+    postMessage(request: OtherPhotoRequest) {
+      if (request.kind === 'read' && request.fromLook) {
+        otherWorkerHarness.deferredRead = () => {
+          this.onmessage?.({
+            data: { id: request.id, value: { width: request.width, height: request.height, data: new Uint8Array(request.width * request.height * 4).fill(77) } },
+          } as MessageEvent<OtherPhotoAnswer>);
+        };
+        return;
+      }
+      queueMicrotask(() => {
+        void handleOtherPhotoRequest(request, this.state).then(
+          (value) => this.onmessage?.({ data: { id: request.id, value } } as MessageEvent<OtherPhotoAnswer>),
+          (error) => this.onmessage?.({ data: { id: request.id, error: String(error) } } as MessageEvent<OtherPhotoAnswer>),
+        );
+      });
+    }
+    terminate() {
+      otherWorkerHarness.terminated += 1;
+    }
+  },
+}));
 
 function filledRgba(width: number, height: number, rgba: readonly [number, number, number, number]): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -16,6 +56,8 @@ function filledRgba(width: number, height: number, rgba: readonly [number, numbe
 describe('otherPhoto.worker', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    otherWorkerHarness.deferredRead = null;
+    otherWorkerHarness.terminated = 0;
   });
 
   it('copies an ImageBitmap into RAM on open and closes it, so clearing the bitmap later cannot blank cut()', async () => {
@@ -85,5 +127,34 @@ describe('otherPhoto.worker', () => {
     for (let y = 5; y < 15; y += 1) for (let x = 5; x < 15; x += 1) mark[y * width + x] = 1;
     const cut = await handleOtherPhotoRequest({ id: 2, kind: 'cut', mark, width, height }, state);
     expect(cut).toBeNull();
+  });
+
+  it('reads from state.look without overwriting it when fromLook is true', async () => {
+    const full = { width: 16, height: 16, data: filledRgba(16, 16, [10, 20, 30, 255]) };
+    const look = { width: 8, height: 8, data: filledRgba(8, 8, [200, 100, 50, 255]) };
+    const state: OtherPhotoState = { photo: full, look };
+    const read = await handleOtherPhotoRequest({ id: 3, kind: 'read', width: 8, height: 8, keepLook: false, fromLook: true }, state) as PhotoPixels;
+    expect([read.width, read.height]).toEqual([8, 8]);
+    expect([read.data[0], read.data[1], read.data[2], read.data[3]]).toEqual([200, 100, 50, 255]);
+    expect(state.look).toBe(look);
+  });
+
+  it('resolves readAsync to null immediately on per-press abort without closing the shared worker', async () => {
+    const sessionAbort = new AbortController();
+    const photo = await holdPhoto(
+      { width: 16, height: 16, data: filledRgba(16, 16, [40, 80, 120, 255]) },
+      { name: 'Photo', origin: {} },
+      sessionAbort.signal,
+    );
+    const pressAbort = new AbortController();
+    const pending = photo.readAsync!(8, pressAbort.signal);
+    expect(otherWorkerHarness.deferredRead).not.toBeNull();
+    pressAbort.abort();
+    expect(await pending).toBeNull();
+    // Even if the worker later replies, the worker stays alive for the next press until sessionAbort fires.
+    otherWorkerHarness.deferredRead!();
+    expect(otherWorkerHarness.terminated).toBe(0);
+    sessionAbort.abort();
+    expect(otherWorkerHarness.terminated).toBe(1);
   });
 });

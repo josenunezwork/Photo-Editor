@@ -13,6 +13,7 @@ export const NEAREST_ON_DEVICE_COPY = Object.freeze({
   newContent: 'New things in the photo need the image engine; here I can change its light and color.',
   newScene: 'A new scene needs the image engine; here I can do a plain white or a blurred background.',
   anotherSize: 'For the same picture tall, wide or square, use Same in Another Size in the Image menu.',
+  collage: 'To put photos together in one picture, use Photo Collage in the File menu.',
 });
 
 const PERSON = '(?:me|him|her|them|us|my|his|their|our|the (?:person|man|woman|girl|boy|guy|kid|child|model|people))';
@@ -34,6 +35,7 @@ const NEAREST: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`\\b(?:open|close) ${PERSON} eyes\\b|\\bmake ${PERSON} (?:smile|laugh|look happ(?:y|ier))\\b|\\b(?:add|give \\w+) a smile\\b|\\bchange ${PERSON} (?:face|expression|hair ?style)\\b|\\bremove (?:the |my |his |her )?wrinkles\\b`, 'iu'), NEAREST_ON_DEVICE_COPY.face],
   [/^(?:add|put in|make it) (?:some )?snow(?:ing|y)?\b/iu, NEAREST_ON_DEVICE_COPY.snow],
   [/^(?:add|put in|insert|draw|paint in) (?:an? |some |the )?(?:rainbow|rain|fog|mist|sun|sunshine|moon|stars?|birds?|clouds?|people|person|flowers?|fireworks|lens flare|butterfl(?:y|ies)|trees?|reflection)\b/iu, NEAREST_ON_DEVICE_COPY.newContent],
+  [/\b(?:in(?:to)? (?:one|a single) (?:photo|picture|image|frame|page|grid|collage)|(?:photo |picture )?collage|contact sheet|photos? side by side|(?:two|three|four|five|six|\d+) (?:[\p{L}-]+ )?(?:photos?|pictures?|images?|views?|shots?) (?:together|in one|into one|on one page))\b/iu, NEAREST_ON_DEVICE_COPY.collage],
   [/\b(?:put|place|set|show) (?:it|this|that|them|the \w+) (?:on|in|onto|at|against) (?:an?|the|some) (?!(?:new |own |separate )?layer\b|frame\b|border\b|(?:very )?(?:top|bottom|left|right|cent(?:er|re)|middle|front|back|side|corner|edge)\b|(?:\w+ ){0,2}(?:background|backdrop)\b)\w+/iu, NEAREST_ON_DEVICE_COPY.newScene],
 ];
 

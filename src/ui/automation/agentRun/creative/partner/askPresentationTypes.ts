@@ -1,6 +1,8 @@
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import type { MadeStep } from '@/lib/command/commandFollowUp';
+import type { Command } from '@/state/history';
 import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -58,6 +60,8 @@ export interface AskMessage {
   readonly showUndoHistory?: boolean;
   /** Set when Ask handled this turn as a take-back or tone-down follow-up, so no stray button stands under it. */
   readonly takeBack?: 'changed' | 'dropped-draft' | 'no-change';
+  /** The step this turn named lies under others: Go Back takes all of them back, down to `to`, while `top` is still the newest. In memory only. */
+  readonly goBack?: Readonly<{ to: WeakRef<Command>; top: WeakRef<Command>; steps: readonly MadeStep[] }>;
 }
 
 /**
@@ -253,6 +257,8 @@ export interface AskExperienceProps {
   readonly canAdmitCurrentPhoto?: boolean;
   /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
   readonly checkingPhoto?: boolean;
+  /** True while the browser graphics display is interrupted and waiting to return on an open photo. */
+  readonly displayInterrupted?: boolean;
   /** A request on a light backdrop is still waiting for the product's cutout. */
   readonly findingProduct?: boolean;
   /**
@@ -365,6 +371,8 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
   discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
+  /** The press on Go Back under the latest request (`AskMessage.goBack`). */
+  onGoBack?: () => void;
   /** Where Send would take an attached image, from the host's own send decision; null whenever that is not known. */
   sendRoute?: AskReferenceRoute;
   /** Places an added image as a layer in the open photo, for where no image engine can take it. */

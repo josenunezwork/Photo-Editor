@@ -29,7 +29,9 @@ export type CreativeAssignmentOperationValueV1 =
     finishLayers?: 1 }>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
-  | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>
+  | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number;
+    /** Light only red, or only blue, loses before the ends count: haze in the light of a lamp has its color. Below 0 it gains some. Left out where it is 0. */
+    redBlackPermille?: number; blueBlackPermille?: number }>
   | Readonly<{ kind: 'temperature'; temperaturePermille: number; tintPermille: number }>
   | Readonly<{ kind: 'brightness-contrast'; brightnessPermille: number; contrastPermille: number }>
   | Readonly<{ kind: 'vibrance'; vibrancePermille: number; saturationPermille: number }>
@@ -45,7 +47,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'invert'; enabled?: boolean }>
   | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>
   | Readonly<{ kind: 'crop'; leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number; outputSquarePixels?: number; /** With it `outputSquarePixels` is the width, and the photo keeps the shape of the crop. */ outputHeightPixels?: number }>
-  | Readonly<{ kind: 'straighten'; angleMillidegrees: number }>
+  | Readonly<{ kind: 'straighten'; angleMillidegrees: number; tipMillidegrees?: number }>
   | Readonly<{ kind: 'denoise'; denoisePermille: number }>
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
   | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>

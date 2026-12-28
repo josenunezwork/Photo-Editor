@@ -1,6 +1,8 @@
 // One shape for every photo (`catalogue:one-shape`): the photo is only scaled and placed, its own backdrop stays, and a
 // plain backdrop is continued where the new shape is wider or taller than the photo. Nothing is cut out and no light or
 // color is changed. A photo whose missing part would have to be invented, or whose product is not found, is held.
+import { isTextPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { resampleSourceOpaque } from '@/lib/marketplace/resample';
 
@@ -164,6 +166,7 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
   const line = { left: frame.left, right: photo.width - frame.right, top: frame.top, bottom: photo.height - frame.bottom };
   const frameLine = SIDES.some(side => line[side]) ? line : null;
   const { copy, step } = analysisCopy(cropped(photo, frame));
+  if (!photo.alphaInput && isTextPhoto(downsamplePixelBuffer({ width: copy.width, height: copy.height, data: copy.rgba }, 640))) return { ...nothing, verdict: 'held', reason: 'This is a page of text, not a photo of a product' };
   const subject = photo.alphaInput ? alphaSubject(copy) : findSubject(copy);
   if (!subject) return { ...nothing, verdict: 'held', reason: 'The backdrop is not plain, so the product cannot be placed without inventing scenery' };
   const onPhoto = (box: Box): Box => ({ x: box.x * step + frame.left, y: box.y * step + frame.top, width: box.width * step, height: box.height * step });

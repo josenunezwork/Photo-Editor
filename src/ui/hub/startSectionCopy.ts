@@ -11,7 +11,7 @@ export const START_SECTION_COPY = Object.freeze({
   marketplaceAction: 'Make Marketplace-Ready Images…',
   marketplaceHint: 'Check product photos against marketplace image rules',
   heading: 'Start Creating',
-  openingPhoto: 'Opening your photo…',
+  openingPhoto: 'Opening…',
   dropProjectRegion: 'New project from dropped photos',
   dropProjectAdding: (done: number, total: number, name: string) => `Adding ${countText(done)} of ${countNoun(total, 'photo')} to “${name}”…`,
   dropProjectRailLabel: 'Adding photos',

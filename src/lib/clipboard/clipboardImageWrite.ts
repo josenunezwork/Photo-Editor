@@ -26,6 +26,8 @@ const BROWSER_ANSWER_MS = 4000;
 /** Settles with the image the clipboard holds from this page once the newest write ends; never rejects. */
 let newestWrite: Promise<Blob | null> | null = null;
 let newestKept: KeptCopy | null = null;
+let lastCopiedBlob: Blob | null = null;
+let copySequence = 0;
 
 /**
  * The image a copy or cut is still putting on the clipboard, or `null` when none is on its way. Until then the browser
@@ -35,6 +37,20 @@ let newestKept: KeptCopy | null = null;
 export function imageCopyInProgress(): Promise<Blob | null> | null {
   return newestWrite;
 }
+
+/**
+ * The last image this page copied to the clipboard, so in-app paste between tabs still works when a browser blocks
+ * `navigator.clipboard.read()` or omits PNG data on empty synthetic paste events.
+ */
+export function lastCopiedImage(): Blob | null {
+  return lastCopiedBlob;
+}
+
+export function clearLastCopiedImage(): void {
+  lastCopiedBlob = null;
+}
+
+globalThis.addEventListener?.('gimpshop:workspace-erase', clearLastCopiedImage);
 
 /**
  * Put a PNG on the system clipboard. Call it inside the key press or click, before any await: browsers tie the
@@ -52,6 +68,7 @@ export async function writeImageToClipboard(prepared: Promise<PreparedImageCopy>
     throw new Error(CLIPBOARD_COPY.writeUnavailable);
   }
 
+  const seq = ++copySequence;
   const earlier = newestWrite;
   const png = Promise.all([prepared, earlier]).then(([copy]) => copy.blob);
   png.catch(() => {});
@@ -64,6 +81,11 @@ export async function writeImageToClipboard(prepared: Promise<PreparedImageCopy>
       throw error;
     }
     const copy = await prepared;
+    if (seq !== copySequence) {
+      copy.kept?.dropped();
+      return copy.blob;
+    }
+    lastCopiedBlob = copy.blob;
     rememberCopiedRegion(copy.region);
     newestKept?.dropped();
     newestKept = copy.kept ?? null;

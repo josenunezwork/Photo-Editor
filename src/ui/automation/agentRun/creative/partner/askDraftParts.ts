@@ -229,7 +229,7 @@ export function askDraftParts(graph: CreativeAssignmentGraphV1 | null | undefine
         }
         break;
       case 'straighten':
-        if (num(op.angleMillidegrees) !== 0) push(op, COPY.straightened);
+        if (num(op.angleMillidegrees) !== 0 || num(op.tipMillidegrees) !== 0) push(op, COPY.straightened);
         break;
       case 'frame-subject':
         push(op, op.square === 1 ? COPY.extendedSquare : COPY.centred);

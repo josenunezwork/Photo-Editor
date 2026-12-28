@@ -29,22 +29,61 @@ export interface PhotoForWords {
   readonly inks: readonly string[];
 }
 
-async function findSubjectAndFaces(
-  { data, height, width }: ScopeSourceData,
-  document: Document,
+type CutoutWorkerClientModule = typeof import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+
+export interface PhotoFindingsOptions {
+  /** Optional already-preloaded worker client module. */
+  readonly clientModule?: Promise<CutoutWorkerClientModule | null>;
+  /** When the subject worker is unavailable/returns null, still check the face finder so face framing works. */
+  readonly fallbackFacesWhenNoCutout?: boolean;
+  /** Include a face bounding box derived from `faceMask` in `faces` when the tiled face finder was skipped. */
+  readonly includeFaceMaskBox?: boolean;
+}
+
+function boxFromAlpha(alpha: Uint8Array, width: number, height: number, frame: { readonly width: number; readonly height: number }): PhotoBox | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[row + x]! < 128) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < x0 || y1 < y0) return null;
+  const sx = frame.width / width, sy = frame.height / height;
+  return { x: x0 * sx, y: y0 * sy, w: (x1 - x0 + 1) * sx, h: (y1 - y0 + 1) * sy };
+}
+
+/**
+ * Shared on-device subject, person and face finder for Words on Photo and Same in Another Size.
+ * Runs the tiled face finder only when person evidence is present without a close-up face grid (or when cutout is absent).
+ */
+export async function findPhotoSubjectAndFaces(
+  sample: { readonly data: ArrayLike<number>; readonly height: number; readonly width: number },
+  frame: { readonly width: number; readonly height: number },
+  documentId: string,
   signal: AbortSignal,
+  options?: PhotoFindingsOptions,
 ): Promise<PhotoFindings> {
-  const { runFindPrivateFacesWorker, runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-  const rgba = new Uint8Array(data);
+  if (signal.aborted || typeof Worker === 'undefined') return {};
+  const client = options?.clientModule ? await options.clientModule : await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+  if (signal.aborted || !client) return {};
+  const { width, height } = sample;
+  const rgba = sample.data instanceof Uint8Array ? sample.data : Uint8Array.from(sample.data);
   const seen: { faceGrid: FaceConfidenceGridV1 | null; personMatte: Uint8Array | null } = { faceGrid: null, personMatte: null };
-  const cutout = await runSubjectCutoutWorker(
-    { width, height, rgba, documentId: document.id },
-    signal,
-    (fg) => { seen.faceGrid = fg; },
-    undefined,
-    undefined,
-    (pm) => { seen.personMatte = pm; },
-  ).catch(() => null);
+  const cutout = typeof client.runSubjectCutoutWorker === 'function'
+    ? await Promise.resolve().then(() => client.runSubjectCutoutWorker(
+      { width, height, rgba, documentId },
+      signal,
+      (fg) => { seen.faceGrid = fg; },
+      undefined,
+      undefined,
+      (pm) => { seen.personMatte = pm; },
+    )).catch(() => null)
+    : null;
   if (signal.aborted) return {};
   const { faceGrid, personMatte } = seen;
   const isProductMark = Boolean(
@@ -54,16 +93,24 @@ async function findSubjectAndFaces(
   );
   const faceAlpha = faceGrid && !isProductMark ? upsampleFaceConfidenceGridAlpha8V1(faceGrid, width, height) : null;
   const faces: PhotoBox[] = [];
-  // Only run the tiled face finder when the selfie model sees person evidence but missed a small/distant face.
-  if (!faceAlpha && personMatteShareV1(personMatte) >= DISTANT_PERSON_MATTE_MIN) {
-    const found = await runFindPrivateFacesWorker({ width, height, rgba }, document.width, document.height, signal).catch(() => []);
+  const shouldRunTiledFaceFinder = !faceAlpha && (
+    personMatteShareV1(personMatte) >= DISTANT_PERSON_MATTE_MIN
+    || (Boolean(options?.fallbackFacesWhenNoCutout) && !cutout)
+  );
+  if (shouldRunTiledFaceFinder && typeof client.runFindPrivateFacesWorker === 'function') {
+    const found = await Promise.resolve()
+      .then(() => client.runFindPrivateFacesWorker({ width, height, rgba }, frame.width, frame.height, signal))
+      .catch(() => []);
     for (const candidate of found) {
       faces.push({ x: candidate.rect.x, y: candidate.rect.y, w: candidate.rect.w, h: candidate.rect.h });
     }
+  } else if (faceAlpha && options?.includeFaceMaskBox) {
+    const box = boxFromAlpha(faceAlpha, width, height, frame);
+    if (box) faces.push(box);
   }
   return {
     subject: cutout ? { width, height, alpha: cutout.alpha } : null,
-    person: personMatte ? { width, height, alpha: personMatte } : null,
+    person: personMatte && personMatteShareV1(personMatte) > 0 ? { width, height, alpha: personMatte } : null,
     faceMask: faceAlpha ? { width, height, alpha: faceAlpha } : null,
     faces,
   };
@@ -83,7 +130,7 @@ export async function readPhotoForWords(
   const calm = readCalmMap(photo, document, taken);
   // Show words immediately from the calm map so there is no blank wait, then refine once when subject/face findings arrive.
   see({ calm, inks });
-  const findings = await findSubjectAndFaces(photo, document, signal).catch(() => null);
+  const findings = await findPhotoSubjectAndFaces(photo, document, document.id, signal).catch(() => null);
   if (!signal.aborted && findings && (findings.faceMask || (findings.faces && findings.faces.length > 0) || findings.person || (!calm.isCutout && findings.subject))) {
     see({ calm: withFindings(calm, findings), inks });
   }

@@ -636,4 +636,289 @@ describe('Clean Up a Page geometry and cleanup', () => {
     const detected = detectPageCorners(scene);
     expect(detected.found).toBe(false);
   });
+
+  it('finds a narrow white-rimmed 3:2 print on a textured light ground without snapping it to Card', () => {
+    // 3:2 print with a narrow ~3.3% white rim and dark colorful scene inside, laid on bright textured pale-pink fur.
+    const print = makeBlankPage(600, 400, [246, 244, 239]);
+    drawRect(print, 20, 20, 560, 160, [132, 162, 204]); // sky
+    drawRect(print, 20, 180, 560, 200, [42, 68, 52]); // dark trees & water
+    drawRect(print, 220, 90, 160, 90, [96, 102, 110]); // mountain
+
+    const camW = 768;
+    const camH = 512;
+    const truth = projectPageCorners({
+      camW,
+      camH,
+      focal: 780,
+      physW: 150,
+      physH: 100,
+      pitchDeg: 4,
+      yawDeg: 22,
+      rollDeg: 2,
+      tz: 320,
+    });
+    const H = homographyFromRect(print.width, print.height, truth);
+    const invH = H ? invertHomography(H) : null;
+    if (!invH) throw new Error('Invalid test quad');
+    const out = new Uint8ClampedArray(camW * camH * 4);
+    const soft = camW * 0.012;
+    for (let y = 0; y < camH; y += 1) {
+      for (let x = 0; x < camW; x += 1) {
+        const p = applyHomography(invH, { x: x + 0.5, y: y + 0.5 });
+        const dst = (y * camW + x) * 4;
+        const light = 0.94 - 0.1 * ((x - camW * 0.5) / camW);
+        if (p && p.x >= 0 && p.x < print.width - 1 && p.y >= 0 && p.y < print.height - 1) {
+          const i = (Math.floor(p.y) * print.width + Math.floor(p.x)) * 4;
+          out[dst] = print.data[i]! * light;
+          out[dst + 1] = print.data[i + 1]! * light;
+          out[dst + 2] = print.data[i + 2]! * light;
+        } else {
+          // Pale pink fur-like texture close in brightness to the white rim, plus soft drop shadow under the print.
+          const fur = Math.sin(x * 0.35 + Math.sin(y * 0.18) * 3) * 14 + Math.cos(y * 0.42 - x * 0.12) * 10;
+          const dx = p ? Math.max(0, -p.x, p.x - print.width) * 0.5 : 40;
+          const dy = p ? Math.max(0, -p.y, p.y - print.height) * 0.5 : 40;
+          const off = Math.hypot(dx, dy);
+          const shadow = 1 - 0.38 * Math.exp(-((off / soft) ** 2));
+          out[dst] = Math.max(0, Math.min(255, (230 + fur) * shadow));
+          out[dst + 1] = Math.max(0, Math.min(255, (206 + fur * 0.85) * shadow));
+          out[dst + 2] = Math.max(0, Math.min(255, (202 + fur * 0.8) * shadow));
+        }
+        out[dst + 3] = 255;
+      }
+    }
+
+    const detected = detectPageCorners({ width: camW, height: camH, data: out });
+    expect(detected.found).toBe(true);
+    expect(maxCornerErrorPx(detected.corners, truth, camW, camH)).toBeLessThan(8);
+    expect(detected.shape.matched).toBeNull();
+    expect(Math.abs(detected.shape.aspect - 1.5)).toBeLessThan(0.04);
+
+    // Same print leaning with its top edge against a smooth white wall (other 3 edges over dark ground).
+    const wallOut = new Uint8ClampedArray(out);
+    for (let y = 0; y < Math.floor(camH * 0.45); y += 1) {
+      for (let x = 0; x < camW; x += 1) {
+        const p = applyHomography(invH, { x: x + 0.5, y: y + 0.5 });
+        if (p && p.x >= 0 && p.x < print.width - 1 && p.y >= 0 && p.y < print.height - 1) continue;
+        const dx = p ? Math.max(0, -p.x, p.x - print.width) * 0.5 : 40;
+        const dy = p ? Math.max(0, -p.y, p.y - print.height) * 0.5 : 40;
+        const shadow = 1 - 0.36 * Math.exp(-((Math.hypot(dx, dy) / soft) ** 2));
+        const dst = (y * camW + x) * 4;
+        wallOut[dst] = Math.min(255, 232 * shadow);
+        wallOut[dst + 1] = Math.min(255, 230 * shadow);
+        wallOut[dst + 2] = Math.min(255, 226 * shadow);
+      }
+    }
+    const wallDetected = detectPageCorners({ width: camW, height: camH, data: wallOut });
+    expect(wallDetected.found).toBe(true);
+    expect(maxCornerErrorPx(wallDetected.corners, truth, camW, camH)).toBeLessThan(8);
+  });
+
+  it('leaves already-flat pages with text, white-rimmed prints, or printed table borders untouched', () => {
+    const flatPrint = makeBlankPage(480, 320, [246, 244, 239]);
+    drawRect(flatPrint, 18, 18, 444, 136, [130, 165, 210]);
+    drawRect(flatPrint, 18, 154, 444, 148, [40, 62, 48]);
+    expect(detectPageCorners(flatPrint).found).toBe(false);
+
+    const flatText = makeBlankPage(400, 560, [246, 244, 239]);
+    drawTextBlock(flatText, 38, 48, 324, 16, 22, 2, [34, 34, 38]);
+    expect(detectPageCorners(flatText).found).toBe(false);
+
+    for (const bw of [2, 4, 8]) {
+      const flatTable = makeBlankPage(420, 595, [246, 244, 239]);
+      drawRect(flatTable, 60, 100, 300, bw, [38, 42, 48]);
+      drawRect(flatTable, 60, 470 - bw, 300, bw, [38, 42, 48]);
+      drawRect(flatTable, 60, 100, bw, 370, [38, 42, 48]);
+      drawRect(flatTable, 360 - bw, 100, bw, 370, [38, 42, 48]);
+      expect(detectPageCorners(flatTable).found).toBe(false);
+    }
+
+    // A pale-desk A4 page containing a printed form box must still detect the outer page, not crop to the inner box.
+    const formPage = makeBlankPage(350, 495, [246, 244, 239]);
+    drawRect(formPage, 50, 80, 250, 5, [38, 42, 48]);
+    drawRect(formPage, 50, 340, 250, 5, [38, 42, 48]);
+    drawRect(formPage, 50, 80, 5, 265, [38, 42, 48]);
+    drawRect(formPage, 295, 80, 5, 265, [38, 42, 48]);
+    const truth = projectPageCorners({
+      camW: 520,
+      camH: 520,
+      focal: 520,
+      physW: 210,
+      physH: 297,
+      pitchDeg: 14,
+      yawDeg: -8,
+      rollDeg: 3,
+      tz: 440,
+    });
+    const photo = photographPage(formPage, truth, 520, 520, { deskColor: [228, 226, 221], handShadow: true, seed: 31 });
+    const detected = detectPageCorners(photo);
+    expect(detected.found).toBe(true);
+    expect(maxCornerErrorPx(detected.corners, truth, 520, 520)).toBeLessThan(10);
+  });
+
+  it('opens a photo print with a white rim and bright sky in Photo mode while keeping a written page with a colored drawing in Color mode', () => {
+    // Photo print with 10% white border and a continuous-tone landscape (bright sky + hills + water + warm rock).
+    const print = makeBlankPage(480, 360, [246, 245, 242]);
+    const bx = 48;
+    const by = 36;
+    const pw = 480 - bx * 2;
+    const ph = 360 - by * 2;
+    for (let y = 0; y < ph; y += 1) {
+      const fy = y / ph;
+      for (let x = 0; x < pw; x += 1) {
+        const fx = x / pw;
+        let r: number;
+        let g: number;
+        let b: number;
+        if (fy < 0.42) {
+          // Bright sunlit sky gradient (near paper brightness near the horizon).
+          r = 186 + fy * 140 + Math.sin(fx * 9) * 8;
+          g = 205 + fy * 105 + Math.cos(fx * 7) * 6;
+          b = 232 + fy * 45;
+        } else if (fy < 0.68) {
+          // Shaded mountains and trees.
+          const ridge = Math.sin(fx * 17 + fy * 11) * 28 + Math.cos(fx * 31) * 14;
+          r = 78 + ridge + fx * 35;
+          g = 94 + ridge + (fy - 0.42) * 80;
+          b = 88 + ridge * 0.7;
+        } else {
+          // Reflective lake with warm shoreline rocks.
+          const wave = Math.sin(fx * 23 + fy * 40) * 16;
+          r = 95 + (fy - 0.68) * 180 + wave;
+          g = 128 + (fy - 0.68) * 70 + wave * 0.8;
+          b = 138 - (fy - 0.68) * 90 + wave * 0.6;
+        }
+        const i = ((by + y) * 480 + (bx + x)) * 4;
+        print.data[i] = Math.max(0, Math.min(255, Math.round(r)));
+        print.data[i + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        print.data[i + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      }
+    }
+    expect(detectPageMode(print)).toBe('photo');
+
+    // A B&W print with a white rim and a thin 2% rim also open in Photo mode.
+    const bwPrint = { width: print.width, height: print.height, data: new Uint8ClampedArray(print.data) };
+    for (let i = 0; i < bwPrint.data.length; i += 4) {
+      const y = Math.round(bwPrint.data[i]! * 0.2126 + bwPrint.data[i + 1]! * 0.7152 + bwPrint.data[i + 2]! * 0.0722);
+      bwPrint.data[i] = y;
+      bwPrint.data[i + 1] = y;
+      bwPrint.data[i + 2] = y;
+    }
+    expect(detectPageMode(bwPrint)).toBe('photo');
+
+    const thinRim = makeBlankPage(480, 360, [246, 245, 242]);
+    const tbx = 10;
+    const tby = 8;
+    for (let y = 0; y < 360 - tby * 2; y += 1) {
+      const sy = Math.floor((y * ph) / (360 - tby * 2));
+      for (let x = 0; x < 480 - tbx * 2; x += 1) {
+        const sx = Math.floor((x * pw) / (480 - tbx * 2));
+        const si = ((by + sy) * 480 + (bx + sx)) * 4;
+        const di = ((tby + y) * 480 + (tbx + x)) * 4;
+        thinRim.data[di] = print.data[si]!;
+        thinRim.data[di + 1] = print.data[si + 1]!;
+        thinRim.data[di + 2] = print.data[si + 2]!;
+      }
+    }
+    expect(detectPageMode(thinRim)).toBe('photo');
+
+    // Written page with text paragraphs and a colored drawing stays Color.
+    const written = makeBlankPage(480, 640, [244, 241, 235]);
+    drawTextBlock(written, 44, 40, 392, 7, 22, 2, [28, 30, 34]);
+    drawRect(written, 90, 220, 300, 170, [150, 198, 238]);
+    drawRect(written, 90, 330, 300, 60, [68, 170, 76]);
+    drawRect(written, 175, 275, 130, 75, [215, 72, 58]);
+    drawTextBlock(written, 44, 420, 392, 8, 22, 2, [28, 30, 34]);
+    expect(detectPageMode(written)).toBe('color');
+  });
+
+  it('flattens a sharp edge-to-edge horizontal paper fold crease without washing out text or rules', () => {
+    const page = makeBlankPage(600, 840, [244, 242, 236]);
+    drawTextBlock(page, 60, 80, 480, 5, 24, 2, [24, 24, 28]);
+    // Horizontal rule inside the margins (must stay dark!).
+    drawRect(page, 60, 260, 480, 4, [28, 28, 32]);
+    drawTextBlock(page, 60, 520, 480, 5, 24, 2, [24, 24, 28]);
+
+    // Apply a realistic horizontal fold crease (bright ridge + narrow dark shadow trough) across the full width at y = 420.
+    for (let y = 396; y <= 448; y += 1) {
+      const dy = y - 420;
+      const shade = dy >= -3 && dy <= 2 ? 1.04 : dy > 2 && dy <= 20 ? 1 - 0.34 * Math.exp(-((dy - 8) ** 2) / 36) : 1 - 0.16 * Math.exp(-((dy + 8) ** 2) / 48);
+      for (let x = 0; x < page.width; x += 1) {
+        const i = (y * page.width + x) * 4;
+        page.data[i] = Math.max(0, Math.min(255, Math.round(page.data[i]! * shade)));
+        page.data[i + 1] = Math.max(0, Math.min(255, Math.round(page.data[i + 1]! * shade)));
+        page.data[i + 2] = Math.max(0, Math.min(255, Math.round(page.data[i + 2]! * shade)));
+      }
+    }
+
+    const cleaned = cleanWarpedPage(page, 'color');
+    // The fold trough band at y=424..432 must become clean white paper (>= 248), while the horizontal rule at y=261 stays dark!
+    let foldSum = 0;
+    let foldCount = 0;
+    for (let y = 424; y <= 432; y += 1) {
+      for (let x = 40; x < page.width - 40; x += 4) {
+        const i = (y * cleaned.width + x) * 4;
+        foldSum += (cleaned.data[i]! + cleaned.data[i + 1]! + cleaned.data[i + 2]!) / 3;
+        foldCount += 1;
+      }
+    }
+    expect(foldSum / foldCount).toBeGreaterThan(248);
+
+    let ruleSum = 0;
+    let ruleCount = 0;
+    for (let x = 80; x < 520; x += 4) {
+      const i = (261 * cleaned.width + x) * 4;
+      ruleSum += (cleaned.data[i]! + cleaned.data[i + 1]! + cleaned.data[i + 2]!) / 3;
+      ruleCount += 1;
+    }
+    expect(ruleSum / ruleCount).toBeLessThan(80);
+  });
+
+  it('preserves full-width flat gray banners and table headers without bleaching them white', () => {
+    const page = makeBlankPage(600, 840, [244, 244, 244]);
+    // Full-width 25%-gray banner (`y=100..128`) and table header band (`y=220..238`) bridged by morphological closing.
+    drawRect(page, 0, 100, 600, 28, [190, 190, 190]);
+    drawRect(page, 0, 220, 600, 18, [190, 190, 190]);
+    drawTextBlock(page, 60, 320, 480, 5, 24, 2, [24, 24, 28]);
+
+    const cleaned = cleanWarpedPage(page, 'color');
+    const bandMean = (y0: number, y1: number) => {
+      let sum = 0;
+      let count = 0;
+      for (let y = y0; y <= y1; y += 1) {
+        for (let x = 40; x < 560; x += 8) {
+          const i = (y * cleaned.width + x) * 4;
+          sum += (cleaned.data[i]! + cleaned.data[i + 1]! + cleaned.data[i + 2]!) / 3;
+          count += 1;
+        }
+      }
+      return sum / count;
+    };
+    expect(bandMean(106, 122)).toBeLessThan(220);
+    expect(bandMean(224, 234)).toBeLessThan(220);
+  });
+
+  it('produces no abrupt single-row luma cliff across a smooth gradient shadow on a colored illustration', () => {
+    const page = makeBlankPage(600, 840, [244, 244, 244]);
+    drawRect(page, 180, 200, 240, 320, [232, 136, 48]);
+    // Smooth vertical shadow trough crossing 0.96 smoothly over 300..440.
+    for (let y = 260; y <= 460; y += 1) {
+      const shade = 1 - 0.14 * Math.exp(-((y - 360) ** 2) / 1400);
+      for (let x = 0; x < page.width; x += 1) {
+        const i = (y * page.width + x) * 4;
+        page.data[i] = Math.round(page.data[i]! * shade);
+        page.data[i + 1] = Math.round(page.data[i + 1]! * shade);
+        page.data[i + 2] = Math.round(page.data[i + 2]! * shade);
+      }
+    }
+    const cleaned = cleanWarpedPage(page, 'color');
+    let maxRowJump = 0;
+    let prevY = -1;
+    for (let y = 220; y <= 500; y += 1) {
+      const i = (y * cleaned.width + 300) * 4;
+      const luma = 0.2126 * cleaned.data[i]! + 0.7152 * cleaned.data[i + 1]! + 0.0722 * cleaned.data[i + 2]!;
+      if (prevY >= 0) maxRowJump = Math.max(maxRowJump, Math.abs(luma - prevY));
+      prevY = luma;
+    }
+    expect(maxRowJump).toBeLessThan(2.5);
+  });
 });

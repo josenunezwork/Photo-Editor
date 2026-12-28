@@ -25,7 +25,7 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
   /** Needs no photo held here: Put Behind has it at hand, and wants only its edge read off the page. */
   | { readonly id: number; readonly kind: 'edge' } & EdgeToRead
-  | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
+  | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number; readonly from?: PixelBox; readonly keepLook?: boolean; readonly fromLook?: boolean }
   | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number }
   /** `guessed`: the mark was made without the object finder. */
@@ -193,13 +193,15 @@ export async function handleOtherPhotoRequest(
     return null;
   }
   if (request.kind === 'edge') {
-    const { letters, mask, photo, twice } = request, { signal } = new AbortController();
-    return edgeFromPhoto(twice ? await edgeFromPhoto(mask, photo, null, signal) : mask, photo, letters, signal);
+    const { hair, letters, mask, photo, twice } = request, { signal } = new AbortController();
+    return edgeFromPhoto(twice ? await edgeFromPhoto(mask, photo, null, signal, hair) : mask, photo, letters, signal, hair);
   }
   if (!state.photo) throw new Error('There is no photo.');
   if (request.kind === 'read') {
-    const look = draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
-    state.look = { ...look, data: look.data.slice() };
+    const source = request.fromLook && state.look ? state.look : state.photo;
+    const from = request.from ?? { x: 0, y: 0, w: source.width, h: source.height };
+    const look = draw(source, from, request.width, request.height);
+    if (request.keepLook !== false && !request.from && !request.fromLook) state.look = { ...look, data: look.data.slice() };
     return look;
   }
   if (request.kind === 'filled') return state.lift?.next(request.filled).value ?? null;

@@ -50,13 +50,12 @@ export function copyAdjustments(document: Document, layerIds: readonly string[] 
   else showToast?.(told(copiedOpenNextText(length)), 'success');
 }
 
-/** Copies the photo's edit and opens Give This Edit with it, in one press. */
+/** Copies the photo's edit and opens Give This Edit with it, in one press — falling back to open tabs outside a project. */
 export function giveEditToProject(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
+  if (offerEditToOthers(document)) return;
   const copied = copyAdjustmentsOf(document);
-  const give = copied && useGiveEditStore.getState().offerFor(document.id, copied);
   if (copied) useAdjustmentClipboardStore.setState({ copied });
-  if (give) give.open();
-  else showToast?.(copied ? COPY.noProjectPhotos : nothingCopied(document), 'refused');
+  showToast?.(copied ? COPY.noProjectPhotos : nothingCopied(document), 'refused');
 }
 
 /**

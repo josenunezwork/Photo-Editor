@@ -21,9 +21,14 @@ export function isAskKeepConfirmation(text: string): boolean {
   return /^keep(?: (?:it|that|this)(?: draft)?| the draft)?$/u.test(stripConversationalEdgesV1(text));
 }
 
+const REPEAT_NOUN = '(?:edit|look|changes?|adjustments?|treatment|thing)';
+const REPEAT_ON_OTHERS_RE = new RegExp(
+  `^(?:(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: ${REPEAT_NOUN})?)|(?:the )?same(?: ${REPEAT_NOUN})?) (?:to|on|for) (?:(?:all (?:of )?)?the others|(?:all (?:of )?)?(?:the )?other (?:open )?(?:photos|images|pictures|tabs))$`,
+  'u',
+);
+
 export function isAskRepeatOnOtherPhotos(text: string): boolean {
-  return /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the others|(?:the )?other (?:open )?(?:photos|images|pictures|tabs))$/u
-    .test(stripConversationalEdgesV1(text));
+  return REPEAT_ON_OTHERS_RE.test(stripConversationalEdgesV1(text));
 }
 
 const MUCH_LESS_RE = new RegExp(

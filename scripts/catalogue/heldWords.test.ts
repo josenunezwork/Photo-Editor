@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { heldPhotosText, heldWords } from './heldWords';
+import { heldLabels, heldPhotosText, heldWords } from './heldWords';
+import { message, shellQuote } from './storage';
 
 const finished = { source: 'bag.jpg', status: 'held', reasons: ['room-scene:lifestyle-source'], draft: { outputs: [{ path: 'method/0001-bag.jpg-result.gates' }, { path: 'method/0001-bag.jpg-result.png' }] } };
 
@@ -7,6 +8,21 @@ it('says in words what holds a photo, and which file to look at', () => {
   expect(heldPhotosText([finished, { source: 'ok.jpg', status: 'released', reasons: [] }])).toContain('  bag.jpg: It shows a scene or a person, not one product on a plain ground. Draft: method/0001-bag.jpg-result.png');
   expect(heldPhotosText([{ source: 'ok.jpg', status: 'released', reasons: [] }])).toBe('');
   expect(heldWords({ source: 'a', status: 'held', reasons: ['segmentation:fail', 'qualification:framing(fill=0.8,outputClipped=0)', 'background-residual'] })).toContain('old background');
+  expect(heldWords({ source: 'broken.jpg', status: 'held', reasons: ['Unable to decode image "source.jpg".'] })).toContain('cannot be read as a picture');
+  expect(heldWords({ source: 'b.jpg', status: 'held', reasons: ['run-incomplete'] })).toContain('did not finish');
+  expect(heldWords({ source: 'c.jpg', status: 'held', reasons: ['paid-outline-refused: budget'] })).toContain('refused');
+  expect(heldWords({ source: 'e.jpg', status: 'held', reasons: ['low-contrast'] })).toContain('contrast');
+  expect(heldWords({ source: 'f.jpg', status: 'held', reasons: ['render:outline-soft-patch(share=0.05)'] })).toContain('uncertain');
+  expect(heldLabels({ source: 'd.jpg', status: 'held', reasons: ['room-scene:lifestyle-source', 'vendor-mark-present', 'low-contrast', 'render:outline-soft-patch(x=1)', 'components:warn', 'qualification:framing(fill=0.8,outputClipped=0)'] }))
+    .toEqual(['Scene or person, not one product', 'Logo or mark could not be removed', 'Low contrast against background', 'Uncertain product outline', 'Detached pieces outside product', 'Framing check failed']);
+});
+
+it('formats syscall permission errors accurately without hardcoding flags and quotes shell metacharacters', () => {
+  expect(message(Object.assign(new Error('EACCES'), { code: 'EACCES', syscall: 'mkdir', path: '/ro/out' }))).toContain('Cannot write to "/ro/out"');
+  expect(message(Object.assign(new Error('EACCES'), { code: 'EACCES', syscall: 'open', path: '/in/a.jpg' }))).toContain('Cannot access "/in/a.jpg"');
+  expect(message(Object.assign(new Error('disk full'), { code: 'ENOSPC' }))).toBe('disk full');
+  expect(shellQuote('release')).toBe('release');
+  expect(shellQuote("a $b (2) 'c'")).toBe("'a $b (2) '\\''c'\\'''");
 });
 
 it('does not call a finished product a scene when only the finder of people says so', () => {

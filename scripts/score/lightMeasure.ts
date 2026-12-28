@@ -10,6 +10,8 @@ export interface Distance {
   readonly darks: number;
   readonly middle: number;
   readonly lights: number;
+  /** The same for what was white, or 0 where hardly anything was. */
+  readonly white: number;
   /** How far things that are gray have moved toward a color. */
   readonly gray: number;
   /** How colorful it is against the photo as it was: 1 is the same. */
@@ -56,7 +58,7 @@ export function distance(one: Case, was: Picture, now: Picture, known: Patches =
   if (was.width !== now.width || was.height !== now.height) throw new Error(`${one.photo}: ${was.width}x${was.height} against ${now.width}x${now.height}`);
   const { across, down, labs: truth } = known, { labs } = patches(now);
   const apart: number[] = [], light: number[] = [], tones: [number[], number[], number[]] = [[], [], []];
-  const grayA: number[] = [], grayB: number[] = [], tintA: number[] = [], tintB: number[] = [], skinA: number[] = [], skinB: number[] = [], skinLight: number[] = [];
+  const grayA: number[] = [], grayB: number[] = [], tintA: number[] = [], tintB: number[] = [], skinA: number[] = [], skinB: number[] = [], skinLight: number[] = [], white: number[] = [];
   let color = 0, colorWas = 0;
   truth.forEach((t, i) => {
     const place: Point = [(i % across + 0.5) / across, (Math.floor(i / across) + 0.5) / down], n = labs[i]!;
@@ -64,6 +66,7 @@ export function distance(one: Case, was: Picture, now: Picture, known: Patches =
     const da = n.a - t.a, db = n.b - t.b, dl = n.l - t.l;
     apart.push(deltaE2000Lab(t, n)); light.push(dl); tintA.push(da); tintB.push(db);
     tones[t.l < 35 ? 0 : t.l < 70 ? 1 : 2].push(dl);
+    if (t.l > 98.5) white.push(dl);
     if (Math.hypot(t.a, t.b) < 6 && t.l > 15 && t.l < 97) { grayA.push(da); grayB.push(db); }
     color += Math.hypot(n.a, n.b); colorWas += Math.hypot(t.a, t.b);
     // What a person looks at: the skin, or the whole thing they said is too dark.
@@ -73,7 +76,7 @@ export function distance(one: Case, was: Picture, now: Picture, known: Patches =
   const [darks, middle, lights] = tones.map(part => part.length >= apart.length * 0.04 ? mean(part) : 0) as [number, number, number];
   const few = apart.length * 0.02;
   return {
-    apart: middleOf(apart), light: mean(light), darks, middle, lights,
+    apart: middleOf(apart), light: mean(light), darks, middle, lights, white: white.length >= few ? mean(white) : 0,
     gray: grayA.length >= few ? Math.hypot(mean(grayA), mean(grayB)) : 0,
     // Nearly gray photos have no colorfulness worth a ratio.
     colorful: (color / apart.length + 3) / (colorWas / apart.length + 3),
@@ -96,10 +99,16 @@ export function strain(one: Case, d: Distance): number {
     ...[d.darks, d.middle, d.lights].map(tone => tone / bar.tones), d.colorful < 1 ? (1 - d.colorful) / (1 - bar.dull) : (d.colorful - 1) / (bar.gaudy - 1)];
   return shares.reduce((sum, share) => sum + Math.abs(share) ** 6, 0) ** (1 / 6);
 }
-/** The first thing a person would say of it, or null when it is right. */
-export function complaint(one: Case, d: Distance): string | null {
+/** White paper this much darker is gray. Who says "still" wants to see at least so much of the light that is too much go. */
+const GRAY_PAPER = -1.5, SEEN = 0.25;
+/** The first thing a person would say of it, or null when it is right. `before` is the damaged photo. */
+export function complaint(one: Case, d: Distance, before?: Distance): string | null {
   const bar = one.kind === 'nothing wrong' ? LEFT_ALONE : MENDED;
   const { light, darks, middle, lights } = d;
+  if (one.kind === 'still too bright') {
+    if (d.white < GRAY_PAPER) return 'the white is gray';
+    if (before && light > before.light * (1 - SEEN)) return 'still too bright';
+  }
   if (d.gray > bar.gray || d.tint > bar.tint) return 'a tint';
   if ((d.skinColor ?? 0) > bar.skinColor) return one.face ? 'the skin has a wrong color' : 'a tint';
   if (light < -bar.light || (d.skinLight ?? 0) < -bar.skinLight) return 'too dark';

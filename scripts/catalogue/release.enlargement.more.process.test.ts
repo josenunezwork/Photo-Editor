@@ -177,7 +177,8 @@ describe('a product past the enlargement limit, in the less common releases', ()
     const { row, forReview, sheet } = await releaseAndReview(patched(560), options, look);
     expect(row).toMatchObject({ status: 'released', route: 'method', smaller: { review: true, fill: expect.closeTo(0.56, 1) } });
     expect(forReview).toBe(1);
-    expect(sheet).toMatchObject({ status: 'review', reasons: [row.smaller!.note] });
+    // The loose patch on the white ground is also named: it may be what is left of a logo.
+    expect(sheet).toMatchObject({ status: 'review', reasons: ['something like a logo was in the photo: check that none of it is left', row.smaller!.note] });
   }, 180_000);
 
   it('gives the older version as the reason when a --baseline release with older check digests is resumed', async () => {

@@ -140,11 +140,13 @@ import {
   engineDegradedState,
   engineErrorPresentation,
   engineResumedAtCheckpointNotice,
+  engineStepsLostNotice,
   engineFailureState,
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
+import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -164,7 +166,8 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { useRecoveryCopies } from './hooks/useRecoveryCopies';
+import { useReloadAdvice } from './hooks/useReloadAdvice';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -282,7 +285,7 @@ import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { keepMaskBounds } from '@/ui/canvas/keptMaskBounds';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
-import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
+import { graphicsAtRest, graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { openPhotoNow, readOpenPhotoPixels } from '@/ui/canvas/openPhotoPixels';
 import { useWindowTitle } from '@/ui/canvas/hooks/useWindowTitle';
 import { closePressedMeanwhile, photoPressedMeanwhile } from '@/ui/canvas/photoPressedMeanwhile';
@@ -1037,6 +1040,8 @@ export function CanvasView() {
     activeTabId: string;
     savedSelections: unknown;
   } | null>(null);
+  /** The checkpoint above while a newer copy lands; back in its place if the copy is refused. */
+  const setAsideCheckpointRef = useRef<typeof resourceCheckpointRef.current>(null);
   const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -1143,6 +1148,7 @@ export function CanvasView() {
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
+  const canvasResourceBridge = useEditorStore((state) => state.resourceBridge);
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
@@ -1962,7 +1968,7 @@ export function CanvasView() {
   const smallPhotoSource = useCallback(() => {
     const renderer = compositorRef.current;
     return renderer && !renderer.isContextLost()
-      ? { renderer, caughtUp: (signal: AbortSignal) => graphicsCaughtUp(renderer, signal), isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
+      ? { renderer, caughtUp: (signal: AbortSignal) => graphicsAtRest(renderer, signal), isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
   }, [sourceDocumentEditIsActive]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
@@ -2349,6 +2355,7 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
+  const photoComesBackRef = useRef<ReturnType<typeof useRecoveryCopies>['comesBack']>(() => false);
   useWindowTitle(initialDocumentTabRef.current!.id, documentShowsUnsaved, useProjectCollectionSaveStore((state) => state.epoch));
 
   useEffect(() => {
@@ -2357,11 +2364,13 @@ export function CanvasView() {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const state = useEditorStore.getState();
       const projects = useLibraryStore.getState().projects;
-      const active = { dirty: state.dirty, session: { document: state.document } };
-      if (!documentTabHasUnsavedWork(active, projects) && !documentTabsRef.current.some(tab =>
-        tab.id !== activeDocumentTabIdRef.current && documentTabHasUnsavedWork(tab, projects))) {
-        return;
-      }
+      const activeId = activeDocumentTabIdRef.current;
+      const active = { id: activeId, dirty: state.dirty, session: { document: state.document } };
+      const unsaved = [active, ...documentTabsRef.current.filter((tab) => tab.id !== activeId)].filter((tab) => documentTabHasUnsavedWork(tab, projects));
+      // Start brings back every photo with a whole copy that outlives this window, so there is nothing to warn of.
+      const editInHand = sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft() || tabTransitionRef.current
+        || contextRestoreStoreBusy(state);
+      if (unsaved.length === 0 || (!editInHand && unsaved.every((tab) => photoComesBackRef.current(tab.id, tab.session?.document)))) return;
 
       event.preventDefault();
       event.returnValue = '';
@@ -2393,7 +2402,7 @@ export function CanvasView() {
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [activeDocumentTabIdRef, documentTabsRef, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, tabTransitionRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -2408,6 +2417,8 @@ export function CanvasView() {
       pending: contextRestorePendingRef, halted: renderHaltedRef, owner: contextResourceOwnerRef,
     };
 
+    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
+    let pendingCompositor: ContextReopenCompositor | null = null;
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
@@ -2431,7 +2442,7 @@ export function CanvasView() {
       touchPointersRef.current.clear();
       touchGesturePointerIdsRef.current.clear();
       setInteraction(null);
-      compositorRef.current = null;
+      pendingCompositor = null; compositorRef.current = null;
       setRenderPrecision(null);
       setResourceBridge(null);
       setEngineError(engineContextLostState());
@@ -2445,7 +2456,6 @@ export function CanvasView() {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
-    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
     // Every await in the re-open is followed by these checks: the context it
     // started on is still live and still halted under this restore, no tab
     // change, draft or lease owns the stores, and the tab signature has not moved.
@@ -2466,7 +2476,7 @@ export function CanvasView() {
           storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),
         };
       },
-      stillAllowed: () => compositorRef.current === compositor && !compositor.isContextLost()
+      stillAllowed: () => pendingCompositor === compositor && !compositor.isContextLost()
         && renderHaltedRef.current && contextRestorePendingRef.current,
       resourceOwner: contextResourceOwnerRef.current,
       target: {
@@ -2496,8 +2506,20 @@ export function CanvasView() {
 
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
-      const compositor = new Compositor(canvas);
+      const compositor = new Compositor(canvas); pendingCompositor = compositor;
       noteEngineCanvas(compositor, canvas);
+      compositor.resources.readPhotoLayerIds = () => [...documentTabsRef.current.map((tab) => tab.session?.document), useEditorStore.getState().document]
+        .flatMap((photo) => photo?.layers.map((layer) => layer.id) ?? []);
+      compositor.resources.readCopiesNewestFirst = () => copiesNewestFirst([useEditorStore.getState().history,
+        ...documentTabsRef.current.flatMap((tab) => (tab.id !== activeDocumentTabIdRef.current && tab.session ? [tab.session.history] : []))]);
+      const dropStepsWithoutCopies = () => dropLostSteps(compositor.resources, () => ({
+        tabs: documentTabsRef.current,
+        activeTabId: activeDocumentTabIdRef.current,
+        activeSession: useEditorStore.getState().captureDocumentSession(),
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      }));
+      let resumedNotice: string | null = null;
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
@@ -2528,7 +2550,7 @@ export function CanvasView() {
         });
         if (outcome.kind !== 'none') {
           exactContextRestore = true;
-          if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+          if (outcome.kind === 'checkpoint') resumedNotice = engineResumedAtCheckpointNotice(outcome.undoCleared);
         }
       }
       // Tabs no checkpoint covers yet (opened moments ago) are rebuilt from what
@@ -2542,7 +2564,7 @@ export function CanvasView() {
       const restoreSettled = !restoringContext
         || settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());
       if (!restoringContext) renderHaltedRef.current = false;
-      compositorRef.current = compositor;
+      if (restoreSettled) { pendingCompositor = null; compositorRef.current = compositor; }
 
       if (restoreSettled) {
         dirtyRef.current = true;
@@ -2569,7 +2591,7 @@ export function CanvasView() {
         const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
         try { return paint(); } finally { compositor.setChannelTarget(target); }
       });
-      setResourceBridge({
+      const publishBridge = () => { cloneCursorPreviewRef.current.reset(); compositorRef.current = compositor; setResourceBridge({
         executeManualDocumentGeometry: (operation, afterTransform, historyLabel) => manualDocumentGeometryRef.current?.(operation, afterTransform, historyLabel),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         installLayerPixelsChecked: (layer, width, height, pixels) => compositor.installLayerPixelsChecked(layer, width, height, pixels),
@@ -2698,20 +2720,34 @@ export function CanvasView() {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.runBenchmark(currentDocument, iterations) : null;
         },
-      });
+      }); };
+      if (restoreSettled) publishBridge();
+      if (restoreSettled && exactContextRestore) {
+        // Only now: a step lets go of its copies through the bridge.
+        if (dropStepsWithoutCopies()) resumedNotice = engineStepsLostNotice(resumedNotice !== null);
+        if (resumedNotice !== null) contextRestoreNoticeRef.current?.(resumedNotice);
+        const resumed = resourceCheckpointRef.current;
+        if (resumedNotice !== null && resumed) {
+          resourceCheckpointRef.current = checkpointAsResumed(resumed, (id) => compositor.resources.getTexture(id) !== null, {
+            signature: resourceCheckpointSignature(documentTabsRef.current), pagedSignature: compositor.resources.pagedResourceSignature(),
+            tabs: documentTabsRef.current, activeTabId: activeDocumentTabIdRef.current, savedSelections: useEditorStore.getState().savedSelections,
+          });
+        }
+      }
       if (reopening && contextReopen) {
         // Only this restore may settle it: a later loss, teardown or new context
-        // replaces compositorRef and the late result is dropped.
+        // replaces pendingCompositor and the late result is dropped.
         const settleReopen = (outcome: ContextReopenOutcome) => {
-          if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
+          if (pendingCompositor !== compositor || !contextRestorePendingRef.current) return;
           // Pending clears, and rendering resumes, only for a re-open on a live
           // context. Anything else stays halted and pending (degraded), so a
           // context lost again is retried by its next restore.
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
-            dirtyRef.current = true;
-            setEngineError(null);
+            pendingCompositor = null; setEngineError(null);
+            compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge(); dirtyRef.current = true;
             transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+            if (outcome.kind === 'reopened' && dropStepsWithoutCopies()) contextRestoreNoticeRef.current?.(engineStepsLostNotice(outcome.resumedAtCheckpoint));
           } else {
             setEngineError(engineDegradedState());
           }
@@ -2722,7 +2758,7 @@ export function CanvasView() {
         );
       }
     } catch (error) {
-      compositorRef.current?.dispose();
+      pendingCompositor?.dispose(); pendingCompositor = null; compositorRef.current?.dispose();
       compositorRef.current = null;
       setResourceBridge(null);
       renderHaltedRef.current = true;
@@ -2751,7 +2787,7 @@ export function CanvasView() {
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       setResourceBridge(null);
-      compositorRef.current?.dispose();
+      pendingCompositor?.dispose(); pendingCompositor = null; compositorRef.current?.dispose();
       compositorRef.current = null;
       setRenderPrecision(null);
     };
@@ -4040,13 +4076,14 @@ export function CanvasView() {
     const compositor = compositorRef.current;
     const retention = layerThumbnailRetentionRef.current;
 
-    if (!compositor || thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
+    if (thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
       retention.documentId = null;
       retention.entries.clear();
       retention.published = null;
       setLayerThumbnails({});
       return undefined;
     }
+    if (!compositor || !canvasResourceBridge) return undefined;
 
     // captureLayerThumbnail issues a synchronous GPU readback per layer. During a
     // live preview (slider/scrub drags) the store stamps a transient (negative)
@@ -4152,7 +4189,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
+  }, [canvasResourceBridge, layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -4340,7 +4377,9 @@ export function CanvasView() {
       setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
     };
 
-    const unprotectedTabIds = new Set(autosaveUnprotectedTabs.map((entry) => entry.tabId));
+    // A late copy is on its way: the note beside the save state says so, and a notice would come and go.
+    const failing = autosaveUnprotectedTabs.filter((entry) => entry.code !== 'late');
+    const unprotectedTabIds = new Set(failing.map((entry) => entry.tabId));
     for (const [tabId, shown] of toasted) {
       if (!unprotectedTabIds.has(tabId)) {
         // Protection returning is not news the user has to act on: the chip
@@ -4350,7 +4389,7 @@ export function CanvasView() {
       }
     }
 
-    for (const entry of autosaveUnprotectedTabs) {
+    for (const entry of failing) {
       const documentId = entry.tabId === activeDocumentTabId
         ? document?.id ?? null
         : documentTabsRef.current.find((tab) => tab.id === entry.tabId)?.session?.document?.id ?? null;
@@ -4795,6 +4834,27 @@ export function CanvasView() {
       entry.witness,
     );
   }, [showToast]);
+  const { writeCopies, comesBack, whenWritten } = useRecoveryCopies({
+    activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
+    rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
+    viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
+    editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
+    beforeLanding: (document) => {
+      const held = resourceCheckpointRef.current;
+      if (!held || held.tabs.some((tab) => tab.session?.document === document)) return;
+      setAsideCheckpointRef.current = held;
+      resourceCheckpointRef.current = null;
+    },
+    // Refused after all (the disk is full): the older session is still the best there is.
+    afterLanding: (landed) => {
+      if (!landed) resourceCheckpointRef.current ??= setAsideCheckpointRef.current;
+      setAsideCheckpointRef.current = null;
+    },
+    onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
+  });
+  photoComesBackRef.current = comesBack;
+  useReloadAdvice(engineError, setEngineError, whenWritten);
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -4828,7 +4888,7 @@ export function CanvasView() {
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
       // The checkpoint has room for one photo. The other one of Two Up is safe in the page store, as every tab at rest is.
-      await paging.pageOtherDocuments(compositor, documentTabsRef.current);
+      await paging.pageOtherDocuments(compositor, documentTabsRef.current, undefined, paging.nobodyChangesPhotos);
       if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
@@ -4886,7 +4946,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -4922,47 +4982,8 @@ export function CanvasView() {
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
-    // The stored copy is about to be newer than a checkpoint of earlier edits. Resuming that one after a display loss
-    // would let the next autosave overwrite or clear the newer copy, so it goes, whatever stopped the capture.
-    if (resourceCheckpointRef.current?.signature !== signatureAtStart) resourceCheckpointRef.current = null;
-    let releaseResourceVisit: (() => void) | undefined;
-    const savedTabIds: string[] = [];
-    const result = await writeRecoveryCheckpointTabs(
-      () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
-      // During a live mask drag the tab still holds the last committed session; capturing would end the drag.
-      (id) => id === activeDocumentTabIdRef.current && !hasActiveMaskPropertiesDraft()
-        ? useEditorStore.getState().captureDocumentSession()
-        : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
-      {
-        ...checkpointPixels(compositor),
-        onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
-        onTabSaved: (tabId) => { savedTabIds.push(tabId); },
-        mustGiveWay: () => tabTransitionRef.current,
-        takePicture: async (tab, saved) => (await import('./snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, saved),
-        prepareDocument: async document => {
-          if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
-            const paging = await import('./hooks/documentTabPaging');
-            releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositor);
-            if (tabTransitionRef.current) throw new Error('Recovery waits for the photo change.');
-            await paging.hydrateDocumentResources(compositor, document);
-          }
-        },
-        releaseDocument: async document => {
-          if (releaseResourceVisit) {
-            try { if (document) await (await import('./hooks/documentTabPaging')).pageInactiveDocument(compositor, document); }
-            finally {
-              try { await refreshPagedTabBytes(); }
-              finally { releaseResourceVisit(); releaseResourceVisit = undefined; }
-            }
-          }
-        },
-      },
-    );
-    if (savedTabIds.length > 0 && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost()) {
-      deferredRecoveryCleanupRef.current.drainTabs(savedTabIds, runDeferredRecoveryCleanup);
-    }
-    return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, runDeferredRecoveryCleanup, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+    return writeCopies();
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5197,9 +5218,7 @@ export function CanvasView() {
   const { snapshotComposite, captureHistoryThumbnail } = useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDocumentEditIsActive });
 
   useEffect(() => {
-    if (!historyThumbnailCaptureTarget) {
-      return undefined;
-    }
+    if (!historyThumbnailCaptureTarget || !canvasResourceBridge) return undefined;
 
     // The continuous renderer owns the first frame. Queueing after it means
     // the exact pushed state has been composited before this cache asks for
@@ -5218,6 +5237,7 @@ export function CanvasView() {
       historyThumbnailCache.retain(new Set(historyTimelineEntries(current.history).map((entry) =>
         historyThumbnailKey(target.document.id, entry.command, entry.index),
       )));
+      historyThumbnailCache.allowRetry(target.key);
       historyThumbnailCache.schedule(target.key, (signal) => captureHistoryThumbnail({
         entryIndex: target.entryIndex,
         signal,
@@ -5228,7 +5248,7 @@ export function CanvasView() {
       window.cancelAnimationFrame(frame);
       historyThumbnailCache.cancelScheduledCapture();
     };
-  }, [captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
+  }, [canvasResourceBridge, captureHistoryThumbnail, historyThumbnailCache, historyThumbnailCaptureTarget]);
 
   /*
    * ── CR8 Cut B: the editor coach's one additive seam ──────────────────────
@@ -6047,7 +6067,7 @@ export function CanvasView() {
           label, signal, assertActive, isLive,
           prepare: () => engine.prepareSelectionFillAsync(liveLayer, sourcePixels, selection, kind, signal, isLive),
           runWorker: (prepared) => engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
-            signal, idea: nobodyAnswers ? 'if-here' : 'ask',
+            signal, idea: nobodyAnswers ? 'if-here' : 'ask', isRough: engine.isDrawnByHand(),
             // Quarters only: each change is also read out by a screen reader.
             onProgress: (fraction) => {
               const quarter = Math.min(3, Math.floor(fraction * 4));
@@ -6811,7 +6831,7 @@ export function CanvasView() {
     if (!current()) return;
     try {
       await awaitPendingFullResolutionUpgrade(source.id);
-      const { measureContactShadow } = await import('@/lib/layer/contactShadow');
+      const { documentBelowLayer, hasExistingContactShadow, measureContactShadow } = await import('@/lib/layer/contactShadow');
       if (!current()) return;
       const footprint = renderer.captureLayerEffectInputSample(source, target, 384);
       const masked = target.hasMask && target.maskEnabled;
@@ -6821,6 +6841,9 @@ export function CanvasView() {
         showToast(CONTACT_SHADOW_COPY.needsCutout, 'info');
         return;
       }
+      const under = footprint ? documentBelowLayer(source, target) : null;
+      const ground = under ? await renderer.captureCompositeSampleAsync(under, 512, undefined, current, true) : null;
+      if (footprint && hasExistingContactShadow(source, target, footprint, mask, ground, shadow)) { showToast(CONTACT_SHADOW_COPY.alreadyHasShadow, 'info'); return; }
       if (current() && !useEditorStore.getState().addContactShadow(source, target, shadow)) {
         showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error');
       }
@@ -8294,7 +8317,7 @@ export function CanvasView() {
         {historyScrubPreview ? 'Previewing history step: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
       </div>
       <canvas
-        className="absolute inset-0 h-full w-full"
+        className={`absolute inset-0 h-full w-full${engineError ? ' opacity-0' : ''}`}
         data-canvas-tool-surface="true"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
