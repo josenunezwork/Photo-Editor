@@ -191,6 +191,8 @@ export function canKeepLeavingPhotoLoaded(
 /**
  * The photos that stay loaded when `leaving` makes room for `arriving`, by document id: the one being left, and those left
  * before it while all of them fit. Writing them away waits until the person rests, so a change of photos waits for none of it.
+ * One photo of many layers may pass the limit alone, and is in memory either way: beside the largest there is room for half
+ * the limit, so that nobody waits for all its layers to be written before a small photo shows.
  */
 export function photosLeftLoaded(
   renderer: Compositor,
@@ -200,15 +202,21 @@ export function photosLeftLoaded(
 ): ReadonlySet<string> {
   const stay = new Set<string>();
   if (!leaving.session?.document || !arriving.session || (failedPages.get(renderer)?.size ?? 0) > 0) return stay;
-  let bytes = estimateDocumentSessionBytes(leaving.session) + estimateDocumentSessionBytes(arriving.session);
-  if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) return stay;
-  stay.add(leaving.session.document.id);
-  for (const tab of tabs) {
+  const pair = [estimateDocumentSessionBytes(leaving.session), estimateDocumentSessionBytes(arriving.session)] as const;
+  // The largest first: it is the one whose writing would be felt.
+  const others = tabs.flatMap(tab => {
     const document = tab.session?.document;
-    if (!document || tab.id === leaving.id || tab.id === arriving.id || !hasUnpagedLayer(renderer, document)) continue;
-    bytes += residentTabBytes(renderer, tab);
-    if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) break;
-    stay.add(document.id);
+    return document && tab.id !== leaving.id && tab.id !== arriving.id && hasUnpagedLayer(renderer, document)
+      ? [{ id: document.id, bytes: residentTabBytes(renderer, tab) }] : [];
+  }).sort((a, b) => b.bytes - a.bytes);
+  const limit = Math.max(MAX_DOCUMENT_TABS_SESSION_BYTES, Math.max(...pair, others[0]?.bytes ?? 0) + MAX_DOCUMENT_TABS_SESSION_BYTES / 2);
+  let bytes = pair[0] + pair[1];
+  if (bytes > limit) return stay;
+  stay.add(leaving.session.document.id);
+  for (const other of others) {
+    bytes += other.bytes;
+    if (bytes > limit) break;
+    stay.add(other.id);
   }
   return stay;
 }

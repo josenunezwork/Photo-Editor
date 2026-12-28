@@ -7342,6 +7342,7 @@ export function CanvasView() {
     runAsNewDocumentTab,
     closeDocumentTab,
     switchDocumentTab,
+    prepareAskSetPaging,
     withTransientDocumentLease,
     setLoadedDocument,
     showToast,

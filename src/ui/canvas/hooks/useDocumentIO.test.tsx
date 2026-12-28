@@ -2237,6 +2237,35 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).toHaveBeenCalledTimes(roomWithoutIt ? 0 : 1);
   });
 
+  it('writes the photo being left away after all when the graphics card has no room for both', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession()), sessionTab('target', targetSession)], 'source');
+    const leaving = source.layers[0]!.id;
+    const next = target.layers[0]!.id;
+    const stored = new Set([next]);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { invalidate: vi.fn(), getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), resources: {
+      documentResourceIds: () => undefined, rememberDocumentResourceIds: vi.fn(), residentLayerResourceIds: () => [],
+      pageLayerResource: vi.fn(async (id: string) => { stored.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => {
+        if (id === next && !stored.has(leaving)) throw new TextureRefusedError('The graphics card has room for one photo.');
+        stored.delete(id);
+      }),
+      isLayerResourcePaged: (id: string) => stored.has(id),
+    } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.switchDocumentTab('target');
+
+    expect(useEditorStore.getState().document?.id).toBe(target.id);
+    expect([stored.has(leaving), stored.has(next)]).toEqual([true, false]);
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
   it.each(['red', 'green', 'blue'] as const)('retains a %s-only paint target across tab switches', async (channel) => {
     const source = createBlankDocument(8, 8, 'Source');
     const target = createBlankDocument(8, 8, 'Target');
