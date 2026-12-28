@@ -2,6 +2,7 @@ import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacemen
 import type { Compositor } from '@/engine/Compositor';
 import type { CutoutMendView } from '@/engine/gl/cutoutMendMask';
 import { byteRgbaToHex } from '@/lib/color/color';
+import { madeByPlacedLight } from '@/lib/effect/effectName';
 import { layerDocumentBounds, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -14,6 +15,7 @@ import type { MaskFill } from '@/model/EditorValueTypes';
 import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, rasterizePolygon, type Selection, type SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { shadowOfThing } from '@/state/slices/addFromAnotherPhoto';
 
 type Refuse = (message: string, kind: 'refused') => void;
 type ShowToast = (message: string, kind: 'refused' | 'info') => void;
@@ -132,9 +134,23 @@ export function findPhotoMaskTarget(document: Document, subject: Selection, rend
 
 /** The photo when it is already cut out: `undefined` when it is not, null after saying that its lock is in the way. */
 export function findCutOutPhoto(document: Document, renderer: Compositor | null, refuse: Refuse): PhotoMaskTarget | null | undefined {
-  // The ground a person has picked stands for the cut-out on it.
-  const picked = cutOutOn(document.layers, activeLayerOf(document));
-  const layer = picked && groundUnder(document, picked, renderer) ? picked : maskedPhotoLayer(document);
+  // The ground (solid color, photo backdrop, or its contact shadow) a person has picked stands for the cut-out on it.
+  const active = activeLayerOf(document);
+  let layer: Layer | null = null;
+  const picked = cutOutOn(document.layers, active);
+  if (picked && backdropUnder(document, picked, renderer)) {
+    layer = picked;
+  } else if (active) {
+    const at = document.layers.indexOf(active);
+    const above1 = at >= 0 ? document.layers[at + 1] : undefined;
+    const above2 = at >= 0 ? document.layers[at + 2] : undefined;
+    if (above1?.hasMask && above1.maskEnabled && above1.type !== 'adjustment' && shadowOfThing(document, above1) === active && photoBackdropUnder(document, above1, renderer)) {
+      layer = above1;
+    } else if (above2?.hasMask && above2.maskEnabled && above2.type !== 'adjustment' && shadowOfThing(document, above2) === above1 && photoBackdropUnder(document, above2, renderer)?.layer === active) {
+      layer = above2;
+    }
+  }
+  layer ??= maskedPhotoLayer(document);
   if (!layer) return undefined;
   if (!layerMaskEditLockedReason(document, layer)) {
     return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], (under) => plainColor(under, renderer) !== null), ...edgesOf(document, layer, null, renderer) };
@@ -162,6 +178,38 @@ export function groundUnder(document: Document, cutOut: Layer, renderer: Composi
   return { layer: ground, color, fills };
 }
 
+/** A photo backdrop layer (with optional contact shadow above it) placed behind a cut-out, or null. */
+export function photoBackdropUnder(document: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; shadow: Layer | null } | null {
+  const { height, layers, width } = document;
+  const shadow = shadowOfThing(document, cutOut);
+  const above = shadow ?? cutOut;
+  const candidate = layers[layers.indexOf(above) - 1];
+  if (!candidate || candidate.parentId !== cutOut.parentId || candidate.type !== 'raster'
+    || candidate.text || candidate.vector || candidate.hasMask
+    || !candidate.visible || candidate.opacity !== 1 || candidate.blendMode !== 'normal') return null;
+  if (plainColor(candidate, renderer) !== null) return null;
+  const cutBounds = layerDocumentBounds(cutOut);
+  const cutFillsDoc = cutBounds.x <= 1 && cutBounds.y <= 1 && cutBounds.x + cutBounds.w >= width - 1 && cutBounds.y + cutBounds.h >= height - 1;
+  if (!shadow && !cutOut.effects.some(madeByPlacedLight) && !cutFillsDoc) return null;
+  const { x, y, w, h } = layerDocumentBounds(candidate);
+  const targetBounds = cutFillsDoc ? { x: 0, y: 0, w: width, h: height } : cutBounds;
+  const covers = x <= targetBounds.x + 1 && y <= targetBounds.y + 1
+    && x + w >= targetBounds.x + targetBounds.w - 1 && y + h >= targetBounds.y + targetBounds.h - 1;
+  return covers ? { layer: candidate, shadow } : null;
+}
+
+/** Either a plain-color ground or a photo backdrop lying under a cut-out, for Replace Background reuse. */
+export function backdropUnder(
+  document: Document,
+  cutOut: Layer,
+  renderer: Compositor | null,
+): { readonly layer: Layer; readonly color: string | null; readonly fills: boolean; readonly shadow: Layer | null } | null {
+  const plain = groundUnder(document, cutOut, renderer);
+  if (plain) return { ...plain, shadow: null };
+  const photo = photoBackdropUnder(document, cutOut, renderer);
+  return photo ? { layer: photo.layer, color: null, fills: false, shadow: photo.shadow } : null;
+}
+
 /**
  * A cut-out as if its mask were still to come and its ground were gone: what a transparent background shows before it is
  * kept. Null when the graphics card gave nothing back.
@@ -171,8 +219,13 @@ async function withoutGround(document: Document, { ground, layer }: PhotoMaskTar
   if (!mask) return null;
   const { data, height, width } = mask, bare: Layer = { ...layer, hasMask: false };
   const kept = createSelectionFromNormalizedMask(width, height, Float32Array.from({ length: width * height }, (_, at) => data[at * 4]! / 255));
+  const shadow = ground ? shadowOfThing(document, layer) : null;
+  const hiddenBelow = [
+    ...(ground ? [ground.id] : []),
+    ...(shadow && ground && document.layers.indexOf(shadow) === document.layers.indexOf(ground) + 1 ? [shadow.id] : []),
+  ];
   return {
-    target: { layer: bare, document: { ...document, layers: document.layers.map((other) => (other === layer ? bare : other)) }, copiesBelow: ground ? [ground.id] : [] },
+    target: { layer: bare, document: { ...document, layers: document.layers.map((other) => (other === layer ? bare : other)) }, copiesBelow: hiddenBelow },
     selection: sourceSelectionToDocument(kept, bare, document),
   };
 }

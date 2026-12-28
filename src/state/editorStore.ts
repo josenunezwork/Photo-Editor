@@ -6,7 +6,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { effectName } from '@/lib/effect/effectName';
+import { effectName, madeByPlacedLight } from '@/lib/effect/effectName';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextPlacementEligibleV1, textBoxReachV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_PERSPECTIVE_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -66,7 +66,7 @@ import {
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
-import { createAddFromAnotherPhotoSlice, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
+import { createAddFromAnotherPhotoSlice, fitted, shadowOfThing, softened, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -160,6 +160,7 @@ import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
   createBlankDocument,
+  pruneUnreferencedLutAssets,
   replaceLayers,
   setDocumentActiveLayer,
   setDocumentSelection,
@@ -8222,15 +8223,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
         || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
-      const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
+      const { backdrop, fill, layers: plannedLayers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
+      const { ground } = target ?? {};
+      const maybeShadow = ground ? shadowOfThing(source, layer) : null;
+      const oldShadow = maybeShadow && ground && source.layers.indexOf(maybeShadow) === source.layers.indexOf(ground) + 1 ? maybeShadow : null;
+      const clearPlacedFit = Boolean(ground && (oldShadow || layer.effects.some(madeByPlacedLight)));
+      const layers = plannedLayers
+        .filter((kept) => kept !== oldShadow)
+        .map((entry) => (clearPlacedFit && entry.id === layer.id
+          ? { ...entry, effects: fitted(entry.effects, { light: null, blur: 0, grain: null }), maskProperties: softened(entry, 0) }
+          : entry));
       const newGround = label === BACKGROUND_REPLACEMENT_COPY.history;
       // A mask made from the selection takes it, as in `addLayerMask`; a mended cut-out began as that selection.
       const taken = !layer.hasMask && subject && (newGround || subject === source.selection) ? source.selection : null;
-      const replaced = replaceLayers(source, layers, layer.id);
+      const replaced = clearPlacedFit ? pruneUnreferencedLutAssets(replaceLayers(source, layers, layer.id)) : replaceLayers(source, layers, layer.id);
       const after = taken ? { ...replaced, selection: null } : replaced;
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const { ground } = target ?? {}, edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null;
+      const edges = target?.edges?.() ?? [], oldGround = ground ? createId('replaced-ground') : null, oldShadowBackup = oldShadow ? createId('replaced-shadow') : null;
       const chosen = layer.id === source.activeLayerId;
       // After Replace or Remove Background the next color or word is for the picture; after Add Mask a person goes on in the mask.
       const afterTarget: ActiveEditTarget | null = coverage ? { kind: label === BACKGROUND_REPLACEMENT_COPY.maskHistory ? 'mask' : 'layer', layerId: layer.id } : chosen ? state.activeEditTarget : null;
@@ -8239,10 +8249,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
 
       let restoreEdges: ((live: LayerResourceBridge) => void) | null = null, groundKept = false;
+      const backups = [...(oldGround ? [oldGround] : []), ...(oldShadowBackup ? [oldShadowBackup] : [])];
       executeCommand({
         label,
-        memoryBytes: (coverage?.data.byteLength ?? 0) + cutoutEdgeBytes(edges) + (oldGround && ground ? ground.size.w * ground.size.h * 8 : 0),
-        dispose: disposeBackups(oldGround ? [oldGround] : undefined),
+        memoryBytes: (coverage?.data.byteLength ?? 0) + cutoutEdgeBytes(edges) + (oldGround && ground ? ground.size.w * ground.size.h * 8 : 0) + (oldShadowBackup && oldShadow ? oldShadow.size.w * oldShadow.size.h * 8 : 0),
+        dispose: disposeBackups(backups.length > 0 ? backups : undefined),
         do: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop source is unavailable.');
@@ -8257,6 +8268,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             restoreEdges = cleanCutoutEdges(bridge, edges);
             if (oldGround && ground && !groundKept) bridge.copyLayer(ground.id, oldGround);
+            if (oldShadowBackup && oldShadow && !groundKept) bridge.copyLayer(oldShadow.id, oldShadowBackup);
             groundKept = true;
             if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
           } catch (error) {
@@ -8270,6 +8282,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             throw error;
           }
           if (oldGround && ground) bridge.disposeLayer(ground.id);
+          if (oldShadowBackup && oldShadow) bridge.disposeLayer(oldShadow.id);
           setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
           if (taken) set({ droppedSelection: { documentId: source.id, selection: taken } });
         },
@@ -8280,6 +8293,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (coverage) releaseMask(bridge);
           if (backdrop) bridge.disposeLayer(backdrop.id);
           if (oldGround && ground) bridge.replaceLayer(oldGround, ground.id);
+          if (oldShadowBackup && oldShadow) bridge.replaceLayer(oldShadowBackup, oldShadow.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },
       }, taken && subject === taken && !backdrop && layer.type === 'raster' ? { maskOrigin: { layerId: layer.id, before: source, fromSelection: true } } : undefined);

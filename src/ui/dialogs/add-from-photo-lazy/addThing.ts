@@ -42,9 +42,10 @@ async function openPhoto() {
 }
 
 /** Photo pixels to one pixel of the layer. */
-function scaleOf(layer: Layer): number {
+export function scaleOf(layer: Layer): number {
   const corners = layerDocumentCorners(layer), area = corners.reduce((sum, { x, y }, at) => sum + x * corners[(at + 1) % 4]!.y - corners[(at + 1) % 4]!.x * y, 0) / 2;
-  return Math.sqrt(Math.abs(area) / (layer.sourceSize.w * layer.sourceSize.h));
+  const scale = Math.sqrt(Math.abs(area) / Math.max(1, layer.sourceSize.w * layer.sourceSize.h));
+  return scale > 0 ? scale : 1;
 }
 
 /** The box in the photo round what is seen of a thing. */
@@ -101,25 +102,64 @@ function firstPlace({ box }: CutThing, view: Rect) {
 }
 
 /** Carries a thing's colors past its edge, so that a blur brings no old ground in. */
-function spreadColors({ data, height, mask, width }: CutThing, steps: number): void {
-  const known = new Uint8Array(mask.length), beside = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
-  const inside = (at: number) => at >= width && at < width * (height - 1) && at % width > 0 && at % width < width - 1;
-  let ring: number[] = [];
-  for (let at = 0; at < known.length; at += 1) known[at] = mask[at]! > 0 ? 1 : 0;
-  // Written out, because a large thing has millions of pixels.
-  for (let y = 1; y < height - 1; y += 1) for (let at = y * width + 1; at < (y + 1) * width - 1; at += 1) {
-    if (known[at] === 0 && known[at - width - 1]! + known[at - width]! + known[at - width + 1]! + known[at - 1]! + known[at + 1]! + known[at + width - 1]! + known[at + width]! + known[at + width + 1]! > 0) ring.push(at);
+export function spreadColors(
+  { data, height, mask, width }: { readonly data: Uint8Array; readonly height: number; readonly mask: Uint8Array | Float32Array; readonly width: number },
+  steps: number,
+  options?: { readonly minMask?: number; readonly requireOpaque?: boolean; readonly onChanged?: (x: number, y: number) => void },
+): void {
+  if (steps <= 0 || width < 3 || height < 3) return;
+  const total = width * height, minMask = options?.minMask ?? 0, requireOpaque = options?.requireOpaque ?? false, onChanged = options?.onChanged;
+  const known = new Uint8Array(total), beside = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
+  let current = new Int32Array(total), next = new Int32Array(total), currentLen = 0;
+
+  for (let at = 0; at < total; at += 1) {
+    if (mask[at]! > minMask && (!requireOpaque || data[at * 4 + 3]! > 0)) known[at] = 1;
   }
-  for (let step = 0; step < steps && ring.length > 0; step += 1) {
-    for (const at of ring) {
-      const sum = [0, 0, 0];
-      let count = 0;
-      for (const by of beside) if (known[at + by] === 1) { count += 1; for (let channel = 0; channel < 3; channel += 1) sum[channel]! += data[(at + by) * 4 + channel]!; }
-      for (let channel = 0; channel < 3; channel += 1) data[at * 4 + channel] = Math.round(sum[channel]! / count);
-      known[at] = 2;
+  // Written out, because a large thing has millions of pixels.
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const at = row + x;
+      if (known[at] !== 0) continue;
+      if (known[at - width - 1]! | known[at - width]! | known[at - width + 1]! | known[at - 1]! | known[at + 1]! | known[at + width - 1]! | known[at + width]! | known[at + width + 1]!) {
+        known[at] = 2;
+        current[currentLen++] = at;
+      }
     }
-    for (const at of ring) known[at] = 1;
-    ring = [...new Set(ring.flatMap((at) => beside.map((by) => at + by)))].filter((at) => !known[at] && inside(at));
+  }
+  for (let step = 0; step < steps && currentLen > 0; step += 1) {
+    for (let i = 0; i < currentLen; i += 1) {
+      const at = current[i]!;
+      let sr = 0, sg = 0, sb = 0, count = 0;
+      for (let k = 0; k < 8; k += 1) {
+        const nb = at + beside[k]!;
+        if (known[nb] === 1) {
+          const o = nb * 4;
+          sr += data[o]!; sg += data[o + 1]!; sb += data[o + 2]!;
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        const o = at * 4, nr = Math.round(sr / count), ng = Math.round(sg / count), nb = Math.round(sb / count);
+        if (data[o] !== nr || data[o + 1] !== ng || data[o + 2] !== nb) {
+          data[o] = nr; data[o + 1] = ng; data[o + 2] = nb;
+          if (onChanged) { const x = at % width; onChanged(x, (at - x) / width); }
+        }
+      }
+    }
+    let nextLen = 0;
+    for (let i = 0; i < currentLen; i += 1) known[current[i]!] = 1;
+    if (step + 1 < steps) {
+      for (let i = 0; i < currentLen; i += 1) {
+        const at = current[i]!, x = at % width, y = (at - x) / width;
+        if (x <= 1 || x >= width - 2 || y <= 1 || y >= height - 2) continue;
+        for (let k = 0; k < 8; k += 1) {
+          const nb = at + beside[k]!;
+          if (known[nb] === 0) { known[nb] = 2; next[nextLen++] = nb; }
+        }
+      }
+    }
+    const swap = current; current = next; next = swap; currentLen = nextLen;
   }
 }
 

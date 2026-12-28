@@ -582,6 +582,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx',
     'src/ui/automation/agentRun/creative/partner/namedThing.ts',
   ],
+  // Select ▸ Replace Background ▸ Photo…: places another photo behind the cut-out and fits light, softness, grain and shadow.
+  'menu-rare-backdrop-photo': [
+    'src/ui/canvas/backdrop-photo-lazy/PhotoBackdropSection.tsx',
+    'src/ui/canvas/backdrop-photo-lazy/photoBackdropFit.ts',
+    'src/ui/canvas/backdrop-photo-lazy/photoBackdropSession.ts',
+  ],
   // Lens Correction's Auto: fits one radial bend off-thread from long opposite edges; loaded only when Auto is clicked.
   'menu-rare-auto-lens-correction': [
     'src/tools/autoLensCorrection.ts',

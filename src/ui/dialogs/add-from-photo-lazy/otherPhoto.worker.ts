@@ -25,7 +25,7 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
   /** Needs no photo held here: Put Behind has it at hand, and wants only its edge read off the page. */
   | { readonly id: number; readonly kind: 'edge' } & EdgeToRead
-  | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
+  | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number; readonly from?: PixelBox; readonly keepLook?: boolean }
   | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number }
   /** `guessed`: the mark was made without the object finder. */
@@ -198,8 +198,9 @@ export async function handleOtherPhotoRequest(
   }
   if (!state.photo) throw new Error('There is no photo.');
   if (request.kind === 'read') {
-    const look = draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
-    state.look = { ...look, data: look.data.slice() };
+    const from = request.from ?? { x: 0, y: 0, w: state.photo.width, h: state.photo.height };
+    const look = draw(state.photo, from, request.width, request.height);
+    if (request.keepLook !== false && !request.from) state.look = { ...look, data: look.data.slice() };
     return look;
   }
   if (request.kind === 'filled') return state.lift?.next(request.filled).value ?? null;

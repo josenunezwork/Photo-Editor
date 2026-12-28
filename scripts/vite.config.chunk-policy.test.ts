@@ -3284,4 +3284,13 @@ describe('the project page sections of waves 3 and 4', () => {
     }
     expect(emittedChunkFileName('menu-rare-quick-photo-edit')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
+
+  it('keeps photo background replacement in its own on-demand chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/PhotoBackdropSection.tsx', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropFit.ts', mode)).toBe('menu-rare-backdrop-photo');
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/backdrop-photo-lazy/photoBackdropSession.ts', mode)).toBe('menu-rare-backdrop-photo');
+    }
+    expect(emittedChunkFileName('menu-rare-backdrop-photo')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
 });

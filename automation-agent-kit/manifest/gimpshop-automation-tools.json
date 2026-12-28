@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-28T01:37:49.473Z",
+  "generatedAt": "2026-12-28T04:30:49.643Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14446,12 +14446,21 @@
             "name": "background",
             "options": [
               "color",
-              "transparent"
+              "transparent",
+              "photo"
             ]
           },
           {
             "kind": "color",
             "name": "color",
+            "optional": true
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 1000,
+            "min": 1,
+            "name": "photo",
             "optional": true
           }
         ],
