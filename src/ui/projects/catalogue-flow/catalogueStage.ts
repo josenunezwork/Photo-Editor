@@ -363,10 +363,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       const setAside = inputs.setAside ?? 0;
       const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
         keptTotal === 0 ? null : delivery ? COPY.keptSoFar(keptTotal) : COPY.settled(keptTotal), deliveryNote(delivery)].filter(Boolean).join(' · ');
-      // Photos added since the run have a step of their own, which is otherwise only behind Looks….
-      const added = pinnedChecks > 0 ? [waiting, secondaryWaiting].find(item => item?.destination.kind === 'new-photos') : undefined;
       return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
-        waitingTone(waiting), primary ?? (added ? { kind: 'waiting', label: catalogueWaitingAction(added), waiting: added } : undefined), note || undefined);
+        waitingTone(waiting), primary, note || undefined);
     }
     return result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
       secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);

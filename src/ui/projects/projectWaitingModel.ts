@@ -41,9 +41,10 @@ export interface ProjectWaitingPair {
   readonly secondaryWaiting: ProjectWaiting | null;
 }
 
+/** A run with results to keep, or stopped, comes before new photos. One whose results were all set aside (no `readyCount`) does not. */
 export function isProjectReviewWaitingPrioritized(waiting: ProjectWaiting | null): boolean {
   return waiting?.destination.kind === 'review'
-    && (waiting.destination.section === 'ready' || waiting.destination.section === 'stopped');
+    && (waiting.destination.section === 'ready' ? !!waiting.readyCount : waiting.destination.section === 'stopped');
 }
 
 /**
@@ -81,7 +82,7 @@ export function resolveProjectWaitingPair({
   if (visibleNewWaiting) {
     const secondary = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'checks'
       ? reviewWaiting
-      : secondaryReviewWaiting;
+      : secondaryReviewWaiting ?? reviewWaiting;
     return { waiting: visibleNewWaiting, secondaryWaiting: secondary };
   }
   return { waiting: reviewWaiting, secondaryWaiting: secondaryReviewWaiting };

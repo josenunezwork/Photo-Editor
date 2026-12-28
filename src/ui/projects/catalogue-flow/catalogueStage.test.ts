@@ -9,7 +9,7 @@ import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { photoDecidedCounts } from '@/ui/projects/overview/photoDecided';
 import { partitionChangedDelivery, projectOverview, sortingIsNext, type ProjectOverviewInput } from '@/ui/projects/overview/projectOverview';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
-import { projectCullWaiting } from '@/ui/projects/projectWaitingModel';
+import { projectCullWaiting, resolveProjectWaitingPair } from '@/ui/projects/projectWaitingModel';
 import { catalogueHeaderLooksFills, catalogueStage, projectStatusBandFillsPrimary, projectStatusBandOffersExport } from './catalogueStage';
 
 const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
@@ -114,19 +114,23 @@ describe('catalogueStage: untouched todo photos vs changed-since-export', () => 
 });
 
 describe('catalogueStage: photos added while others still need the person', () => {
-  const stageWith = (secondaryWaiting: Parameters<typeof catalogueStage>[0]['secondaryWaiting']) => catalogueStage({
+  type Waiting = NonNullable<Parameters<typeof catalogueStage>[0]['waiting']>;
+  const review = (section: 'ready' | 'checks', label: string, readyCount?: number): Waiting => ({ label, destination: { kind: 'review', jobId: 'j', section }, ...(readyCount ? { readyCount } : {}) });
+  const added: Waiting = { label: '6 new photos', destination: { kind: 'new-photos', photoIds: ['a', 'b', 'c', 'd', 'e', 'f'], signature: 's' } };
+  const checks = review('checks', '2 need a check');
+  const stageWith = (reviewWaiting: Waiting, visibleNewWaiting: Waiting | null, ready = 0) => catalogueStage({
     photoCount: 12, importing: null, importResult: null, exportRun: null, cullWaiting: null, keptCount: 0, canChooseLook: true, delivery: null,
-    waiting: { jobId: 'j', label: '2 need a check', destination: { kind: 'review', jobId: 'j', section: 'checks' }, resumable: false } as unknown as NonNullable<Parameters<typeof catalogueStage>[0]['waiting']>,
-    secondaryWaiting, resultGrid: true, needYou: 2,
+    ...resolveProjectWaitingPair({ reviewWaiting, secondaryReviewWaiting: checks, staleWaiting: null, visibleNewWaiting }),
+    resultGrid: true, needYou: 2, setAside: 1, run: { ready, held: 2, measured: ready },
   } as Parameters<typeof catalogueStage>[0]);
-  const added = { jobId: 'j', label: '6 new photos', destination: { kind: 'new-photos', photoIds: ['a', 'b', 'c', 'd', 'e', 'f'] }, resumable: false } as unknown as NonNullable<Parameters<typeof catalogueStage>[0]['secondaryWaiting']>;
 
-  it('offers the look for the added photos beside the checks, and no button when only checks are left', () => {
-    const both = stageWith(added), alone = stageWith(null);
-    expect(both.primary).toMatchObject({ kind: 'waiting', label: 'Apply to 6 New Photos', waiting: added });
-    expect(both.headline).toBe(alone.headline);
-    expect(projectStatusBandFillsPrimary(both)).toBe(true);
-    expect(catalogueHeaderLooksFills(both)).toBe(false);
-    expect(alone.primary).toBeUndefined();
+  it('offers the look for the added photos once the other results are kept or set aside', () => {
+    const aside = stageWith(review('ready', '1 set aside'), added);
+    expect(aside.primary).toMatchObject({ kind: 'waiting', waiting: added });
+    expect(aside.secondary).toBe('2 need a check');
+    expect(catalogueHeaderLooksFills(aside)).toBe(false);
+    // Results still to keep come first, as before; with nothing added there is nothing to press.
+    expect(stageWith(review('ready', '3 ready', 3), added, 3).primary).toMatchObject({ kind: 'keep-ready' });
+    expect(stageWith(review('ready', '1 set aside'), null).primary).toBeUndefined();
   });
 });
