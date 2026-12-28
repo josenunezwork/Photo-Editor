@@ -1,4 +1,4 @@
-# ADR draft (freefirst): Ask shows a free tool before the paid way, and the windows only a person opens
+# ADR 2160 — Ask shows a free tool before the paid way, and the windows only a person opens
 
 - Status: accepted (decided by lane freefirst under the owner's delegation of product decisions)
 - Date: 2026-12-28
