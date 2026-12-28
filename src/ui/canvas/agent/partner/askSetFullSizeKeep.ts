@@ -207,6 +207,11 @@ async function computeFullSizeBackgroundFillRgba(
           : planCutoutOpenings(width, height, fullRgba, fullAlpha));
     releaseBackdropInMatte(width, height, fullRgba, fullAlpha, openings);
   }
+  // Single hairs are finer than the working matte: they are read from the photo at its own size.
+  if (cutout.hasFace && !cutout.sourceAlphaCutout) {
+    const { runStrandsWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+    fullAlpha = await runStrandsWorker(fullAlpha, { width, height, data: fullRgba.slice() }, true, new AbortController().signal).catch(() => null) ?? fullAlpha;
+  }
   if (shadowWorking) {
     const shadowFull = upsampleAlpha8Bilinear(
       shadowWorking,

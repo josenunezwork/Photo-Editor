@@ -19,6 +19,8 @@ export interface EdgeToRead {
   readonly letters: LinearColor | null;
   /** Read twice: the second time from the first answer, which leaves less of the old ground between hairs. */
   readonly twice: boolean;
+  /** The finder saw a face in it: hair is looked for more boldly. */
+  readonly person?: boolean;
 }
 
 export const LINEAR = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));

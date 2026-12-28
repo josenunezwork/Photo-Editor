@@ -122,5 +122,5 @@ export async function thingUnderPress(
   signal.throwIfAborted();
   if (!photo) throw new Error('photo-unread');
   // The thing may be kept for the next press; the worker takes what it is given.
-  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE }, signal), finder };
+  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE, person: isPerson }, signal), finder };
 }

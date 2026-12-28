@@ -193,8 +193,8 @@ export async function handleOtherPhotoRequest(
     return null;
   }
   if (request.kind === 'edge') {
-    const { letters, mask, photo, twice } = request, { signal } = new AbortController();
-    return edgeFromPhoto(twice ? await edgeFromPhoto(mask, photo, null, signal) : mask, photo, letters, signal);
+    const { letters, mask, person, photo, twice } = request, { signal } = new AbortController();
+    return edgeFromPhoto(twice ? await edgeFromPhoto(mask, photo, null, signal, person) : mask, photo, letters, signal, person);
   }
   if (!state.photo) throw new Error('There is no photo.');
   if (request.kind === 'read') {
