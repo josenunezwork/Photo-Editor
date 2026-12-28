@@ -116,7 +116,7 @@ import {
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
-import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
+import { offsetKeepingWordsOnPhoto, wordsKeptOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { isSameUniformTextPlan, planUniformTextScale } from './textUniformScale';
 import {
@@ -7455,9 +7455,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          const text = textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
-            textBoxReachV1(current, get().resourceBridge ? document : null).bottom);
-          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
+          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
+            textBoxReachV1(current, get().resourceBridge ? document : null).bottom), document);
+          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize && text.fontFamily === current.text.fontFamily ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );
