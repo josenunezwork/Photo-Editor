@@ -35,7 +35,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetUpdateResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -1144,6 +1144,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  updateCustomPreset: (presetId: string, nodes: readonly OpPreset['nodes'][number][], options?: { readonly allowEmpty?: boolean }) => LookPresetUpdateResult;
   renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
