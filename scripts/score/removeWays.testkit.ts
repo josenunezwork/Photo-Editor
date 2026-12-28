@@ -38,9 +38,13 @@ const letGo = runInNewContext('gc') as () => void;
 /** One after the other: the healing brush sends several at once, each to a worker of its own. */
 let turn: Promise<unknown> = Promise.resolve();
 function fillWorker(): Worker {
-  const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => undefined, postMessage: (data: unknown) => {
+  // A fill that is ended while it waits for a model makes room for the next one.
+  let isEnded = false, end = (): void => { isEnded = true; };
+  const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, onerror: null, onmessageerror: null, terminate: () => { end(); }, postMessage: (data: unknown) => {
     if (['idea', 'other'].includes((data as { kind: string }).kind)) { page.onmessage?.({ data }); return; }
     turn = turn.then(() => new Promise<void>((resolve) => {
+      if (isEnded) { resolve(); return; }
+      end = resolve;
       letGo();
       page.postMessage = (answer) => { worker.onmessage?.({ data: answer }); if (!['progress', 'view', 'compare'].includes((answer as { kind: string }).kind)) resolve(); };
       page.onmessage?.({ data });
