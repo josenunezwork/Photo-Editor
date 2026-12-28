@@ -2,6 +2,8 @@ import type { RawTextureTileSnapshot, RawTextureTileStorage } from './gl/rawText
 
 // A single bounded strip amortizes native readback and file-write round trips without retaining a whole photo.
 export const RESOURCE_PAGE_STRIP_BYTES = 16 * 1024 * 1024;
+/** Read at once when a photo comes back: each read crosses to the browser's file process, and one after the other that was nearly all of the wait. */
+const STRIPS_READ_AHEAD = 4;
 export interface ResourcePageTexture { readonly width: number; readonly height: number; readonly storage: RawTextureTileStorage }
 export type ResourcePageKind = 'layer' | 'mask';
 export interface DocumentResourcePage {
@@ -234,11 +236,11 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
         bytes?.catch(() => {});
         return bytes;
       };
-      // One strip ahead: the next one is read while the page waits for the card, so the wait costs no time of its own.
-      let coming = read(0);
+      // Some strips ahead: they are read while the page waits for the card, so the wait costs no time of its own.
+      const coming = Array.from({ length: Math.min(STRIPS_READ_AHEAD, strips.length) }, (_, at) => read(at));
       for (const [at, strip] of strips.entries()) {
-        const buffer = await coming;
-        coming = read(at + 1);
+        const buffer = await coming.shift();
+        if (at + STRIPS_READ_AHEAD < strips.length) coming.push(read(at + STRIPS_READ_AHEAD));
         if (buffer?.byteLength !== strip.byteLength) throw new Error('The local photo page is incomplete.');
         await cardReady?.();
         write(strip.kind, { ...strip, data: stripData(strip.storage, buffer) });

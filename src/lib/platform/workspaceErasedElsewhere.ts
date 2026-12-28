@@ -26,5 +26,5 @@ export function stopStoringWork(): void {
     if (localStoreNamed('key', key)) throw refusal();
     setItem.call(this, key, value);
   };
-  window.dispatchEvent(new Event('gimpshop:workspace-erase'));
+  window.dispatchEvent(new CustomEvent('gimpshop:workspace-erase', { detail: 'elsewhere' }));
 }

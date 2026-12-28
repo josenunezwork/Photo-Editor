@@ -31,8 +31,11 @@ export async function acquireDocumentResourceVisit(renderer: Compositor): Promis
   return release;
 }
 
-/** Each one read holds up to two strips of at most 16 MB, and a photo with a few edits has several to read. */
-const PAGES_READ_AT_ONCE = 3;
+/** Asked by work in the background: a person who changes photos waits for whoever has the renderer. */
+export const nobodyChangesPhotos = (): boolean => !useDocumentTabsStore.getState().busy;
+
+/** Each one read holds up to five strips of at most 16 MB, and a photo with a few edits has several to read. */
+const PAGES_READ_AT_ONCE = 2;
 
 /** Loads the photo's own layers before the copies History keeps, and returns the copies that did not load. */
 async function loadDocumentPages(renderer: Compositor, document: Document): Promise<readonly string[]> {
@@ -80,7 +83,7 @@ export async function hydrateDocumentResources(
 }
 
 /** History owns its existing backup IDs; paging changes neither its commands nor their disposal lifetime. */
-export async function pageInactiveDocument(renderer: Compositor, document: Document): Promise<void> {
+export async function pageInactiveDocument(renderer: Compositor, document: Document, goesOn?: () => boolean): Promise<void> {
   if (useEditorStore.getState().document?.id === document.id) return;
   const ids = documentResourceIds(renderer, document);
   if (ids.some(id => !renderer.resources.isLayerResourcePaged(id))) releaseAskDocumentForPaging(document.id);
@@ -93,7 +96,8 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
   for (const id of ids) {
     if (useEditorStore.getState().document?.id === document.id) return;
     if (renderer.resources.isLayerResourcePaged(id)) continue;
-    try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id, renderer.getSourceRevision(id)); }
+    if (goesOn?.() === false) return;
+    try { if (await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id, renderer.getSourceRevision(id), goesOn) === false && goesOn?.() === false) return; }
     catch (error) {
       if (!historyCopyMayWait(renderer, document, id, error)) return fail(error);
       historyCopyHeld(renderer, document.id, id);
@@ -182,6 +186,31 @@ export function canKeepLeavingPhotoLoaded(
   if ((failedPages.get(renderer)?.size ?? 0) > 0) return false;
   if (estimateDocumentSessionBytes(leaving.session) > MAX_DOCUMENT_TABS_SESSION_BYTES / 2) return false;
   return tabs.every(tab => tab.id === leaving.id || !tab.session?.document || !hasUnpagedLayer(renderer, tab.session.document));
+}
+
+/**
+ * The photos that stay loaded when `leaving` makes room for `arriving`, by document id: the one being left, and those left
+ * before it while all of them fit. Writing them away waits until the person rests, so a change of photos waits for none of it.
+ */
+export function photosLeftLoaded(
+  renderer: Compositor,
+  leaving: DocumentTabSession,
+  arriving: DocumentTabSession,
+  tabs: readonly DocumentTabSession[],
+): ReadonlySet<string> {
+  const stay = new Set<string>();
+  if (!leaving.session?.document || !arriving.session || (failedPages.get(renderer)?.size ?? 0) > 0) return stay;
+  let bytes = estimateDocumentSessionBytes(leaving.session) + estimateDocumentSessionBytes(arriving.session);
+  if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) return stay;
+  stay.add(leaving.session.document.id);
+  for (const tab of tabs) {
+    const document = tab.session?.document;
+    if (!document || tab.id === leaving.id || tab.id === arriving.id || !hasUnpagedLayer(renderer, document)) continue;
+    bytes += residentTabBytes(renderer, tab);
+    if (bytes > MAX_DOCUMENT_TABS_SESSION_BYTES) break;
+    stay.add(document.id);
+  }
+  return stay;
 }
 
 /** True when any inactive photo still holds unpaged pixels, owned resources, spillable History, or a failed page. */
@@ -316,7 +345,7 @@ export async function pageOtherTabsForVisit(
   renderer: Compositor,
   tabs: () => readonly DocumentTabSession[],
   resourceVisitOwned: boolean,
-  keepLoadedId: string | undefined,
+  keepLoaded: ReadonlySet<string> | undefined,
   isTransitionActive: () => boolean,
   cancelDeferred: () => void,
   refreshPagedTabBytes: () => Promise<void>,
@@ -327,7 +356,7 @@ export async function pageOtherTabsForVisit(
       throw new Error('Photo paging waits for the document change.');
     }
     cancelDeferred();
-    await pageOtherDocuments(renderer, tabs(), keepLoadedId);
+    await pageOtherDocuments(renderer, tabs(), keepLoaded, resourceVisitOwned ? undefined : nobodyChangesPhotos);
     await refreshPagedTabBytes();
   } finally { release?.(); }
 }
@@ -351,6 +380,15 @@ export async function hydrateDocumentForTab(
   } finally { await refreshPagedTabBytes(); }
 }
 
+/** The small picture of a photo that was left but is still loaded; null once its pixels are written away. */
+export async function previewOfLeftPhoto(renderer: Compositor, source: Document): Promise<string | null> {
+  const release = await acquireDocumentResourceVisit(renderer);
+  try {
+    await graphicsCaughtUp(renderer);
+    return hasUnpagedLayer(renderer, source) ? await captureDocumentTabPreview(renderer, source) : null;
+  } catch { return null; /* A picture only; the next edit or visit takes it. */ } finally { release(); }
+}
+
 /** Waits for full resolution and GPU flush, captures the leaving tab's preview, and either keeps it loaded or pages it out. */
 export async function pageTabForTransition(
   renderer: Compositor,
@@ -364,6 +402,12 @@ export async function pageTabForTransition(
   if (!session?.document) return;
   const source = session.document;
   await awaitPendingFullResolutionUpgrade(source.id);
+  if (keepLoaded) {
+    keepLeftDocumentLoaded(renderer, source);
+    // Its picture in the tab strip can be taken from the pixels it keeps, when nobody waits for it.
+    if (tab.previewRevision !== source.revision) void previewOfLeftPhoto(renderer, source).then(preview => { if (preview) commitPreview(preview, source.revision); });
+    return;
+  }
   await graphicsCaughtUp(renderer);
   let preview = tab.preview;
   let previewRevision = tab.previewRevision;
@@ -372,10 +416,6 @@ export async function pageTabForTransition(
     previewRevision = source.revision;
   } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
   commitPreview(preview, previewRevision);
-  if (keepLoaded) {
-    keepLeftDocumentLoaded(renderer, source);
-    return;
-  }
   await pageTransitionDocument(renderer, source, session.history, ownsTransition);
   await refreshPagedTabBytes();
 }
@@ -398,16 +438,18 @@ export async function loadDocumentAhead(renderer: Compositor, document: Document
 }
 
 /**
- * Pages out every photo but the open one, History steps included. One that cannot be written stays loaded and is tried
- * again at the next visit. The caller owns the resource visit.
+ * Pages out every photo but the open one and those in `keep` (document ids), History steps included. One that cannot be written stays loaded and is tried
+ * again at the next visit. The caller owns the resource visit. `goesOn` is for work nobody waits for: once it is false the
+ * rest stays loaded.
  */
-export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keepId?: string): Promise<void> {
+export async function pageOtherDocuments(renderer: Compositor, tabs: readonly DocumentTabSession[], keep?: ReadonlySet<string>, goesOn?: () => boolean): Promise<void> {
   for (const { session } of tabs) {
     const document = session?.document;
-    if (!document || document.id === keepId || useEditorStore.getState().document?.id === document.id) continue;
+    if (goesOn?.() === false) return;
+    if (!document || keep?.has(document.id) || useEditorStore.getState().document?.id === document.id) continue;
     try {
       await spillHistorySteps(renderer, document.id, session.history);
-      await pageInactiveDocument(renderer, document);
+      await pageInactiveDocument(renderer, document, goesOn);
     } catch { /* Failed scratch writes retain their textures; the next resource visit retries them. */ }
   }
 }

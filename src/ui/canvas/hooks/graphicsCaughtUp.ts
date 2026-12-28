@@ -20,3 +20,9 @@ export async function graphicsCaughtUp(engine: Compositor | null, signal?: Abort
     await waitGpuFenceAsync(gl, fence, signal);
   } finally { gl.deleteSync(fence); }
 }
+
+/** The same for what nobody waits for: asked again until the card has nothing left, also of what was drawn meanwhile. */
+export async function graphicsAtRest(engine: Compositor, signal: AbortSignal): Promise<void> {
+  const gl = canvases.get(engine)?.getContext('webgl2');
+  if (gl) await (await import('@/engine/gl/waitGpuFence')).whenGpuCaughtUp(gl, signal);
+}

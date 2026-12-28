@@ -240,6 +240,10 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
     return source.isBusy() || photoStateKey(request) !== key ? 'restart' : null;
   };
   const drawOn = async (copyEdge: number, tiles: readonly SmallPhotoVariant[]): Promise<Drawn> => {
+    // Here and not only before the turn: a photo that has just come to the front gives the card more to draw meanwhile.
+    await source.caughtUp?.(signal);
+    const late = interrupted();
+    if (late) return late;
     const sampler = source.renderer.createDraftThumbnailSampler(document, copyEdge);
     if (!sampler) return 'unavailable';
     try {
