@@ -47,7 +47,7 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
   const takes = !graph || !graph.protection && graph.operations.every(({ kind }) => kind === 'mark-removal' || CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind));
   const read = (wording: string): readonly AskTapWish[] => { const wish = readTapWish(wording); return wish && (takes || !wish.takesOut) ? [{ ...wish, wording }] : []; };
   // The message as Ask read it, wish by wish.
-  const steps = readCreativeAssignmentCompoundStepsV1(sayWishesByPlaceV1(words) ?? words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
+  const steps = sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
   // Where nothing could be drafted, the first tap starts the draft, and the message is no longer Ask's brief after it.
   if (bare) return steps.length > 1 ? said : [];
   // Ask may keep a wish in other words than it was said in: "remove the candle" for "take the candle away".
@@ -98,10 +98,10 @@ export function useAskTap({ view, messages, ready, bare, drafted, settled, marke
     wish, asked: [...quiet, ...open.map(({ wording }) => wording)], missed: mine.missed,
     answer: place => {
       const { document } = useEditorStore.getState(), context = view.inputContext;
-      if (!document || !(bare ? view.actions.submit.enabled : context && view.actions.steer.enabled)) return false;
+      if (!document || !context && !bare) return false;
       setAskMarkedArea({ documentId: document.id, revision: document.revision, width: document.width, height: document.height }, place);
       set({ joining: { wording: wish.wording, revision: view.viewRevision, digest: view.currentDraft?.graphDigest }, missed: false, bare: bare || mine.bare });
-      if (emit(bare || !context ? { type: 'submit', text: wish.say, context: null } : { type: 'steer', text: wish.say, context }, { via: 'picked', label: wish.wording, then: true })) return true;
+      if (emit(context && view.actions.steer.enabled ? { type: 'steer', text: wish.say, context } : { type: 'submit', text: wish.say, context }, { via: 'picked', label: wish.wording, then: true })) return true;
       clearAskMarkedArea(document);
       set({ joining: null, missed: true });
       return false;

@@ -1168,7 +1168,7 @@ export function AskExperience(props: AskExperienceProps) {
     : wholePhotoRefusalStarters.length > 0 ? <div key="refusal-examples" role="group" aria-label={ASK_COPY.starters}
       data-ask-refusal-examples="true" className="flex flex-wrap gap-2">{wholePhotoRefusalStarters.map(starterButton)}</div> : null;
   // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
-  const retainedReplyLine = heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply ? null
+  const retainedReplyLine = heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply || asksToTap && view.reply?.kind === 'hint' ? null
     : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? subjectBackgroundFailure ?? editorToolsLine : unboundRefusal);
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is

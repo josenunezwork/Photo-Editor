@@ -31,7 +31,7 @@ function atItsPlace(step: string, { thing, say }: TapWish): string {
  * A message of several clear wishes of which at least one lacks only its place, said wish by wish: "it" is the photo
  * there, and no wish gets lost. Null where any part of it is less than clear.
  */
-export function sayWishesByPlaceV1(text: string): string | null {
+export function sayWishesByPlaceV1(text: string): readonly string[] | null {
   const { steps, unboundProtection, exclusion } = readCreativeAssignmentCompoundStepsV1(text.replace(/:\s+(?=\p{L})/gu, '. '));
   if (unboundProtection || exclusion || steps.length < 2) return null;
   const isServed = (step: string) => readSubjectBackgroundRequest(step, 'local') !== null;
@@ -40,5 +40,5 @@ export function sayWishesByPlaceV1(text: string): string | null {
   return own.map((step, at) => {
     const place = places[at];
     return !place ? step : place.takesOut ? `remove ${place.thing || 'this'}` : atItsPlace(step, place);
-  }).join(', ');
+  });
 }

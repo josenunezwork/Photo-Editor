@@ -109,7 +109,7 @@ export function resolveAskBackReferenceV1(typed: string, earlier: readonly strin
   const text = typed.replace(NOT_THE_OLD_COLOR, '$1'), only = onlyWishOfStoryV1(text);
   if (only) return draftsWhole(only) ? only : sayPlainly(only, earlier.length > 0) ?? only;
   const byPlace = sayWishesByPlaceV1(text);
-  if (byPlace) return byPlace;
+  if (byPlace) return byPlace.join(', ');
   // What Ask drafts whole as it stands needs nobody to say it more plainly: "brighter but not too bright" would lose its limit.
   if (draftsWhole(text)) return resolvePointingWords(text, earlier, options);
   // A sentence with reasons and asides is taken out of its wrapping first; in what is left, "it" and "that" are few.
