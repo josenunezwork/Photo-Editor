@@ -1328,7 +1328,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
-    // Asked with no step left: Ask's Keep is never one, and a look's Keep is one only until the project is left or reloaded.
+    // Asked with no step left: a Keep is a step only until the project is left or reloaded.
     undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : resultRunTargetIds.some(id => photoResolvedStates.get(id) === 'kept') ? PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });

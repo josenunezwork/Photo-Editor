@@ -303,7 +303,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
   undoWhileKeeping: 'Nothing undone: photos are still being kept or put back. Try again in a moment.',
   undoLimit: 'Older changes can no longer be undone.',
-  /** Cmd+Z after Keep on a look's results: the page's Undo never takes a Keep back, Review does. */
+  /** Cmd+Z when a look's Keep is no step any more: Review still takes it back. */
   undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',

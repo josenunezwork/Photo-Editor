@@ -11,13 +11,16 @@ import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges, newestProjectChange, projectStepRunning, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
+import { projectStepRunning } from '@/state/projectLongStep';
+import { clearProjectChanges, newestProjectChange, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
+import { stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { KEEP_UNDO_COPY } from '@/ui/projects/catalogue-flow/keepUndoStepCopy';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { AskSetKeepAllUndoAction } from './AskSetKeepAllUndoAction';
 import { ASK_SET_UNDO_ALL_COPY, askSetKeepAllSnapshot, readAskSetKeepBatch, recordAskSetKeepBatch } from './askSetKeepAllBatch';
+import { ASK_KEEP_STEP_COPY } from './askSetKeepStepCopy';
 import { askProjectConversationKey, readAskProjectConversation } from './host/askProjectConversations';
 import { useAskSetController } from './useAskSetController';
 
@@ -531,8 +534,47 @@ describe('One Undo for a whole Keep All', () => {
         ref.id === 'photo-2' ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'edited-since' } } : ref) })) })));
       let said = '';
       await act(async () => { said = await undoProjectGridChange(step); });
-      expect(said).toBe(`${KEEP_UNDO_COPY.undoneFor(5)} ${KEEP_UNDO_COPY.changedSince(['Photo 2'])}`);
+      expect(said).toBe(`${KEEP_UNDO_COPY.changedSince(['Photo 2'])} ${KEEP_UNDO_COPY.undoneFor(5)}`);
       expect(heads()).toEqual(['tile-1', 'edited-since', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(newest()).toBe(before);
+    });
+
+    it.each(['open', 'closed'] as const)('Stop while the set is %s leaves the rest of the Keep for the next Undo', async set => {
+      await installLibraryWrites({ onBeforeMutate: index => { if (index === 2) stopCatalogueKeepAll(SCOPE.id); } });
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      const step = newest()!;
+      if (set === 'closed') hook.unmount();
+      let said = '';
+      await act(async () => { said = await undoProjectGridChange(step); });
+      const back = heads().filter(head => !String(head).includes('-kept-')).length;
+      expect(back).toBeGreaterThan(0);
+      expect(back).toBeLessThan(6);
+      expect(said).toBe(KEEP_UNDO_COPY.stopped(back, 6));
+      expect(newest()).toBe(step);
+      await act(async () => { said = await undoProjectGridChange(step); });
+      expect(said).toBe(KEEP_UNDO_COPY.undone(6 - back));
+      expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
+      expect(newest()).toBe(before);
+    });
+
+    it('names a photo without a way back, leaves it, and takes back nothing older in its place', async () => {
+      await installLibraryWrites();
+      const { saveProjectEdit } = await import('@/ui/projects/saveProjectEdit');
+      const save = vi.mocked(saveProjectEdit).getMockImplementation()!;
+      // The version Undo would go back to was not kept.
+      vi.mocked(saveProjectEdit).mockImplementation(async (...args) => {
+        const saved = await save(...args);
+        return saved.id === 'photo-2' ? { ...saved, versions: [] } : saved;
+      });
+      const { hook } = mountController();
+      const before = await rate(1);
+      await draftAndKeepSix(hook);
+      let said = '';
+      await act(async () => { said = await undoProjectGridChange(newest()!); });
+      expect(said).toBe(`${KEEP_UNDO_COPY.refused(['Photo 2'], ASK_KEEP_STEP_COPY.noWayBack)} ${KEEP_UNDO_COPY.undoneFor(5)}`);
+      expect(heads()).toEqual(['tile-1', 'tile-2-kept-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
       expect(newest()).toBe(before);
     });
 

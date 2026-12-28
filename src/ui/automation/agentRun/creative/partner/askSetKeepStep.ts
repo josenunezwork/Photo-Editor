@@ -1,6 +1,7 @@
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { beginProjectStep, retireProjectChange } from '@/state/projectUndoStack';
+import { beginProjectStep } from '@/state/projectLongStep';
+import { retireProjectChange } from '@/state/projectUndoStack';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   askSetKeepAllSnapshot, subscribeAskSetKeepAll, subscribeAskSetKeepSettled,

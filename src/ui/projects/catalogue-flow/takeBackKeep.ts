@@ -40,10 +40,11 @@ export async function takeBackKeep({ project, kept, stillKept, undo }: KeepToTak
   try {
     const { restored, stopped, changed, refused } = await undo(here, signal, (done, total) => reportCatalogueKeepAll(project.id, done, total));
     const left = changed.length + refused.length;
+    // Names first: the status line is short and cuts the end.
     const said = !left && !stopped && !missing ? COPY.undone(restored) : [
-      stopped ? COPY.stopped(restored, here.size) : COPY.undoneFor(restored),
       ...(changed.length ? [COPY.changedSince(changed)] : []),
       ...[...new Set(refused.map(({ reason }) => reason))].map(reason => COPY.refused(refused.filter(entry => entry.reason === reason).map(({ title }) => title), reason)),
+      stopped ? COPY.stopped(restored, here.size) : COPY.undoneFor(restored),
     ].join(' ');
     return { status: 'done', restored, changedSince: left, missing, said, ...(stopped || refused.some(({ again }) => again) ? { staysNewest: true } : {}) };
   } finally {

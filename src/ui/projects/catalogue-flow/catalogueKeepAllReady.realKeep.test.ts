@@ -144,7 +144,7 @@ it('Undo of a Keep leaves a photo edited since alone and names it, and stays the
     expect(await states()).toEqual(['undone', 'kept', 'undone']);
     expect(newest()).toBe(step);
     answer('edited');
-    expect(await undoProjectGridChange(step)).toBe(`${KEEP_UNDO_COPY.undoneFor(0)} ${KEEP_UNDO_COPY.changedSince([title])}`);
+    expect(await undoProjectGridChange(step)).toBe(`${KEEP_UNDO_COPY.changedSince([title])} ${KEEP_UNDO_COPY.undoneFor(0)}`);
     expect(await states()).toEqual(['undone', 'kept', 'undone']);
     expect(newest()).toBeNull();
   } finally {

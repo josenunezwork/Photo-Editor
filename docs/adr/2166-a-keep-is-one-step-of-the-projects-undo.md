@@ -1,6 +1,6 @@
-# ADR draft — A Keep, a look's or Ask's, is one step of the project's Undo
+# ADR 2166 — A Keep, a look's or Ask's, is one step of the project's Undo
 
-Status: draft (lanes u5-keepundo2 and u5-keepundo3, 2026-12-28), decided by the round's coordinator under the owner's delegation.
+Status: accepted (lanes u5-keepundo2 and u5-keepundo3, 2026-12-28), decided by the round's coordinator under the owner's delegation.
 Replaces the rule of 2026-12-21, written in `src/state/projectUndoStack.ts` and one test, that a Keep never joins that order.
 
 ## Context

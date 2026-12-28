@@ -3,7 +3,8 @@ import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { beginProjectStep, retireProjectChange } from '@/state/projectUndoStack';
+import { beginProjectStep } from '@/state/projectLongStep';
+import { retireProjectChange } from '@/state/projectUndoStack';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectMethodKeepPorts, withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
