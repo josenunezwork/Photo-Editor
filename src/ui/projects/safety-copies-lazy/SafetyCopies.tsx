@@ -57,11 +57,11 @@ export function SafetyCopies() {
   const offered = !line && !closed && hasPhotos && (!supported || folder === null);
 
   return <>
-    {line ? <div className="flex flex-wrap items-center gap-x-2 px-1 pb-1 text-[12px] text-secondary" data-safety-copies-line={line.problem ? 'problem' : 'quiet'}>
+    {line ? <div className="flex flex-wrap items-center gap-x-2 px-4 pb-1 text-[12px] text-secondary" data-safety-copies-line={line.problem ? 'problem' : 'quiet'}>
       <button className="focus-ring min-h-6 rounded-inner text-left tabular-nums hover:text-primary" onClick={() => showSafetyCopies('folder')} type="button">{line.text}</button>
       {line.action ? <button className={BUTTON_GHOST} onClick={() => { void line.action?.run().catch(() => undefined); }} type="button">{line.action.label}</button> : null}
     </div> : null}
-    {offered ? <div className="flex flex-wrap items-center gap-2 px-1 pb-2 text-[12px] text-secondary" data-safety-copies-offer="true">
+    {offered ? <div className="flex flex-wrap items-center gap-2 px-4 pb-2 text-[12px] text-secondary" data-safety-copies-offer="true">
       <p className="min-w-0">{supported ? COPY.offer : COPY.reminder}</p>
       {supported ? <button className={BUTTON_SECONDARY} onClick={() => showSafetyCopies('folder')} type="button">{COPY.chooseFolder}</button> : null}
       <button className={BUTTON_GHOST} onClick={close} type="button">{supported ? COPY.notNow : COPY.gotIt}</button>

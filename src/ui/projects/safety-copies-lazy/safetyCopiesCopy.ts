@@ -37,14 +37,14 @@ export const SAFETY_COPIES_COPY = {
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
   progressLabel: 'Bringing projects back',
   progress: (name: string, project: number, projects: number, done: number, total: number) =>
-    `${name}, ${countNoun(total, 'photo')}: ${done.toString()} done. Project ${(project + 1).toString()} of ${projects.toString()}.`,
+    `${projects > 1 ? `Project ${(project + 1).toString()} of ${projects.toString()}, ` : ''}${name}: ${done.toString()} of ${countNoun(total, 'photo')}`,
   broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
   noneBroughtBack: 'No project could be brought back.',
   notAll: 'Not everything came back',
   projectFailed: 'This project could not be added.',
   keepHere: (folder: string) => `Keep copying changes into ${folder}?`,
   keepHereButton: 'Keep Copying',
-  readMe: `Safety copies of your ${APP_NAME} projects.
+  readMe: `Safety copies of projects from ${APP_NAME}.
 
 To bring them back, open ${APP_SHORT_NAME}, go to Projects, choose Storage, then Safety Copies, then Bring Back Projects, and pick this folder.
 

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { whenText } from '@/lib/shell/timeFormat';
+import { whenFragment, whenText } from '@/lib/shell/timeFormat';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -165,6 +165,6 @@ function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onTog
   const note = foundCopyNote(found);
   if (!found.copy) return <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-[12px] text-secondary"><span className="truncate">{found.id}</span><span className="shrink-0">{note}</span></div>;
   const { manifest, copiedAt } = found.copy;
-  return <Checkbox checked={on} description={[countNoun(found.photos, 'photo'), `Copied ${whenText(copiedAt)}`, note].filter(Boolean).join(' · ')}
+  return <Checkbox checked={on} description={[countNoun(found.photos, 'photo'), `Copied ${whenFragment(whenText(copiedAt))}`, note].filter(Boolean).join(' · ')}
     disabled={found.state === 'here'} label={manifest.project.name} onChange={onToggle} />;
 }
