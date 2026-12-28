@@ -10,7 +10,7 @@ import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_ENLARGEMENT_STEPS, HAND_BUILT_SIZES, handBuiltSettingsOf, type HandBuiltMethodSettings }
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_ENLARGEMENT_STEPS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_SIZES, handBuiltSettingsOf, type HandBuiltMethodSettings }
   from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { projectMethodFits, sameProjectMethodSize } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
@@ -113,8 +113,11 @@ export function fillMoreMargin(widening: MarginWidening): number | null {
   return null;
 }
 
-/** The largest size chip of the look's shape, no bigger than its size, on which every widened-for product fits at the original margin. */
-export function smallerSizeChoice(widening: MarginWidening, choices: readonly LookSizeChoice[]): { readonly choice: LookSizeChoice; readonly size: Size } | null {
+/**
+ * The largest size chip of the look's shape, no bigger than its size, on which every widened-for product fits at the original
+ * margin: at its own size, or enlarged by no more than `enlargement`.
+ */
+export function smallerSizeChoice(widening: MarginWidening, choices: readonly LookSizeChoice[], enlargement?: number): { readonly choice: LookSizeChoice; readonly size: Size } | null {
   let best = null as { readonly choice: LookSizeChoice; readonly size: Size } | null;
   for (const choice of choices) {
     if (choice === 'photos') continue;
@@ -122,7 +125,8 @@ export function smallerSizeChoice(widening: MarginWidening, choices: readonly Lo
     if (size.width > widening.size.width || size.height > widening.size.height || sameProjectMethodSize(size, widening.size)) continue;
     // Same shape only: a smaller size should not also turn square photos into portrait ones.
     if (Math.abs(size.width / size.height - widening.size.width / widening.size.height) > 0.01) continue;
-    if (!widening.framings.every(framing => projectMethodFits(framing, size, widening.from))) continue;
+    if (!widening.framings.every(framing => enlargement === undefined ? projectMethodFits(framing, size, widening.from)
+      : fitsWithin(framing, size, widening.from, enlargement))) continue;
     if (!best || size.width * size.height > best.size.width * best.size.height) best = { choice, size };
   }
   return best;
@@ -443,6 +447,19 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   // The reason stays while the look still has the widened margin and nothing is being tried.
   const lookMargin = chips.adjusted ? authoring.settings.margin : version ? handBuiltSettingsOf(version)?.margin : undefined;
   const marginWhy = ((): MarginWhy | null => {
+    // A size chosen here that no allowed margin fits: the same two ways on, or the card would only say that nothing came out.
+    const refused = trials.filter(trial => !previousTrials.includes(trial.refId)).flatMap(trial => trial.enlargementFraming ?? []);
+    if (chips.adjusted && chips.fresh && canAdjust && step.kind === 'stuck' && refused.length) {
+      const { settings } = authoring, size = settings.size ?? HAND_BUILT_DEFAULTS.size;
+      const tooLarge = { from: settings.margin, to: HAND_BUILT_MAX_MARGIN, size, framings: refused };
+      const margin = settings.maxEnlargement === FILL_MORE_ENLARGEMENT ? null : fillMoreMargin(tooLarge);
+      const smaller = smallerSizeChoice(tooLarge, chips.view.sizes, settings.maxEnlargement ?? HAND_BUILT_DEFAULTS.maxEnlargement);
+      return margin === null && !smaller ? null : {
+        percent: Math.round(settings.margin * 1000) / 10,
+        fillMore: margin === null ? null : () => { chips.revise({ ...settings, maxEnlargement: FILL_MORE_ENLARGEMENT, margin }, chips.view.size === 'photos'); },
+        smallerSize: smaller && { ...smaller, choose: () => { chips.revise({ ...settings, size: smaller.size }, false); } },
+      };
+    }
     if (!widening || step.kind === 'sizing-fix' || awaiting !== null || trialProgress !== null || chips.busy || committing) return null;
     if (lookMargin === undefined || Math.abs(lookMargin - widening.to) > 1e-6) return null;
     const percent = Math.round(widening.to * 1000) / 10;

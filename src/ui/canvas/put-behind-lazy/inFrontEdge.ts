@@ -1,5 +1,6 @@
 import { srgbToLinear } from '@/lib/color/color';
-import { settleStrands } from '@/lib/selection/strandEdge';
+import { keepStrands } from '@/lib/selection/softStrands';
+import { openGaps } from '@/lib/selection/strandEdge';
 
 /**
  * The outline of the thing that stands in front, read anew from the photo. What finds the thing gives a good shape with a
@@ -307,8 +308,14 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
   // The gaps between strands, and the ground that shows through them.
   const bytes = new Uint8Array(covered.length);
   for (let i = 0; i < covered.length; i += 1) bytes[i] = Math.round(covered[i]! * 255);
-  const strands = settleStrands(bytes, { width, height, data: rgb });
+  const strands = openGaps(bytes, { width, height, data: rgb });
   for (let i = 0; i < covered.length; i += 1) covered[i] = Math.min(covered[i]!, strands[i]! / 255);
+  await breathe();
+  // Single hairs, told on the whole photo: how fine a hair is goes by its size.
+  const drawn = new Uint8Array(mask.length);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) drawn[to] = Math.round(covered[i]! * 255);
+  const hair = keepStrands(drawn, photo);
+  if (hair !== drawn) for (let y = 0, i = 0; y < height; y += 1) for (let x = 0, to = (y + top) * fullWidth + left; x < width; x += 1, i += 1, to += 1) if (hair[to] !== drawn[to]) covered[i] = hair[to]! / 255;
   await breathe();
 
   const out = new Float32Array(mask.length);

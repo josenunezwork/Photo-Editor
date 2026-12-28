@@ -8,7 +8,7 @@ import { evenPoints, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath'
 import { ramp } from '@/lib/specks/mark';
 import type { HealRect } from '@/tools/paint/healRect';
 import { leastCableScore, USUAL_CABLE_CERTAINTY } from './cableCertainty';
-import { withWholeSides } from './cableSides';
+import { refineCableSides } from './cableSides';
 
 export type CableImage = HandPhoto;
 export type CablePoint = HandPoint;
@@ -39,7 +39,7 @@ interface RidgeField { readonly work: WorkImage; readonly nms: Float32Array; rea
 type RawGap = [number, number, boolean?];
 interface RawSegment { points: CablePoint[]; gaps: RawGap[]; sign: number; hw: number; meanResp: number; mean: readonly [number, number, number] }
 interface EndInfo { readonly pt: CablePoint; readonly dx: number; readonly dy: number }
-interface EvalCable { readonly find: CableFind; readonly angle: number; readonly mid: CablePoint; readonly straight: number; readonly bEnds: number; readonly medC: number; readonly pol: -1 | 0 | 1; readonly mean: readonly [number, number, number] }
+interface EvalCable { readonly find: CableFind; readonly angle: number; readonly mid: CablePoint; readonly straight: number; readonly bEnds: number; readonly medC: number; readonly pol: -1 | 0 | 1; readonly mean: readonly [number, number, number]; readonly sign?: number }
 
 function endTangent(pts: readonly CablePoint[], atEnd: 0 | 1): EndInfo {
   const n = pts.length, span = Math.min(n - 1, Math.max(2, Math.round(n * 0.14)), 12);
@@ -499,7 +499,7 @@ function refineGaps(image: CableImage, pts: CablePoint[], rawGaps: readonly RawG
   }), total).filter(([a, b]) => b - a >= minGap);
 }
 
-function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment, index: number): EvalCable | null {
+function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment, index: number): RefinedCandidate | null {
   const { width: W, height: H } = image, { shrink } = field.work, maxDim = Math.max(W, H), minLen = Math.max(40, maxDim * 0.05);
   const fullRough = seg.points.map((p) => ({ x: (p.x + 0.5) * shrink, y: (p.y + 0.5) * shrink }));
   if (polyLen(fullRough) < minLen * 0.78) return null;
@@ -510,6 +510,27 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   const sGap = workLen > 0 ? refinedLen / workLen : shrink, rawGaps: RawGap[] = seg.gaps.map(([a, b, lg]) => [a * sGap + prepended, b * sGap + prepended, lg]);
   const totGap = rawGaps.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
   if (rawGaps.length >= 5 || (rawGaps.length >= 4 && totGap > length * 0.14) || totGap > length * 0.32) return null;
+
+  const evalCable = scorePolyline(image, field, pts, rawGaps, estW, seg.sign, index);
+  if (evalCable) return { eval: evalCable, sign: seg.sign, ...refineCableSides(image, evalCable.find) };
+  // An interior pale round cable's single shaded rim fails initial scoring because its opposite rim looks like parallel clutter.
+  if (estW < 10) {
+    const outPts = calmLine(evenPoints(pts, Math.max(6, Math.min(24, length / 90)), false), false, 2);
+    const rough: CableFind = { id: `cable-${index}`, points: outPts, widths: outPts.map(() => estW), width: estW, length: Math.round(polyLen(outPts)), score: 0.4 };
+    const res = refineCableSides(image, rough);
+    if (res.paired) return { eval: null, sign: seg.sign, ...res };
+  }
+  return null;
+}
+
+function scorePolyline(
+  image: CableImage, field: RidgeField, pts: readonly CablePoint[], rawGaps: readonly RawGap[],
+  estW: number, segSign: number, index: number,
+  rescore?: { readonly paired: boolean; readonly gaps?: readonly (readonly [number, number])[] },
+): EvalCable | null {
+  const { width: W, height: H } = image, { shrink } = field.work, maxDim = Math.max(W, H), minLen = Math.max(40, maxDim * 0.05);
+  const length = polyLen(pts);
+  if (length < minLen) return null;
 
   const st = evenPoints(pts, Math.max(4, Math.round(length / 84)), false), n = st.length; if (n < 6) return null;
   const sDist = new Float64Array(n), nms = normalsOf(st);
@@ -522,16 +543,27 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   const half = Math.max(1.5, estW * 0.5), nearD = [0, 1, 2, 3, 4].map((k) => half + Math.max(3, estW * 0.45) + (Math.max(8, estW * 1.4) * k) / 4);
   // Allow edge scan to cross a 24 px shaded cable even when the peak contrast sits near one rim.
   const wideD = [0, 1, 2, 3, 4].map((k) => Math.max(22, Math.min(64, estW * 3.8 + 14)) * (0.55 + 0.2 * k)), pkSearch = Math.min(3, Math.max(1, Math.round(half * 0.5))), maxScan = Math.min(26, Math.ceil(estW * 1.4 + 4));
+  const rimScan = rescore?.paired ? Math.ceil(half) + 1 : 0;
 
   for (let i = 1; i < n - 1; i += 1) {
     if (rawGaps.some(([a, b]) => sDist[i]! >= a - 2 && sDist[i]! <= b + 2) || !fullLab(image, st[i]!.x, st[i]!.y)[3]) continue;
     valid += 1;
     const p = st[i]!, nm = nms[i]!, bl = sideLab(image, p.x, p.y, -nm.x, -nm.y, nearD), br = sideLab(image, p.x, p.y, nm.x, nm.y, nearD);
     if (bl[3] < 2 || br[3] < 2) continue;
-    let bL = 0, bA = 0, bB = 0, bC = -1, bOff = 0;
-    for (let o = -pkSearch; o <= pkSearch; o += 1) { const cp = fullLab(image, p.x + nm.x * o, p.y + nm.y * o); if (cp[3]) { const v = twoSided(cp[0], cp[1], cp[2], bl, br); if (v > bC) { bC = v; bL = cp[0]; bA = cp[1]; bB = cp[2]; bOff = o; } } }
+    let bL = 0, bA = 0, bB = 0, bC = -1, bOffL = 0, bOffR = 0;
+    for (let o = -pkSearch; o <= pkSearch; o += 1) { const cp = fullLab(image, p.x + nm.x * o, p.y + nm.y * o); if (cp[3]) { const v = twoSided(cp[0], cp[1], cp[2], bl, br); if (v > bC) { bC = v; bL = cp[0]; bA = cp[1]; bB = cp[2]; bOffL = o; bOffR = o; } } }
+    const bgM = [0.5 * (bl[0] + br[0]), 0.5 * (bl[1] + br[1]), 0.5 * (bl[2] + br[2])] as const;
+    if (rimScan > 0) {
+      // A pale round cable on a pale wall carries its signal in its two symmetric shaded rims inside [-half..+half].
+      let cL = -1, oL = 0, l0 = 0, l1 = 0, l2 = 0, cR = -1, oR = 0, r0 = 0, r1 = 0, r2 = 0;
+      for (let o = -rimScan; o <= 0; o += 1) { const cp = fullLab(image, p.x + nm.x * o, p.y + nm.y * o); if (cp[3]) { const v = twoSided(cp[0], cp[1], cp[2], bl, br); if (v > cL) { cL = v; oL = o; l0 = cp[0]; l1 = cp[1]; l2 = cp[2]; } } }
+      for (let o = 0; o <= rimScan; o += 1) { const cp = fullLab(image, p.x + nm.x * o, p.y + nm.y * o); if (cp[3]) { const v = twoSided(cp[0], cp[1], cp[2], bl, br); if (v > cR) { cR = v; oR = o; r0 = cp[0]; r1 = cp[1]; r2 = cp[2]; } } }
+      const sameRimPol = (l0 - bgM[0]) * (r0 - bgM[0]) + (l1 - bgM[1]) * (r1 - bgM[1]) + (l2 - bgM[2]) * (r2 - bgM[2]) > 0;
+      const rimC = sameRimPol ? Math.min(cL, cR) : -1;
+      if (rimC > bC) { bC = rimC; bL = 0.5 * (l0 + r0); bA = 0.5 * (l1 + r1); bB = 0.5 * (l2 + r2); bOffL = oL; bOffR = oR; }
+    }
     if (bC <= 0) { symA.push(2); wSymA.push(2); dipA.push(1); continue; }
-    const sym = Math.hypot(bl[0] - br[0], bl[1] - br[1], bl[2] - br[2]) / Math.max(1, bC), bgM = [0.5 * (bl[0] + br[0]), 0.5 * (bl[1] + br[1]), 0.5 * (bl[2] + br[2])] as const;
+    const sym = Math.hypot(bl[0] - br[0], bl[1] - br[1], bl[2] - br[2]) / Math.max(1, bC);
     symA.push(sym); cArr.push(bC); rcArr.push(bC / Math.max(45, bgM[0]));
 
     const wl = sideLab(image, p.x, p.y, -nm.x, -nm.y, wideD), wr = sideLab(image, p.x, p.y, nm.x, nm.y, wideD);
@@ -542,21 +574,21 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
     const dM = Math.hypot(bL - bgM[0], bA - bgM[1], bB - bgM[2]) || 1, u0 = (bL - bgM[0]) / dM, u1 = (bA - bgM[1]) / dM, u2 = (bB - bgM[2]) / dM;
     const edges: [number, number] = [0.5, 0.5], grads: [number, number] = [0, 0], opps: [number, number] = [0, 0];
     for (const si of [0, 1] as const) {
-      const dir = si === 0 ? -1 : 1; let prev = dM;
+      const dir = si === 0 ? -1 : 1, startOff = si === 0 ? bOffL : bOffR; let prev = dM;
       for (let d = 1; d <= maxScan; d += 1) {
-        const sp = fullLab(image, p.x + nm.x * (bOff + dir * d), p.y + nm.y * (bOff + dir * d)); if (!sp[3]) break;
+        const sp = fullLab(image, p.x + nm.x * (startOff + dir * d), p.y + nm.y * (startOff + dir * d)); if (!sp[3]) break;
         const proj = (sp[0] - bgM[0]) * u0 + (sp[1] - bgM[1]) * u1 + (sp[2] - bgM[2]) * u2;
         grads[si] = Math.max(grads[si], prev - proj);
         if (proj < dM * 0.42) { edges[si] = d - 1 + clamp01(prev > proj ? (prev - dM * 0.42) / (prev - proj) : 0.5); break; }
         prev = proj; edges[si] = d;
       }
       const bg = si === 0 ? bl : br;
-      for (let e = 1; e <= Math.max(3, Math.round((edges[0] + edges[1]) * 0.55)); e += 1) {
-        const sp = fullLab(image, p.x + nm.x * (bOff + dir * (edges[si] + e)), p.y + nm.y * (bOff + dir * (edges[si] + e)));
+      for (let e = 1; e <= Math.max(3, Math.round((edges[0] + edges[1] + bOffR - bOffL) * 0.55)); e += 1) {
+        const sp = fullLab(image, p.x + nm.x * (startOff + dir * (edges[si] + e)), p.y + nm.y * (startOff + dir * (edges[si] + e)));
         if (sp[3]) opps[si] = Math.max(opps[si], -((sp[0] - bg[0]) * u0 + (sp[1] - bg[1]) * u1 + (sp[2] - bg[2]) * u2));
       }
     }
-    const wHere = edges[0] + edges[1], dip = Math.max(Math.min(...opps) * 1.4, Math.max(...opps) * 0.72) / Math.max(1, dM);
+    const wHere = edges[0] + edges[1] + (bOffR - bOffL), dip = Math.max(Math.min(...opps) * 1.4, Math.max(...opps) * 0.72) / Math.max(1, dM);
     mW.push(wHere); eSymA.push(Math.min(...grads) / Math.max(...grads, 1)); dipA.push(dip);
 
     const wx = p.x / shrink, wy = p.y / shrink, clB = Math.max(2, (wHere * 0.5 + 3) / shrink), nOut = clB + Math.max(8, Math.min(28, (wHere * 3.5 + 18) / shrink)), wOut = clB + Math.max(24, Math.min(84, (wHere * 8 + 56) / shrink)), maxFwhm = Math.max(4.5, (wHere * 1.6 + 3) / shrink), nSt = Math.floor(wOut - clB) + 1;
@@ -573,7 +605,7 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
       }
       for (let k = 0; k < nSt; k += 1) {
         const v = pR[k]!;
-        if (v < Math.max(15, bC * 0.45) || (k > 0 && v <= pR[k - 1]!) || (k + 1 < nSt && v < pR[k + 1]!) || (seg.sign !== 2 && pS[k]! !== 2 && pS[k]! !== seg.sign)) continue;
+        if (v < Math.max(15, bC * 0.45) || (k > 0 && v <= pR[k - 1]!) || (k + 1 < nSt && v < pR[k + 1]!) || (segSign !== 2 && pS[k]! !== 2 && pS[k]! !== segSign)) continue;
         let lo = k, hi = k;
         while (lo > 0 && pR[lo - 1]! >= v * 0.5 && pR[lo - 1]! <= pR[lo]! * 1.02) lo -= 1;
         while (hi + 1 < nSt && pR[hi + 1]! >= v * 0.5 && pR[hi + 1]! <= pR[hi]! * 1.02) hi += 1;
@@ -644,7 +676,9 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   if (effCl > 0.34 || effBgP > 0.68 || medPk >= 5 || (!bundle && medSp >= 2) || (bEnds === 0 && (medPk >= 3 || medBgA > 0.68)) || (medES < 0.34 && bEnds === 0)) return null;
 
   const sW = 1 - ramp(medWide, 0.28, 0.8), sCl = (1 - ramp(effCl, 0.1, 0.34)) * (1 - 0.65 * ramp(effBgP, 0.28, 0.68));
-  let score = (0.15 * ramp(medC, 16, 52) + 0.15 * ramp(medRelC, 0.24, 0.52) + 0.16 * ramp(cleanFrac, 0.42, 0.85) + 0.12 * (1 - ramp(medSym, 0.22, 0.7))
+  const cTerm = rescore?.paired ? ramp(medC, 12, 34) : ramp(medC, 16, 52);
+  const rcTerm = rescore?.paired ? ramp(medRelC, 0.08, 0.22) : ramp(medRelC, 0.24, 0.52);
+  let score = (0.15 * cTerm + 0.15 * rcTerm + 0.16 * ramp(cleanFrac, 0.42, 0.85) + 0.12 * (1 - ramp(medSym, 0.22, 0.7))
     + 0.15 * sW + 0.06 * (1 - ramp(medDip, 0.3, 0.65)) + 0.05 * (1 - ramp(wMad, 0.22, 0.52)) + 0.04 * (1 - ramp(colSpr, 16, 48)) + 0.12 * ramp(aspect, 12, 36))
     * (0.35 + 0.65 * clamp01(sCl)) * (0.4 + 0.6 * (1 - ramp(medSh, 0.05, 0.18))) * (0.55 + 0.45 * sW)
     * (0.75 + 0.25 * (0.5 + 0.5 * ramp(strong / valid, 0.25, 0.72))) * (0.45 + 0.55 * ramp(medES, 0.3, 0.68)) * clamp01(1 - ramp(kinks, 0.5, 2.5) * 0.5 - ramp(turnD, 1.8, 3.2) * 0.3);
@@ -654,10 +688,17 @@ function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment
   score = clamp01(score); if (score < 0.18) return null;
 
   const lumD = mean[0] - (bgLs.length > 0 ? medianOf(bgLs) : mean[0]), pol: -1 | 0 | 1 = Math.abs(lumD) >= medC * 0.35 ? (lumD < 0 ? -1 : 1) : 0;
+  if (rescore) {
+    const rw = Math.round(estW * 10) / 10, gaps = rescore.gaps;
+    return {
+      find: { id: `cable-${index}`, points: pts, widths: pts.map(() => rw), width: rw, length: Math.round(length), score, ...(gaps && gaps.length > 0 ? { gaps } : {}) },
+      angle, mid: pts[pts.length >> 1]!, straight, bEnds, medC, pol, mean, sign: segSign,
+    };
+  }
   const outPts = calmLine(evenPoints(pts, Math.max(6, Math.min(24, length / 90)), false), false, 2), rw = Math.round(medW * 10) / 10, scale = polyLen(outPts) / length;
   const gaps = rawGaps.length > 0 ? refineGaps(image, outPts, rawGaps.map(([a, b, lg]): RawGap => [a * scale, b * scale, lg]), medW, medC, mean, shrink, pol) : [];
   const outLen = polyLen(outPts);
-  return { find: { id: `cable-${index}`, points: outPts, widths: outPts.map(() => rw), width: rw, length: Math.round(outLen), score, ...(gaps.length > 0 ? { gaps } : {}) }, angle, mid: outPts[outPts.length >> 1]!, straight, bEnds, medC, pol, mean };
+  return { find: { id: `cable-${index}`, points: outPts, widths: outPts.map(() => rw), width: rw, length: Math.round(outLen), score, ...(gaps.length > 0 ? { gaps } : {}) }, angle, mid: outPts[outPts.length >> 1]!, straight, bEnds, medC, pol, mean, sign: segSign };
 }
 
 function halfImage({ width: W, height: H, data: D }: CableImage): CableImage {
@@ -673,13 +714,75 @@ function halfImage({ width: W, height: H, data: D }: CableImage): CableImage {
   return { width: w, height: h, data: out };
 }
 
+interface RefinedCandidate { readonly eval: EvalCable | null; readonly sign: number; readonly find: CableFind; readonly paired: boolean; readonly trimmed: boolean }
+
+/** Join a paired pale cable with its collinear continuation across a wall-brightness flip (e.g. dark-rim half meeting bright-body half). */
+function joinPairedContinuations(items: readonly RefinedCandidate[]): RefinedCandidate[] {
+  const active: (RefinedCandidate | null)[] = [...items];
+  for (let round = 0; round < active.length; round += 1) {
+    let bestGap = Infinity, best: { i: number; j: number; eI: 0 | 1; eJ: 0 | 1 } | null = null;
+    for (let i = 0; i < active.length; i += 1) {
+      const a = active[i]; if (!a) continue;
+      for (let j = i + 1; j < active.length; j += 1) {
+        const b = active[j]; if (!b || (!a.paired && !b.paired)) continue;
+        const maxW = Math.max(a.find.width, b.find.width), minW = Math.min(a.find.width, b.find.width);
+        if (maxW > 24.5 || maxW / Math.max(1, minW) > 1.65) continue;
+        const limit = Math.max(40, maxW * 3);
+        for (const eI of [0, 1] as const) for (const eJ of [0, 1] as const) {
+          const ti = endTangent(a.find.points, eI), tj = endTangent(b.find.points, eJ);
+          const gx = tj.pt.x - ti.pt.x, gy = tj.pt.y - ti.pt.y, gap = Math.hypot(gx, gy);
+          if (gap > limit) continue;
+          const dirOk = gap < 2 ? ti.dx * -tj.dx + ti.dy * -tj.dy >= 0.92 : (ti.dx * gx + ti.dy * gy) / gap >= 0.92 && -(tj.dx * gx + tj.dy * gy) / gap >= 0.92 && ti.dx * -tj.dx + ti.dy * -tj.dy >= 0.9;
+          if (dirOk && gap < bestGap) { bestGap = gap; best = { i, j, eI, eJ }; }
+        }
+      }
+    }
+    if (!best) break;
+    const { i, j, eI, eJ } = best, a = active[i]!, b = active[j]!;
+    const ptsI = eI === 1 ? [...a.find.points] : [...a.find.points].reverse();
+    const ptsJ = eJ === 0 ? [...b.find.points] : [...b.find.points].reverse();
+    const lenI = polyLen(ptsI), lenJ = polyLen(ptsJ), bridgeLen = Math.hypot(ptsJ[0]!.x - ptsI.at(-1)!.x, ptsJ[0]!.y - ptsI.at(-1)!.y);
+    const revG = (gs: readonly (readonly [number, number])[] | undefined, L: number): [number, number][] =>
+      (gs ?? []).slice().reverse().map(([u, v]) => [Math.max(0, L - v), Math.max(0, L - u)]);
+    const gapsI = eI === 1 ? (a.find.gaps ?? []).map(([u, v]): [number, number] => [u, v]) : revG(a.find.gaps, lenI);
+    const gapsJ = (eJ === 0 ? (b.find.gaps ?? []).map(([u, v]): [number, number] => [u, v]) : revG(b.find.gaps, lenJ))
+      .map(([u, v]): [number, number] => [u + lenI + bridgeLen, v + lenI + bridgeLen]);
+    const pts = [...ptsI, ...ptsJ], gaps = [...gapsI, ...gapsJ], w = Math.max(a.find.width, b.find.width);
+    active[i] = {
+      eval: a.eval ?? b.eval,
+      sign: a.sign,
+      find: { ...a.find, points: pts, width: w, widths: pts.map(() => w), length: Math.round(polyLen(pts)), ...(gaps.length > 0 ? { gaps } : {}) },
+      paired: true,
+      trimmed: true,
+    };
+    active[j] = null;
+  }
+  return active.filter((x): x is RefinedCandidate => x !== null);
+}
+
 function evaluatePass(image: CableImage): EvalCable[] {
   const field = buildRidgeField(image), { w, h } = field.work;
   const shortlist = traceAndBridge(field).filter((s) => polyLen(s.points) >= Math.max(w, h) * 0.036).sort((a, b) => polyLen(b.points) * b.meanResp ** 2 - polyLen(a.points) * a.meanResp ** 2).slice(0, 48);
-  return shortlist.map((s, i) => evaluateCandidate(image, field, s, i)).filter((r): r is EvalCable => r !== null).map((r) => {
-    const find = withWholeSides(image, r.find);
-    return { ...r, find, mid: find.points[find.points.length >> 1]! };
+  const refined = shortlist
+    .map((s, i) => evaluateCandidate(image, field, s, i))
+    .filter((r): r is RefinedCandidate => r !== null);
+  const out: EvalCable[] = [];
+  joinPairedContinuations(refined).forEach((item, idx) => {
+    if (!item.paired && !item.trimmed && item.eval) {
+      out.push({ ...item.eval, find: item.find, mid: item.find.points[item.find.points.length >> 1]! });
+      return;
+    }
+    const rawGaps: RawGap[] = (item.find.gaps ?? []).map(([a, b]) => [a, b]);
+    const rescored = scorePolyline(image, field, item.find.points, rawGaps, item.find.width, item.sign, idx, { paired: item.paired, gaps: item.find.gaps });
+    if (!rescored) return;
+    // Trimming an end cleans up overshoot but must not promote a low-confidence false line above its pre-trim score.
+    if (!item.paired && item.eval && rescored.find.score > item.eval.find.score) {
+      out.push({ ...rescored, find: { ...rescored.find, score: item.eval.find.score } });
+    } else {
+      out.push(rescored);
+    }
   });
+  return out;
 }
 
 function scaleEval(c: EvalCable, maxW: number, maxH: number): EvalCable {

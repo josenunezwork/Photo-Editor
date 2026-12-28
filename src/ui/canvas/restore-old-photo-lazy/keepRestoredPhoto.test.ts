@@ -36,6 +36,7 @@ function makeOldPhoto(options: { readonly withAngle?: boolean } = {}): OldPhoto 
     faults: withAngle
       ? [{ id: 'angle', isSure: true }, { id: 'contrast', isSure: true }]
       : [{ id: 'contrast', isSure: true }],
+    isDoubtful: false,
     dust: [],
     lines: [],
     faintLines: [], torn: [], stainRims: [],

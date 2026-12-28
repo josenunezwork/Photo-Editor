@@ -47,11 +47,11 @@ export async function restorePhoto(values: Readonly<Record<RestoreFaultId, numbe
   const notFound = RESTORE_FAULTS.filter((id) => values[id] > 0 && !faults.some((fault) => fault.id === id));
   const details = { repaired: taken.map(said), left: left.map(said), notFound };
   if (!taken.length) {
-    const names = left.map(({ id }) => RESTORE_NAMES[id]).join(', ');
-    const reason = !left.length ? COPY.noneNeeded
+    const names = left.map(({ id }) => RESTORE_NAMES[id]).join(', '), none = old.isDoubtful ? COPY.noneSure : COPY.noneNeeded;
+    const reason = !left.length ? none
       : left.some(({ id, isSure }) => isSure && !hasRepairFor(old, id)) ? `Found, but there is not enough nearby photo to fill it: ${names}.`
         : left.some(({ isSure }) => isSure) ? `Found and left alone, because their values are 0 or false: ${names}.`
-          : `${COPY.noneNeeded} These may belong to it: ${names}. Run it again with unsure true to repair them too.`;
+          : `${none} These may belong to it: ${names}. Run it again with unsure true to repair them too.`;
     return { kind: 'nothing', found: faults.length, reason, details };
   }
   // The window's switch for a print at an angle has no strength; keeping goes by the switch alone.

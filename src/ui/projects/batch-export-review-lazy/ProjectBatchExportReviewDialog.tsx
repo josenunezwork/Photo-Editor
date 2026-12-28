@@ -1671,7 +1671,8 @@ export function ProjectBatchExportReviewDialog({
               <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-template-names="true">
                 <span className={META_CLASS}>{COPY.template.firstNames}</span>
                 <ul className="grid gap-0.5" role="list">
-                  {previewNames.slice(0, 3).map(entry => (
+                  {/* Two sizes are named in their own folders, so the names shown are the first size's, as it will write them. */}
+                  {(twoSizes && severalPlan?.runs[0]?.names || previewNames).slice(0, 3).map(entry => (
                     <li className="break-words font-medium text-primary" key={entry.id}>{entry.fileName}</li>
                   ))}
                 </ul>

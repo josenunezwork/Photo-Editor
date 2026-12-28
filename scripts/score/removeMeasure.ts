@@ -19,6 +19,8 @@ export interface Faults {
   readonly texture: number;
   /** The share of the hole made of pieces that show three times or more. */
   readonly repeated: number;
+  /** Share of the photo (in percent) in the largest patch outside the mark that moved more than 12 levels. */
+  readonly outside: number;
 }
 
 interface Plane { readonly w: number; readonly h: number; readonly data: Float32Array }
@@ -108,7 +110,7 @@ function missing(marked: Uint8Array, own: Edges, other: Edges, inside: Uint8Arra
 }
 
 /** `hole` is what the person marked, a byte for every pixel of the photo; `box` lies around it. */
-export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, box: Box): Faults {
+export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, box: Box, checkOutside = false): Faults {
   const pad = Math.round(16 + 0.3 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
   const view: Box = { x0: Math.max(0, box.x0 - pad), y0: Math.max(0, box.y0 - pad), x1: Math.min(truth.width, box.x1 + pad), y1: Math.min(truth.height, box.y1 + pad) };
   let pixels = 0;
@@ -161,7 +163,45 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
     light: Math.max(0, at(offs, 0.95) - varies), scrap: Math.max(0, at(offs, 0.997) - 1.5 * varies), left: at(beside, 0.985), seam: at(steps, 0.85),
     broken: lost.all < 0.25 * size ? 0 : lost.gone / lost.all, invented: added.gone / Math.max(1, size),
     texture: middle, repeated: repeatedShare(is[0]!, was[0]!, inside),
+    outside: checkOutside ? outsidePatchPercent(truth, result, hole) : 0,
   };
+}
+
+/** Largest 8-connected patch outside `hole` whose pixels moved by more than 12 levels, in percent of the photo. */
+function outsidePatchPercent(truth: HandPhoto, result: HandPhoto, hole: Uint8Array): number {
+  const { width: w, height: h, data: td } = truth, rd = result.data, total = w * h;
+  const moved = new Uint8Array(total);
+  let any = 0;
+  for (let p = 0; p < total; p += 1) {
+    if (hole[p]) continue;
+    const q = p * 4;
+    if (rd[q] === td[q] && rd[q + 1] === td[q + 1] && rd[q + 2] === td[q + 2]) continue;
+    if (Math.abs(rd[q]! - td[q]!) > 12 || Math.abs(rd[q + 1]! - td[q + 1]!) > 12 || Math.abs(rd[q + 2]! - td[q + 2]!) > 12) {
+      moved[p] = 1;
+      any += 1;
+    }
+  }
+  if (any === 0) return 0;
+  const queue = new Int32Array(any);
+  let largest = 0;
+  for (let start = 0; start < total; start += 1) {
+    if (!moved[start]) continue;
+    let head = 0, tail = 0;
+    moved[start] = 0;
+    queue[tail++] = start;
+    while (head < tail) {
+      const cur = queue[head++]!, x = cur % w, y = (cur - x) / w;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const np = ny * w + nx;
+        if (moved[np]) { moved[np] = 0; queue[tail++] = np; }
+      }
+    }
+    if (tail > largest) largest = tail;
+  }
+  return (100 * largest) / total;
 }
 
 /** Pieces with something to see in them that show three times or more in the result, and did not in the truth. */

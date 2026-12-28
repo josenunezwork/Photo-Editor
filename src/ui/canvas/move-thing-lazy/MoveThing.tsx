@@ -24,6 +24,7 @@ const COPY = {
   nothing: 'Nothing stands out there. Press the middle of it, or select it with the Lasso first.',
   outside: 'Press inside the photo.',
   failed: 'It could not be taken off this photo.',
+  part: 'Only a part of it was found. Draw round it with the Lasso, then try again.',
   done: 'It is on its own layer now. Drag it where you want it.',
   touchUp: ' The place behind may need a touch-up. Try the Healing Brush.',
 } as const;
@@ -48,7 +49,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
     const lifted = mark && await liftThing(here, mark, guessed, signal).catch(() => null);
     if (signal.aborted && !lifted) return;
     lifting.current = false;
-    if (!lifted) { setHint(COPY.failed); return; }
+    if (!lifted) { setHint(mark && guessed ? COPY.part : COPY.failed); return; }
     close();
     useEditorStore.getState().setActiveTool('move');
     const message = COPY.done + (guessed || lifted.hardPlace ? COPY.touchUp : ''), [shown, other] = lifted.ways;

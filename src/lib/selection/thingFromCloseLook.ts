@@ -3,9 +3,12 @@
 // first answer drawn along the photo's edges and the thing by color and edge, is taken place by place, where it ends in
 // the sharper line. They only ever add: what the close look has and they lack belonged to the thing nearly every time.
 
-import { groundOf } from './thingFromTwoLooks';
+import type { ObjectOutline } from './objectMark';
+import { groundOf } from './finderHoles';
 
-interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; /** The longer side of the photo, where this is only a part of one. */ readonly long?: number }
+/** A part of a photo, in its pixels. */
+export interface PhotoPart { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 
 /** Smaller places than this share of the photo are left as they are. */
 const LEAST = 3e-5;
@@ -17,8 +20,10 @@ const PLAIN = 0.7;
 const IN_SHADOW = 0.2;
 /** Least of the line round such a place that it must share with the thing: the wheel behind a person hangs on by a few cells. */
 const TOUCHES = 0.1;
-/** Least of a gap's rim that color and edge must have as well: elsewhere they leave it open only because they do not know that part. */
-const ROUND = 0.3;
+/** A hole all round of at least this share of the thing is one whatever it shows: the wood of a bangle colors the light on the table in its opening. The windows of a paper bag are smaller. */
+const OPENING = 0.06;
+/** A gap of more cells than this reaches further than the ground beside the thing is looked for. */
+const LARGE = 96 * 96;
 /** How much sharper the redrawn line must be to take something away: a thin cord is lost more easily than found. */
 const TAKES_AWAY = 1.5;
 /** Longest side at which a step in color is read from one pixel to the next but one; on a larger photo it is read further apart. */
@@ -26,8 +31,8 @@ const STEP_EDGE = 1500;
 
 type Step = (i: number, side: number) => number;
 /** The step in color across the line between a cell and the next one on that side. */
-function stepIn({ data, height, width }: Photo): Step {
-  const n = width * height * 4, off = Math.max(1, Math.round(Math.max(width, height) / STEP_EDGE));
+function stepIn({ data, height, long, width }: Photo): Step {
+  const n = width * height * 4, off = Math.max(1, Math.round((long ?? Math.max(width, height)) / STEP_EDGE));
   return (i, side) => {
     const a = (i - side * off) * 4, b = (i + side * (off + 1)) * 4;
     return a < 0 || b < 0 || a >= n || b >= n ? 0 : Math.hypot(data[a]! - data[b]!, data[a + 1]! - data[b + 1]!, data[a + 2]! - data[b + 2]!);
@@ -58,13 +63,16 @@ function linesOf(cells: readonly number[], now: Uint8Array, other: Uint8Array, w
 
 const GAP = 3;
 
-/** The three looks are 0 to 255 at the photo's own size, `width` by `height`; `small` is the photo made smaller, where they are held against each other. */
-export function thingFromCloseLook(close: Uint8Array, drawn: Uint8Array, own: Uint8Array | null, width: number, height: number, small: Photo): Uint8Array {
+/** Which look the thing is taken from at each cell of the small photo, 0 being the close one, and where the thing then is. */
+export interface TakenLooks { readonly who: Uint8Array; readonly on: Uint8Array }
+
+/** Each look lies on a grid of its own over the whole photo; `small` is the photo made smaller, where they are held against each other. */
+export function takeLooks(close: ObjectOutline, drawn: ObjectOutline, own: ObjectOutline | null, small: Photo): TakenLooks {
   const { height: h, width: w } = small, n = w * h, least = n * LEAST, step = stepIn(small), sides = [-1, 1, -w, w];
-  const grid = (mask: Uint8Array): Uint8Array => Uint8Array.from({ length: n }, (_, i) => Number(i >= w && i < n - w && i % w > 0 && i % w < w - 1 && mask[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128));
+  const grid = ({ alpha, height, width }: ObjectOutline): Uint8Array => Uint8Array.from({ length: n }, (_, i) => Number(i >= w && i < n - w && i % w > 0 && i % w < w - 1 && alpha[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128));
   const now = grid(close), byDrawing = grid(drawn), byColor = own && grid(own), says = new Uint8Array(n);
-  let line = 0, steps = 0;
-  now.forEach((on, i) => { if (on) for (const side of sides) if (!now[i + side]) { line += 1; steps += step(i, side); } });
+  let area = 0, line = 0, steps = 0;
+  now.forEach((on, i) => { area += on; if (on) for (const side of sides) if (!now[i + side]) { line += 1; steps += step(i, side); } });
   const mean = steps / Math.max(1, line);
   const add = (look: Uint8Array, who: number, belongs: (lines: ReturnType<typeof linesOf>, cells: readonly number[]) => boolean): void => {
     const taken: number[][] = [];
@@ -76,30 +84,54 @@ export function thingFromCloseLook(close: Uint8Array, drawn: Uint8Array, own: Ui
   };
   const mostly = (cells: readonly number[], is: (i: number) => boolean): boolean => cells.filter(is).length * 2 >= cells.length;
   add(byDrawing, 1, ({ innerStep, outer, outerStep }) => outer > 0 && outerStep >= innerStep * SHARPER);
+  const isOutside = (i: number): boolean => !now[i] && !byDrawing[i] && !byColor?.[i], isGround = groundOf(small, isOutside, 2);
+  const isOpening = (cells: readonly number[]): boolean => cells.length >= area * OPENING || mostly(cells, isGround);
+  // A hole all round that the first answer does not have, and that does not show the ground, is none: the berries on a plate.
+  add(byDrawing, 1, ({ outer }, cells) => !outer && !isOpening(cells));
   if (byColor) {
-    const isOutside = (i: number): boolean => !now[i] && !byColor[i], isGround = groundOf(small, isOutside, 2), isShade = groundOf(small, isOutside, undefined, IN_SHADOW);
+    const isShade = groundOf(small, isOutside, undefined, IN_SHADOW);
     // A hole that neither of the others has, and that does not show the ground, is none.
-    add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (!outer || outerStep >= innerStep * BOTH) && !mostly(cells, isGround));
+    add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (outer ? outerStep >= innerStep * BOTH && !mostly(cells, isGround) : !isOpening(cells)));
     add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isShade));
-    // The other way round, a gap that color and edge leave open in what they have of the thing stays open where it shows the ground and has a plain edge: the loop at a shoe's heel.
-    const shows = new Uint8Array(n), rest = now.slice();
-    for (const cells of placesBetween(now, byColor, w, least)) if (!byColor[cells[0]!]) for (const i of cells) if (isGround(i)) shows[i] = 1;
-    shows.forEach((on, i) => { if (on) rest[i] = 0; });
-    for (const gap of placesBetween(rest, now, w, least)) {
-      const lines = linesOf(gap, rest, now, w, step);
-      let rim = 0, known = 0;
-      for (const i of gap) for (const side of sides) if (rest[i + side]) { rim += 1; known += byColor[i + side]!; }
-      if (!lines.outer && lines.innerStep >= mean * PLAIN && known >= rim * ROUND) for (const i of gap) says[i] = GAP;
+    // The other way round, a large gap that color and edge leave open, as in a mug's handle, stays open where it shows the ground: small ones are found by `openToGround`.
+    const anyGround = groundOf(small, isOutside);
+    for (const cells of placesBetween(now, byColor, w, least)) {
+      if (byColor[cells[0]!] || cells.length <= LARGE || !mostly(cells, anyGround)) continue;
+      const lines = linesOf(cells, now, byColor, w, step);
+      if (!lines.outer && lines.innerStep >= mean * PLAIN) for (const i of cells) says[i] = GAP;
     }
   }
   // A place reaches one cell further than it was seen to: its rim lies between the cells.
-  const reach = says.slice(), out = close.slice();
-  for (let i = w; i < n - w; i += 1) if (!says[i]) for (const side of sides) if (says[i + side] && says[i + side] !== GAP) reach[i] = says[i + side]!;
-  for (let y = 0, i = 0; y < height; y += 1) {
-    const row = Math.floor((y + 0.5) * h / height) * w;
-    for (let x = 0; x < width; x += 1, i += 1) {
-      const who = reach[row + Math.floor((x + 0.5) * w / width)]!;
-      if (who) out[i] = who === GAP ? own![i]! : Math.max(out[i]!, (who === 1 ? drawn : own!)[i]!);
+  const who = says.slice();
+  for (let i = w; i < n - w; i += 1) {
+    if (!says[i]) for (const side of sides) if (says[i + side] && says[i + side] !== GAP) who[i] = says[i + side]!;
+    if (says[i] === GAP) now[i] = 0;
+  }
+  return { who, on: now };
+}
+
+/** What a look tells of a part of the photo of `width` by `height`, at the photo's own size. */
+export function lookIn({ alpha, height: h, width: w }: ObjectOutline, part: PhotoPart, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(part.w * part.h), columns = Float64Array.from({ length: part.w }, (_, x) => Math.max(0, Math.min(w - 1.001, (x + part.x + 0.5) * w / width - 0.5)));
+  for (let y = 0, i = 0; y < part.h; y += 1) {
+    const gy = Math.max(0, Math.min(h - 1.001, (y + part.y + 0.5) * h / height - 0.5)), iy = Math.floor(gy), fy = gy - iy;
+    for (let x = 0; x < part.w; x += 1, i += 1) {
+      const gx = columns[x]!, ix = Math.floor(gx), fx = gx - ix, at = iy * w + ix, a = alpha[at]!, b = alpha[at + 1]!, c = alpha[at + w]!, d = alpha[at + w + 1]!;
+      // Most of a mask is flat.
+      out[i] = a === b && a === c && a === d ? a : Math.round((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);
+    }
+  }
+  return out;
+}
+
+/** The thing in that part, each place from the look it was taken from. */
+export function thingIn(part: PhotoPart, { who }: TakenLooks, small: Photo, close: ObjectOutline, drawn: ObjectOutline, own: ObjectOutline | null, width: number, height: number): Uint8Array {
+  const out = lookIn(close, part, width, height), byDrawing = who.includes(1) ? lookIn(drawn, part, width, height) : out, byColor = own && who.some(v => v > 1) ? lookIn(own, part, width, height) : out;
+  for (let y = 0, i = 0; y < part.h; y += 1) {
+    const row = Math.floor((y + part.y + 0.5) * small.height / height) * small.width;
+    for (let x = 0; x < part.w; x += 1, i += 1) {
+      const from = who[row + Math.floor((x + part.x + 0.5) * small.width / width)]!;
+      if (from) out[i] = from === GAP ? byColor[i]! : Math.max(out[i]!, (from === 1 ? byDrawing : byColor)[i]!);
     }
   }
   return out;

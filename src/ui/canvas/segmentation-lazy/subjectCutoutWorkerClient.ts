@@ -8,6 +8,7 @@ import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout
 import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
+import type { PhotoPart } from '@/lib/selection/thingFromCloseLook';
 import type {
   SubjectObjectCutoutResolveInput,
   SubjectObjectCutoutResolveResult,
@@ -20,8 +21,13 @@ import {
 import type { PointObjectJobInput, PointObjectJobResult, PointObjectSample } from './pointObjectWorkerJob';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
-/** What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline` by the object finder, to be held against what the click tells, or only drawn for the wait (`draft`); or both looks at it as drawn, `marked` by the finder and `own`, to be made one. `close` is the finder's second look from close by, 0 to 255 on a grid of its own. */
-export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline; readonly draft?: true; readonly close?: ObjectOutline } | { readonly marked: Uint8Array; readonly own: Uint8Array | null; readonly close?: ObjectOutline };
+/**
+ * What is known of a thing before it is looked for: the `ring` drawn round it, 1 inside at the preview's size; its `outline`
+ * by the object finder, drawn for the wait and for the join; or the looks at it, to be made one (`joinLooks`), each 0 to 255
+ * on a grid of its own over the whole photo.
+ */
+export type ToldThing = { readonly ring: Uint8Array } | { readonly outline: ObjectOutline }
+  | { readonly marked: ObjectOutline; readonly own: ObjectOutline | null; readonly close: ObjectOutline; readonly isDrawn?: true };
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
@@ -35,6 +41,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean; told?: ToldThing }
   | { kind: 'edge'; job: CutoutEdgeJob }
+  | { kind: 'strands'; mask: Uint8Array; photo: PointObjectSample }
   | { kind: 'resolve-object-cutout'; payload: SubjectObjectCutoutResolveInput }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
@@ -49,13 +56,14 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
+  | { ok: true; kind: 'strands'; mask: Uint8Array }
   | { ok: true; kind: 'resolve-object-cutout'; result: SubjectObjectCutoutResolveResult }
   | ({ ok: true; kind: 'finish-ask' } & SubjectFinishAsk)
   | { ok: false; error: string }
 );
 
-/** What a last look in the worker wants of the page, which alone has the photo and its GPU: `seed` fitted at full size, or, without one, the photo at its own size. */
-export interface SubjectFinishAsk { readonly ask: number; readonly seed: Uint8Array | null; readonly width: number; readonly height: number }
+/** What a last look in the worker wants of the page, which alone has the photo and its GPU: `seed` fitted at full size, or, without one, the photo at its own size, all of it or a `part`. */
+export interface SubjectFinishAsk { readonly ask: number; readonly seed: Uint8Array | null; readonly width: number; readonly height: number; readonly part?: PhotoPart }
 export interface SubjectFinishAnswer { readonly kind: 'finish-answer'; readonly ask: number; readonly photo: PointObjectSample | null; readonly alpha: Uint8Array | null }
 
 /**
@@ -276,9 +284,9 @@ function transferableSample(sample: PointObjectPhoto): PointObjectSample {
 }
 
 /** Answers from the page: the photo as it lies there, or an outline fitted to it on the GPU. What it cannot give is null. */
-function answerFrom({ full, refine }: SubjectFinishPorts) {
-  return async ({ ask, height, seed, width }: SubjectFinishAsk): Promise<{ answer: SubjectFinishAnswer; transfer: Transferable[] }> => {
-    const alpha = seed && await refine(seed, { width, height }).catch(() => null), read = seed ? null : await full().catch(() => null), photo = read && transferableSample(read);
+function answerFrom({ full, part: readPart, refine }: SubjectFinishPorts) {
+  return async ({ ask, height, part, seed, width }: SubjectFinishAsk): Promise<{ answer: SubjectFinishAnswer; transfer: Transferable[] }> => {
+    const alpha = seed && await refine(seed, { width, height }).catch(() => null), read = seed ? null : await (part ? readPart?.(part) ?? Promise.resolve(null) : full()).catch(() => null), photo = read && transferableSample(read);
     return { answer: { kind: 'finish-answer', ask, photo, alpha }, transfer: photo ? [photo.data.buffer] : [] };
   };
 }
@@ -365,6 +373,15 @@ export function runCutoutEdgeWorker({ kept, photo, ...rest }: CutoutEdgeJob): Pr
     transfer: mask ? [pixels.data.buffer, mask.data.buffer] : [pixels.data.buffer],
   }), new AbortController().signal, (data, resolve, reject) => {
     if (data.ok && 'kind' in data && data.kind === 'edge') resolve(data.tiles);
+    else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
+  });
+}
+
+/** `keepStrands` in the worker. The photo's pixels go there for good; the mask is copied, so that the caller has it still if this fails. */
+export function runStrandsWorker(mask: Uint8Array, photo: PointObjectSample, signal: AbortSignal): Promise<Uint8Array> {
+  const pixels = transferableSample(photo);
+  return post<Uint8Array>(cutoutLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'strands', mask, photo: pixels }, transfer: [pixels.data.buffer] }), signal, (data, resolve, reject) => {
+    if (data.ok && 'kind' in data && data.kind === 'strands') resolve(data.mask);
     else reject(new Error(data.ok ? 'subject-cutout-unavailable' : data.error));
   });
 }

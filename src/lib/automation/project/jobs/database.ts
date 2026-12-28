@@ -1650,7 +1650,7 @@ export class AutomationJobsDatabase {
   async updateReviewedMethodFailure(
     jobId: string,
     ordinal: number,
-    override: ProjectMethodReviewOverride,
+    override: ProjectMethodReviewOverride | 'shown-outline',
     expectedFailureJson: string,
     nextFailureJson: string,
     nextReason: string,

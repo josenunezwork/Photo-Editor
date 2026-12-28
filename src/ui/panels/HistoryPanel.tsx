@@ -1,5 +1,5 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
-import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, documentRedoEndedSnapshot, isDocumentRedoEnded, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft, visibleDocumentRedoStack } from '@/lib/shell/canvasDraftUndo';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -431,14 +431,21 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const recordingElsewhereTab = recordedSession && recordedSession.documentId !== documentId && recordingTabId
     ? labeledDocumentTabs(actions?.documentTabs ?? []).find((tab) => tab.id === recordingTabId) ?? null
     : null;
+  const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
+  // Hide future redo steps whose Redo ended when the person edited a reopened draft, without mutating History.
+  const visibleHistory = useMemo(() => {
+    void endedRedoVersion;
+    const redoStack = visibleDocumentRedoStack(history.redoStack);
+    return redoStack === history.redoStack ? history : { ...history, redoStack };
+  }, [endedRedoVersion, history]);
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
-  const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [
+  const entries = useMemo(() => (hasDocument ? historyTimelineEntries(visibleHistory) : []), [
     // Timeline content reads only document presence plus history; using the
     // boolean keeps same-document revision objects from reminting the array.
     hasDocument,
-    history,
+    visibleHistory,
   ]);
   // Stamping is a side effect, so it runs after commit, never while rendering; a bump re-renders the rows
   // once so they pick up the label of the step that was just stamped.
@@ -446,7 +453,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   useEffect(() => {
     if (stampHistoryCommands(entries, Date.now())) setStampTick((tick) => tick + 1);
   }, [entries]);
-  const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
+  const hasHistoryCommands = visibleHistory.undoStack.length > 0 || visibleHistory.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const clearHistoryWorkflow = useHistoryClearWorkflow();
   const saveSteps = useSaveSteps();
@@ -559,7 +566,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const currentEntry = entries.find((entry) => entry.index === currentIndex);
   const undoneShown = filteredEntries.some((entry) => entry.index > currentIndex);
   const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
-  const stats = useMemo(() => historyTimelineStats(history), [history]);
+  const stats = useMemo(() => historyTimelineStats(visibleHistory), [visibleHistory]);
   const kindFilterCounts = useMemo(
     () => new Map(HISTORY_KIND_FILTERS.map((filter) => [filter.icon, historyKindFilterCount(entries, filter.icon)])),
     [entries],
@@ -576,7 +583,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const draftRedo = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftRedoLabel);
   const undoMeta = draftUndo !== null ? historyDraftActionMeta('undo', draftUndo) : historyPanelActionMeta('undo', history, hasDocument);
   const redoMeta = draftRedo !== null ? historyDraftActionMeta('redo', draftRedo) : historyPanelActionMeta('redo', history, hasDocument);
-  const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
+  const clearMeta = historyPanelActionMeta('clear', visibleHistory, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
   const copySummaryDisabled = !hasDocument;
   const clearDisabled = !hasDocument || !hasHistoryCommands;
@@ -591,7 +598,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
   const recipeRecorderTooltip = history.undoStack.length > 0
     ? SAVE_STEPS_READY_HINT
-    : history.redoStack.length > 0
+    : visibleHistory.redoStack.length > 0
       ? SAVE_STEPS_REDO_FIRST_HINT
       : SAVE_STEPS_EDIT_FIRST_HINT;
   const createBookmarkRefusal = !hasDocument || entries.length === 1 ? HISTORY_BOOKMARK_EDIT_FIRST_HINT
@@ -855,6 +862,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   textDraftRef.current = textDraft;
   const returnToRow = timelineReturn.jump;
   const jumpToRow = useCallback((index: number) => {
+    const liveHistory = useEditorStore.getState().history;
+    const liveCurrent = currentHistoryIndex(liveHistory);
+    if (index > liveCurrent) {
+      const stepsForward = index - liveCurrent;
+      for (let step = 1; step <= stepsForward; step += 1) {
+        if (isDocumentRedoEnded(liveHistory.redoStack[liveHistory.redoStack.length - step])) return;
+      }
+    }
     textDraftRef.current.runEdit(() => returnToRow(index));
   }, [returnToRow]);
   usePressLeavesKeysToPhoto(historyTimelineRef);

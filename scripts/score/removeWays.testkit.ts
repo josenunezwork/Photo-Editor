@@ -71,7 +71,7 @@ async function byAsk({ damaged }: Scene, hole: Uint8Array, words: string): Promi
   const { width, height } = damaged, request = readMarkRemovalRequest(words, { markedArea: true });
   if (!request?.supported) return { photo: null, how: `Ask does not take “${words}” for a removal on the device` };
   const area = hole.map((v) => v * 255), source = { width, height, rgba: bytes(damaged).slice() };
-  const lifted = prepareMarkRemovalPatch(source, request, area), patch = lifted ?? (request.red || request.corner ? null : await fillMarkedAreaV1({ width, height, data: bytes(damaged) }, area, signal, fillWorker));
+  const lifted = prepareMarkRemovalPatch(source, request, area), patch = lifted ?? (request.red || request.corner ? null : await fillMarkedAreaV1({ width, height, data: bytes(damaged) }, area, signal, undefined, fillWorker));
   if (!patch) return { photo: null, how: 'Ask found nothing to take out' };
   const photo = { ...damaged, data: damaged.data.slice() };
   layPatch(photo, { rect: { x: patch.x, y: patch.y, w: patch.width, h: patch.height }, data: new Uint8ClampedArray(renderMarkRemovalPatch(patch, MARK_REMOVAL_INITIAL_PERMILLE)) });

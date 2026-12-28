@@ -10,7 +10,7 @@ import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencySto
 import { matchSet } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMatch';
 import { measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 
-export type LightReason = 'far-from-the-set' | 'no-plain-backdrop' | 'another-backdrop' | 'limited-by-policy';
+export type LightReason = 'far-from-the-set' | 'no-plain-backdrop' | 'another-backdrop' | 'limited-by-policy' | 'would-wash-out';
 export interface PhotoLight { readonly operations: readonly Operation[]; readonly look: LightReason | null }
 
 /** Half a stop, or a cast as strong as a room lamp's: past this a person looks at the photo once. */

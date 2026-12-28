@@ -6,7 +6,7 @@ const CELLS = 128;
  * The strongest shadow in and beside each cell, so that no shadow is taken for product where the mask follows it more
  * finely than the grid. Null where there is none. Apart from the map's reader: only the on-demand cutout makes one.
  */
-export function floorShadowParams(width: number, height: number, shadow: Uint8Array): FloorShadowParams | null {
+export function floorShadowParams(width: number, height: number, shadow: Uint8Array): Required<Omit<FloorShadowParams, 'strands'>> | null {
   const cell = Math.max(2, Math.round(Math.min(width, height) / CELLS), Math.ceil(Math.max(width, height) / (FLOOR_SHADOW_LONGEST - 4)));
   const columns = Math.ceil(width / cell), rows = Math.ceil(height / cell), most = new Uint8Array(columns * rows);
   let left = columns, right = -1, top = rows, bottom = -1;

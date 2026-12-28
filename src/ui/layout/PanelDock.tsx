@@ -17,6 +17,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -27,6 +28,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { activeLayerOf } from '@/model/Layer';
+import { documentRedoEndedSnapshot, subscribeCanvasDraftUndo, visibleDocumentRedoStack } from '@/lib/shell/canvasDraftUndo';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
@@ -205,9 +207,9 @@ export function PanelDock({
   const historyUndoCount = useEditorStore(
     (state) => state.history.undoStack.length,
   );
-  const historyRedoCount = useEditorStore(
-    (state) => state.history.redoStack.length,
-  );
+  const historyRedoStack = useEditorStore((state) => state.history.redoStack);
+  const endedRedoVersion = useSyncExternalStore(subscribeCanvasDraftUndo, documentRedoEndedSnapshot);
+  const historyRedoCount = endedRedoVersion >= 0 ? visibleDocumentRedoStack(historyRedoStack).length : 0;
   const historyMemoryPercentLabel = useEditorStore(historyMemoryPercentLabelOf);
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.

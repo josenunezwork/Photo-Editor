@@ -1,3 +1,5 @@
+import { rememberedParameter } from './rememberedGlState';
+
 /** Handles whose owner deleted them. Asking WebGL instead (`isTexture`) would wait for the graphics card. */
 const deletedHandles = new WeakSet<WebGLTexture | WebGLFramebuffer>();
 
@@ -5,8 +7,13 @@ export function noteDeletedHandle(handle: WebGLTexture | WebGLFramebuffer): void
   deletedHandles.add(handle);
 }
 
+/** Whether a handle can still be used. A lost context is the caller's to ask about: nothing here outlives one. */
+export function isLiveHandle(handle: WebGLTexture | WebGLFramebuffer): boolean {
+  return !deletedHandles.has(handle);
+}
+
 function unlessDeleted<T extends WebGLTexture | WebGLFramebuffer>(handle: T | null): T | null {
-  return handle && deletedHandles.has(handle) ? null : handle;
+  return handle && !isLiveHandle(handle) ? null : handle;
 }
 
 /**
@@ -24,7 +31,7 @@ export function keepGlState<T>(gl: WebGL2RenderingContext, operation: () => T): 
   const texture0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
   if (activeTexture !== gl.TEXTURE0) gl.activeTexture(activeTexture);
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const scissor = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
   try {
     return operation();

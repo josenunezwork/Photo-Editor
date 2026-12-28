@@ -1,3 +1,4 @@
+import { isLineLeft } from './lineLeft';
 import { describe, expect, it } from 'vitest';
 import { applyHandStrokeAdjustment } from './adjustEntry';
 import { readHandPlan } from './contract';
@@ -95,5 +96,14 @@ describe('hand meter, risk crops, ignoredFields, and adjustEntry', () => {
     expect('entry' in on && on.entry.strength === 1 && on.needsReplay).toBe(true);
     const redo = applyHandStrokeAdjustment(entry, { replace: { seen: { box: [0, 0, 100, 100], size: [50, 50] }, strokes: [{ tool: 'lighten', area: true, amount: 0.3, path: [[5, 5], [40, 5], [40, 40]] }] } });
     expect('entry' in redo && redo.entry.stroke.tool === 'lighten' && redo.entry.seen?.size[0] === 50).toBe(true);
+  });
+
+  it('knows that a cable still lies there when only one of its loops was healed', () => {
+    const draw = (rows: readonly number[]) => { const data = new Uint8ClampedArray(200 * 200 * 4).fill(40); for (const y of rows) for (let x = 20; x < 180; x += 1) for (let t = -1; t <= 1; t += 1) data.set([220, 215, 205, 255], ((y + t) * 200 + x) * 4); return { width: 200, height: 200, data }; };
+    const line = (y: number) => Array.from({ length: 17 }, (_, i) => ({ x: 20 + i * 9.5, y: y + 0.5, press: 1 })), healed = { tool: 'heal' as const, path: line(100), area: false };
+    const place = (y: number) => ({ outline: line(y), soft: 0, score: 1 });
+    expect(isLineLeft(draw([100, 106]), draw([106]), healed, [place(106)])).toBe(true);
+    expect(isLineLeft(draw([100, 180]), draw([180]), healed, [place(180)])).toBe(false);
+    expect(isLineLeft(draw([100]), draw([]), healed, [place(104)])).toBe(false);
   });
 });

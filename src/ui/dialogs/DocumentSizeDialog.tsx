@@ -29,6 +29,8 @@ const PRESETS: readonly DocumentSizePreset[] = [
   { dpi: 72, height: 500, label: 'Banner', width: 1500 },
   HD,
   { dpi: 300, height: 1200, label: 'Postcard', width: 1800 },
+  { dpi: 300, height: 2100, label: 'Card 5×7', width: 1500 },
+  { dpi: 300, height: 2480, label: 'A5', width: 1748 },
   LETTER,
   { dpi: 300, height: 3508, label: 'A4', width: 2480 },
 ];
@@ -212,11 +214,11 @@ export function DocumentSizeDialog({
         ) : null}
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             {PRESETS.map((preset) => (
               <SizeTile
                 active={presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined)}
-                detail={dimensionText(preset.width, preset.height)}
+                detail={`${preset.width.toString()} × ${preset.height.toString()}`}
                 height={preset.height}
                 key={preset.label}
                 label={preset.label}

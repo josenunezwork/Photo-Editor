@@ -193,7 +193,7 @@ function timers() {
     get size() { return pending.size; },
   };
 }
-const photo = { width: 4, height: 2, rgba: new Uint8Array(32).fill(128) };
+const photo = { width: 4, height: 2, rgba: new Uint8Array(32).fill(128) }, other = { ...photo, rgba: new Uint8Array(32).fill(90) };
 const output = { width: 40, height: 20 };
 
 describe('the object selector runtime', () => {
@@ -324,7 +324,7 @@ describe('the object selector runtime', () => {
     // Asked once per resident photo; a new photo asks again.
     await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
     expect(readSource).toHaveBeenCalledTimes(1);
-    await runtime.encode('photo-b', photo);
+    await runtime.encode('photo-b', other);
     await runtime.decode('photo-b', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
     expect(readSource).toHaveBeenCalledTimes(2);
   });
@@ -401,6 +401,18 @@ describe('the object selector runtime', () => {
     expect(lite.module.loadAndCompile.mock.calls.map(call => call[1].accelerator)).toEqual(['webgpu', 'webgpu']);
   });
 
+  it('keeps a photo that comes again with the same pixels under another name, and answers to both', async () => {
+    const lite = fakeLiteRt();
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: fakeMath(), wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo:1', photo);
+    expect(await runtime.encode('photo:2', { ...photo, rgba: photo.rgba.slice() })).toEqual({ encodeMs: 0, reused: true });
+    await runtime.decode('photo:1', [{ x: 1, y: 1 }], 'click', output);
+    await runtime.decode('photo:2', [{ x: 1, y: 1 }], 'click', output);
+    await runtime.encode('photo:3', other);
+    expect(runtime.stats.encodes).toBe(2);
+    expect(promptUnavailableReason(await runtime.decode('photo:1', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('not-encoded');
+  });
+
   it('keeps models and embeddings when a request is cancelled', async () => {
     const lite = fakeLiteRt();
     const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: fakeMath(), wasmUrl: 'litert-wasm/' });
@@ -423,7 +435,7 @@ describe('the object selector runtime', () => {
     expect(promptUnavailableReason(await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('not-encoded');
     expect(lite.module.loadAndCompile).not.toHaveBeenCalled();
     await runtime.encode('photo-a', photo);
-    await runtime.encode('photo-b', photo);
+    await runtime.encode('photo-b', other);
     expect(lite.deleted.filter(name => ['embedding', 'feat1', 'feat0'].includes(name)).sort()).toEqual(['embedding', 'feat0', 'feat1']);
     expect(promptUnavailableReason(await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('not-encoded');
     await runtime.decode('photo-b', [{ x: 1, y: 1 }], 'click', output);
@@ -456,7 +468,7 @@ describe('the object selector runtime', () => {
     const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: fakeMath(), wasmUrl: 'litert-wasm/' });
     await runtime.encode('photo-a', photo);
     expect(promptUnavailableReason(await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('invalid-output');
-    expect(promptUnavailableReason(await runtime.encode('photo-b', photo).catch(e => e))).toBe('invalid-output');
+    expect(promptUnavailableReason(await runtime.encode('photo-b', other).catch(e => e))).toBe('invalid-output');
   });
 
   it('answers no-object when no decoded candidate is an object at the mark', async () => {

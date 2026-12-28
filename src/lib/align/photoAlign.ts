@@ -10,10 +10,13 @@ import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import {
-  blur5, extractAlignFeatures, fitHomographyDlt, gradientMagData, isSaneHomography, matchFeaturePair,
-  multiplyHomography, refineHomographyLm, rescaleHomography, rgbaToWorkingGray, sampleGrayBilinear,
-  type FeatureSet, type GrayFloatImage,
+  blur5, extractAlignFeatures, fitHomographyDlt, gradientMagData, IDENTITY_HOMOGRAPHY, isSaneHomography,
+  matchFeaturePair, maxCornerDisplacement, multiplyHomography, refineHomographyLm, rescaleHomography,
+  rgbaToWorkingGray, sampleGrayBilinear, type FeatureSet, type GrayFloatImage,
 } from './featureMatch';
+import { alignFocusStackChained } from './focusStackAlign';
+
+export { IDENTITY_HOMOGRAPHY, maxCornerDisplacement };
 
 export interface PairAlignmentResult {
   readonly aligned: boolean; readonly forwardH: Homography; readonly backwardH: Homography;
@@ -27,18 +30,6 @@ export interface ManualPointPair { readonly refX: number; readonly refY: number;
 export type ManualAlignmentResult =
   | { readonly ok: true; readonly forwardH: Homography; readonly backwardH: Homography; readonly model: 'similarity' | 'affine' | 'perspective' }
   | { readonly ok: false; readonly reason: string };
-
-export const IDENTITY_HOMOGRAPHY: Homography = Object.freeze([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-
-export function maxCornerDisplacement(H: Homography, width: number, height: number): number {
-  let maxD = 0;
-  for (const c of [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }]) {
-    const p = applyHomography(H, c);
-    if (!p) return Infinity;
-    maxD = Math.max(maxD, Math.hypot(p.x - c.x, p.y - c.y));
-  }
-  return maxD;
-}
 
 interface Patch { refD: Float32Array; rw: number; rh: number; rx0: number; ry0: number; srcD: Float32Array; sw: number; sh: number; sx0: number; sy0: number; gain: number; bias: number }
 
@@ -380,10 +371,14 @@ export function alignPhotoStack(
   images: readonly RgbaImage[],
   opts: {
     readonly referenceIndex?: number;
+    readonly chainAdjacent?: boolean;
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   } = {},
 ) {
+  if (opts.chainAdjacent) {
+    return alignFocusStackChained(images, warpRgbaHomography, opts);
+  }
   const refIdx = opts.referenceIndex ?? 0, ref = images[refIdx]!;
   if (Math.min(ref.width, ref.height) < 64) {
     return { referenceIndex: refIdx, images, alignedCount: Math.max(0, images.length - 1), unalignedIndices: [] as number[] };
@@ -429,8 +424,11 @@ export function alignForPhotographicMerge(
 ): PhotographicMergeAlignment {
   let referenceIndex = 0;
   let sharpnessScores: number[] | undefined;
+  const chainAdjacent = kind === 'focus-stack';
   if (kind === 'exposure-fusion') {
     referenceIndex = pickMiddleExposureIndex(images);
+  } else if (kind === 'focus-stack') {
+    referenceIndex = images.length >> 1;
   } else if (kind === 'less-noise') {
     sharpnessScores = images.map((img) => frameSharpnessScore(img));
     for (let i = 1; i < sharpnessScores.length; i += 1) {
@@ -439,6 +437,7 @@ export function alignForPhotographicMerge(
   }
   const aligned = alignPhotoStack(images, {
     referenceIndex,
+    chainAdjacent,
     onProgress: opts.onProgress,
     releaseInput: opts.releaseInput,
   });

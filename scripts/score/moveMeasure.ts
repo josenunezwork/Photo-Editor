@@ -34,6 +34,10 @@ export interface MoveFaults {
   readonly pale: number;
   /** Unintended change outside both A and B (levels). */
   readonly outside: number;
+  /** Lifted and left on its own place: the furthest any channel of any pixel lies off the photo (levels). */
+  readonly putBack: number;
+  /** Step across the old outline or the border of the old shade, more than the ground has there itself (levels). */
+  readonly oldStep: number;
 }
 
 /**
@@ -55,7 +59,37 @@ export const MOVE_BAR: { readonly [K in keyof MoveFaults]: number } = {
   shadeErr: 13,
   pale: 15,
   outside: 8,
+  putBack: 2,
+  oldStep: 3,
 };
+
+/** The two conditions that came with splitting the photo into ground and shadow; without them the counts compare with older ones. */
+export const SPLIT_FAULTS: readonly (keyof MoveFaults)[] = ['putBack', 'oldStep'];
+
+/** The furthest any channel of `now` lies off `before`. */
+export function furthestOff(before: Uint8ClampedArray, now: Uint8ClampedArray): number {
+  let most = 0;
+  for (let i = 0; i < before.length; i += 1) if (i % 4 !== 3) most = Math.max(most, Math.abs(before[i]! - now[i]!));
+  return most;
+}
+
+/** Steps of light across the border of `place` (1 inside), each the mean over a short piece of it, `was` taken off: 95th of 100. */
+function stepAcross(place: Uint8Array, skip: Uint8Array, was: Plane, is: Plane): number {
+  const { w, h } = was, near = 2, wide = 12, pieces = new Map<string, { off: number; n: number }>();
+  for (let y = 6; y < h - 6; y += 1) for (let x = 6; x < w - 6; x += 1) {
+    const p = y * w + x;
+    if (!place[p]) continue;
+    for (const [side, step] of [['l', -1], ['r', 1], ['t', -w], ['f', w]] as const) {
+      if (place[p + step]) continue;
+      const within = p - near * step, beyond = p + (near + 1) * step;
+      if (skip[within] || skip[beyond] || !place[within] || place[beyond]) continue;
+      const key = `${side}${Math.floor(y / wide)}|${Math.floor(x / wide)}`, piece = pieces.get(key) ?? { off: 0, n: 0 };
+      piece.off += is.data[within]! - is.data[beyond]! - (was.data[within]! - was.data[beyond]!); piece.n += 1;
+      pieces.set(key, piece);
+    }
+  }
+  return quantile([...pieces.values()].filter(({ n }) => n >= 5).map(({ off, n }) => Math.abs(off / n)), 0.95);
+}
 
 export function moveComplaints(faults: MoveFaults, bar: { readonly [K in keyof MoveFaults]: number } = MOVE_BAR): (keyof MoveFaults)[] {
   return (Object.keys(bar) as (keyof MoveFaults)[]).filter((key) => Math.abs(faults[key]) > bar[key]);
@@ -148,9 +182,10 @@ export interface MeasureInput {
   readonly shadowA: Float32Array;
   readonly thingB: Float32Array;
   readonly shadowB: Float32Array;
+  readonly putBack: number;
 }
 
-export function measureMove({ union, ground, truthB, result, thingA, shadowA, thingB, shadowB }: MeasureInput): MoveFaults {
+export function measureMove({ putBack, union, ground, truthB, result, thingA, shadowA, thingB, shadowB }: MeasureInput): MoveFaults {
   const W = union.x1 - union.x0, H = union.y1 - union.y0, N = W * H;
   let thingAPixels = 0, thingBPixels = 0;
   for (let i = 0; i < N; i += 1) {
@@ -190,6 +225,13 @@ export function measureMove({ union, ground, truthB, result, thingA, shadowA, th
   const oldPlace = Math.max(0, quantile(oldOffs, 0.95) - varies);
   const oldScrap = Math.max(0, quantile(oldOffs, 0.997) - 1.5 * varies);
   const outside = quantile(outOffs, 0.99);
+
+  const outlineA = new Uint8Array(w * h), shadeA = new Uint8Array(w * h), standsB = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const p = y * w + x, fi = (y * f + (f >> 1)) * W + (x * f + (f >> 1));
+    outlineA[p] = Number(thingA[fi]! > 0.5); shadeA[p] = Number(thingA[fi]! > 0.5 || shadowA[fi]! > 0.06); standsB[p] = Number(thingB[fi]! > 0.02 || shadowB[fi]! > 0.02);
+  }
+  const fine = [blurred(was[0], 1), blurred(is[0], 1)] as const, oldStep = Math.max(stepAcross(outlineA, standsB, ...fine), stepAcross(shadeA, standsB, ...fine));
 
   // Seam step along the border of oldOnly (excluding any edge that touches B).
   const bMaskSmall = new Uint8Array(w * h);
@@ -355,5 +397,5 @@ export function measureMove({ union, ground, truthB, result, thingA, shadowA, th
   const shadeErr = quantile(shadeErrs, 0.95);
   const pale = quantile(paleOffs, 0.9985);
 
-  return { oldPlace, oldScrap, oldSeam, grain, missing, edge, shadeMiss, shadeErr, pale, outside };
+  return { oldPlace, oldScrap, oldSeam, grain, missing, edge, shadeMiss, shadeErr, pale, outside, putBack, oldStep };
 }

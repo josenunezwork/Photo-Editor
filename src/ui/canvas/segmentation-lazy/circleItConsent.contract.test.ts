@@ -222,6 +222,25 @@ describe('clause 3 — the invariant, driven', () => {
     expect(data[5 * 8 + 5]).toBe(0);
   });
 
+  it('keeps the corner of a found thing that reaches just over the ring', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    const photo = LIVE_SOURCE();
+    // The ring ends at 5; the thing reaches from 1 to 6.
+    const thing = Uint8Array.from({ length: 64 }, (_, i) => (i % 8 >= 1 && i % 8 <= 6 && i >= 8 && i < 56 ? 255 : 0));
+    const createRuntime = () => ({ initialize: async () => ({ backend: 'wasm' }), segmentSelectionSet: async () => [], dispose: () => undefined }) as unknown as LocalSegmentationRuntime;
+    render(createElement(CircleItCandidateHost, {
+      ...props, onAccept, createRuntime, sourceNow: () => photo, findThing: async () => thing,
+      captureSource: () => ({ ...photo, rgba: new Uint8Array(8 * 8 * 4), rgbaWidth: 8, rgbaHeight: 8 }),
+    }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await waitFor(() => expect(screen.getByRole('radio', { checked: true })).toHaveProperty('value', 'thing'));
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    expect(onAccept.mock.calls[0]![0].data[5 * 8 + 5]).toBeGreaterThan(0.9);
+  });
+
   it('reports no match when background covers the whole ring with no subject inside it', async () => {
     const user = userEvent.setup();
     const photo = LIVE_SOURCE();

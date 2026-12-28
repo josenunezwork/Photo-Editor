@@ -41,6 +41,8 @@ export interface WholeThingInput {
   readonly rgba: ArrayLike<number>;
   /** The mark, non-zero inside. */
   readonly mark: Uint8Array;
+  /** Where the whole thing is known to lie, non-zero inside: nothing is asked elsewhere, as on a wall in the sofa's color. */
+  readonly within?: Uint8Array;
   /** The finder's piece at the middle of a cell, non-zero inside, or null for none (the backdrop, or no answer). */
   readonly ask: (x: number, y: number) => Promise<Uint8Array | null>;
 }
@@ -143,11 +145,11 @@ function nextPlace(whole: Uint8Array, open: Uint8Array, width: number, height: n
 
 /** The whole thing `mark` is a part of, or null when the finder sees no larger one. */
 export async function wholeThing(input: WholeThingInput): Promise<WholeThing | null> {
-  const { width, height, mark, ask } = input, n = width * height, first = areaOf(mark), frame = edgesOf(mark, width, height);
+  const { width, height, mark, within, ask } = input, n = width * height, first = areaOf(mark), frame = edgesOf(mark, width, height);
   // Nothing marked, or a wall or a floor: there is no thing to complete.
   if (!first || first > MAX_COVERAGE * n || countBits(frame) > 2) return null;
   const { bins, share } = colorsOf(input), whole = Uint8Array.from(mark, (v) => (v ? 1 : 0)), open = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (!whole[i] && share.get(bins[i]!)! >= COLOR_SHARE) open[i] = 1;
+  for (let i = 0; i < n; i++) if (!whole[i] && (!within || within[i]) && share.get(bins[i]!)! >= COLOR_SHARE) open[i] = 1;
   const places: { x: number; y: number }[] = [];
   for (let asks = 0; asks < WHOLE_THING_MAX_ASKS; asks++) {
     const place = nextPlace(whole, open, width, height, MIN_GROWTH * first);

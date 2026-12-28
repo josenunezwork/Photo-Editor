@@ -60,7 +60,7 @@ describe('preview-publishing drag commit wiring', () => {
       /const ownedAfter = claimDragPreviewForCommit\(move\.before\);\s*if \(ownedAfter\)/,
     );
     // The same preview, with the selection's outline carried along.
-    expect(source).toMatch(/commitDocumentChange\([^;]+move\.before,\s*withCarriedSelection\(move\.before, ownedAfter, [^;]+\);/);
+    expect(source).toMatch(/commitLayerDrag\([^;]+move\.before,\s*withCarriedSelection\(move\.before, ownedAfter, [^;]+\);/);
   });
 
   it('restores cancelled transforms only while the gesture still owns live state', () => {

@@ -4,14 +4,13 @@
  */
 
 import { alignForPhotographicMerge, frameSharpnessScore } from '@/lib/align/photoAlign';
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { LESS_NOISE_MAX_INPUTS, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { labelComponents } from './connectedComponents';
 import { fuseExposures } from './exposureFusion';
 import { focusStack } from './focusStack';
-import { assertMergeInputs, maxFilter3x3, MergeInputError } from './imagePyramid';
+import { assertMergeInputs, linToSrgbByte, maxFilter3x3, MergeInputError, SRGB_TO_LIN } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
 
 export const TAKE_PEOPLE_AWAY_MIN_INPUTS = 3;
@@ -20,9 +19,6 @@ export const LESS_NOISE_MIN_INPUTS = 4;
 export interface ContestedRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly fraction: number; readonly place: string }
 export interface RemoveMovingResult { readonly image: RgbaImage; readonly contestedFraction: number; readonly contestedRegions: readonly ContestedRegion[]; readonly notice: string | null }
 
-const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, v) => srgbToLinearChannel(v / 255));
-const LIN_SIZE = 4096;
-const LIN_TO_SRGB = Uint8Array.from({ length: LIN_SIZE + 1 }, (_, i) => Math.round(linearToSrgbChannel(i / LIN_SIZE) * 255));
 const clampByte = (v: number) => (v <= 0 ? 0 : v >= 255 ? 255 : (v + 0.5) | 0);
 
 export function buildExposureEqualizationLuts(
@@ -420,9 +416,9 @@ export function stackDenoise(
       }
       if (sW <= 0) continue;
       const inv = 1 / sW;
-      out[p] = LIN_TO_SRGB[Math.max(0, Math.min(LIN_SIZE, (sR * inv * LIN_SIZE + 0.5) | 0))]!;
-      out[p + 1] = LIN_TO_SRGB[Math.max(0, Math.min(LIN_SIZE, (sG * inv * LIN_SIZE + 0.5) | 0))]!;
-      out[p + 2] = LIN_TO_SRGB[Math.max(0, Math.min(LIN_SIZE, (sB * inv * LIN_SIZE + 0.5) | 0))]!;
+      out[p] = linToSrgbByte(sR * inv);
+      out[p + 1] = linToSrgbByte(sG * inv);
+      out[p + 2] = linToSrgbByte(sB * inv);
       out[p + 3] = Math.min(255, (sA * inv + 0.5) | 0);
     }
   }

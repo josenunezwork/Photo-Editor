@@ -105,7 +105,7 @@ vi.mock('./first-row/useSetAside', () => ({
   useSetAside: ({ project: holder, photoOf }: { project: LibraryProject; photoOf: (id: string) => LibraryDocumentRef | undefined }) => {
     const refs = [...mocks.aside].flatMap(id => { const ref = photoOf(id); return ref ? [ref] : []; });
     void holder;
-    return { refs, ids: mocks.aside, count: mocks.aside.size, putBack: () => undefined,
+    return { refs, ids: mocks.aside, inEveryRun: mocks.aside, count: mocks.aside.size, putBack: () => undefined,
       setAside: (ref: LibraryDocumentRef) => { mocks.setAsideCalls.push(ref.id); return true; },
       offered: (id: string) => mocks.states.get(id) === 'ready' };
   },

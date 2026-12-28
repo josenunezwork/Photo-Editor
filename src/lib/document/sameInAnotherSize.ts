@@ -5,6 +5,7 @@
 import { invertHomography } from '@/lib/homography';
 import { unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { mappedLayer, settledMaskLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
+import { isPhotoPatch } from '@/lib/layer/photoPatch';
 import { horizontalCoverShare } from '@/lib/movingPicture/mainSubjectFocus';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { moveAddedLight } from '@/model/AddedLight';
@@ -262,6 +263,8 @@ export function planAnotherSize(
   for (const { id, box, members } of visible) {
     if (grounds.has(id)) { if (members[0]!.sourceSize.w === 1 && members[0]!.sourceSize.h === 1) places.set(id, stretched); }
     else if (ofPhoto(members)) front.add(members[0]!.id);
+    // What was taken out of the photo stays taken out: its patch has no place of its own and goes with the picture under it.
+    else if (grounds.size > 0 && members.every(isPhotoPatch)) continue;
     // A border or a shade over everything goes on lying over everything.
     else if (covers(box!, document)) places.set(id, stretched);
     else {

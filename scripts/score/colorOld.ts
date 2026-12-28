@@ -316,7 +316,7 @@ async function runCase(page: Page, one: ColorOldCase): Promise<Result> {
   const [gtW, gtH] = outline.size;
   const oldCase: OldCase = {
     key: one.key, half: one.half, photo: one.photo, kind: OLD_KIND_FOR[one.damage],
-    long: one.long, mono: true, own: null, through: one.through, seed: one.seed,
+    long: one.long, mono: true, hand: 1, own: null, through: one.through, seed: one.seed,
   };
   const { trueLab } = await page.evaluate(openAgedPrint, {
     bytes: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'),
