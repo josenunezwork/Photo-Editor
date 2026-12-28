@@ -35,7 +35,7 @@ If the browser or the computer stops, open the app again: a line says **Unsaved 
 **Review…**. Restoring brings back the picture with its layers and masks, but not the Undo steps. Until you decide, the
 copies stay under **File ▸ More Saving ▸ Review Recovery Copies…**.
 
-A red note at the bottom of the window means that no recovery copy can be written at the moment:
+A note at the bottom of the window means that a photo has no recovery copy at the moment:
 
 | Note | What to do |
 | --- | --- |
@@ -43,6 +43,7 @@ A red note at the bottom of the window means that no recovery copy can be writte
 | **Storage full** | Delete old recovery copies or projects you no longer need. Do not use the browser's "clear site data": it removes your projects too |
 | **Recovery limit** | This photo is too large for a copy. Save the project yourself |
 | **Autosave failed** | Save now, then reload the page |
+| **No copy yet** | The last changes are still being copied, longer than usual. Keep the page open until the note goes, or save the project |
 
 ## Offline, and installing as an app
 
