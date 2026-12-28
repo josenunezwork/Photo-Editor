@@ -10,6 +10,8 @@ export interface CatalogueKeepAllProgress {
   readonly done: number;
   readonly total: number;
   readonly stopping: boolean;
+  /** Undo of a Keep runs here too: the same photos, the same Stop, other words. */
+  readonly undoing?: true;
   /** Photos a minute and time left, the export's measure; absent until enough photos and time have passed. */
   readonly pace?: ExportPace | null;
 }
@@ -31,10 +33,10 @@ export function catalogueKeepAllProgress(projectId: string): CatalogueKeepAllPro
 }
 
 /** Starts tracking a run and returns its abort signal, or null when one is already running for this project. */
-export function beginCatalogueKeepAll(projectId: string, total: number): AbortSignal | null {
+export function beginCatalogueKeepAll(projectId: string, total: number, undoing = false): AbortSignal | null {
   if (runs.has(projectId)) return null;
   const controller = new AbortController();
-  runs.set(projectId, { progress: { done: 0, total, stopping: false }, samples: [{ at: Date.now(), processed: 0 }], controller });
+  runs.set(projectId, { progress: { done: 0, total, stopping: false, ...(undoing ? { undoing } : {}) }, samples: [{ at: Date.now(), processed: 0 }], controller });
   publish();
   return controller.signal;
 }

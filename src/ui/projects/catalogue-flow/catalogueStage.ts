@@ -169,7 +169,7 @@ export interface CatalogueStageInputs {
    * A Keep All Ready started from the band, while it runs. `settling`: it has ended and the page is waiting for its
    * sources to agree (`useKeepSettle`), so there is nothing left to stop.
    */
-  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null;
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly undoing?: true; readonly pace?: ExportPace | null;
     readonly settling?: boolean } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
@@ -282,8 +282,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
   if (inputs.keeping) {
-    const { done, total, stopping, pace, settling = false } = inputs.keeping;
-    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
+    const { done, total, stopping, undoing, pace, settling = false } = inputs.keeping;
+    return { ...result('keeping', stopping ? COPY.stoppingKeep : undoing ? COPY.undoingKeep(done, total) : COPY.keeping(done, total, pace ?? null), 'active',
       { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping || settling, ...(settling ? { settling: true as const } : {}) }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {

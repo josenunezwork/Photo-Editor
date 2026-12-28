@@ -54,11 +54,13 @@ import {
   removeAskSetKeepBatch,
   removeAskSetKeepBatchEntry,
   setStoredUndoAllProgress,
+  type AskSetUndoOutcome,
   type StoredAskSetKeepBatch,
   type StoredAskSetKeepEntry,
   type UndoAllLeftAlone,
   type UndoAllRefusalReason,
 } from './askSetKeepAllBatch';
+import { beginAskSetKeepStep, type AskSetKeptPhoto } from './askSetKeepStep';
 import { askProjectConversationKey, readAskProjectConversation, writeAskProjectConversation } from './host/askProjectConversations';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
@@ -190,6 +192,17 @@ async function linkedFileToLibraryThumbnail(file: File): Promise<string | null> 
   }
 }
 
+function keptPhotoOf(internal: InternalTileData, title: string): readonly AskSetKeptPhoto[] {
+  const restore = internal.undoReceipt?.projectRestore;
+  return internal.projectRefId ? [{ refId: internal.projectRefId, title, entry: restore ? storedKeepEntryOf(restore, title) : null }] : [];
+}
+
+/** Whether this photo of the set can still take back one of these kept versions. */
+export function holdsKeptTile(internal: InternalTileData | undefined, kept: ReadonlySet<string>): boolean {
+  const tile = internal?.undoReceipt?.projectRestore?.keptTileDocumentId;
+  return tile !== undefined && kept.has(tile);
+}
+
 function newestKeepAllActionId(
   tiles: readonly AskSetTileView[],
   internalMap: ReadonlyMap<string, InternalTileData>,
@@ -214,16 +227,16 @@ let activeStoredUndoAbort: AbortController | null = null;
  * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
  * is left untouched and named in the conversation reply.
  */
-export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): Promise<void> {
-  if (activeStoredUndoAbort) return;
+export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): Promise<AskSetUndoOutcome | null> {
+  if (activeStoredUndoAbort) return null;
   const live = askSetKeepAllSnapshot().live;
   if (live) {
     if (live.batches.some(item => item.actionId === batch.actionId) || live.undoingActionId === batch.actionId) {
       if (!live.busy) live.undoAll(batch.actionId);
-      return;
+      return null;
     }
     if (live.projectId === batch.projectId) {
-      if (live.busy) return;
+      if (live.busy) return null;
       live.retire();
     }
   }
@@ -232,7 +245,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
   );
   if (!project) {
     removeAskSetKeepBatch(batch.actionId);
-    return;
+    return null;
   }
   // Partition up front so progress matches the button's count and edited-since photos never decode archived thumbnails.
   const matchingEntries: StoredAskSetKeepEntry[] = [];
@@ -254,7 +267,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       const currentMessages = readAskProjectConversation(convKey);
       writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
     }
-    return;
+    return { undone: 0, stopped: false, storageFull: false, leftAlone: alreadyChanged.map(({ name }) => ({ name, reason: 'changed' })) };
   }
   const controller = new AbortController();
   activeStoredUndoAbort = controller;
@@ -422,6 +435,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
     }
     const currentMessages = readAskProjectConversation(convKey);
     writeAskProjectConversation(convKey, [...currentMessages, { id: createId('ask-set'), role: 'assistant', text: replyText }]);
+    return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
   } finally {
     endHubKeep?.();
     if (activeStoredUndoAbort === controller) activeStoredUndoAbort = null;
@@ -1169,6 +1183,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       };
       const actionReply = captureReply();
       pendingTileOpsRef.current += 1;
+      const finishStep = beginAskSetKeepStep(internal.projectId, createId('ask-set'), undoStoredAskSetKeepBatch);
+      let keptPhotos: readonly AskSetKeptPhoto[] = [];
       try {
         let refusalNote = '';
         const kept = await withEngineSourceGate(() => keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
@@ -1176,6 +1192,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           internal,
           tileRevision,
         }, note => { refusalNote = note; }));
+        if (kept) keptPhotos = keptPhotoOf(internal, tile.name);
         if (kept && reviewRevisionRef.current === capturedReviewRevision) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
           internal.keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
@@ -1192,6 +1209,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }
       } finally {
         pendingTileOpsRef.current = Math.max(0, pendingTileOpsRef.current - 1);
+        await finishStep(keptPhotos);
       }
     },
     [captureReply, chosenScopeRef, clearPendingEngineReply, fidelity, intent, isSettled, keepSingleTileInternal, pendingTileOpsRef, refuseWhileBusy, savedPhotosForTiles, tileReplyName, withEngineSourceGate, followUpLogRef, followUpStateRef, internalMapRef, reviewRevisionRef, tilesRef],
@@ -1226,6 +1244,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     setKeepingAll(true);
     setKeepProgress({ done: 0, total: batchSnapshots.length });
     const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
+    const finishStep = beginAskSetKeepStep(batchSnapshots[0]!.internal.projectId, actionId, undoStoredAskSetKeepBatch);
+    const keptPhotos: AskSetKeptPhoto[] = [];
 
     try {
       const targets = batchSnapshots.map(({ tile, internal }) => {
@@ -1262,6 +1282,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         }, note => { refusedNotes.set(snap.tile.id, note); }));
         if (kept) {
           keptOrdinals.push(snap.tile.ordinal);
+          keptPhotos.push(...keptPhotoOf(snap.internal, snap.tile.name));
           const keptInternal = internalMapRef.current.get(snap.tile.id);
           if (keptInternal?.undoReceipt?.projectRestore) {
             keptProjectId = keptInternal.undoReceipt.projectRestore.projectId;
@@ -1321,6 +1342,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         setKeepingAll(false);
         setKeepProgress(null);
       }
+      await finishStep(keptPhotos);
     }
   }, [boundProjectId, boundSetStays, captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles, tileReplyName,
     withEngineSourceGate, chosenScopeRef, followUpLogRef, followUpStateRef, internalMapRef, keepAbortRef, newSetPendingRef, preparingRef, reviewRevisionRef, scopeRef, setKeepAllActionId, setKeepProgress, setKeepingAll, setStorageNotice, tilesRef]);
@@ -1329,15 +1351,18 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     await keepAllNow();
   }, [intent, keepAllNow, refuseWhileBusy]);
 
-  const undoAll = useCallback(async (targetActionId?: string) => {
-    if (undoingAll || undoAbortRef.current || refuseWhileBusy()) return;
+  /** `target`: one Keep All, or the kept versions of one step of the project's Undo. Null when it did not start. */
+  const undoAll = useCallback(async (target?: string | ReadonlySet<string>): Promise<AskSetUndoOutcome | null> => {
+    if (undoingAll || undoAbortRef.current || refuseWhileBusy()) return null;
     const batchReviewRevision = reviewRevisionRef.current;
-    const batchActionId = targetActionId ?? newestKeepAllActionId(tilesRef.current, internalMapRef.current);
-    if (!batchActionId) return;
-    const batchTiles = tilesRef.current.filter(
-      tile => tile.status === 'kept' && tile.canUndo && internalMapRef.current.get(tile.id)?.keepAllActionId === batchActionId,
-    );
-    if (batchTiles.length === 0) return;
+    const kept = typeof target === 'object' ? target : null;
+    const targetActionId = typeof target === 'object' ? null : target ?? newestKeepAllActionId(tilesRef.current, internalMapRef.current);
+    if (!kept && !targetActionId) return null;
+    const inBatch = (tile: AskSetTileView) => tile.status === 'kept' && tile.canUndo
+      && (kept ? holdsKeptTile(internalMapRef.current.get(tile.id), kept) : internalMapRef.current.get(tile.id)?.keepAllActionId === targetActionId);
+    const batchTiles = tilesRef.current.filter(inBatch);
+    if (batchTiles.length === 0) return null;
+    const batchActionId = targetActionId ?? internalMapRef.current.get(batchTiles[0]!.id)?.keepAllActionId ?? null;
 
     const replyId = createId('ask-set');
     const actionReply = captureReply();
@@ -1369,16 +1394,16 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         setUndoProgress({ done: i + 1, total: batchTiles.length });
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      // Read before the finished set closes below, which aborts this controller too.
+      const stopped = controller.signal.aborted || undoneCount + leftAlone.length < batchTiles.length;
       if (reviewRevisionRef.current === batchReviewRevision) {
-        const remainingInBatch = tilesRef.current.filter(
-          tile => tile.status === 'kept' && tile.canUndo && internalMapRef.current.get(tile.id)?.keepAllActionId === batchActionId,
-        );
+        const remainingInBatch = tilesRef.current.filter(inBatch);
         if (controller.signal.aborted) {
           reply(UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, batchTiles.length, leftAlone));
         } else if (stoppedByStorage) {
           reply(UNDO_ALL_COPY.replyUndoAllStorageFull(undoneCount, remainingInBatch.length, leftAlone));
         } else {
-          if (remainingInBatch.length === 0) removeAskSetKeepBatch(batchActionId);
+          if (remainingInBatch.length === 0 && batchActionId) removeAskSetKeepBatch(batchActionId);
           reply(leftAlone.length > 0
             ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
             : UNDO_ALL_COPY.replyUndoneAll(undoneCount));
@@ -1401,6 +1426,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           retire();
         }
       }
+      return { undone: undoneCount, stopped, storageFull: stoppedByStorage, leftAlone };
     } finally {
       endHubKeep?.();
       if (undoAbortRef.current === controller) {

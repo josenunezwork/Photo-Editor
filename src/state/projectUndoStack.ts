@@ -13,13 +13,18 @@ const LONGEST_TURN_MS = 5_000;
 /**
  * Every saved change to a photo's rating, flag, name, product details or grouping, to the project's name, and every
  * Use the Original or Leave Out pressed on the project page or in Full Review, newest first, for all projects. `recordedWrite` is the only way in. Kept in memory
- * for this tab, until the person leaves the project (`clearProjectChanges`). Keep, archive, delete, export and anything a
- * run does never go in: each has its own way back, or none. Make Shop-Ready on many photos does: it is one press, and one
- * Undo takes all of it back. Removing photos goes in through `recordProjectRemoval`, as a step nothing takes back.
+ * for this tab, until the person leaves the project (`clearProjectChanges`). Archive, delete, export and anything a
+ * run does never go in: each has its own way back, or none. Make Shop-Ready on many photos and Keep on a look's results
+ * or of Ask's drafts do (`beginProjectStep`): each is one press, and one Undo takes all of it back. Removing photos goes in through `recordProjectRemoval`, as a step nothing takes back.
  */
 const useOrder = create<readonly ProjectChange[]>(() => []);
 /** Changes taken back whole, the last one first, until the project's next new change. */
 const useTakenBack = create<readonly ProjectChange[]>(() => []);
+/** Where each change stands in the order: a higher seat is newer. */
+const seats = new WeakMap<ProjectChange, number>();
+let lastSeat = 0;
+/** Steps begun and not finished, per project. */
+const running = new Map<string, number>();
 const turns = new Map<string, Promise<void>>();
 const undone = new WeakSet<ProjectChange>();
 const retireListeners = new Set<(change: ProjectChange) => void>();
@@ -71,6 +76,29 @@ export function recordedWrite<R, C extends ProjectChange>(
 }
 
 /**
+ * For a step that takes long: it stands in the order where it was pressed, so what the person does while it runs is
+ * newer. Call the returned function once when it ends, with the change it made or null. Until then Undo and Redo must
+ * wait (`projectStepRunning`): they would pass over it to an older change. Never call either inside a turn.
+ */
+export function beginProjectStep(projectId: string): (change: ProjectChange | null) => Promise<void> {
+  running.set(projectId, (running.get(projectId) ?? 0) + 1);
+  const seated = inProjectTurn(projectId, async () => (lastSeat += 1));
+  return async change => {
+    try {
+      const seat = await seated;
+      if (change) await inProjectTurn(projectId, async () => record(change, seat));
+    } finally {
+      const left = (running.get(projectId) ?? 1) - 1;
+      if (left > 0) running.set(projectId, left); else running.delete(projectId);
+    }
+  };
+}
+
+export function projectStepRunning(projectId: string): boolean {
+  return running.has(projectId);
+}
+
+/**
  * Puts photos just taken out of the project on top of the order, whatever took them out. Nothing brings them back, and
  * Undo says so instead of taking the step before for the newest. Removals in a row are one step. A step whose photos are
  * all gone leaves the order: no Undo can be offered for it any more.
@@ -95,7 +123,8 @@ export function passProjectRemoval(removal: ProjectChange): ProjectChange | null
   return own[under]!;
 }
 
-function record(change: ProjectChange): void {
+function record(change: ProjectChange, seat = lastSeat += 1): void {
+  seats.set(change, seat);
   const { projectId, createdAt } = change;
   if (useTakenBack.getState().some(entry => entry.projectId === projectId)) useTakenBack.setState(order => order.filter(entry => entry.projectId !== projectId), true);
   const order = useOrder.getState().filter(entry => entry.projectId !== projectId || entry.createdAt === createdAt);
@@ -116,7 +145,9 @@ function record(change: ProjectChange): void {
     values -= entry.changes.length;
   }
   for (const entry of dropped) shortened.set(entry.projectId, entry.createdAt);
-  useOrder.setState([change, ...order.filter(entry => !dropped.has(entry))], true);
+  const kept = order.filter(entry => !dropped.has(entry));
+  const newer = kept.filter(entry => (seats.get(entry) ?? 0) > seat);
+  useOrder.setState([...newer, change, ...kept.filter(entry => !newer.includes(entry))], true);
 }
 
 export function retireProjectChange(change: ProjectChange): void {
@@ -139,6 +170,7 @@ export function settleProjectRedo(change: ProjectChange, again?: ProjectChange):
   useTakenBack.setState(order => order.filter(entry => entry !== change), true);
   if (!again) return;
   undone.delete(again);
+  seats.set(again, lastSeat += 1);
   useOrder.setState(order => [again, ...order], true);
 }
 
