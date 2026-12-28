@@ -5,7 +5,8 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
-import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
+import { seeLogo, type LogoSeen } from './methodLocalLogoSigns';
+import { detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { outlineAnswer, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
@@ -329,6 +330,8 @@ const OUTLINE_SPECK_ROUTES: ReadonlySet<string> = new Set(['plain-background', '
 const PHOTO_CUTOUT_ROUTES: ReadonlySet<string> = new Set([...OUTLINE_SPECK_ROUTES, 'source-alpha']);
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
+  /** What a Look that removes or replaces logos saw in a photo no learned logo matched. */
+  readonly logoSeen?: LogoSeen;
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
@@ -1442,10 +1445,6 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (replacementLogo === 'logo-aspect-mismatch') return refuse(replacementLogo);
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
-    // Remove and replace require the run to have learned at least one shared logo from the set.
-    if ((logosPolicy === 'remove' || logosPolicy === 'replace') && validatedMark.setLearnedLogos === false) {
-      return refuse('logo-uncertain');
-    }
     const markCleared = verifiedPlainMark !== null && (logosPolicy === 'remove' || logosPolicy === 'replace');
     const keptMark = logosPolicy === 'keep' ? verifiedPlainMark : null;
     const markFitScale = keptMark ? Math.min(1, target.width / source.width, target.height / source.height) : 1;
@@ -1702,10 +1701,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (!cleared.ok) return refuse(cleared.reason);
     }
     if ((logosPolicy === 'remove' || logosPolicy === 'replace') && !verifiedPlainMark) {
-      // Corner-emptiness excuses a non-matching photo only when the set actually learned at least one shared logo.
-      if (validatedMark.setLearnedLogos !== true) return refuse('logo-uncertain');
-      const corners = checkSourceCornerZonesEmpty((marginTextOutcome.marginTextLeftOut || capExclusionMask !== null) ? cleanSource : source, mask);
-      if (!corners.empty) return refuse('logo-uncertain');
+      // No learned logo matched, so the photo itself is asked. Without the run's own reading nobody looked for text over it either.
+      if (validatedMark.setLearnedLogos === undefined) return refuse('logo-uncertain');
+      const looked = marginTextOutcome.marginTextLeftOut || capExclusionMask !== null ? cleanSource : source;
+      const { logoSeen, holds } = seeLogo(looked, mask, validatedMark.setLearnedLogos);
+      const { markNotCheckedReason: _unasked, ...asked } = receipt;
+      receipt = { ...asked, logoSeen };
+      if (holds) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
       ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
@@ -1953,7 +1955,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ? (alreadyHadReplacementLogo ? 'kept' : 'replaced')
       : verifiedPlainMark
         ? (logosPolicy === 'remove' ? 'removed' : 'kept')
-        : validatedMark.markNotCheckedReason
+        : receipt.markNotCheckedReason
           ? 'not-checked'
           : 'none';
     const derived: LocalMethodDerivedSummary = {
@@ -1965,9 +1967,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ...(marginTextOutcome.marginTextLeftOut ? { marginTextLeftOut: true as const } : {}),
       markAction,
       ...(logoClearance ? { logoClearance } : {}),
-      ...(validatedMark.markNotCheckedReason
-        ? { markNotCheckedReason: validatedMark.markNotCheckedReason }
-        : {}),
+      ...(receipt.markNotCheckedReason ? { markNotCheckedReason: receipt.markNotCheckedReason } : {}),
     };
     const logoDigest = logo ? await sha256Bytes(logo.rgba) : undefined;
     // Review draws a held photo again when its receipt names a picture, from the photo and the Look alone. With a learned mark,

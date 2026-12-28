@@ -6,6 +6,7 @@ import { drawPlaces } from '@/lib/hand/drawPlaces';
 import { changedPlaces, compareAt, composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, photoMiddleLight, riskCrops } from '@/lib/hand/look';
 import { isMeasured, lookAgain } from '@/lib/hand/lookAgain';
 import { isLineLeft } from '@/lib/hand/lineLeft';
+import { APP_INSTEAD } from '@/lib/hand/neverWorse';
 import { offerPlaces } from '@/lib/hand/offerPlaces';
 import { layPatch, type HandPatch } from '@/lib/hand/patch';
 import { isClosed, strokePicked } from '@/lib/hand/pickPlace';
@@ -265,6 +266,10 @@ function resolveOptionalPaths(outPath: string, flags: Map<string, string | true>
   return { sheetPath, ...(paintPath ? { paintPath } : {}) };
 }
 
+/** A stroke that gives up names what the app has for it. Here the way on is another stroke, or the app itself. */
+const sayHere = (say: string): string => APP_INSTEAD.reduce((said, instead) => said.replace(instead,
+  'Here "clone" can lay clean ground from beside it over the place, or outline it wider with "area": true. Content-Aware Fill is in the app only.'), say);
+
 async function replayEntries(
   photo: HandPhoto,
   entries: readonly StoredHandStrokeEntry[],
@@ -288,7 +293,7 @@ async function replayEntries(
         tool: work.report.tool,
         done: work.report.done,
         strength: strengths[i],
-        say: work.report.say,
+        say: sayHere(work.report.say),
         ...(work.report.ignored?.length ? { ignored: work.report.ignored } : {}),
         ...work.report.numbers,
         ms: strengths[i]! > 0 ? ms : 0,
@@ -564,7 +569,10 @@ async function runPlay(positional: readonly string[], flags: Map<string, string 
   const onlyNew = priorCount > 0 ? newEntries.map((_, idx) => priorCount + idx) : undefined;
   const writtenOutputs = await writeOptionalOutputs(photo, after, strokes, works, strengths, optionalPaths, log, onlyNew);
   if (Object.keys(writtenOutputs).length) writeSidecar({ ...baseOutputs, ...writtenOutputs });
-  log(JSON.stringify({ ok: true, out: outPath, sidecar: sidecarPath, strokes: entries.length, replayedFromOriginal: Boolean(chained) }));
+  // "ok" speaks of this plan: with nothing done the file is only a copy, and a program must not go on as if it were mended.
+  const undone = works.slice(priorCount).flatMap(({ report }, i) => report.done ? [] : [priorCount + i + 1]), ok = undone.length < newEntries.length;
+  log(JSON.stringify({ ok, ...(ok ? {} : { unchanged: 'No stroke of this plan changed anything: the result is a copy.' }), ...(undone.length ? { undone } : {}),
+    out: outPath, sidecar: sidecarPath, strokes: entries.length, replayedFromOriginal: Boolean(chained) }));
 }
 
 async function runAdjust(positional: readonly string[], flags: Map<string, string | true>, log: (line: string) => void): Promise<void> {

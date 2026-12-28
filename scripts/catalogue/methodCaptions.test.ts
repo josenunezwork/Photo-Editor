@@ -122,6 +122,10 @@ describe('methodLogoRelease', () => {
     return { width, height, rgba };
   }
 
+  /** The answer for a photo with a logo that no other photo of its folder shares. */
+  const ownLogo = (bytes: Uint8Array, logoSeen: 'on-the-ground' | 'across-the-product') =>
+    ({ status: 'needs-check', receipt: { originalByteDigest: hash(bytes), failures: ['logo-uncertain'], logoSeen } }) as never;
+
   async function fixture(policy: 'keep' | 'remove', withMark = true) {
     const photos = [0, 1, 2].map(v => photo(v, withMark));
     const markSet = learnBrandMarks(photos);
@@ -159,18 +163,28 @@ describe('methodLogoRelease', () => {
     expect(result.receipt).toMatchObject({ logoRemoval: { cornerResidual: 0 } });
   });
 
-  it('retries a logo-free input with no learned logo from the original bytes and serializes the effective keep Look', async () => {
+  it('finishes a photo without a logo at once when the folder shares none, and says that none was found', async () => {
+    const result = await executeMethodWork({ ...await fixture('remove', false), ...{ catalogueRelease: true } });
+    expect(result.status).toBe('checks-passed');
+    expect(result.receipt).toMatchObject({ logoSeen: 'none' });
+    expect(result.receipt.catalogueLogo).toBeUndefined();
+  });
+
+  it('retries a photo whose own logo no other shares from the original bytes, and says that one was seen', async () => {
     const input = await fixture('remove', false);
-    const refused = await executeMethodWork(input);
-    expect(refused.receipt.failures).toEqual(['logo-uncertain']);
     const control = await executeMethodWork({ ...input, method: { ...input.method,
       artifact: { ...input.method.artifact, logos: { policy: 'keep' } } } });
+    const prepare = vi.spyOn(localMethod, 'prepareCatalogueMethod').mockResolvedValueOnce(ownLogo(input.bytes, 'on-the-ground'));
     const result = await executeMethodWork({ ...input, ...{ catalogueRelease: true } });
     expect(result.status).toBe('checks-passed');
     expect(result.outputs.find(o => o.name === 'result.png')?.bytes).toEqual(control.outputs.find(o => o.name === 'result.png')?.bytes);
     const project = unzipSync(result.outputs.find(o => o.name === 'result.gates')!.bytes);
     expect(JSON.parse(new TextDecoder().decode(project['method.json']!)).artifact.logos.policy).toBe('keep');
-    expect(result.receipt).toMatchObject({ catalogueLogo: { status: 'kept-no-mark', refusal: 'logo-uncertain' } });
+    expect(result.receipt).toMatchObject({ catalogueLogo: { status: 'kept-no-mark', refusal: 'logo-uncertain', logoSeen: 'on-the-ground' } });
+    // A logo that runs over the product would stay on it: that photo is held, and no second try is made.
+    prepare.mockClear().mockResolvedValueOnce(ownLogo(input.bytes, 'across-the-product'));
+    expect(await executeMethodWork({ ...input, ...{ catalogueRelease: true } })).toMatchObject({ status: 'needs-check', receipt: { failures: ['logo-uncertain'] } });
+    expect(prepare).toHaveBeenCalledTimes(1);
   });
 
   it('explicit keep is byte-identical with and without the release option', async () => {
@@ -297,7 +311,8 @@ describe('methodLogoRelease', () => {
     const input = await fixture('remove', false);
     const captionMethod = { ...input.method, name: 'Caption fallback' };
     const prepare = vi.spyOn(localMethod, 'prepareCatalogueMethod')
-      .mockResolvedValueOnce({ status: 'needs-check', receipt: { originalByteDigest: hash(input.bytes), failures: ['margin-text'] } });
+      .mockResolvedValueOnce({ status: 'needs-check', receipt: { originalByteDigest: hash(input.bytes), failures: ['margin-text'] } })
+      .mockResolvedValueOnce(ownLogo(input.bytes, 'on-the-ground'));
     const result = await executeMethodWork({ ...input, captionMethod, catalogueRelease: true });
     expect(prepare).toHaveBeenCalledTimes(3);
     for (const [call] of prepare.mock.calls) expect(call.bytes).toBe(input.bytes);
