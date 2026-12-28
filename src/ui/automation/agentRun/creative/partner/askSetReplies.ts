@@ -22,6 +22,11 @@ export function retainAskSetActionReply(messages: readonly AskMessage[], actionI
     : [...messages, { id: actionId, role: 'assistant', text: reply, ...(savedPhotos ? { savedPhotos } : {}) }];
 }
 
+/** The drafts' own line, with the photos that were left out named after it. */
+export function withMatchNote(reply: AskSetReplyHandler, note: string): AskSetReplyHandler {
+  return note ? (line, drafted, ...rest) => { reply(drafted && !rest[2] && !ASK_SET_GRID_COPY.isPreparingStart(line) ? `${line} ${note}` : line, drafted, ...rest); } : reply;
+}
+
 /**
  * The thread as shown while a set's drafts are painted on the project grid: the request still answered with the line
  * its set started with says the live count the grid's bar shows instead. Nothing here is stored.

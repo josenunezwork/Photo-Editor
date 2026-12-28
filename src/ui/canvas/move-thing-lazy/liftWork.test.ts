@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
 import type { CutThing, PhotoPixels } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
+import { completeMark } from './completeMark';
 import { liftFrom, type LiftedThing, type PlaceToFill } from './liftWork';
 
 const GROUND = [174, 125, 82], THING = [238, 238, 236];
@@ -131,4 +132,21 @@ it('takes a photo with even ground apart: put back it is the same photo, and of 
   expect(off / count).toBeLessThan(3);
   // The shade goes on beyond the photo's edge, so it has no straight end once it is moved.
   expect(thing.box.x + thing.box.w).toBeGreaterThan(width + 5);
+});
+
+it('keeps an open handle hole open in completeMark without re-plugging it', () => {
+  const width = 120, height = 100, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const stripe = (x + 2 * y) % 8 < 4 ? 0.92 : 1.08;
+    const isThing = x >= 36 && x < 84 && y >= 26 && y < 62 && !(x >= 64 && x < 76 && y >= 36 && y < 52);
+    const rgb = isThing ? [196, 62, 54] : [Math.round(138 * stripe), Math.round(108 * stripe), Math.round(78 * stripe)];
+    data.set([...rgb, 255], (y * width + x) * 4);
+  }
+  const mark = new Float32Array(width * height);
+  for (let y = 26; y < 62; y += 1) for (let x = 36; x < 84; x += 1) {
+    mark[y * width + x] = x >= 64 && x < 76 && y >= 36 && y < 52 ? -1 : 1;
+  }
+  const out = completeMark(mark, { width, height, data });
+  expect(out[44 * width + 70]!).toBeLessThan(0);
+  expect(out[10 * width + 10]!).toBe(0);
 });

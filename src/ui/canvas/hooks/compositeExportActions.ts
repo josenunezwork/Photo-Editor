@@ -207,7 +207,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         throw new ExportSourceChangedError();
       }
 
-      if (!compositor || !currentDocument) {
+      if (!compositor || compositor.isContextLost?.() || !currentDocument) {
         const failure = new ExportRefusal(EXPORT_DELIVERY_COPY.unavailable);
         if (!delivery) showToast(failure.message, 'error');
         throw failure;
@@ -433,7 +433,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
     }: ReviewedExportPreparationRequest): Promise<PreparedReviewedExport | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
-      if (!compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, expectedDocument.id, expectedRevision)) return null;
+      if (!compositor || compositor.isContextLost?.() || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, expectedDocument.id, expectedRevision)) return null;
       if (!Number.isSafeInteger(maxPixels) || maxPixels < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1
         || !Number.isSafeInteger(previewMaxBytes) || previewMaxBytes < 16_384 || previewMaxBytes > 1_500_000
         || !Number.isSafeInteger(previewMaxEdge) || previewMaxEdge < 32 || previewMaxEdge > 1280) return null;
@@ -542,7 +542,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       if (currentDocument?.id !== openedId) throw new ImageCopyRefusal(CLIPBOARD_COPY_IMAGE_COPY.changed);
-      if (!compositor) throw new Error('No renderer.');
+      if (!compositor || compositor.isContextLost?.()) throw new Error('No renderer.');
       const selected = Boolean(currentDocument.selection?.bounds);
       const scope = requestedScope && requestedScope !== 'layers' ? requestedScope : selected ? 'selection' : 'document';
       if (scope === 'selection' && !selected) throw new ImageCopyRefusal(CLIPBOARD_SELECTION_COPY.empty);

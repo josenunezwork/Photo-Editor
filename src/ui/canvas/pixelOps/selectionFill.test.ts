@@ -15,6 +15,7 @@ import {
   runInteractiveSelectionFill,
   settleSelectionFillHistory,
   type PreparedSelectionFill,
+  widerCoverage,
 } from './selectionFill';
 import { runSelectionFillWorker } from './selectionFillWorkerHost';
 import type { SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
@@ -484,4 +485,12 @@ describe('async selection fill, row slicing and fences', () => {
     expect(unregistered).toHaveBeenCalledOnce();
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ status: 'tiles' }));
   });
+});
+
+it('lays a wider hole back at full strength, and the soft edge of the mark beside it too', () => {
+  const region = { x: 10, y: 10, w: 20, h: 6 }, changed = { x: 12, y: 12, w: 6, h: 1 }, hole = new Uint8Array(120);
+  hole.fill(FILL_HOLE, 44, 52);
+  const wide = widerCoverage({ region, changed, coverage: Float32Array.of(0.4, 1, 1, 1, 1, 0.4) }, hole);
+  expect(wide.changed).toEqual({ x: 12, y: 12, w: 10, h: 1 });
+  expect([...wide.coverage].map((v) => Number(v.toFixed(1)))).toEqual([0.4, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
 });

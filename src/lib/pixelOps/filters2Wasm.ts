@@ -19,7 +19,7 @@
  */
 
 /** sha256 of native/filters2-wasm/filters2.wasm as built by native/filters2-wasm/build.sh. */
-export const FILTERS2_WASM_SHA256 = '74814c6156887f50570f1dfcd28dab54dcac2d2c1174dba9527d1e3ec94ee204';
+export const FILTERS2_WASM_SHA256 = '865010658ee286d99ec3913def2c8c8bea477449c6724653d1e1e8ca19a7748f';
 
 /** Larger single-channel planes run in JS so 1-2 Float32 planes stay comfortably inside wasm32 linear memory. */
 export const FILTERS2_WASM_MAX_PIXELS = 40_000_000;
@@ -66,6 +66,10 @@ interface Filters2Exports {
     src: number, w: number, h: number, keepFrom: number, keepRows: number, dst: number,
     patchRadius: number, searchRadius: number, table: number,
   ): number;
+  photo_bm3d_rgba(
+    src: number, basic: number, w: number, h: number, keepFrom: number, keepRows: number, dst: number,
+    patchRadius: number, searchRadius: number, table: number, strength: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = [
@@ -80,6 +84,7 @@ const REQUIRED_EXPORTS = [
   'dehaze_rgba',
   'canny_rgba',
   'photo_denoise_rgba',
+  'photo_bm3d_rgba',
 ] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
@@ -548,6 +553,37 @@ export function photoDenoiseWasm(
     new Uint8Array(ex.memory.buffer, src, strip.length).set(strip);
     new Float32Array(ex.memory.buffer, tablePtr, table.length).set(table);
     const code = ex.photo_denoise_rgba(src, width, height, keepFrom, keepRows, dst, patchRadius, searchRadius, tablePtr);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + outBytes)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `bm3dStrip` body (src/lib/pixelOps/photoDenoise.ts): one pass of fused NLM chroma + collaborative 8x8 BM3D luma.
+ * Pass 1 sets `basic` to null; Pass 2 passes Pass 1's output as `basic`. Returns the kept rows, or null for JS fallback.
+ */
+export function photoBm3dWasm(
+  strip: Uint8ClampedArray, basic: Uint8ClampedArray | null, width: number, height: number, keepFrom: number, keepRows: number,
+  patchRadius: number, searchRadius: number, table: Float32Array, strength: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || strip.length !== width * height * 4) return null;
+  if (basic !== null && basic.length !== strip.length) return null;
+  const outBytes = width * keepRows * 4;
+  return run('photoDenoise', (ex) => {
+    const lengths = basic === null
+      ? [strip.length, outBytes, table.byteLength]
+      : [strip.length, basic.length, outBytes, table.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const src = ptrs[0]!;
+    const basicPtr = basic === null ? 0 : ptrs[1]!;
+    const dst = basic === null ? ptrs[1]! : ptrs[2]!;
+    const tablePtr = basic === null ? ptrs[2]! : ptrs[3]!;
+    new Uint8Array(ex.memory.buffer, src, strip.length).set(strip);
+    if (basic !== null) new Uint8Array(ex.memory.buffer, basicPtr, basic.length).set(basic);
+    new Float32Array(ex.memory.buffer, tablePtr, table.length).set(table);
+    const code = ex.photo_bm3d_rgba(src, basicPtr, width, height, keepFrom, keepRows, dst, patchRadius, searchRadius, tablePtr, strength);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + outBytes)) : null;
     freeAll(ex, ptrs, lengths);
     return out;

@@ -695,4 +695,34 @@ describe('native export handoff evidence and byte limits', () => {
       expect(useEditorStore.getState().history).toBe(before.history);
     } finally { encode.mockRestore(); }
   });
+
+  it('refuses preview readback and clipboard copy while the graphics context is lost, then succeeds once restored', async () => {
+    const document = createBlankDocument(4, 3);
+    useEditorStore.setState({ document });
+    const pixels = { width: 4, height: 3, data: new Uint8Array(4 * 3 * 4).fill(255) };
+    const read = vi.fn().mockResolvedValue(pixels);
+    const readRegion = vi.fn().mockResolvedValue(pixels);
+    const compositorRef = { current: { isContextLost: () => true, loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read, readCompositeRegionPixelsSrgbAsync: readRegion } as unknown as Compositor };
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['png']));
+    const { held } = stubClipboard();
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef, showToast })));
+    try {
+      expect(await result.current.readExportPreviewPixels({ document, revision: document.revision, signal: new AbortController().signal, scope: 'document', rect: { x: 0, y: 0, w: 4, h: 3 } })).toBeNull();
+      await result.current.copyCompositeToClipboard();
+      expect(read).not.toHaveBeenCalled();
+      expect(readRegion).not.toHaveBeenCalled();
+      expect(held).toHaveLength(0);
+
+      // Context restored with a fresh compositor.
+      compositorRef.current = { isContextLost: () => false, loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read, readCompositeRegionPixelsSrgbAsync: readRegion } as unknown as Compositor;
+      expect(await result.current.readExportPreviewPixels({ document, revision: document.revision, signal: new AbortController().signal, scope: 'document', rect: { x: 0, y: 0, w: 4, h: 3 } })).toBe(pixels);
+      await result.current.copyCompositeToClipboard();
+      expect(held).toHaveLength(1);
+    } finally {
+      encode.mockRestore();
+      vi.unstubAllGlobals();
+      useEditorStore.setState({ document: null });
+    }
+  });
 });

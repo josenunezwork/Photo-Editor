@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -12,8 +12,11 @@ import { graphicsCaughtUp } from './graphicsCaughtUp';
 /** Reuse the bounded paging preview at idle; a retired document never publishes into the next tab. */
 export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>, document: Document | null,
   tabId: string, busy: boolean, editIsActive: () => boolean) {
+  const resourceBridge = useEditorStore((state) => state.resourceBridge);
+  const seenBridgeRef = useRef(resourceBridge !== null);
+  if (resourceBridge !== null) seenBridgeRef.current = true;
   useEffect(() => {
-    if (!document || busy || isTransientRenderRevision(document.revision)) return;
+    if (!document || busy || isTransientRenderRevision(document.revision) || (seenBridgeRef.current && !resourceBridge)) return;
     let cancelled = false;
     let idle: number | undefined;
     let timer: number;
@@ -57,5 +60,5 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
       window.clearTimeout(timer);
       if (idle !== undefined) window.cancelIdleCallback(idle);
     };
-  }, [busy, document, editIsActive, rendererRef, tabId]);
+  }, [busy, document, editIsActive, rendererRef, resourceBridge, tabId]);
 }

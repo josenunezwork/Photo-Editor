@@ -13,6 +13,7 @@ import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencySto
 import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { luma } from './consistencyMeasurement';
 import { photoLight, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
+import { holdLight } from './paleParts';
 
 type Rgb = readonly [number, number, number];
 
@@ -115,7 +116,7 @@ export function consistencyFix(kind: ConsistencyKind, photos: readonly Consisten
     const operations: Record<string, MeasuredPhotoCorrection> = {};
     for (const { refId, sourceKey, measurement } of photos) {
       const exposure = light ? exposureFor(measurement, normals) : null;
-      const change = light ? exposure ? [exposure] : [] : castFor(measurement, normals);
+      const { operations: change } = holdLight(measurement, light ? exposure ? [exposure] : [] : castFor(measurement, normals));
       if (change.length) operations[refId] = { sourceKey, operations: change };
     }
     const able = Object.keys(operations), refIds = able.slice(0, MAX_FIX_PHOTOS);

@@ -1,5 +1,6 @@
 import { applyLight } from './applyLight';
 import { castShadow } from './castShadow';
+import { strengthenShadow } from './strengthenShadow';
 import { feelFor, LEAST_SURE } from './feel';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
@@ -78,7 +79,7 @@ function isWashedOut(photo: HandPhoto, outline: readonly HandPoint[]): boolean {
 export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { tool, area, soft } = stroke, up = tool === 'lighten';
   let { amount } = stroke;
-  if (stroke.lightFrom) return castShadow(task);
+  if (stroke.lightFrom) return stroke.keep === 'shadow' ? strengthenShadow(task) : castShadow(task);
   if (stroke.even) {
     let line: readonly (HandPoint & { readonly press: number })[], small: HandCover | null, step = 1, note: string, numbers: Record<string, number>;
     if (task.thing) {

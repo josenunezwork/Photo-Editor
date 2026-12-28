@@ -1,9 +1,17 @@
 import {
   homographyFromRect,
   isRenderableQuad,
+  quadSignedArea,
   type QuadCorners,
 } from '@/lib/homography';
 
+import {
+  buildOppositeLinePairs,
+  countContinuingEnds,
+  findClosedLineQuad,
+  peakAlignedGradient,
+  quadFromPairs,
+} from './pageClosedQuad';
 import { REC709, type RgbaImage } from './rgbaImage';
 import { boxBlurSeparable, maxFilterSeparable, minFilterSeparable } from './scalarFieldFilter';
 
@@ -52,15 +60,21 @@ export interface DetectedPage {
   readonly shape: PageShapeEstimate;
 }
 
-/** Standard short-over-long aspect ratios; gaps between them (>8.5%) are wider than twice `SHAPE_SNAP_TOLERANCE`. */
-const STANDARD_SHAPES: readonly { readonly id: Exclude<PageMatchedShape, null>; readonly shortOverLong: number }[] = [
-  { id: 'card', shortOverLong: 53.98 / 85.6 },
-  { id: 'a4', shortOverLong: 210 / 297 },
-  { id: 'letter', shortOverLong: 8.5 / 11 },
+/**
+ * Standard short-over-long aspect ratios and log-ratio snap tolerances.
+ * Tolerances facing 3:2 photo prints (2/3 ≈ 0.667) stay tighter so 3:2 prints keep their proportions under perspective,
+ * while A4, Letter, and outer Card directions keep 4.2% tolerance for 1-point perspective phone shots.
+ */
+const STANDARD_SHAPES: readonly {
+  readonly id: Exclude<PageMatchedShape, null>;
+  readonly shortOverLong: number;
+  readonly lowTol: number;
+  readonly highTol: number;
+}[] = [
+  { id: 'card', shortOverLong: 53.98 / 85.6, lowTol: 0.042, highTol: 0.026 },
+  { id: 'a4', shortOverLong: 210 / 297, lowTol: 0.036, highTol: 0.042 },
+  { id: 'letter', shortOverLong: 8.5 / 11, lowTol: 0.042, highTol: 0.042 },
 ];
-
-/** Maximum relative aspect difference (`|log(actual / standard)|`) that snaps to exact A4, Letter or Card. */
-const SHAPE_SNAP_TOLERANCE = 0.042;
 /** Longest edge of the working copy used for corner detection. */
 const DETECT_MAX_EDGE = 512;
 /** In pixels of the picture the corners are found in: about a millimeter of an A4 page. */
@@ -139,7 +153,10 @@ export function orderCornersClockwise(points: readonly [PagePoint, PagePoint, Pa
   ];
 }
 
-function intersectLines(a: LineModel, b: LineModel): PagePoint | null {
+function intersectLines(
+  a: { readonly nx: number; readonly ny: number; readonly d: number },
+  b: { readonly nx: number; readonly ny: number; readonly d: number },
+): PagePoint | null {
   const det = a.nx * b.ny - a.ny * b.nx;
   if (Math.abs(det) < 1e-6) return null;
   const x = (a.d * b.ny - a.ny * b.d) / det;
@@ -152,14 +169,18 @@ function lineAngleDiff(a: LineModel, b: LineModel): number {
   return Math.acos(Math.min(1, dot));
 }
 
-function quadArea(corners: QuadCorners): number {
-  let sum = 0;
+function quadContainsPoint(quad: QuadCorners, p: PagePoint, margin: number, skipSides?: readonly boolean[]): boolean {
   for (let i = 0; i < 4; i += 1) {
-    const a = corners[i]!;
-    const b = corners[(i + 1) % 4]!;
-    sum += a.x * b.y - b.x * a.y;
+    if (skipSides?.[i]) continue;
+    const a = quad[i]!;
+    const b = quad[(i + 1) % 4]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return false;
+    if (((p.x - a.x) * -dy + (p.y - a.y) * dx) / len < margin) return false;
   }
-  return Math.abs(sum) * 0.5;
+  return true;
 }
 
 function quadInteriorAnglesValid(corners: QuadCorners): boolean {
@@ -260,61 +281,37 @@ function computeLogGradients(
   h: number,
 ): {
   readonly mag: Float32Array;
-  readonly gxR: Float32Array;
-  readonly gyR: Float32Array;
-  readonly gxG: Float32Array;
-  readonly gyG: Float32Array;
-  readonly gxB: Float32Array;
-  readonly gyB: Float32Array;
   readonly nx: Float32Array;
   readonly ny: Float32Array;
 } {
   const total = w * h;
   const mag = new Float32Array(total);
-  const gxR = new Float32Array(total);
-  const gyR = new Float32Array(total);
-  const gxG = new Float32Array(total);
-  const gyG = new Float32Array(total);
-  const gxB = new Float32Array(total);
-  const gyB = new Float32Array(total);
   const nx = new Float32Array(total);
   const ny = new Float32Array(total);
+  const sx = (c: Float32Array, i: number) => (-c[i - w - 1]! + c[i - w + 1]! - 2 * c[i - 1]! + 2 * c[i + 1]! - c[i + w - 1]! + c[i + w + 1]!) * 0.25;
+  const sy = (c: Float32Array, i: number) => (-c[i - w - 1]! - 2 * c[i - w]! - c[i - w + 1]! + c[i + w - 1]! + 2 * c[i + w]! + c[i + w + 1]!) * 0.25;
 
   for (let y = 1; y < h - 1; y += 1) {
     const row = y * w;
     for (let x = 1; x < w - 1; x += 1) {
       const i = row + x;
-      const dxr = (-lr[i - w - 1]! + lr[i - w + 1]! - 2 * lr[i - 1]! + 2 * lr[i + 1]! - lr[i + w - 1]! + lr[i + w + 1]!) * 0.25;
-      const dyr = (-lr[i - w - 1]! - 2 * lr[i - w]! - lr[i - w + 1]! + lr[i + w - 1]! + 2 * lr[i + w]! + lr[i + w + 1]!) * 0.25;
-      const dxg = (-lg[i - w - 1]! + lg[i - w + 1]! - 2 * lg[i - 1]! + 2 * lg[i + 1]! - lg[i + w - 1]! + lg[i + w + 1]!) * 0.25;
-      const dyg = (-lg[i - w - 1]! - 2 * lg[i - w]! - lg[i - w + 1]! + lg[i + w - 1]! + 2 * lg[i + w]! + lg[i + w + 1]!) * 0.25;
-      const dxb = (-lb[i - w - 1]! + lb[i - w + 1]! - 2 * lb[i - 1]! + 2 * lb[i + 1]! - lb[i + w - 1]! + lb[i + w + 1]!) * 0.25;
-      const dyb = (-lb[i - w - 1]! - 2 * lb[i - w]! - lb[i - w + 1]! + lb[i + w - 1]! + 2 * lb[i + w]! + lb[i + w + 1]!) * 0.25;
-      gxR[i] = dxr;
-      gyR[i] = dyr;
-      gxG[i] = dxg;
-      gyG[i] = dyg;
-      gxB[i] = dxb;
-      gyB[i] = dyb;
+      const dxr = sx(lr, i), dyr = sy(lr, i);
+      const dxg = sx(lg, i), dyg = sy(lg, i);
+      const dxb = sx(lb, i), dyb = sy(lb, i);
 
       // Dominant eigenvector of the 2x2 Di Zenzo color structure tensor gives the exact edge direction even across isoluminant color edges.
       const gxx = dxr * dxr + dxg * dxg + dxb * dxb;
       const gyy = dyr * dyr + dyg * dyg + dyb * dyb;
       const gxy = dxr * dyr + dxg * dyg + dxb * dyb;
-      const trace = gxx + gyy;
       const diff = gxx - gyy;
-      const disc = Math.hypot(diff, 2 * gxy);
-      const lambda = 0.5 * (trace + disc);
-      const m = Math.sqrt(Math.max(0, lambda));
+      const m = Math.sqrt(Math.max(0, 0.5 * (gxx + gyy + Math.hypot(diff, 2 * gxy))));
       mag[i] = m;
       if (m > 1e-5) {
         const theta = 0.5 * Math.atan2(2 * gxy, diff);
         let vx = Math.cos(theta);
         let vy = Math.sin(theta);
         // Align normal sign with luminance increase so polarity stays consistent along the paper edge.
-        const lx = dxr * RED + dxg * GREEN + dxb * BLUE;
-        const ly = dyr * RED + dyg * GREEN + dyb * BLUE;
-        if (vx * lx + vy * ly < 0) {
+        if (vx * (dxr * RED + dxg * GREEN + dxb * BLUE) + vy * (dyr * RED + dyg * GREEN + dyb * BLUE) < 0) {
           vx = -vx;
           vy = -vy;
         }
@@ -323,7 +320,7 @@ function computeLogGradients(
       }
     }
   }
-  return { mag, gxR, gyR, gxG, gyG, gxB, gyB, nx, ny };
+  return { mag, nx, ny };
 }
 
 /** 3x3 non-maximum suppression along the gradient normal, yielding thin 1-pixel edge points. */
@@ -525,6 +522,7 @@ function refineQuadEdges(
   rawLogB: Float32Array,
   w: number,
   h: number,
+  searchHalf = 7,
 ): QuadCorners {
   const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
   const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
@@ -553,7 +551,6 @@ function refineQuadEdges(
     }
 
     const samples = 64;
-    const searchHalf = 7;
     const step = 0.5;
     const nSteps = Math.round((searchHalf * 2) / step) + 1;
     const pts: { readonly s: number; readonly off: number; readonly strength: number }[] = [];
@@ -781,10 +778,12 @@ export function estimatePageShape(
   let aspect = rawAspect;
 
   if (whole) {
-    let bestErr = SHAPE_SNAP_TOLERANCE;
+    let bestErr = Infinity;
     for (const std of STANDARD_SHAPES) {
-      const err = Math.abs(Math.log(rawShortOverLong / std.shortOverLong));
-      if (err < bestErr) {
+      const diff = Math.log(rawShortOverLong / std.shortOverLong);
+      const err = Math.abs(diff);
+      const tol = diff < 0 ? std.lowTol : std.highTol;
+      if (err < tol && err < bestErr) {
         bestErr = err;
         matched = std.id;
         aspect = portrait ? std.shortOverLong : 1 / std.shortOverLong;
@@ -868,43 +867,12 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
   const lines = extractCandidateLines(nms, grad.nx, grad.ny, w, h, edgeThresh);
 
   // Build valid opposite-line pairs (normals within 42 degrees, separated across the image).
-  interface LinePair {
-    readonly a: LineModel;
-    readonly b: LineModel;
-    readonly nx: number;
-    readonly ny: number;
-  }
-  const pairs: LinePair[] = [];
-  const minSep = Math.min(w, h) * 0.1;
-  const maxOppAngle = (42 * Math.PI) / 180;
-  const midX = w * 0.5;
-  const midY = h * 0.5;
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const la = lines[i]!;
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const lb = lines[j]!;
-      if (lineAngleDiff(la, lb) > maxOppAngle) continue;
-      const sign = la.nx * lb.nx + la.ny * lb.ny >= 0 ? 1 : -1;
-      const sep = Math.abs(
-        (la.nx * midX + la.ny * midY - la.d) - sign * (lb.nx * midX + lb.ny * midY - lb.d),
-      );
-      if (sep < minSep) continue;
-      const mx = la.nx + sign * lb.nx;
-      const my = la.ny + sign * lb.ny;
-      const ml = Math.hypot(mx, my) || 1;
-      pairs.push({ a: la, b: lb, nx: mx / ml, ny: my / ml });
-    }
-  }
+  const pairs = buildOppositeLinePairs(lines, w, h, Math.min(w, h) * 0.1);
 
   let bestScore = 0;
   let bestQuad: QuadCorners | null = null;
   let bestBorderFlags: readonly [boolean, boolean, boolean, boolean] = [false, false, false, false];
   const imgArea = w * h;
-  const minX = -w * MAX_CORNER_OVERHANG;
-  const maxX = w * (1 + MAX_CORNER_OVERHANG);
-  const minY = -h * MAX_CORNER_OVERHANG;
-  const maxY = h * (1 + MAX_CORNER_OVERHANG);
 
   // Evaluate candidate convex quadrilaterals formed by intersecting two roughly orthogonal pairs of opposite lines.
   const minAdjAngle = (42 * Math.PI) / 180;
@@ -921,18 +889,9 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
       // Never combine two opposite photo borders (e.g. left + right around a horizon or table edge in a regular photo).
       if ((p1.a.isBorder && p1.b.isBorder) || (p2.a.isBorder && p2.b.isBorder)) continue;
 
-      const c0 = intersectLines(p1.a, p2.a);
-      const c1 = intersectLines(p1.a, p2.b);
-      const c2 = intersectLines(p1.b, p2.b);
-      const c3 = intersectLines(p1.b, p2.a);
-      if (!c0 || !c1 || !c2 || !c3) continue;
-
-      const rawPts = [c0, c1, c2, c3] as const;
-      if (rawPts.some((pt) => pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY)) continue;
-
-      const quad = orderCornersClockwise(rawPts);
-      if (!isRenderableQuad(quad) || !quadInteriorAnglesValid(quad)) continue;
-      const area = quadArea(quad);
+      const quad = quadFromPairs(p1, p2, w, h, MAX_CORNER_OVERHANG, intersectLines, orderCornersClockwise);
+      if (!quad || !quadInteriorAnglesValid(quad)) continue;
+      const area = Math.abs(quadSignedArea(quad));
       const minAreaShare = borderCount === 2 ? 0.24 : MIN_PAGE_AREA_SHARE;
       if (area < imgArea * minAreaShare || area > imgArea * 1.08) continue;
 
@@ -1055,21 +1014,7 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
           if (px < 3 || px >= w - 3 || py < 3 || py >= h - 3) continue;
           seen += 1;
 
-          // Peak aligned gradient within ±2px perpendicular to the line.
-          let peak = 0;
-          for (let off = -2; off <= 2; off += 1) {
-            const sx = px + nx * off;
-            const sy = py + ny * off;
-            if (sx < 1 || sx >= w - 1 || sy < 1 || sy >= h - 1) continue;
-            const ix = Math.round(sx);
-            const iy = Math.round(sy);
-            const idx = iy * w + ix;
-            const m = grad.mag[idx]!;
-            if (m > peak) {
-              const align = Math.abs(grad.nx[idx]! * nx + grad.ny[idx]! * ny);
-              if (align >= 0.85) peak = m;
-            }
-          }
+          const peak = peakAlignedGradient(grad, w, h, px, py, nx, ny, 0.85, false);
           if (peak >= edgeThresh * 0.72) supported += 1;
 
           const ix = px + nx * probe;
@@ -1151,40 +1096,11 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
         // Outward T/X-junction check: real page edges terminate cleanly at corners, whereas a cast shadow cutting across
         // a page leaves both the shadow line itself (onto the table) and the truncated adjacent paper edges continuing
         // past the fake corners.
-        const tx = dx / len;
-        const ty = dy / len;
-        const maxExt = Math.min(34, Math.max(18, len * 0.28));
-        for (const end of [0, 1] as const) {
-          const origin = end === 0 ? a : b;
-          const dirX = end === 0 ? -tx : tx;
-          const dirY = end === 0 ? -ty : ty;
-          let extSeen = 0;
-          let extHits = 0;
-          for (let stepIdx = 0; stepIdx < 5; stepIdx += 1) {
-            const dist = 7 + ((maxExt - 7) * stepIdx) / 4;
-            const ex = origin.x + dirX * dist;
-            const ey = origin.y + dirY * dist;
-            if (ex < probe + 2 || ex >= w - probe - 2 || ey < probe + 2 || ey >= h - probe - 2) continue;
-            extSeen += 1;
-            let peak = 0;
-            for (let off = -2; off <= 2; off += 1) {
-              const ix = Math.round(ex + nx * off);
-              const iy = Math.round(ey + ny * off);
-              if (ix < 1 || ix >= w - 1 || iy < 1 || iy >= h - 1) continue;
-              const idx = iy * w + ix;
-              const m = grad.mag[idx]!;
-              if (m > peak && Math.abs(grad.nx[idx]! * nx + grad.ny[idx]! * ny) >= 0.85) peak = m;
-            }
-            if (peak >= Math.max(0.048, edgeThresh * 0.8)) {
-              const eInY = bilinearSample(clY, w, h, ex + nx * probe, ey + ny * probe);
-              const eOutY = bilinearSample(clY, w, h, ex - nx * probe, ey - ny * probe);
-              if (eInY - eOutY >= 0.05) extHits += 1;
-            }
-          }
-          if (extSeen >= 3 && extHits / extSeen >= 0.55) {
-            continuingEnds += 1;
-          }
-        }
+        continuingEnds += countContinuingEnds(
+          a, b, nx, ny, grad, w, h, 7, 18, 34, 0.28, probe + 2, 0.85, false, Math.max(0.048, edgeThresh * 0.8), 0.55,
+          (ex, ey) => bilinearSample(clY, w, h, ex + nx * probe, ey + ny * probe)
+            - bilinearSample(clY, w, h, ex - nx * probe, ey - ny * probe),
+        );
       }
 
       const realCount = 4 - borderCount;
@@ -1213,6 +1129,48 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
     }
   }
 
+  let refineSearchHalf = 7;
+  const primaryMissing = !bestQuad || bestScore < 0.34;
+  if (primaryMissing || bestScore < 0.56 || bestBorderFlags.some(Boolean)) {
+    const smGrad = computeLogGradients(smoothLogR, smoothLogG, smoothLogB, w, h);
+    const smNms = nonMaxSuppress(smGrad.mag, smGrad.nx, smGrad.ny, w, h);
+    const fallback = findClosedLineQuad(
+      smoothLogR,
+      smoothLogG,
+      smoothLogB,
+      { mag: smGrad.mag, nx: smGrad.nx, ny: smGrad.ny, nms: smNms },
+      w,
+      h,
+      bilinearSample,
+      orderCornersClockwise,
+      intersectLines,
+    );
+    let useFallback = false;
+    if (fallback) {
+      if (primaryMissing) {
+        useFallback = true;
+      } else if (fallback.score >= 0.65 && fallback.score > bestScore + 0.16 && bestQuad) {
+        const primaryArea = Math.abs(quadSignedArea(bestQuad));
+        const fallbackArea = Math.abs(quadSignedArea(fallback.quad));
+        const fallbackInsidePrimary = fallback.quad.every((pt) => quadContainsPoint(bestQuad!, pt, -6));
+        const hasBorder = bestBorderFlags.some(Boolean);
+        // Never crop inside a valid primary page: for a 4-edge primary quad reject any contained/smaller fallback,
+        // and for a border-clipped primary quad reject any fallback strictly inset from all of its real outer edges.
+        const strictlyInsideRealSides = hasBorder
+          && fallback.quad.every((pt) => quadContainsPoint(bestQuad!, pt, 8, bestBorderFlags));
+        useFallback = hasBorder
+          ? !strictlyInsideRealSides && fallbackArea >= primaryArea * 0.5
+          : !fallbackInsidePrimary && fallbackArea >= primaryArea * 0.88;
+      }
+    }
+    if (fallback && useFallback) {
+      bestQuad = fallback.quad;
+      bestScore = fallback.score;
+      bestBorderFlags = [false, false, false, false];
+      // Fallback lines already sit on the unclosed edge, so keep refinement narrow enough not to hop across thin print rims.
+      refineSearchHalf = 3.5;
+    }
+  }
   if (!bestQuad || bestScore < 0.34) {
     const corners = fullFrameCorners();
     return {
@@ -1223,7 +1181,11 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
     };
   }
 
-  const refined = insetSides(refineQuadEdges(bestQuad, bestBorderFlags, smoothLogR, smoothLogG, smoothLogB, w, h), bestBorderFlags, EDGE_INSET);
+  const refined = insetSides(
+    refineQuadEdges(bestQuad, bestBorderFlags, smoothLogR, smoothLogG, smoothLogB, w, h, refineSearchHalf),
+    bestBorderFlags,
+    EDGE_INSET,
+  );
   // Working-grid pixel `i` is centered at `(i + 0.5) / w`; preserve exact 0 and 1 for cut-off border edges.
   const toImgNorm = (val: number, len: number): number => {
     if (Math.abs(val) < 0.6) return 0;

@@ -130,7 +130,7 @@ Only Brush, Pencil and Eraser work here. If a tool will not paint and the photo 
   turns its outline into a selection.
 - **Edit ▸ Copy & Paste More ▸ Paste Into Selection** (⌥⇧⌘V) puts a copied picture inside the selection, for example a view into a window.
   Drag it with Move; the window stays where it is.
-- **Select ▸ Replace Background…** puts a color or another photo behind the thing you selected.
+- **Select ▸ Replace Background…** puts a color, transparency, or another photo behind the subject. With **Photo…**, choose an open photo or a file from your computer, drag and size it behind the subject, and turn light, softness, grain, or shadow off with one click.
 
 ## If something does not work
 

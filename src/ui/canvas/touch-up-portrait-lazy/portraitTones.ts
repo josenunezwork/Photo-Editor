@@ -2,11 +2,11 @@
  * Shine and tired eyes, each as one small smooth picture that is laid over the photo: a multiply takes light away, a divide
  * gives light. Both are far smoother than a pore or a fold, so all that is fine in the skin stays as it is.
  */
-import { linearLuma709, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { linearLuma709, linearToSrgbChannel } from '@/lib/color/color';
 import { oklabOf } from '@/lib/color/oklab';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
-import { boxBlur, enlarge } from '@/ui/canvas/smooth-skin-lazy/skinArea';
+import { SRGB_TO_LINEAR_U8, boxBlur, enlarge, weightedMean } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 
 export interface PhotoPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 /** What `findSkin` found on a smaller copy of the photo, optionally paired with the active selection mask. */
@@ -55,7 +55,6 @@ const SAMPLES = 3;
 /** As a share of a face's width: about as far as the white of an eye goes from the iris to its corner. */
 const CLOSE_BY = 0.06;
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const mix = (from: number, to: number, share: number): number => from + (to - from) * share;
 const ramp = (from: number, to: number, value: number): number => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -88,7 +87,7 @@ export function lookAtSkin(photo: PhotoPixels, { coverage, face, height: rows, s
     let r = 0, g = 0, b = 0, alphaMin = 255;
     for (const dy of within) for (const dx of within) {
       const at = ((y + v * step + dy) * photo.width + x + u * step + dx) * 4;
-      r += LINEAR[photo.data[at]!]!; g += LINEAR[photo.data[at + 1]!]!; b += LINEAR[photo.data[at + 2]!]!;
+      r += SRGB_TO_LINEAR_U8[photo.data[at]!]!; g += SRGB_TO_LINEAR_U8[photo.data[at + 1]!]!; b += SRGB_TO_LINEAR_U8[photo.data[at + 2]!]!;
       alphaMin = Math.min(alphaMin, photo.data[at + 3]!);
     }
     tone[0][i] = r / taken ** 2; tone[1][i] = g / taken ** 2; tone[2][i] = b / taken ** 2;
@@ -122,12 +121,7 @@ function closedIn(skin: Float32Array, width: number, height: number, face: numbe
 
 /** What the skin within `radius` has on average, counting only where `weight` says so; softened twice, so that it falls off evenly. 0 where there is no skin. */
 export function skinMean({ height, width }: SkinLook, planes: readonly Float32Array[], weight: Float32Array, radius: number): Float32Array[] {
-  const soften = (plane: Float32Array): Float32Array => {
-    for (let twice = 0; twice < 2; twice += 1) boxBlur(plane, width, height, radius * 0.7);
-    return plane;
-  };
-  const under = soften(weight.slice());
-  return planes.map((plane) => soften(plane.map((value, i) => value * weight[i]!)).map((value, i) => under[i]! > 1e-4 ? value / under[i]! : 0));
+  return weightedMean(planes, weight, width, height, radius * 0.7);
 }
 const broadTone = (look: SkinLook, weight: Float32Array, radius: number): Tone => skinMean(look, look.tone, weight, radius) as unknown as Tone;
 
@@ -154,9 +148,9 @@ const SHINE_GOES = 0.90, STAYS_LIGHTER = 1.06;
 
 /** A patch of shine this many face widths away from anything but skin lies openly on it. */
 const OPEN_SKIN = 0.07;
-/** This much of a sheen that belongs to the shape of the face still goes. The middle of the slider (`opacityOf` in touchUpLayers.ts) makes it about 0.15. */
-const SHEEN_GOES = 0.19;
-/** A wet spot may lie on a sheen that reaches the hair. Above the second share of the light it stands by itself; there it has to shine as strongly and be as wide, in face widths, as only a wet spot does, or it is the top of the sheen. */
+/** This much of a sheen that belongs to the shape of the face still goes. The middle of the slider (`opacityOf` in touchUpLayers.ts) makes it about 0.08, leaving clean nose-tip highlights natural. */
+const SHEEN_GOES = 0.10;
+/** A wet spot may lie on a sheen that reaches the hair. Above the higher shares of the light it stands by itself; there it has to shine as strongly and be as wide, in face widths, as only a wet spot does, or it is the top of the sheen. */
 const HEIGHTS = [0.05, 0.28] as const, STRONG = [0.37, 0.42] as const, WIDE = [0.065, 0.08] as const;
 /** At most this share of the skin this many face widths away may be lighter than a wet spot: a patch at the foot of the sunlit side of a forehead is none. */
 const FARTHER = 0.12, LIGHTER_ROUND = [0.12, 0.25] as const;
@@ -264,12 +258,14 @@ export function shineOf(look: SkinLook): { readonly picture: TonePicture; readon
     const light = linearLuma709(patch[0][i]!, patch[1][i]!, patch[2][i]!), lightAround = linearLuma709(around[0][i]!, around[1][i]!, around[2][i]!);
     const left = (light - shine[i]!) / light;
     // The light may be blue or yellow, so what is left takes on the color of the skin round it to avoid turning gray.
-    const own = Math.min(0.95, 3.8 * shine[i]! / light), cover = Math.min(1, skin[i]! / 0.6);
+    // Inside a burnt-out wet glare core (`wet > 0.3`), allow deeper channel damping so dark skin does not leave a gray core.
+    const isCore = ramp(0.25, 0.55, wet[i]!);
+    const own = Math.min(0.95, 3.8 * shine[i]! / light), cover = Math.min(1, skin[i]! / 0.6), floor = mix(0.2, 0.1, isCore);
     most = Math.max(most, (1 - left) * cover);
     for (let c = 0; c < 3; c += 1) {
       const was = patch[c]![i]!;
       const plain = Math.max(0, was - shine[i]!), like = around[c]![i]! / lightAround * light * left;
-      share[c]![i] = mix(1, Math.min(1, Math.max(0.2, mix(plain, like, own) / was)), cover);
+      share[c]![i] = mix(1, Math.min(1, Math.max(floor, mix(plain, like, own) / was)), cover);
     }
   }
   return { picture: pictureOf(look, share), most };
@@ -284,7 +280,7 @@ const LID = [0.42, 1.0] as const, BELOW = [0.60, 1.25] as const;
 /** By this much more blue for its red than the cheek a place is a ring, and takes on the color of the cheek. */
 const BLUER = 0.16;
 /** A place this much warmer than the cheek is a lid or the side of a nose in its own light: lit up like a ring it would glow, so it keeps most of its shade. */
-const WARMER = [0.12, 0.45] as const, WARM_LIFT = 0.3;
+const WARMER = [0.12, 0.40] as const, WARM_LIFT = 0.12;
 
 /** How far each pixel is from the nearest of the lines, in this look's pixels; far away it is Infinity. */
 function awayFrom({ height, step, width, x, y }: SkinLook, line: readonly Point[], reach: number): Float32Array {
@@ -378,11 +374,18 @@ export function tiredEyes(look: SkinLook, lines: readonly (readonly Point[])[]):
       column.sort((a, b) => cheekLightAt(b) - cheekLightAt(a));
       const light = cheekLightAt(column[Math.floor(column.length * 0.06)]!), tint = [0, 0, 0];
       let color = 0;
-      // Shine is pale: the more color a place has, the more it says what color the skin is.
+      // Shine is pale, while deep nose-side shadows are overly orange: measure skin color on lit cheek pixels and normalize each column before blending.
       for (const i of column) {
-        const own = Math.max(1e-4, cheekLightAt(i)), strong = Math.max(0.02, 1 - cheekTone[2][i]! / Math.max(1e-4, cheekTone[0][i]!)) ** 3;
+        const own = Math.max(1e-4, cheekLightAt(i));
+        if (own < light * 0.5) continue;
+        const sat = Math.max(0.02, 1 - cheekTone[2][i]! / Math.max(1e-4, cheekTone[0][i]!));
+        const strong = Math.min(0.65, sat) ** 2;
         color += strong;
         for (let c = 0; c < 3; c += 1) tint[c]! += strong * cheekTone[c]![i]! / own;
+      }
+      if (color > 0) {
+        for (let c = 0; c < 3; c += 1) tint[c]! /= color;
+        color = 1;
       }
       all[0]! += light; all[1]! += 1; all[2]! += color;
       for (let c = 0; c < 3; c += 1) all[3 + c]! += tint[c]!;

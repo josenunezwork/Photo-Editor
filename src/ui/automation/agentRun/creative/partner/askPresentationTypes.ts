@@ -253,6 +253,8 @@ export interface AskExperienceProps {
   readonly canAdmitCurrentPhoto?: boolean;
   /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
   readonly checkingPhoto?: boolean;
+  /** True while the browser graphics display is interrupted and waiting to return on an open photo. */
+  readonly displayInterrupted?: boolean;
   /** A request on a light backdrop is still waiting for the product's cutout. */
   readonly findingProduct?: boolean;
   /**
