@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withoutThrownShade } from './thrownShade';
+import { withoutShadeDrawnIn, withoutThrownShade } from './thrownShade';
 
 const W = 480, H = 360;
 
@@ -33,5 +33,14 @@ describe('the shadow a thing throws', () => {
   it('is not looked for in the dark foot of a thing without one', () => {
     const { photo, pot } = drawn(0);
     expect(withoutThrownShade(pot, W, H, photo)).toBeNull();
+  });
+
+  it('does not come back with the redrawn edge, nor leave a crumb', () => {
+    const { photo, pot, shadow } = drawn(0.5), shaded = pot.map((v, i) => v || shadow[i]! > 0.3 ? 255 : 0);
+    const count = (mask: Uint8Array) => mask.reduce((sum, v, i) => sum + Number(v > 0 && !pot[i]), 0);
+    expect(count(withoutShadeDrawnIn(shaded, pot, pot, W, H, photo))).toBeLessThan(count(shaded) * 0.1);
+    const crumb = pot.map((v, i) => v || (shaded[i] && i % W > 330 && i % W < 345) ? 255 : 0);
+    expect(count(withoutShadeDrawnIn(crumb, pot, shaded, W, H, photo))).toBe(0);
+    expect(withoutShadeDrawnIn(pot, pot, pot, W, H, photo)).toBe(pot);
   });
 });

@@ -255,8 +255,8 @@ export function withoutShadeDrawnIn(drawn: Uint8Array, was: Uint8Array, first: U
   const k = Math.max(1, Math.max(width, height) / GRID), w = Math.floor(width / k), h = Math.floor(height / k);
   const on = (mask: Uint8Array): Uint8Array => Uint8Array.from({ length: w * h }, (_, i) => Number(mask[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128));
   const now = on(drawn), before = on(was), came = now.map((v, i) => v && !before[i] ? 1 : 0), core = squareMost(squareMost(came, w, h, THIN, 0), w, h, THIN + 1, 1), back = new Uint8Array(w * h), crumbs = new Uint8Array(w * h);
-  const patches = pieces(core.map((v, i) => v && came[i] ? 1 : 0), w, h), cut = patches.length ? withoutThrownShade(drawn, width, height, photo)?.alpha : null;
-  if (cut) { const stays = on(cut); for (const patch of patches) if (patch.filter(i => !stays[i]).length > patch.length * SHADE_CAME) for (const i of patch) back[i] = 1; }
+  const patches = pieces(core.map((v, i) => v && came[i] ? 1 : 0), w, h), stays = patches.length ? withoutThrownShade(now.map(v => v * 255), w, h, photo)?.alpha : null;
+  if (stays) for (const patch of patches) if (patch.filter(i => !stays[i]).length > patch.length * SHADE_CAME) for (const i of patch) back[i] = 1;
   if (first !== was) {
     const had = on(first), hung = new Uint8Array(w * h), near = squareMost(had.map((v, i) => v && !before[i] ? 1 : 0), w, h, 3, 1), [thing, ...loose] = pieces(now, w, h);
     for (const i of pieces(had, w, h)[0] ?? []) hung[i] = 1;
@@ -264,5 +264,11 @@ export function withoutShadeDrawnIn(drawn: Uint8Array, was: Uint8Array, first: U
   }
   if (!back.includes(1) && !crumbs.includes(1)) return drawn;
   const goesBack = squareMost(back, w, h, THIN + 1, 1), goes = squareMost(crumbs, w, h, THIN + 1, 1);
-  return drawn.map((v, i) => { const at = Math.min(h - 1, Math.floor(Math.floor(i / width) * h / height)) * w + Math.min(w - 1, Math.floor(i % width * w / width)); return goes[at] && (crumbs[at] || !now[at]) ? 0 : goesBack[at] ? Math.min(v, was[i]!) : v; });
+  const out = drawn.slice();
+  for (let at = 0; at < goes.length; at += 1) {
+    const whole = goes[at] === 1 && (crumbs[at] === 1 || !now[at]), x = at % w, y = (at - x) / w;
+    if (!whole && !goesBack[at]) continue;
+    for (let v = Math.floor(y * height / h); v < Math.floor((y + 1) * height / h); v += 1) for (let i = v * width + Math.floor(x * width / w), end = v * width + Math.floor((x + 1) * width / w); i < end; i += 1) out[i] = whole ? 0 : Math.min(out[i]!, was[i]!);
+  }
+  return out;
 }
