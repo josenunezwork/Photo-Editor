@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { OpPreset } from '@/engine/ops/presets';
-import { effectsSeenOn } from '@/lib/effect/lookOnLayer';
+import { effectsOnPartOnly, effectsSeenOn } from '@/lib/effect/lookOnLayer';
 import { captureLookPreset, includedLookNodes, type LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import { createId, findLayerById } from '@/model/Layer';
 import type { Document } from '@/model/Document';
@@ -13,6 +13,8 @@ export interface SaveLookReview {
   readonly name: string;
   readonly rows: readonly LookCaptureRow[];
   readonly included: ReadonlySet<string>;
+  /** Rows that a mask or a selected area keeps to a part of this photo. */
+  readonly partOnly: ReadonlySet<string>;
   readonly stale: boolean;
   readonly phase: 'review' | 'writing' | 'result';
   readonly candidate: OpPreset | null;
@@ -37,6 +39,15 @@ function ownedLookSource(owner: LookOwner) {
     || state.documentReplacementEpoch !== owner.replacementEpoch) return null;
   const layer = findLayerById(state.document.layers, owner.layerId);
   return layer && layer.type !== 'group' ? { state, document: state.document, layer } : null;
+}
+
+/** What a look can hold of this layer. What changed only part of the photo waits for the person's tick, unless there is nothing else. */
+function captureRows(document: Document, layerId: string): Pick<SaveLookReview, 'rows' | 'included' | 'partOnly'> {
+  const rows = captureLookPreset(effectsSeenOn(document, layerId));
+  const partOnly = effectsOnPartOnly(document, layerId);
+  const portable = rows.filter(row => row.node);
+  const whole = portable.filter(row => !partOnly.has(row.id));
+  return { rows, partOnly, included: new Set((whole.length ? whole : portable).map(row => row.id)) };
 }
 
 /** Review owns detached parameters; synchronous observation permanently retires departed owners. */
@@ -93,12 +104,12 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
     const layer = findLayerById(state.document?.layers, state.activeLayerId);
     if (!state.document || !layer || layer.type === 'group' || state.document.id !== contextRef.current.documentId
       || layer.id !== contextRef.current.layerId) return;
-    const rows = captureLookPreset(effectsSeenOn(state.document, layer.id));
-    if (!rows.some(row => row.node)) return;
+    const captured = captureRows(state.document, layer.id);
+    if (!captured.included.size) return;
     beginObservation({ documentId: state.document.id, layerId: layer.id,
       replacementEpoch: state.documentReplacementEpoch, source: new WeakRef(state.document) });
     publish({ visit: ++sequence.current, name: defaultLookName(layer.name),
-      rows, included: new Set(rows.filter(row => row.node).map(row => row.id)), stale: false,
+      ...captured, stale: false,
       phase: 'review', candidate: null, result: null, message: '' });
   };
   const refresh = () => {
@@ -113,9 +124,8 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
     const source = current();
     const owner = ownerRef.current;
     if (!source || !owner) { close(); return; }
-    const rows = captureLookPreset(effectsSeenOn(source.document, source.layer.id));
     owner.source = new WeakRef(source.document);
-    publish({ ...captured, rows, included: new Set(rows.filter(row => row.node).map(row => row.id)), stale: false,
+    publish({ ...captured, ...captureRows(source.document, source.layer.id), stale: false,
       phase: 'review', candidate: null, result: null, message: SAVE_LOOK_COPY.refreshed });
   };
   const changeName = (name: string) => {

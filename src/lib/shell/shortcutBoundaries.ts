@@ -72,16 +72,6 @@ export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | '
   return null;
 }
 
-/** Shared session gate for Ask keyboard history: no open modal, no Hub, no isolation/quarantine, and no tab transition. */
-export function askSessionAllowsDocumentHistory(): boolean {
-  if (hasOpenModalLayer()) return false;
-  const editor = useEditorStore.getState();
-  const tabs = useDocumentTabsStore.getState();
-  return !editor.hubOpen && !editor.automationDocumentIsolationActive
-    && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
-    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
-}
-
 function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
   const { target } = event;
   const helpShortcut = (event.key === '?' || event.key === 'F1') && !event.metaKey && !event.ctrlKey && !event.altKey;

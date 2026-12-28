@@ -6,10 +6,12 @@ import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalIm
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { groupNeedCheckRows } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { canShowNeedCheckProduct, groupNeedCheckRows } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { useShowProduct } from '@/ui/projects/project-methods-lazy/useShowProduct';
 import { ProjectMethodRunningDetails, runningHoldReasons, type ProjectMethodRunningReason } from '@/ui/projects/project-methods-lazy/ProjectMethodRunningView';
 import { projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
-import { GHOST, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { GHOST, SECONDARY_LIFTED, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { PROJECT_STATUS_BAND_COPY } from './projectStatusBandCopy';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
@@ -78,6 +80,8 @@ export interface CatalogueNeedYouProps {
   readonly secondLine?: (reason: NeedYouReasonKind, row: NeedYouSecondLineRow) => ReactNode;
   /** Why the page cannot take a decision right now, or null. */
   readonly waitReason?: string | null;
+  /** This block is for a run before the grid's newest one: its title says so, and lines about the whole project stay with the newest. */
+  readonly earlier?: boolean;
 }
 
 /**
@@ -99,7 +103,7 @@ export interface NeedYouSecondLineRow {
  */
 export function CatalogueNeedYou({
   project, jobId, held, runOrdinal, renderTile, onOpenInAsk, onOpenFullReview, setAside, onPutBack, readyCount, renderThumb, renderGroupExtras,
-  secondLine, waitReason = null,
+  secondLine, waitReason = null, earlier = false,
 }: CatalogueNeedYouProps) {
   const queue = useCatalogueCheckQueue(project, jobId);
   const { entries, lookDefinition } = queue;
@@ -125,6 +129,8 @@ export function CatalogueNeedYou({
   const keepSize = useMemo(() => pageChoiceOrdinals(tooSmall, 'keep-size', lookDefinition), [lookDefinition, tooSmall]);
   const smaller = useMemo(() => pageChoiceOrdinals(tooSmall, 'smaller-result', lookDefinition), [lookDefinition, tooSmall]);
   const heldRows = useMemo(() => (entries ?? []).map(entry => entry.row), [entries]);
+  // Review's own window: one photo after another, from the first of the reason the person pressed.
+  const showProduct = useShowProduct(jobId, project, heldRows, () => undefined);
   const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
   const asideIds = useMemo(() => new Set((setAside ?? []).map(ref => ref.id)), [setAside]);
   const photos = useMemo(() => held.filter(ref => !asideIds.has(ref.id)).map(ref => {
@@ -167,6 +173,12 @@ export function CatalogueNeedYou({
       ? <NeedYouChoices keepOwnSize={keepSize.length} smallerResult={smaller.length} busy={choosing} disabled={choosing !== null || waitReason !== null}
         onChoose={choice => { void choose(choice); }} />
       : null;
+    // A held photo whose product was not found has one sure answer, so it stands first: the person shows the product.
+    // A product cut off by the photo's edge stays cut off however it is shown.
+    const showable = queue.live || group.reason === 'cropped-at-edge' ? [] : group.refs.flatMap(ref => { const row = byRef.get(ref.id)?.row; return row && canShowNeedCheckProduct(row) ? [row] : []; });
+    const show = showable[0] ? <button type="button" className={SECONDARY_LIFTED} data-need-you-action="show-product"
+      title={NEED_YOU_COPY.showProductTitle(showable.length)}
+      {...busyRefusal(choosing !== null || waitReason !== null, () => showProduct.open(showable[0]!, showable), waitReason ?? NEED_YOU_COPY.busyRefusal)}>{NEED_YOU_COPY.showProduct}</button> : null;
     const firstPhoto = group.refs[0];
     const fullReviewButton = onOpenFullReview && firstPhoto && FULL_REVIEW_NEED_YOU_REASONS.has(group.reason)
       ? <button type="button" className={TEXT_LINK} data-need-you-full-review={group.reason} disabled={choosing !== null}
@@ -176,8 +188,8 @@ export function CatalogueNeedYou({
       photos: group.refs.length, applying: choosing !== null || decisionsDisabledReason !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
-    if (!page && choices === null && fullReviewButton === null && second === null) return null;
-    return { actions: <>{choices}{page?.actions}</>, below: <>{fullReviewButton}{second}{page?.below}</> };
+    if (!page && show === null && choices === null && fullReviewButton === null && second === null) return null;
+    return { actions: <>{show}{choices}{page?.actions}</>, below: <>{fullReviewButton}{second}{page?.below}</> };
   };
   const undo = () => {
     if (!last?.length || waitReason !== null) return;
@@ -208,7 +220,7 @@ export function CatalogueNeedYou({
     onOpenInAsk(photo.id);
   };
   return <div data-catalogue-need-you={jobId}>
-    <NeedYouRow held={photos} renderTile={renderTile} onFixWithAsk={fixWithAsk}
+    <NeedYouRow openKey={jobId} held={photos} earlier={earlier} renderTile={renderTile} onFixWithAsk={fixWithAsk}
       onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')}
       applying={choosing !== null} decisionsDisabledReason={decisionsDisabledReason}
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
@@ -218,7 +230,8 @@ export function CatalogueNeedYou({
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" disabled={waitReason !== null} title={waitReason ?? undefined} onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
-    <ChoicesFailedLine project={project} />
+    {earlier ? null : <ChoicesFailedLine project={project} />}
+    {showProduct.dialog}
     <ObjectModelNeedLine need={modelNeed} />
     {!queue.live && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={heldRows} /> : null}
   </div>;

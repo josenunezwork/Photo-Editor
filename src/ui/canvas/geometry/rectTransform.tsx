@@ -22,6 +22,9 @@ export function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, 
 /** tan(22.5°): a Shift line within this slope of an axis snaps to that axis. */
 const LINE_AXIS_SNAP_SLOPE = Math.SQRT2 - 1;
 
+/** About 1.2°: a line this close to level or upright was meant to be exactly that. */
+const LINE_LEVEL_SLOPE = 0.021;
+
 /**
  * One pointer step of a Shape or Text-box placement drag. With Space held the
  * box slides with the pointer at its current size (signed line rects keep their
@@ -98,6 +101,10 @@ export function shapeDragRect(kind: VectorShapeKind, start: LocalPoint, current:
       dx = Math.sign(dx) * leg;
       dy = Math.sign(dy) * leg;
     }
+  } else if (Math.abs(dy) <= Math.abs(dx) * LINE_LEVEL_SLOPE) {
+    dy = 0;
+  } else if (Math.abs(dx) <= Math.abs(dy) * LINE_LEVEL_SLOPE) {
+    dx = 0;
   }
 
   return altKey

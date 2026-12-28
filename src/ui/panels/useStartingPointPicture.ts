@@ -22,7 +22,7 @@ function readPlainPhotoPicture(photoId: string, sample: CanvasActions['sampleAct
   if (photo?.id !== photoId || history.undoStack.length > 0 || hasPendingRasterCommit() || !isOnePlainPhoto(photo)) return null;
   const pixels = sample?.(HISTORY_THUMBNAIL_MAX_EDGE)?.pixels;
   const canvas = window.document.createElement('canvas');
-  const context = pixels && canvas.getContext('2d', { willReadFrequently: true });
+  const context = pixels && canvas.getContext('2d');
   if (!context) return null;
   canvas.width = pixels.width;
   canvas.height = pixels.height;

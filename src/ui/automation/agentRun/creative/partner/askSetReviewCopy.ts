@@ -1,3 +1,4 @@
+import { readSetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
 import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
@@ -220,6 +221,8 @@ export const ASK_SET_REVIEW_COPY = {
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
+  /** Asked beside open photos, which a project's page is needed for and no engine. */
+  matchedInProject: 'Photos are made to match on a project’s page, on this device. Open the project of these photos, or make one from them, and ask there: “make them all look the same”.',
   engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
@@ -403,6 +406,10 @@ export const ASK_SET_REVIEW_COPY = {
     return `${base} ${countNoun(keptCount, 'kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`;
   },
 };
+
+const MATCH_THE_REST_RE = /^(?:please )?match (?:(?:all )?(?:the )?(?:others?|other photos|rest) (?:to|with) (?:this|it)\b|(?:the )?(?:light|colou?rs?|backgrounds?|sizes?) (?:of|in|on|across) all\b)/iu;
+/** Photos that should look like one set: a project's page does it on this device. */
+export const isWishForOneSet = (asked: string): boolean => readSetMatchRequest(asked) !== null || MATCH_THE_REST_RE.test(asked.trim());
 
 /**
  * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one
