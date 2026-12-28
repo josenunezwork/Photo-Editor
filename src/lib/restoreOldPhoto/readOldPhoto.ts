@@ -43,6 +43,11 @@ const TOGETHER = { from: 0.7, long: 0.1, wire: 0.5, least: 0.76 } as const;
 
 /** A deep scratch and one more of any kind, both believed and this long, speak for it as well: on clean photos no frayed line is both deep and believed. */
 const DEEP_PAIR = { weighed: 0.6, long: 0.15 } as const;
+/** So does one deep scratch alone that is believed without a doubt, and two frayed ones this wide: of 71 undamaged photos none has either. */
+const DEEP_ONE = { weighed: 0.9, long: 0.15 } as const;
+const WIDE_PAIR = { weighed: 0.75, long: 0.2, halfWidth: 2 } as const;
+/** How sure a deep line on a print with scratches is at least. A thing with an edge like a scratch's is less so. */
+const DEEP_SURE = 0.3;
 /** On a print that is dusty, faded, stained or crooked as well, two are enough: wires are seldom on one, and scratches often. */
 const PAIR = { lines: 2, among: 0.8, certainty: 0.2, long: 0.08 } as const;
 
@@ -135,7 +140,10 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   onProgress(0.2);
   const all = findLines(look, LINE.faint, true), seen = all.filter(({ certainty }) => certainty >= LINE.besideDamage);
   const believed = all.filter(({ weighed, isFold, isFrayed, points }) => isFrayed && !isFold && weighed >= DEEP_PAIR.weighed && lengthOf(points) >= DEEP_PAIR.long * Math.max(look.width, look.height));
+  const isAsLong = ({ points }: FoundLine, long: number): boolean => lengthOf(points) >= long * Math.max(look.width, look.height);
   const speaks = showsScratches(seen, Math.max(look.width, look.height)) || (believed.length > 1 && believed.some(({ isDeep }) => isDeep))
+    || believed.some((line) => line.isDeep && line.weighed >= DEEP_ONE.weighed && isAsLong(line, DEEP_ONE.long))
+    || believed.filter((line) => line.halfWidth >= WIDE_PAIR.halfWidth && line.weighed >= WIDE_PAIR.weighed && isAsLong(line, WIDE_PAIR.long)).length > 1
     || all.some(({ isPlain }) => isPlain) || all.filter(({ among, isFrayed, points }) => isFrayed && among >= MANY.among && lengthOf(points) >= MANY.long * Math.max(look.width, look.height)).length >= MANY.lines
     || all.reduce((sum, { weighed, isFold, isFrayed, points }) => { const long = lengthOf(points) / Math.max(look.width, look.height); return sum + (isFold || (!isFrayed && long >= TOGETHER.wire) ? 0 : Math.max(0, weighed - TOGETHER.from) * Math.min(1, long / TOGETHER.long)); }, 0) >= TOGETHER.least;
   onProgress(0.35);
@@ -153,11 +161,11 @@ export function readOldPhoto(photo: RestoreImage, { native, mayStraighten, onPro
   const onPage = (line: FoundLine): FoundLine => ({ ...line, halfWidth: line.halfWidth * up, points: line.points.map(({ x, y }) => ({ x: (x + 0.5) * up, y: (y + 0.5) * up })) });
   // Where nothing speaks for damage they are shown and offered, not mended. On a damaged print that goes for the unsure ones.
   // One that is known to have scratches has fainter ones as well, and a line that looks unlike them is a cable.
-  const isDamagedSoFar = others || isPlainlyDusty || isScratched, isDeep = all.some(({ isPlain }) => isPlain);
-  const isTaken = (line: FoundLine): boolean => (hasScratch && !line.isFold ? line.weighed >= LINE.weighed || (line.among >= LINE.amongShort && lengthOf(line.points) < LINE.short * Math.max(look.width, look.height)) : line.certainty >= LINE.besideDamage && !(isDamagedSoFar && isDoubtful(line))) || (isDeep && Boolean(line.isDeep));
+  const isDamagedSoFar = others || isPlainlyDusty || isScratched;
+  const isTaken = (line: FoundLine): boolean => (hasScratch && !line.isFold ? line.weighed >= LINE.weighed || (line.among >= LINE.amongShort && lengthOf(line.points) < LINE.short * Math.max(look.width, look.height)) : line.certainty >= LINE.besideDamage && !(isDamagedSoFar && isDoubtful(line))) || (hasScratch && Boolean(line.isDeep) && line.certainty >= DEEP_SURE);
   const taken = all.filter(isTaken);
   // On lively ground and in grain the usual look for specks is shy: a scratched print has a look of its own at them, with its scratches bridged.
-  const bridged = hasScratch ? bridgeLines(look, taken) : look, ownDust = hasScratch ? findDust(bridged, up) : [], isDusty = isPlainlyDusty || ownDust.length >= DUSTY.onScratched, isDamaged = isDamagedSoFar || isDusty;
+  const bridged = hasScratch ? bridgeLines(look, taken) : look, ownDust = hasScratch ? findDust(bridged, up) : [], isDusty = isPlainlyDusty || ownDust.filter(({ score }) => score === 1).length >= DUSTY.onScratched, isDamaged = isDamagedSoFar || isDusty;
   // Its hairs are found by another look, and what is known already is left out.
   const hairs = hasScratch && isDusty ? findHairs(bridged).filter(({ points }) => !taken.some((line) => points.some((p) => line.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < NEAR)))) : [], found = [...taken, ...hairs].map(onPage);
   const faint = isScratched ? all.filter((line) => !taken.includes(line)).sort((a, b) => Math.max(b.certainty, b.among) - Math.max(a.certainty, a.among)).slice(0, MOST_FAINT).map(onPage) : [];
