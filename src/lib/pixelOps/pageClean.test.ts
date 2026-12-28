@@ -636,4 +636,80 @@ describe('Clean Up a Page geometry and cleanup', () => {
     const detected = detectPageCorners(scene);
     expect(detected.found).toBe(false);
   });
+
+  it('opens a photo print with a white rim and bright sky in Photo mode while keeping a written page with a colored drawing in Color mode', () => {
+    // Photo print with 10% white border and a continuous-tone landscape (bright sky + hills + water + warm rock).
+    const print = makeBlankPage(480, 360, [246, 245, 242]);
+    const bx = 48;
+    const by = 36;
+    const pw = 480 - bx * 2;
+    const ph = 360 - by * 2;
+    for (let y = 0; y < ph; y += 1) {
+      const fy = y / ph;
+      for (let x = 0; x < pw; x += 1) {
+        const fx = x / pw;
+        let r: number;
+        let g: number;
+        let b: number;
+        if (fy < 0.42) {
+          // Bright sunlit sky gradient (near paper brightness near the horizon).
+          r = 186 + fy * 140 + Math.sin(fx * 9) * 8;
+          g = 205 + fy * 105 + Math.cos(fx * 7) * 6;
+          b = 232 + fy * 45;
+        } else if (fy < 0.68) {
+          // Shaded mountains and trees.
+          const ridge = Math.sin(fx * 17 + fy * 11) * 28 + Math.cos(fx * 31) * 14;
+          r = 78 + ridge + fx * 35;
+          g = 94 + ridge + (fy - 0.42) * 80;
+          b = 88 + ridge * 0.7;
+        } else {
+          // Reflective lake with warm shoreline rocks.
+          const wave = Math.sin(fx * 23 + fy * 40) * 16;
+          r = 95 + (fy - 0.68) * 180 + wave;
+          g = 128 + (fy - 0.68) * 70 + wave * 0.8;
+          b = 138 - (fy - 0.68) * 90 + wave * 0.6;
+        }
+        const i = ((by + y) * 480 + (bx + x)) * 4;
+        print.data[i] = Math.max(0, Math.min(255, Math.round(r)));
+        print.data[i + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        print.data[i + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      }
+    }
+    expect(detectPageMode(print)).toBe('photo');
+
+    // A B&W print with a white rim and a thin 2% rim also open in Photo mode.
+    const bwPrint = { width: print.width, height: print.height, data: new Uint8ClampedArray(print.data) };
+    for (let i = 0; i < bwPrint.data.length; i += 4) {
+      const y = Math.round(bwPrint.data[i]! * 0.2126 + bwPrint.data[i + 1]! * 0.7152 + bwPrint.data[i + 2]! * 0.0722);
+      bwPrint.data[i] = y;
+      bwPrint.data[i + 1] = y;
+      bwPrint.data[i + 2] = y;
+    }
+    expect(detectPageMode(bwPrint)).toBe('photo');
+
+    const thinRim = makeBlankPage(480, 360, [246, 245, 242]);
+    const tbx = 10;
+    const tby = 8;
+    for (let y = 0; y < 360 - tby * 2; y += 1) {
+      const sy = Math.floor((y * ph) / (360 - tby * 2));
+      for (let x = 0; x < 480 - tbx * 2; x += 1) {
+        const sx = Math.floor((x * pw) / (480 - tbx * 2));
+        const si = ((by + sy) * 480 + (bx + sx)) * 4;
+        const di = ((tby + y) * 480 + (tbx + x)) * 4;
+        thinRim.data[di] = print.data[si]!;
+        thinRim.data[di + 1] = print.data[si + 1]!;
+        thinRim.data[di + 2] = print.data[si + 2]!;
+      }
+    }
+    expect(detectPageMode(thinRim)).toBe('photo');
+
+    // Written page with text paragraphs and a colored drawing stays Color.
+    const written = makeBlankPage(480, 640, [244, 241, 235]);
+    drawTextBlock(written, 44, 40, 392, 7, 22, 2, [28, 30, 34]);
+    drawRect(written, 90, 220, 300, 170, [150, 198, 238]);
+    drawRect(written, 90, 330, 300, 60, [68, 170, 76]);
+    drawRect(written, 175, 275, 130, 75, [215, 72, 58]);
+    drawTextBlock(written, 44, 420, 392, 8, 22, 2, [28, 30, 34]);
+    expect(detectPageMode(written)).toBe('color');
+  });
 });

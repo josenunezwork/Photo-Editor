@@ -31,9 +31,11 @@ export function useFilterDialog(actions: CanvasActions | null) {
     setFilterDialog(null);
     const filterActions = actions as Partial<WholeLayerFilterActions> | null;
     const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
+    let appliedOk = false;
     void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
-      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, filterTitle(open.label), values);
-    }).finally(endFilterApply);
+      appliedOk = outcome?.status === 'applied';
+      if (appliedOk) recordAppliedPhotoAction(open.method, filterTitle(open.label), values);
+    }).finally(() => endFilterApply(appliedOk));
   }, [actions, filterDialog, filterDialogValues]);
 
   return { filterDialog, filterDialogValues, filterGalleryOpen, openFilterDialog, setFilterDialog, setFilterDialogValues, setFilterGalleryOpen, submitFilterDialog };

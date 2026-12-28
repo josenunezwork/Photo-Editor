@@ -599,6 +599,12 @@ export function MenuBar() {
     if (!document || !layer) return;
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
+  const openSaveLook = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const layer = activeLayerOf(document);
+    if (!document || !layer) return;
+    goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id, openSaveLook: true });
+  }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -2139,13 +2145,13 @@ export function MenuBar() {
     return photoMenus.paletteCommandList({
       actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
       canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-      hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
-      setActiveTool, updateToolOptions,
+      document, hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
+      openSaveLook, setActiveTool, updateToolOptions,
     });
   }, [
     applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument, photoMenus,
+    document, hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, openSaveLook, setActiveTool, updateToolOptions, actions, hasDocument, photoMenus,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen

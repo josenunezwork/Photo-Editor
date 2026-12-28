@@ -129,7 +129,7 @@ export interface WorkspaceSliceActions {
 export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
   /** `firstControl`: a just-added adjustment is ready to use, so focus skips its region and lands on its first control. */
   | { kind: 'effect'; nodeId: string; firstControl?: true }
-  | { kind: 'disclosure'; id: InspectorDisclosureId; field?: 'x' | 'angle' }
+  | { kind: 'disclosure'; id: InspectorDisclosureId; field?: 'x' | 'angle'; openSaveLook?: true }
   | { kind: 'layer-control'; control: 'opacity' | 'blend-mode' }
 );
 

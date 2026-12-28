@@ -368,6 +368,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
+    'src/lib/pixelOps/borderedPhotoPrint.ts',
     'src/lib/pixelOps/cleanPageProtocol.ts',
     'src/lib/pixelOps/cleanPageWorkerClient.ts',
     'src/lib/pixelOps/pageClean.ts',

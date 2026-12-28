@@ -1,7 +1,7 @@
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { READY_SHAPE_KEYS, READY_SHAPE_NAMES } from '@/lib/vector/readyShapeNames';
 import { armReadyShape } from '@/ui/layout/readyShapeArm';
-import { OP_PRESETS } from '@/engine/ops/presets';
+import { isSupportedOpPresetNode, OP_PRESETS } from '@/engine/ops/presets';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
@@ -9,6 +9,8 @@ import { canDragFileOut, pointAtDragOut } from '@/lib/export/dragOut';
 import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
 import { APP_NAME } from '@/lib/brand';
+import { effectPresetSaveMeta } from '@/lib/effect/effectMeta';
+import { effectsSeenOn } from '@/lib/effect/lookOnLayer';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
@@ -16,7 +18,9 @@ import { menuItemRequiresInput } from '@/lib/shell/menuCommands';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
+import type { Document } from '@/model/Document';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -75,12 +79,14 @@ export interface PaletteCommandListContext extends Pick<EditorState,
   canApplyLookPreset: boolean;
   canApplyTextStylePreset: boolean;
   commandAliasKeywords: CommandAliasLookup | null;
+  document: Document | null;
   hasActiveLayer: boolean;
   hasDocument: boolean;
   layerStylePresetRefusal: string | null;
   menusWithDisabledReasons: readonly WorkspaceMenu[];
   openHistogram: () => void;
   openLooks: () => void;
+  openSaveLook: () => void;
 }
 
 /** The commands Search Commands and Ask read, in the order they list them. */
@@ -88,8 +94,8 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
   const {
     actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool,
-    updateToolOptions,
+    document, hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
+    openSaveLook, setActiveTool, updateToolOptions,
   } = context;
   const paletteCommands: PaletteCommand[] = [];
   const { runEdit } = inlineTextDraftAdmission(actions);
@@ -206,6 +212,32 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     run: openLooks,
   });
 
+  const activeLayer = activeLayerOf(document);
+  const seenEffects = document && activeLayer ? effectsSeenOn(document, activeLayer.id) : [];
+  const saveLookMeta = effectPresetSaveMeta(
+    seenEffects.length,
+    seenEffects.filter(isSupportedOpPresetNode).length,
+    activeLayer?.type === 'group',
+  );
+  const canSaveLook = hasActiveLayer && !saveLookMeta.disabled;
+  paletteCommands.push({
+    id: 'human:inspector:save-look',
+    title: 'Save Look',
+    group: 'Looks',
+    keywords: 'save look save preset save style save effects custom look reusable look',
+    humanOnly: true,
+    managesFocusOnClose: true,
+    enabled: canSaveLook,
+    ...(canSaveLook ? {} : {
+      disabledReason: !hasDocument
+        ? menuCommandsCopy.openOrCreateDocument
+        : !hasActiveLayer
+        ? 'Select a layer to save a look'
+        : saveLookMeta.tooltip,
+    }),
+    run: openSaveLook,
+  });
+
   if (canDragFileOut()) {
     paletteCommands.push({
       id: 'human:file:drag-photo-out',
@@ -247,6 +279,21 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       // A chosen rectangle shows its own radius whatever this says; otherwise it is the next one drawn that gets it.
       updateToolOptions({ shapeKind: 'rect' });
       focusToolOption(CORNER_RADIUS_LABEL);
+    },
+  });
+
+  paletteCommands.push({
+    id: 'human:tool-options:line',
+    title: 'Draw Line',
+    group: 'Tool Options',
+    keywords: 'line straight line rule divider draw line segment shape',
+    humanOnly: true,
+    enabled: hasDocument,
+    ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+    run: () => {
+      setActiveTool('shape');
+      armReadyShape(null);
+      updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'none' });
     },
   });
 

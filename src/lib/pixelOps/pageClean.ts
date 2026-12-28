@@ -1,5 +1,6 @@
 import type { CLEAN_PAGE_MODES } from '@/lib/repairChoices';
 
+import { downsampleRgbBox, isBorderedPhotoPrint } from './borderedPhotoPrint';
 import { REC709, type RgbaImage } from './rgbaImage';
 import {
   boxBlurExtrapolated,
@@ -444,44 +445,8 @@ function diffuseRgbAcrossMasked(
  * plus color and tone fractions used to pick the initial cleanup mode.
  */
 export function estimatePageIllumination(img: RgbaImage): PageIlluminationField {
-  const { width, height, data } = img;
-  const scale = Math.min(1, ILLUM_MAX_EDGE / Math.max(width, height));
-  const w = Math.max(4, Math.round(width * scale));
-  const h = Math.max(4, Math.round(height * scale));
+  const { width: w, height: h, r, g, b } = downsampleRgbBox(img, ILLUM_MAX_EDGE, 4);
   const cells = w * h;
-
-  const r = new Float32Array(cells);
-  const g = new Float32Array(cells);
-  const b = new Float32Array(cells);
-  const cnt = new Float32Array(cells);
-
-  const sx = Math.max(1, Math.floor(width / w / 4));
-  const sy = Math.max(1, Math.floor(height / h / 4));
-  for (let y = sy >> 1; y < height; y += sy) {
-    const row = Math.min(h - 1, Math.floor((y * h) / height)) * w;
-    const srcRow = y * width;
-    for (let x = sx >> 1; x < width; x += sx) {
-      const i = (srcRow + x) * 4;
-      const c = row + Math.min(w - 1, Math.floor((x * w) / width));
-      r[c]! += data[i]!;
-      g[c]! += data[i + 1]!;
-      b[c]! += data[i + 2]!;
-      cnt[c]! += 1;
-    }
-  }
-  for (let c = 0; c < cells; c += 1) {
-    const n = cnt[c]!;
-    if (n > 0) {
-      const inv = 1 / n;
-      r[c] = r[c]! * inv;
-      g[c] = g[c]! * inv;
-      b[c] = b[c]! * inv;
-    } else {
-      r[c] = 255;
-      g[c] = 255;
-      b[c] = 255;
-    }
-  }
 
   // Small morphological closing erases all text strokes, table lines, and receipt print while tracking sharp shadows.
   const rText = Math.max(3, Math.min(8, Math.round(Math.min(w, h) * 0.022)));
@@ -659,7 +624,7 @@ export function estimatePageIllumination(img: RgbaImage): PageIlluminationField 
 /** Chooses the initial cleanup mode that fits what was photographed: drawings, stamps, and colored markers stay Color. */
 export function detectPageMode(img: RgbaImage, field?: PageIlluminationField): CleanPageMode {
   const f = field ?? estimatePageIllumination(img);
-  if (f.paperFraction < 0.22) return 'photo';
+  if (f.paperFraction < 0.22 || isBorderedPhotoPrint(img, f)) return 'photo';
   if (f.strongColorFraction >= 0.002 || f.mediumColorFraction >= 0.011) return 'color';
 
   // Full-resolution stride check catches thin colored whiteboard markers, ballpoint signatures, or fine red stamps

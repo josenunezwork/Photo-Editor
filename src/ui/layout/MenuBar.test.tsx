@@ -2562,6 +2562,39 @@ describe('Browse Looks command search entry', () => {
       },
     });
   });
+
+  it('offers Save Look disabled until an adjustment exists, then opens Save Look directly via the Looks dock request', async () => {
+    const doc = createBlankDocument(16, 8, 'Save Look');
+    const layerId = doc.activeLayerId!;
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({
+      activeEssentialPanel: 'layers', experienceMode: 'essentials', hubOpen: false, showPanels: true, zenMode: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await screen.findByRole('textbox', { name: 'Command palette search' });
+
+    const before = searchCommands.current.find((command) => command.id === 'human:inspector:save-look');
+    expect(before).toMatchObject({
+      title: 'Save Look',
+      group: 'Looks',
+      humanOnly: true,
+      enabled: false,
+      disabledReason: 'Add an effect before saving a reusable look',
+    });
+
+    act(() => { useEditorStore.getState().addEffectToActiveLayer('vibrance'); });
+    await waitFor(() => expect(searchCommands.current.find((command) => command.id === 'human:inspector:save-look')?.enabled).toBe(true));
+    const after = searchCommands.current.find((command) => command.id === 'human:inspector:save-look');
+    act(() => { after?.run(); });
+
+    expect(useEditorStore.getState().panelDockFocusRequest).toMatchObject({
+      panel: 'properties',
+      target: { kind: 'disclosure', id: 'looks', documentId: doc.id, layerId, openSaveLook: true },
+    });
+  });
 });
 
 describe('menu clicks populate recent commands', () => {

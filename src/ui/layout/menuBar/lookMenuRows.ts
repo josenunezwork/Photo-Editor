@@ -7,7 +7,7 @@ import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
 import { openLearnFromPair } from '@/lib/shell/learnFromPairState';
 import { openPaintByNumbers } from '@/lib/shell/paintByNumbersState';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { invertActiveTarget, SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openQuietThing } from '@/lib/shell/quietThingState';
@@ -89,7 +89,13 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
 
   const effectRow = (type: AdjustmentOpType): DropdownItem => {
     const def = getOpDefinition(type);
-    const binding = menuEffectPreview({ type }, def.label, () => addEffectToActiveLayer(type));
+    const invertOnAdjustment = type === 'invert-perceptual' && activeLayer?.type === 'adjustment';
+    const onApply = type === 'invert-perceptual'
+      ? () => invertActiveTarget(useEditorStore.getState(), actions?.showToast)
+      : () => addEffectToActiveLayer(type);
+    const binding = invertOnAdjustment
+      ? { onSelect: onApply }
+      : menuEffectPreview({ type }, def.label, onApply);
     const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
     const base: DropdownItem = {
       label: def.label,
@@ -102,7 +108,7 @@ export function buildLookMenuRows(context: LookMenuRowsContext): {
       ...base,
       managesFocusOnClose: true,
       onSelect: adjustmentValueCommand(type, 'effect', () => {
-        if (untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
+        if ('preview' in binding && untouchedTopEffectId(useEditorStore.getState().document, type)) binding.preview.hide();
         openToneAdjustmentOfType(type, binding.onSelect, true);
       }),
     };

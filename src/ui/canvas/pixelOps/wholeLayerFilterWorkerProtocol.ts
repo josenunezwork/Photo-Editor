@@ -146,12 +146,16 @@ export interface WholeLayerFilterResampleBandRequest {
   readonly preserveAlpha?: boolean;
 }
 
+export type WholeLayerFilterNoOpReason = 'no-haze' | 'zero-strength';
+
 export interface WholeLayerFilterWorkerSuccess {
   readonly kind: 'ok';
   readonly identity: WholeLayerFilterJobIdentity;
   readonly width: number;
   readonly height: number;
   readonly pixels: ArrayBuffer;
+  /** Closed reason when a kernel intentionally left every pixel unchanged (e.g. Dehaze on a clear photo). */
+  readonly noOpReason?: WholeLayerFilterNoOpReason;
 }
 
 export interface WholeLayerFilterMeasureNoiseSuccess {
