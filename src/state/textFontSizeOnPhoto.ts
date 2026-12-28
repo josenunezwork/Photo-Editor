@@ -1,6 +1,6 @@
 import { startingTextFontSize } from '@/model/Layer';
 
-import { MAX_TEXT_FONT_SIZE, MIN_TEXT_FONT_SIZE } from './textStateHelpers';
+import { MAX_TEXT_FONT_SIZE, MIN_TEXT_FONT_SIZE } from './textFontSizeLimits';
 
 interface PhotoSize { readonly width: number; readonly height: number }
 

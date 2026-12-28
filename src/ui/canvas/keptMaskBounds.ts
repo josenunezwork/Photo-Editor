@@ -38,7 +38,7 @@ export function keepMaskBounds(compositor: Compositor, isBeingEdited: () => bool
     if (isBeingEdited() || compositor.resources.isLayerResourcePaged(layer.id)) return before?.box ?? null;
     const token = compositor.getMaskPixelRevisionToken(layer.id);
     if (token === null) return null;
-    const { h, w } = layerSourceSize(layer), key = `${token}|${JSON.stringify(layer.maskProperties ?? null)}|${w.toString()}x${h.toString()}`;
+    const { h, w } = layerSourceSize(layer), key = `${token}|${JSON.stringify(layer.maskProperties ?? null)}|${w.toString()}|${h.toString()}`;
     if (before?.key === key) return before.box;
     if (photosAreChanging()) {
       if (before) kept.set(layer.id, { box: before.box, key });
