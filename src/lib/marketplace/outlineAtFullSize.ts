@@ -16,6 +16,8 @@ const SPEAKS_FOR = 0.5;
 const SIDES = 0.06;
 /** The most of a thin part's width that one side of it gives up. */
 const THIN = 0.06;
+/** Points for each cell of the grid over which a stretch asks its surroundings whether it is hard: one shorter than about three cells is what they are. */
+const AROUND = 6;
 /** Difference in Lab over three pixels from which the photo has an edge of its own. */
 const CLEAR = 7;
 /** A cut-out that fades over more than this many cells of its grid, and pixels more, is soft there by its own account and not because it was enlarged. */
@@ -185,7 +187,8 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
     within[i] = cover(i, Math.round(was[i]! - depth)); beyond[i] = (cover(i, m - 1) + cover(i, m - 1 + Math.round(cell / FINE))) / 2;
   }
   const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4), left = smoothed(beyond, 4);
-  const hard = smoothed(Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && left[i]! <= 1 - SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0), 4);
+  const alone = Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && left[i]! <= 1 - SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0);
+  const hard = smoothed(smoothed(alone, Math.min(n / 12, cell * AROUND)).map(v => v >= 0.5 ? 1 : 0), 4);
   // Where the colors still speak against the line the outline stays as it was, from one crossing of the two to the next.
   const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
   // Only the hard stretches are asked: what lies across a soft one is neither side's color.
