@@ -1,14 +1,17 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { copyAdjustmentsOf } from '@/lib/effect/copiedAdjustments';
+import { copyAdjustmentsOf, documentWithAdjustments } from '@/lib/effect/copiedAdjustments';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
+import { createAdjustmentLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { makeSingleLayerDocument } from '@/test/factories';
+import { stepsAsCopied } from '@/ui/dialogs/learn-from-pair-lazy/layStepsDown';
 import { ALL_PHOTOS_COPY } from '@/ui/projects/all-photos-lazy/allPhotosCopy';
 import { allPhotosEdit, photoStamp, type ThingInPhoto } from '@/ui/projects/all-photos-lazy/allPhotosEdit';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -91,6 +94,19 @@ it('gives every photo the edit as a new version and keeps the earlier one', asyn
   expect(await heads()).toEqual(['tiles-a', 'given-1', 'given-2']);
   expect(stored.get('given-1')!.layers[0]!.effects.map(({ type }) => type)).toEqual(['exposure']);
   expect((await loadProjectStrict('p'))!.documents[1]!.versions?.map(({ tileDocumentId }) => tileDocumentId)).toEqual(['tiles-b']);
+});
+
+it('lays a learned step over what matched the set, and under effects and corrections of one place', async () => {
+  const learned = stepsAsCopied([{ type: 'color-temperature', params: { temperature: 0.2 } }]), over = (name: string, type: AdjustmentOpType) =>
+    createAdjustmentLayer({ name, width: 2, height: 2, effects: [{ id: name, type, enabled: true, params: {} }] });
+  const names = (...layers: Layer[]) => {
+    const document = makeSingleLayerDocument({}, { name: 'b.jpg' }), laid = documentWithAdjustments({ ...document, layers: [...document.layers, ...layers] }, learned);
+    return laid.ok ? laid.document.layers.slice(1).map(({ name }) => name) : [];
+  };
+  const [name] = names();
+  expect(names(over('Matched', 'exposure'), over('Matched color', 'color-temperature'))).toEqual(['Matched', 'Matched color', name]);
+  expect(names(over('Matched', 'exposure'), over('Paint', 'oil-paint'))).toEqual(['Matched', name, 'Paint']);
+  expect(names({ ...over('One place', 'exposure'), hasMask: true })).toEqual([name, 'One place']);
 });
 
 it('takes the whole run back with one Undo, and Redo gives it again', async () => {

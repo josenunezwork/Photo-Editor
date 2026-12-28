@@ -12,7 +12,8 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { namesMissingFromUndoneKeepV1, interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/undoneKeepNames';
 import { parseCreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentCoordinatorV1, preserveScopedUndoReplyV1 } from './assignmentCoordinator';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
