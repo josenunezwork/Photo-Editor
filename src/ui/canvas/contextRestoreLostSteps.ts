@@ -9,8 +9,8 @@ import type { ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { copiesOfStep, disposeHistoryCommands, estimateRetainedMemory, type Command, type HistoryState } from '@/state/history';
 
 export interface LostCopies {
-  /** With a photo's id: whether one of them may be that photo's. */
-  hasLostCopies(documentId?: string): boolean;
+  /** With a photo's id: whether one of them may be that photo's, or is known to be. */
+  hasLostCopies(documentId?: string, isKnown?: boolean): boolean;
   forgetLostCopies(): void;
   isLayerResourcePaged(layerId: string): boolean;
 }
@@ -69,11 +69,13 @@ export function dropLostSteps<Tab extends TabWithHistory>(copies: LostCopies, re
   const { activeSession, activeTabId, publishActiveSession, publishTabs, tabs } = readPorts();
   const history = withoutLostSteps(activeSession.history, copies, activeSession.document?.id);
   const session = { ...activeSession, history };
-  // A photo resting on the disk has its copies there and lost none: letting go of its steps would only delete them.
   const next = tabs.map((tab): Tab => {
     if (tab.id === activeTabId) return { ...tab, session };
-    if (!tab.session?.document?.layers.some(({ id }) => !copies.isLayerResourcePaged(id))) return tab;
-    const kept = withoutLostSteps(tab.session.history, copies, tab.session.document.id);
+    if (!tab.session?.document) return tab;
+    // A photo resting on the disk has its copies there too, save one that could not be written and is known as its own.
+    // For anyone else's, letting go of its steps would only delete them.
+    const isAtRest = tab.session.document.layers.every(({ id }) => copies.isLayerResourcePaged(id));
+    const kept = withoutLostSteps(tab.session.history, isAtRest ? { hasLostCopies: (id) => copies.hasLostCopies(id, true) } : copies, tab.session.document.id);
     return kept === tab.session.history ? tab : { ...tab, session: { ...tab.session, history: kept } };
   });
   copies.forgetLostCopies();

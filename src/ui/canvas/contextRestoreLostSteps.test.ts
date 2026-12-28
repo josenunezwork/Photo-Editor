@@ -13,7 +13,7 @@ it('lets go of the steps up to the last one whose copy is lost, and keeps the ph
   const resting = { document: { id: 'cold-photo', layers: [{ id: 'cold' }] }, history: { ...createHistoryState(), undoStack: [step('elsewhere', 'd')] } };
   let tabs = [{ id: 'tab', session }, { id: 'resting', session: resting }];
   let shown = session;
-  const drop = () => dropLostSteps({ hasLostCopies: () => lost.size > 0, forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: (id) => id === 'cold' }, () => ({
+  const drop = () => dropLostSteps({ hasLostCopies: (_id, isKnown) => !isKnown && lost.size > 0, forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: (id) => id === 'cold' }, () => ({
     tabs, activeTabId: 'tab', activeSession: shown,
     publishActiveSession: (next) => { shown = next; }, publishTabs: (next) => { tabs = next; },
   }));
@@ -30,7 +30,7 @@ it('lets go of the steps up to the last one whose copy is lost, and keeps the ph
   expect(tabs[1]!.session).toBe(resting);
 });
 
-it('takes the steps of a lost copy only from the photo that owns it', () => {
+it.each([false, true])('takes the steps of a lost copy only from the photo that owns it (its layers on the disk: %s)', (atRest) => {
   const lost = new Set(['far']);
   const photo = (id: string, ...holds: string[]) => ({ id, session: {
     document: { id, layers: [{ id: `${id}-layer` }] },
@@ -41,7 +41,7 @@ it('takes the steps of a lost copy only from the photo that owns it', () => {
   const published: unknown[] = [];
 
   expect(dropLostSteps({
-    hasLostCopies: (id) => lost.size > 0 && id !== 'open', forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: () => false,
+    hasLostCopies: (id) => lost.size > 0 && id !== 'open', forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: () => atRest,
   }, () => ({
     tabs, activeTabId: 'open', activeSession: open.session,
     publishActiveSession: (next) => { published.push(next); }, publishTabs: (next) => { tabs = next; },

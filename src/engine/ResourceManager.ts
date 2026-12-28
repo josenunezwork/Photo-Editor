@@ -1187,10 +1187,12 @@ export class ResourceManager {
 
   /**
    * True while a step in History, or in the History of one photo, may still need a copy that did not come back.
-   * {@link dispose} settles each one. A copy counts for every photo unless another one is known to own it.
+   * {@link dispose} settles each one. A copy counts for every photo unless another one is known to own it; with `isKnown`
+   * only for the photo known to own it.
    */
-  hasLostCopies(documentId?: string): boolean {
+  hasLostCopies(documentId?: string, isKnown = false): boolean {
     if (this.lostCopies.size === 0 || documentId === undefined) return this.lostCopies.size > 0;
+    if (isKnown) return this.documentResourceIds(documentId)?.some(id => this.lostCopies.has(id)) === true;
     const others = this.ownedByOthers(documentId);
     return [...this.lostCopies].some(id => !others.has(id));
   }
