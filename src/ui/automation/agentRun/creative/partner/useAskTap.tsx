@@ -44,10 +44,12 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
   if (!graph || graph.operations.length > 7 || graph.regions.length > 2) return [];
   // A thing can be taken out beside looks only: a crop or a turn moves the place it stood in.
   const takes = !graph.protection && graph.operations.every(({ kind }) => kind === 'mark-removal' || CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind));
-  const lost = readCreativeAssignmentCompoundStepsV1(words).steps.filter(step => readTapWish(step)?.takesOut && !clauses.some(({ wording }) => isSame(wording, step)));
-  return [...wordingsOfLatest(unmet.filter(({ support }) => support !== 'executable').map(({ wording }) => wording), words), ...lost]
-    .flatMap(wording => { const wish = readTapWish(wording); return wish && (takes || !wish.takesOut) ? [{ ...wish, wording }] : []; })
-    .sort((a, b) => words.indexOf(a.wording) - words.indexOf(b.wording));
+  const read = (wording: string): readonly AskTapWish[] => { const wish = readTapWish(wording); return wish && (takes || !wish.takesOut) ? [{ ...wish, wording }] : []; };
+  const said = readCreativeAssignmentCompoundStepsV1(words).steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
+  // Ask may keep a wish in other words than it was said in: "remove the candle" for "take the candle away".
+  const own = unmet.filter(({ support }) => support !== 'executable').flatMap(({ wording }) => read(wording)).filter(one => isOf(one) >= 0 || wordingsOfLatest([one.wording], words).length > 0);
+  const lost = said.filter(one => one.takesOut && !own.some(({ thing }) => thing === one.thing) && !clauses.some(({ wording }) => isSame(wording, one.wording)));
+  return [...own, ...lost].sort((a, b) => isOf(a) - isOf(b));
 }
 
 export interface AskTapBinding {

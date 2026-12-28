@@ -124,8 +124,7 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 // ── 1. Constants and Lazy Parts ──────────────────────────────────────────────────────────────────
 
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
-const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2';
-const ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
+const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2', ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
 /** The phases in which a request is being worked on, so Ask narrates them under the request. */
 const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'];
 
