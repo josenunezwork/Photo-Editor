@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-face2",
-  "files": [
-    "src/engine/ops/registry.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "registry.ts only gains one hidden versioned setting (bloodIndex) on Smooth Skin. That operation finds its own area (findsItsArea), so no saved Look, recording or role method can hold it: captureLookPreset and the recipe routes leave it out (hiddenOpSettings.routes.test.ts, smoothSkinTravels.test.ts). A stored node without the setting runs the older shaders, whose five texts are the same as before, letter for letter."
-}
