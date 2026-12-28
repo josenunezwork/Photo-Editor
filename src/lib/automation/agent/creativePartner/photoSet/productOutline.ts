@@ -12,7 +12,7 @@ const RAY = 2 * Math.PI / OUTLINE_RAYS;
  * The mean color of the brightest hundredth of the product, a good way inside its rim: along the rim the outline takes a
  * strip of paper along, which would pass for a white glint in the light of just that paper.
  */
-function glintOf({ product, width, height }: PhotoPaper, data: Uint8Array): [number, number, number] {
+export function glintOf({ product, width, height }: PhotoPaper, data: Uint8Array): [number, number, number] {
   const steps = stepsInside(product, width, height), least = Math.max(3, steps.reduce((most, own) => Math.max(most, own), 0) / 4), inside: { readonly at: number; readonly level: number }[] = [];
   for (let i = 0; i < steps.length; i += 1) if (steps[i]! >= least) inside.push({ at: i * 4, level: 0.2126 * data[i * 4]! + 0.7152 * data[i * 4 + 1]! + 0.0722 * data[i * 4 + 2]! });
   const bright = inside.sort((a, b) => b.level - a.level).slice(0, Math.max(5, Math.round(inside.length / 100)));
@@ -59,7 +59,7 @@ export function readProduct(paper: PhotoPaper, data: Uint8Array): ConsistencyPro
     if (on > seen * 0.9) for (let c = 0; c < 3; c += 1) spots[spot * 3 + c] = Math.max(1, Math.round(sum[c]! / seen));
     spot += 1;
   }
-  return { spots, outline: Uint8Array.from(far, reach => Math.round(reach / most * 255)), glint: glintOf(paper, data), reach: most / Math.max(width, height), x: midX / width, y: midY / height };
+  return { spots, outline: Uint8Array.from(far, reach => Math.round(reach / most * 255)), reach: most / Math.max(width, height), x: midX / width, y: midY / height };
 }
 
 type Rgb = readonly [number, number, number];

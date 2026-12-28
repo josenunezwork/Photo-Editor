@@ -3,8 +3,10 @@ import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativ
 import type { ConsistencyPhoto } from './consistencyFindings';
 import type { SetCropOperation } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { matchSet, type SetMatch } from './consistencyMatch';
+import { compileSetPhotoOperations } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
-import { readProduct } from './productOutline';
+import { glintOf } from './productOutline';
 
 type Rgb = readonly [number, number, number];
 interface Shot { readonly paper?: Rgb; readonly cast?: Rgb; readonly contrast?: number; readonly turn?: number; readonly body?: Rgb; readonly wide?: number }
@@ -72,13 +74,13 @@ it('reads a glint from the product, never from a strip of paper along its rim', 
     product[i] = far < 40 ? 1 : 0;
     data.set(far < 33 ? [60, 110, 70] : [208, 222, 238], i * 4);
   }
-  const paper = { width: side, height: side, product, band: product } as unknown as Parameters<typeof readProduct>[0];
-  expect(readProduct(paper, data)!.glint).toEqual([60, 110, 70]);
+  const paper = { width: side, height: side, product, band: product } as unknown as Parameters<typeof glintOf>[0];
+  expect(glintOf(paper, data)).toEqual([60, 110, 70]);
 });
 
 it('believes in tinted light where a product shows nothing only while two others show it and none a colored paper', () => {
-  const product = (glint: Rgb) => ({ spots: new Uint8Array(360), outline: Uint8Array.from({ length: 120 }, (_, i) => 100 + glint[0] % 7 * (i % 9)), glint, reach: 0.4, x: 0.5, y: 0.5 });
-  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint) } });
+  const product = (glint: Rgb) => ({ spots: new Uint8Array(360), outline: Uint8Array.from({ length: 120 }, (_, i) => 100 + glint[0] % 7 * (i % 9)), reach: 0.4, x: 0.5, y: 0.5 });
+  const photo = (backdrop: Rgb, glint: Rgb, i: number): ConsistencyPhoto => ({ refId: `p${i}`, sourceKey: `k${i}`, measurement: { width: 1500, height: 1500, kind: 'plain', backdrop, uneven: 0, mean: 0.8, highlight: 0.94, shadow: 0.1, neutral: null, framing: { fill: 0.7, x: 0.5, y: 0.5 }, cropped: false, sharpness: 0.6, smooth: true, product: product(glint), glint } });
   const kinds = (...glints: Rgb[]) => {
     const papers: Rgb[] = [[240, 240, 240], [240, 240, 240], [252, 240, 222], [228, 240, 252], [251, 240, 224]];
     const plan = (matchSet(papers.map((paper, i) => photo(paper, glints[i]!, i)), { kind: 'set' }, new Set(['light', 'background']), 'x', 'x') as SetMatch).intent.photoOperations!;
@@ -88,4 +90,12 @@ it('believes in tinted light where a product shows nothing only while two others
   expect(kinds(red, red, warm, cool, red)).toBe('temperature');
   expect(kinds(red, red, warm, red, red)).toBe('crop');
   expect(kinds(red, red, warm, white, red)).toBe('crop');
+});
+
+it('makes white paper in warm light white again, not gray: red alone was as bright as it can be', () => {
+  const rgba = new Uint8Array(64 * 64 * 4).map((_, i) => [255, 241, 215, 255][i % 4]!), operations = [{ kind: 'temperature', temperaturePermille: -287, tintPermille: 179 }, { kind: 'exposure', exposureMilliEv: 256 }];
+  const intent = { photoOperations: { p1: { sourceKey: 'k', operations } } } as unknown as Parameters<typeof compileSetPhotoOperations>[0]['intent'];
+  const kept = compileSetPhotoOperations({ intent, projectRefId: 'p1', measuredCurrent: true, size: { width: 64, height: 64 }, statistics: analysePhotoStatistics(rgba) });
+  const light = kept.find(one => one.kind === 'exposure');
+  expect(light?.kind === 'exposure' && light.exposureMilliEv).toBeGreaterThan(200);
 });

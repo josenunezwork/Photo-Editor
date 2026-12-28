@@ -29,8 +29,6 @@ export interface ConsistencyProduct {
   readonly spots: Uint8Array;
   /** How far it reaches from its own middle in 120 directions, clockwise from the right, 255 being the farthest. */
   readonly outline: Uint8Array;
-  /** The color of its brightest places, a good way inside its rim: what shines there is the light itself. */
-  readonly glint: readonly [number, number, number];
   /** That farthest reach as a share of the photo's longer side, and where the middle is, as shares of the frame. */
   readonly reach: number;
   readonly x: number;
@@ -60,6 +58,8 @@ export interface ConsistencyMeasurement {
   /** The backdrop is one smooth surface, so its light can be changed in place. */
   readonly smooth: boolean;
   readonly product: ConsistencyProduct | null;
+  /** The color of the product's brightest places, a good way inside its rim: what shines there is the light itself. Read of a product the frame cuts off as well. */
+  readonly glint: readonly [number, number, number] | null;
 }
 
 export interface ConsistencyPhotoRow {
@@ -85,22 +85,23 @@ const number = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+const isColor = (value: unknown): value is readonly [number, number, number] => Array.isArray(value) && value.length === 3 && value.every(channel => number(channel, 0, 255));
 const bytes = (value: unknown, length: number): value is Uint8Array => value instanceof Uint8Array && value.length === length;
 const isProduct = (value: unknown): value is ConsistencyProduct => isRecord(value) && bytes(value.spots, 360) && bytes(value.outline, 120)
-  && Array.isArray(value.glint) && value.glint.length === 3 && value.glint.every(channel => number(channel, 0, 255))
   && number(value.reach, 0, 2) && number(value.x, 0, 1) && number(value.y, 0, 1);
 
 function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
   if (!isRecord(value)) return null;
-  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product } = value;
+  const { width, height, kind, backdrop, uneven, mean, highlight, shadow, neutral, framing, cropped, sharpness, smooth, product, glint } = value;
   if (!number(width, 1, 1e6) || !number(height, 1, 1e6) || (kind !== 'plain' && kind !== 'scene' && kind !== 'cutout')
     || !number(mean, 0, 1) || !number(highlight, 0, 1) || !number(shadow, 0, 1) || typeof cropped !== 'boolean' || typeof smooth !== 'boolean' || (product !== null && !isProduct(product))
     || (uneven !== null && !number(uneven, 0, 1)) || (sharpness !== null && !number(sharpness, 0, 1))) return null;
-  if (kind === 'plain' ? !(Array.isArray(backdrop) && backdrop.length === 3 && backdrop.every(channel => number(channel, 0, 255))) : backdrop !== null) return null;
+  if (kind === 'plain' ? !isColor(backdrop) : backdrop !== null) return null;
+  if (glint !== null && !isColor(glint)) return null;
   if (neutral !== null && !(isRecord(neutral) && number(neutral.warm, -1, 1) && number(neutral.green, -1, 1))) return null;
   if (framing !== null && !(isRecord(framing) && number(framing.fill, 0, 1) && number(framing.x, 0, 1) && number(framing.y, 0, 1))) return null;
   return {
-    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product,
+    width, height, kind, uneven, mean, highlight, shadow, cropped, sharpness, smooth, product, glint,
     backdrop: backdrop as ConsistencyMeasurement['backdrop'],
     neutral: neutral as ConsistencyTint | null,
     framing: framing as ConsistencyMeasurement['framing'],

@@ -69,9 +69,9 @@ function towardNeutral(own: Rgb, goal: Rgb): Rgb {
  * the one closest to all of them, and the lightest where that says nothing.
  */
 function agreedBackdrop(photos: readonly ConsistencyPhoto[]): ConsistencyNormals['backdrop'] {
-  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven, product } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0, product }] : []);
+  const plain = photos.flatMap(({ measurement: { kind, backdrop, uneven, glint } }) => kind === 'plain' && backdrop ? [{ backdrop, uneven: uneven ?? 0, glint }] : []);
   const neutral = plain.filter(({ backdrop }) => tintSeen(backdrop) <= NEUTRAL);
-  const isTintedLight = ({ product, backdrop }: typeof plain[number]) => product !== null && tintIsLight(product.glint, backdrop, WHITE_PAPER) === true;
+  const isTintedLight = ({ glint, backdrop }: typeof plain[number]) => glint !== null && tintIsLight(glint, backdrop, WHITE_PAPER) === true;
   // Two white papers can stand in much the same warm light: only where half the photos share such a tint is it their paper's own.
   const largest = plain.map(({ backdrop }) => plain.filter(other => tintDistance(tintOf(backdrop), tintOf(other.backdrop)) <= SAME_PAPER))
     .filter(group => group.length >= plain.length / 2 || group.filter(isTintedLight).length < group.length / 2).reduce((best, group) => group.length > best.length ? group : best, []);
@@ -210,10 +210,10 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
   const reshaped = (photo: ConsistencyMeasurement) => normals.aspect !== null && Math.abs(Math.log(photo.width / photo.height / normals.aspect)) > 0.01;
 
   const tintLeft = (own: Rgb) => { const to = towardNeutral(own, backdrop); return { to, tinted: tintDistance(tintOf(own), tintOf(to)) > SEEN_TINT * 2 }; };
-  const shown = photos.flatMap(({ measurement: { kind, backdrop: own, product } }) => {
-    if (kind !== 'plain' || !own || !product) return [];
+  const shown = photos.flatMap(({ measurement: { kind, backdrop: own, glint } }) => {
+    if (kind !== 'plain' || !own || !glint) return [];
     const { to, tinted } = tintLeft(own);
-    return tinted ? [tintIsLight(product.glint, own, to)] : [];
+    return tinted ? [tintIsLight(glint, own, to)] : [];
   });
   const tintedLights = shown.filter(says => says === true).length, coloredPapers = shown.filter(says => says === false).length;
   const isLightChanging = tintedLights >= CHANGING_LIGHT && coloredPapers === 0;
@@ -223,7 +223,7 @@ export function matchSet(measured: readonly ConsistencyPhoto[], target: Consiste
    * the product does not say it keeps its color, unless the set was plainly shot in changing light: a wrong color would be sold.
    */
   const lightOf = (photo: ConsistencyMeasurement, near: boolean) => {
-    const { to, tinted } = tintLeft(photo.backdrop!), says = tinted && photo.product ? tintIsLight(photo.product.glint, photo.backdrop!, to) : null;
+    const { to, tinted } = tintLeft(photo.backdrop!), says = tinted && photo.glint ? tintIsLight(photo.glint, photo.backdrop!, to) : null;
     const another = !folder && tintDistance(tintOf(to), tintOf(backdrop)) > SAME_PAPER;
     const isLight = tinted ? says ?? (folder || !another && near && isLightChanging) : near && !another && coloredPapers <= tintedLights;
     return isLight ? byPaper(photo, to) : [];

@@ -3,7 +3,7 @@ import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLoca
 import type { ConsistencyMeasurement, ConsistencyTint } from '@/lib/library/projectConsistencyStore';
 import { middle, paperOfPhoto, quietPatches, SEGMENTS_PER_SIDE } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { outlineBox, readProduct } from './productOutline';
+import { glintOf, outlineBox, readProduct } from './productOutline';
 
 type Pixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 type Rgb = readonly [number, number, number];
@@ -180,6 +180,6 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
     } : null,
     cropped,
     sharpness: edgeSteepness(fine),
-    smooth, product: standing,
+    smooth, product: standing, glint: smooth ? glintOf(paper, data) : null,
   };
 }
