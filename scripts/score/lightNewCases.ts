@@ -2,7 +2,8 @@
  * More cases for `light.ts`, made when the first hundred had been looked at too often. `new`: fifty on photos nobody tuned on, in
  * other strengths and with other shade edges, a third with two faults at once, as real photos have. `auto` and `auto work`: words
  * that name no fault, on twenty photos with one and twenty that are meant to be as they are (night, a lamp's light, a colored
- * wall). The photos are found by name in the folder `GIMPSHOP_FILM_PHOTOS`; letters and numbers are a shop and its photo.
+ * wall). `side`: "fix this photo" on a side in hard or soft shade, on dark photos with haze, and on good photos that only look
+ * one-sided (a window, a lamp, a dark thing on one side); written down before the code that mends them. The photos are found by name in the folder `GIMPSHOP_FILM_PHOTOS`; letters and numbers are a shop and its photo.
  */
 import type { Box, Case, Damage, Half, Kind } from './lightCases';
 
@@ -63,6 +64,20 @@ const AUTO: Readonly<Record<'auto' | 'auto work', Auto>> = {
   },
 };
 
+/** Ten hard shades, five soft ones, five dark photos with haze, ten good photos that are lighter on one side. */
+const ONE_SIDED: Auto = {
+  faults: [
+    ['cat-basket', 'half in shade', shade('left', 0.28, 0.48, 0.48, 0.0008)], ['brunch', 'half in shade', shade('left', 0.3, 0.52, 0.38, 0.0006)], ['cat-lamp', 'half in shade', shade('right', 0.25, 0.42, 0.62, 0.001)],
+    ['coral-shoe', 'half in shade', shade('left', 0.33, 0.6, 0.42, 0.0008)], ['linen-lamp', 'half in shade', shade('right', 0.3, 0.66, 0.66, 0.0015)], ['knit-sneaker', 'half in shade', shade('left', 0.35, 0.35, 0.58, 0.001)],
+    ['mug-spoon', 'half in shade', shade('right', 0.25, 0.7, 0.52, 0.0006)], ['navy-backpack', 'half in shade', shade('left', 0.3, 0.5, 0.53, 0.0012)], ['clay-mug', 'half in shade', shade('right', 0.38, 0.38, 0.55, 0.002)],
+    ['cat-mug', 'half in shade', shade('left', 0.22, 0.62, 0.5, 0.0008)],
+    ['cat-bowl', 'half in shade', shade('left', 0.3, 0.5, 0.42, 0.02)], ['green-sofa', 'half in shade', shade('right', 0.28, 0.5, 0.6, 0.03)], ['cat-sneaker', 'half in shade', shade('left', 0.35, 0.6, 0.45, 0.012)],
+    ['ribbed-vase', 'half in shade', shade('right', 0.3, 0.45, 0.6, 0.025)], ['box-sneakers', 'half in shade', shade('left', 0.25, 0.45, 0.6, 0.015)],
+    ['cat-cushion', 'two faults', haze(0.55, 0.16, 0.4)], ['candle-fur', 'two faults', haze(0.6, 0.14, 0.35)], ['seaside-1960s', 'two faults', haze(0.5, 0.2, 0.45)], ['floor-backpack', 'two faults', haze(0.7, 0.1, 0.4)], ['freckles-fair-skin', 'two faults', haze(0.5, 0.18, 0.3)],
+  ],
+  good: ['alpine-lake', 'bath-bottle', 'beach-dog', 'city-rain', 'desk-lamp2', 'desk-lamp3', 'green-mug', 'portrait-day', 'steel-bottle', 'woman-dark-skin'],
+};
+
 export function newLightCases(): Case[] {
   const cases: Case[] = [];
   const add = (half: Half, [photo, kind, damage, say]: Row) => {
@@ -75,5 +90,7 @@ export function newLightCases(): Case[] {
     AUTO[half].faults.forEach(([photo, kind, damage], i) => { add(half, [photo, kind, damage, PLAIN[i % 4]!]); });
     AUTO[half].good.forEach((photo, i) => { add(half, [photo, 'nothing wrong', {}, PLAIN[i % 4]!]); });
   }
+  for (const [photo, kind, damage] of ONE_SIDED.faults) add('side', [photo, kind, damage, 'fix this photo']);
+  for (const photo of ONE_SIDED.good) add('side', [photo, 'nothing wrong', {}, 'fix this photo']);
   return cases;
 }

@@ -619,4 +619,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/tools/autoLensCorrectionClient.ts',
     'src/tools/autoLensCorrection.worker.ts',
   ],
+  // Filter ▸ Color ▸ Match Color to Reference: off-thread Oklab 3D LUT computation.
+  'menu-rare-match-color-cube': [
+    'src/ui/canvas/overlay/matchColorCube.worker.ts',
+    'src/ui/canvas/overlay/matchColorCubeWorkerClient.ts',
+  ],
+  // Strip-wise composite readback shared by heavy preview windows so none pulls in menu-rare-seen-photo.
+  'menu-rare-read-strips': [
+    'src/ui/canvas/readCompositeStrips.ts',
+  ],
 } as const;

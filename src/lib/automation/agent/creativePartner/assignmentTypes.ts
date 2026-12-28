@@ -29,7 +29,9 @@ export type CreativeAssignmentOperationValueV1 =
     finishLayers?: 1 }>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
-  | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>
+  | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number;
+    /** Light only red, or only blue, loses before the ends count: haze in the light of a lamp has its color. Below 0 it gains some. Left out where it is 0. */
+    redBlackPermille?: number; blueBlackPermille?: number }>
   | Readonly<{ kind: 'temperature'; temperaturePermille: number; tintPermille: number }>
   | Readonly<{ kind: 'brightness-contrast'; brightnessPermille: number; contrastPermille: number }>
   | Readonly<{ kind: 'vibrance'; vibrancePermille: number; saturationPermille: number }>

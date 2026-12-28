@@ -78,7 +78,7 @@ export function offerThatAnswersAll(view: AskExperienceProps['view'], reply: str
   // With nothing to undo, a gray Undo button says less than Ask's own hint.
   if (nothingOfAsks) return offer.complete && offer.commands.some(command => command.enabled) ? offer : null;
   if (needsArea && (
-    offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null)
+    offer.complete && offer.commands.some(command => readLayerCommandId(command.id).layerId !== null || command.id === 'editor.edit.hide-private-details' || command.id === 'editor.image.sky')
     || isPhotoBackdropRequest(stripConversationalEdgesV1(words)) && offer.commands.some(command => command.id === 'editor.select.replace-background')
   )) return offer;
   return offer.commands.length > 0 && (offer.followsUp || offer.complete && (notUnderstood || view.refusal === 'needs-clarification' || asksBack)) ? offer : null;

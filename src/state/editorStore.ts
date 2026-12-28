@@ -34,7 +34,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, startingLineStrokeWidth, type MaskGrays, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetUpdateResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -861,6 +861,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
   textFontSizeSetOn: number | null;
+  vectorStrokeWidthAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelOrder: readonly PanelColumnId[];
@@ -2468,6 +2469,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertEffectDraftSettled();
   };
 
+  const autoLineStrokeFor = (state: Pick<EditorState, 'activeTool' | 'toolOptions' | 'vectorStrokeWidthAutomatic'>, next: Document | null) => (
+    next && state.activeTool === 'shape' && state.toolOptions.shapeKind === 'line' && state.vectorStrokeWidthAutomatic
+      ? { toolOptions: { ...state.toolOptions, vectorStrokeWidth: startingLineStrokeWidth(next.width, next.height) } }
+      : {}
+  );
+
   // The public restore action opens its own transaction. Variant cleanup is
   // already inside one, so it uses this shared body to avoid a reentrancy gap.
   const restoreDocumentSessionWithinTransaction = (
@@ -2530,6 +2537,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailCache,
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
+        ...autoLineStrokeFor(get(), document),
       });
     } catch (error) { publicationErrors.push(error); }
     refreshMaskTokens(get().document, get().resourceBridge);
@@ -5495,6 +5503,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           pendingInitialFit: installedDocument !== null && !canFit,
           viewport: canFit ? fitViewport(installedDocument, state.canvasSize) : state.viewport,
           viewportFollowsCanvas: canFit,
+          ...autoLineStrokeFor(state, installedDocument),
         };
       });
       } catch (error) { publicationErrors.push(error); }

@@ -37,7 +37,7 @@ moods.
 | --- | --- |
 | Everything at once | "make it better", "fix the lighting", "fix the colors" |
 | Light | "brighter", "less contrast", "open the shadows", "recover the highlights" |
-| Color | "warmer", "too yellow", "less saturated", "black and white", "teal and orange" |
+| Color | "warmer", "too yellow", "it's greenish", "hazy and blue", "less saturated", "black and white", "teal and orange" |
 | One color of the photo | "deeper blues", "greener grass", "less red". It changes every blue in the photo, also a blue shirt |
 | A mood | "golden hour", "noir", "cinematic", "vintage", "pastel", "moody", "low key" |
 | One color kept | "black and white but keep the red" |

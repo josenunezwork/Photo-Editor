@@ -1,10 +1,66 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ColorImage } from '@/lib/matchColor';
+import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
+import { createSceneLightCube } from '@/lib/sceneLight';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import {
+  handleMatchColorCubeRequest,
+  type MatchColorCubeRequest,
+  type MatchColorCubeResponse,
+} from '@/ui/canvas/overlay/matchColorCube.worker';
+import { computeMatchColorCubeAsync } from '@/ui/canvas/overlay/matchColorCubeWorkerClient';
 import { readLookOfPhotoBelow, readMatchColorLook } from './matchColorLook';
 import { matchColorReferences, photosBelow, type MatchColorReference, type MatchColorReview } from './matchColorReference';
+
+const workerHarness = vi.hoisted(() => ({
+  mode: 'reply' as 'reply' | 'hang' | 'error-reply' | 'onerror',
+  posted: [] as Array<{ msg: MatchColorCubeRequest; transfer: Transferable[] | undefined }>,
+  terminated: 0,
+  instances: [] as Array<{
+    onmessage: ((event: MessageEvent<MatchColorCubeResponse>) => void) | null;
+    onerror: ((event: Event) => void) | null;
+    onmessageerror: ((event: Event) => void) | null;
+    postMessage: (msg: MatchColorCubeRequest, transfer?: Transferable[]) => void;
+    terminate: () => void;
+  }>,
+}));
+
+class FakeMatchColorCubeWorker {
+  onmessage: ((event: MessageEvent<MatchColorCubeResponse>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onmessageerror: ((event: Event) => void) | null = null;
+  constructor() {
+    workerHarness.instances.push(this);
+  }
+  postMessage(msg: MatchColorCubeRequest, transfer?: Transferable[]) {
+    workerHarness.posted.push({ msg, transfer });
+    if (workerHarness.mode === 'hang') return;
+    queueMicrotask(() => {
+      if (workerHarness.mode === 'onerror') {
+        this.onerror?.(new Event('error'));
+        return;
+      }
+      if (workerHarness.mode === 'error-reply') {
+        this.onmessage?.({ data: { kind: 'error', message: 'boom' } } as MessageEvent<MatchColorCubeResponse>);
+        return;
+      }
+      const cube = handleMatchColorCubeRequest(msg);
+      this.onmessage?.({ data: { kind: 'ok', cube } } as MessageEvent<MatchColorCubeResponse>);
+    });
+  }
+  terminate() {
+    workerHarness.terminated += 1;
+  }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  workerHarness.mode = 'reply';
+  workerHarness.posted.length = 0;
+  workerHarness.terminated = 0;
+  workerHarness.instances.length = 0;
+});
 
 const layer = (id: string, side: number) => ({ id, name: id, type: 'raster', visible: true, parentId: null, size: { w: side, h: side } }) as Layer;
 /** A sample of one color; a cut-out shows only its left half. */
@@ -39,5 +95,81 @@ describe('the look of the photo below', () => {
     expect(look?.asset.size).toBe(2);
     const whole = review('poster', 100);
     expect((await readLookOfPhotoBelow(whole, photosBelow(whole), sample))?.asset.size).toBe(32);
+  });
+
+  it('computes byte-identical LUT bytes in the fallback path and returns null when cancelled', async () => {
+    const syncMatch = createMatchColorCube(samples.poster!, samples.room!, 'Room');
+    const asyncMatch = await computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    );
+    expect(asyncMatch?.size).toBe(syncMatch.size);
+    expect(asyncMatch?.title).toBe(syncMatch.title);
+    expect(Buffer.compare(Buffer.from(asyncMatch!.data.buffer), Buffer.from(syncMatch.data.buffer))).toBe(0);
+
+    const syncLight = createSceneLightCube(samples.room!, 'Room');
+    const asyncLight = await computeMatchColorCubeAsync(
+      { kind: 'scene-light', reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    );
+    expect(Buffer.compare(Buffer.from(asyncLight!.data.buffer), Buffer.from(syncLight.data.buffer))).toBe(0);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      aborted.signal,
+    )).toBeNull();
+  });
+
+  it('runs through the Web Worker with copied transferable buffers, terminates on mid-flight abort, and surfaces worker errors', async () => {
+    vi.stubGlobal('Worker', FakeMatchColorCubeWorker);
+
+    // 1. Successful match LUT over the worker path (caller buffers copied, not transferred).
+    const syncMatch = createMatchColorCube(samples.poster!, samples.room!, 'Room');
+    const workerMatch = await computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    );
+    expect(workerHarness.posted).toHaveLength(1);
+    expect(workerHarness.posted[0]!.transfer).toHaveLength(2);
+    expect(workerHarness.posted[0]!.transfer).not.toContain(samples.poster!.data.buffer);
+    expect(workerHarness.posted[0]!.transfer).not.toContain(samples.room!.data.buffer);
+    expect(Buffer.compare(Buffer.from(workerMatch!.data.buffer), Buffer.from(syncMatch.data.buffer))).toBe(0);
+    expect(workerHarness.terminated).toBe(1);
+
+    // 2. Scene-light worker path transfers one reference copy and matches sync.
+    const syncLight = createSceneLightCube(samples.room!, 'Room');
+    const workerLight = await computeMatchColorCubeAsync(
+      { kind: 'scene-light', reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    );
+    expect(workerHarness.posted[1]!.transfer).toHaveLength(1);
+    expect(Buffer.compare(Buffer.from(workerLight!.data.buffer), Buffer.from(syncLight.data.buffer))).toBe(0);
+
+    // 3. Mid-flight abort resolves null immediately and terminates the worker.
+    workerHarness.mode = 'hang';
+    const abort = new AbortController();
+    const pending = computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      abort.signal,
+    );
+    const terminatedBefore = workerHarness.terminated;
+    abort.abort();
+    expect(await pending).toBeNull();
+    expect(workerHarness.terminated).toBe(terminatedBefore + 1);
+
+    // 4. Worker error reply and onerror reject and terminate the worker.
+    workerHarness.mode = 'error-reply';
+    await expect(computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    )).rejects.toThrow('boom');
+
+    workerHarness.mode = 'onerror';
+    await expect(computeMatchColorCubeAsync(
+      { kind: 'match', target: samples.poster!, reference: samples.room!, title: 'Room' },
+      new AbortController().signal,
+    )).rejects.toThrow('Match Color worker failed.');
   });
 });

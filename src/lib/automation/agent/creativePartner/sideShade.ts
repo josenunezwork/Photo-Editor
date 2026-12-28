@@ -1,10 +1,17 @@
 import { LINEAR } from './photoStatistics';
+import { placeEdge, stripsAlong, type Strip } from './shadeEdgeLine';
 
 type Photo = Readonly<{ data: ArrayLike<number>; width: number; height: number }>;
+/** Lets the window breathe between two parts of the search. */
+type Pause = () => Promise<void>;
 export interface SideShade {
   readonly side: 'left' | 'right';
   /** The light that is missing in full shade, in stops. */
   readonly stops: number;
+  /** So clear that nobody has to name the shade: a photo that is good as it is never looks like this. */
+  readonly sure: boolean;
+  /** For a hard edge, which the small sample cannot place: the narrow strips of a photo of this size that show it, and the shade with its edge where they do, or null. */
+  readonly closer: ((width: number, height: number) => Readonly<{ strips: readonly Strip[]; placed(pixels: readonly Photo[]): SideShade | null }>) | null;
   /** What an exposure of `full` stops has to count at each place of a photo of this size: 255 is in full. */
   mask(width: number, height: number, full: number): Uint8Array;
 }
@@ -23,6 +30,8 @@ const SOFTEST = 0.065, FANS = 0.9;
 const SMALL = 256;
 /** So much of the passage has to look as a shade's edge does. Where a face or a pattern crosses it, less does if the shade explains the photo this much better, for each row. */
 const LEAST_AGREED = 0.38, CLEARLY_BETTER = 0.5;
+/** What nobody has named has to be clearer. And an edge that is harder than this at one end, in columns of the sample, is placed on the photo itself. */
+const SURE_AGREED = 0.5, SURE_BETTER = 1.3, HARD = 2;
 /** The light ends this many columns early, for a trace of shade is natural and a streak of light is not, and earlier still in a part whose ground would show a crest. */
 const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PARTS = 8;
 
@@ -30,6 +39,8 @@ const EARLY = [0.5, 0.75, 1, 1.35, 1.9, 2.6] as const, CREST_STOPS = 0.025, PART
 type Edge = Readonly<{ at: number; lean: number; bow: number; soft: number; fan: number; stops: number }>;
 const lineAt = (edge: Pick<Edge, 'at' | 'lean' | 'bow'>, v: number): number => edge.at + edge.lean * (v - 0.5) + edge.bow * (4 * (v - 0.5) ** 2 - 1 / 3);
 const softAt = (edge: Edge, v: number): number => Math.max(0.4, edge.soft * (1 + edge.fan * (2 * v - 1)));
+
+const hardestOf = (edge: Edge): number => Math.min(softAt(edge, 0), softAt(edge, 1));
 
 /** The share of a round, even light that is no longer hidden, from 4 widths before the edge to 4 behind it. */
 const SPAN = 4, FINE = 32;
@@ -50,12 +61,19 @@ const read = (table: Float64Array, z: number): number => {
 };
 
 type Light = Readonly<{ stops: Float32Array; width: number; height: number }>;
+/** A hard edge lies between two columns, where no curve can be laid through it: along the rows made this soft, in columns, it is found as a soft one is. */
+const SOFTENED = 1.2, BESIDE = 4;
+const BELL = (() => { const bell = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => Math.exp(-((d / SOFTENED) ** 2) / 2)), sum = bell.reduce((a, b) => a + b); return bell.map(share => share / sum); })();
 /** The light at each place in stops, on the mean of `by` times `by` pixels: finer than one pixel's 256 steps. */
-function lightOf({ data, width, height }: Photo, by: number): Light {
+function lightOf({ data, width, height }: Photo, by: number, softened: boolean): Light {
   const w = Math.floor(width / by), h = Math.floor(height / by), stops = new Float32Array(w * h);
   for (let y = 0; y < h * by; y++) for (let x = 0; x < w * by; x++) {
     const at = (y * width + x) * 4;
     stops[Math.floor(y / by) * w + Math.floor(x / by)]! += 0.2126 * LINEAR[data[at]!]! + 0.7152 * LINEAR[data[at + 1]!]! + 0.0722 * LINEAR[data[at + 2]!]!;
+  }
+  if (softened) for (let y = 0, row = new Float32Array(w); y < h; y++) {
+    row.set(stops.subarray(y * w, (y + 1) * w));
+    for (let x = 0; x < w; x++) stops[y * w + x] = BELL.reduce((sum, share, i) => sum + share * row[Math.max(0, Math.min(w - 1, x + i - 4))]!, 0);
   }
   for (let i = 0; i < stops.length; i++) stops[i] = Math.log2(0.0005 + stops[i]! / by ** 2);
   return { stops, width: w, height: h };
@@ -152,6 +170,17 @@ function fitted(steps: Float32Array, width: number, height: number, guess: Edge,
   return edge;
 }
 
+/** How deep a hard shade is where the ground goes on across its edge: most rows say the same there. A search step by step stops halfway, for its passage is as narrow as the steps. */
+function deepened({ stops: light, width, height }: Light, edge: Edge): Edge {
+  const rows: number[] = [];
+  for (let y = 0; y < height; y++) {
+    const x = Math.round(lineAt(edge, (y + 0.5) / height)), from = y * width + x;
+    if (x >= BESIDE && x < width - BESIDE) rows.push(light[from + BESIDE]! - light[from - BESIDE]!);
+  }
+  const middle = rows.sort((a, b) => a - b)[rows.length >> 1] ?? 0;
+  return { ...edge, soft: SOFTENED * 1.1, fan: 0, stops: Math.max(-3, Math.min(3, middle)) };
+}
+
 /** How much of the passage changes as the edge says it does, 1 is all of it. */
 function agreement(steps: Float32Array, width: number, height: number, edge: Edge): number {
   const profile = profileOf(edge.stops);
@@ -216,38 +245,76 @@ function stopsToWhite({ data, width, height }: Photo, edge: Edge): number {
 
 const enlarged = (edge: Edge, by: number): Edge => ({ ...edge, at: (edge.at + 0.5) * by - 0.5, lean: edge.lean * by, bow: edge.bow * by, soft: edge.soft * by });
 
+/** The edge of a shade that explains the photo, on the light it was measured on. Null when none does. */
+async function edgeIn(photo: Photo, softened: boolean, pause: Pause): Promise<Readonly<{ light: Light; edge: Edge; agreed: number; better: number }> | null> {
+  // Found on a small picture, where the noise is gone, then measured on the large one: a hard edge is placed as finely as it is seen.
+  // The edge of a thing can pass for a hard one, so that has to explain the photo as well.
+  const agreedOn = (alike: boolean, explained: boolean) => softened ? alike && explained : alike || explained;
+  const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / SMALL)), small = lightOf(photo, by, softened), rough = changes(small);
+  await pause();
+  const all: Edge[] = [];
+  for (const guess of firstGuesses(rough, small.width, small.height)) {
+    await pause();
+    const first = fitted(rough, small.width, small.height, guess, [[0.12, 1, 6], [0.06, 0.4, 7]]);
+    all.push(softened ? fitted(rough, small.width, small.height, deepened(small, first), [[0.12, 0.4, 5], [0.06, 0.2, 7]]) : first);
+  }
+  const fits = all
+    .filter(fit => fit.soft < small.width * SOFTEST * 0.95 && fit.at > small.width * EDGES[0] && fit.at < small.width * EDGES[1] && Math.abs(fit.stops) >= LEAST_STOPS
+      && agreedOn(agreement(rough, small.width, small.height, fit) >= LEAST_AGREED, misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
+        && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
+  if (!fits.length) return null;
+  const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
+  await pause();
+  const light = by > 1 ? lightOf(photo, 1, softened) : small;
+  const best = fits[errors.indexOf(Math.min(...errors))]!, sure = { agreed: agreement(rough, small.width, small.height, best), better: -Math.min(...errors) / small.height };
+  if (by === 1) return { light, ...sure, edge: evenedOut(light, found) };
+  return { light, ...sure, edge: evenedOut(light, fitted(changes(light), light.width, light.height, softened ? deepened(light, found) : found, [[0.05, 0.4, 7]])) };
+}
+
 /**
  * Which side of the photo lies in shade, how much of the light is missing there, and how the shade runs out: its edge may
  * lean, bow and get softer along its way, and all of it is read on every row at once. A side that would turn white with
  * that much more light is not in shade; it only holds darker things.
  */
-export function sideInShade(photo: Photo): SideShade | null {
-  // Found on a small picture, where the noise is gone, then measured on the large one: a hard edge is placed as finely as it is seen.
-  const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / SMALL)), small = lightOf(photo, by), rough = changes(small);
-  const fits = firstGuesses(rough, small.width, small.height).map(guess => fitted(rough, small.width, small.height, guess, [[0.12, 1, 6], [0.06, 0.4, 7]]))
-    .filter(fit => fit.soft < small.width * SOFTEST * 0.95 && fit.at > small.width * EDGES[0] && fit.at < small.width * EDGES[1] && Math.abs(fit.stops) >= LEAST_STOPS
-      && (agreement(rough, small.width, small.height, fit) >= LEAST_AGREED || misfit(rough, small.width, small.height, fit, 0.06, 2) < -CLEARLY_BETTER * small.height)
-        && Math.abs(fit.stops) <= stopsToWhite(photo, enlarged(fit, by)) + SPARE_STOPS);
-  if (!fits.length) return null;
-  const errors = fits.map(fit => misfit(rough, small.width, small.height, fit, 0.06, 2)), found = enlarged(fits[errors.indexOf(Math.min(...errors))]!, by);
-  const light = by > 1 ? lightOf(photo, 1) : small, { width, height } = light;
-  const edge = evenedOut(light, by > 1 ? fitted(changes(light), width, height, found, [[0.05, 0.4, 7]]) : found), stops = Math.abs(edge.stops);
-  const given = Math.min(MOST_STOPS, stops, stopsToWhite(photo, edge) + SPARE_STOPS), profile = profileOf(edge.stops), early = earlyEnds(light, edge);
-  return {
-    side: edge.stops > 0 ? 'left' : 'right', stops: given,
-    mask(w, h, full) {
-      const out = new Uint8Array(w * h), most = 2 ** full - 1;
-      const table = Uint8Array.from(profile, light => Math.min(255, Math.floor((2 ** (-light * given / stops) - 1) / most * 255)));
-      for (let y = 0; y < h; y++) {
-        const v = (y + 0.5) / h, part = Math.max(0, Math.min(PARTS - 1, v * PARTS - 0.5)), upper = Math.floor(part), lower = Math.min(PARTS - 1, upper + 1);
-        const ends = early[upper]! + (early[lower]! - early[upper]!) * (part - upper);
-        const line = (lineAt(edge, v) + 0.5 - ends * Math.sign(edge.stops)) * w / width - 0.5, soft = softAt(edge, v) * w / width;
-        const from = Math.max(0, Math.min(w, Math.ceil(line - SPAN * soft))), to = Math.max(from, Math.min(w, Math.floor(line + SPAN * soft)));
-        out.fill(table[0]!, y * w, y * w + from);
-        for (let x = from; x < to; x++) out[y * w + x] = table[Math.round(((x - line) / soft + SPAN) * FINE)]!;
-        out.fill(table[table.length - 1]!, y * w + to, (y + 1) * w);
-      }
-      return out;
-    },
+export async function sideInShade(photo: Photo, pause: Pause = async () => {}): Promise<SideShade | null> {
+  const plain = await edgeIn(photo, false, pause), hard = plain && hardestOf(plain.edge) > HARD * 2 ? null : await edgeIn(photo, true, pause);
+  // Read right beside a soft edge, the ground still lies in half shade: a hard edge that finds less light missing is that.
+  const found = !plain || hard && hard.better > plain.better && Math.abs(hard.edge.stops) > Math.abs(plain.edge.stops) - 0.2 && Math.sqrt(Math.max(0, hardestOf(hard.edge) ** 2 - SOFTENED ** 2)) < HARD ? hard : plain, soft = found === plain;
+  if (!found) return null;
+  const { light, edge } = found, { width } = light, way = Math.sign(edge.stops), white = stopsToWhite(photo, edge) + SPARE_STOPS;
+  const givenOf = (stops: number): number => Math.min(MOST_STOPS, Math.abs(stops), white);
+  /** The light that every place gets, from the middle line and the softness of the edge in pixels of the photo as it is lit. */
+  const lit = (stops: number, line: (v: number, w: number) => number, soft: (v: number, w: number) => number): SideShade['mask'] => (w, h, full) => {
+    const out = new Uint8Array(w * h), most = 2 ** full - 1, share = givenOf(stops) / Math.abs(stops);
+    const table = Uint8Array.from(profileOf(stops), light => Math.min(255, Math.floor((2 ** (-light * share) - 1) / most * 255)));
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h, middle = line(v, w), wide = soft(v, w);
+      const from = Math.max(0, Math.min(w, Math.ceil(middle - SPAN * wide))), to = Math.max(from, Math.min(w, Math.floor(middle + SPAN * wide)));
+      out.fill(table[0]!, y * w, y * w + from);
+      for (let x = from; x < to; x++) out[y * w + x] = table[Math.round(((x - middle) / wide + SPAN) * FINE)]!;
+      out.fill(table[table.length - 1]!, y * w + to, (y + 1) * w);
+    }
+    return out;
   };
+  const early = earlyEnds(light, edge);
+  const shade: SideShade = {
+    side: edge.stops > 0 ? 'left' : 'right', stops: givenOf(edge.stops), sure: found.agreed >= SURE_AGREED && found.better >= CLEARLY_BETTER || found.better >= SURE_BETTER, closer: null,
+    mask: lit(edge.stops, (v, w) => {
+      const part = Math.max(0, Math.min(PARTS - 1, v * PARTS - 0.5)), upper = Math.floor(part), lower = Math.min(PARTS - 1, upper + 1);
+      const ends = early[upper]! + (early[lower]! - early[upper]!) * (part - upper);
+      return (lineAt(edge, v) + 0.5 - ends * way) * w / width - 0.5;
+    }, (v, w) => softAt(edge, v) * w / width),
+  };
+  const real = (v: number): number => Math.sqrt(Math.max(0, softAt(edge, v) ** 2 - (soft ? 0 : SOFTENED ** 2)));
+  if (Math.min(real(0), real(1)) > HARD) return shade;
+  return { ...shade, closer(w, h) {
+    const column = w / width, profile = profileOf(edge.stops), rough = { column, line: (v: number) => (lineAt(edge, v) + 0.5) * column - 0.5, soft: (v: number) => real(v) * column, light: (z: number) => read(profile, z) };
+    const strips = stripsAlong(rough, w, h);
+    return { strips, placed(pixels) {
+      const placed = placeEdge(rough, strips, pixels, h);
+      if (!placed) return null;
+      const stops = Math.abs(placed.stops - edge.stops) < 0.4 ? placed.stops : edge.stops;
+      return { ...shade, closer: null, stops: givenOf(stops), mask: lit(stops, (v, to) => (placed.line(v) + 0.5) * to / w - 0.5, (v, to) => Math.max(0.4, placed.soft(v) * to / w)) };
+    } };
+  } };
 }

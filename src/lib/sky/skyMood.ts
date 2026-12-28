@@ -32,7 +32,9 @@ export interface SkyMoodChoice {
   readonly landLight: number;
 }
 
-export const FIRST_SKY_MOOD: SkyMoodChoice = { mood: 'evening', strength: 0.75, landLight: 0.45 };
+export const FIRST_SKY_MOOD: SkyMoodChoice = { mood: 'clear', strength: 0.75, landLight: 0.45 };
+/** Fallback mood for legacy saved Sky groups whose layer group was renamed before choices were encoded in the horizon area id. */
+const LEGACY_SKY_MOOD: SkyMoodId = 'evening';
 
 export interface SkyMoodLayerIds {
   readonly groupId: string;
@@ -137,7 +139,7 @@ export function keptSkyMood(document: Document | null): KeptSkyMood | null {
   if (!sky || !group?.visible) return null;
   const horizonId = horizonOf(sky)!;
   const land = shown.find((layer) => layer.parentId === group.id && layer.name === LAND_NAME);
-  const fallbackMood = moodNamed(group.name) ?? FIRST_SKY_MOOD.mood;
+  const fallbackMood = moodNamed(group.name) ?? LEGACY_SKY_MOOD;
   return {
     groupId: group.id,
     skyLayerId: sky.id,
@@ -149,7 +151,27 @@ export function keptSkyMood(document: Document | null): KeptSkyMood | null {
 
 /** Everything that is not sky, so that sky and land together cover each pixel exactly once. */
 export function landMask8(sky: Uint8Array): Uint8Array {
-  return sky.map((v) => 255 - v);
+  const out = new Uint8Array(sky.length);
+  for (let i = 0; i < sky.length; i += 1) out[i] = 255 - sky[i]!;
+  return out;
+}
+
+/** Chunked async sibling of {@link landMask8} so inverting a 24 MP mask yields between slices instead of stalling the UI. */
+export async function landMask8Async(
+  sky: Uint8Array,
+  signal?: AbortSignal,
+  chunkSize = 2_000_000,
+): Promise<Uint8Array | null> {
+  const n = sky.length;
+  const out = new Uint8Array(n);
+  const chunk = Math.max(1, chunkSize);
+  for (let start = 0; start < n; start += chunk) {
+    if (signal?.aborted) return null;
+    const end = Math.min(n, start + chunk);
+    for (let i = start; i < end; i += 1) out[i] = 255 - sky[i]!;
+    if (end < n) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  }
+  return signal?.aborted ? null : out;
 }
 
 /** Converts an 8-bit top-down mask (0..255) to normalized Float32Array (0..1) for `uploadMaskTopDown`. */

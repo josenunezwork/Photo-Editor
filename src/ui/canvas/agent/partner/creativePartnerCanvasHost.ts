@@ -15,7 +15,7 @@ import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPho
 import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { alreadyDoneClauses, withoutUnheldLook } from './creativePartnerUnheldLook';
-import { askedForLightItHas, saysOneSideIsDark, shadeSample, sideShadeStep } from './creativePartnerMissingLight';
+import { askedForLightItHas, sideShadeStep } from './creativePartnerMissingLight';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1791,16 +1791,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const placedSteps = compound && !compound.unboundProtection && !compound.exclusion && request.scope.kind === 'whole-photo'
         && !resolveActiveAskArea(bound?.document ?? read()?.document ?? null).hasArea ? readPlacedStepsV1(compound.steps, request.attempt.source) : null;
       const lit = bound ?? read();
-      const said = compound && !compound.unboundProtection && !compound.exclusion ? compound.steps : [request.text], uneven = said.find(saysOneSideIsDark);
-      const shade = lit && uneven && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && !resolveActiveAskArea(lit.document).hasArea
-        ? sideShadeStep(uneven, await shadeSample(lit, signal) ?? (await photoStatistics.get(signal))?.sample, request.graph, placeOfRegion) : null;
+      const said = compound && !compound.unboundProtection && !compound.exclusion ? compound.steps : [request.text];
+      const shade = lit && request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && !resolveActiveAskArea(lit.document).hasArea
+        ? await sideShadeStep(said, lit, signal, () => photoStatistics.get(signal), request.graph, placeOfRegion) : null;
       if (signal.aborted) return refused('cancelled');
       const backdrop = compound && !compound.unboundProtection && !compound.exclusion && !placedSteps && !shade && !backgroundFrame ? await backdropWords(request, signal) : null;
       if (signal.aborted) return refused('cancelled');
       const asked = backdrop ? { ...request, text: backdrop } : request;
       if (shade) {
         if (shade.mask) { subjectBackgroundRegions.delete(shade.side); shadeMasks.set(request.attempt, shade.mask); }
-        interpreted = await interpretPlacedSteps(request, signal, briefWhite, said.map(text => text === uneven ? shade.step : { text, placed: null }));
+        interpreted = await interpretPlacedSteps(request, signal, briefWhite, said.map(text => text === shade.said ? shade.step : { text, placed: null }));
       } else if (backgroundFrame) {
         // The background named comes last, so that a sized frame's own white never covers it.
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, [backgroundFrame.frameWording, backgroundFrame.backgroundWording]);

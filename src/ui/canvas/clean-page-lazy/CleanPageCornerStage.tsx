@@ -10,6 +10,7 @@ import { canvasOf, drawShown, useStageSize } from './previewStage';
 
 interface CleanPageCornerStageProps {
   readonly previewSrc: RgbaImage | null;
+  readonly showCorners?: boolean;
   readonly corners: PageCorners;
   readonly detectedCorners: PageCorners;
   readonly disabled: boolean;
@@ -63,6 +64,7 @@ export function CleanPageCornerStage({
   onFullFrame,
   onResetAuto,
   previewSrc,
+  showCorners = true,
 }: CleanPageCornerStageProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const srcCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -358,7 +360,7 @@ export function CleanPageCornerStage({
           }}
         />
 
-        {previewSrc ? (
+        {previewSrc && showCorners ? (
           <svg
             aria-label={COPY.sourceHeading}
             className="absolute inset-0 h-full w-full touch-none"
@@ -434,11 +436,11 @@ export function CleanPageCornerStage({
               );
             })}
           </svg>
-        ) : (
+        ) : !previewSrc ? (
           <div className="grid h-full w-full place-items-center text-[12px] text-on-canvas">
             {loadingText}
           </div>
-        )}
+        ) : null}
 
         {draggingCorner !== null && previewSrc ? (
           <div

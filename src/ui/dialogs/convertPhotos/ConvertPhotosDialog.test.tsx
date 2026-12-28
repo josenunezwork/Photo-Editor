@@ -166,3 +166,73 @@ it('shows live Reading N of M progress with a Stop button that cancels reading m
     expect(screen.getByRole('button', { name: 'Add 2 Open Photos' })).toBeTruthy();
   });
 });
+
+it('aborts reading on Escape: closes when no photos are loaded yet, and keeps loaded photos when some arrived', async () => {
+  let aborted = false;
+  readPhotosMock.mockImplementation((_ids: readonly string[], signal?: AbortSignal) => new Promise(() => {
+    signal?.addEventListener('abort', () => { aborted = true; });
+  }));
+  const onClose = vi.fn();
+
+  render(<ConvertPhotosDialog onClose={onClose} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Use 3 Open Photos' }));
+
+  await waitFor(() => {
+    expect(screen.getAllByText('Reading 1 of 3…')).toHaveLength(1);
+  });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(aborted).toBe(true);
+  });
+
+  // When photos have already arrived, Escape stops reading without silently discarding them.
+  cleanup();
+  onClose.mockClear();
+  let resolveSecond: ((value: { files: File[]; missed: [] }) => void) | null = null;
+  readPhotosMock.mockImplementation((ids: readonly string[]) => {
+    const [tabId] = ids;
+    if (tabId === 'tab-1') return Promise.resolve({ files: [new File([new Uint8Array(1024)], 'holiday.jpg.png', { type: 'image/png' })], missed: [] });
+    return new Promise((resolve) => { resolveSecond = resolve; });
+  });
+
+  render(<ConvertPhotosDialog onClose={onClose} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Use 3 Open Photos' }));
+
+  await waitFor(() => {
+    expect(screen.getAllByText('Reading 2 of 3…')).toHaveLength(1);
+  });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await act(async () => {
+    resolveSecond?.({ files: [new File([new Uint8Array(1024)], 'broken.jpg.png', { type: 'image/png' })], missed: [] });
+  });
+
+  await waitFor(() => {
+    expect(screen.getByText('Stopped. 1 of 3 open photos were added.')).toBeTruthy();
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText('holiday.jpg')).toBeTruthy();
+});
+
+it('asks before closing an unsaved open-tab batch with plain converted-files copy', async () => {
+  readPhotosMock.mockImplementation(async (ids: readonly string[]) => ({
+    files: [new File([new Uint8Array(1024)], `${ids[0]}.jpg.png`, { type: 'image/png' })],
+    missed: [],
+  }));
+  const onClose = vi.fn();
+  render(<ConvertPhotosDialog onClose={onClose} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Use 3 Open Photos' }));
+  await waitFor(() => { expect(screen.getByText('holiday.jpg')).toBeTruthy(); });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => {
+    expect(screen.getByText('Close without saving?')).toBeTruthy();
+    expect(screen.getByText('The converted files have not been saved yet.')).toBeTruthy();
+  });
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

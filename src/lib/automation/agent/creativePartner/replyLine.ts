@@ -2,10 +2,12 @@ import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { NO_JPEG_SQUARES_COPY } from './photoJpegCheck';
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
 import { hasJpegRepairClause, isJpegRepairRequest } from '@/lib/command/commandAliases';
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { blurToUndo } from './photoSharpness';
-import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
+import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, readMeasuredWish, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
+import { isSlightColorWord } from './askEverydayWords';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, type ColorRange } from './colorRanges';
 import { keptColorOfV1, readColorTreatment } from './colorTreatments';
@@ -174,6 +176,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the color: ${details}`,
   smallCastCorrection: (cast: ColourCast, details: string) => `No strong ${cast === 'neutral' ? 'color' : cast} cast; small correction: ${details}`,
+  sideLit: (side: 'left' | 'right') => `Lit ${TARGET_LABEL[side]}, which lay in shade.`,
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `Not much ${range} in this photo.`,
@@ -244,6 +247,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   midPermille: fwl('midtones', 'Brighter midtones', 'Darker midtones', 'midtone lift', 'midtone darkening'),
   shoulderPermille: fwl('highlights', 'Brighter highlights', 'Compressed highlights', 'highlight lift', 'highlight compression'),
   whitePermille: fwl('whites', 'Brighter whites', 'Softened whites', 'white lift', 'white softening'),
+  redBlackPermille: fwl('red in the shadows', 'Less red in the shadows', 'More red in the shadows', 'less red in the shadows', 'more red in the shadows'),
+  blueBlackPermille: fwl('blue in the shadows', 'Less blue in the shadows', 'More blue in the shadows', 'less blue in the shadows', 'more blue in the shadows'),
   shadowsPermille: fwl('shadows', 'Lifted shadows', 'Deeper shadows', 'shadow lift', 'shadow deepening'),
   highlightsPermille: fwl('highlights', 'Brighter highlights', 'Recovered highlights', 'highlight brightening', 'highlight recovery'),
   present: fw(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversion, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted),
@@ -324,7 +329,7 @@ function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
 }
 function withSpellingRepairs(text: string, repairs: readonly AskSpellingRepairV1[]): string {
   if (repairs.length === 0) return text;
-  const missing = [...new Set(repairs.map(item => item.to.toLowerCase()))].filter(to => {
+  const missing = [...new Set(repairs.filter(item => !isSlightColorWord(item.from)).map(item => item.to.toLowerCase()))].filter(to => {
     const escaped = to.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
     return !new RegExp(`\\b${escaped}\\b`, 'iu').test(text);
   });
@@ -361,7 +366,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   angleMillidegrees: ['straightening', 'straightening'], tipMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
   midPermille: ['midtone brightening', 'midtone darkening'], shoulderPermille: ['highlight brightening', 'highlight compression'],
-  whitePermille: ['white brightening', 'white softening'], present: ['color inversion', 'removal of the color inversion'],
+  whitePermille: ['white brightening', 'white softening'], redBlackPermille: ['red removal', 'red'], blueBlackPermille: ['blue removal', 'blue'], present: ['color inversion', 'removal of the color inversion'],
   glowPermille: ['glow', 'glow reduction'], sepiaPermille: ['sepia tone', 'sepia reduction'],
   grainPermille: ['film grain', 'grain reduction'], vignettePermille: ['white vignette', 'vignette'],
   retouchPermille: ['mark cleanup', 'reduction in mark cleanup'],
@@ -585,6 +590,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(small ? copy.smallCastCorrection(cast, details) : copy.correctedColour(details));
   }
   const correctionKind = autoCorrectionKind(repairedInput.text);
+  // Ask looked for the side itself, so the answer says which one it was.
+  if ((target === 'left' || target === 'right') && changes.length === 1 && changes[0]!.field === 'exposureMilliEv' && changes[0]!.from === 0 && changes[0]!.to > 0
+    && (correctionKind || readMeasuredWish(repairedInput.text) === 'even')) return reply(copy.sideLit(target), false);
   if (correctionKind) {
     const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
     const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
@@ -856,7 +864,11 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b|\b(?:add|put|write|type)\b.*\bwords?\b|\ba words? on (?:it|this|the photo)\b|\bwrite on (?:it|this|the photo)\b/iu.test(wording)) return copy.nearestTextFrame;
   const spoken = stripConversationalEdgesV1(wording);
-  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) return copy.nearestExport;
+  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) {
+    // Multi-photo batch exports belong to Convert Photos; never tell the person to use single-photo Export for Web.
+    if (sureToolIdForAsk(normalizeEverydayCommandWordsV1(spoken)) === 'editor.file.convert-photos') return null;
+    return copy.nearestExport;
+  }
   if (!/\b(?:don'?t|do not|never)\b/iu.test(spoken)
     && /\b(?:delete|remove|duplicate|copy|hide|show|rename|merge|flatten|add|new|lock|unlock)\b.*\blayers?\b/iu.test(spoken)) return copy.nearestLayer;
   const question = describeAskQuestionV1(wording);

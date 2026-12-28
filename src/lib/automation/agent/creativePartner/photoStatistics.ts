@@ -30,6 +30,10 @@ export interface PhotoStatistics {
   readonly draftExposureMilliEv?: number;
   /** The open draft already takes haze or too much light away with a curve: the same words then ask for one step more, not all of it again. */
   readonly draftBendsTones?: boolean;
+  /** Haze whose color the person has named: what it adds to red, green and blue, in linear light. */
+  readonly coloredVeil?: readonly [red: number, green: number, blue: number];
+  /** Beside it: how much of their light the brightest things keep once that color goes. */
+  readonly keepsLight?: number;
   /** The open draft already lights the side that lay in shade. */
   readonly draftLightsSide?: boolean;
   /** A large white ground runs out of the frame, and no drawing is left in it: it is meant to be white. Only for whole photos. */
@@ -67,8 +71,14 @@ export type FaultEvidence = Readonly<{
   partialClipShare?: number;
   /** Highlight channel after single-lamp rescue (`p98` when a small lamp sits in an evenly dark photo). */
   effectiveHighlight?: number;
-  /** Per-channel linear black floors measured at the same 0.55% tail fraction. */
-  channelVeil?: readonly [number, number, number];
+  /** How much of it is cut off in all three channels: only there is something lost. Pale blue paper has its blue at the top and keeps its drawing. */
+  lostShare?: number;
+  /** How much of it lies just below the top: in a photo with the right light the tones run out there, with too much light they are piled up at the top. */
+  nearlyCutOffShare?: number;
+  /** How much of the photo is white paper in a light with a color: its green is at the top, and red or blue is cut off. A blue sky has less green. */
+  paperShare?: number;
+  /** Red, green and blue of the darkest things, each for itself, in linear light: haze lies there alone, and shows its color. */
+  darkest?: readonly [red: number, green: number, blue: number];
 }>;
 export type ExposureEvidence = Readonly<{
   /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
@@ -177,24 +187,6 @@ function lightestColor(rgba: ArrayLike<number>): readonly [red: number | null, b
   }
   const ratio = (side: 0 | 1) => open[side]! > all * 0.3 && own[side]! > 0 ? own[side]! / green[side]! : null;
   return Object.freeze([ratio(0), ratio(1)] as const);
-}
-
-/** Downsamples a normalized selection onto a composite sample grid for masked photo statistics. */
-export function sampleSelectionCoverage(
-  selection: Readonly<{ width: number; height: number; data: Float32Array }>,
-  width: number,
-  height: number,
-): Uint8Array {
-  const coverage = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const sy = Math.min(selection.height - 1, Math.floor(((y + 0.5) * selection.height) / height));
-    const rowOffset = sy * selection.width;
-    for (let x = 0; x < width; x += 1) {
-      const sx = Math.min(selection.width - 1, Math.floor(((x + 0.5) * selection.width) / width));
-      coverage[y * width + x] = Math.round((selection.data[rowOffset + sx] ?? 0) * 255);
-    }
-  }
-  return coverage;
 }
 
 /** RGBA is top-left sRGB. Optional coverage has one alpha8 value per sample pixel. */

@@ -79,3 +79,65 @@ it('cuts the mask of a hidden layer with the photo and can give it back: a proje
   for (const mask of masks) restoreCanvasMask(mask, bridge);
   expect(stored.get(hidden.id)).toEqual(whole);
 });
+
+it('adds a horizontal soft shadow under an angled shoe (even when straightened), and skips bottom-clipped or top-hanging products', () => {
+  const width = 200, height = 200;
+  const makeAngledShoe = (yShift: number) => {
+    const data = new Uint8Array(width * height * 4);
+    const mask = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 30; x < 170; x += 1) {
+        const t = (x - 30) / 140;
+        const sole = Math.round(140 - t * 55 + yShift);
+        const top = sole - 34;
+        if (y >= top && y <= sole && y >= 0 && y < height) {
+          const at = y * width + x;
+          data[at * 4] = 220; data[at * 4 + 1] = 80; data[at * 4 + 2] = 70; data[at * 4 + 3] = 255;
+          mask[at] = 1;
+        }
+      }
+    }
+    return { data, mask };
+  };
+  const planFor = (data: Uint8Array, mask: Float32Array, options: { square: boolean; turn?: number; straighten?: boolean }) => {
+    const layer = createRasterLayer({ name: 'Shoe', width, height });
+    const doc = createDocument({ name: 'Shoe', width, height, layers: [layer] });
+    return planShopReady(doc, {
+      layerId: layer.id, turn: options.turn ?? 0, light: null,
+      cutout: {
+        coverage: { id: 'shoe', width, height, data: mask, bounds: { x: 30, y: 50, w: 140, h: 100 }, feather: 0 },
+        outline: [{ x: 30, y: 50 }, { x: 170, y: 50 }, { x: 30, y: 150 }, { x: 170, y: 150 }],
+        sample: { width, height, data },
+      },
+    }, { straighten: options.straighten ?? false, background: true, shadow: true, light: false, square: options.square }, { maxTextureSize: 2048, reach: () => 0 });
+  };
+  const normal = makeAngledShoe(0);
+  expect(planFor(normal.data, normal.mask, { square: true })?.shadow).not.toBeNull();
+  // Bottom-clipped angled shoe must skip shadow even with default square: true (which pads white below).
+  const clipped = makeAngledShoe(58);
+  expect(planFor(clipped.data, clipped.mask, { square: true })?.shadow).toBeNull();
+  expect(planFor(clipped.data, clipped.mask, { square: false })?.shadow).toBeNull();
+  // Hanging pendant from top edge (y = 0) with tapered tip must not receive a floating floor shadow.
+  const pendantData = new Uint8Array(width * height * 4);
+  const pendantMask = new Float32Array(width * height);
+  for (let y = 0; y < 120; y += 1) {
+    const half = Math.max(1, Math.round(35 * (1 - y / 120)));
+    for (let x = 100 - half; x <= 100 + half; x += 1) {
+      const at = y * width + x;
+      pendantData[at * 4] = 200; pendantData[at * 4 + 1] = 180; pendantData[at * 4 + 2] = 140; pendantData[at * 4 + 3] = 255;
+      pendantMask[at] = 1;
+    }
+  }
+  expect(planFor(pendantData, pendantMask, { square: true })?.shadow).toBeNull();
+  // A bottle that stands on its base keeps its shadow, though its top is cut off by the frame.
+  const bottle = { data: new Uint8Array(width * height * 4), mask: new Float32Array(width * height) };
+  for (let y = 0; y < 170; y += 1) for (let x = 80; x < 120; x += 1) { const at = y * width + x; bottle.data.set([90, 120, 90, 255], at * 4); bottle.mask[at] = 1; }
+  expect(planFor(bottle.data, bottle.mask, { square: true })?.shadow).not.toBeNull();
+  // Under Straighten rotation, the shadow stays horizontal in document space (top anchors share one y).
+  const turned = planFor(normal.data, normal.mask, { square: true, turn: 0.25, straighten: true });
+  const anchors = turned?.shadow?.vector?.shapes[0]?.path.subpaths[0]?.anchors ?? [];
+  expect(anchors.length).toBeGreaterThanOrEqual(16);
+  const halfCount = anchors.length / 2;
+  const topYs = anchors.slice(0, halfCount).map(a => a.y);
+  expect(Math.max(...topYs) - Math.min(...topYs)).toBeLessThan(0.01);
+});

@@ -1,4 +1,5 @@
 /** The soft background on the open photo: a layer over it, clear where the photo stays sharp. */
+import { transferableRgbaBuffer } from '@/lib/pixelOps/rgbaImage';
 import { createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -77,7 +78,7 @@ export async function openBlurOnPhoto(actions: CanvasActions, { data: sharp, hei
       else if (reply.kind === 'empty') resolve(COPY.noBackground);
       else fail();
     };
-    const rgba = new Uint8Array(whole.data), kept = sharp.slice();
+    const rgba = new Uint8Array(transferableRgbaBuffer(whole.data, true)), kept = sharp.slice();
     ask({ kind: 'read', width, height, rgba, sharp: kept }, [rgba.buffer, kept.buffer]);
   });
   if (typeof found === 'string') return found;

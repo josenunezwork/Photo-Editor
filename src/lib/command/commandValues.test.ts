@@ -84,9 +84,23 @@ describe('the figures of a sentence', () => {
     const panorama = command('editor.file.join-panorama', 'Join into a Panorama');
     const collage = command('editor.file.new-from-photos', 'New Collage from Photos');
     const print = command('editor.file.print', 'Print');
+    const convert = command('editor.file.convert-photos', 'Convert Photos');
     expect(read(panorama, 'join 2 photos into a panorama')).toBeNull();
     expect(read(collage, 'make a page of 6 photos to print on a4')).toBeNull();
     expect(read(print, 'print 2 copies')).toEqual({ said: {}, note: 'Set 2 there.' });
+    expect(read(convert, 'save all of these small enough for a listing, longest side 1600 pixels, under 500 KB, numbered')).toEqual({ said: {}, note: 'Set 1600 px and 500 KB there.' });
+  });
+
+  it('ignores numbers inside written text payloads while preserving explicit size numbers', () => {
+    const addText = command('editor.layer.add-text-layer', 'Add Text Layer');
+    const changeWords = command('editor.edit.change-words-in-photo', 'Change Words in Photo');
+    const changeText = command('editor.layer.change-text', 'Change Text');
+    const addBadge = command('editor.layer.add-badge', 'Add Badge');
+    expect(read(addText, 'put 14 Oak Lane in small letters at the bottom')).toBeNull();
+    expect(read(addText, 'put 14 Oak Lane in size 24 at the bottom')).toEqual({ said: {}, note: 'Set 24 there.' });
+    expect(read(changeWords, 'change the sign to 14 Oak Lane')).toBeNull();
+    expect(read(changeText, 'change text to 14 Oak Lane')).toBeNull();
+    expect(read(addBadge, 'add badge 14')).toBeNull();
   });
 });
 

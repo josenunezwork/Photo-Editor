@@ -72,6 +72,7 @@ export const CONVERT_PHOTOS_COPY = {
   stop: 'Stop',
   saving: (saved: number, total: number) => `Saving ${countText(saved)} of ${countText(total)}…`,
   packing: 'Saving…',
+  leaveUnsaved: (count: number) => (count === 1 ? 'The converted file has not been saved yet.' : 'The converted files have not been saved yet.'),
   savedTo: (count: number, folder: string) => `${countNoun(count, 'file')} saved to “${folder}”.`,
   saved: (name: string) => `Saved “${name}”.`,
   stopped: (saved: number, total: number) => saved > 0 ? `Stopped. ${countText(saved)} of ${countText(total)} were saved.` : 'Stopped before anything was saved.',
