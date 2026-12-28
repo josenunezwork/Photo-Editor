@@ -55,7 +55,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const whole = isDeep ? [...wideEnd(before, points.slice().reverse(), line.halfWidth, radius).reverse(), ...points, ...wideEnd(before, points, line.halfWidth, radius)] : points;
     const size = { most: line.isFold ? beside : isDeep ? Math.max(beside, own * SWELLS) : own, hasRim: isDeep || Boolean(line.isFold), isFold: Boolean(line.isFold), least: line.isFold ? own : 0 };
     const hole = holeAlong(ground, whole, line.halfWidth, longEdge, size);
-    const mended = line.isFold ? fillPieces(ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, points, PIECE), native) : hole.white ? acrossRim(liftRim(ground, hole, isDamage), hole, isDamage) : bridgeLine(ground, hole, isDamage);
+    const mended = line.isFold ? fillPieces(ground, { rect: { x: 0, y: 0, w: rect.width, h: rect.height }, cover: hole.cover }, piecesAlong(hole, points, PIECE), native) : acrossRim(ground, hole, isDamage);
     const after = [whole, whole.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => bridgeLine(picture, holeAlong(before, end, line.halfWidth, longEdge, { most: own, hasRim: false, isFold: false, least: 0 }), isDamage), mended);
     const patches = patchesWhereChanged(before, after, x, y);
@@ -81,9 +81,15 @@ function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, p
   return out;
 }
 
-/** Bridges only the white of a line where the photo beside it is lively, and its whole rim where the ground is calm or the white is not told from it. */
-function acrossRim(ground: RestoreImage, hole: LineHole, isDamage: (x: number, y: number) => boolean): RestoreImage {
-  const { whole, seen } = hole.white!, calm = calmBeside(ground, hole, isDamage).map((share, i) => Math.max(share, 1 - seen[i]!)), narrow = bridgeLine(ground, hole, isDamage);
+/**
+ * Bridges a line. Where a rim lies beside it that is lifted, and only the white is bridged where the photo beside it is lively. The whole rim is
+ * where the ground is calm, where the white is not told from it, and where it cannot be lifted.
+ */
+function acrossRim(picture: RestoreImage, hole: LineHole, isDamage: (x: number, y: number) => boolean): RestoreImage {
+  if (!hole.white) return bridgeLine(picture, hole, isDamage);
+  const { whole, seen } = hole.white, ground = liftRim(picture, hole, isDamage);
+  if (!ground) return bridgeLine(picture, { ...hole, ...whole }, isDamage);
+  const calm = calmBeside(ground, hole, isDamage).map((share, i) => Math.max(share, 1 - seen[i]!)), narrow = bridgeLine(ground, hole, isDamage);
   if (!calm.some((share) => share > 0)) return narrow;
   const wide = bridgeLine(ground, { ...hole, ...whole }, isDamage), nearest = nearestOf({ width: hole.width, height: hole.height, way: hole.way }, Math.max(...whole.left, ...whole.right) + 1), out = new Uint8Array(narrow.data);
   nearest.forEach((i, p) => { if (i >= 0) for (let c = p * 4; c < p * 4 + 3; c += 1) out[c] = Math.round(out[c]! + (wide.data[c]! - out[c]!) * calm[i]!); });
