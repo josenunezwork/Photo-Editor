@@ -9,7 +9,14 @@ export const CONVERT_PHOTOS_COPY = {
   drop: 'Drop photos or folders here',
   choose: 'Choose Photos…',
   add: 'Add Photos…',
+  openPhotos: (count: number) => `Use ${countNoun(count, 'Open Photo', 'Open Photos')}`,
+  addOpen: (count: number) => `Add ${countNoun(count, 'Open Photo', 'Open Photos')}`,
   reading: 'Reading…',
+  readingOpen: (current: number, total: number) => `Reading ${countText(current)} of ${countText(total)}…`,
+  stoppedReading: (added: number, total: number) => added > 0
+    ? `Stopped. ${countText(added)} of ${countNoun(total, 'open photo', 'open photos')} were added.`
+    : 'Stopped before any open photos were added.',
+  openPhotoSource: 'Open photo',
   list: 'Photos',
   remove: (name: string) => `Remove ${name}`,
   leftOut: (names: readonly string[]) => `${countNoun(names.length, 'file')} left out: ${names.slice(0, NAMES_SHOWN).join(', ')}${
@@ -37,6 +44,7 @@ export const CONVERT_PHOTOS_COPY = {
   numbered: 'Numbered',
   cameraData: 'Keep place and camera data',
   noCameraData: 'Only JPEG, PNG and WebP files can hold it.',
+  noCameraDataOpenTabs: 'Open photos do not carry place or camera data.',
 
   whiteBackground: 'white background',
   shrunk: 'made smaller to fit',

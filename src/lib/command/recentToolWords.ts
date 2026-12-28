@@ -131,7 +131,8 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
   [['File > Passport or ID Photo'], ['visa', 'visa picture', 'id picture', '2×2 headshot', '2×2 photo', 'headshot photo']],
   [['File > Join into a Panorama'], ['make panorama', 'join wide', 'join wide photos', 'wide panorama']],
   [['Edit > Move a Thing'], ['put somewhere else', 'somewhere else', 'move thing', 'rearrange object']],
-  [['File > Convert Photos'], ['turn photos into pdf', 'photos into pdf', 'compress many photos']],
+  [['File > Convert Photos'], ['turn photos into pdf', 'photos into pdf', 'compress many photos', 'save all open photos', 'save all photos small', 'small enough to email', 'without location']],
+  [['File > New Collage from Photos'], ['page of photos', 'page of six photos', 'photos on a4', 'photos on one page', 'print six photos']],
   [['Filter > Touch Up Portrait'], ['remove face shine', 'less face shine', 'fix dark circles']],
   [['Image > Clean Up a Page'], [
     'clean up receipt', 'clean receipt', 'whiten paper background', 'scan whiteboard', 'scan whiteboard notes', 'whiteboard notes',
@@ -191,6 +192,8 @@ const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^invert (?:the |this )?(?:layer )?mask$/u, 'editor.layer.invert-mask'],
   // "Our logo on it" is a file to bring in, though a layer may be called logo.
   [/^(?:put|place|add|stick) (?:my|our|a|your) (?:\p{L}+ )?logo (?:on|onto|over) (?:it|this|that|(?:the|this|my) (?:photo|picture|image))$/u, 'editor.file.place-as-layer'],
+  // Batch saving multiple or open photos (small enough to send, renamed, format change, or without location).
+  [/^(?:save|export) (?:(?:all|both|every) )?(?:(?:the|my|these|those|our) )?(?:(?:[2-9]|[1-9]\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|many) )?(?:open )?(?:photos|pictures|images|shots)(?:$|\b.*(?:small|email|mail|send|zip|folder|name|rename|place|location|gps|metadata|exif|resize|compress|jp(?:e)?g|png|webp|avif|pdf).*)$/u, 'editor.file.convert-photos'],
 ];
 
 export const sureToolIdForAsk = (spoken: string): string | null => SURE_ASK_PATTERNS.find(([pattern]) => pattern.test(spoken))?.[1] ?? null;

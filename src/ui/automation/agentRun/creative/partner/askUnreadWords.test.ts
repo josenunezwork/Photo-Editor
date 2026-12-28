@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { askNoChangeReply, decideAskEnginePrompt, isNonPhotoRequest, isProjectEngineOnlyWish, replyWithoutAnEdit, usableAskSetRequest } from './askEnginePrompt';
 import { ASK_UNREADABLE_REPLY, isUnreadableAskWords } from './askUnreadWords';
+import { offerThatAnswersAll } from './useAskToolOffer';
 
 describe('askUnreadWords and non-edit replies', () => {
   it.each(['asdf qwer', 'asd qwe', 'asfd qewr', 'asdf123', 'asdf 😊', 'asdf', 'qwer', 'zxcv', 'zzzz', 'bcdfg', '😊', '👍🔥', '???', '...'])(
@@ -78,5 +81,30 @@ describe('askUnreadWords and non-edit replies', () => {
       const compiled = readAskSetRequest(framedEdit, { hasOpenDocument: false, availableSetCount: 6 });
       expect(usableAskSetRequest(compiled, framedEdit, () => false), framedEdit).not.toBeNull();
     }
+  });
+
+  it('routes natural multi-photo batch saves to Convert Photos while keeping single-photo saves and specific Ask explanations intact', () => {
+    for (const batchPhrase of [
+      'save all open photos',
+      'save my photos small enough to email',
+      'save all 12 photos as jpg',
+      'save all photos without the place where they were taken',
+      'save all open photos small enough to email without location',
+    ]) {
+      expect(sureToolIdForAsk(batchPhrase), batchPhrase).toBe('editor.file.convert-photos');
+    }
+    expect(sureToolIdForAsk('save 1 photo small enough to email')).toBeNull();
+    expect(sureToolIdForAsk('make a page of six photos to print on a4')).toBeNull();
+
+    const noPlace = 'save all photos without the place where they were taken';
+    expect(usableAskSetRequest(readAskSetRequest(noPlace, { hasOpenDocument: true, availableSetCount: 6 }), noPlace, () => false)).toBeNull();
+
+    const cmd = (id: string, title: string, group: string): PaletteCommand => ({ id, title, group, enabled: true, run: () => undefined });
+    const commands = [cmd('editor.file.convert-photos', 'Convert Photos', 'File'), cmd('editor.image.vignette', 'Vignette', 'Image')];
+    const genericNotUnderstood = { currentDraft: null, decision: null, refusal: null, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } } as never;
+    expect(offerThatAnswersAll(genericNotUnderstood, null, commands, noPlace, null)?.commands.map(c => c.id)).toEqual(['editor.file.convert-photos']);
+
+    const specificExplanation = { currentDraft: null, decision: null, refusal: null, reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto } } as never;
+    expect(offerThatAnswersAll(specificExplanation, null, commands, 'vignette', null)).toBeNull();
   });
 });

@@ -121,6 +121,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
     wantedManual.current = undefined;
     fillJob.current?.abort();
     fillJob.current = null;
+    setFillingPreview(false);
     job.current?.abort();
     client.current?.dispose();
     client.current = null;
@@ -139,7 +140,9 @@ function PanoramaVisit({ chosen, onClose, open }: {
     wanted.current = { view: nextView, edge: nextEdge };
     fillJob.current?.abort();
     const worker = client.current;
-    if (!worker || drawing.current) return;
+    if (!worker) return;
+    setFillingPreview(nextEdge === 'fill' && !nextView.cropToRectangle);
+    if (drawing.current) return;
     drawing.current = true;
     const show = async (now: { readonly view: PanoramaView; readonly edge: EdgeMode }, sharp: boolean) => {
       const pic = await worker.preview(now.view, sharp);
@@ -151,7 +154,6 @@ function PanoramaVisit({ chosen, onClose, open }: {
         }
         const ctrl = new AbortController();
         fillJob.current = ctrl;
-        setFillingPreview(true);
         try {
           const filled = await fillPanoramaBorderRgba(pic.rgba, pic.width, pic.height, ctrl.signal);
           if (!ctrl.signal.aborted && wanted.current === now && client.current === worker) {
@@ -166,7 +168,6 @@ function PanoramaVisit({ chosen, onClose, open }: {
           }
         } finally {
           if (fillJob.current === ctrl) fillJob.current = null;
-          setFillingPreview(false);
         }
         return;
       }
@@ -186,6 +187,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
       if (!isAbortError(error)) fail(error);
     } finally {
       drawing.current = false;
+      setFillingPreview(false);
     }
   };
 
@@ -440,7 +442,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
               {COPY.changePhotos}
             </button>
             {cancel}
-            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working} form={formId} type="submit">
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-panorama-create="" disabled={working || fillingPreview} form={formId} type="submit">
               {COPY.create}
             </button>
           </>
@@ -465,7 +467,7 @@ function PanoramaVisit({ chosen, onClose, open }: {
         <form
           className="space-y-3"
           id={formId}
-          onSubmit={(event) => { event.preventDefault(); if (!working) void create(); }}
+          onSubmit={(event) => { event.preventDefault(); if (!working && !fillingPreview) void create(); }}
         >
           {notice ? <p className="rounded-floating bg-danger-surface px-3.5 py-2 text-[12px] leading-4 text-primary" role="alert">{notice}</p> : null}
           {!manual && ((joined?.unreadableNames.length ?? 0) > 0 || excludedPhotos.length > 0) ? (

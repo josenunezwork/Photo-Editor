@@ -276,11 +276,19 @@ function layerAngle(text: string): CommandValues | null {
   return { said: { degrees }, parameters: { degrees }, label: `to ${shown(Math.abs(degrees))}°${degrees < 0 ? ' left' : degrees > 0 ? ' right' : ''}` };
 }
 
+/** Bare counts of photos or people ("2 photos", "6 pictures") are not numeric tool settings. */
+const ITEM_COUNT_FOLLOWS = /^\s+(?:photos?|pictures?|images?|shots?|files?|tabs?|people|persons?|strangers?)\b/u;
+
 /** A figure nobody took. One that is part of the command's own name ("Rotate 90°", "4:5") was taken. */
 function leftover(text: string, title: string): string | null {
   const names: readonly string[] = title.match(/\d+/gu) ?? [];
   const found = [...text.matchAll(/(?<![\w#.:-])([-+]?\d+(?:\.\d+)?) ?(%|percent|px|pixels?|°|degrees?|cm|mm|inch(?:es)?|stops?|levels|colors)?(?![\w.:])/gu)]
-    .filter(([, number]) => !names.includes(number!.replace(/^[-+]/u, '')));
+    .filter((match) => {
+      const [, number, unit] = match;
+      if (names.includes(number!.replace(/^[-+]/u, ''))) return false;
+      if (!unit && ITEM_COUNT_FOLLOWS.test(text.slice((match.index ?? 0) + match[0].length))) return false;
+      return true;
+    });
   if (found.length === 0) return null;
   const words = found.map(([, number, unit]) => `${number}${!unit ? '' : /^(?:%|percent)$/u.test(unit) ? '%' : /^(?:°|deg)/u.test(unit) ? '°' : /^p/u.test(unit) ? ' px' : ` ${unit}`}`);
   return `Set ${words.join(' and ')} there.`;

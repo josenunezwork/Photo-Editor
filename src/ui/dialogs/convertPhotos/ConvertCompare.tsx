@@ -44,11 +44,12 @@ function Pictures({ photo, name, view }: { readonly photo: PhotoToConvert; reado
 }
 
 /** One photo before and after, at the same place and zoom. The settings beside it stay, so their effect can be seen. */
-export function ConvertCompare({ photo, name, bytes, position, onStep, onBack }: {
+export function ConvertCompare({ photo, name, bytes, position, fromOpenTab = false, onStep, onBack }: {
   readonly photo: PhotoToConvert;
   readonly name: string;
   readonly bytes: number | null;
   readonly position: string;
+  readonly fromOpenTab?: boolean;
   /** Null where there is no photo in that direction. */
   readonly onStep: Record<'previous' | 'next', (() => void) | null>;
   readonly onBack: () => void;
@@ -67,10 +68,10 @@ export function ConvertCompare({ photo, name, bytes, position, onStep, onBack }:
     </div>
     <Pictures key={photo.id} name={name} photo={photo} view={view} />
     <div className="numeric grid grid-cols-2 gap-2 text-[12px] tabular-nums text-secondary">
-      <p>{COPY.before} <span className="ml-1 font-medium text-primary">{formatExportBytes(file.size)}</span></p>
+      <p>{COPY.before} <span className="ml-1 font-medium text-primary">{fromOpenTab ? COPY.openPhotoSource : formatExportBytes(file.size)}</span></p>
       <p className={settled ? '' : 'opacity-50'}>{COPY.after}{bytes === null || !made ? null : <>
         <span className="ml-2 font-medium text-primary">{formatExportBytes(bytes)}</span>
-        <span className="ml-2">{changeText(file.size, bytes)}</span>
+        {fromOpenTab ? null : <span className="ml-2">{changeText(file.size, bytes)}</span>}
         <span className="ml-2">{dimensionText(made.width, made.height, '')}</span>
       </>}</p>
     </div>

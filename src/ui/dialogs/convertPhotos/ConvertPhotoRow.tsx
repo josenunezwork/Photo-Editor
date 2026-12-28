@@ -18,7 +18,7 @@ function failureText({ name, size }: File, failure: Error): string {
   return reason === 'damaged' && isModulePreloadError(failure) ? COPY.offline : openFailureWords({ name, reason });
 }
 
-function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean, maxBytes: number | undefined, longEdge: number | undefined): string {
+function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean, maxBytes: number | undefined, longEdge: number | undefined, cameraDataMissing: boolean): string {
   if (failure) return `${failureText(file, failure)} · skipped`;
   if (!made) return '';
   return [
@@ -26,12 +26,12 @@ function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean,
     settled && longEdge !== undefined && !made.shrunk && Math.max(made.width, made.height) < longEdge ? COPY.notEnlarged : '',
     made.over && maxBytes !== undefined ? COPY.over(maxBytes) : made.shrunk ? COPY.shrunk : '',
     flat && made.transparent ? COPY.whiteBackground : '',
-    made.cameraDataLeftOut ? COPY.cameraDataLeftOut : '',
+    made.cameraDataLeftOut || cameraDataMissing ? COPY.cameraDataLeftOut : '',
   ].filter(Boolean).join(' · ');
 }
 
 /** One photo: what it was, what it becomes, and what a person has to know about it. */
-export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, longEdge, locked, onLook, onRemove }: {
+export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, longEdge, locked, fromOpenTab = false, cameraDataMissing = false, onLook, onRemove }: {
   readonly photo: PhotoToConvert;
   readonly name: string;
   /** The size of the file it becomes; null until there is one. */
@@ -41,6 +41,8 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
   readonly maxBytes: number | undefined;
   readonly longEdge?: number;
   readonly locked: boolean;
+  readonly fromOpenTab?: boolean;
+  readonly cameraDataMissing?: boolean;
   readonly onLook: (id: number) => void;
   readonly onRemove: (id: number) => void;
 }) {
@@ -55,14 +57,14 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-primary" title={name}>{name}</span>
-        <span className={`block h-4 truncate text-[11px] leading-4 ${failure ? 'text-danger' : made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes, longEdge)}</span>
+        <span className={`block h-4 truncate text-[11px] leading-4 ${failure ? 'text-danger' : made?.over ? 'text-warn' : 'text-secondary'}`}>{detail(photo, flat, maxBytes, longEdge, cameraDataMissing)}</span>
       </span>
       <span className={`numeric flex shrink-0 items-baseline gap-2 whitespace-nowrap text-[12px] tabular-nums text-secondary ${settled ? '' : 'opacity-50'}`}>
-        {formatExportBytes(file.size)}
+        {fromOpenTab ? null : formatExportBytes(file.size)}
         {bytes === null ? null : <>
-          <span aria-hidden="true">→</span>
+          {fromOpenTab ? null : <span aria-hidden="true">→</span>}
           <span className="min-w-16 text-right text-[13px] font-medium text-primary">{formatExportBytes(bytes)}</span>
-          <span className="w-12 text-right">{changeText(file.size, bytes)}</span>
+          {fromOpenTab ? null : <span className="w-12 text-right">{changeText(file.size, bytes)}</span>}
         </>}
       </span>
     </button>
