@@ -42,7 +42,7 @@ result should not be used.
 | Result | When |
 | --- | --- |
 | Finished | The cut-out is clean, the product fills the frame, and the checks after saving passed |
-| Finished, but look at it | The product had to be shown smaller because the photo is small; the photo cuts the product off; or an old logo could not be removed safely and was kept |
+| Finished, but look at it | The product had to be shown smaller because the photo is small; the photo cuts the product off; an old logo could not be removed safely and was kept; or something like a logo stood beside the product, so check that none of it is left |
 | Held back | The product could not be found or outlined, there is more than one, the photo shows a room, a person or a hand, or the photo is much too small |
 
 The command is strict, and made for catalog photos: a plain backdrop with even light. Of photos with a styled or textured

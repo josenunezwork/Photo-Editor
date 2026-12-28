@@ -575,6 +575,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/hairMap.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
   { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskLimits.ts' },
   { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
@@ -626,6 +627,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneAnchors.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneCompactHardware.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/backdropPatchShapes.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/softOpening.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   // Import-free. Ask, the image engine and the project screens read it, all on demand, and all load this chunk already.
   { chunk: 'set-photo-math', match: 'exact', path: 'src/tools/autoStraighten.ts' },
@@ -2154,6 +2156,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCloserOutline.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalLogoSigns.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSamProtocol.ts' },
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.

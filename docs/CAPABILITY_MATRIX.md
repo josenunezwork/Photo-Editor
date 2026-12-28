@@ -55,6 +55,7 @@ file in a program made for print. This is not planned here.
 | --- | --- | --- |
 | give a whole shoot the same look? | **Yes** | In a [project](manual/project-hub.md#give-every-photo-the-same-look), up to 5,000 photos |
 | do that for a folder, without the window? | **Yes** | With the [batch tools](BATCH_TOOLS.md), from the command line |
+| say which photos of a folder are blurred, crooked or cut off? | **In part** | `photos:check` names what it measures and says "look" where it is unsure. It sees no scratch and no wrong product. [More](BATCH_TOOLS.md#what-is-wrong-with-each-photo) |
 | tell good results from bad ones? | **In part** | It holds back what it doubts and says why. A person looks and presses **Keep** |
 | go on while the app is closed? | **No** | A run waits. Open the app again and press **Resume** in Activity |
 | let several people work on one project? | **No** | You can send a project as a [file](manual/project-hub.md#portable-project-archives-gimpshoproj) |

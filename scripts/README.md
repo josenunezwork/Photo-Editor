@@ -303,6 +303,7 @@ folder of product photos: [Product photos for a shop](../docs/manual/catalogue.m
 | `campaignLocations/cli.ts` | `campaign:locations` | Review and verify assigned offers, then package approved artwork per store. |
 | `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify replacement shelf tickets and the separate list of old cards to pull. |
 | `cameraIntake/cli.ts` | `studio:camera` | Prepare JPEGs for studio work, inspect eligible appearances locally and collect the approved PNGs. |
+| `catalogue/photoCheckCli.ts` | `photos:check` | Says of each photo in a folder whether it goes as it is or what is wrong with it; `--straighten` turns the crooked ones. The words are in `photoCheck.ts`, the measures in `photoCheckMeasure.ts`; `score/folderCheck.ts` counts how often it is right. |
 | `catalogue/webPhotos.ts` | `photos:web` | Make a folder of pictures into JPEGs of a given width and weight, with names that work in a web address. |
 | `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. |
 | `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. |

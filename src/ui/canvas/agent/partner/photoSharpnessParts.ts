@@ -2,9 +2,10 @@ import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { BLUR_UNDONE_BY } from '@/lib/photoBlurShape';
 import type { PhotoSoftness } from '@/lib/pixelOps/photoBlurTrial';
+import { chooseParts, SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
-import { chooseParts, readLayerSoftness, readSoftnessInWorker, SMALL_EDGE } from '@/ui/canvas/pixelOps/photoSoftnessParts';
+import { readLayerSoftness, readSoftnessInWorker } from '@/ui/canvas/pixelOps/photoSoftnessParts';
 
 /** Of a picture made of layers, so many of the strongest parts say how sharp it is. */
 const SEEN_PARTS = 6;

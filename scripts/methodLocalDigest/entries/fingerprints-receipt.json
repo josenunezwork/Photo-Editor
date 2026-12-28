@@ -1,22 +1,14 @@
 {
-  "base": "e993f41ee46fe78c805a0ad8598f4812389f62a715e82e2830c1bef9a8d4fa56",
-  "result": "51dab611e8f8e1763b6ced3512c5f8191df302cd4b5c82cec13d892d0f7758fc",
+  "base": "51dab611e8f8e1763b6ced3512c5f8191df302cd4b5c82cec13d892d0f7758fc",
+  "result": "a3326f5c9d59554fa70d87f72203e8af0aa67b87bf065ede4e566847202c8d65",
   "declarations": [
     {
-      "lane": "mb-u5-neon205",
+      "lane": "mb-u5-neon216",
       "files": [
-        "src/lib/automation/agent/creativePartner/colorTreatments.ts"
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Hoisted constant-template RegExp KEPT_COLOR_FULL_RE in readKeptColorV1 to module scope; identical pattern and flags, ask-exam 1402/1313/37/30/22 unchanged."
-    },
-    {
-      "lane": "neon197",
-      "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "straighten gains optional tipMillidegrees (omitted means zero), so saved Looks and existing straighten drafts validate and render identically."
+      "reason": "resolveMethodSourceEntries refuses an empty folder with a plain message before any photo is read; what happens to a photo that is found is untouched."
     }
   ]
 }

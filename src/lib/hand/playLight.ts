@@ -3,6 +3,7 @@ import { castShadow } from './castShadow';
 import { strengthenShadow } from './strengthenShadow';
 import { feelFor, LEAST_SURE } from './feel';
 import { changedPatch, cutOut, LINEAR, toByte, toByteFast, type HandPatch } from './patch';
+import { APP_INSTEAD } from './neverWorse';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { healBurnt } from './playHeal';
 import { findGlare } from './settleGlare';
@@ -105,7 +106,7 @@ export async function playLight(task: HandTask): Promise<HandAnswer> {
       if (patch && patch !== 'too-large') return { say: 'The light has burnt out there and leaves nothing to darken, so the place was filled from its surroundings.', patch, path: line, numbers };
     }
     // What could not be filled holds nothing but white, and darker white is gray paint.
-    if (lost >= MOST_GRAY) return { say: 'Part of that place has burned out to pure white: darkened, it would turn flat gray, so the photo is as it was. Content-Aware Fill can fill it, or Ask with the paid card.', patch: null, path: line, numbers };
+    if (lost >= MOST_GRAY) return { say: 'Part of that place has burned out to pure white: darkened, it would turn flat gray, so the photo is as it was. ' + APP_INSTEAD[2], patch: null, path: line, numbers };
     const found = await task.ports.match(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up }, task.signal);
     if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even". For blotches without one clear shadow use "level".`, patch: null, path: line, numbers };
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };

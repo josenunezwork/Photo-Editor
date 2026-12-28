@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-neon216",
-  "files": [
-    "scripts/catalogue/methodRun.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "resolveMethodSourceEntries refuses an empty folder with a plain message before any photo is read; what happens to a photo that is found is untouched."
-}

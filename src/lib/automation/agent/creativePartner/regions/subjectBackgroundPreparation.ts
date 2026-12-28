@@ -1,3 +1,4 @@
+import type { HairMap } from '@/lib/selection/hairMap';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { needsConnection } from '@/lib/segmentation/modelStart';
@@ -62,9 +63,9 @@ export interface SubjectBackgroundPreparationPorts {
   /** True when a prior `quickOnly` warmup can now upgrade with a stronger on-device finder. Defaults to true. */
   canUpgradeQuickCutout?(): Promise<boolean> | boolean;
   /** The last look at a cut-out that is about to be shown or kept as one; null leaves it as found. Never part of idle preparation. */
-  lastLook?(work: WorkingSubjectCutout, pixels: Uint8Array, person: boolean, signal: AbortSignal): Promise<Uint8Array | null>;
-  /** A cut-out at the photo's own size with its single hairs, which the smaller one had to let go; null where they cannot be read. */
-  strands?(source: SubjectBackgroundSource, alpha: Uint8Array, signal: AbortSignal): Promise<Uint8Array | null>;
+  lastLook?(work: WorkingSubjectCutout, pixels: Uint8Array, face: FaceConfidenceGridV1 | null, signal: AbortSignal): Promise<Uint8Array | null>;
+  /** A cut-out at the photo's own size with its single hairs, which the smaller one had to let go; null where they cannot be read. `hair`: where the look that saw a face saw it. */
+  strands?(source: SubjectBackgroundSource, alpha: Uint8Array, hair: HairMap | null, signal: AbortSignal): Promise<Uint8Array | null>;
 }
 
 export interface WorkingSubjectCutout {
@@ -724,7 +725,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : await (ports.captureAsync?.(expected, signal) ?? ports.capture(expected));
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     if (pixels?.length !== work.width * work.height * 4) return work;
-    const alpha = await ports.lastLook!(work, pixels, faceGrid !== null && !work.fromObjectFinder, signal).catch(() => null);
+    const alpha = await ports.lastLook!(work, pixels, work.fromObjectFinder ? null : faceGrid, signal).catch(() => null);
     if (signal.aborted || !matches(expected, source) || !matches(expected, ports.read())) return null;
     const finished = alpha && regionMaskIsAdmittedV1(alpha, work.width, work.height) ? { ...work, alpha } : work;
     finishedCutouts.set(work.alpha, finished);
@@ -750,6 +751,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     getRefusalReason(): SubjectCutoutRefusalReason | null { if (!matches(source, ports.read())) invalidate(); return refusalReason; },
     /** True while the photo is 'unavailable' because its model could not start. */
     needsConnection(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'unavailable' && offlineStart; },
+    /** Where the look that saw the face saw hair. */
+    getHair(): HairMap | null { return preparation.hasFace() ? faceGrid?.hair ?? null : null; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
     hasMultipleProducts(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && multipleProducts; },
@@ -992,7 +995,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
       keepParts(subjectFull, least && upsampleAlpha8Bilinear(least, work.width, work.height, expected.width, expected.height));
       if (ports.strands && work.width !== expected.width) {
-        subjectFull = await ports.strands(expected, subjectFull, signal).catch(() => null) ?? subjectFull;
+        subjectFull = await ports.strands(expected, subjectFull, work.fromObjectFinder ? null : faceGrid?.hair ?? null, signal).catch(() => null) ?? subjectFull;
         if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
       }
       if (shadow && !transparent) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));

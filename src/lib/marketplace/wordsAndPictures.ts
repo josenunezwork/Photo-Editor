@@ -49,7 +49,7 @@ function groundOf({ width: w, height: h, data }: WorkingPhoto): Uint8Array {
 }
 
 /** Rows of words that stand on the photo's own ground, not on a thing in it: a label's words stand on the label. */
-function wordsOnGround(photo: WorkingPhoto): { readonly rows: number; readonly widths: number } {
+export function wordsOnGround(photo: WorkingPhoto): { readonly rows: number; readonly widths: number } {
   const small = smallCopy(photo), { width: w, height: h, data } = small, n = w * h, light = Float32Array.from({ length: n }, (_, i) => data[i * 4]! * 0.3 + data[i * 4 + 1]! * 0.59 + data[i * 4 + 2]! * 0.11);
   const sums = new Float64Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y += 1) for (let x = 0, row = 0; x < w; x += 1) { row += light[y * w + x]!; sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1]! + row; }

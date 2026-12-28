@@ -68,8 +68,9 @@ export interface SubjectAcrossSurfaces {
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
-function toGrid({ width, height, data }: Photo): { w: number; h: number; rgb: Float32Array } {
-  const scale = Math.min(1, GRID / Math.max(width, height));
+/** The photo's colors on a grid no longer than `side`. */
+export function toGrid({ width, height, data }: Photo, side = GRID): { w: number; h: number; rgb: Float32Array } {
+  const scale = Math.min(1, side / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
   const rgb = new Float32Array(w * h * 3), count = new Uint32Array(w * h);
   for (let y = 0, p = 0; y < height; y += 1) {
@@ -257,7 +258,7 @@ function reachedBackdrop(unlike: Float32Array, change: (i: number, j: number) =>
 }
 
 /** The pieces of `on`, largest first, as lists of cells; four-connected. */
-function pieces(on: Uint8Array, w: number, h: number): number[][] {
+export function pieces(on: Uint8Array, w: number, h: number): number[][] {
   const seen = new Uint8Array(on.length), found: number[][] = [];
   for (let start = 0; start < on.length; start += 1) {
     if (!on[start] || seen[start]) continue;
