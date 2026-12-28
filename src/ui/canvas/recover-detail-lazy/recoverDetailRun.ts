@@ -8,7 +8,7 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { addCanvasKeyListener } from '../canvasKeyListener';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { RECOVER_DETAIL_COPY as COPY } from './recoverDetailCopy';
 import {
   commitRecoverDetailPixels,
