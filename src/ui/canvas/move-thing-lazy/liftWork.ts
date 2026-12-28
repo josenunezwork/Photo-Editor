@@ -160,9 +160,9 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels
 export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false): Generator<PlaceToFill, LiftedThing | null, Uint8ClampedArray | null> {
   // On even ground nothing has to be drawn: the photo is taken apart.
   const split = splitPhoto(photo, look, cut, guessed);
-  if (split) return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), hardPlace: false };
+  if (split && split !== 'part') return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), hardPlace: false };
   // On other ground nothing tells what a guess left out, and a piece torn off is worse than none.
-  if (guessed && isTorn(inSmall(look, cut, photo.width / look.width), look)) return null;
+  if (guessed && (split === 'part' || isTorn(inSmall(look, cut, photo.width / look.width), look))) return null;
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);

@@ -47,6 +47,8 @@ const BEYOND = 0.5;
 const COLORED = 0.012;
 /** Less shade than this cannot be seen. */
 const LEAST_SHADE = 0.002;
+/** A sharper step than this, where shade leaves the view, is an edge of the room; and most of the outline that may lie against something else than ground. */
+const ROOM_STEP = 0.045, TORN_OUT = 0.15, ROOM = 'the room in the shade';
 /** Where the light falls off by itself, dark that goes on to the edge of the view is a dark corner of the photo: the thing's own shade is looked for no further from it than this share of the view. */
 const OWN_REACH = 0.06;
 
@@ -257,7 +259,7 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
     ground += 1; miss.push(Math.abs(dark[i]!)); rough.push(Math.abs(dark[i]! - around3[i]!));
   }
   reading.half = quantile(miss, 0.5); reading.most = quantile(miss, 0.9); reading.rough = quantile(rough, 0.5); reading.rougher = quantile(rough, 0.9); reading.free = ground / Math.max(1, n - thingCells - wide); reading.shade = shadeCells / Math.max(1, thingCells);
-  const why = reading.rough > EVEN_HALF || reading.rougher > EVEN_MOST || reading.half > OFF_HALF || reading.most > OFF_MOST ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : isCut ? 'shade goes on' : null;
+  const why = reading.rough > EVEN_HALF || reading.rougher > EVEN_MOST || reading.half > OFF_HALF || reading.most > OFF_MOST ? 'uneven' : reading.free < LEAST_GROUND ? 'no ground' : reading.shade > MOST_SHADE ? 'shade too large' : isCut ? 'shade goes on' : runsOut === FAINT_SHADE && holdsRoom(evened(dark, free, w, h, 1), shade, (i) => free[i]! > 0 && !beside[i], w, h) ? ROOM : null;
   if (why) { reading.why = why; return null; }
 
   // What the surface misses beside the shade is carried on under it, so the two meet without a step.
@@ -276,8 +278,32 @@ function readGround({ data, height, width }: PhotoPixels, part: PixelBox, thing:
   return { w, h, ground: out, shade: [soft, soft, soft] };
 }
 
-/** Takes the thing off a photo with even ground, with all of its shade. Null when the ground is not even. */
-export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false, reading: SplitReading = { half: 0, most: 0, free: 0, shade: 0, rough: 0, rougher: 0 }): SplitPhoto | null {
+/** Whether `shade` holds the line where a wall meets the floor, or a corner of the room: a cast shade runs out of the view on one side at most, such an edge on two. */
+function holdsRoom(dark: Float32Array, shade: Uint8Array, isGround: (i: number) => boolean, w: number, h: number): boolean {
+  const steps = [0, 1, 2, 3].map((side) => {
+    const isLevel = side < 2, along = isLevel ? 1 : w;
+    // It goes on further in, and a speck at the edge does not.
+    return Math.min(...[1, 3, 6].map((depth) => {
+      const from = [depth * w, (h - 1 - depth) * w, depth, w - 1 - depth][side]!;
+      let most = 0;
+      for (let k = 3; k < (isLevel ? w : h) - 3; k += 1) {
+        const i = from + k * along, a = i - 2 * along, b = i + 2 * along;
+        if ((shade[a] || shade[b]) && isGround(a) && isGround(i - along) && isGround(i) && isGround(i + along) && isGround(b)) most = Math.max(most, Math.abs(dark[a]! - dark[b]!));
+      }
+      return most;
+    }));
+  });
+  return steps.filter((step) => step > ROOM_STEP).length > 1;
+}
+
+/** Whether much of the outline lies against something else than ground: the thing goes on there, and only a part of it was found. */
+function isPart(thing: Uint8Array, other: Uint8Array, { h, w }: PixelBox): boolean {
+  const near = dilate(thing, w, h, 2), round = dilate(thing, w, h, 5).map((on, i) => Number(on && !near[i]));
+  return round.reduce((sum, on, i) => sum + (on && other[i] ? 1 : 0), 0) > TORN_OUT * round.reduce((sum, on) => sum + on, 0);
+}
+
+/** Takes the thing off a photo with even ground, with all of its shade. Null when the ground is not even, and `part` when the thing goes on beyond its outline. */
+export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false, reading: SplitReading = { half: 0, most: 0, free: 0, shade: 0, rough: 0, rougher: 0 }): SplitPhoto | 'part' | null {
   const zoom = photo.width / look.width, { height, width } = look;
   const at = (v: number, most: number) => Math.max(0, Math.min(most, Math.round(v / zoom)));
   const box = { x: at(cut.at.x, width - 1), y: at(cut.at.y, height - 1), r: at(cut.at.x + cut.width, width), f: at(cut.at.y + cut.height, height) };
@@ -288,6 +314,8 @@ export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing,
     const room = Math.ceil(Math.max(box.r - box.x, box.f - box.y) * share), x = Math.max(0, box.x - room), y = Math.max(0, box.y - room);
     const part = { x, y, w: Math.min(width, box.r + room) - x, h: Math.min(height, box.f + room) - y }, thing = thingIn(part, cut, zoom), surface = readGround(look, part, thing, reading, thing, runsOut);
     const miss = reading.half + (1 - reading.free) * FOREIGN;
+    // In a nearer view the edge would only be seen less well.
+    if (!surface && reading.why === ROOM) return null;
     if (surface && (!best || miss < best.miss)) best = { part, thing, surface, miss, runsOut };
     if (best && best.miss <= CLEAN) break;
   }
@@ -301,6 +329,7 @@ export function splitPhoto(photo: PhotoPixels, look: PhotoPixels, cut: CutThing,
   const taken = held?.map((on, i) => Number(on && (now.dark[i]! > -DARK || readS(0, i % part.w, Math.floor(i / part.w)) > 0.5))) ?? null;
   if (taken) for (let i = 0; i < thing.length; i += 1) if (held![i] && !taken[i]) thing[i] = 1;
   const own = taken ? without(cut, dilate(taken, part.w, part.h, 2).map((on, i) => Number(on && !(held![i] && !taken[i]))), part, zoom) : cut;
+  if (isPart(thing, now.other, part)) return 'part';
   return shareOut(photo, own, zoom, part, { ...surface, shade: shadeIn(look, part, thing, surface, now.other) }, lacks);
 }
 
