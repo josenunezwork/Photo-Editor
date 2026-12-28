@@ -3,7 +3,7 @@
  * a person would find first (words to Ask, or a menu command), kept, and compared with the photo as it was. No model
  * judges, nothing leaves this computer.
  *   npx vite-node scripts/score/light.ts -- --url http://127.0.0.1:5173/       every case, first the table, last one line of JSON
- *   … --half work | count | new | auto | "auto work"        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
+ *   … --half work | count | new | auto | "auto work" | side        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
  *   … --only <text>             cases whose photo and fault match this pattern
  *   … --road "<words>" | "<words> > <button>" | editor.image.auto-color        one road for every case instead of its first one
  *   … --out <folder>            writes each case as pictures (was, damaged, now) and `cases.json`

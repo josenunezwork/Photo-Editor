@@ -19,7 +19,7 @@ export interface Damage {
   readonly backlit?: Readonly<{ outline: readonly Point[]; share: number }>;
 }
 export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'two faults' | 'nothing wrong';
-export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work';
+export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work' | 'side';
 export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; readonly subject?: Subject; readonly face?: Box }
 
 interface Subject { readonly name: string; readonly at: Point; readonly outline: readonly Point[] }
