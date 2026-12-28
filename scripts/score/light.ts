@@ -3,7 +3,7 @@
  * a person would find first (words to Ask, or a menu command), kept, and compared with the photo as it was. No model
  * judges, nothing leaves this computer.
  *   npx vite-node scripts/score/light.ts -- --url http://127.0.0.1:5173/       every case, first the table, last one line of JSON
- *   … --half work | count | new | auto | "auto work"        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
+ *   … --half work | count | new | auto | "auto work" | tints        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
  *   … --only <text>             cases whose photo and fault match this pattern
  *   … --road "<words>" | "<words> > <button>" | editor.image.auto-color        one road for every case instead of its first one
  *   … --out <folder>            writes each case as pictures (was, damaged, now) and `cases.json`
@@ -19,6 +19,7 @@ import { chromium, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { FIRST_ROAD, lightCases, type Case, type Damage, type Road } from './lightCases';
 import { newLightCases } from './lightNewCases';
+import { tintCases } from './lightTintCases';
 import { complaint, distance, type Distance, type Picture } from './lightMeasure';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
@@ -110,7 +111,7 @@ interface Result { readonly case: Case; readonly road: Road; readonly megapixels
 
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const started = Date.now();
-  const road: Road = !given ? one.say ? { say: one.say } : FIRST_ROAD[one.kind](one) : given.startsWith('editor.') ? { command: given } : { say: given.split(' > ')[0]!, ...(given.includes(' > ') ? { press: given.split(' > ')[1]! } : {}) };
+  const road: Road = !given ? one.say ? { say: one.say, ...(one.then ? { then: one.then } : {}) } : FIRST_ROAD[one.kind](one) : given.startsWith('editor.') ? { command: given } : { say: given.split(' > ')[0]!, ...(given.includes(' > ') ? { press: given.split(' > ')[1]! } : {}) };
   const key = `${one.photo} ${String(one.large)}`, known = undamaged.get(key);
   const opened = await page.evaluate(openDamaged, { photo: readFileSync(join(photos, `${one.photo}.jpg`)).toString('base64'), name: one.photo, damage: one.damage, longEdge: one.large ? 6000 : null, edge: EDGE, known: known !== undefined });
   const good = known ?? opened.was!;
@@ -122,7 +123,10 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
     answer = await page.evaluate(async id => { const { status, message } = await window.gimpshopAutomation!.runEditorCommand({ id }) as unknown as { status?: string; message?: string }; return message ?? status ?? null; }, road.command);
     await idle(page);
     if (await steps(page) > before) answer = null;
-  } else answer = await askFor(page, road.say, road.press, one);
+  } else {
+    answer = await askFor(page, road.say, road.press, one);
+    if (answer === null && road.then) { await idle(page); answer = await askFor(page, road.then, undefined, one); }
+  }
   await idle(page);
   const now = answer === null ? await page.evaluate(edge => window.__gimpshopDriver!.photoPixels!(edge)!, EDGE) : null;
   if (out) {
@@ -151,7 +155,7 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
 async function main(): Promise<void> {
   const earlier = option('--read');
   if (earlier) { report(JSON.parse(readFileSync(join(earlier, 'cases.json'), 'utf8')) as (Result & { index: number })[]); return; }
-  const cases = [...lightCases(), ...newLightCases()].map((one, index) => ({ one, index })).filter(({ one }) => (half ? one.half === half : one.half === 'work' || one.half === 'count') && (!only || new RegExp(only, 'u').test(`${one.photo} ${one.kind}`)));
+  const cases = [...lightCases(), ...newLightCases(), ...tintCases()].map((one, index) => ({ one, index })).filter(({ one }) => (half ? one.half === half : one.half === 'work' || one.half === 'count') && (!only || new RegExp(only, 'u').test(`${one.photo} ${one.kind}`)));
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser');
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
@@ -196,7 +200,7 @@ async function main(): Promise<void> {
 
 type Mark = 'right' | 'wrong' | 'stopped';
 function report(results: readonly (Result & { index: number })[]): void {
-  const marked = results.map(r => { const why = r.after && complaint(r.case, r.after); return { ...r, why, mark: (r.after === null ? r.case.kind === 'nothing wrong' ? 'right' : 'stopped' : why ? 'wrong' : 'right') as Mark }; });
+  const marked = results.map(r => { const why = r.after && complaint(r.case, r.after, r.before); return { ...r, why, mark: (r.after === null ? r.case.kind === 'nothing wrong' ? 'right' : 'stopped' : why ? 'wrong' : 'right') as Mark }; });
   for (const r of marked) {
     const d = r.after ?? r.before, n = (value: number | null) => (value === null ? '–' : value.toFixed(1)).padStart(6);
     console.log(`${String(r.index).padStart(3)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(13)} ${r.case.photo.padEnd(19)}${n(r.before.apart)} →${n(d.apart)} | light${n(d.light)} (${n(d.darks)}${n(d.middle)}${n(d.lights)} ) gray${n(d.gray)} tint${n(d.tint)} colorful ${d.colorful.toFixed(2)} skin${n(d.skinColor)}${n(d.skinLight)} | ${r.why ?? r.answer ?? ''}`);
