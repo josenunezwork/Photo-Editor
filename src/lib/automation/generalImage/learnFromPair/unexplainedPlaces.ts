@@ -24,7 +24,7 @@ const drawing = (data: Uint8Array | Uint8ClampedArray, pixel: number, width: num
   Math.abs(data[pixel * 4 + 1]! - (data[pixel * 4 + 5] ?? data[pixel * 4 + 1]!)) + Math.abs(data[pixel * 4 + 1]! - (data[(pixel + width) * 4 + 1] ?? data[pixel * 4 + 1]!));
 
 /** Finds what is left of the difference between the steps on the before and the after, as places a person can look at. */
-export function readUnexplained({ width, height, before, after, sameDrawing }: PairLaidOver, drawn: Raster): UnexplainedPlace[] {
+export function readUnexplained({ width, height, before, after, sameDrawing, partsReplaced }: PairLaidOver, drawn: Raster): UnexplainedPlace[] {
   const size = width * height, off = new Uint8Array(size);
   /** What the after shows of the photo: a crop has its own edges. */
   const seen = { left: width, right: 0, top: height, bottom: 0 };
@@ -70,6 +70,30 @@ export function readUnexplained({ width, height, before, after, sameDrawing }: P
   // Another ground says it all: what stands or lies on it came with it.
   const ground = places.find(({ kind }) => kind === 'ground');
   if (ground) return [ground];
+  // A replaced flat backdrop whose color sits near the old light studio sweep still shows up in `sameDrawing === 0` around the unexplained rim/shadow.
+  if (partsReplaced && places.length > 0) {
+    const rim = width * 0.05, visited = new Uint8Array(size);
+    for (let from = 0; from < size; from += 1) {
+      if (visited[from] || !after.data[from * 4 + 3] || sameDrawing[from]! !== 0) continue;
+      let head = 0, tail = 0, left = width, right = 0, top = height, bottom = 0, touchesOff = false;
+      queue[tail++] = from; visited[from] = 1;
+      while (head < tail) {
+        const pixel = queue[head++]!, x = pixel % width, y = (pixel - x) / width;
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+        if (solid[pixel] === 2) touchesOff = true;
+        for (const next of [x > 0 ? pixel - 1 : -1, x + 1 < width ? pixel + 1 : -1, pixel - width, pixel + width]) {
+          if (next >= 0 && next < size && !visited[next] && after.data[next * 4 + 3] && sameDrawing[next]! === 0) {
+            visited[next] = 1; queue[tail++] = next;
+          }
+        }
+      }
+      const share = tail / size;
+      const sides = [left - seen.left, seen.right - right, top - seen.top, seen.bottom - bottom].filter(gap => gap < rim).length;
+      if (touchesOff && share > 0.12 && sides >= 3) {
+        return [{ kind: 'ground', left: left / width, top: top / height, right: (right + 1) / width, bottom: (bottom + 1) / height, share }];
+      }
+    }
+  }
   const joined: UnexplainedPlace[] = [];
   for (const place of places) {
     const at = joined.findIndex(one => one.kind === place.kind && one.left < place.right + NEAR && place.left < one.right + NEAR && one.top < place.bottom + NEAR && place.top < one.bottom + NEAR);
