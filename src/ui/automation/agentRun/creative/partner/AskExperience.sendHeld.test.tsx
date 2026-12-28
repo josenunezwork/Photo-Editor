@@ -268,7 +268,8 @@ describe('Send while a clicked object is still being found', () => {
 describe('the other presses that send, beside an open photo', () => {
   const fresh = creativeAssignmentViewFixtureV1({ brief: null });
   const refused = { currentDraft: null, refusal: 'unsupported' as const, reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } };
-  const asked = [{ id: 'm1', role: 'user' as const, text: 'make this look expensive' }];
+  // Words about the light, so that a starter stands under the refusal.
+  const asked = [{ id: 'm1', role: 'user' as const, text: 'it feels so gloomy in here' }];
   const job = (words: string) => act(() => getAskAreaMenuHandlers()?.onJob?.({ words, label: words } as never));
   const jobRow = () => fireEvent.click(document.querySelector('[data-ask-job-row="white-background"]')!);
   const starter = () => fireEvent.click(document.querySelector('[data-ask-starter="on-device"]')!);

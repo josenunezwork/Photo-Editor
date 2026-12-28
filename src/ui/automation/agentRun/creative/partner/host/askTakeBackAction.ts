@@ -1,7 +1,8 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import { creativeAssignmentFollowUpV1, namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { namesMissingFromUndoneKeepV1 } from '@/lib/automation/agent/creativePartner/undoneKeepNames';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { lastCommand, lastCommandIsNewestHistory, pressedCommandMovedLast, recordAskHistoryFollowUpCommand, type PressedCommand } from '@/lib/command/commandFollowUp';

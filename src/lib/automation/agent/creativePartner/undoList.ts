@@ -26,6 +26,14 @@ const SEPARATOR = /((?:\s*[,;&\n]|\s+(?:and|as well as|also|please)(?=[\s,;&]))+
 /** "Then", "but", "plus", "with" and a new sentence end a list even without a comma. */
 const NEW_REQUEST = /((?:\s*[,;]|\s+and)*\s+(?:then|but|plus|with)\s+|[.!?]+\s+)/iu;
 
+type StepsOfQuality = Readonly<Record<string, Readonly<{ steps: readonly (readonly [string, string, number, ...unknown[]])[] }>>>;
+/** Whether a change moved the named quality, the way its name says. */
+export function movesNamed({ property, implied }: Readonly<{ property: string; implied: number }>, table: StepsOfQuality) {
+  const steps = property === 'exposure' || property === 'brightness' ? [...table.exposure!.steps, ...table.brightness!.steps] : table[property]!.steps;
+  return (change: Readonly<{ kind: string; field: string; from: number; to: number }>): boolean => steps.some(([kind, field, step]) => change.kind === kind
+    && change.field === field && (implied === 0 || step === 0 || (change.to - change.from) * step * implied > 0));
+}
+
 /** Ask's own reader of one named change, and the words it knows. */
 export type UndoReader = Readonly<{ names(sentence: string): boolean; vocabulary: Readonly<{ nouns: object; phrases: object }> }>;
 

@@ -244,7 +244,7 @@ In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedie
 | `wrong-position` | held, look | The product is off center or not the usual size in the frame. | `person`: Look at how the product sits in the frame. |
 | `crop-too-close` | held, look | The crop runs close to or through something. | `free`: Choose a wider crop. |
 | `logo-or-text` | held, look | There is a logo, a watermark or added text on the photo. | `person`: Look at the logo or text. If it has to go, use a clean original or ask the image engine. |
-| `logo-not-removed` | held, look | A logo or text could not be removed cleanly. | `sends`: Ask the image engine to remove it. You approve before the photo is sent. |
+| `logo-not-removed` | held, look | A logo or text could not be removed cleanly. | `sends`: If the photo has no old logo, run again with a look that removes none. Otherwise ask the image engine to remove it. You approve before the photo is sent. |
 | `logo-kept` | held, look | A logo was kept, because removing it was not safe. | `person`: Look at the logo that was kept. If it may not stay, use a clean original. |
 | `added-logo-problem` | held, look | The logo to add does not fit, cannot be seen well or came out different. | `set-up`: Check the logo file, its size and its corner, then run again. |
 | `clean-original-needed` | held, look | What is behind the mark cannot be recovered. Ask for a clean original. | `person`: Ask for a clean original. |

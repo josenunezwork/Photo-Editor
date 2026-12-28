@@ -97,7 +97,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; I can’t draft that look on the photo yet.`,
-  notUnderstood: `Not possible here yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
+  /** What would work stands under it as buttons, where the words have to do with it. */
+  notUnderstood: 'Not possible here yet.',
   /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
   notUnderstoodInArea: `Not possible in this area yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
   nearestMoveResize: 'Can’t move part of the photo yet. Mark it, ask for its own layer, then drag it.',

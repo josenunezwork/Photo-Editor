@@ -66,11 +66,12 @@ import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY 
 import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
 import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
-import { askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet } from './askSetWordRouting';
+import { askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet, usableSetRequest } from './askSetWordRouting';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
 import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
+import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -141,7 +142,7 @@ import { projectAssignmentActivity, projectPausedEngineActivity, projectSavedSer
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { askCompoundHandoffs, hardlyANewPicture, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANewPicture, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1516,9 +1517,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const consumeSubmittedKeepUndoWords = (
     input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
     generation: number,
-    { keepStrength = false, preserveDiscarded = false } = {},
+    { keepStrength = false, preserveDiscarded = false, bumpGeneration = true } = {},
   ) => {
-    conversation.generation++;
+    if (bumpGeneration) conversation.generation++;
     if (!keepStrength) conversation.strength = null;
     recordMessage(input.text, undefined, undefined, preserveDiscarded);
     if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
@@ -1967,29 +1968,24 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     conversation.pending = []; conversation.candidate = []; conversation.sequence = []; conversation.interrupted = null; conversation.draftLook = null;
     setMessages(current => settleAskMessages(current, 'discard'));
   };
+  const resetTurnUi = () => {
+    endAudition(); clearPendingInitialPreview(); setInstantUnserved(null); setSubjectSourceFailure(null); setReuseReplyOverride(null);
+    if (engineSetupRequest > 0) { setEngineSetupRequest(0); setConnectionGoal(null); }
+  };
+  const replyWithoutEdit = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, reply: string) => {
+    resetTurnUi();
+    const generation = initialRequest.captureDraftGeneration(); retireInitialRequest();
+    consumeSubmittedKeepUndoWords(input, generation, { keepStrength: true, preserveDiscarded: true, bumpGeneration: false });
+    setFailure(null); setMessages(current => retainAskReply(current, reply, false)); return { code: 'accepted' as const };
+  };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     const live = sessionRef.current;
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (input.type === 'submit' || input.type === 'steer') {
-      endAudition();
-      clearPendingInitialPreview();
-      setInstantUnserved(null);
-      setSubjectSourceFailure(null);
-      if (engineSetupRequest > 0) {
-        setEngineSetupRequest(0);
-        setConnectionGoal(null);
-      }
-      setReuseReplyOverride(null);
-      if (isNonPhotoRequest(input.text)) {
-        const generation = initialRequest.captureDraftGeneration();
-        retireInitialRequest();
-        consumeSubmittedKeepUndoWords(input, generation, { keepStrength: true });
-        setFailure(null);
-        setMessages(current => retainAskReply(current, replyWithoutAnEdit(input.text), false));
-        return { code: 'accepted' as const };
-      }
+      resetTurnUi();
+      if (isNonPhotoRequest(input.text)) return replyWithoutEdit(input, replyWithoutAnEdit(input.text));
     }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
@@ -2255,15 +2251,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return true;
   };
   const singlePhotoInEditor = currentDocumentId !== null && !hubOpen;
-  // A set with unkept drafts takes words as changes to them; one that made none, or whose drafts are all kept, takes a new request.
-  const setTakesWords = () => askSet.view.open && !askSet.view.settled && (askSet.preparing || askSet.view.onGrid !== true || (askSetGridSnapshot().results?.drafts ?? 0) > 0);
   const setHandlesWords = (text: string) => askSetHandlesWords(askSet, text, singlePhotoInEditor);
+  // A set with drafts takes words as changes to them; one that made none (engine-only, stopped, failed), or whose drafts are all kept, takes a new request.
+  const setBusyNow = () => askSet.view.open && (askSet.preparing || Boolean(askSetGridSnapshot().publication?.keepingAll || askSetGridSnapshot().publication?.undoingAll));
+  const setTakesWords = () => askSet.view.open && (setBusyNow() || !askSet.view.settled && (askSet.view.onGrid === true ? (askSetGridSnapshot().results?.drafts ?? 0) > 0 : askSet.draftCounts().drafts > 0));
   const projectSetWords = (text: string): AskProjectSetWords | null => {
-    if (!projectWorkspace?.thread || currentDocumentId !== null) return null;
-    const changesDrafts = setTakesWords(), words = readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount));
+    const words = projectWorkspace?.thread && currentDocumentId === null ? readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount)) : null;
     // Matching is measured on the photos, so it is a new set over drafts too; read as a change to them it would be a look copied from one photo.
-    return !changesDrafts || words?.kind === 'match' && !askSet.preparing ? words : null;
+    return words && (!setTakesWords() || (words.kind === 'match' && !setBusyNow())) ? words : null;
   };
+  const directNoChangeReply = (text: string): string | null =>
+    liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text) || currentDocumentId === null && askSet.view.open && askSet.takesWords(text) || onDeviceServes(text) ? null : askNoChangeReply(text, currentDocumentId === null);
   const startSetRequest = (text: string, intent: AskSetCompiledIntent) => { void askSet.startSetDraft(intent, recordSetSubmission(text, intent.engineStepWords === null)); };
   // Image engine words over unkept drafts wait here for the person's answer; the box keeps the words until then.
   const [replaceGuard, setReplaceGuard] = useState<Readonly<{ text: string; intent: AskSetCompiledIntent; drafts: number; kept: number }> | null>(null);
@@ -2323,6 +2321,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, input.text, draftRef.current.text); return; }
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
+      if (tapHears(input.text)) { changeDraft({ text: '', context: null }); return { code: 'accepted' as const }; }
       if (hand.hears(input.text)) return { code: 'accepted' as const };
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
@@ -2346,6 +2345,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const projectWords = projectSetWords(input.text);
       if (projectWords) {
+        if (projectWords.request && askSet.view.open && !setTakesWords()) askSet.close();
         const reply = recordSetSubmission(input.text, projectWords.request?.engineStepWords === null);
         if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return { code: 'accepted' as const }; }
         const intent = projectWords.request;
@@ -2354,6 +2354,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         else startSetOnPhotosThatLook(projectWords.looks, intent, reply);
         return { code: 'accepted' as const };
       }
+      const noChangeReply = directNoChangeReply(input.text);
+      if (noChangeReply !== null) return replyWithoutEdit(input, noChangeReply);
       const reuse = askPhotoReuseRequest(input.text);
       if (askSet.view.open && !askSet.view.settled && reuse === 'others') {
         recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replyRepeatSet, false);
@@ -2426,14 +2428,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         recordSetSubmission, startSetOverDrafts,
       })) return { code: 'accepted' as const };
       if (!ownEarlierKeep && effectiveSetCount > 0) {
-        const compiled = readAskSetRequest(input.text, {
-          hasOpenDocument: currentDocumentId !== null,
-          availableSetCount: effectiveSetCount,
-        });
-        if (compiled) {
-          void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null));
-          return { code: 'accepted' as const };
-        }
+        const rawCompiled = readAskSetRequest(input.text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount });
+        const compiled = usableSetRequest(rawCompiled, input.text);
+        if (compiled) { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
+        if (rawCompiled) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
       if (askSet.view.open && askSet.view.settled) askSet.close();
       if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
@@ -2863,7 +2861,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || directNoChangeReply(text) !== null) return null;
     if (projectSetWords(text)) return null;
     const reuse = askPhotoReuseRequest(text);
     if (reuse === 'all' || reuse === 'others' || reuse === 'next') return null;
@@ -2908,9 +2906,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
       || (projectWorkspace && askProjectExportRequest(text) !== null)
       || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
-      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null) return null;
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text) || readTakeBackFollowUp(text) !== null || directNoChangeReply(text) !== null) return null;
     const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
-    return count > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }) : null;
+    return count > 0 ? usableSetRequest(readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }), text) : null;
   };
   const scopeProject = currentDocumentId === null ? currentAskProject() : null;
   const listedPhotos = useProjectTriageStore(() => scopeProject ? reviewedPhotoIds(scopeProject).length : 0);
@@ -2926,7 +2924,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
-    if (isNonPhotoRequest(text) || asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return replyWithoutAnEdit(text);
+    const noChange = directNoChangeReply(text);
+    if (isNonPhotoRequest(text) || noChange !== null || asksForNoChange(text) && !onDeviceServes(text) && setRequestFor(text) === null) return noChange ?? replyWithoutAnEdit(text);
     const projectWords = projectSetWords(text);
     if (projectWords) return projectWords.request ? null : ASK_SET_REVIEW_COPY.nothingToRepeat;
     const reuse = askPhotoReuseRequest(text);

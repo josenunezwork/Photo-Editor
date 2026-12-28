@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -53,6 +53,10 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly onFixSetAsideWithAsk?: (firstPhoto: T) => void;
   /** Drawn as "Leave Out" on the set-aside line only when given. */
   readonly onLeaveOutSetAside?: (refs: readonly T[]) => void;
+  /** Remembers which reason is open while the app runs, so coming back from a photo finds it open again. */
+  readonly openKey?: string;
+  /** The photos are from a run before the newest one, and the title says so. */
+  readonly earlier?: boolean;
   /** A seat for other surfaces: extra buttons before a reason's own (before Fix with Ask), and a block under its line. */
   readonly renderGroupExtras?: (group: NeedYouGroup<T>) => { readonly actions?: ReactNode; readonly below?: ReactNode } | null;
 }
@@ -64,6 +68,8 @@ const DEFAULT_NEED_YOU_TILE_WIDTH = 200;
 const NEED_YOU_TILE_GAP_PX = REVIEW_CARD_GAP;
 const GROUP = 'border-t border-hairline first:border-t-0';
 const TILE_ROW = 'flex flex-wrap items-start gap-3';
+/** The open reason of each run's row, for as long as the app is open. */
+const openReasons = new Map<string, string | null>();
 /** A line's 12 px glyph and its 6 px gap: what sits under a line starts under its words, not under its glyph. */
 const UNDER_WORDS = 'pl-[18px]';
 
@@ -300,19 +306,20 @@ function NeedYouLine<T extends NeedYouPhotoRef>({ id, reason, glyph, text, note,
  */
 export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   held, onFixWithAsk, onUseOriginals, onLeaveOut, renderTile, applying = false, decisionsDisabledReason = null, tileRowClassName,
-  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras,
+  renderThumb, readyCount, setAside = [], onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside, renderGroupExtras, earlier = false, openKey,
 }: NeedYouRowProps<T>) {
   const baseId = useId();
   const groups = useMemo(() => groupNeedYouPhotos(held), [held]);
   // One set of tiles open at a time: a reason's key, or `set-aside`.
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => openKey === undefined ? null : openReasons.get(openKey) ?? null);
+  useEffect(() => { if (openKey !== undefined) openReasons.set(openKey, open); }, [openKey, open]);
   const [all, setAll] = useState(false);
 
   if (groups.length === 0 && setAside.length === 0) return null;
 
   const headingId = `${baseId}-heading`;
   const setAsideId = `${baseId}-set-aside`;
-  const hint = decisionsDisabledReason !== null ? `${decisionsDisabledReason}.` : readyCount === 0 ? null : COPY.titleHint;
+  const hint = decisionsDisabledReason !== null ? `${decisionsDisabledReason}.` : readyCount === 0 || earlier ? null : COPY.titleHint;
   const lines = needYouUsesLines(groups);
   const { shown, more } = needYouShownGroups(groups, all);
   const toggle = (key: string) => setOpen(current => (current === key ? null : key));
@@ -332,12 +339,12 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
     <section aria-labelledby={held.length > 0 ? headingId : setAsideId} className="mt-2 rounded-panel bg-panel px-3 py-2" data-need-you-row="true">
       {held.length > 0 ? (
         <h2 id={headingId} className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-need-you-heading="true">
-          {COPY.heading(held.length)}
+          {earlier ? COPY.headingEarlier(held.length) : COPY.heading(held.length)}
         </h2>
       ) : null}
       {held.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] leading-5" data-need-you-title="true">
-          <span aria-hidden="true" className="font-medium text-primary">{COPY.title}</span>
+          <span aria-hidden="true" className="font-medium text-primary">{earlier ? COPY.titleEarlier : COPY.title}</span>
           {hint ? <span className="text-secondary">{hint}</span> : null}
         </div>
       ) : null}

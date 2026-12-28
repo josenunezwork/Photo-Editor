@@ -103,10 +103,12 @@ describe('AskComposer input and composition', () => {
   });
 
   it('sends words pressed while the photo is re-read after Undo once sending is available again', () => {
-    const input = props({ text: 'Recolor the blue locker forest green', canSubmit: false, disabledReason: ASK_COPY.sourceChanged, holdSendWhileReloading: true });
+    const input = props({ text: 'Recolor the blue locker forest green', canSubmit: false, disabledReason: ASK_COPY.sourceChanged, holdSendWhileReloading: true, onSendHeld: vi.fn() });
     const mounted = render(<AskComposer {...input} />);
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     expect(input.onSubmit).not.toHaveBeenCalled();
+    // The press itself is what takes up the changed photo; nobody has to press Continue first.
+    expect(input.onSendHeld).toHaveBeenCalledOnce();
     mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} holdSendWhileReloading={false} />);
     expect(input.onSubmit).toHaveBeenCalledOnce();
     mounted.rerender(<AskComposer {...input} canSubmit={false} />);
