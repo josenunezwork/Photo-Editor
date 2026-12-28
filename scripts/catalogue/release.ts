@@ -28,6 +28,8 @@ import { MODEL_OUTLINE_NOTE, readReleaseDecisions, rowIn, standingDecision } fro
 import { newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
+import { FIRST_OUTLINE_FOLDER, FIRST_OUTLINE_HOLD, FIRST_OUTLINE_NOTE, firstOutlineLine, type FirstOutlines } from './firstOutlineDraft';
+import type { runFirstOutlines } from './firstOutline';
 import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, secondOutlineTotals, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, json, message, outputPath } from './storage';
@@ -147,6 +149,8 @@ interface ReleaseDependencies {
   outline?: (options: Parameters<typeof runReleaseOutlines>[0]) => Promise<PaidOutlineOutcome>;
   /** The models that may outline a photo again when its own outline failed; without it none does. */
   secondOutlines?: () => Promise<readonly SecondOutlineModel[]>;
+  /** Gives photos held for their outline a picture to look at; without it none gets one. */
+  firstOutlines?: typeof runFirstOutlines;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number; kept?: KeptMethodWorkers }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
   /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
@@ -157,6 +161,7 @@ interface ReleaseDependencies {
 const dependencies: ReleaseDependencies = {
   engine: releaseEngine,
   secondOutlines: secondOutlineModels,
+  firstOutlines: async options => (await import('./firstOutline')).runFirstOutlines(options),
   prepare: async options => {
     const { runCatalogue } = await import('./run');
     const manifest = await runCatalogue(options, line => console.error(line));
@@ -173,7 +178,7 @@ const dependencies: ReleaseDependencies = {
   personCheck: async options => {
     const { runReleasePersonCheck, releasePersonWorkerCount } = await import('./releasePersonCheck');
     const started = performance.now();
-    console.error(`Person check: ${options.sources.length} photo(s) about to be released, ${options.kept?.readers.length ? "on Method's open models" : `up to ${releasePersonWorkerCount(options.jobs, options.sources.length)} worker(s)`}.`);
+    console.error(`Person check: ${options.sources.length} photo(s), ${options.kept?.readers.length ? "on Method's open models" : `up to ${releasePersonWorkerCount(options.jobs, options.sources.length)} worker(s)`}.`);
     try { return await runReleasePersonCheck(options.input, options.method, options.sources, options.jobs, { kept: options.kept }); }
     finally { console.error(`Person check: done in ${((performance.now() - started) / 1000).toFixed(1)} s.`); }
   },
@@ -268,9 +273,11 @@ interface ReleaseRow {
    * The finished picture of a held photo, from the last stage that made one. It is not released: it is here so a person
    * can look at it and accept it. `width` and `height` are its frame, when the stage recorded one.
    */
-  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
+  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
   /** The draft was cut out by another on-device model (`secondOutline.ts`): which one, and what a person must look for. */
   secondOutline?: { model: string; note: string };
+  /** The draft shows the likeliest thing in the photo, which nobody pointed at (`firstOutline.ts`). */
+  firstOutline?: { note: string };
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
@@ -391,7 +398,7 @@ function cutOffByPhoto(entries: readonly PrepareRow[], written: MethodRunRow | u
 }
 
 const PICTURE = /\.(png|jpe?g|webp)$/iu;
-const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/', 'second-outline': 'second-outline/' } as const;
+const STAGE_FOLDER = { prepare: 'prepared/', method: 'method/', outline: 'outline/', 'second-outline': 'second-outline/', 'first-outline': 'first-outline/' } as const;
 
 /** The first of these that finished a picture, given last stage first. */
 function heldDraft(made: readonly (readonly [stage: keyof typeof STAGE_FOLDER, outputs: readonly { path: string; sha256: string }[] | undefined, size?: ReleasedSize, folder?: string])[]): ReleaseRow['draft'] {
@@ -419,7 +426,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
 
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly ReleaseMethodRow[], error?: string,
   skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame,
-  person?: ReadonlyMap<string, ReleasePersonReading>, again?: SecondOutlineOutcome, quality?: RunQuality['record']) {
+  person?: ReadonlyMap<string, ReleasePersonReading>, again?: SecondOutlineOutcome, quality?: RunQuality['record'], first?: FirstOutlines) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -460,12 +467,15 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const drafted = finished ?? entries.find(row => row.outputs.length > 0);
     // A paid answer found in another output folder comes after the second try: that picture goes first, unless a person accepted the other.
     const tried = second?.outputs.length && !again?.summary.photos.some(photo => photo.source === source && photo.status === 'kept') ? undefined : again?.shown.get(source);
+    const guess = first?.shown.get(source);
     const draft = released ? undefined : heldDraft([
       // A photo held only by the person check already has the picture its stage would have released.
       ...(finished ? [['prepare', finished.outputs, preparedSize(finished)] as const] : []),
       // Before the paid one only when a person accepted it.
       ['second-outline', tried?.row.outputs, tried && methodSize(tried.row), tried && tried.folder + '/'],
       ['outline', second?.outputs, second && methodSize(second), `outline/${second?.folder ?? 'method'}/`], ['method', fallback?.outputs, fallback && methodSize(fallback), methodFolder],
+      // Only ever a draft, like the second outline, and never a reason to release.
+      ['first-outline', guess?.row.outputs, guess && methodSize(guess.row), guess && guess.folder + '/'],
       ['prepare', drafted?.outputs, drafted && preparedSize(drafted)],
     ]);
     const outlined = draft?.stage === 'outline';
@@ -485,6 +495,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
         : written!.outputs.map(output => ({ path: methodFolder + output.path, sha256: output.sha256 })),
       ...(draft ? { draft } : {}),
       ...(tried && draft?.stage === 'second-outline' ? { secondOutline: { model: tried.model, note: SECOND_OUTLINE_NOTE } } : {}),
+      ...(draft?.stage === 'first-outline' ? { firstOutline: { note: FIRST_OUTLINE_NOTE } } : {}),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
@@ -516,7 +527,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     ...(baselineClampedCount ? { baselineClamped: baselineClampedCount } : {}),
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
-    ...(outline ? { paidOutline: outline.summary } : {}), ...(again ? { secondOutline: again.summary } : {}),
+    ...(outline ? { paidOutline: outline.summary } : {}), ...(again ? { secondOutline: again.summary } : {}), ...(first ? { firstOutline: first.summary } : {}),
     ...(quality ? { quality: { ...quality, ...(outline && quality.choice !== 'this-mac' ? { sent: outline.summary.photos.filter(photo => photo.left).map(photo => photo.source),
       spentMicros: outline.summary.spend.thisRunMicros } : {}) } satisfies FinishedQuality } : {}) };
 }
@@ -545,6 +556,7 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
     if (drafts && (!report.quality || report.quality.choice === 'this-mac')) lines.push(`  ${drafts} held with a draft cut out this way: look at each with catalogue:review. Only one you accept is packaged.`);
   }
   if (report.secondOutline) lines.push('  ' + secondOutlineLine(report.secondOutline) + '.');
+  if (report.firstOutline) lines.push('  ' + firstOutlineLine(report.firstOutline) + '.');
   if (report.error) lines.push('  ' + report.error);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);
   return lines.join('\n');
@@ -846,12 +858,14 @@ async function acceptedDrafts(out: string, rows: readonly ReleaseRow[]) {
   const present = rows.filter(accepts).map(row => row.source);
   const seconds = await acceptedSecondOutlines(out, rows.filter(row => row.status === 'held' && !present.includes(row.source)),
     (row, outputs) => accepts({ ...row, draft: { stage: 'second-outline', outputs: [...outputs] } }));
-  return { present, seconds };
+  const firsts = await acceptedSecondOutlines(out, rows.filter(row => row.status === 'held' && !present.includes(row.source) && !seconds.has(row.source)),
+    (row, outputs) => accepts({ ...row, draft: { stage: 'first-outline', outputs: [...outputs] } }), FIRST_OUTLINE_FOLDER, FIRST_OUTLINE_HOLD);
+  return { present, seconds, firsts };
 }
 
 /** Whether running again could change nothing: no failed photo, no hold worth another try, no check that could not answer. */
 async function settled(report: ReturnType<typeof combineReleaseReport>, prepared: readonly PrepareRow[], method: readonly MethodRunRow[]): Promise<boolean> {
-  if (!report.complete || report.paidOutline?.photos.length || report.secondOutline?.models.some(model => model.failed) || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
+  if (!report.complete || report.paidOutline?.photos.length || report.secondOutline?.models.some(model => model.failed) || report.firstOutline?.failed || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
     || report.rows.some(row => row.personCheck && !decisiveReading(row.personCheck))) return false;
   const { retryMethodHold } = await import('./methodRun');
   return !method.some(row => retryMethodHold(row, false));
@@ -916,8 +930,20 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
     let method: readonly ReleaseMethodRow[] = [];
     let outline: ReleasePaidOutline | undefined;
     let again = null as SecondOutlineOutcome | null;
+    let first = null as FirstOutlines | null;
     let failure: string | undefined;
     let answersRead = true;
+    /** The person check's readings, asked for only where this release has no sure one yet. */
+    const readPeople = async (asked: readonly string[]) => {
+      const digests = new Map(sources.map(item => [item.source, item.sha256])), readings = new Map<string, ReleasePersonReading>();
+      for (const source of asked) { const known = work?.people[digests.get(source)!]; if (known) readings.set(source, known); }
+      const unread = asked.filter(source => !readings.has(source));
+      if (unread.length) for (const [source, reading] of await ports.personCheck!({ input, method: invocation.method, sources: unread, jobs: workers.jobs })) {
+        readings.set(source, reading);
+        if (work && decisiveReading(reading)) work.people[digests.get(source)!] = reading;
+      }
+      return readings;
+    };
     try {
       const prepare = (only: string[], fresh: boolean) => ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
         out: join(out, 'prepared'), ...(fresh ? { resume: false, fresh: true as const } : { resume: true }), dryRun: false, only, shard: null, concurrency: workers.concurrency });
@@ -962,18 +988,26 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
       const chosen = options.quality?.sending !== undefined;
       if (ports.outline) outline = await paidOutlines(chosen ? undefined : cap);
       const secondTry = method.length > 0 && Boolean(secondOutlines.length || await lstat(join(out, SECOND_OUTLINE_FOLDER)).catch(() => null));
-      if (secondTry || chosen) {
+      if (secondTry || chosen || ports.firstOutlines && ports.personCheck && method.length) {
         const rows = report();
         // While the answers cannot be read no picture they may be about is replaced, and the release does not count as finished.
-        const accepted = await acceptedDrafts(out, rows).catch(() => { answersRead = false; return { present: rows.map(row => row.source), seconds: new Map() }; });
+        const accepted = await acceptedDrafts(out, rows).catch(() => { answersRead = false; return { present: rows.map(row => row.source), seconds: new Map(), firsts: new Map() }; });
         // A picture Prepare could cut out and held for something else stays: it may be the right one. So does one from an outline the person paid for.
         const done = rows.filter(row => row.status === 'released' || row.draft?.stage === 'outline' || row.draft?.stage === 'prepare' && !row.prepareReasons.some(reason => reason.startsWith('segmentation:')));
-        const finished = new Set([...done.map(row => row.source), ...accepted.present, ...accepted.seconds.keys()]);
+        const finished = new Set([...done.map(row => row.source), ...accepted.present, ...accepted.seconds.keys(), ...accepted.firsts.keys()]);
         if (secondTry) again = withAcceptedOutlines(await runSecondOutline({ input, out, models: secondOutlines, binding: { engine, binding }, log: line => console.error(line),
           rows: answersRead ? method.filter(row => !finished.has(sourceName(row.source))) : [],
           method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
             catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) }), accepted.seconds);
-        if (chosen) outline = await paidOutlines(cap, [...accepted.present, ...accepted.seconds.keys()]);
+        if (chosen) outline = await paidOutlines(cap, [...accepted.present, ...accepted.seconds.keys(), ...accepted.firsts.keys()]);
+        // Last, and only for a photo no other stage has a picture of.
+        const wanting = new Set(report().filter(row => row.status === 'held' && row.draft?.stage !== 'outline' && row.draft?.stage !== 'second-outline').map(row => row.source));
+        if (answersRead && ports.firstOutlines && ports.personCheck) first = await ports.firstOutlines({ input, out, look: invocation.method, engine, binding, log: line => console.error(line),
+          rows: method.filter(row => wanting.has(sourceName(row.source)) && !finished.has(sourceName(row.source))),
+          withoutPerson: async asked => new Set([...await readPeople(asked)].filter(([, reading]) => decisiveReading(reading) && reading.verdict === 'clear').map(([source]) => source)),
+          method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
+            catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+        if (accepted.firsts.size) first = { summary: first?.summary ?? { asked: 0, shown: 0 }, shown: new Map([...first?.shown ?? [], ...accepted.firsts]) };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
@@ -983,23 +1017,14 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
       let releasing: string[] = [];
       try {
         releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
-        const digests = new Map(sources.map(item => [item.source, item.sha256]));
-        if (releasing.length) person = new Map(releasing.flatMap(source => {
-          const reading = work?.people[digests.get(source)!];
-          return reading ? [[source, reading] as const] : [];
-        }));
-        const unread = releasing.filter(source => !person?.has(source));
-        if (unread.length) for (const [source, reading] of await ports.personCheck({ input, method: invocation.method, sources: unread, jobs: workers.jobs })) {
-          person!.set(source, reading);
-          if (work && decisiveReading(reading)) work.people[digests.get(source)!] = reading;
-        }
+        if (releasing.length) person = await readPeople(releasing);
       } catch (error) {
         const reason = message(error).split('\n', 1)[0]!;
         person = new Map(releasing.map(source => [source, person?.get(source) ?? { verdict: 'unavailable' as const, error: reason }]));
       }
     }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person, again ?? undefined, options.quality?.record); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person, again ?? undefined, options.quality?.record, first ?? undefined); }
     catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame, undefined, undefined, options.quality?.record); }
     await atomic(out, 'report.json', report);
     if (work) {
