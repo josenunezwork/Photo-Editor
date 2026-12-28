@@ -259,8 +259,7 @@ export function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number,
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  // Kept in the page's memory: from the graphics card the encoder would have to wait for it.
-  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const context = canvas.getContext('2d');
   if (!context) return null;
   // The copy gives ImageData the plain ArrayBuffer it requires; PBO reads may be views.
   context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
