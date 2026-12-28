@@ -1,5 +1,5 @@
 import { LINEAR } from './replacementBackdropSurface';
-import { widened, type PhotoPaper } from './paperOfPhoto';
+import { regions, widened, type PhotoPaper } from './paperOfPhoto';
 
 // How much of each spot of a photo is the product and how much is paper, lit or in a shadow. A shadow is paper with less
 // light. Color tells the two apart where it can; elsewhere the share may only change where the photo itself has an edge.
@@ -14,19 +14,31 @@ const OWN_COLOR = 0.16;
 const TOLD_APART = 0.035;
 /** Two neighbors no further apart in color than this can be one paper on both sides of a shadow's edge. */
 const SAME_COLOR = 0.015;
+/** The least rim a shadow has to the paper, in pixels, for the root of its size. */
+const OPEN = 1.7;
+/** A shadow that was taken along with the product is at least this dark somewhere. */
+const DARK = 0.86;
+/** How far into such a corner, in pixels: further in, a product as pale as the paper would be taken for it. */
+const CORNER = 24;
+/** The thickest such strip, as a part of the photo's height. */
+const STRIP = 0.08;
 /** Half the widest gap in an outline, in pixels. */
-const GAP = 2;
+const GAP = 3;
 
 const ramp = (value: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
 const rank = (values: number[], share: number) => values.sort((a, b) => a - b)[Math.floor((values.length - 1) * share)] ?? 0;
 
-export function productShare({ width, height, data }: Pixels, { surface, product, silhouette, edges }: PhotoPaper): Float32Array {
+export function productShare({ width, height, data }: Pixels, { surface, product: read, silhouette, edges }: PhotoPaper): Float32Array {
+  const product = withoutStrips(read, width, height);
   const count = width * height, roots = new Float32Array(count * 3), level = new Float32Array(count), step = new Float32Array(count);
   for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
     let sum = 0;
     for (let c = 0; c < 3; c += 1) { const share = LINEAR[data[i * 4 + c]!]! / surface.at(x, y, c); roots[i * 3 + c] = Math.sqrt(share); sum += share / 3; }
     level[i] = sum;
   }
+  // Where such a line was found the paper goes on beside it, high behind the product too.
+  const hasStrip = product.some((on, i) => on !== read[i]);
+  const isPaper = (i: number) => !product[i] && (!silhouette[i] || read[i] === 1);
   /** The largest change of any channel between two pixels. */
   const between = (i: number, j: number) => Math.max(Math.abs(roots[i * 3]! - roots[j * 3]!), Math.abs(roots[i * 3 + 1]! - roots[j * 3 + 1]!), Math.abs(roots[i * 3 + 2]! - roots[j * 3 + 2]!));
   for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const i = y * width + x; step[i] = Math.max(between(i - 1, i + 1), between(i - width, i + width)) / 2; }
@@ -54,17 +66,38 @@ export function productShare({ width, height, data }: Pixels, { surface, product
       for (const to of [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) if (to >= 0 && to < count && !soft[to] && enter(to, at)) { soft[to] = 1; stack.push(to); }
     }
   };
-  for (let i = 0; i < count; i += 1) if (!product[i] && !silhouette[i]) soft[i] = 1;
+  for (let i = 0; i < count; i += 1) if (isPaper(i)) soft[i] = 1;
   // An outline has gaps: a way in must be wider than those.
   const wall = widened(edges, GAP, width, height);
-  flood(i => !wall[i] && step[i]! < SOFT_STEP && level[i]! < 1.05 && Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) < OWN_COLOR);
+  // From the paper inward a shadow only gets darker; what is lighter again behind its darkest part stands in it.
+  const darkest = Float32Array.from(level);
+  flood((i, from) => {
+    if (wall[i] || step[i]! >= SOFT_STEP || level[i]! > 1.05 || !isPaper(i) && level[i]! > darkest[from]! + 0.04 || Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) >= OWN_COLOR) return false;
+    if (!isPaper(i)) darkest[i] = Math.min(level[i]!, darkest[from]!);
+    return true;
+  });
+
+  // A shadow lies open to the paper along its rim. What is reached through a gap alone is a pale side of the product, whose
+  // edge is lost there; and what is as light as the paper is no shadow. Right at the foot it may lie in a narrow corner.
+  const every = Array.from({ length: count }, (_, i) => i);
+  const keepShadows = () => {
+    for (const list of regions(i => soft[i]! > 0 && !isPaper(i), every, width, count)) {
+      const open = list.filter(i => { const x = i % width; return x > 0 && isPaper(i - 1) || x < width - 1 && isPaper(i + 1) || i >= width && isPaper(i - width) || i + width < count && isPaper(i + width); }).length;
+      const least = Math.min(...list.map(high)) > 0.7 ? OPEN * 0.6 : OPEN;
+      if (!hasStrip && open < least * Math.sqrt(list.length) || list.filter(i => level[i]! < DARK).length < list.length * 0.1) for (const i of list) soft[i] = 0;
+    }
+  };
+  keepShadows();
+  // The walls were wider than the edges in them: a shadow goes on up to the edge itself.
+  const grown = new Uint8Array(count);
+  flood((i, from) => { if (isPaper(from) || edges[i] || step[i]! >= SOFT_STEP * 1.5 || level[i]! > darkest[from]! + 0.04 || grown[from]! > GAP) return false; grown[i] = grown[from]! + 1; darkest[i] = Math.min(level[i]!, darkest[from]!); return true; });
 
   // A shadow takes on a little color as it gets darker, from the product beside it or the room: read from the shadow itself.
-  const off = new Float32Array(count), read = () => {
+  const off = new Float32Array(count), measure = () => {
     const lean = [red, green].map(color => { const each: number[] = []; for (let i = 0; i < count; i += 1) if (soft[i] && level[i]! < 0.88 && level[i]! > 0.3) each.push(color[i]! / (1 - level[i]!)); return each.length < 40 ? 0 : rank(each, 0.5); });
     for (let i = 0; i < count; i += 1) { const dark = Math.max(0, 1 - level[i]!), r = red[i]! - lean[0]! * dark, g = green[i]! - lean[1]! * dark; off[i] = Math.hypot(r, g, r + g) * Math.min(1, level[i]! * 3); }
   };
-  read();
+  measure();
   // The upper part of a product holds no shadow, so its colors are its own.
   const body: number[] = [];
   for (let i = 0; i < count; i += 1) if (product[i] && !soft[i] && high(i) < 0.5) body.push(off[i]!);
@@ -72,20 +105,39 @@ export function productShare({ width, height, data }: Pixels, { surface, product
   // Where color tells them apart, a shadow may begin as sharply as it likes: it is darker, and of the paper's color still.
   if (byColor > 0) {
     flood((i, from) => off[i]! < Math.min(near, 0.2) && level[i]! < 0.97 && level[i]! < level[from]! + 0.03 && Math.max(Math.abs(red[i]! - red[from]!), Math.abs(green[i]! - green[from]!), Math.abs(red[i]! + green[i]! - red[from]! - green[from]!)) < SAME_COLOR);
-    read();
+    keepShadows();
+    measure();
   }
+
+  // Bare paper that a wide way does not reach: the corner between two legs, the rim just beside an outline.
+  const isBare = (i: number) => !edges[i] && level[i]! > 0.965 && level[i]! < 1.03 && step[i]! < 0.008 && Math.hypot(red[i]!, green[i]!, red[i]! + green[i]!) < 0.008;
+  const way = new Uint8Array(count);
+  flood((i, from) => { if (!isBare(i) || way[from]! >= CORNER) return false; way[i] = way[from]! + 1; return true; });
 
   // Each spot with what it says itself and how surely, then all of them settled among their neighbors.
   const share = new Float32Array(count), sure = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
-    if (!product[i] && !silhouette[i]) { sure[i] = 1e3; continue; }
+    if (isPaper(i)) { sure[i] = 1e3; continue; }
     share[i] = product[i]!;
     const own = Math.max(soft[i] ? 0 : ramp(off[i]!, Math.max(near, 0.06), far), ramp(level[i]!, 1.06, 1.14));
     if (own > 0.5) { share[i] = 1; sure[i] = own; }
-    else if (soft[i] && (byColor > 0 || level[i]! < 0.95 && high(i) > 0.5)) { share[i] = 0; sure[i] = 0.02 + 0.5 * byColor * (1 - ramp(off[i]!, near * 0.6, near)); }
-    else sure[i] = 0.004 + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
+    else if (soft[i] && (byColor > 0 || hasStrip || high(i) > 0.5)) { share[i] = 0; sure[i] = 0.06 + 0.5 * byColor * (1 - ramp(off[i]!, near * 0.6, near)); }
+    else sure[i] = 0.004 + 0.05 * (1 - byColor) + 0.1 * (1 - ramp(high(i), 0.45, 0.7));
   }
   return settled(share, sure, between, width, height);
+}
+
+/** `product` without what reaches the side of the frame as a thin strip: the line where a wall meets the floor, a shadow. */
+function withoutStrips(product: Uint8Array, width: number, height: number): Uint8Array {
+  const out = Uint8Array.from(product);
+  for (const way of [1, -1]) for (let x = way > 0 ? 0 : width - 1; x >= 0 && x < width; x += way) {
+    let longest = 0;
+    for (let y = 0, run = 0; y < height; y += 1) { run = product[y * width + x] ? run + 1 : 0; longest = Math.max(longest, run); }
+    // An edge is not read in the frame's outermost pixels.
+    if (longest > height * STRIP || !longest && Math.min(x, width - 1 - x) > 4) break;
+    for (let y = 0; y < height; y += 1) out[y * width + x] = 0;
+  }
+  return out;
 }
 
 /** The smoothest shares that keep to what is sure and change only across the photo's own edges. */

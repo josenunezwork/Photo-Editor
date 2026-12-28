@@ -88,7 +88,7 @@ export function relightPaper(rgba: Uint8Array, { width, height }: Size, small: P
         // How far the pixel's color lies on the way from the paper's to the product's says how much of each it shows.
         let along = 0, whole = 0;
         for (let c = 0; c < 3; c += 1) { const from = read(9 + c), way = (read(6 + c) - from) / read(12 + c); along += (LINEAR[rgba[p + c]!]! - from) / read(12 + c) * way; whole += way * way; }
-        const seen = Math.max(ramp(deep, 0.8, REACH), Math.min(1 - ramp(-deep, 0.8, REACH), whole > 0 ? along / whole : 0)), told = ramp(Math.sqrt(whole), 0.06, 0.16) * rim;
+        const seen = Math.max(ramp(deep, 0.8, REACH), Math.min(1 - ramp(-deep, 0.8, REACH), whole > 0 ? along / whole : 0)), told = ramp(Math.sqrt(whole), 0.03, 0.08) * rim;
         own += (seen - own) * told; rim = told;
       }
       // Half a step of scatter: a smooth change of light over an even paper would show as bands.

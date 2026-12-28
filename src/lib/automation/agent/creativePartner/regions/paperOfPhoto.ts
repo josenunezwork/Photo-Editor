@@ -134,7 +134,7 @@ function joined(mask: Uint8Array, more: (i: number) => boolean, width: number, h
 }
 
 /** Each region of the pixels `inside` accepts, as its list of pixels; neighbors share a side. */
-function regions(inside: (i: number) => boolean, from: Iterable<number>, width: number, count: number): number[][] {
+export function regions(inside: (i: number) => boolean, from: Iterable<number>, width: number, count: number): number[][] {
   const seen = new Uint8Array(count), out: number[][] = [];
   for (const start of from) {
     if (seen[start] || !inside(start)) continue;
