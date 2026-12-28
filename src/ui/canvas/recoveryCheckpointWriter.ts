@@ -32,10 +32,13 @@ type Pixels = Pick<
   readonly masks: LayerMaskStore;
   readonly onLostMasks: (settled: SettledMasks) => void;
   readonly onTabSaved?: (tabId: string) => void;
+  /** A copy landed, perhaps of a moment before the photo's latest change. */
+  readonly onTabStored?: (tabId: string) => void;
   /** The tab's photo as a small stored picture; asked for once its pixels are safely written. */
   readonly takePicture?: (tab: DocumentTabSession, document: Document) => Promise<string | null>;
-  /** True once a person goes to another photo, who then waits for what this write holds: it stops, and the next autosave repeats it. */
+  /** True once a person goes to another photo, who then waits for the renderer: the write lets it go after the layer it reads, and goes on later. */
   readonly mustGiveWay?: () => boolean;
+  /** Waits until the renderer is free and the photo's pixels are in it. Nobody else moves them until `releaseDocument`, called once they are read. */
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
@@ -61,18 +64,15 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
 
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
-const TAB_TRANSITION_WAIT_MESSAGE = 'Recovery waits for the photo change.';
-
-function isTabTransitionWaitError(error: unknown): boolean {
-  return error instanceof Error && error.message === TAB_TRANSITION_WAIT_MESSAGE;
-}
+/** Every try reads at least one more layer, so this is far more than any photo needs. */
+const MOST_TRIES = 200;
 
 function isQuotaError(error: unknown): boolean {
   return isQuotaExceededError(error) || (error instanceof Error && isQuotaExceededError(error.cause));
 }
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, takePicture, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, takePicture, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -94,47 +94,53 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   };
   const projectLink = recoveryProjectLinkCopy(link);
   const settled = (status: TiledRecoverySaveStatus) => {
+    if (status === 'saved' || status === 'unchanged') onTabStored?.(tab.id);
     if (status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
     return { tab, saved: status === 'saved' || status === 'unchanged', current };
   };
-  let gaveWay = false;
-  const goesOn = () => {
-    gaveWay ||= mustGiveWay?.() === true;
-    return !gaveWay && current();
-  };
+  // The copy may be of a moment ago, but never of a photo that is saved, closed or linked elsewhere by now.
+  const isStillWanted = () => !useEditorStore.getState().automationDocumentIsolationActive
+    && (readSession(tab.id)?.dirty === true || recoveryCopyIsHeld(tab.id)) && getProjectDocumentLink(document.id) === link;
   // A background tab whose stored copy already holds this document is not paged back in just to learn that.
   const held = await confirmUnchangedRecoveryCheckpoint({ document, savedSelections, isCurrent: current, tabId: tab.id, projectLink });
   if (held) return settled(held.status);
-  try {
-    await pixels.prepareDocument?.(document);
-    const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
-    if (current()) onLostMasks(stored);
-    const result = await saveTiledRecoverySession({
-      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: goesOn, tabId: tab.id, viewport: viewportToSave(session),
-      projectLink, ...storedAdjustmentAreas(stored.document), ...pixels,
-    });
-    // Not waited for: the copy is whole without it.
-    if (result.status === 'saved') void takePicture?.(tab, document).then(picture => picture && current() ? keepRecoveryPicture(tab.id, document, picture) : undefined).catch(() => undefined);
-    return settled(result.status);
-  } catch (error) {
-    // CanvasView throws TAB_TRANSITION_WAIT_MESSAGE when a photo switch is mid-flight; that transient wait
-    // retries after the switch and must not mark the tab unprotected.
-    if (current() && !isTabTransitionWaitError(error)) {
-      reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
-    }
-    return { tab, saved: false, current };
-  } finally {
-    try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }
+  const { prepareDocument, releaseDocument, ...reads } = pixels;
+  for (let tries = 0; ; tries += 1) {
+    let gaveWay = false;
+    let release = null as Promise<void> | null;
+    // A failed resource release remains charged to the next visit.
+    const letGo = () => (release ??= Promise.resolve(releaseDocument?.(document)).catch(() => undefined));
+    try {
+      await prepareDocument?.(document);
+      const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
+      if (current()) onLostMasks(stored);
+      const result = await saveTiledRecoverySession({
+        document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, isStillWanted, tabId: tab.id,
+        mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: () => { void letGo(); },
+        viewport: viewportToSave(session), projectLink, ...storedAdjustmentAreas(stored.document), ...reads,
+      });
+      if (result.status === 'superseded' && gaveWay && current() && tries < MOST_TRIES) continue;
+      // Not waited for: the copy is whole without it.
+      if (result.status === 'saved') void takePicture?.(tab, document).then(picture => picture && current() ? keepRecoveryPicture(tab.id, document, picture) : undefined).catch(() => undefined);
+      return settled(result.status);
+    } catch (error) {
+      if (current()) reportAutosaveOutcome(tab.id, isQuotaError(error) ? 'quota' : 'failed', document.name);
+      return { tab, saved: false, current };
+    } finally { await letGo(); }
   }
 }
 
-export async function writeRecoveryCheckpointTabs(readTabs: () => readonly DocumentTabSession[], readSession: ReadSession, pixels: Pixels): Promise<RecoveryCheckpointResult> {
+/** Writes the copies of all open photos, or of `tabIds` in that order. */
+export async function writeRecoveryCheckpointTabs(readTabs: () => readonly DocumentTabSession[], readSession: ReadSession, pixels: Pixels, tabIds?: readonly string[]): Promise<RecoveryCheckpointResult> {
   const results = [];
-  for (const tab of readTabs()) results.push(await writeTab(tab, readSession, pixels));
+  for (const id of tabIds ?? readTabs().map((tab) => tab.id)) {
+    const tab = readTabs().find((open) => open.id === id);
+    if (tab) results.push(await writeTab(tab, readSession, pixels));
+  }
   const failed: string[] = [];
   let saved = 0;
   for (const tab of readTabs()) {
-    if (!tab.session?.dirty) continue;
+    if (!tab.session?.dirty || (tabIds && !tabIds.includes(tab.id))) continue;
     const result = results.find((entry) => entry.tab.id === tab.id);
     if (result?.saved && result.current()) {
       saved += 1;

@@ -82,6 +82,9 @@ export function onRecoveryInventoryChange(listener: () => void): () => void {
 export const recoveryCheckpointIdsForDeparture: SessionRecovery['recoveryCheckpointIdsForDeparture'] = (...capture) =>
   loaded?.recoveryCheckpointIdsForDeparture(...capture) ?? [];
 
+/** With no storage code yet, nothing was written by this page. */
+export const recoveryCopyIsStored: SessionRecovery['recoveryCopyIsStored'] = (...state) => loaded?.recoveryCopyIsStored(...state) ?? false;
+
 /** For a stored copy already read, which only the loaded storage code can have done. */
 function readerOfStoredCopies(): SessionRecovery {
   if (!loaded) throw new Error('No recovery copy has been read yet.');

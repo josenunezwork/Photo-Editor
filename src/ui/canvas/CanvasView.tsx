@@ -164,7 +164,7 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { useRecoveryCopies } from './hooks/useRecoveryCopies';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -2361,6 +2361,7 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
+  const copyIsStoredRef = useRef<ReturnType<typeof useRecoveryCopies>['isStored']>(() => false);
   useWindowTitle(initialDocumentTabRef.current!.id, documentShowsUnsaved, useProjectCollectionSaveStore((state) => state.epoch));
 
   useEffect(() => {
@@ -2369,11 +2370,13 @@ export function CanvasView() {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const state = useEditorStore.getState();
       const projects = useLibraryStore.getState().projects;
-      const active = { dirty: state.dirty, session: { document: state.document } };
-      if (!documentTabHasUnsavedWork(active, projects) && !documentTabsRef.current.some(tab =>
-        tab.id !== activeDocumentTabIdRef.current && documentTabHasUnsavedWork(tab, projects))) {
-        return;
-      }
+      const activeId = activeDocumentTabIdRef.current;
+      const active = { id: activeId, dirty: state.dirty, session: { document: state.document } };
+      const unsaved = [active, ...documentTabsRef.current.filter((tab) => tab.id !== activeId)].filter((tab) => documentTabHasUnsavedWork(tab, projects));
+      // Start brings back every photo whose copy holds it, so there is nothing to warn of.
+      const editInHand = sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft() || tabTransitionRef.current
+        || contextRestoreStoreBusy(state);
+      if (unsaved.length === 0 || (!editInHand && unsaved.every((tab) => copyIsStoredRef.current(tab.id, tab.session?.document)))) return;
 
       event.preventDefault();
       event.returnValue = '';
@@ -2405,7 +2408,7 @@ export function CanvasView() {
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [activeDocumentTabIdRef, documentTabsRef, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, tabTransitionRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -4349,7 +4352,9 @@ export function CanvasView() {
       setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
     };
 
-    const unprotectedTabIds = new Set(autosaveUnprotectedTabs.map((entry) => entry.tabId));
+    // A late copy is on its way: the note beside the save state says so, and a notice would come and go.
+    const failing = autosaveUnprotectedTabs.filter((entry) => entry.code !== 'late');
+    const unprotectedTabIds = new Set(failing.map((entry) => entry.tabId));
     for (const [tabId, shown] of toasted) {
       if (!unprotectedTabIds.has(tabId)) {
         // Protection returning is not news the user has to act on: the chip
@@ -4359,7 +4364,7 @@ export function CanvasView() {
       }
     }
 
-    for (const entry of autosaveUnprotectedTabs) {
+    for (const entry of failing) {
       const documentId = entry.tabId === activeDocumentTabId
         ? document?.id ?? null
         : documentTabsRef.current.find((tab) => tab.id === entry.tabId)?.session?.document?.id ?? null;
@@ -4804,6 +4809,15 @@ export function CanvasView() {
       entry.witness,
     );
   }, [showToast]);
+  const { writeCopies, isStored } = useRecoveryCopies({
+    activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
+    rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
+    gestureIsActive: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null
+      || sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    onWrite: () => { if (resourceCheckpointRef.current?.signature !== resourceCheckpointSignature(documentTabsRef.current)) resourceCheckpointRef.current = null; },
+    onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
+  });
+  copyIsStoredRef.current = isStored;
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -4934,44 +4948,8 @@ export function CanvasView() {
     // The stored copy is about to be newer than a checkpoint of earlier edits. Resuming that one after a display loss
     // would let the next autosave overwrite or clear the newer copy, so it goes, whatever stopped the capture.
     if (resourceCheckpointRef.current?.signature !== signatureAtStart) resourceCheckpointRef.current = null;
-    let releaseResourceVisit: (() => void) | undefined;
-    const savedTabIds: string[] = [];
-    const result = await writeRecoveryCheckpointTabs(
-      () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
-      // During a live mask drag the tab still holds the last committed session; capturing would end the drag.
-      (id) => id === activeDocumentTabIdRef.current && !hasActiveMaskPropertiesDraft()
-        ? useEditorStore.getState().captureDocumentSession()
-        : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
-      {
-        ...checkpointPixels(compositor),
-        onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
-        onTabSaved: (tabId) => { savedTabIds.push(tabId); },
-        mustGiveWay: () => tabTransitionRef.current,
-        takePicture: async (tab, saved) => (await import('./snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, saved),
-        prepareDocument: async document => {
-          if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
-            const paging = await import('./hooks/documentTabPaging');
-            releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositor);
-            if (tabTransitionRef.current) throw new Error('Recovery waits for the photo change.');
-            await paging.hydrateDocumentResources(compositor, document);
-          }
-        },
-        releaseDocument: async document => {
-          if (releaseResourceVisit) {
-            try { if (document) await (await import('./hooks/documentTabPaging')).pageInactiveDocument(compositor, document); }
-            finally {
-              try { await refreshPagedTabBytes(); }
-              finally { releaseResourceVisit(); releaseResourceVisit = undefined; }
-            }
-          }
-        },
-      },
-    );
-    if (savedTabIds.length > 0 && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost()) {
-      deferredRecoveryCleanupRef.current.drainTabs(savedTabIds, runDeferredRecoveryCleanup);
-    }
-    return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, runDeferredRecoveryCleanup, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+    return writeCopies();
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
