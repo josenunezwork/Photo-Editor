@@ -46,9 +46,10 @@ async function shop() {
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify({ brandMarks: { mode: 'auto', templates: 0 }, rows }));
     return rows;
   });
-  const personCheck = vi.fn(async ({ sources }: { sources: readonly string[] }) => new Map(sources.map(source => [source, { verdict: source === 'hand.png' ? 'person' as const : 'set-aside' as const }])));
+  const set = { personInPiece: false };
+  const personCheck = vi.fn(async ({ sources }: { sources: readonly string[] }) => new Map(sources.map(source => [source, { verdict: source.endsWith('hand.png') || set.personInPiece && source.includes('/pieces/') ? 'person' as const : 'set-aside' as const }])));
   const find = finder(), run = (engine = 'one') => runCatalogueRelease({ input, out }, { prepare, method, personCheck, engine: async () => engine, firstOutlines: options => runFirstOutlines({ ...options, find }) });
-  return { root, out, method, find, run, remake: (text: string) => { made = text; } };
+  return { root, out, method, set, run, remake: (text: string) => { made = text; } };
 }
 const rowOf = (report: Awaited<ReturnType<Awaited<ReturnType<typeof shop>>['run']>>, source: string) => report.rows.find(row => row.source === source)!;
 
@@ -63,14 +64,22 @@ it('gives a photo held for its outline a picture to look at, keeps it held, and 
   expect((await releaseReviewRows(out)).rows.find(({ photo }) => photo === 'mug.png')).toMatchObject({ status: 'review', otherwise: { command: expect.stringContaining('--photo mug.png') as string } });
 });
 
+it('gives no picture of somebody found only in the piece that would be cut out', async () => {
+  const { run, set } = await shop();
+  set.personInPiece = true;
+  const report = await run();
+  expect(report).toMatchObject({ released: 1, firstOutline: { asked: 0, shown: 0 } });
+  expect(rowOf(report, 'mug.png').draft?.stage).toBe('prepare');
+});
+
 it('keeps the picture a person accepted when another version of the tool would draw another one', async () => {
-  const { out, run, remake, find } = await shop(), before = rowOf(await run(), 'mug.png'), calls = find.mock.calls.length;
+  const { out, run, remake, method } = await shop(), before = rowOf(await run(), 'mug.png');
   await recordReleaseDecisions(out, [{ source: 'mug.png', decision: 'accept', sourceSha256: before.sourceSha256, pictures: before.draft!.outputs.map(({ sha256 }) => sha256), decidedAt: '2026-01-01T00:00:00.000Z' }], 'named');
   remake('later');
   const after = rowOf(await run('two'), 'mug.png');
   expect(after).toMatchObject({ status: 'held', draft: before.draft });
   expect(await readFile(join(out, after.draft!.outputs[0]!.path), 'utf8')).toBe('first mug.png');
-  expect(find.mock.calls.length).toBe(calls);
+  expect(method.mock.calls.filter(([{ draftsOnly }]) => draftsOnly)).toHaveLength(1);
 });
 
 it('names the likeliest place after one look, the same one as with every look', async () => {

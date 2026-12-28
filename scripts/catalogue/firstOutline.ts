@@ -1,10 +1,11 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
-import { outlineInBox, type FindObject, type ShownBox, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
+import { cropped, frameOf, outlineInBox, type FindObject, type ShownBox, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { isMethodOutlineFailure } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { lookCloser } from '@/lib/automation/project/jobs/shownOutlinePlaces';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
@@ -27,6 +28,9 @@ import { atomic, directory, message } from './storage';
  */
 interface Outline { readonly width: number; readonly height: number; readonly alpha: Uint8Array; readonly places: readonly ShownBox[] }
 
+/** Air round the place in the piece that is searched for a person, as a share of its longer side. */
+const AIR = 0.08;
+
 /** Held for its outline, or as a room, and nothing else. */
 export const firstOutlineAnswers = (row: MethodRunRow): boolean => row.status === 'needs-check' && row.sourceSha256 !== null && !row.outputs.length
   && isMethodOutlineFailure(row.failures.filter(failure => !failure.startsWith('room-scene:')));
@@ -38,8 +42,8 @@ export async function runFirstOutlines(options: {
   readonly everySource: readonly string[];
   /** Everything that decides a picture. Without the version of the code in it nothing of an earlier run is used again. */
   readonly engine: string | undefined; readonly binding: unknown;
-  /** Photos the device is sure show no person. */
-  readonly withoutPerson: (sources: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** Photos the device is sure show no person, in the photo or in the piece of it (a file) that is about to be cut out. */
+  readonly withoutPerson: (photos: readonly { readonly source: string; readonly piece: string }[]) => Promise<ReadonlySet<string>>;
   readonly method: (part: Pick<MethodRunOptions, 'out' | 'draftsOnly' | 'execute' | 'witnessSources' | 'keepCaptions' | 'brandMarks'> & { sources: string[] }) => Promise<readonly MethodRunRow[]>;
   readonly find?: FindObject; readonly log?: (line: string) => void;
 }): Promise<FirstOutlines | null> {
@@ -53,32 +57,49 @@ export async function runFirstOutlines(options: {
     .then(({ alpha }) => { const side = Math.sqrt(alpha.length); return { alpha, width: side, height: side }; }));
   const getDecoder = () => decoder ??= startBrowserColorDecoder();
   try {
-    const clear = await options.withoutPerson(rows.map(({ source }) => source)), trying = rows.filter(({ source }) => clear.has(source));
-    asked = trying.length;
-    if (!asked) return { shown, summary: { asked, shown: 0 } };
-    log(`First outline: ${asked} held photo(s) get a picture to look at, on this device.`);
-    const place = `${FIRST_OUTLINE_FOLDER}/${hash(canonical([options.engine ?? crypto.randomUUID(), options.look])).slice(0, 16)}`, saved = join(out, place, 'outlines');
-    for (const path of [join(out, FIRST_OUTLINE_FOLDER), join(out, place), saved]) await directory(path);
-    const background = lookBackground(options.look);
+    log(`First outline: looking for the product in ${rows.length} held photo(s), on this device.`);
+    const place = `${FIRST_OUTLINE_FOLDER}/${hash(canonical([options.engine ?? crypto.randomUUID(), options.look])).slice(0, 16)}`, pieces = join(out, place, 'pieces'), saved = join(out, place, 'outlines');
+    for (const path of [join(out, FIRST_OUTLINE_FOLDER), join(out, place), pieces, saved]) await directory(path);
+    const background = lookBackground(options.look), boxes = new Map<string, ShownBox>();
     let failures = 0;
-    for (const [i, row] of trying.entries()) {
-      const sha = row.sourceSha256!, before = await readOutline(saved, sha);
-      if (before !== undefined) { if (before) outlines.set(sha, before); continue; }
-      const from = performance.now();
-      try {
-        const outline = await outlineFirst(await batchRead(join(input, row.source)), sha, find, getDecoder, background);
-        if (outline) await writeFile(join(saved, sha + '.gz'), gzipSync(outline.alpha, { level: 1 }), { mode: 0o600 });
-        await atomic(saved, sha + '.json', outline ? { width: outline.width, height: outline.height, places: outline.places, alphaSha256: hash(outline.alpha) } : { nothing: true });
-        if (outline) outlines.set(sha, outline);
-        failures = 0;
-        log(`First outline [${i + 1}/${asked}] ${JSON.stringify(row.source)} ${outline ? 'outlined' : 'nothing found'} in ${((performance.now() - from) / 1000).toFixed(1)} s`);
-      } catch (error) {
-        failed++;
-        // Two in a row is the finder, not the photos.
-        if (++failures === 2) { failed += asked - i - 1; unavailable = message(error).split('\n', 1)[0]!; break; }
-        log(`First outline [${i + 1}/${asked}] ${JSON.stringify(row.source)} could not be tried: ${message(error).split('\n', 1)[0]!}`);
+    /** One photo after the other; two failures in a row are the finder's and not the photos'. */
+    const each = async (photos: readonly ReleaseMethodRow[], work: (sha: string, copy: () => Promise<Copy | null>) => Promise<void>) => {
+      for (const [i, row] of photos.entries()) {
+        try { await work(row.sourceSha256!, async () => openCopy(await batchRead(join(input, row.source)), row.sourceSha256!, getDecoder)); failures = 0; }
+        catch (error) {
+          const why = message(error).split('\n', 1)[0]!;
+          failed++;
+          log(`First outline: ${JSON.stringify(row.source)} could not be tried: ${why}`);
+          if (++failures === 2) { failed += photos.length - i - 1; throw error; }
+        }
       }
-    }
+    };
+    await each(rows, async (sha, copy) => {
+      const before = await readPlace(pieces, sha);
+      if (before !== undefined) { if (before) boxes.set(sha, before); return; }
+      const photo = await copy(), [box] = photo ? await placesToName(photo.small, find, 1) : [];
+      if (box) {
+        const piece = cropped(photo!.small, frameOf(photo!.small, box, AIR));
+        await writeFile(join(pieces, sha + '.png'), encodeRgba8Png({ width: piece.width, height: piece.height, data: piece.rgba }), { mode: 0o600 });
+        boxes.set(sha, box);
+      }
+      await atomic(pieces, sha + '.json', { box: box ?? null });
+    });
+    const placed = rows.filter(row => boxes.has(row.sourceSha256!));
+    // Somebody small in a wide scene escapes the check of the whole photo and fills this piece of it.
+    const clear = placed.length ? await options.withoutPerson(placed.map(row => ({ source: row.source, piece: join(pieces, row.sourceSha256! + '.png') }))) : new Set<string>();
+    const trying = placed.filter(({ source }) => clear.has(source));
+    asked = trying.length;
+    await each(trying, async (sha, copy) => {
+      const before = await readOutline(saved, sha);
+      if (before !== undefined) { if (before) outlines.set(sha, before); return; }
+      const photo = await copy(), alpha = photo && await outlineInBox(photo.small, boxes.get(sha)!, find);
+      if (!alpha) { await atomic(saved, sha + '.json', { nothing: true }); return; }
+      const { width, height } = photo.small, outline = { width, height, alpha, places: lookCloser(photo.full, photo.small, { width, height, alpha }, background).places };
+      await writeFile(join(saved, sha + '.gz'), gzipSync(alpha, { level: 1 }), { mode: 0o600 });
+      await atomic(saved, sha + '.json', { width, height, places: outline.places, alphaSha256: hash(alpha) });
+      outlines.set(sha, outline);
+    });
     model?.close(); model = null;
     const outlinedRows = trying.filter(row => outlines.has(row.sourceSha256!));
     for (const from of new Set(outlinedRows.map(row => row.folder ?? 'method'))) {
@@ -99,15 +120,22 @@ export async function runFirstOutlines(options: {
   return { shown, summary: { asked, shown: shown.size, ...(failed ? { failed } : {}), ...(unavailable !== undefined ? { unavailable } : {}) } };
 }
 
-async function outlineFirst(bytes: Uint8Array, sha256: string, find: FindObject, getDecoder: () => ReturnType<typeof startBrowserColorDecoder>, background: ReturnType<typeof lookBackground>): Promise<Outline | null> {
+interface Copy { readonly full: ShownPhoto; readonly small: ShownPhoto }
+async function openCopy(bytes: Uint8Array, sha256: string, getDecoder: () => ReturnType<typeof startBrowserColorDecoder>): Promise<Copy | null> {
   if (hash(bytes) !== sha256) throw new Error('The photo changed during the run.');
   const decoded = await decodeSourceSrgbOrRaw(bytes, getDecoder);
   if (!decoded.ok) return null;
-  const { source: full } = decoded, small = localMethodWorkingSource(full, SHOWN_EDGE), copy: ShownPhoto = { width: small.width, height: small.height, rgba: small.data };
-  const [box] = await placesToName(copy, find, 1), alpha = box ? await outlineInBox(copy, box, find) : null;
-  if (!alpha) return null;
-  const { width, height } = copy;
-  return { width, height, alpha, places: lookCloser(full, copy, { width, height, alpha }, background).places };
+  const { width, height, data: rgba } = localMethodWorkingSource(decoded.source, SHOWN_EDGE);
+  return { full: decoded.source, small: { width, height, rgba } };
+}
+
+/** Undefined where this photo was not looked at before, null where nothing was found in it. */
+async function readPlace(folder: string, sha: string): Promise<ShownBox | null | undefined> {
+  try {
+    const { box } = JSON.parse(await readFile(join(folder, sha + '.json'), 'utf8')) as { box: ShownBox | null };
+    if (box) await lstat(join(folder, sha + '.png'));
+    return box;
+  } catch { return undefined; }
 }
 
 /** Undefined where this photo was not tried before, null where nothing was found in it. */

@@ -44,7 +44,7 @@ export function frameOf({ width, height }: ShownPhoto, box: ShownBox, air: numbe
   return { x0: clamp(box.left * width - by, width), y0: clamp(box.top * height - by, height), x1: clamp(box.right * width + by, width), y1: clamp(box.bottom * height + by, height) };
 }
 
-function cropped(photo: ShownPhoto, { x0, y0, x1, y1 }: Frame): ShownPhoto {
+export function cropped(photo: ShownPhoto, { x0, y0, x1, y1 }: Frame): ShownPhoto {
   const width = x1 - x0, height = y1 - y0, rgba = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) rgba.set(photo.rgba.subarray(((y + y0) * photo.width + x0) * 4, ((y + y0) * photo.width + x1) * 4), y * width * 4);
   return { width, height, rgba };

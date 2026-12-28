@@ -42,7 +42,7 @@ interface State {
   /** The finished picture of the last step. A later step takes it away, so that nobody keeps what they did not look at. */
   readonly finished: { readonly step: number; readonly files: readonly { readonly path: string; readonly sha256: string }[] } | null;
 }
-/** The colour a look lays behind the product, null where it keeps the photo's own. */
+/** The color a look lays behind the product, null where it keeps the photo's own. */
 export function lookBackground(look: unknown) {
   const method = parseStoredGeneralImageMethodDefinition(look);
   return method?.schema === 'general-image-method-v6' && method.artifact.helpers.some(({ op }) => op === 'background-fill') ? parseHexBackgroundColor(method.artifact.targetProfile.background) : null;

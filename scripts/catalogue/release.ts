@@ -933,14 +933,14 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
     let first = null as FirstOutlines | null;
     let failure: string | undefined;
     let answersRead = true;
-    /** The person check's readings, asked for only where this release has no sure one yet. */
-    const readPeople = async (asked: readonly string[]) => {
-      const digests = new Map(sources.map(item => [item.source, item.sha256])), readings = new Map<string, ReleasePersonReading>();
-      for (const source of asked) { const known = work?.people[digests.get(source)!]; if (known) readings.set(source, known); }
-      const unread = asked.filter(source => !readings.has(source));
-      if (unread.length) for (const [source, reading] of await ports.personCheck!({ input, method: invocation.method, sources: unread, jobs: workers.jobs })) {
-        readings.set(source, reading);
-        if (work && decisiveReading(reading)) work.people[digests.get(source)!] = reading;
+    /** The person check's readings by path from the root, asked for only where this release has no sure one yet. */
+    const readPeople = async (asked: readonly { readonly path: string; readonly sha256: string }[]) => {
+      const readings = new Map<string, ReleasePersonReading>();
+      for (const { path, sha256 } of asked) { const known = work?.people[sha256]; if (known) readings.set(path, known); }
+      const unread = asked.filter(({ path }) => !readings.has(path));
+      if (unread.length) for (const [path, reading] of await ports.personCheck!({ input: unread.some(({ path }) => path.startsWith('/')) ? '/' : input, method: invocation.method, sources: unread.map(({ path }) => path), jobs: workers.jobs })) {
+        readings.set(path, reading);
+        if (work && decisiveReading(reading)) work.people[unread.find(item => item.path === path)!.sha256] = reading;
       }
       return readings;
     };
@@ -1004,7 +1004,15 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
         const wanting = new Set(report().filter(row => row.status === 'held' && row.draft?.stage !== 'outline' && row.draft?.stage !== 'second-outline').map(row => row.source));
         if (answersRead && ports.firstOutlines && ports.personCheck) first = await ports.firstOutlines({ input, out, everySource: sources.map(({ source }) => source), look: invocation.method, engine, binding, log: line => console.error(line),
           rows: method.filter(row => wanting.has(sourceName(row.source)) && !finished.has(sourceName(row.source))),
-          withoutPerson: async asked => new Set([...await readPeople(asked)].filter(([, reading]) => decisiveReading(reading) && reading.verdict !== 'person').map(([source]) => source)),
+          withoutPerson: async photos => {
+            const at = (source: string) => join(input, source), digests = new Map(sources.map(item => [item.source, item.sha256]));
+            const pieces = await Promise.all(photos.map(async ({ piece }) => ({ path: piece, sha256: hash(await batchRead(piece)) })));
+            // With the photos about to be released, so that the models are opened once.
+            const releasing = report().filter(row => row.status === 'released').map(row => row.source);
+            const readings = await readPeople([...pieces, ...[...photos.map(({ source }) => source), ...releasing].map(source => ({ path: at(source), sha256: digests.get(source)! }))]);
+            const alone = (path: string) => { const reading = readings.get(path); return reading !== undefined && decisiveReading(reading) && reading.verdict !== 'person'; };
+            return new Set(photos.filter(({ source, piece }) => alone(at(source)) && alone(piece)).map(({ source }) => source));
+          },
           method: part => ports.method({ method: invocation.method, input, ...part, catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...baselineOption }) });
         if (accepted.firsts.size) first = { summary: first?.summary ?? { asked: 0, shown: 0 }, shown: new Map([...first?.shown ?? [], ...accepted.firsts]) };
       }
@@ -1016,7 +1024,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
       let releasing: string[] = [];
       try {
         releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
-        if (releasing.length) person = await readPeople(releasing);
+        if (releasing.length) { const digests = new Map(sources.map(item => [item.source, item.sha256])); person = await readPeople(releasing.map(source => ({ path: source, sha256: digests.get(source)! }))); }
       } catch (error) {
         const reason = message(error).split('\n', 1)[0]!;
         person = new Map(releasing.map(source => [source, person?.get(source) ?? { verdict: 'unavailable' as const, error: reason }]));
