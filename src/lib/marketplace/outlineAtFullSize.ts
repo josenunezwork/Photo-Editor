@@ -168,26 +168,27 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }
   const even = smoothed(off, 1.5);
   // Hard or soft, stretch by stretch: hair, fur, blur and glass keep the cover they came with.
-  const cover = (i: number, j: number) => {
+  const part = (v: number) => Math.max(0, Math.min(1, v)), cover = (i: number, j: number) => {
     const u = Math.floor(x[i]! + nx[i]! * (j - mid) * FINE), v = Math.floor(y[i]! + ny[i]! * (j - mid) * FINE);
     return u < 0 || v < 0 || u >= photo.width || v >= photo.height ? 0 : mask[v * photo.width + u]! / 255;
   };
-  const fade = new Float32Array(n), asLine = new Float32Array(n), asCover = new Float32Array(n), within = new Float32Array(n), beyond = new Float32Array(n);
+  // `line` is below 0 where a hard line explains the photo's colors clearly better than the cut-out does.
+  const [fade, line, within, beyond] = [0, 0, 0, 0].map(() => new Float32Array(n)) as [Float32Array, Float32Array, Float32Array, Float32Array];
   for (let i = 0; i < n; i++) {
-    const inner = [0, 1, 2].map(c => product[c]![i]!), way = inner.map((v, c) => v - ground[c]![i]!), long = way.reduce((sum, v) => sum + v * v, 0), line = even[i]! / FINE + mid;
+    const way = product.map((side, c) => side[i]! - ground[c]![i]!), along = (of: (c: number) => number) => way.reduce((sum, v, c) => sum + v * of(c), 0), long = along(c => way[c]!);
     for (let j = 0; j < m; j++) {
-      const have = cover(i, j), at = (i * wide + deep + j) * 3;
+      const have = cover(i, j);
       fade[i] = fade[i]! + 4 * have * (1 - have) * FINE;
       // How much of the thing the photo's own color shows there. Where the two sides look alike it says nothing, and the cut-out is believed.
       if (long < CLEAR * CLEAR) continue;
-      const shows = Math.max(0, Math.min(1, way.reduce((sum, v, c) => sum + v * (lab[at + c]! - ground[c]![i]!), 0) / long));
-      asLine[i] = asLine[i]! + Math.abs(shows - Math.max(0, Math.min(1, (line - j) * FINE + 0.5))); asCover[i] = asCover[i]! + Math.abs(shows - have);
+      const shows = part(along(c => lab[(i * wide + deep + j) * 3 + c]! - ground[c]![i]!) / long);
+      line[i] = line[i]! + Math.abs(shows - part((mid - j) * FINE + even[i]! + 0.5)) - Math.abs(shows - have) * HARD_FITS;
     }
-    const depth = Math.min(m - 1 - mid + deep, thick[i]! * 0.5);
-    within[i] = cover(i, Math.round(was[i]! - depth)); beyond[i] = (cover(i, m - 1) + cover(i, m - 1 + Math.round(cell / FINE))) / 2;
+    within[i] = cover(i, Math.round(was[i]! - Math.min(m - 1 - mid + deep, thick[i]! * 0.5)));
+    beyond[i] = (cover(i, m - 1) + cover(i, m - 1 + Math.round(cell / FINE))) / 2;
   }
-  const fades = smoothed(fade, 4), lineOff = smoothed(asLine, 4), coverOff = smoothed(asCover, 4), solid = smoothed(within, 4), left = smoothed(beyond, 4);
-  const alone = Float32Array.from(x, (_, i) => fades[i]! <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && left[i]! <= 1 - SOLID && lineOff[i]! < coverOff[i]! * HARD_FITS ? 1 : 0);
+  const [fades, hardFits, solid, left] = [fade, line, within, beyond].map(v => smoothed(v, 4)) as [Float32Array, Float32Array, Float32Array, Float32Array];
+  const alone = fades.map((v, i) => v <= cell * FADES + FADES_MORE || solid[i]! >= SOLID && left[i]! <= 1 - SOLID && hardFits[i]! < 0 ? 1 : 0);
   const hard = smoothed(smoothed(alone, Math.min(n / 12, cell * AROUND)).map(v => v >= 0.5 ? 1 : 0), 4);
   // Where the colors still speak against the line the outline stays as it was, from one crossing of the two to the next.
   const is = off.map(v => Math.round(v / FINE) + mid), speaks = is.map((j, i) => -votes[i * m + j]!), said = smoothed(speaks, 4);
