@@ -5,29 +5,28 @@ export const CLI_HAND_GUIDE = `You retouch a photo through strokes: you say what
 
 Coordinates
 Count [x, y] from the top-left of the picture you were shown, in pixels of its "size" in "seen". Send "seen" back unchanged; a stroke from another close-up carries its own.
-Few points on straight parts, more in bends.
 
 Four calls do an everyday wish
 1. npm --silent run hand -- guide PHOTO "WISH" --out-dir FOLDER
    This guide, a picture of the whole photo, and numbers on the places the app found, if the wish is about a stain, a dark face, a missing shadow, lost color or a thin line (scratch, stray hair, cable, crease).
 2. Read that picture.
 3. npm --silent run hand -- play PHOTO '{"strokes": [{"what": "stain", "pick": 3}]}' --out RESULT
-   The plan goes right there, between single quotes. A number is best: the app knows its outline and amount: no "tool", "path" or "seen". A missing shadow also takes "lightFrom" if the person names it, a whole thing that lost its color its "color". No number there? Place strokes yourself in the same picture.
+   The plan goes right there, in single quotes. A number is best and needs no "tool", "path" or "seen". A missing shadow also takes "lightFrom" if the person names it, a whole thing that lost its color its "color". No number there? Place strokes yourself in the same picture.
 4. Read RESULT.sheet.jpg: the whole place before beside after, then close-ups. Right place, all of it, nothing else? Stop.
 
 Only if needed
 Other numbers: look PHOTO --find stain | "dark face" | "missing shadow" | "lost color" | "thin line".
-A close-up, only for what is too small to place: look PHOTO --box x,y,w,h (photo pixels) [--out-dir FOLDER]. --at x,y ... (up to 12) measures color and light in stops.
+A close-up of what is too small to place: look PHOTO --box x,y,w,h (photo pixels) [--out-dir FOLDER]. --at x,y ... (up to 12) measures color and light in stops.
 Change one stroke: adjust RESULT --stroke N --strength 0.6 | --off | --redo '{"path": [...]}' ; for a number '{"what": "stain", "pick": 3, "resize": "larger"}' (or "smaller").
 More strokes: play on RESULT, --out RESULT. The untouched photo stays.
-"check" says what still stands out: mend that once, or --off if worse. A stroke that spoils its place is taken back by itself: outline it better once, or leave it. Two rounds at most.
+"check" says what still stands out: mend that once, or --off if worse. A stroke that spoils its place is taken back: outline it better once. Two rounds at most.
 
 Plan and fields
 {"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
 "like": [x, y]  a point on something that already looks right: lighten/darken take their "amount" from it, tint its "color", paint the line it lies on.
 "area": true  closed outline, work inside.
 "hold": "edge" | "line" | "none"  snaps to nearest edge or thin line.
-"size" (width), "soft" (fade width), "hair" (strands 1-400) — pixels of the picture shown.
+"size" (width), "soft" (fade width), "hair" (strands 1-400) — pixels shown.
 "amount"  stops for lighten/darken (0.2 subtle, 1 strong, 2 nearly black or washed out); 0..1 for others.
 "taper": [start, end]  thins ends. "corners": true  straight segments. [x, y, press] (0..1) thins width there.
 "pen": "fine" | "brush" | "marker" | "chalk".
@@ -36,7 +35,7 @@ Plan and fields
 "grow": [wide, high]  scales a pushed outline while keeping its foot (e.g. [1.1, 1]).
 
 One example for each tool
-exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   first choice for dust all over ("specks") and an old print's scratches ("folds"); no box: whole photo
+exact         {"tool":"exact","use":"specks","box":[0,0,900,300]}   dust all over ("specks"), an old print's scratches ("folds"); no box: whole photo
 heal (spot)   {"tool":"heal","path":[[240,180]]}
 heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
 heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}
@@ -55,13 +54,18 @@ sharpen       {"tool":"sharpen","size":24,"soft":8,"amount":0.4,"path":[[210,140
 smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300],[340,295]]}
 select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
 
+Not with strokes
+Blur behind a thing, move it, "like this pair": docs/AUTOMATION.md. A folder, white ground, an exact size: docs/BATCH_TOOLS.md.
+
 Which stroke for what
+Stain without a number: heal, area.
+Cable that leaves its shadow behind: heal, area around both, just clear of the thing it comes out of.
 Thing too dark: lighten, area, "like" on the same stuff in good light.
-Too bright, light burned in (window, mirror, door, sky, edge, corner): always darken, area, "corners": true, "keep": "white", no "amount": how much burned in and where it ends is measured. Outline all that looks pale, frame, curtain and wall too, up to where colors look full: rather too wide. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
+Too bright, light burned in (window, mirror, door, sky, edge, corner): always darken, area, "corners": true, "keep": "white", no "amount": that is measured. Outline all that looks pale, frame and wall too, up to where colors look full: rather too wide. At the photo's border put the points a fifth of the picture outside. "soft": a sixteenth of the picture's longer side.
 Shadow on one surface: always lighten, area, "even": true, never "like", "amount" or tint: it measures light and color across the rim. Put a point on the rim at every bend, 16 to 28; "soft" as wide as the rim.
 Color gone in one place: tint, area, "even": true, outline just outside the place; no color.
-Whole thing lost its color, if it has no number: tint, area, "color", "keep": "light", "hold": "edge", 20 or more points close around it ("corners": true for straight sides). Without "keep" it becomes just that color.
-Missing shadow: "darken (shadow)"; "path" is only the line where it rests on the ground, 6 or more points from left to right; no "area" or "size".
+Whole thing lost its color, if it has no number: tint, area, "color", "keep": "light", "hold": "edge", 20 or more points close around it ("corners": true for straight sides).
+Missing shadow: "darken (shadow)"; "path" is only the line where it rests on the ground, 6 or more points from left to right.
 
 Good habits
 Never push a face or body. "select" goes alone.`;

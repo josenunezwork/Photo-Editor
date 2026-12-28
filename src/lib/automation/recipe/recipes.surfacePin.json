@@ -15211,6 +15211,26 @@
             "name": "after"
           }
         ],
+        "editor.edit.move-a-thing": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "right",
+            "about": "pixels of the photo to move what is selected; below 0 it goes left",
+            "default": 0
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "down",
+            "about": "pixels of the photo to move what is selected; below 0 it goes up",
+            "default": 0
+          }
+        ],
         "editor.image.quiet-a-thing": [
           {
             "kind": "number",

@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-27T22:56:26.794Z",
+  "generatedAt": "2026-12-28T00:43:01.031Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -14738,6 +14738,26 @@
             "max": 1000,
             "min": 1,
             "name": "after"
+          }
+        ],
+        "editor.edit.move-a-thing": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "right",
+            "about": "pixels of the photo to move what is selected; below 0 it goes left",
+            "default": 0
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "down",
+            "about": "pixels of the photo to move what is selected; below 0 it goes up",
+            "default": 0
           }
         ],
         "editor.image.quiet-a-thing": [
