@@ -804,9 +804,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (alreadySatisfiedReply) {
         answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }
+      // Words nobody understood leave the brief as it was; an undo of what is not there was understood, and the brief says it was not done.
       const restorePreviousBrief = readSteeringFollowUpPhraseV1(input.text) !== null || creativeAssignmentFollowUpV1(input.text) !== null
         || creativeAssignmentContextualFollowUpV1(input.text, request) !== null || readDraftScopeFollowUpV1(input.text, attempt.origin) !== null
-        || state.view.currentDraft !== null && ownExecutable.length === 0 && unmetReason === 'unsupported';
+        || state.view.currentDraft !== null && ownExecutable.length === 0 && unmetReason === 'unsupported' && !ownClauses.some(clause => /^undo\b/iu.test(clause.wording));
       if (hint) {
         answerWithoutChange(hint, unmetReason, restorePreviousBrief ? previousBrief : undefined);
         return;
