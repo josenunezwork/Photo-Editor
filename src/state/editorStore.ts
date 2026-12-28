@@ -92,6 +92,7 @@ import {
   LAYER_BOUNDS_SELECTION_LABELS,
   insertLayer,
   insertionIndexAboveActive,
+  insertionIndexForWords,
   layerCountHistoryLabel,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
@@ -7162,8 +7163,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (options.readable) layer = layerWithReadableText(layer, options.readable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
-      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, insertionIndexAboveActive(before, layer.parentId)))) return;
-      const index = insertionIndexAboveActive(before, layer.parentId);
+      const index = insertionIndexForWords(before, layer.parentId);
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return;
 
       runDocumentCommand(
         'Add text layer',

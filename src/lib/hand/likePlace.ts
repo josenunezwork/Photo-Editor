@@ -3,6 +3,7 @@ import { measurePoints } from './look';
 import { LINEAR, middleOfList, shrunk, toByte } from './patch';
 import { coverAlong, coverInside, curveThrough, rectAround } from './shape';
 import type { HandPhoto, HandPoint } from './snapPath';
+import { ovalOf, shadeUnder } from './softLight';
 
 /**
  * "like": a stroke points at a place that is as it should be, instead of guessing numbers. Programs see well where the neck
@@ -21,6 +22,8 @@ const SAME_LIGHT = 0.08;
 const MOST_STOPS = 1.6;
 /** Light that is missing on a face or a thing ends softly. This share of the place's shorter side is the least over which it fades: a narrower rim shows as a line. */
 const LEAST_FADE = 0.2;
+/** Channels that lie no farther apart than this are gray. */
+const GRAY = 8;
 /** Where so much of a place is as good as white, light has washed it out: white stays white there, and only what lies under it gets darker. "like" is other stuff there more often than not, so it only says that something is to be done, up to so many stops. */
 const WHITE = 0.9, MUCH_WHITE = 0.1, MOST_FOR_WASHED = 1.8;
 /** Stops on the scale on which nothing gets whiter than white. */
@@ -29,17 +32,18 @@ const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152
 const hexOf = (color: readonly number[]): string => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 
-/** The middle light under a stroke, 0 to 1, and how much of it is white. */
-function lightUnder(photo: HandPhoto, stroke: HandStroke): { readonly light: number; readonly white: number } | null {
+/** The middle light under a stroke, 0 to 1, how much of it is white, and whether most of it has no color. */
+function lightUnder(photo: HandPhoto, stroke: HandStroke): { readonly light: number; readonly white: number; readonly gray: boolean } | null {
   const line = stroke.corners ? stroke.path : curveThrough(stroke.path, stroke.area), step = Math.max(1, Math.floor(Math.max(photo.width, photo.height) / 1500));
   const small = { width: Math.ceil(photo.width / step), height: Math.ceil(photo.height / step) }, there = line.map((p) => ({ x: p.x / step, y: p.y / step }));
-  const cover = stroke.area ? coverInside(there, 0, small) : coverAlong(there, stroke.size / step, 0, small), seen: number[] = [];
+  const cover = stroke.area ? coverInside(there, 0, small) : coverAlong(there, stroke.size / step, 0, small), seen: number[] = [], colors: number[] = [];
   if (!cover) return null;
   for (let i = 0; i < cover.data.length; i += 1) if (cover.data[i]! > 0.6) {
     const at = (Math.min(photo.height - 1, (cover.rect.y + Math.floor(i / cover.rect.w)) * step) * photo.width + Math.min(photo.width - 1, (cover.rect.x + i % cover.rect.w) * step)) * 4;
     seen.push(lightOf(LINEAR[photo.data[at]!]!, LINEAR[photo.data[at + 1]!]!, LINEAR[photo.data[at + 2]!]!));
+    colors.push(Math.max(photo.data[at]!, photo.data[at + 1]!, photo.data[at + 2]!) - Math.min(photo.data[at]!, photo.data[at + 1]!, photo.data[at + 2]!));
   }
-  return seen.length ? { white: seen.filter((v) => v > WHITE).length / seen.length, light: Math.max(0.002, middleOfList(seen)) } : null;
+  return seen.length ? { gray: middleOfList(colors) < GRAY, white: seen.filter((v) => v > WHITE).length / seen.length, light: Math.max(0.002, middleOfList(seen)) } : null;
 }
 
 /**
@@ -183,11 +187,18 @@ export function strokeLike(photo: HandPhoto, raw: Raw, seen: HandSeen | undefine
   if (under === null) return { wrong: 'The path lies outside the photo.' };
   // A person who names a color means that one, whatever the place beside it looks like.
   if (tool === 'tint' && typeof raw.color === 'string') return { stroke: { ...stroke, color: raw.color }, told: 'The color you named counts; "like" was left aside.' };
-  if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under.light / light))) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
+  if (tool === 'tint') return { stroke: { ...stroke, color: hexOf(color.map((v) => toByte(v * under.light / light))), ...(under.gray && !parsed.drawn && !parsed.natural ? { keep: 'light' } : {}) }, told: `Took the color ${there!.color} from "like"; the place keeps its own light.` };
+  // A shade ends softly where it ends, not where it was outlined: what lies in good light under a rough outline gets none.
+  const shade = tool === 'lighten' && parsed.area && !parsed.thing.length && !parsed.not.length ? shadeUnder(photo, parsed.path) : null;
+  if (shade) {
+    const back = (p: HandPoint) => [Number(((p.x - (own?.box[0] ?? 0)) * (own ? own.size[0] / own.box[2] : 1)).toFixed(1)), Number(((p.y - (own?.box[1] ?? 0)) * (own ? own.size[1] / own.box[3] : 1)).toFixed(1))];
+    const { corners: _corners, ...rest } = stroke, amount = Number(shade.stops.toFixed(2)), [, , rx, ry, soft] = shade.patch;
+    return { stroke: { ...rest, path: ovalOf(shade.patch).map(back), amount, hold: 'none', soft: Number((soft * Math.sqrt(rx * ry) * (own ? own.size[0] / own.box[2] : 1)).toFixed(1)) }, told: `The outline was moved to where the light is missing; there it lacks ${amount} stops.` };
+  }
   const goal = lightOfStuff(photo, parsed, at), stops = Math.log2(goal / under.light) * (tool === 'lighten' ? 1 : -1);
   if (stops < SAME_LIGHT) return { wrong: `the place is already ${stops < -SAME_LIGHT ? `${Math.abs(stops).toFixed(2)} stops ${tool === 'lighten' ? 'lighter' : 'darker'} than` : 'as light as'} "like". Point at a place with the light it should have, or give "amount".` };
   const white = tool === 'darken' && (stroke.keep === 'white' || under.white > MUCH_WHITE), amount = Number((white ? Math.min(MOST_FOR_WASHED, underWhite(under.light) - underWhite(goal)) : Math.min(MOST_STOPS, stops)).toFixed(2));
   const each = own ? own.size[0] / own.box[2] : 1, span = (of: 'x' | 'y') => Math.max(...parsed.path.map((p) => p[of])) - Math.min(...parsed.path.map((p) => p[of])), fade = LEAST_FADE * Math.min(span('x'), span('y'));
   const soft = tool === 'lighten' && parsed.area && !parsed.thing.length && parsed.soft < fade ? { soft: Number((fade * each).toFixed(1)), hold: 'none' } : {};
-  return { stroke: { ...stroke, amount, ...soft, ...(white ? { keep: 'white', corners: true } : {}) }, told: white ? `Light has washed the place out: it gets ${amount} stops and white stays white ("keep": "white").` : `The place needs ${amount} stops and is now about as light as "like". That is measured: keep it, unless the picture plainly shows a mistake.` };
+  return { stroke: { ...stroke, amount, ...soft, ...(white ? { keep: 'white', corners: true } : {}) }, told: white ? `Light has washed the place out: it gets ${amount} stops and white stays white ("keep": "white").` : `The place gets ${amount} stops, measured at "like".` };
 }

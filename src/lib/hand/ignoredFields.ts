@@ -44,8 +44,8 @@ export function ignoredStrokeFields(
       ignored.push({ field: 'hold', why: 'heal lines follow thin lines, not edges' });
     }
   }
-  if (has('even') && even && (!light || drawn)) {
-    ignored.push({ field: 'even', why: 'only used on lighten and darken' });
+  if (has('even') && even && ((!light && tool !== 'tint') || drawn)) {
+    ignored.push({ field: 'even', why: 'only used on lighten, darken and tint' });
   }
   if (has('from') && stroke.from !== null && tool !== 'clone') {
     ignored.push({ field: 'from', why: 'only used on clone' });
@@ -56,6 +56,7 @@ export function ignoredStrokeFields(
   if (has('amount') && (tool === 'heal' || tool === 'push')) {
     ignored.push({ field: 'amount', why: `not used on ${tool}` });
   }
+  if (has('hold') && stroke.hold !== 'none' && stroke.keep === 'white' && area) ignored.push({ field: 'hold', why: 'burned-in light has no edge to hold to' });
   if (stroke.lightFrom) for (const field of ['size', 'soft', 'taper']) if (has(field)) ignored.push({ field, why: 'a shadow sets its own' });
   if (has('soft') && tool === 'heal' && !area) {
     ignored.push({ field: 'soft', why: 'heal spots and lines set their own fade' });

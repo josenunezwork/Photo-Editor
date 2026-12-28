@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 
 import type { HandLightFrom } from '@/lib/hand/contract';
+import { isClosed } from '@/lib/hand/pickPlace';
 import type { HandPoint } from '@/lib/hand/snapPath';
 import { useEditorStore } from '@/state/editorStore';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
@@ -39,7 +40,7 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
   const [host] = useState(() => document.getElementById('canvas-workspace')), root = useRef<HTMLDivElement>(null);
   const viewport = useEditorStore((state) => state.viewport), size = useEditorStore((state) => state.canvasSize), photo = useEditorStore((state) => state.document);
   const history = useEditorStore((state) => state.history), tool = useEditorStore((state) => state.activeTool);
-  const [near, setNear] = useState<number | null>(null), [moving, setMoving] = useState(false), { rows, what, busy } = view, foot = what === 'missing shadow';
+  const [near, setNear] = useState<number | null>(null), [moving, setMoving] = useState(false), { rows, what, busy } = view, foot = what === 'missing shadow', closed = isClosed(what);
   const open = rows.map((row) => !isMended(row, history)), left = open.filter(Boolean).length;
 
   // The photo has the focus and not a number: a second Enter from the box mends nothing.
@@ -91,11 +92,11 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
   if (!host || !photo) return null;
   const onScreen = (line: readonly HandPoint[]) => line.map((p) => ({ x: viewport.panX + p.x * viewport.zoom, y: viewport.panY + p.y * viewport.zoom }));
   const waiting = rows.flatMap(({ place }, at) => (open[at] ? [{ at, line: onScreen(place.outline), where: whereInPhoto(place.outline, photo) }] : []));
-  const seats = seatNumbers(waiting.map(({ line }) => line), !foot, { width: size.width, height: size.height - DOCK });
+  const seats = seatNumbers(waiting.map(({ line }) => line), closed, { width: size.width, height: size.height - DOCK });
   // The smaller of two places that share ground lies on top, so that both can be clicked.
   const areas = waiting.map((one) => { const b = boxOf(one.line); return { ...one, area: (b.right - b.left) * (b.bottom - b.top) }; }).sort((a, b) => b.area - a.area);
   const newest = rows.findIndex((row) => row.command !== null && row.command === history.undoStack.at(-1)), at = busy === null || busy < 0 ? newest : busy;
-  const own = at < 0 ? null : boxOf(onScreen(rows[at]!.place.outline)), wide = foot ? 420 : 232;
+  const own = at < 0 ? null : boxOf(onScreen(rows[at]!.place.outline)), wide = foot ? 420 : closed ? 232 : 80;
   // The bar stands below its place, or above it, wherever it covers fewest numbers.
   const bar = own && [own.bottom + GAP + (foot ? 20 : 0), own.top - GAP - BAR_HEIGHT, own.bottom + GAP + 44, own.top - GAP - BAR_HEIGHT - 44].map((top) => {
     const x = Math.min(Math.max(own.x, wide / 2 + 8), Math.max(wide / 2 + 8, size.width - wide / 2 - 8)), y = Math.min(Math.max(top, 8), Math.max(8, size.height - BAR_HEIGHT - DOCK));
@@ -116,11 +117,11 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
       }}>
       <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" fill="none" strokeLinejoin="round" strokeLinecap="round">
         {areas.map(({ at: i, line }) => {
-          const d = `M${line.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}${foot ? '' : 'Z'}`, lit = near === i || busy === i;
+          const d = `M${line.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}${closed ? 'Z' : ''}`, lit = near === i || busy === i;
           return <g key={i} data-ask-number-line={i + 1}>
             <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={3.5} />
             <path d={d} stroke={lit ? 'var(--door)' : 'var(--canvas-ink)'} strokeWidth={1.5} className="transition-colors duration-150 ease-pro motion-reduce:transition-none" />
-            <path d={d} style={{ pointerEvents: passes ? 'none' : foot ? 'stroke' : 'all', cursor: 'pointer' }} stroke="transparent" strokeWidth={foot ? 24 : 10}
+            <path d={d} style={{ pointerEvents: passes ? 'none' : closed ? 'all' : 'stroke', cursor: 'pointer' }} stroke="transparent" strokeWidth={closed ? 10 : 24}
               onPointerEnter={() => setNear(i)} onPointerLeave={() => setNear(null)} onClick={() => numbers.press(i)} />
           </g>;
         })}
@@ -135,8 +136,10 @@ export function AskNumbersOnPhoto({ numbers, view }: AskNumbersProps) {
         className="pointer-events-auto absolute z-[1] flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-floating border border-border floating-material px-1.5 py-1 text-[12px] text-primary shadow-md shadow-black/30"
         style={{ left: bar.x, top: bar.y }}>
         {foot ? <><span className="pl-1.5 text-secondary">{COPY.light}</span><ToggleGroup label={COPY.light} value={rows[at]!.lightFrom} items={COPY.lights} onValueChange={(value) => numbers.lightFrom(value as HandLightFrom)} /></> : null}
-        <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(-1)}>{COPY.smaller}</button>
-        <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(1)}>{COPY.larger}</button>
+        {what === 'thin line' ? null : <>
+          <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(-1)}>{COPY.smaller}</button>
+          <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => numbers.resize(1)}>{COPY.larger}</button>
+        </>}
         <button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} onClick={() => { root.current?.focus({ preventScroll: true }); numbers.undo(); }}>{COPY.undo}</button>
       </div> : null}
     </div>, host);

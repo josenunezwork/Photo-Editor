@@ -147,7 +147,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   // Below: what people ask of a photo in words no menu uses.
   [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes']],
   [['Filter > Touch Up Portrait', 'Tools > Dodge / Burn'], ['under eye', 'under eyes', 'dark circles', 'eye bags', 'bags under eyes', 'tired eyes', 'tired face', 'look less tired']],
-  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
+  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', ...['skin', 'face', 'forehead', 'nose'].flatMap((place) => [`${place} is shiny`, ...['', 'her ', 'his ', 'my '].map((whose) => `shine on ${whose}${place}`)]), 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
   [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
     'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
@@ -176,7 +176,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
     'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
     'blur text', 'hide text', 'redact', 'anonymize', 'black out',
-    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
+    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'hide private', 'private things', 'what is private', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
@@ -193,6 +193,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Window > Go to History Panel', 'Tools > History Brush', 'File > Revert to Saved'], ['earlier', 'earlier version', 'previous version', 'older version']],
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
+  // What the years took, not the look of it: that is "faded" alone.
+  [['Image > Restore Old Photo', 'Image > Auto Color'], ['less faded', 'not faded', 'is faded', 'looks faded', 'has faded', 'too faded', 'fix faded']],
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanner']],
   [['Image > Clean Up a Page'], [
     'clean up page', 'clean up a page', 'clean page', 'clean document', 'photographed page', 'document', 'document scan',

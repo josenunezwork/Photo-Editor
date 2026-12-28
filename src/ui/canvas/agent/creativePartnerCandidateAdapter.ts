@@ -185,6 +185,12 @@ export interface CreativePartnerCandidateAdapterV1 {
     floorShadow?: FloorShadowParams | null;
   }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   adoptLocalMarkedRegion?(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; alpha8: Uint8Array }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
+  /** Last whole-photo 8×8 JPEG grid measurement for the active denoise draft, or null when unmeasured. */
+  hasDetectedJpegGrid?(): boolean | null;
+  /** Measures the photo's native 8×8 JPEG grid off the main thread before Ask drafts a JPEG repair. */
+  measureJpegRepair?(signal: AbortSignal): Promise<boolean | null>;
+  /** Sets whether Ask's active denoise draft is running in JPEG-artifact repair mode. */
+  setJpegRepairMode?(active: boolean): void;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   /** The photo's own mask hides part of it: only looks, cropping and turning can be drafted. */
   readonly maskHidesPhoto: boolean;
@@ -359,7 +365,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let sourceDocument = structuredClone(shape);
   let sourceModel = creativePartnerDocumentModelV1(original);
   const renderer = initial.renderer; const initialBridge = initial.bridge;
-  const denoiseRunner = createSessionDenoiseRunnerV1(ports.runDenoiseKernel);
+  const denoiseRunner = createSessionDenoiseRunnerV1(ports.runDenoiseKernel, () => `${source.revision}:${source.sourceDigest}`);
   const initialContextGeneration = initial.contextGeneration;
   let baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
@@ -759,6 +765,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           deblur: c.split.denoise.deblur,
           signal,
           runDenoise: denoiseRunner.run,
+          preparePreview: denoiseRunner.preparePreview,
+          takeNativePixels: denoiseRunner.takePendingNative,
+          sourceKey: `${source.revision}:${source.sourceDigest}`,
         });
         if (!denoisedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
         preparedLayerIds.push(denoisedPreview.previewLayerId);
@@ -994,6 +1003,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       historyEpoch: source.historyEpoch + 1,
       sourceDigest: keptDigest,
     });
+    denoiseRunner.setJpegRepairMode(false);
+    denoiseRunner.clearPendingNative?.();
     return historyCommand;
   }
 
@@ -1253,7 +1264,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         candidates.set(draft.branchId, c);
         return show(c, signal);
       },
-      dismissPreview() { dropAudition(); return !active || clear(active); },
+      dismissPreview() { dropAudition(); if (!pendingResources) { denoiseRunner.setJpegRepairMode(false); denoiseRunner.clearPendingNative?.(); } return !active || clear(active); },
       async show(attempt, branchId, signal) {
         const c = candidates.get(branchId);
         if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt');
@@ -1653,7 +1664,34 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     // ── 7. Preview Cleanup ───────────────────────────────────────────────────
 
-    dismissPreview() { dropAudition(); return !active || clear(active); },
+    dismissPreview() { dropAudition(); if (!pendingResources) { denoiseRunner.setJpegRepairMode(false); denoiseRunner.clearPendingNative?.(); } return !active || clear(active); },
+    hasDetectedJpegGrid: () => denoiseRunner.hasDetectedJpegGrid(),
+    setJpegRepairMode: (activeMode) => denoiseRunner.setJpegRepairMode(activeMode),
+    async measureJpegRepair(signal) {
+      if (!denoiseRunner.measureNative || signal.aborted || !anchorCurrent()) return null;
+      const baseLayer = sourceDocument.layers[0];
+      if (!baseLayer || baseLayer.type !== 'raster') return null;
+      const key = `${source.revision}:${source.sourceDigest}`;
+      const cached = denoiseRunner.peekMeasuredJpeg?.(key);
+      if (cached !== null && cached !== undefined) return cached;
+      const nativePixels = typeof renderer.readLayerPixelsSrgbAsync === 'function'
+        ? await renderer.readLayerPixelsSrgbAsync(baseLayer, signal)
+        : typeof renderer.readLayerPixelsSrgb === 'function'
+          ? renderer.readLayerPixelsSrgb(baseLayer)
+          : null;
+      if (!nativePixels || signal.aborted || !anchorCurrent()) return null;
+      if (nativePixels.width < 16 || nativePixels.height < 16 || nativePixels.data.length !== nativePixels.width * nativePixels.height * 4) {
+        return null;
+      }
+      return denoiseRunner.measureNative({
+        sourceKey: key,
+        nativePixels: nativePixels.data,
+        nativeWidth: nativePixels.width,
+        nativeHeight: nativePixels.height,
+        signal,
+        transferOwned: true,
+      });
+    },
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),
     audition(graph, presentation, lightMask) {

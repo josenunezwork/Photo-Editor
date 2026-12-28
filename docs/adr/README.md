@@ -471,3 +471,10 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2149 | [Draft ADR (`neon125`): Brush stroke `"level"` for evening out blotches, creases and uneven skin](2149-draft-adr-neon125-brush-stroke-level-for-evening-out.md) |
 | 2150 | [Draft ADR (neon161) — Menu cut-outs share Ask's on-device object model choice and cache](2150-draft-adr-neon161-menu-cut-outs-share-ask-s-on-device-object.md) |
 | 2151 | [Draft ADR (u5-lamaapp) — A larger fill model runs on the graphics card with shaders of our own](2151-draft-adr-u5-lamaapp-a-larger-fill-model-runs-on-the.md) |
+| 2152 | [Draft ADR (`neon175`): De-ghosted linear-radiance Exposure Fusion and 12-shot sharpest-anchor Less Noise](2152-draft-adr-neon175-de-ghosted-linear-radiance-exposure-fusion.md) |
+| 2153 | [Draft ADR: a program may read a numbered map of the photo, and select by a sum over its numbers](2153-draft-adr-a-program-may-read-a-numbered-map-of-the-photo-and.md) |
+| 2154 | [a program may show the product of a held photo](2154-a-program-may-show-the-product-of-a-held-photo.md) |
+| 2155 | [Learn From a Pair works out the steps between a photo before and after its edit](2155-learn-from-a-pair-works-out-the-steps-between-a-photo-before.md) |
+| 2156 | [Draft ADR (u5-headstart) — A photo is looked at while the person is still thinking](2156-draft-adr-u5-headstart-a-photo-is-looked-at-while-the-person.md) |
+| 2157 | [ADR draft (u5-lightcolor3): "Fix this photo" looks for the fault itself, and leaves a good photo alone](2157-adr-draft-u5-lightcolor3-fix-this-photo-looks-for-the-fault.md) |
+| 2158 | [ADR — A fill hides, and names, what a careless mark left out of the thing](2158-adr-a-fill-hides-and-names-what-a-careless-mark-left-out-of.md) |

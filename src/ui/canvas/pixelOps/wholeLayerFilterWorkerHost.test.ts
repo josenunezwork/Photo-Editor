@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
-import { WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
-import type {
-  WholeLayerFilterJobIdentity,
-  WholeLayerFilterWorkerKind,
-  WholeLayerFilterWorkerResponse,
+import { LOCAL_BAND_FILTERS, planFilterBands, WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
+import {
+  PHOTO_NOISE_METHOD,
+  type WholeLayerFilterJobIdentity,
+  type WholeLayerFilterWorkerKind,
+  type WholeLayerFilterWorkerResponse,
 } from './wholeLayerFilterWorkerProtocol';
 
 /**
@@ -646,7 +647,7 @@ describe('WholeLayerFilterWorkerHost.measureNoise', () => {
     return { answer, host, identity, worker: created()[0]! };
   };
 
-  it('returns the worker\'s measurement, reuses it for a photo filter, and switches cleanly to the other worker', async () => {
+  it('returns the worker\'s measurement, reuses it for photo noise, and switches cleanly to the other workers', async () => {
     FakeWorker.instances = [];
     const kinds: (WholeLayerFilterWorkerKind | undefined)[] = [];
     const host = new WholeLayerFilterWorkerHost((kind) => {
@@ -655,35 +656,48 @@ describe('WholeLayerFilterWorkerHost.measureNoise', () => {
     });
     const identity = host.nextIdentity('d', 'l', 1);
     const answer = host.measureNoise({ height: 2, identity, pixels: new Uint8ClampedArray(16), width: 2 });
-    const photoWorker = FakeWorker.instances[0]!;
-    expect(kinds).toEqual(['photo']);
-    expect(photoWorker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
-    expect(photoWorker.posted[0]!.transfer).toHaveLength(1);
+    const noiseWorker = FakeWorker.instances[0]!;
+    expect(kinds).toEqual(['noise']);
+    expect(noiseWorker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
+    expect(noiseWorker.posted[0]!.transfer).toHaveLength(1);
     expect(host.busy).toBe(true);
-    photoWorker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
+    noiseWorker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
     await expect(answer).resolves.toBe('1,2');
     expect(host.busy).toBe(false);
-    expect(photoWorker.listenerCount()).toBe(0);
+    expect(noiseWorker.listenerCount()).toBe(0);
 
-    // Same worker kind (`photo`) reuses the warm worker without respawning.
-    const photoId = host.nextIdentity('d', 'l', 2);
+    // Same worker kind (`noise`) reuses the warm worker without respawning.
+    const denoiseId = host.nextIdentity('d', 'l', 2);
+    const denoiseJob = host.run({
+      ...makeInput(denoiseId),
+      method: 'denoiseImage',
+      params: { patchRadius: 1, searchRadius: 2, h: 16, noise: '1,2', jpegRepair: '' },
+    });
+    expect(noiseWorker.posted).toHaveLength(2);
+    expect(FakeWorker.instances).toHaveLength(1);
+    noiseWorker.deliver(okReply(denoiseId));
+    await expect(denoiseJob).resolves.toMatchObject({ kind: 'ok' });
+
+    // Switching to a light-repair method (`photo`) retires the idle noise worker and starts the photo worker.
+    const photoId = host.nextIdentity('d', 'l', 3);
     const photoJob = host.run({
       ...makeInput(photoId),
       method: 'dehazeImage',
       params: { patchRadius: 7, omega: 0.5, smoothRadius: 24 },
     });
-    expect(photoWorker.posted).toHaveLength(2);
-    expect(FakeWorker.instances).toHaveLength(1);
-    photoWorker.deliver(okReply(photoId));
+    expect(noiseWorker.terminated).toBe(1);
+    expect(kinds).toEqual(['noise', 'photo']);
+    expect(FakeWorker.instances).toHaveLength(2);
+    FakeWorker.instances[1]!.deliver(okReply(photoId));
     await expect(photoJob).resolves.toMatchObject({ kind: 'ok' });
 
     // Switching to a stylize method (`whole`) retires the idle photo worker and starts the whole worker.
-    const wholeId = host.nextIdentity('d', 'l', 3);
+    const wholeId = host.nextIdentity('d', 'l', 4);
     const wholeJob = host.run(makeInput(wholeId));
-    expect(photoWorker.terminated).toBe(1);
-    expect(kinds).toEqual(['photo', 'whole']);
-    expect(FakeWorker.instances).toHaveLength(2);
-    FakeWorker.instances[1]!.deliver(okReply(wholeId));
+    expect(FakeWorker.instances[1]!.terminated).toBe(1);
+    expect(kinds).toEqual(['noise', 'photo', 'whole']);
+    expect(FakeWorker.instances).toHaveLength(3);
+    FakeWorker.instances[2]!.deliver(okReply(wholeId));
     await expect(wholeJob).resolves.toMatchObject({ kind: 'ok' });
     host.dispose();
   });
@@ -697,5 +711,50 @@ describe('WholeLayerFilterWorkerHost.measureNoise', () => {
     failed.worker.raise();
     await expect(failed.answer).resolves.toBeNull();
     expect(failed.host.busy).toBe(false);
+  });
+
+  it('aligns photo-noise bands to 8-row multiples and forwards whole-photo jpegRepair with additive serial halo', async () => {
+    const plan = '0,0,1.5,1.5,2.0,1';
+    const bands = planFilterBands(200, 4, 30, 8);
+    expect(bands.every((b) => b.srcRowStart % 8 === 0 && b.trimTop >= (b.rowStart === 0 ? 0 : 30))).toBe(true);
+    // Serial support radius: denoiseHalo (2*(1+2)=6) + JPEG_REPAIR_HALO_PX (24) = 30.
+    expect(LOCAL_BAND_FILTERS[PHOTO_NOISE_METHOD]!.halo({ patchRadius: 1, searchRadius: 2, jpegRepair: plan })).toBe(30);
+    expect(LOCAL_BAND_FILTERS[PHOTO_NOISE_METHOD]!.halo({ patchRadius: 1, searchRadius: 2, jpegRepair: '' })).toBe(6);
+
+    FakeWorker.instances = [];
+    const host = new WholeLayerFilterWorkerHost(() => new FakeWorker() as unknown as Worker, {
+      hardwareConcurrency: 6,
+      minBandPixels: 100,
+    });
+    // Passing `noise` without `jpegRepair` must still trigger whole-photo measurement.
+    const id = host.nextIdentity('doc-jpeg', 'layer-1', 1);
+    const settled = host.run({
+      identity: id,
+      method: 'denoiseImage',
+      params: { patchRadius: 1, searchRadius: 2, h: 32, noise: 'preset' },
+      width: 64,
+      height: 240,
+      pixels: new Uint8ClampedArray(64 * 240 * 4),
+    });
+
+    const worker0 = FakeWorker.instances[0]!;
+    expect(worker0.posted[0]!.message).toMatchObject({ kind: 'measure-noise' });
+    worker0.deliver({ kind: 'noise-ok', identity: id, noise: '0', jpegRepair: plan, pixels: new ArrayBuffer(64 * 240 * 4) });
+
+    expect(FakeWorker.instances.length).toBeGreaterThan(1);
+    for (const worker of FakeWorker.instances) {
+      const bandMsg = worker.posted.find((p) => (p.message as { kind: string }).kind === 'run-band')!.message as {
+        stage: number; bandIndex: number; width: number; keepHeight: number; trimTop: number; params: Record<string, unknown>;
+      };
+      expect(bandMsg.params.jpegRepair).toBe(plan);
+      expect(bandMsg.params.noise).toBe('preset');
+      if (bandMsg.bandIndex > 0) expect(bandMsg.trimTop).toBeGreaterThanOrEqual(30);
+      worker.deliver({
+        kind: 'band-ok', identity: id, stage: bandMsg.stage, bandIndex: bandMsg.bandIndex,
+        width: bandMsg.width, height: bandMsg.keepHeight, pixels: new ArrayBuffer(bandMsg.width * bandMsg.keepHeight * 4),
+      });
+    }
+    await expect(settled).resolves.toMatchObject({ kind: 'ok', width: 64, height: 240 });
+    host.dispose();
   });
 });
