@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
@@ -36,17 +36,20 @@ interface LookMoreMenuProps {
 }
 
 const ROW_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS}`;
-const UPDATE_ROW_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS} gap-0.5 py-1.5`;
+const UPDATE_ROW_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS} py-1.5`;
 const ICON_CLASS = 'h-3.5 w-3.5 shrink-0';
 
 /** What a person can do with a look: saved looks can be updated, renamed, copied or deleted; built-in looks can be favorited or copied. */
 export function LookMoreMenu({ favorite, getUpdate, label, onAction, saved, tabbable }: LookMoreMenuProps) {
+  const id = useId();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pendingRef = useRef<LookMenuAction | null>(null);
   const lastUpdateRef = useRef<LookUpdateOption | undefined>(undefined);
   if (open && saved) lastUpdateRef.current = getUpdate?.();
   const update = saved ? lastUpdateRef.current : undefined;
+  const lineId = `${id}-update-line`;
+  const scopeId = `${id}-update-scope`;
   const row = (action: LookMenuAction, text: string, Icon: typeof Star, className = ROW_CLASS) => (
     <DropdownMenu.Item {...CLOSING_ROW_PROPS} className={className} onSelect={() => { pendingRef.current = action; }}>
       <Icon aria-hidden="true" className={ICON_CLASS} />
@@ -80,6 +83,8 @@ export function LookMoreMenu({ favorite, getUpdate, label, onAction, saved, tabb
               <DropdownMenu.Item
                 {...CLOSING_ROW_PROPS}
                 {...(!update.enabled ? REFUSED_ROW_PROPS : {})}
+                aria-describedby={update.enabled ? `${lineId} ${scopeId}` : lineId}
+                aria-label={LOOK_LIST_COPY.update}
                 className={UPDATE_ROW_CLASS}
                 data-look-update="true"
                 onSelect={(event) => {
@@ -91,10 +96,10 @@ export function LookMoreMenu({ favorite, getUpdate, label, onAction, saved, tabb
                   <RefreshCw aria-hidden="true" className={ICON_CLASS} />
                   <span>{LOOK_LIST_COPY.update}</span>
                 </span>
-                <span className="pl-[22px] text-[11px] leading-4 text-secondary">{update.line}</span>
+                <span className="pl-[22px] text-[11px] leading-4 text-secondary" id={lineId}>{update.line}</span>
               </DropdownMenu.Item>
               {update.enabled ? (
-                <p className="px-2 pb-1 pt-0.5 pl-[30px] text-[11px] leading-4 text-muted" data-look-update-scope="true">
+                <p className="pb-1 pl-[30px] pr-2 text-[11px] leading-4 text-muted [text-wrap:balance]" data-look-update-scope="true" id={scopeId}>
                   {LOOK_LIST_COPY.updateScopeNote}
                 </p>
               ) : null}

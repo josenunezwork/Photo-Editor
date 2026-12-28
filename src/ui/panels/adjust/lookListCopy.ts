@@ -4,7 +4,7 @@ export const LOOK_LIST_COPY = {
   strengthLabel: 'Look strength',
   notOnGroups: 'Looks go on a photo or adjustment layer. Select one to use them.',
   update: 'Update with This Photo',
-  updateScopeNote: 'Photos already done stay as they are; next ones get this look.',
+  updateScopeNote: 'Photos already done stay as they are. Next ones get this look.',
   updateUndo: 'Undo',
   updateFailed: 'The look was not updated.',
   updateUndoFailed: 'The earlier look was not restored.',

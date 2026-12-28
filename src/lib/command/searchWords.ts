@@ -125,6 +125,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['Looks > Browse Looks'], ['update look', 'update saved look', 'change look', 'change saved look', 'edit look', 'edit saved look', 'rename look', 'duplicate look']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
   [['File > New from a Design'], [
     'design', 'designs', 'card', 'birthday card', 'birthday', 'invite', 'wedding', 'wedding invitation', 'save the date',

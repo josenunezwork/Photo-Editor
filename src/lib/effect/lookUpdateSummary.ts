@@ -17,11 +17,6 @@ export interface LookUpdateOption {
   readonly line: string;
 }
 
-/** Portable whole-photo adjustments seen on this layer; masked or selection-scoped adjustments are never widened silently. */
-export function captureLookUpdateNodes(document: Document, layerId: string): OpPresetNode[] {
-  return captureLayerLook(document, layerId).wholePortable.map((row) => row.node!);
-}
-
 const PLAIN_OP_TRAIT: Partial<Record<AdjustmentOpType, string>> = {
   'black-white': 'black & white',
   'color-balance': 'color balance',
@@ -44,32 +39,44 @@ function numericParam(params: Record<string, unknown>, key: string): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+function pairTrait(
+  nextParams: Record<string, unknown>,
+  prevParams: Readonly<Record<string, unknown>>,
+  defaults: Readonly<Record<string, unknown>>,
+  firstKey: string,
+  secondKey: string,
+  firstLabel: string,
+  secondLabel: string,
+  bothLabel: string,
+): string {
+  const firstDiff = Math.abs(numericParam(nextParams, firstKey) - numericParam(prevParams as Record<string, unknown>, firstKey)) > NUMBER_TOLERANCE;
+  const secondDiff = Math.abs(numericParam(nextParams, secondKey) - numericParam(prevParams as Record<string, unknown>, secondKey)) > NUMBER_TOLERANCE;
+  if (firstDiff && !secondDiff) return firstLabel;
+  if (secondDiff && !firstDiff) return secondLabel;
+  if (firstDiff && secondDiff) return bothLabel;
+  // Neither slider value changed (only strength or visibility changed): name whichever slider is actually in use.
+  const firstActive = Math.abs(numericParam(nextParams, firstKey) - numericParam(defaults as Record<string, unknown>, firstKey)) > NUMBER_TOLERANCE;
+  const secondActive = Math.abs(numericParam(nextParams, secondKey) - numericParam(defaults as Record<string, unknown>, secondKey)) > NUMBER_TOLERANCE;
+  if (secondActive && !firstActive) return secondLabel;
+  if (firstActive && !secondActive) return firstLabel;
+  return bothLabel;
+}
+
 function traitLabel(next: OpPresetNode, previous: OpPresetNode | null): string {
   const nextNorm = normalizeLookPresetNode(next);
-  const prevParams = previous ? normalizeLookPresetNode(previous).params : defaultsForOp(next.type);
+  const defaults = defaultsForOp(next.type);
+  const prevParams = previous ? normalizeLookPresetNode(previous).params : defaults;
   if (next.type === 'color-temperature') {
-    const tempChanged = Math.abs(numericParam(nextNorm.params, 'temperature') - numericParam(prevParams, 'temperature')) > NUMBER_TOLERANCE;
-    const tintChanged = Math.abs(numericParam(nextNorm.params, 'tint') - numericParam(prevParams, 'tint')) > NUMBER_TOLERANCE;
-    return !tempChanged && tintChanged ? 'tint' : 'warmth';
+    return pairTrait(nextNorm.params, prevParams, defaults, 'temperature', 'tint', 'warmth', 'tint', 'warmth');
   }
   if (next.type === 'brightness-contrast') {
-    const brightnessChanged = Math.abs(numericParam(nextNorm.params, 'brightness') - numericParam(prevParams, 'brightness')) > NUMBER_TOLERANCE;
-    const contrastChanged = Math.abs(numericParam(nextNorm.params, 'contrast') - numericParam(prevParams, 'contrast')) > NUMBER_TOLERANCE;
-    if (contrastChanged && !brightnessChanged) return 'contrast';
-    if (brightnessChanged && !contrastChanged) return 'brightness';
-    return 'brightness and contrast';
+    return pairTrait(nextNorm.params, prevParams, defaults, 'brightness', 'contrast', 'brightness', 'contrast', 'brightness and contrast');
   }
   if (next.type === 'vibrance') {
-    const vibChanged = Math.abs(numericParam(nextNorm.params, 'vibrance') - numericParam(prevParams, 'vibrance')) > NUMBER_TOLERANCE;
-    const satChanged = Math.abs(numericParam(nextNorm.params, 'saturation') - numericParam(prevParams, 'saturation')) > NUMBER_TOLERANCE;
-    return !vibChanged && satChanged ? 'saturation' : 'vibrance';
+    return pairTrait(nextNorm.params, prevParams, defaults, 'vibrance', 'saturation', 'vibrance', 'saturation', 'vibrance');
   }
   if (next.type === 'shadows-highlights') {
-    const shadowsChanged = Math.abs(numericParam(nextNorm.params, 'shadows') - numericParam(prevParams, 'shadows')) > NUMBER_TOLERANCE;
-    const highlightsChanged = Math.abs(numericParam(nextNorm.params, 'highlights') - numericParam(prevParams, 'highlights')) > NUMBER_TOLERANCE;
-    if (shadowsChanged && !highlightsChanged) return 'shadows';
-    if (highlightsChanged && !shadowsChanged) return 'highlights';
-    return 'shadows and highlights';
+    return pairTrait(nextNorm.params, prevParams, defaults, 'shadows', 'highlights', 'shadows', 'highlights', 'shadows and highlights');
   }
   return PLAIN_OP_TRAIT[next.type] ?? (hasOp(next.type) ? opDisplayLabel(next.type).toLowerCase() : next.type);
 }
@@ -113,32 +120,32 @@ export function describeLookUpdate(
   source: readonly OpPresetNode[] | CapturedLayerLook,
   canAddToLayer: boolean,
 ): LookUpdateOption {
-  if (!canAddToLayer) return { enabled: false, line: 'Select a photo or adjustment layer.' };
+  if (!canAddToLayer) return { enabled: false, line: 'Select a photo or adjustment layer' };
 
   const capture = Array.isArray(source) ? null : (source as CapturedLayerLook);
   const nextNodes = capture ? capture.wholePortable.map((row) => row.node!) : (source as readonly OpPresetNode[]);
 
   if (nextNodes.length === 0) {
     if (!capture || capture.rows.length === 0) {
-      return { enabled: false, line: 'Adjust this photo first.' };
+      return { enabled: false, line: 'Adjust this photo first' };
     }
     if (capture.partOnlyPortable.length > 0 && capture.excluded.length === 0) {
-      return { enabled: false, line: 'Adjustments cover only part of this photo.' };
+      return { enabled: false, line: 'Adjustments cover only part of this photo' };
     }
     if (capture.partOnlyPortable.length > 0 && capture.excluded.length > 0) {
-      return { enabled: false, line: 'No whole-photo adjustments can be saved in a look.' };
+      return { enabled: false, line: 'No whole-photo adjustments can be saved in a look' };
     }
     if (capture.excluded.length === 1) {
-      return { enabled: false, line: `${capture.excluded[0]!.name} cannot be saved in a look.` };
+      return { enabled: false, line: `${capture.excluded[0]!.name} cannot be saved in a look` };
     }
-    return { enabled: false, line: 'These adjustments cannot be saved in a look.' };
+    return { enabled: false, line: 'These adjustments cannot be saved in a look' };
   }
 
   const skipped = capture ? skippedPartsFor(capture) : [];
   const skippedSuffix = skipped.length > 0 ? `; leaves out ${joinTraits(skipped)}` : '';
 
   if (lookNodesEqual(currentNodes, nextNodes)) {
-    return { enabled: false, line: `Already matches this photo${skippedSuffix}.` };
+    return { enabled: false, line: `Already matches this photo${skippedSuffix}` };
   }
 
   const prevQueues = new Map<AdjustmentOpType, OpPresetNode[]>();
@@ -150,10 +157,18 @@ export function describeLookUpdate(
 
   let matchedCount = 0;
   const changed: string[] = [];
+  const turnedOff: string[] = [];
   for (const node of nextNodes) {
     const prev = prevQueues.get(node.type)?.shift() ?? null;
     if (prev) matchedCount += 1;
-    if (!prev || !lookPresetNodesEquivalent(prev, node)) changed.push(traitLabel(node, prev));
+    if (prev && lookPresetNodesEquivalent(prev, node)) continue;
+    const prevNorm = prev ? normalizeLookPresetNode(prev) : null;
+    const nextNorm = normalizeLookPresetNode(node);
+    if (prevNorm && prevNorm.enabled && !nextNorm.enabled) {
+      turnedOff.push(traitLabel(node, prev));
+    } else {
+      changed.push(traitLabel(node, prev));
+    }
   }
 
   const removed: string[] = [];
@@ -161,15 +176,19 @@ export function describeLookUpdate(
     for (const node of leftovers) removed.push(traitLabel(node, null));
   }
 
+  const extras: string[] = [];
+  if (turnedOff.length > 0) extras.push(`turns off ${joinTraits(turnedOff)}`);
+  if (removed.length > 0) extras.push(`removes ${joinTraits(removed)}`);
+
   let summary: string;
-  if (changed.length > 0 && removed.length > 0) {
-    summary = currentNodes.length > 0 && matchedCount === 0
-      ? `Replaces look with ${joinTraits(changed)}`
-      : `${sentenceCase(joinTraits(changed))}; removes ${joinTraits(removed)}`;
+  if (changed.length > 0 && removed.length > 0 && currentNodes.length > 0 && matchedCount === 0) {
+    summary = `Replaces look with ${joinTraits(changed)}`;
+  } else if (changed.length > 0 && extras.length > 0) {
+    summary = `${sentenceCase(joinTraits(changed))}; ${extras.join('; ')}`;
   } else if (changed.length > 0) {
     summary = `${sentenceCase(joinTraits(changed))} from this photo`;
-  } else if (removed.length > 0) {
-    summary = `Removes ${joinTraits(removed)}`;
+  } else if (extras.length > 0) {
+    summary = sentenceCase(extras.join('; '));
   } else {
     summary = 'Adjustment order from this photo';
   }

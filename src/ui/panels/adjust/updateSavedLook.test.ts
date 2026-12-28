@@ -19,13 +19,14 @@ import type { LibraryProject } from '@/lib/library/types';
 import { FORMER_LOOKS } from '@/lib/effect/formerLooks';
 import {
   captureLayerLook,
+  forgetLookPreset,
   isWearingLookPreset,
   lookNodes,
   lookSeenOn,
   sameLookPresetNodes,
 } from '@/lib/effect/lookOnLayer';
 import { detachPortableLookPreset } from '@/lib/effect/lookPresetCapture';
-import { captureLookUpdateNodes, describeLookUpdate, describeLookUpdateForLayer } from '@/lib/effect/lookUpdateSummary';
+import { describeLookUpdate, describeLookUpdateForLayer } from '@/lib/effect/lookUpdateSummary';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import type { NotificationAction } from '@/lib/platform/notifications';
 import { createAdjustmentNode } from '@/engine/ops/registry';
@@ -121,15 +122,15 @@ describe('describeLookUpdate', () => {
     });
     expect(describeLookUpdate(original, original, true)).toEqual({
       enabled: false,
-      line: 'Already matches this photo.',
+      line: 'Already matches this photo',
     });
     expect(describeLookUpdate(original, [], true)).toEqual({
       enabled: false,
-      line: 'Adjust this photo first.',
+      line: 'Adjust this photo first',
     });
     expect(describeLookUpdate(original, warmed, false)).toEqual({
       enabled: false,
-      line: 'Select a photo or adjustment layer.',
+      line: 'Select a photo or adjustment layer',
     });
     expect(describeLookUpdate(warmed, original, true)).toEqual({
       enabled: true,
@@ -142,6 +143,16 @@ describe('describeLookUpdate', () => {
     expect(describeLookUpdate(warmed, warmed.slice(0, 2), true)).toEqual({
       enabled: true,
       line: 'Removes grain',
+    });
+    // Lowering strength on contrast-only brightness-contrast keeps naming "contrast", not "brightness and contrast".
+    expect(describeLookUpdate(original, original.map((node) => ({ ...node, opacity: 0.5 })), true)).toEqual({
+      enabled: true,
+      line: 'Warmth and contrast from this photo',
+    });
+    // Turning off an effect reports "turns off" instead of claiming the effect's settings changed.
+    expect(describeLookUpdate(original, [original[0]!, { ...original[1]!, enabled: false }], true)).toEqual({
+      enabled: true,
+      line: 'Turns off contrast',
     });
   });
 
@@ -171,18 +182,18 @@ describe('describeLookUpdate', () => {
       },
     };
     const partOnlyDoc = updateLayer(doc, layerId, (layer) => ({ ...layer, effects: [maskedExposure] }));
-    expect(captureLookUpdateNodes(partOnlyDoc, layerId)).toEqual([]);
+    expect(captureLayerLook(partOnlyDoc, layerId).wholePortable).toEqual([]);
     expect(describeLookUpdateForLayer(savedNodes, partOnlyDoc, layerId, true)).toEqual({
       enabled: false,
-      line: 'Adjustments cover only part of this photo.',
+      line: 'Adjustments cover only part of this photo',
     });
 
-    // 2. Only a 3D LUT (non-portable): explains it cannot be saved instead of saying "Adjust this photo first."
+    // 2. Only a 3D LUT (non-portable): explains it cannot be saved instead of saying "Adjust this photo first"
     const lutNode = createAdjustmentNode('3d-lut');
     const lutOnlyDoc = updateLayer(doc, layerId, (layer) => ({ ...layer, effects: [lutNode] }));
     expect(describeLookUpdateForLayer(savedNodes, lutOnlyDoc, layerId, true)).toEqual({
       enabled: false,
-      line: 'LUT File cannot be saved in a look.',
+      line: 'LUT File cannot be saved in a look',
     });
 
     // 3. Whole-photo adjustment mixed with a 3D LUT and a part-only adjustment: names what is left out.
@@ -199,7 +210,7 @@ describe('describeLookUpdate', () => {
     const matchWithLutDoc = updateLayer(doc, layerId, (layer) => ({ ...layer, effects: [matchingWarm, lutNode] }));
     expect(describeLookUpdateForLayer(savedNodes, matchWithLutDoc, layerId, true)).toEqual({
       enabled: false,
-      line: 'Already matches this photo; leaves out LUT File.',
+      line: 'Already matches this photo; leaves out LUT File',
     });
   });
 });
@@ -276,9 +287,8 @@ describe('saved look update, worn-look state, undo, project snapshots and older 
     expect(activeLayer().effects.map((node) => node.type)).toEqual(['color-temperature', 'film-grain']);
     expect(activeLayer().effects[0]?.params.temperature).toBe(0.42);
 
-    // Photo 2 already matches the updated look, so captureLookUpdateNodes sees no change.
-    const capturedOnPhoto2 = captureLookUpdateNodes(useEditorStore.getState().document!, activeLayer().id);
-    expect(describeLookUpdate(updatedLook.nodes, capturedOnPhoto2, true).enabled).toBe(false);
+    // Photo 2 already matches the updated look, so describeLookUpdateForLayer sees no change.
+    expect(describeLookUpdateForLayer(updatedLook.nodes, useEditorStore.getState().document, activeLayer().id, true).enabled).toBe(false);
 
     // Undo restores the original look in place and in storage; a third photo gets the restored look.
     undoAction!.run();
@@ -361,6 +371,15 @@ describe('saved look update, worn-look state, undo, project snapshots and older 
     expect(isWearingLookPreset(lookSeenOn(useEditorStore.getState().document!, activeLayer().id), useEditorStore.getState().customPresets[0]!)).toBe(true);
     putLookOn(null);
     expect(activeLayer().effects).toHaveLength(0);
+
+    // Forgetting a deleted saved look keeps its adjustments on the photo when another look is applied next.
+    const worn = useEditorStore.getState().customPresets[0]!;
+    putLookOn(worn);
+    expect(activeLayer().effects).toHaveLength(1);
+    forgetLookPreset(worn.id);
+    expect(useEditorStore.getState().deleteCustomPreset(worn.id)).toEqual({ code: 'deleted' });
+    putLookOn(OP_PRESETS[0]!);
+    expect(activeLayer().effects).toHaveLength(1 + OP_PRESETS[0]!.nodes.length);
   });
 
   it('keeps finished project runs provable with their captured snapshot and starts later runs with the updated look', async () => {

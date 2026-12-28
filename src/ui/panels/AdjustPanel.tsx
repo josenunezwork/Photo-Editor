@@ -186,7 +186,7 @@ import { LooksMenuLauncher } from './adjust/LooksMenuLauncher';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
-import { effectsSeenOn, isWearingLookPreset } from '@/lib/effect/lookOnLayer';
+import { effectsSeenOn, forgetLookPreset, isWearingLookPreset } from '@/lib/effect/lookOnLayer';
 import { describeLookUpdateForLayer } from '@/lib/effect/lookUpdateSummary';
 import { undoLookStrengthRun } from '@/lib/effect/putLookOn';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
@@ -1034,7 +1034,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         (result.code === 'refused' ? SAVE_LOOK_COPY.deleteRefused : SAVE_LOOK_COPY.deleteUncertain) + ' ' + LOOK_WRITE_REASON_COPY[result.reason],
       );
       if (presetPendingDelete) setLookPresetAnnouncement(lookDeletedText(presetPendingDelete.label));
-      setFavoriteLook(deletePresetId, false);
+      setFavoriteLook(deletePresetId, false); forgetLookPreset(deletePresetId);
     }
   };
   const layerKindLabel = layerTypeLabel(activeLayer);
