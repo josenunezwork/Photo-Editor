@@ -9,6 +9,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
+import { oldCases } from './oldCases';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const from = option('--from'), out = option('--out'), yes = option('--yes');
@@ -18,10 +19,10 @@ interface Shown { readonly key: string; readonly which: 'was' | 'damaged' | 'now
 const WHICH = ['was', 'damaged', 'now'] as const;
 
 if (yes !== undefined) {
-  const shown = JSON.parse(readFileSync(join(out, 'key.json'), 'utf8')) as Shown[], framed = new Set(yes.split(',').map(Number)), kindOf = (key: string): string => key.split('-').slice(1, 3).join(' ');
+  const kinds = new Map(oldCases().map(({ key, kind }) => [key, kind])), shown = JSON.parse(readFileSync(join(out, 'key.json'), 'utf8')) as Shown[], framed = new Set(yes.split(',').map(Number)), kindOf = (key: string): string => kinds.get(key) ?? '';
   const part = (some: readonly (Shown & { isFramed: boolean })[], which: Shown['which']): string => { const own = some.filter((one) => one.which === which); return `${String(own.filter(({ isFramed }) => isFramed).length)}/${String(own.length)}`; };
   const all = shown.map((one, i) => ({ ...one, isFramed: framed.has(i + 1) }));
-  for (const { key, which, isFramed } of all.filter(({ which }) => which === 'now').sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }))) console.log(`${isFramed ? 'yes' : 'no '} ${which} ${key}`);
+  for (const { key, isFramed } of all.filter(({ which }) => which === 'now').sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }))) console.log(`${isFramed ? 'yes' : 'no '} ${key}`);
   for (const kind of [...new Set(all.map(({ key }) => kindOf(key))), '']) {
     const some = kind ? all.filter(({ key }) => kindOf(key) === kind) : all;
     console.log(`${(kind || 'all').padEnd(24)} mended ${part(some, 'now')}  damaged ${part(some, 'damaged')}  undamaged ${part(some, 'was')}`);
