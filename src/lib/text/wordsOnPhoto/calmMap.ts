@@ -40,6 +40,8 @@ export interface CalmMap {
   /** Null until the app has looked for people or faces. */
   readonly people: Float64Array | null;
   readonly faces: Float64Array | null;
+  /** True once worker findings (subject, people, or faces) have been merged into this map. */
+  readonly hasFindings: boolean;
   /** True when the photo has a see-through ground (a cut-out). */
   readonly isCutout: boolean;
 }
@@ -191,7 +193,7 @@ export function readCalmMap(picture: PhotoPixels, { height, width }: { readonly 
   return {
     width, height, picture, columns, rows, isCutout,
     closed: sumsOf(closed, columns, rows), things: sumsOf(things, columns, rows), busy: sumsOf(edges, columns, rows),
-    taken: takenCells ? sumsOf(takenCells, columns, rows) : null, people: null, faces: null,
+    taken: takenCells ? sumsOf(takenCells, columns, rows) : null, people: null, faces: null, hasFindings: false,
   };
 }
 
@@ -234,7 +236,7 @@ export function withFindings(map: CalmMap, { faceMask, faces, person, subject }:
   const peopleSums = person && person.width > 0 && person.height > 0
     ? sumsOf(sampleAlphaToGrid(person, map.columns, map.rows), map.columns, map.rows)
     : map.people;
-  return { ...map, things: thingsSums, faces: faceSums, people: peopleSums };
+  return { ...map, things: thingsSums, faces: faceSums, people: peopleSums, hasFindings: true };
 }
 
 function cellsUnder(map: Pick<CalmMap, 'columns' | 'height' | 'rows' | 'width'>, box: PhotoBox, air: number) {

@@ -5,7 +5,7 @@ import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimps
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from './assignmentTypes';
-import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1 } from './ownedGraphCompiler';
+import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1, interpretPhotoBeneathOverlaysV1, photoOverlayInsertionIndexV1 } from './ownedGraphCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
@@ -117,6 +117,68 @@ describe('Creative Partner owned graph compiler', () => {
     kept.document.layers[4]!.text!.content = 'Changed';
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, remap)).toBe(false);
     expect(document).toEqual(original);
+  });
+
+  it('places photo adjustments beneath trailing text and shape overlays and preserves remap identity', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Photo', width: 24, height: 16 });
+    const words = { ...createRasterLayer({ id: 'words', name: 'Title', width: 24, height: 16 }), text: { ...createTextContent(24, 16), content: 'SUNDAY', color: '#ffffff' } };
+    const badge = { ...createRasterLayer({ id: 'badge', name: 'Shape', width: 24, height: 16 }), vector: { shapes: [] } };
+    const document = createDocument({ id: 'post', name: 'Post', width: 24, height: 16, layers: [base, words, badge], activeLayerId: words.id });
+    const original = structuredClone(document);
+    const request = { ...input(), sourceDocument: document, anchorDocument: document,
+      ownedIds: { ...ids(), adjustmentLayerId: 'preview-photo-dark' } };
+    const preview = compile(request);
+    expect(preview.document.layers.map(layer => layer.id)).toEqual(['base', 'preview-photo-dark', 'words', 'badge']);
+    expect(preview.document.layers[2]).toEqual(original.layers[1]);
+    expect(preview.document.layers[3]).toEqual(original.layers[2]);
+    const keptIds = { ...ids(false, 'kept'), adjustmentLayerId: 'kept-photo-dark' };
+    const kept = compile({ ...request, ownedIds: keptIds });
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from: request.ownedIds, to: keptIds })).toBe(true);
+  });
+
+  it('places beneath-overlay darkening below painted drawings while leaving placed photo layers alone', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Photo', width: 24, height: 16 });
+    const drawing = createRasterLayer({ id: 'drawing', name: 'Drawing', width: 24, height: 16 });
+    const document = createDocument({ id: 'sketch', name: 'Sketch', width: 24, height: 16, layers: [base, drawing], activeLayerId: drawing.id });
+    const baseInput = input();
+    const interpreted = interpretPhotoBeneathOverlaysV1(
+      {
+        attempt: { intentRevision: 1 },
+        graph: { ...baseInput.graph, operations: [] },
+        brief: { version: 'creative-assignment-v1', assignmentId: 'a1', originalText: 'make the background darker so I can read it', intentRevision: 1, clauses: [], context: null, involvement: 'collaborate' },
+        text: 'make the background darker so I can read it',
+      },
+      [{ kind: 'exposure', exposureMilliEv: -350 }],
+    );
+    expect(interpreted.code).toBe('interpreted');
+    if (interpreted.code !== 'interpreted') return;
+    const op = interpreted.graph.operations[0]!;
+    const request: CreativeAssignmentCompileInputV1 = {
+      ...baseInput,
+      graph: interpreted.graph,
+      sourceDocument: document,
+      anchorDocument: document,
+      ownedIds: {
+        strategy: 'masked-adjustment-v1',
+        baseLayerId: 'base',
+        adjustmentLayerId: 'preview-beneath-drawing',
+        globalEffects: [{ instanceId: op.instanceId, effectId: 'preview-e' }],
+        regionAdjustments: [],
+        protectionLayerId: null,
+      },
+    };
+    const preview = compile(request);
+    expect(preview.document.layers.map(layer => layer.id)).toEqual(['base', 'preview-beneath-drawing', 'drawing']);
+    const placedPhoto = {
+      ...createRasterLayer({ id: 'placed', name: 'Placed', width: 24, height: 16 }),
+      sourceProvenance: {
+        version: 1 as const,
+        importMode: 'place' as const,
+        original: { name: 'placed.jpg', type: 'image/jpeg', byteSize: 100, lastModified: null, fingerprint: null },
+        capabilities: { pixelStorage: 'embedded' as const, originalFileBytes: 'not-retained' as const, linkedFile: 'not-linked' as const, refresh: 'reimport-required' as const },
+      },
+    };
+    expect(photoOverlayInsertionIndexV1([base, placedPhoto], true)).toBeNull();
   });
 
   it.each(['a hand-made mask', 'rasterized text', 'an opened project'] as const)('drafts over a photo with %s', async kind => {

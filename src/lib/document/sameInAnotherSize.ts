@@ -19,7 +19,7 @@ import type { FrameSize } from './canvasFrame';
 import { planCollage } from './collageInSize';
 import { scaledStyles } from './documentGeometry';
 import { bandScale, canWiden, edgeBands, onBand, runsAcross, stripMap, widenedInPlace } from './edgeBands';
-import { groundRoom, type GroundLook, type GroundRoom } from './groundRoom';
+import { groundRoom, placeWordsOnCalmPhoto, wordsMovedByHand, type GroundLook, type GroundRoom } from './groundRoom';
 
 /** How the ground meets the new shape: covering it, or whole with room beside it. An even or graded one is stretched. */
 export type GroundFit = 'cover' | 'stretch' | 'whole';
@@ -185,9 +185,10 @@ const holdsBox = (outer: ContentBox, inner: ContentBox) =>
   && right(inner) <= right(outer) + 1e-3 && bottom(inner) <= bottom(outer) + 1e-3;
 
 /** The words on a photo where they are large, on ground like the one they stood on, with the thing in the photo still in it. */
-function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen: ContentBox, room: ContentBox, most: number, fit: GroundFit, ground: GroundRoom, clear: (places: readonly Place[]) => boolean, side: 0 | 1 | null, offMargin: number, keep: ContentBox | null) {
+function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen: ContentBox, room: ContentBox, most: number, fit: GroundFit, ground: GroundRoom, clear: (places: readonly Place[]) => boolean, side: 0 | 1 | null, offMargin: number, keep: ContentBox | null, document: Document) {
   const laid = arrangements(pieces, from, to, room, most, side);
   const words = pieces.filter(hasWords), box = boxOfPieces(pieces);
+  const baseLaid = [...laid];
   if (words.length === pieces.length) {
     const was = { x: side ?? shareOf(box.x, box.w, from.width), y: shareOf(box.y, box.h, from.height) };
     for (let scale = Math.min(most, room.w / box.w, room.h / box.h), least = 0.45 * scale; scale > least; scale *= 0.94) {
@@ -214,6 +215,10 @@ function onPhoto(pieces: readonly Piece[], from: FrameSize, to: FrameSize, seen:
     const map = groundMap(from, to, fit, at);
     return { map, cost: CUT_OFF * (1 - ground.kept(fromBack(seen, map))) + OFF_CENTER * Math.abs(at - 0.5) };
   });
+  if (ground.calm && words.length > 0 && words.every((piece) => (before.get(piece)?.hidden ?? 0) <= 0.03)) {
+    const calmBest = placeWordsOnCalmPhoto(pieces, from, to, seen, room, most, photos, ground.calm, clear, side, offMargin, wordsMovedByHand(pieces, document), baseLaid, document);
+    if (calmBest) return calmBest;
+  }
   const area = words.reduce((sum, piece) => sum + areaOf(piece.box), 0);
   let best: { score: number; places: readonly Place[]; photo: LayerSetMap } | null = null;
   for (const { gain, places } of laid.sort((a, b) => b.gain - a.gain)) {
@@ -327,7 +332,7 @@ export function planAnotherSize(
     const said = rest.every(hasWords) ? rest.flatMap(({ items: own }) => own.map(({ box: line }) => line)) : [];
     const beside = bands.flatMap(({ band }) => (band.on.length > 0 ? [unionBox(band.on.map(({ box: own }) => own))!] : []));
     const shared = said.length > 0 && beside.length > 0 ? linedUp([...said, ...beside], document) : null, side = shared ?? linedUp(said, document);
-    const found = ground && rooms.map((room) => onPhoto(rest, document, target, seen, room, most, fit, ground, clear, side, shared === null ? 0 : OFF_MARGIN, keep)).reduce((a, b) => (b && (!a || b.score > a.score) ? b : a));
+    const found = ground && rooms.map((room) => onPhoto(rest, document, target, seen, room, most, fit, ground, clear, side, shared === null ? 0 : OFF_MARGIN, keep, document)).reduce((a, b) => (b && (!a || b.score > a.score) ? b : a));
     if (found) whole = found.photo;
     const laid = found?.places ?? (() => {
       const ways = rooms.flatMap((room) => arrangements(rest, document, target, room, most, side));
