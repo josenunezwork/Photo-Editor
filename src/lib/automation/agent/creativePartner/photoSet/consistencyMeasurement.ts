@@ -122,6 +122,11 @@ function touchesFrame({ width, height }: Pick<Pixels, 'width' | 'height'>, isPro
   return side(0, 1, width) || side((height - 1) * width, 1, width) || side(0, width, height) || side(width - 1, width, height);
 }
 
+/** Whether a box keeps a fiftieth of the frame between itself and every side. */
+function standsClear(box: ReturnType<typeof outlineBox>, { width, height }: Pick<Pixels, 'width' | 'height'>): boolean {
+  return box !== null && Math.min(box.x, width - box.x - box.width) >= width * 0.02 && Math.min(box.y, height - box.y - box.height) >= height * 0.02;
+}
+
 /**
  * The photo as it would be with its backdrop at one light gray. How far a soft shadow stands off its backdrop depends on
  * the photo's light, so without this one product measures a tenth larger or smaller in a darker or a tinted photo.
@@ -148,10 +153,11 @@ export function measureConsistencyPhoto(fine: Pixels, coarse: Pixels, sourceWidt
   const alpha = subject?.evidence.alpha && !subject.busy ? subject.evidence.alpha : null;
   const cut = alpha && wholeProductBounds(alpha, lit);
   const paper = backdrop ? paperOfPhoto(coarse, backdrop.rgb) : null, smooth = paper !== null && paper.surface.noise <= SMOOTH_NOISE;
-  // A hard shadow that runs out of the frame cuts no product off. Only the product's own outline knows the two apart.
-  const cropped = smooth ? touchesFrame(coarse, at => paper.silhouette[at] === 1)
-    : subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, at => differs(lit.data[at * 4]!, lit.data[at * 4 + 1]!, lit.data[at * 4 + 2]!, litBackdrop)));
-  const standing = smooth && !cropped ? readProduct(paper, data) : null;
+  const leaves = subject?.evidence.reason === 'cropped-at-source-frame' || (litBackdrop !== null && touchesFrame(lit, at => differs(lit.data[at * 4]!, lit.data[at * 4 + 1]!, lit.data[at * 4 + 2]!, litBackdrop)));
+  // A hard shadow that runs out of the frame cuts no product off: the product's own outline then ends well before it. Where
+  // it does not, some of the shadow is still in it, and neither its size nor its place can be told.
+  const isCut = smooth && touchesFrame(coarse, at => paper.silhouette[at] === 1), whole = smooth && !isCut ? readProduct(paper, data) : null;
+  const cropped = isCut || (leaves && !(whole && standsClear(outlineBox(paper!), coarse))), standing = cropped ? null : whole;
   const box = (standing && outlineBox(paper!)) ?? (litBackdrop && (cut || backdrop!.uneven <= 0.1) ? bodyBox(lit, litBackdrop) : null) ?? cut ?? (litBackdrop && backdrop!.uneven <= 0.1 ? contrastBox(lit, litBackdrop) : null);
 
   const histogram = new Uint32Array(256), product = new Uint32Array(256), warm: number[] = [], green: number[] = [];
