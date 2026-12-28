@@ -30,7 +30,7 @@ import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } 
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
 import { useAskSetInspection } from './useAskSetInspection';
-import { useAskSetKeepUndo } from './useAskSetKeepUndo';
+import { holdsKeptTile, useAskSetKeepUndo } from './useAskSetKeepUndo';
 import { registerLiveAskSetKeepAll } from './askSetKeepAllBatch';
 import { useAskSetSourceReads, useAskSetPreparation } from './useAskSetPreparation';
 import { useAskSetEngineRuns, useAskSetEngine, useAskSetEngineReplies } from './useAskSetEngine';
@@ -1053,11 +1053,14 @@ export function useAskSetController(options: {
       undoingActionId: undoingAll ? undoingActionId : null,
       progress: undoProgress,
       undoAll: actionId => { void undoAll(actionId); },
+      holdsKept: kept => tiles.some(tile => tile.status === 'kept' && tile.canUndo && holdsKeptTile(internalMapRef.current.get(tile.id), kept)),
+      undoKept: undoAll,
+      hasDrafts: tiles.some(tile => (tile.status === 'ready' && !tile.skipped && !tile.noChange && !tile.isReferenceSource) || tile.status === 'needs-engine'),
       stop,
       retire: () => retire(),
     });
     return () => registerLiveAskSetKeepAll(null);
-  }, [open, projectId, liveBusy, liveBatches, undoingAll, undoingActionId, undoProgress, undoAll, stop, retire]);
+  }, [open, projectId, liveBusy, liveBatches, undoingAll, undoingActionId, undoProgress, undoAll, stop, retire, tiles, internalMapRef]);
 
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,

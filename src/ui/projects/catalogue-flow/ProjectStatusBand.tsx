@@ -367,8 +367,8 @@ export const CATALOGUE_NOTICE_FADE_MS = MOTION_MS.exit;
 
 /**
  * Short polite notice (e.g. after Undo) inside the status line's own row, right-aligned before the controls.
- * Fades out after ~4 s (or removes immediately at 4 s under `prefers-reduced-motion: reduce`), truncates with an
- * ellipsis on narrow rows without wrapping, and renders nothing when empty so no gap is reserved.
+ * Fades out after ~4 s (or removes immediately at 4 s under `prefers-reduced-motion: reduce`), takes two
+ * lines with an ellipsis at their end where the row is narrow (both fit its height), and renders nothing when empty so no gap is reserved.
  */
 export function CatalogueInlineNotice({
   notice,
@@ -427,7 +427,7 @@ export function CatalogueInlineNotice({
     <span
       aria-atomic="true"
       aria-live="polite"
-      className={`min-w-0 ${wide ? 'max-w-[75%]' : 'max-w-[45%]'} shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-in motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
+      className={`min-w-0 ${wide ? 'max-w-[75%]' : 'max-w-[45%]'} shrink line-clamp-2 break-words text-right text-[12px] leading-4 text-secondary transition-opacity duration-[var(--motion-fast)] ease-in motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
       data-catalogue-band-notice={current}
       title={notice}
     >

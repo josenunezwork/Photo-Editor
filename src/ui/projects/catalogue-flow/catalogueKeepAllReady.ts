@@ -6,6 +6,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { projectMethodKeepPorts, withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
+import { keepAsUndoStep } from './keepUndoStep';
 import { loadHoldsWithAsides } from '@/ui/projects/projectMethodReviewHolds';
 
 export interface CatalogueKeepAllResult {
@@ -54,7 +55,7 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
     const documentRefId = scope.targets[ordinal]?.documentRefId;
     return !documentRefId || saved.holds.get(ordinal) !== documentRefId;
   });
-  if (options.againToo && options.onlyOrdinals) await keepUndoneAgain(actions, jobId, rows, options.onlyOrdinals, options.onOutcome);
+  if (options.againToo && options.onlyOrdinals) await keepUndoneAgain(actions, project, jobId, rows, options.onlyOrdinals, options.onOutcome);
   const joined = options.lookedAtRule && ready.length
     ? await (await import('@/lib/automation/project/keepJoin/keepJoin')).keepJoinOrdinals(project, jobId, ready) : ready;
   const ordinals = options.atMost === undefined ? joined : joined.slice(0, Math.max(0, options.atMost));
@@ -64,9 +65,9 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
   const reasons = new Map<number, ProjectMethodStaleLookReason>();
   const onStaleLook = (ordinal: number, reason: ProjectMethodStaleLookReason) => { reasons.set(ordinal, reason); };
   try {
-    const outcomes = ordinals.length > 1
-      ? await withBulkProjectMethodKeepPorts(actions, ports => keepProjectMethodResults(jobId, ordinals, { ...ports, onStaleLook }, undefined, 'ready-only', options.signal, onProgress))
-      : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), onStaleLook }, undefined, 'ready-only', options.signal, onProgress);
+    const outcomes = await keepAsUndoStep(actions, project, jobId, ordinals, () => ordinals.length > 1
+      ? withBulkProjectMethodKeepPorts(actions, ports => keepProjectMethodResults(jobId, ordinals, { ...ports, onStaleLook }, undefined, 'ready-only', options.signal, onProgress))
+      : keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), onStaleLook }, undefined, 'ready-only', options.signal, onProgress));
     ordinals.forEach((ordinal, index) => { const outcome = outcomes[index]; if (outcome) options.onOutcome?.(ordinal, outcome); });
     const refused = (reason: ProjectMethodStaleLookReason) =>
       ordinals.filter((ordinal, index) => outcomes[index] === 'stale-look' && reasons.get(ordinal) === reason).length;
@@ -78,12 +79,13 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
 }
 
 /** Exactly the Undo each row shows, as Review's Keep Again does it. */
-async function keepUndoneAgain(actions: CanvasActions, jobId: string, rows: readonly ProjectMethodResultRow[], named: ReadonlySet<number>,
+async function keepUndoneAgain(actions: CanvasActions, project: LibraryProject, jobId: string, rows: readonly ProjectMethodResultRow[], named: ReadonlySet<number>,
   onOutcome?: (ordinal: number, outcome: ProjectMethodKeepOutcome) => void): Promise<void> {
   const undoneOperations = new Map(rows.flatMap(row => named.has(row.ordinal) && row.state === 'undone' && row.undoneOperationId ? [[row.ordinal, row.undoneOperationId] as const] : []));
   if (!undoneOperations.size) return;
   const ordinals = [...undoneOperations.keys()];
-  const outcomes = await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), undefined, { undoneOperations });
+  const outcomes = await keepAsUndoStep(actions, project, jobId, ordinals,
+    () => keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), undefined, { undoneOperations }));
   ordinals.forEach((ordinal, index) => { const outcome = outcomes[index]; if (outcome) onOutcome?.(ordinal, outcome); });
   await useAutomationJobsStore.getState().refresh().catch(() => undefined);
 }

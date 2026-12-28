@@ -128,6 +128,7 @@ export const PROJECT_STATUS_BAND_COPY = {
   /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
   keeping: (done: number, total: number, pace?: ExportPace | null) =>
     pace === undefined || done >= total ? `Keeping ${countText(done)} of ${countText(total)}…` : `Keeping ${countText(done)} of ${countText(total)} · ${paceText(pace)}`,
+  undoingKeep: (done: number, total: number) => `Undoing Keep, ${countText(done)} of ${countText(total)}…`,
   /** The live run's count, with the split beside it; the grid under the band shows the photos themselves. */
   runCount: (done: number, total: number) => `${countText(done)} of ${countNoun(total, 'photo')}`,
   /** The live run's line says what the count is of, in the project card's own word for it. */

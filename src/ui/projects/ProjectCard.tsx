@@ -208,7 +208,7 @@ function CardWaitingStrip({ projectId, status, secondaryWaiting, nextStep = null
   projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; nextStep?: string | null; onOpen: ProjectCardProps['onOpen']; tabIndex?: number;
 }) {
   const keeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(projectId));
-  if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping)} onOpen={onOpen} tabIndex={tabIndex} />;
+  if (keeping) return <CardKeepingButton projectId={projectId} label={PROJECT_CARD_COPY.keeping(keeping.done, keeping.total, keeping.stopping, keeping.undoing)} onOpen={onOpen} tabIndex={tabIndex} />;
   if (!status) return nextStep ? <button className="btn btn-ghost focus-ring mo-press flex min-h-7 max-w-full items-center rounded px-1 text-left text-[12px] text-secondary hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
     data-project-card-next-step={projectId} onClick={() => onOpen(projectId)} tabIndex={tabIndex} type="button">
     <span className="numeric truncate" title={nextStep}>{nextStep}</span>
