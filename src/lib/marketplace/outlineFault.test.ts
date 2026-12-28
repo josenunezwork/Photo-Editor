@@ -32,3 +32,9 @@ it('names a jagged part that stands apart, and not a round one', () => {
   expect(outlineFaults(photo, outline(() => foot, disk), [])).toEqual([]);
   expect(outlineFaults(photo, outline(() => foot, star), []).map(({ reason }) => reason)).toEqual(['part-torn']);
 });
+
+it('finds nothing on the clean edge of a small product that stands at the frame', () => {
+  const side = 200, small = new Uint8Array(side * side * 4).fill(255), mask = new Uint8Array(side * side);
+  for (let y = 0; y < 120; y += 1) for (let x = 40; x < 160; x += 1) { small.set([75, 95, 125, 255], (y * side + x) * 4); mask[y * side + x] = 255; }
+  expect(outlineFaults({ width: side, height: side, rgba: small }, mask, [])).toEqual([]);
+});

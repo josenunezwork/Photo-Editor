@@ -80,9 +80,12 @@ function turns({ x, y }: Ring): number {
   return sum / (2 * Math.PI);
 }
 
+/** Below this many pixels to a unit, "just outside" a small product would still be on its edge, and every clear edge would count as unclear. */
+const LEAST_UNIT = 0.5;
+
 /** For each point, whether the photo shows no edge there that stands out from the ground outside. Never at the photo's frame. */
-function unclearAt(photo: OutlinePhoto, { x, y }: Ring, unit: number): boolean[] {
-  const { width, height, rgba } = photo, n = x.length, r = Math.max(1, Math.round(unit));
+function unclearAt(photo: OutlinePhoto, { x, y }: Ring, scale: number): boolean[] {
+  const unit = Math.max(LEAST_UNIT, scale), { width, height, rgba } = photo, n = x.length, r = Math.max(1, Math.round(unit));
   const color = (px: number, py: number, c: number) => {
     // A small mean, so that the photo's grain is no edge.
     let sum = 0;
