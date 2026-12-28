@@ -10,7 +10,6 @@ import { clearSubjectOpenings, findSubjectOpenings } from './subjectOpenings';
 import { settleSubjectEdge, WHOLE } from './subjectEdge';
 import { outlinePaleOnPaper } from './paleOnPaper';
 import { settlePersonEdge } from './personEdge';
-import { keepStrands } from './softStrands';
 import { settleStrands } from './strandEdge';
 import { fitSubjectOutline } from './subjectOutline';
 import { outlineWithPieces } from './subjectPieces';
@@ -221,7 +220,7 @@ function holds({ height: h, seed, width: w }: SubjectByOutline, was: Uint8Array,
 /** A person's outline with the single hairs that stand out from it. */
 async function withHair(alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
   const photo = small.width === width && small.height === height ? small : await full();
-  return photo?.width === width && photo.height === height ? keepStrands(alpha, photo) : alpha;
+  return photo?.width === width && photo.height === height ? (await import('./softStrands')).keepStrands(alpha, photo) : alpha;
 }
 
 /** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */
@@ -231,7 +230,7 @@ async function drawnAnew(from: Uint8Array, width: number, height: number, small:
   const photo = sameSize ? small : await full();
   if (photo?.width !== width || photo.height !== height) return null;
   const alpha = openings.length ? clearSubjectOpenings(from, photo, openings, w, h) : from;
-  return { alpha: settleStrands(settled(alpha, photo, small, outline), photo), doubtful: openings.some(opening => opening.doubtful) };
+  return { alpha: await settleStrands(settled(alpha, photo, small, outline), photo), doubtful: openings.some(opening => opening.doubtful) };
 }
 
 /** A thing and what it stands on, cut out at the photo's size, 0 to 255. */
@@ -299,7 +298,7 @@ export async function joinLooks(own: ObjectOutline | null, marked: ObjectOutline
       const openings = findSubjectOpenings(taken.on.map(v => v * 255), small).map(({ box, cells, ...rest }) => ({ ...rest,
         box: { x0: box.x0 - near.x, x1: box.x1 - near.x, y0: box.y0 - near.y, y1: box.y1 - near.y }, cells: cells.map(i => (Math.floor(i / w) - near.y) * near.w + i % w - near.x) }));
       const open = openings.length ? clearSubjectOpenings(thing, photo, openings, near.w, near.h) : thing;
-      thing = sharperStretches(thing, settleStrands(settleSubjectEdge(open, photo, lineOf(open, photo, look), false, true), photo), photo);
+      thing = sharperStretches(thing, await settleStrands(settleSubjectEdge(open, photo, lineOf(open, photo, look), false, true), photo), photo);
     }
   }
   const out = new Uint8Array(width * height);

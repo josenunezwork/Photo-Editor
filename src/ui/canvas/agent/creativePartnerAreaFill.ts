@@ -2,6 +2,7 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
+import type { FillIdeaUse } from '@/ui/canvas/pixelOps/fillIdea';
 import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
 import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
@@ -12,7 +13,7 @@ import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorker
  * area is see-through: a patch lying over that would make it more solid.
  */
 export async function fillMarkedAreaV1(
-  photo: ReadbackPixels, area: Uint8Array, signal: AbortSignal, createWorker: () => Worker = createSelectionFillWorker,
+  photo: ReadbackPixels, area: Uint8Array, signal: AbortSignal, idea: FillIdeaUse = 'ask', createWorker: () => Worker = createSelectionFillWorker,
 ): Promise<MarkRemovalPatch | null> {
   const { width, height } = photo;
   const strength = new Float32Array(width * height);
@@ -20,7 +21,7 @@ export async function fillMarkedAreaV1(
   const selection = createSelectionFromNormalizedMask(width, height, strength);
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), photo, selection, 'texture', undefined, undefined, { growSoftRim: false });
   if ('skip' in prepared) return null;
-  const outcome = await runSelectionFillWorker(createWorker, prepared, { signal, idea: 'ask' });
+  const outcome = await runSelectionFillWorker(createWorker, prepared, { signal, idea });
   if (outcome.kind !== 'ok') return null;
   const { output: rgba, rect } = applySelectionFill(prepared, outcome.pixels);
   const core = new Uint8Array(rect.w * rect.h);

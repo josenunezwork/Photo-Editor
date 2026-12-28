@@ -11,7 +11,7 @@ import { repairAskSpellingV1 } from './spellingRepair';
 import { readEverydayWishesV1 } from './askEverydayWords';
 import { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
-import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
+import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, movesNamed, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -23,11 +23,13 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { AREA_PIXELATE_RE, areaBlurMilliPixelsV1, areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1 } from './regions/areaWords';
 export { areaPixelateBlockPixelsV1, readCreativeAssignmentLayerFromAreaV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './regions/areaWords';
+import { LEAVES_AS_IT_IS, sentencesOfMessage, wishesOfMessage } from './messageSentences';
+import { splitLookPlacementV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind, measuredCorrectionKind, namedCorrectionKind } from './autoCorrectionRequest';
 import { asksWhatToWhitenV1 } from './vagueAskReading';
-import { joinSpokenAmountsV1, readLookShareV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
+import { joinSpokenAmountsV1, readLookShareV1, sayAmountOfEachV1, withoutAmountHedgesV1, withoutPraiseV1 } from './spokenAmount';
 import { readWhyQuestionV1 } from './whyQuestion';
 import { isOldPhotoRequest } from '@/lib/command/oldPhotoRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -47,7 +49,7 @@ import {
 } from './photoCorrection';
 import { besideOtherFaults, inMendingOrder } from './faultsTogether';
 import { enhancePhoto } from './unnamedFaults';
-import type { CreativeAssignmentRestorableKeepV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -266,8 +268,8 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   grain: p1('film-grain', 'grainPermille', 200, 70),
   vignette: p1(K_VG, 'vignettePermille', -350, -120),
   temperature: p1(K_TE, F_TE, 480, 160),
-  exposure: p1(K_EX, F_EX, 350, 120, 'ev'),
-  brightness: p1(K_BC, F_BR, 150, 50),
+  exposure: p1(K_EX, F_EX, 350, 240, 'ev'),
+  brightness: p1(K_BC, F_BR, 150, 100),
   contrast: p1(K_BC, F_CO, 150, 50),
   vibrance: p1(K_VI, F_VI, 250, 80),
   saturation: p1(K_VI, F_SA, 150, 50),
@@ -702,7 +704,7 @@ function clearsDraft(wording: string, conversation: ProgramConversation | null |
 }
 
 /** The quality a clause asks to take back out ("undo the warmth" is temperature), or null when it names none. */
-function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
+export function readNamedChange(wording: string): Readonly<{ property: CreativeAssignmentPropertyV1; implied: Implied }> | null {
   const match = NAMED_CHANGE_RE.exec(stripClauseEdges(repairAskSpellingV1(wording).text.toLowerCase()));
   if (!match) return null;
   const [, verb, name, suffix] = match;
@@ -719,31 +721,8 @@ const undoes = (wording: string): boolean => isUndoSentence(wording, UNDO_READER
 export const namesCreativeAssignmentChangeToUndoV1 = (wording: string): boolean => UNDO_READER.names(wording)
   || stripClauseEdges(wording) !== '' && splitLocalCreativeAssignmentSubmissionV1(wording, true).every(undoes);
 
-type NamedChange = NonNullable<ReturnType<typeof readNamedChange>>;
-/** Whether a change moved the named quality, the way its name says. */
-function movesNamed({ property, implied }: NamedChange): (change: CreativeAssignmentFieldChangeV1) => boolean {
-  const steps = property === 'exposure' || property === 'brightness'
-    ? [...CREATIVE_ASSIGNMENT_STEPS_V1.exposure.steps, ...CREATIVE_ASSIGNMENT_STEPS_V1.brightness.steps] : CREATIVE_ASSIGNMENT_STEPS_V1[property].steps;
-  return change => steps.some(([kind, field, step]) => change.kind === kind && change.field === field
-    && (implied === 0 || step === 0 || (change.to - change.from) * step * implied > 0));
-}
-
-/**
- * "Undo the warmth and vignette" said over the newest Keep: the names that Keep does not hold, so the answer can say so.
- * Null unless the Keep holds one of the names and nothing they leave out: no Keep goes back for more than was said.
- */
-export function namesMissingFromUndoneKeepV1(wording: string, { graph, steps, clauses }: CreativeAssignmentRestorableKeepV1): readonly string[] | null {
-  const first = steps[0];
-  if (!first) return null;
-  const said = splitLocalCreativeAssignmentSubmissionV1(wording, true).map(words => ({ name: NAMED_CHANGE_RE.exec(stripClauseEdges(repairAskSpellingV1(words).text.toLowerCase()))?.[2] ?? '', named: readNamedChange(words) }));
-  const changes = creativeAssignmentFieldChangesV1(first.before, graph), held = said.filter(({ named }) => named && changes.some(movesNamed(named)));
-  if (held.length === 0 || said.some(({ named }) => !named)) return null;
-  // A warmer photo may be darkened a little to keep its highlights: a control its own words moved goes with it.
-  const isCompanion = (change: CreativeAssignmentFieldChangeV1) => clauses.some(clause => clause.operation?.kind === change.kind && sameScope(clause.scope, change.scope)
-    && held.some(({ named }) => { const { properties } = scanTokens(read(clause.wording).tokens); return properties.size === 1 && properties.has(named!.property); }));
-  return changes.every(change => isCompanion(change) || held.some(({ named }) => movesNamed(named!)(change)))
-    ? said.filter(item => !held.includes(item)).map(({ name }) => name) : null;
-}
+/** Whether words speak of this quality alone. */
+export const speaksOnlyOf = (wording: string, property: CreativeAssignmentPropertyV1): boolean => [...scanTokens(read(wording).tokens).properties.keys()].join() === property;
 
 /** A treatment a named undo left at zero is off the photo: asking for it again is a first request. Steering counts "undo that" too. */
 function draftedOperation(request: ProgramInput, kind: OperationKind, scope: CreativeAssignmentScopeV1, isUndo = UNDO_READER.names) {
@@ -763,7 +742,7 @@ function namedChangeRemoval(wording: string, request: ProgramInput): readonly Pa
   if (!baseline) return null;
   const changes = creativeAssignmentFieldChangesV1(baseline, request.program);
   const { property } = named;
-  const isNamed = movesNamed(named);
+  const isNamed = movesNamed(named, CREATIVE_ASSIGNMENT_STEPS_V1);
   // One request can move several controls (a warmer photo may be darkened a little to keep its highlights). Those its
   // clauses recorded under words naming the same quality go too.
   const clauses = request.brief.clauses.filter(clause => clause.operation !== null && scanTokens(read(clause.wording).tokens).properties.has(property));
@@ -1153,16 +1132,16 @@ function planPhotoAwareValues(
   }
 
   if (property === 'exposure' && direction > 0) {
-    const wanted = small ? 120 : 350 * boost;
+    const wanted = small ? 240 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
     const studioWhiteLift = singleClause && !small && studio
       && effectiveMedianLuminance < 0.35
       && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
     if (ev >= wanted) return studioWhiteLift ? [opEx(Math.min(wanted, 180 * boost)), opSh(200)] : null;
     if (!singleClause) {
-      return ev >= (small ? 80 : 180)
+      return ev >= (small ? 125 : 180)
         ? [opEx(ev)]
-        : [opBc(Math.max(small ? 75 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
+        : [opBc(Math.max(small ? 120 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
     }
     const out: [OperationKind, Values][] = [];
     if (ev >= 60) out.push(opEx(ev));
@@ -1171,13 +1150,13 @@ function planPhotoAwareValues(
     const bCap = canLiftShadows ? 225 : 280;
     const bScale = canLiftShadows ? 0.65 : 0.8;
     const hiGuard = (stats.safeHighlightByte ?? 0) >= 251 || ev >= 60 ? -8 : 0;
-    out.push(opBc(Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
+    out.push(opBc(Math.max(small ? 125 : 160, Math.min(bCap, Math.round(rem * bScale))), hiGuard));
     if (canLiftShadows) out.push(opSh(200));
     return out;
   }
 
   if (property === 'exposure' && direction < 0) {
-    const wanted = -(small ? 120 : 350 * boost);
+    const wanted = -(small ? 240 : 350 * boost);
     const ev = safeNegativeExposureMilliEv(stats.safeShadowByte, wanted);
     if (ev <= wanted) return null;
     return [singleClause ? opBc(Math.max(-360, Math.round(wanted * 0.85))) : opEx(Math.min(-40, ev))];
@@ -2241,17 +2220,13 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is|(?:the )?same (?:again|as (?:that|this|it (?:is|was))))$/u;
-const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
-const GENTLE_TONE_CHAIN = new RegExp(
-  '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
-  + '(?:\\s+and\\s+' + TONE_COMPARATIVE + ')+(?=\\s*(?:$|[.!?,;\\n])|\\s+(?:and|then|but|plus|with)\\b)',
-  'giu',
-);
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
-  const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
-    phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
+  const wishes = wishesOfMessage(text, sentence => splitLocalCreativeAssignmentSubmissionV1(sentence, hasDraftContext), (words, namesItsPlace) => namesItsPlace
+    ? readMarkRemovalRequest(words)?.supported === true || readSubjectBackgroundRequest(words, 'local') !== null || readCropIntentV1(words) !== null || readDenoiseIntentV1(words) !== null || canDraftCreativeAssignmentInRegionV1(splitLookPlacementV1(words)?.look ?? '')
+    : canDraftCreativeAssignmentInRegionV1(words));
+  if (wishes) return wishes;
+  const qualified = sayAmountOfEachV1(readEverydayWishesV1(text));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first, however it is spelled.
   const complains = (words: string) => readPhotoComplaint(repairAskSpellingV1(words).text) !== null;
@@ -2259,6 +2234,8 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
+  const sentences = sentencesOfMessage(text);
+  if (sentences.length > 1) return withoutPraiseV1(sentences.flatMap(sentence => splitCreativeAssignmentSubmissionV1(sentence, hasDraftContext)));
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
     || readCropIntentV1(text)
@@ -2606,7 +2583,8 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
-    const support = duplicate ? 'needs-clarification' : item.support;
+    // What must stay asks for nothing, so nobody is asked what it means.
+    const support = duplicate ? 'needs-clarification' : item.support === 'needs-clarification' && LEAVES_AS_IT_IS.test(item.wording) ? 'unsupported' : item.support;
     // “Fix” and “remove” can ask the same colour question before the person supplies an area.
     const answersColourQuestion = route === 'local' && autoCorrectionKind(item.wording) === 'colour';
     const previous = clauses.findIndex(clause =>

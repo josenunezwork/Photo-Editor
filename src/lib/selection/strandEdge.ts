@@ -7,8 +7,6 @@
 
 import { srgbToLinear } from '@/lib/color/color';
 
-import { keepStrands } from './softStrands';
-
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; /** The longer side of the photo, where this is only a part of one. */ readonly long?: number }
 
 /** The longer side, in pixels, at which a large photo is read. */
@@ -75,7 +73,9 @@ function carryOn(cells: Float32Array, size: number, w: number, h: number, passes
 }
 
 /** A cut-out's mask, 0 to 255, with the gaps open and the strands read, single hairs last; the same mask where there is nothing to gain. */
-export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
+export async function settleStrands(mask: Uint8Array, photo: Photo): Promise<Uint8Array> {
+  // Loaded with the first cut-out: Ask's workers hold this file and seldom cut anything out.
+  const { keepStrands } = await import('./softStrands');
   return keepStrands(openGaps(mask, photo), photo);
 }
 

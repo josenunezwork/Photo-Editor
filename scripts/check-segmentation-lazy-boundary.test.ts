@@ -38,7 +38,6 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   '../../src/lib/selection/subjectMask.ts',
   '../../src/lib/selection/strandEdge.ts',
-  '../../src/lib/selection/softStrands.ts',
   '../../src/lib/selection/subjectPhotoKey.ts',
   '../../src/lib/selection/preparedSubjectLook.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
@@ -57,6 +56,8 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts',
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
+  '../../src/ui/canvas/segmentation-lazy/fadeAroundThing.ts',
+  '../../src/lib/fill/softFade.ts',
   '../../src/ui/canvas/segmentation-lazy/thingAtClick.ts',
   '../../src/ui/canvas/segmentation-lazy/thingByFinder.ts',
   '../../src/ui/canvas/segmentation-lazy/thingInRing.ts',
@@ -69,7 +70,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
 ] as const;
 
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
-  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts', '/strandEdge.ts', '/softStrands.ts',
+  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts', '/strandEdge.ts',
   '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/contrastSubjectCutout.ts', '/busySceneCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
   '/maskSanity.ts', '/litBackdropCutout.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
   '/localObjectEvidence.ts', '/objectSegmentationRuntime.ts', '/objectSegmentationClient.ts', '/createLiteRtWorker.ts',
@@ -85,9 +86,6 @@ const WORKER_ONLY_SOURCES = [
   '../../src/lib/selection/areaMaskFeather.ts',
   '../../src/lib/selection/areaMaskWorkerClient.ts',
   '../../src/lib/selection/contactShadowRoi.ts',
-  '../../src/lib/selection/betweenCells.ts',
-  '../../src/lib/selection/groundAround.ts',
-  '../../src/lib/selection/piecesBeside.ts',
   '../../src/lib/marketplace/pointObjectParts.ts',
   '../../src/lib/automation/generalImage/perceptualBracket.ts',
 ];

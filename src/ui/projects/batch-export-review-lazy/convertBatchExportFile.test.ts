@@ -13,7 +13,7 @@ import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportLongEdgePreset } from '@/lib/library/batchExportSettings';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
 import { buildPng, pngChunk, type PngFixture } from '@/test/pngFixtures';
 
@@ -150,7 +150,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     const exported = await exportConfiguredProjectPhotoDetailed(linkedRef, 'product.png', {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', background: 'black',
     }, async () => source);
-    const decoded = await decodeRgba8Png(new Uint8Array(await exported!.file.arrayBuffer()));
+    const decoded = await decodePngPixels(new Uint8Array(await exported!.file.arrayBuffer()));
     expect(decoded.data).toEqual(new Uint8Array([0, 0, 0, 255, 12, 34, 56, 255]));
   });
 
@@ -174,7 +174,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     }, async () => source);
 
     expect(result).toMatchObject({ width: 64, height: 1 });
-    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    const decoded = await decodePngPixels(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded).toMatchObject({ width: 64, height: 1 });
     expect(Array.from(decoded.data.subarray(16, 20))).toEqual([188, 188, 188, 255]);
   });
@@ -200,7 +200,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     const result = await exportConfiguredProjectPhotoDetailed(ref, 'square.png', settings, async () => source);
 
     expect(result).toMatchObject({ width: 64, height: 64 });
-    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    const decoded = await decodePngPixels(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded).toMatchObject({ width: 64, height: 64 });
     const left = (64 - fitWidth) / 2;
     const top = (64 - fitHeight) / 2;
@@ -354,7 +354,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
       { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png' }, async () => source);
 
     expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.png', type: 'image/png' } });
-    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(pixels.data);
+    expect((await decodePngPixels(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(pixels.data);
   });
 
   it('reports a corrupt PNG in plain words, keeping the decode reason only as the cause', async () => {
@@ -383,7 +383,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
 
     expect(await result!.file.text()).not.toContain('Private product note');
     expect(await result!.file.text()).toContain('iCCP');
-    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(data);
+    expect((await decodePngPixels(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(data);
   });
 
   it('records measured pixel dimensions from passed-through PNG files rather than stale Library record dimensions', async () => {
@@ -459,7 +459,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
 
     expect(resolveSavedFile).not.toHaveBeenCalled();
     expect(result).toMatchObject({ width: saved.width, height: saved.height });
-    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    const decoded = await decodePngPixels(new Uint8Array(await result!.file.arrayBuffer()));
     expect(decoded.data).toEqual(saved.data);
   });
 

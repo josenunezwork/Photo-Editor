@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
@@ -41,12 +41,26 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
+  /** What Enter was pressed for while its preview was still on the way; a later change by hand takes the press back. */
+  const [awaited, setAwaited] = useState<string | null>(null);
+  const staged = JSON.stringify([view.kind, currentRadius, hair?.length]);
   // Enter applies only a staged refinement, through the Apply button's own guard; it never re-applies after an apply.
   const submit = () => {
-    if (view.applied || !view.ready || applyReasonId) return;
+    if (view.applied || !view.ready) return;
+    if (applyReasonId) {
+      if (!blocked && view.previewBusy) setAwaited(staged);
+      return;
+    }
     radiusInputRef.current?.blur();
     workflow.apply(view.token, view.decision);
   };
+  const latestSubmit = useRef(submit);
+  latestSubmit.current = submit;
+  useEffect(() => {
+    if (awaited === null || (view.previewBusy && awaited === staged)) return;
+    setAwaited(null);
+    if (awaited === staged) latestSubmit.current();
+  }, [awaited, staged, view.previewBusy]);
   // Applied is done: the new outline says so. It stays only to tell of a change that did not finish cleanly.
   const isDone = view.applied && view.message === refinementApplyOutcomeText(view.kind, currentRadius, 'published');
   const { close } = workflow;

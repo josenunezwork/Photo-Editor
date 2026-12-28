@@ -108,6 +108,8 @@ export interface OldPhoto {
   readonly corners: QuadCorners | null;
   readonly straight: Uint8Array | null;
   readonly faults: readonly RestoreFault[];
+  /** Whether something was seen that may be damage and may be the photo's own: then nobody can say that the photo needs no repair. */
+  readonly isDoubtful: boolean;
   readonly dust: readonly Patch[];
   readonly lines: readonly Patch[];
   /** Lines of a damaged print that may as well belong to the photo, mended over the others. */

@@ -599,10 +599,11 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it.each([
-    ['inside a marked area', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea],
-    ['inside a marked area, asked for an area again', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea],
-    ['on the whole photo', 'whole-photo' as const, false, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood],
-  ])('shows under a refusal %s exactly the examples its sentence names, as on-device chips', async (_name, scope, marked, text) => {
+    ['inside a marked area', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea, 'make this look expensive', 3],
+    ['inside a marked area, asked for an area again', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea, 'make this look expensive', 3],
+    ['on the whole photo', 'whole-photo' as const, false, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood, 'add steam rising from the cup', 0],
+    ['on the whole photo, about its light', 'whole-photo' as const, false, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood, 'it feels so gloomy in here', 1],
+  ])('offers under a refusal %s only on-device chips that have to do with the words', async (_name, scope, marked, text, words, count) => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
     act(() => useEditorStore.setState({ document: doc }));
@@ -612,12 +613,13 @@ describe('Ask controlled continuity and admission', () => {
     }
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props({ view: { ...view, currentDraft: null, refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: text() } },
-      messages: [{ id: 'm1', role: 'user', text: 'make this look expensive' } as AskMessage], onInput })} />);
-    const examples = creativeAssignmentRefusalExamplesV1(scope);
+      messages: [{ id: 'm1', role: 'user', text: words } as AskMessage], onInput })} />);
+    const examples = creativeAssignmentRefusalExamplesV1(scope, words);
+    expect(examples).toHaveLength(count);
     const chips = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-area-refusal-starters] button, [data-ask-refusal-starters] button, [data-ask-refusal-examples] button')];
     expect(chips.map(chip => chip.textContent)).toEqual(examples.map(example => example.label));
     expect(chips.every(chip => chip.dataset.askStarter === 'on-device')).toBe(true);
-    if (text() !== CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea) {
+    if (text() === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea) {
       const sentence = document.querySelector('[data-ask-reply="true"]')?.textContent ?? '';
       for (const example of examples) expect(sentence).toContain(`“${example.text}”`);
     }

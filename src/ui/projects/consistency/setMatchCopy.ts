@@ -29,8 +29,8 @@ export const SET_MATCH_COPY = {
   fewRead: (read: number, total: number) => `Only ${read} of ${countNoun(total, 'photo')} could be read, too few to compare. Nothing was changed.`,
   alike: 'These photos already look alike.',
   few: 'A set needs four photos or more. For fewer, name the one to follow: “match them to the first photo”.',
-  mixed: 'These photos stand on different backgrounds, so there is no one look to match. Name one photo to follow, or ask for “white background” first.',
-  mixedPattern: 'That photo has a busy background, so the others cannot follow it. Name one on a plain background.',
+  mixed: 'These photos stand on different backgrounds, so there is no one look to match. Name one to follow by its number, such as “match them to photo 3”, or ask for “white background” first.',
+  mixedPattern: 'That photo has a busy background, so the others cannot follow it. Name the number of one on a plain background.',
   noPattern: onlySoManyPhotosHere,
   failed: 'The photos could not be measured. Nothing was changed.',
 } as const;

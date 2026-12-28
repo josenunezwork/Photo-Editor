@@ -256,6 +256,7 @@ describe('the same words after Discard', () => {
 
   it.each([
     ['a question that is not about the photo', 'What is the weather today?', () => ASK_COPY.photoEditsOnly],
+    ['a question about what Ask can do', 'what can you do?', () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.askCapabilities],
     ['an order to show the original', 'show me the original', () => ASK_COPY.photoEditsOnly],
     ['an order to the app itself', 'delete this layer', () => ASK_COPY.photoEditsOnly],
     ['a repeat with no edit to repeat', 'do the same to the others', () => ASK_DOCUMENT_COPY.noEditToRepeat],
@@ -404,12 +405,27 @@ describe('a paid picture on offer', () => {
   });
 
   it.each([
-    ...['take the color out', 'make the red darker', 'put it in a folder'].map(words => [words, ASK_COPY.clarification(words)] as const),
+    ...['take the color out', 'put it in a folder'].map(words => [words, ASK_COPY.clarification(words)] as const),
+    // A place Ask cannot find by itself is marked by the person, with no paid picture in between.
+    ['make the red darker', `${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.dragOverPart('the red')}.`] as const,
     ...['do you delete my photos?', 'you removed the wrong lamp'].map(words => [words, ASK_COPY.photoEditsOnly] as const),
     ['delete this layer', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLayer] as const,
   ])('stays closed for "%s", which Ask answers for nothing', async (words, answer) => {
     await ask(words);
     expect(screen.getAllByText(answer)).not.toHaveLength(0);
+    expect(card()).toBeNull();
+    expect(mocks.goals).toEqual([]);
+  });
+
+  it('after closing a paid Send card with Back to Ask, the next plain wish runs on this device', async () => {
+    await ask('remove the lamp');
+    expect(card()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.backToAsk }));
+    await waitFor(() => expect(card()).toBeNull());
+    mocks.dispatch.mockClear();
+    type('make it brighter');
+    enter();
+    await waitFor(() => expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'make it brighter' })));
     expect(card()).toBeNull();
     expect(mocks.goals).toEqual([]);
   });

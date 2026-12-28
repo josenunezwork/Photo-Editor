@@ -542,7 +542,7 @@ export class PromptSegmentationRuntime {
       fillSmallHoles(merged, width, height);
       removeSmallIslands(merged, width, height);
       signal?.throwIfAborted();
-      const alpha = settleStrands(snapMaskEdge(merged, source.rgba, width, height), { width, height, data: source.rgba });
+      const alpha = await settleStrands(snapMaskEdge(merged, source.rgba, width, height), { width, height, data: source.rgba });
       return { width, height, alpha, tiles: tiles.length, accepted: answers.length, refineMs: this.now() - started };
     });
   }
