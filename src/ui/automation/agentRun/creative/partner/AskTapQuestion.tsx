@@ -7,6 +7,7 @@ import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
 import { armClickOnPhoto, MOST_OF_THE_PHOTO, shareOfPhoto, surfaceUnderClick, thingUnderClick, wholeToTakeOut } from './armClickOnPhoto';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { answerTapByWords, setTapLooks } from './askTapHears';
+import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 import { AskWaitingRow } from './AskWaitingRow';
 import { setAskAreaLitThing, useAskAreaThings, type AskAreaThing } from './area/askAreaThings';
 import type { AskTap, AskTapWish } from './useAskTap';
@@ -70,8 +71,10 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
       const own = search = new AbortController();
       setStage('looking');
       try {
-        const found = await thingUnderClick(port, document, point, own.signal), thing = found && shareOfPhoto(found) <= MOST_OF_THE_PHOTO ? found : undefined;
-        const place = thing ? takesOut ? wholeToTakeOut(document, thing) : Float32Array.from(thing.data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
+        const sure = !takesOut || await finderForTakingOut(own.signal);
+        if (own.signal.aborted) return;
+        const found = await thingUnderClick(port, document, point, own.signal), thing = found && shareOfPhoto(found) <= MOST_OF_THE_PHOTO && (sure || !guessRunsOn(found)) ? found : undefined;
+        const place = thing ? takesOut ? await wholeToTakeOut(port, document, thing, own.signal) : Float32Array.from(thing.data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
         if (own.signal.aborted) return;
         if (!place || useEditorStore.getState().document !== document || !tapRef.current.answer(place)) setStage('unclear');
       } catch {

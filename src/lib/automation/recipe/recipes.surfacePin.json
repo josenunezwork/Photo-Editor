@@ -15211,6 +15211,26 @@
             "name": "after"
           }
         ],
+        "editor.edit.move-a-thing": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "right",
+            "about": "pixels of the photo to move what is selected; below 0 it goes left",
+            "default": 0
+          },
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": -100000,
+            "name": "down",
+            "about": "pixels of the photo to move what is selected; below 0 it goes up",
+            "default": 0
+          }
+        ],
         "editor.image.quiet-a-thing": [
           {
             "kind": "number",
@@ -15470,10 +15490,6 @@
             "name": "words"
           },
           {
-            "kind": "color",
-            "name": "color"
-          },
-          {
             "kind": "enum",
             "name": "place",
             "options": [
@@ -15487,6 +15503,12 @@
               "bottom",
               "bottom-right"
             ]
+          },
+          {
+            "kind": "color",
+            "name": "color",
+            "about": "white or black, whichever shows up on the photo there, when left out",
+            "optional": true
           },
           {
             "integer": true,
@@ -15518,6 +15540,17 @@
               "Condensed",
               "Handwriting"
             ],
+            "optional": true
+          },
+          {
+            "kind": "enum",
+            "name": "bend",
+            "options": [
+              "arc",
+              "circle",
+              "wave"
+            ],
+            "about": "the words along a curve, round a circle or in a wave; straight when left out",
             "optional": true
           },
           {

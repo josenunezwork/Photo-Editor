@@ -101,6 +101,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
   // A chosen photo that left the project, or is outside the selection being checked, leaves nothing to match.
   const target = current.target.kind === 'photo' && check.phase === 'done' && !measured.has(current.target.refId) ? DEFAULT_CONSISTENCY_SETTINGS.target : current.target;
   const report = useMemo(() => consistencyReport(check.photos, { ...current, target }), [check.photos, current, target]);
+  const { backdropKind, backdrop, light } = report.normals, noSharedLook = target.kind === 'set' && report.score !== null && (backdropKind === null || backdropKind === 'plain') && !backdrop && light === null;
   const running = check.phase === 'running' || check.phase === 'idle' || settings === null;
   const failed = check.phase === 'failed';
   const openGroups = report.groups.filter(group => group.refIds.length > 0);
@@ -180,9 +181,9 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
             <PhotoArches done={check.done} total={check.total} />
             <p className="text-[12px] text-secondary">{COPY.measuringNote}</p>
           </div> : report.score === null ? <p className="text-[13px] text-secondary">{COPY.tooFew}</p> : <div role="status" data-consistency-score={report.score}>
-            <p className="text-[22px] font-semibold leading-7 tabular-nums text-primary">{report.score === 100 ? COPY.allMatch : COPY.score(report.score)}</p>
-            <p className="mt-0.5 text-[13px] text-secondary">{COPY.explain(report.matching, report.checked, target.kind)}
-              {!selectedOnly && before !== undefined && before !== report.score ? ' ' + COPY.before(before) : ''}</p>
+            <p className="text-[22px] font-semibold leading-7 tabular-nums text-primary">{noSharedLook ? COPY.noSharedLook : report.score === 100 ? COPY.allMatch : COPY.score(report.score)}</p>
+            <p className="mt-0.5 text-[13px] text-secondary">{noSharedLook ? COPY.noSharedLookHint : COPY.explain(report.matching, report.checked, target.kind)}
+              {!noSharedLook && !selectedOnly && before !== undefined && before !== report.score ? ' ' + COPY.before(before) : ''}</p>
           </div>}
           {!running && check.unreadable > 0 ? <p className="mt-1 text-[12px] text-secondary">{COPY.unreadable(check.unreadable)}</p> : null}
         </div>
@@ -217,7 +218,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.normalHeading(target.kind)}</h3>
           <Traits normals={report.normals} />
         </section> : null}
-        {!running && report.score !== null && !openGroups.length ? <DialogEmptyState icon={Check} message={COPY.allMatch} /> : null}
+        {!running && report.score !== null && !noSharedLook && !openGroups.length ? <DialogEmptyState icon={Check} message={COPY.allMatch} /> : null}
         {openGroups.length ? <ul className="divide-y divide-hairline border-t border-hairline">
           {openGroups.map(group => {
             const { kind, refIds } = group, title = COPY.groupTitle(kind, refIds.length, target.kind), fix = running ? null : fixFor(group);

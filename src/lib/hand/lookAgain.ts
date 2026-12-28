@@ -39,10 +39,14 @@ export function cellsOf(photo: HandPhoto, x0: number, y0: number, kx: number, ky
 
 const said = (stops: number): string => `${Math.abs(stops).toFixed(1)} stops ${stops < 0 ? 'darker' : 'lighter'}`;
 
+const NOT_MEASURED: ReadonlySet<HandStroke['tool']> = new Set(['select', 'paint', 'push', 'blur', 'sharpen', 'smudge']);
+/** Whether `lookAgain` measures strokes of this kind. Of the others its silence says nothing. */
+export const isMeasured = (stroke: HandStroke): boolean => !stroke.exact && !stroke.drawn && !NOT_MEASURED.has(stroke.tool);
+
 /** Facts about one stroke, for the one who planned it. Empty when nothing is to be said against it. */
 export function lookAgain(before: HandPhoto, after: HandPhoto, stroke: HandStroke, work: HandWork): readonly string[] {
   const { tool } = stroke, { patch } = work;
-  if (!patch || stroke.exact || stroke.drawn || tool === 'select' || tool === 'paint' || tool === 'push' || tool === 'blur' || tool === 'sharpen' || tool === 'smudge') return [];
+  if (!patch || !isMeasured(stroke)) return [];
   const { rect: box } = patch, rect = rectAround([{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }], AROUND * Math.max(box.w, box.h) + 12, before);
   if (!rect) return [];
   const cell = Math.max(1, Math.max(rect.w, rect.h) / CELLS), w = Math.max(6, Math.round(rect.w / cell)), h = Math.max(6, Math.round(rect.h / cell)), n = w * h, kx = rect.w / w, ky = rect.h / h;

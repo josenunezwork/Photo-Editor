@@ -13,7 +13,7 @@ import type { DropdownItem } from '@/ui/primitives/Dropdown';
 export function layerValueCommand(
   name: LayerCommandName,
   open: () => void,
-  actions?: Pick<CanvasActions, 'hasInlineTextDraft'> | null,
+  actions?: Pick<CanvasActions, 'hasInlineTextDraft' | 'smallPhotoSource'> | null,
 ): (parameters?: unknown) => unknown {
   return commandWithValues(() => { open(); }, (parameters) => {
     const { document } = useEditorStore.getState();

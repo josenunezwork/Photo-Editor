@@ -487,6 +487,10 @@ const STRAY_SOURCE_HOMES = [
   ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
   ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
+  ['agent-ask-surfaces', 'src/ui/automation/agentRun/creative/partner/askTapHears.ts'],
+  ['project-method', 'src/lib/library/shownOutlineStore.ts'],
+  ['local-segmentation', 'src/lib/fill/softFade.ts'],
+  ['local-segmentation', 'src/ui/canvas/segmentation-lazy/fadeAroundThing.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingAtClick.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingByFinder.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/thingInRing.ts'],
@@ -505,6 +509,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
   ['menu-rare-mask-pieces', 'src/lib/segmentation/promptObjectModelChoice.ts'],
   ['menu-rare-mask-pieces', 'src/lib/selection/headStartChoice.ts'],
+  ['menu-rare-mask-pieces', 'src/lib/automation/core/upscaleLimits.ts'],
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['menu-rare-photo-measurements', 'src/lib/color/toneCurveEnds.ts'],

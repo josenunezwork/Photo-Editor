@@ -5,7 +5,8 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
-import { armClickOnPhoto, MOST_OF_THE_PHOTO, RIM, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
+import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, RIM, shareOfPhoto, thingUnderClick } from './armClickOnPhoto';
+import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 
 /** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
 export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused';
@@ -37,16 +38,20 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
     const own = search = new AbortController();
     try {
       onStage('looking');
+      const sure = await finderForTakingOut(own.signal);
+      if (own.signal.aborted) return;
       const thing = await thingUnderClick(port, document, point, own.signal);
       if (own.signal.aborted) return;
       if (useEditorStore.getState().document !== document) { onStage('aim'); return; }
       const { height, width } = document, reach = Math.max(width, height) * SPOT;
       const found = thing ?? (before ? rasterizeEllipse({ x: point.x - reach, y: point.y - reach, w: reach * 2, h: reach * 2 }, { width, height }) : null);
-      if (!found || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
+      if (!found || (!sure && guessRunsOn(found)) || shareOfPhoto(found) > (before ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
       onStage('filling');
       choosePhotoLayer();
       const rim = growSelectionRound(found, Math.max(2, Math.round(Math.max(document.width, document.height) * RIM)));
-      const place = (before && combineSelectionsOwned(before, rim, 'add', document.width, document.height)) ?? rim;
+      const faded = await fadeAround(port, document, rim, own.signal);
+      if (own.signal.aborted) return;
+      const place = (before && combineSelectionsOwned(before, faded, 'add', document.width, document.height)) ?? faded;
       const last = newest();
       await actions.contentAwareFill({ clicked: place, signal: own.signal }).catch(() => undefined);
       const step = newest();
