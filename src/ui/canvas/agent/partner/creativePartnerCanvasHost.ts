@@ -2460,11 +2460,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
       canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
       lastLook: async (...input) => (await import('@/ui/canvas/segmentation-lazy/askCutoutFinish')).finishAskCutout(...input),
-      strands: async (source, alpha, person, signal) => {
+      strands: async (source, alpha, hair, signal) => {
         const env = activeSubjectEnv(source.identity);
         const photo = await env?.renderer.captureCompositeSampleAsync?.(creativePartnerDocumentWithoutSelectionV1(env.document), Math.max(source.width, source.height), signal);
         ports.markDirty();
-        return photo?.width === source.width && photo.height === source.height ? (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runStrandsWorker(alpha, photo, person, signal) : null;
+        return photo?.width === source.width && photo.height === source.height ? (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).runStrandsWorker(alpha, photo, hair, signal) : null;
       },
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });

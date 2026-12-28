@@ -267,9 +267,9 @@ async function runEdge({ id, job }: Extract<SubjectCutoutWorkerRequest, { kind: 
 }
 
 /** A cut-out's mask with its single strands (`keepStrands`). */
-async function runStrands({ id, mask, person, photo }: Extract<SubjectCutoutWorkerRequest, { kind: 'strands' }>): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+async function runStrands({ hair, id, mask, photo }: Extract<SubjectCutoutWorkerRequest, { kind: 'strands' }>): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
   try {
-    const { keepStrands } = await import('@/lib/selection/softStrands'), kept = keepStrands(mask, photo, person);
+    const { keepStrands } = await import('@/lib/selection/softStrands'), kept = keepStrands(mask, photo, hair);
     return { response: { id, ok: true, kind: 'strands', mask: kept }, transfer: kept.buffer instanceof ArrayBuffer ? [kept.buffer] : [] };
   } catch (error) {
     return { response: { id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }, transfer: [] };

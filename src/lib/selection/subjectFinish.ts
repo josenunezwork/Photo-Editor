@@ -1,3 +1,4 @@
+import type { HairMap } from './hairMap';
 import { fitDarkOutline, outlineLiesInTheDark } from './darkOutline';
 import { findSubjectAcrossSurfaces } from './subjectAcrossSurfaces';
 import { between } from './betweenCells';
@@ -29,6 +30,8 @@ export interface FoundSubject {
   readonly byContrast?: boolean;
   /** A face was seen in it, or something the finder took for one. */
   readonly person?: boolean;
+  /** Where the look that saw the face saw hair. */
+  readonly hair?: HairMap | null;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
   /** Asked: only a pale product on pale paper is looked for, for Ask. Answered: that is how it was told. */
@@ -149,7 +152,7 @@ export async function finishFoundSubject(
     if (inTheDark) return result;
   }
   if (found?.person && result === found) {
-    if (!found.unsure) return { ...found, alpha: await withHair(found.alpha, width, height, small, full) };
+    if (!found.unsure) return { ...found, alpha: await withHair(found, found.alpha, width, height, small, full) };
     const person = completePerson(found.alpha, width, height, small);
     const anew = person && await atFullSize(person.seed, person.width, person.height);
     let alpha = found.alpha;
@@ -164,7 +167,7 @@ export async function finishFoundSubject(
     // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
     const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
     const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
-    return { ...(read || alpha !== found.alpha ? {} : found), alpha: await withHair(!read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), width, height, small, full), unsure: true };
+    return { ...(read || alpha !== found.alpha ? {} : found), alpha: await withHair(found, !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), width, height, small, full), unsure: true };
   }
   if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
@@ -206,9 +209,9 @@ export async function finishFoundSubject(
 }
 
 /** A person's outline with the single hairs that stand out from it. */
-async function withHair(alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
+async function withHair({ hair }: FoundSubject, alpha: Uint8Array, width: number, height: number, small: Photo, full: SubjectFinishPorts['full']): Promise<Uint8Array> {
   const photo = small.width === width && small.height === height ? small : await full();
-  return photo?.width === width && photo.height === height ? (await import('./softStrands')).keepStrands(alpha, photo, true) : alpha;
+  return photo?.width === width && photo.height === height ? (await import('./softStrands')).keepStrands(alpha, photo, hair) : alpha;
 }
 
 /** An answer with the old backdrop out of its openings and its edge drawn from the photo at its own size; null where that cannot be read. */

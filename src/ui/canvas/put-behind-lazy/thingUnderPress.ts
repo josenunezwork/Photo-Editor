@@ -116,11 +116,11 @@ export async function thingUnderPress(
   options: { readonly guess?: boolean; readonly onCoarse?: (thing: CoarseThing) => void; readonly onDownload?: (progress: FinderDownload) => void } = {},
   picture: PressedPicture = pictureWithout(document, layerId, renderer),
 ): Promise<ThingUnderPress> {
-  const { finder, isPerson, thing } = await thingInPicture(picture, point, signal, options);
+  const { finder, hair, isPerson, thing } = await thingInPicture(picture, point, signal, options);
   if (!thing) return { inFront: null, finder };
   const photo = await picture.readAsync(Math.max(document.width, document.height), signal);
   signal.throwIfAborted();
   if (!photo) throw new Error('photo-unread');
   // The thing may be kept for the next press; the worker takes what it is given.
-  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE, person: isPerson }, signal), finder };
+  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE, hair }, signal), finder };
 }

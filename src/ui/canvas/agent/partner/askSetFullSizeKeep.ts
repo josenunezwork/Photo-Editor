@@ -15,6 +15,7 @@ import {
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
+import type { HairMap } from '@/lib/selection/hairMap';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { hasSetGeometry, withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -46,6 +47,8 @@ export interface AskSetWorkingCutoutSeed {
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
   readonly hasFace: boolean;
+  /** Where the look that saw the face saw hair. */
+  readonly hair?: HairMap | null;
   /** The face check could not run: `hasFace` false does not mean there is nobody. */
   readonly faceUnchecked?: boolean;
   /** `litBackdropCutout` ran and kept enclosed areas, so the release never opens them. */
@@ -208,9 +211,9 @@ async function computeFullSizeBackgroundFillRgba(
     releaseBackdropInMatte(width, height, fullRgba, fullAlpha, openings);
   }
   // Single hairs are finer than the working matte: they are read from the photo at its own size.
-  if (cutout.hasFace && !cutout.sourceAlphaCutout) {
+  if (cutout.hasFace && cutout.hair && !cutout.sourceAlphaCutout) {
     const { runStrandsWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
-    fullAlpha = await runStrandsWorker(fullAlpha, { width, height, data: fullRgba.slice() }, true, new AbortController().signal).catch(() => null) ?? fullAlpha;
+    fullAlpha = await runStrandsWorker(fullAlpha, { width, height, data: fullRgba.slice() }, cutout.hair, new AbortController().signal).catch(() => null) ?? fullAlpha;
   }
   if (shadowWorking) {
     const shadowFull = upsampleAlpha8Bilinear(

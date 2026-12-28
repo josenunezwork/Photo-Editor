@@ -1,8 +1,9 @@
 import type { LocalSegmentationPreprocessV1 } from '@/lib/automation/spatial/localSegmentation';
+import { hairMapOf, type HairMap } from '@/lib/selection/hairMap';
 
 /** Class 3 of bundled `selfie_multiclass_256x256.tflite` is `face-skin` (`1 << 3`). */
 export const LOCAL_SEGMENTATION_FACE_SKIN_CLASS_MASK = 0b001000;
-const SUBJECT_CLASS_MASK = 0b111110;
+const SUBJECT_CLASS_MASK = 0b111110, HAIR_CLASS_MASK = 0b000010;
 const MODEL_EDGE = 256;
 const MODEL_CELLS = MODEL_EDGE * MODEL_EDGE;
 
@@ -10,6 +11,8 @@ export interface FaceConfidenceGridV1 {
   readonly grid: Float32Array;
   readonly preprocess: LocalSegmentationPreprocessV1;
   readonly portraitEvidence?: boolean;
+  /** Where the same look saw hair, over the photo without the padding. */
+  readonly hair?: HairMap | null;
 }
 
 function classProbability(logits: ArrayLike<number>, offset: number, mask: number): number {
@@ -231,7 +234,12 @@ export function deriveFaceConfidenceGridFromLogitsV1(
     field[i] = v <= 0.015 ? 0 : v >= 0.995 ? 1 : v;
   }
 
-  return Object.freeze({ grid: field, preprocess, portraitEvidence });
+  const w = x1 - x0, h = y1 - y0, hair = new Float32Array(w * h), other = new Float32Array(w * h);
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
+    const idx = (y + y0) * MODEL_EDGE + x + x0;
+    hair[i] = classProbability(logits, idx * 6, HAIR_CLASS_MASK); other[i] = Math.max(0, subjectProb[idx]! - hair[i]!);
+  }
+  return Object.freeze({ grid: field, preprocess, portraitEvidence, hair: hairMapOf(hair, other, w, h) });
 }
 
 /** Bilinearly upsamples a 256×256 feathered face confidence grid to an arbitrary document or working size. */

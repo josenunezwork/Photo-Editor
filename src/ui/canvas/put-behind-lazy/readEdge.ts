@@ -6,7 +6,7 @@ import { edgeFromPhoto, type EdgeToRead } from './inFrontEdge';
 /** `edgeFromPhoto` in a worker of its own, which ends with the answer or with `signal`. Takes the mask and the photo's pixels away from the caller. */
 export async function readEdge(edge: EdgeToRead, signal: AbortSignal): Promise<Float32Array> {
   signal.throwIfAborted();
-  if (typeof Worker === 'undefined') return edgeFromPhoto(edge.mask, edge.photo, edge.letters, signal, edge.person);
+  if (typeof Worker === 'undefined') return edgeFromPhoto(edge.mask, edge.photo, edge.letters, signal, edge.hair);
   const worker = new OtherPhotoWorker();
   try {
     return await new Promise<Float32Array>((resolve, reject) => {
