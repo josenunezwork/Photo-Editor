@@ -117,6 +117,9 @@ describe('what a person says is wrong is measured on the photo', () => {
     const after = (v: number) => [...applyOperationsPreviewRgba(new Uint8Array([...seen(v), 255]), 1, 1, colourCastOperations(stats, 'blue'))].slice(0, 3), paper = after(254), gray = after(110);
     expect(Math.max(...paper) - Math.min(...paper), paper.join()).toBeLessThan(20);
     expect(Math.max(...gray) - Math.min(...gray), gray.join()).toBeLessThan(14);
+    // A pale blue sky has its blue cut off too, but was never white: there all of the shade goes.
+    for (let at = 0; at < data.length; at += 4) if (data[at + 1]! >= 250) data.set([190, 225, 255], at);
+    expect(withExposureEvidence(analysePhotoStatistics(data, undefined, size), data, undefined, size)!.faultEvidence).toMatchObject({ paperShare: 0 });
   });
 
   it('takes haze with a color of its own off each channel, so that black, gray and white lose the color', () => {

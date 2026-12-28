@@ -27,7 +27,7 @@ const LIGHTEST_HEARD = 0.75, LIGHTEST_HEARD_GREEN = 0.9;
 export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly [red: number, blue: number] | null {
   const read = lightOfThings(stats, cast), veil = stats.coloredVeil;
   if (!read) return null;
-  if (!veil) return withCutOffWhite(read, cast, stats.faultEvidence?.cutOffShare ?? 0);
+  if (!veil) return withCutOffWhite(read, cast, stats.faultEvidence?.paperShare ?? 0);
   // The haze hangs in the same light, and nothing in it is painted.
   const [r, b] = LINE[cast], length = r * r + b * b, things = (Math.log(read[0]) * r + Math.log(read[1]) * b) / length;
   const haze = Math.max(0, (odds(veil[0]) - odds(veil[1])) * r + (odds(veil[2]) - odds(veil[1])) * b) / length / GAMMA, much = things * (1 - HAZE_HEARD) + haze * HAZE_HEARD;
@@ -35,10 +35,10 @@ export function colorOfLight(stats: PhotoStatistics, cast: LightCast): readonly 
 }
 /**
  * White paper in blue light has its blue cut off: it is less blue than the light, and all of the correction would turn it yellow.
- * The more of a photo is so, the less of that channel goes, down to half. In a lamp's light the same is true of red.
+ * The more of a photo is such paper, the less of that channel goes, down to half. In a lamp's light the same is true of red.
  */
-function withCutOffWhite([red, blue]: Light, cast: LightCast, cutOff: number): Light {
-  const part = 1 - 0.5 * Math.min(1, cutOff / 0.3);
+function withCutOffWhite([red, blue]: Light, cast: LightCast, paper: number): Light {
+  const part = 1 - 0.5 * Math.min(1, paper / 0.3);
   return cast === 'blue' ? [red, blue ** part] : cast === 'yellow' ? [red ** part, blue] : [red, blue];
 }
 /** Each channel is stretched once its own veil is off, the more the more it loses. */
