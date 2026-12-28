@@ -24,6 +24,12 @@ export function sessionCropRatio(preset: CropAspectRatioPreset, document: { widt
   return ratio && session.flipped ? 1 / ratio : ratio;
 }
 
+/**
+ * Whether a print found on a scan is framed in its own shape: "Original", which nobody has to choose, is that of the
+ * scanner's glass and would cut the print's sides off.
+ */
+export const printKeepsItsShape = (preset: CropAspectRatioPreset): boolean => preset === 'original' && !useCropSession.getState().custom;
+
 /** The ratio the box is locked to, the way round it is now ("5:4"), or null in Free. */
 export function lockedCropRatioName(
   session: { custom: boolean; width: number; height: number; flipped: boolean }, preset: CropAspectRatioPreset,

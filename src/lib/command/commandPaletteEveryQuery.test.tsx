@@ -137,6 +137,15 @@ describe('sixty things a person types into Search Commands', () => {
     }
   });
 
+  it('takes "less faded" for a print to restore, a shiny face for one to touch up, and what is private for something to hide', () => {
+    const first = (query: string) => named(rows(query)[0]!.command);
+    expect(['make it look less faded', 'the photo is faded'].map(first)).toEqual(Array(2).fill('Image > Restore Old Photo'));
+    expect(first('faded')).toBe('Look Presets > Apply Matte Fade Look');
+    expect(['take away the shine on her forehead', 'the skin is shiny'].map(first)).toEqual(Array(2).fill('Filter > Touch Up Portrait'));
+    expect(['hide what is private', 'hide my address', 'cover up private things'].map(first)).toEqual(Array(3).fill('Edit > Hide Private Details'));
+    expect(first('hide the lamp')).toBe('Tools > Healing Brush');
+  });
+
   it('reads Spanish where nothing answers in English, and leaves what is typed in English alone', () => {
     const first = (query: string) => named(rows(query)[0]!.command);
     expect(['¿quitar el fondo?', 'añadir máscara', 'mas brillo', 'blanco y negro'].map(first)).toEqual([
