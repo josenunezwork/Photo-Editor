@@ -31,6 +31,8 @@ interface RecoveryCopyPorts {
   readonly lastViewportActivityAtRef: { readonly current: number };
   readonly syncLiveDocumentTab: (tabId: string) => void;
   readonly refreshPagedTabBytes: () => Promise<void>;
+  /** All of this photo is read and its copy may land: whatever the context would resume from must not be older than it. */
+  readonly onWrite: (document: Document) => void;
   readonly onTabsSaved: (tabIds: string[]) => void;
   readonly showToast: ShowNotification;
 }
@@ -67,6 +69,7 @@ export function useRecoveryCopies(ports: RecoveryCopyPorts) {
           onTabSaved: (tabId) => { saved.push(tabId); },
           onTabStored: (tabId) => { stored.add(tabId); },
           mustGiveWay: () => tabTransitionRef.current,
+          onWrite: port.onWrite,
           isBeingEdited: (tabId) => tabId === activeDocumentTabIdRef.current && port.editIsHeld(),
           takePicture: async (tab, document) => (await import('@/ui/canvas/snapshot/recoveryPicture')).takeRecoveryPicture(compositor, tab, document),
           prepareDocument: async (document) => {

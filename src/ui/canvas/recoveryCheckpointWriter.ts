@@ -35,6 +35,8 @@ type Pixels = Pick<
   readonly onTabSaved?: (tabId: string) => void;
   /** A copy landed, perhaps of a moment before the photo's latest change. */
   readonly onTabStored?: (tabId: string) => void;
+  /** All of this photo is read, so its copy may land whatever happens to the display. */
+  readonly onWrite?: (document: Document) => void;
   /** The tab's photo as a small stored picture; asked for once its pixels are safely written. */
   readonly takePicture?: (tab: DocumentTabSession, document: Document) => Promise<string | null>;
   /** True once a person goes to another photo, who then waits for the renderer: the write lets it go after the layer it reads, and goes on later. */
@@ -46,8 +48,19 @@ type Pixels = Pick<
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
 
+const rendererMarks = new WeakMap<object, string>();
+let renderers = 0;
+
+/** A renderer made after a lost display counts its pixel states from the start again, so each state is named with its renderer. */
+function rendererMark(compositor: Compositor): string {
+  const mark = rendererMarks.get(compositor) ?? `${renderers += 1}/`;
+  rendererMarks.set(compositor, mark);
+  return mark;
+}
+
 /** How a checkpoint reads one renderer. */
 export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMasks'> {
+  const mark = rendererMark(compositor), marked = (state: string | null) => state === null ? null : mark + state;
   return {
     readLayerPixels: layer => compositor.readLayerPixelsSrgbAsync(layer),
     readLayerPixelsRegion: (layer, rect) => compositor.readLayerRegionPixelsSrgbAsync(layer, rect),
@@ -56,9 +69,9 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
       return half && { width: half.width * 2, height: half.height, data: new Uint8Array(half.data.buffer, half.data.byteOffset, half.data.byteLength) };
     } } satisfies Pick<Pixels, 'readLayerDeepPixels'> : {}),
     readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
-    readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
-    readLayerDirtyRect: (layer, previousRevision) => compositor.getLayerDirtyRectSince(layer.id, previousRevision),
-    readMaskPixelRevision: layer => compositor.getMaskPixelRevisionToken(layer.id),
+    readLayerPixelRevision: layer => marked(compositor.getLayerPixelRevisionToken(layer.id)),
+    readLayerDirtyRect: (layer, previousRevision) => previousRevision.startsWith(mark) ? compositor.getLayerDirtyRectSince(layer.id, previousRevision.slice(mark.length)) : null,
+    readMaskPixelRevision: layer => marked(compositor.getMaskPixelRevisionToken(layer.id)),
     readMaskGeometry: layer => compositor.maskGeometryToken(layer.id),
     masks: compositor,
     transferReadbackBuffers: true,
@@ -91,7 +104,7 @@ function isQuotaError(error: unknown): boolean {
 }
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isBeingEdited, masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, takePicture, ...pixels }: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isBeingEdited, masks, mustGiveWay, onLostMasks, onTabSaved: _onTabSaved, onTabStored, onWrite, takePicture, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -135,7 +148,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { isB
       if (current()) onLostMasks(stored);
       const result = await saveTiledRecoverySession({
         document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: () => current() && !isBeingEdited?.(tab.id), isStillWanted, tabId: tab.id,
-        mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: () => { void letGo(); },
+        mayReadNextLayer: () => !(gaveWay ||= mustGiveWay?.() === true), onPixelsRead: (whole) => { if (whole) onWrite?.(document); void letGo(); },
         viewport: viewportToSave(session), projectLink, ...storedAdjustmentAreas(stored.document), ...reads,
       });
       if (result.status === 'superseded' && gaveWay && current() && tries < MOST_TRIES) continue;

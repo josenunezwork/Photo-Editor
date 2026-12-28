@@ -4809,6 +4809,8 @@ export function CanvasView() {
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
     editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
+    onWrite: (document) => { if (!resourceCheckpointRef.current?.tabs.some((tab) => tab.session?.document === document)) resourceCheckpointRef.current = null; },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
@@ -4939,9 +4941,6 @@ export function CanvasView() {
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
-    // The stored copy is about to be newer than a checkpoint of earlier edits. Resuming that one after a display loss
-    // would let the next autosave overwrite or clear the newer copy, so it goes, whatever stopped the capture.
-    if (resourceCheckpointRef.current?.signature !== signatureAtStart) resourceCheckpointRef.current = null;
     return writeCopies();
   }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
 
