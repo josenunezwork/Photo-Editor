@@ -166,7 +166,7 @@ describe('the object selector client', () => {
     expect(sent.filter(message => message.kind === 'source').map(message => message.kind === 'source' && message.frame?.width)).toEqual([8]);
     // A reader that throws answers null: the click still gets its mask from the encoded frame.
     const failing = vi.fn(() => { throw new Error('no pixels'); });
-    expect((await client.select({ sampleKey: 'photo-b', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source: failing })).ok).toBe(true);
+    expect((await client.select({ sampleKey: 'photo-b', frame: () => ({ ...frame(), rgba: new Uint8Array(32).fill(91) }), points: [{ x: 5, y: 5 }], mode: 'click', output, source: failing })).ok).toBe(true);
     expect(failing).toHaveBeenCalledOnce();
     expect(counts.encodes).toBe(4);
   });

@@ -9,6 +9,8 @@ import type { MoveCase, MoveThingKind } from './moveCases';
 import { makeSignCutout, ramp, randomFrom, SCENE_THINGS, type SceneThingSpec } from './sceneThings';
 
 const LARGE_PIXELS = 24_000_000;
+/** How far a long shade reaches from the middle of the thing's base, in widths of the thing. */
+const LONG_REACH = 2.4;
 
 export interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 export interface Cutout {
@@ -338,7 +340,7 @@ function placementOf(cutout: Cutout, width: number, height: number, cx: number, 
   const w = cutout.width * by, h = cutout.height * by;
   const left = cx - w / 2, top = cy - h / 2;
   const reachX = one.mount === 'stand'
-    ? (one.light === 'side' ? w * 1.15 : w * 0.72)
+    ? (one.long ? w * LONG_REACH : one.light === 'side' ? w * 1.15 : w * 0.72)
     : Math.max(w * 0.25, Math.max(w, h) * 0.20);
   const reachUp = one.mount === 'hang' ? Math.max(h * 0.15, Math.max(w, h) * 0.14) : 4;
   const reachDown = one.mount === 'stand'
@@ -414,7 +416,12 @@ function paintPlacement(
         const u2 = (x - baseMid) / baseHalf;
         const v2 = (y - foot) / Math.max(3, h * 0.028);
         const contact = 0.58 * ramp(1 - Math.hypot(u2, v2));
-        if (one.light === 'side') {
+        if (one.long) {
+          // Along the shade 0 at the base and 1 at its end: it climbs a little, widens and grows weaker.
+          const s1 = ((x - baseMid) * one.lightDir) / (w * LONG_REACH), out = Math.max(0, s1);
+          const v1 = (y - (foot - h * 0.12 * out)) / (h * (0.055 + 0.15 * out) + w * 0.03);
+          dark = Math.max(contact, 0.46 * ramp((s1 + 0.16) / 0.16) * ramp(1 - out) * ramp(1.15 - Math.abs(v1)));
+        } else if (one.light === 'side') {
           const u1 = (x - (baseMid + one.lightDir * w * 0.34)) / (w * 0.66);
           const v1 = (y - foot) / (h * 0.10 + w * 0.045);
           dark = Math.max(contact, 0.40 * ramp(1.04 - Math.hypot(u1, v1)));

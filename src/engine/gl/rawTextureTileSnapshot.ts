@@ -44,6 +44,7 @@ export {
   type RawTextureTileStorage,
   type StrokeCoverageReader,
 } from './rasterTileRects';
+import { isStillThere, rememberedParameter } from './rememberedGlState';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Tile geometry                               — Re-exported from `rasterTileRects.ts`, the start-up half.
@@ -205,7 +206,7 @@ function renderHalfPackedPairToAtlas(
   const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
   const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
   const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-  const prevScissorBox = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const prevScissorBox = rememberedParameter(gl, gl.SCISSOR_BOX) as Int32Array;
   const prevScissor = gl.isEnabled(gl.SCISSOR_TEST);
   const prevBlend = gl.isEnabled(gl.BLEND);
   try {
@@ -360,7 +361,8 @@ function acquireTileAtlas(
   if (canCache) {
     const existing = cachedTileAtlases.get(gl);
     if (existing) {
-      const valid = gl.isTexture(existing.texture) && gl.isFramebuffer(existing.framebuffer);
+      const valid = isStillThere(gl, existing.texture, () => gl.isTexture(existing.texture))
+        && isStillThere(gl, existing.framebuffer, () => gl.isFramebuffer(existing.framebuffer));
       if (
         valid
         && existing.internalFormat === texture.internalFormat
@@ -678,7 +680,7 @@ export function captureRawTextureTilePair(
   const sourceFramebuffer = gl.createFramebuffer();
   if (!sourceFramebuffer) throw new Error('Unable to create a framebuffer for raster tile history.');
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const prevActive = maybeGl.ACTIVE_TEXTURE !== undefined ? (gl.getParameter(maybeGl.ACTIVE_TEXTURE) as number) : null;
   if (maybeGl.TEXTURE0 !== undefined && typeof maybeGl.activeTexture === 'function') {
     gl.activeTexture(maybeGl.TEXTURE0);
@@ -980,7 +982,7 @@ export function beginAsyncRawTextureTilePairCapture(
   }
 
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const previousPackBuffer = maybeGl.PIXEL_PACK_BUFFER_BINDING !== undefined
     ? (gl.getParameter(maybeGl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null)
     : null;
@@ -1104,7 +1106,7 @@ function beginAsyncRgba8TilePairCapture(
   if (totalBytes > MAX_COALESCED_TILE_READBACK_BYTES) return null;
 
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
   let framebuffer: WebGLFramebuffer | null = null;
   let pbo: WebGLBuffer | null = null;
@@ -1202,7 +1204,7 @@ export function captureRawTextureTiles(
   const baseStorage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
   const maybeGl = gl as Partial<WebGL2RenderingContext>;
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const prevActive = maybeGl.ACTIVE_TEXTURE !== undefined ? (gl.getParameter(maybeGl.ACTIVE_TEXTURE) as number) : null;
   if (maybeGl.TEXTURE0 !== undefined && typeof maybeGl.activeTexture === 'function') {
     gl.activeTexture(maybeGl.TEXTURE0);
@@ -1381,7 +1383,7 @@ export async function captureRawTextureTileAsync(
   const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
   const fields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_ROWS, gl.PACK_SKIP_PIXELS];
-  const previousPack = fields.map(field => gl.getParameter(field) as number);
+  const previousPack = fields.map(field => rememberedParameter(gl, field) as number);
   const framebuffer = gl.createFramebuffer();
   const buffer = gl.createBuffer();
   let sync: WebGLSync | null = null;

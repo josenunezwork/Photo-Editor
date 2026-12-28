@@ -42,6 +42,7 @@ export interface PhotoStatistics {
   readonly meanChroma?: number;
   readonly safeHighlightByte?: number;
   readonly safeRedHighlightByte?: number;
+  readonly safeGreenHighlightByte?: number;
   readonly safeBlueHighlightByte?: number;
   readonly safeShadowByte?: number;
   readonly safeBlueShadowByte?: number;
@@ -203,7 +204,7 @@ export function analysePhotoStatistics(
   const neutralTiles = hasBorder ? Array.from({ length: 16 }, () => ({ pixels: 0, count: 0, r: 0, g: 0, b: 0 })) : null;
   const luminance = new Uint32Array(4096), nonBackdropLuminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
   const maxNonClipped = new Uint32Array(256), minNonClipped = new Uint32Array(256);
-  const redNonClipped = new Uint32Array(256), blueNonClipped = new Uint32Array(256), blueShadowNonClipped = new Uint32Array(256);
+  const redNonClipped = new Uint32Array(256), greenNonClipped = new Uint32Array(256), blueNonClipped = new Uint32Array(256), blueShadowNonClipped = new Uint32Array(256);
   const vibranceCeilings: number[] = [], vibranceFloorCeilings: number[] = [];
   const colorCounts = [0, 0, 0, 0, 0, 0];
   let sampleCount = 0, nonBackdropCount = 0, colourful = 0, nearWhiteNeutral = 0, darkCount = 0, chromaSum = 0, gamutEdgeShadowCount = 0;
@@ -236,6 +237,7 @@ export function analysePhotoStatistics(
     if (b > 0 && b < posMin) posMin = b;
     if (posMin < 256) minNonClipped[posMin]!++;
     if (r < 255) redNonClipped[r]!++;
+    if (g < 255) greenNonClipped[g]!++;
     if (b < 255) blueNonClipped[b]!++;
     if (b > 0) blueShadowNonClipped[b]!++;
     const pr = r / 255, pg = g / 255, pb = b / 255;
@@ -345,6 +347,7 @@ export function analysePhotoStatistics(
     meanChroma: chromaSum / sampleCount,
     safeHighlightByte: safeByte(maxNonClipped, dualTail, true),
     safeRedHighlightByte: safeByte(redNonClipped, singleTail, true),
+    safeGreenHighlightByte: safeByte(greenNonClipped, singleTail, true),
     safeBlueHighlightByte: safeByte(blueNonClipped, singleTail, true),
     safeShadowByte: safeByte(minNonClipped, dualTail, false),
     safeBlueShadowByte: safeByte(blueShadowNonClipped, singleTail, false),

@@ -72,6 +72,8 @@ export interface AskWorkspaceFrameProps {
   readonly taskWorkspaceActive?: boolean;
   /** The Ask experience can share editor chords when it has no preview or set under review. */
   readonly shareDocumentShortcuts?: boolean;
+  /** Redo stays reachable through the global keymap even while an unchanged Ask draft stands open. */
+  readonly shareRedoShortcut?: boolean;
   /** Ask's review keys. React bubbles them here from the draft bar too, which is portalled over the photo. */
   readonly onKeyDown?: KeyboardEventHandler<HTMLElement>;
   readonly onKeyUp?: KeyboardEventHandler<HTMLElement>;
@@ -109,12 +111,13 @@ export interface AskWorkspaceFrameProps {
  * the band CP1 §3 says scrolls independently, so at that height it gives its floor
  * back first and the header, the one decision and the composer stay put.
  */
-export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, shareDocumentShortcuts = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
+export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer, taskWorkspaceActive = false, shareDocumentShortcuts = false, shareRedoShortcut = false, onKeyDown, onKeyUp }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
   return <section role="region" aria-labelledby={titleId} hidden={hidden} data-ask-experience="true"
     data-ask-open={hidden ? undefined : 'true'} data-ask-presentation={presentation}
     data-automation-workspace-host="true"
     data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive && shareDocumentShortcuts ? 'true' : undefined}
+    data-ask-redo-shortcut={presentation === 'column' && !taskWorkspaceActive && shareRedoShortcut ? 'true' : undefined}
     onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     {/* The title row is exactly 44 px and never scrolls or shrinks (E1-4): More Options is a popover that opens from
         it over the body, so the band must not clip it, and the composer band below never moves. The task header can

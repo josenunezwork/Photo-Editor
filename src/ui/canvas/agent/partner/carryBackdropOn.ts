@@ -17,6 +17,34 @@ function edgeLine(rgba: Uint8Array, start: number, along: number, inward: number
 }
 
 /**
+ * Brings the paper to its own color `paper` toward every side the frame reaches past, in place. What was darker there, a soft
+ * shadow or an uneven wall, would otherwise stand in the new part as a cloud that ends in the air. `free` is how far the
+ * product keeps from the left, top, right and bottom side, in pixels.
+ */
+export function evenTowardFrame(rgba: Uint8Array, { width, height }: Size, frame: Frame, paper: readonly number[], free: readonly number[]): void {
+  const short = Math.min(width, height), depth = Math.max(1, Math.round(short * 0.006)), blur = Math.max(1, Math.round(short * 0.02));
+  const sides = [
+    { past: frame.x < 0, start: 0, along: width, inward: 1, length: height, across: width },
+    { past: frame.y < 0, start: 0, along: 1, inward: width, length: width, across: height },
+    { past: frame.x + frame.width > width, start: width - 1, along: width, inward: -1, length: height, across: width },
+    { past: frame.y + frame.height > height, start: (height - 1) * width, along: 1, inward: -width, length: width, across: height },
+  ];
+  for (const [side, { past, start, along, inward, length, across }] of sides.entries()) {
+    const reach = Math.floor(Math.min(across * 0.35, free[side]! * 0.9));
+    if (!past || reach < depth * 4) continue;
+    const line = edgeLine(rgba, start, along, inward, length, depth, blur);
+    for (let i = 0; i < length; i += 1) for (let c = 0; c < 3; c += 1) {
+      const more = Math.min(1.8, paper[c]! / Math.max(1, line[i * 3 + c]!)) - 1;
+      if (Math.abs(more) < 0.002) continue;
+      for (let d = 0; d < reach; d += 1) {
+        const at = start + i * along + d * inward, away = d / reach, p = at * 4 + c, scatter = ((Math.imul(at, 73856093) ^ Math.imul(i, 19349663)) >>> 0) % 256 / 256;
+        rgba[p] = Math.min(255, Math.floor(rgba[p]! * (1 + more * (1 - away * away * (3 - 2 * away))) + scatter));
+      }
+    }
+  }
+}
+
+/**
  * The photo in a frame that reaches past it. Its own backdrop goes on outside, from the color at the nearest edge to the
  * backdrop's middle color, so a shadow that meets the edge fades out instead of ending. No pixel of the photo changes.
  */

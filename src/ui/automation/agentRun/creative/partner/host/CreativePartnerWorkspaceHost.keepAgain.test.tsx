@@ -8,6 +8,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
+import { canvasDraftRedoLabel, redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { ASK_KEPT_PILL_COPY } from '@/ui/automation/agentRun/creative/partner/askKeptPillCopy';
@@ -609,5 +610,223 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     });
     await waitFor(() => expect(live.dispatch).toHaveBeenCalledOnce());
     expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'More contrast', context: restoredContext }));
+  });
+
+  it('steering while a slow async restoreUndoneKeep is rendering ends Redo immediately without mutating History', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.appendChild(workspace);
+    try {
+      const live = await liveSession();
+      const restorable = {
+        width: live.checked.source!.width,
+        height: live.checked.source!.height,
+        graph: live.checked.currentDraft!.graph,
+        steps: [],
+        clauses: live.checked.brief!.clauses,
+        originalText: live.checked.brief!.originalText,
+        text: 'Make it warmer',
+      };
+      live.session.peekRestorableKeep = () => restorable;
+      live.session.restoreUndoneKeep = vi.fn(() => true); // async render in flight: currentDraft stays null!
+      await mount();
+      const [keepButton] = await screen.findAllByRole('button', { name: ASK_COPY.keep });
+      await act(async () => { fireEvent.click(keepButton!); });
+      const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(live.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+      const historyAfterUndo = useEditorStore.getState().history;
+      expect(historyAfterUndo.redoStack).toEqual([keep]);
+      expect(canvasDraftRedoLabel()).toBeNull();
+      expect(redoCanvasDraft()).toBe(false);
+
+      // Submit a change while restore is still rendering (currentDraft is still null).
+      const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+      await act(async () => {
+        fireEvent.change(box, { target: { value: 'Make it cooler' } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+      });
+      // Redo ends immediately—before rendering finishes—without mutating History.
+      expect(useEditorStore.getState().history).toBe(historyAfterUndo);
+      expect(canvasDraftRedoLabel()).toBe('');
+      expect(redoCanvasDraft()).toBe(true);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally {
+      workspace.remove();
+    }
+  });
+
+  it('retains restored-draft tracking across photo tab switches so a strength edit ends Redo', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.appendChild(workspace);
+    const photoA = createBlankDocument(20, 10, 'Photo A');
+    const photoB = createBlankDocument(20, 10, 'Photo B');
+    useDocumentTabsStore.setState({
+      activeTabId: photoA.id,
+      tabs: [photoA, photoB].map(doc => ({ ...createEmptyDocumentTab(doc.id), kind: 'document', session: { ...useEditorStore.getState().captureDocumentSession(), document: doc } })),
+    });
+    try {
+      const liveA = await liveSession(false);
+      const withStrength = (base: CreativeAssignmentViewV1): CreativeAssignmentViewV1 => ({
+        ...base,
+        strength: { percent: 100 },
+        actions: { ...base.actions, 'set-strength': { enabled: true } },
+      });
+      liveA.session.restoreUndoneKeep = vi.fn(() => {
+        liveA.publish({ ...withStrength(liveA.checked), publication: 'none', announcement: { id: 'restored-strength', code: 'draft-ready' } });
+        return true;
+      });
+      await mount(photoA);
+      const box = await screen.findByRole('textbox');
+      fireEvent.change(box, { target: { value: 'make it warmer' } });
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+      const keepBtn = (await screen.findAllByRole('button', { name: ASK_COPY.keep }))[0]!;
+      await act(async () => { fireEvent.click(keepBtn); });
+      const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(liveA.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+      expect(canvasDraftRedoLabel()).toBeNull();
+      const savedA = useEditorStore.getState().captureDocumentSession();
+
+      // Switch to Photo B (unmounts Photo A's host), then return to Photo A (remounts with a fresh unadmitted session).
+      await act(async () => { useEditorStore.setState({ document: photoB }); });
+      const freshAfterReturn = await liveSession(false);
+      freshAfterReturn.publish({ ...freshAfterReturn.view(), source: null, sourceStatus: 'unavailable', brief: null, inputContext: null });
+      freshAfterReturn.dispatch.mockImplementation((input: { type: string; text?: string }) => {
+        if (input.type === 'dismiss-preview') {
+          freshAfterReturn.publish({ ...freshAfterReturn.view(), currentDraft: null, displayedFrame: null, publicationReview: null, presentation: 'live-document' });
+          return { code: 'accepted' as const };
+        }
+        if (input.type === 'submit' || input.type === 'steer') {
+          freshAfterReturn.publish({ ...withStrength(freshAfterReturn.checked), publication: 'none', announcement: { id: 'replayed', code: 'draft-ready' } });
+        }
+        return { code: 'accepted' as const };
+      });
+      await act(async () => { useEditorStore.getState().restoreDocumentSession(savedA); });
+      // Wait for tab-switch replay to show the strength slider; still unchanged, so Redo stays available.
+      const slider = await screen.findByRole('slider');
+      // External Undo must not re-fire after returning to a tab whose Undo was already settled.
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      expect(freshAfterReturn.session.restoreUndoneKeep).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+      expect(canvasDraftRedoLabel()).toBeNull();
+
+      // Adjust strength via slider on the reopened draft after returning to the tab -> Redo ends immediately.
+      await act(async () => { fireEvent.keyDown(slider, { key: 'ArrowLeft' }); });
+      expect(canvasDraftRedoLabel()).toBe('');
+      expect(redoCanvasDraft()).toBe(true);
+      expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+
+      // Even after discarding the changed draft, Redo stays over as after any new step.
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.discard })); });
+      expect(canvasDraftRedoLabel()).toBe('');
+      expect(redoCanvasDraft()).toBe(true);
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      workspace.remove();
+    }
+  });
+
+  it('keeps Redo enabled when Undo rebinds a marked-area Keep with fresh region/source ids', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.appendChild(workspace);
+    try {
+      const live = await liveSession();
+      const keptGraph = live.checked.currentDraft!.graph;
+      const originalRegion = keptGraph.regions[0]!;
+      const reboundRegionId = 'region-rebound-after-undo';
+      const reboundGraph = {
+        ...keptGraph,
+        sourceDigest: '9'.repeat(64),
+        regions: [{
+          ...originalRegion,
+          regionId: reboundRegionId,
+          acceptanceId: 'acceptance-rebound',
+          referenceBranchId: 'branch-rebound',
+          referenceFrameId: 'frame-rebound',
+          source: { ...originalRegion.source, revision: originalRegion.source.revision + 2, historyEpoch: originalRegion.source.historyEpoch + 2 },
+        }],
+        operations: keptGraph.operations.map(op => op.scope.kind === 'region' ? { ...op, scope: { kind: 'region' as const, regionId: reboundRegionId } } : op),
+      };
+      live.session.peekRestorableKeep = () => ({
+        width: live.checked.source!.width,
+        height: live.checked.source!.height,
+        graph: keptGraph,
+        steps: [],
+        clauses: live.checked.brief!.clauses,
+        originalText: live.checked.brief!.originalText,
+        text: 'Make it cooler inside',
+      });
+      live.session.restoreUndoneKeep = vi.fn(() => {
+        live.publish({
+          ...live.checked,
+          publication: 'none',
+          currentDraft: { ...live.checked.currentDraft!, graphDigest: 'd'.repeat(64), graph: reboundGraph },
+          announcement: { id: 'restored-area', code: 'draft-ready' },
+        });
+        return true;
+      });
+      await mount();
+      const [keepButton] = await screen.findAllByRole('button', { name: ASK_COPY.keep });
+      await act(async () => { fireEvent.click(keepButton!); });
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(live.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+      // Rebinding region/source ids is the exact same Keep restored, so Redo stays enabled.
+      expect(canvasDraftRedoLabel()).toBeNull();
+      expect(redoCanvasDraft()).toBe(false);
+    } finally {
+      workspace.remove();
+    }
+  });
+
+  it('Discard then Bring back re-attaches restored-draft tracking so a later steer ends Redo', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.appendChild(workspace);
+    try {
+      const live = await liveSession();
+      live.restores.on = true;
+      await mount();
+      // Submit first so conversation.pending holds the request that Discard records for Bring back.
+      const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+      await act(async () => {
+        fireEvent.change(box, { target: { value: 'Make it warmer' } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+      });
+      await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'Make it warmer' })));
+      await act(async () => {
+        live.publish({ ...live.checked, publication: 'none', announcement: { id: 'ready-1', code: 'draft-ready' } });
+      });
+      const keepButton = (await screen.findAllByRole('button', { name: ASK_COPY.keep }))[0]!;
+      await act(async () => { fireEvent.click(keepButton); });
+      const keep = useEditorStore.getState().history.undoStack.at(-1)!;
+      await act(async () => { useEditorStore.getState().undo(); });
+      await waitFor(() => expect(live.session.restoreUndoneKeep).toHaveBeenCalledOnce());
+      expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+      expect(canvasDraftRedoLabel()).toBeNull();
+
+      // Discard without editing -> Redo remains available.
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.discard })); });
+      expect(canvasDraftRedoLabel()).toBeNull();
+
+      // Bring back the discarded draft -> Redo still available until the person edits it.
+      const bringBack = await screen.findByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack });
+      await act(async () => { fireEvent.click(bringBack); });
+      await waitFor(() => expect(live.view().currentDraft).not.toBeNull());
+      expect(canvasDraftRedoLabel()).toBeNull();
+
+      // Editing the brought-back draft ends Redo without mutating History.
+      await act(async () => {
+        fireEvent.change(box, { target: { value: 'Make it cooler' } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+      });
+      expect(canvasDraftRedoLabel()).toBe('');
+      expect(redoCanvasDraft()).toBe(true);
+      expect(useEditorStore.getState().history.redoStack).toEqual([keep]);
+    } finally {
+      workspace.remove();
+    }
   });
 });

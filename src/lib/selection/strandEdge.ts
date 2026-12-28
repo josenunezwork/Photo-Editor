@@ -2,12 +2,12 @@
 // stays in, and so does the haze of wall in every strand. Here the wall's own color is laid under the thing's edge like a
 // plate. What looks like the plate, and ends in a plain step at the thing, is a gap; what lies between is read as a mix.
 //
-// Every road to a cut-out ends here. It only takes away, only in front of a calm ground, and only where thing and ground
+// Every road to a cut-out ends here. Opening gaps only takes away, only in front of a calm ground, and only where thing and ground
 // are plainly different: a white mug on a white wall, or one whose shade nears the wall's color, stays as it was found.
 
 import { srgbToLinear } from '@/lib/color/color';
 
-interface Photo { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
+interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; /** The longer side of the photo, where this is only a part of one. */ readonly long?: number }
 
 /** The longer side, in pixels, at which a large photo is read. */
 const SIDE = 2600;
@@ -72,12 +72,19 @@ function carryOn(cells: Float32Array, size: number, w: number, h: number, passes
   return from;
 }
 
+/** A cut-out's mask, 0 to 255, with the gaps open and the strands read, single hairs last; the same mask where there is nothing to gain. */
+export async function settleStrands(mask: Uint8Array, photo: Photo): Promise<Uint8Array> {
+  // Loaded with the first cut-out: Ask's workers hold this file and seldom cut anything out.
+  const { keepStrands } = await import('./softStrands');
+  return keepStrands(openGaps(mask, photo), photo);
+}
+
 /**
- * A cut-out's mask, 0 to 255, with the gaps open and the strands read; the same mask where there is nothing to gain. A large
- * photo is read at about `SIDE`: its edges are plain steps there too, and what is found is laid over the full mask smoothly.
+ * The gaps, and the haze of ground in what lies round them. A large photo is read at about `SIDE`: its edges are plain steps
+ * there too, and what is found is laid over the full mask smoothly.
  */
-export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
-  const { data, height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) / SIDE));
+export function openGaps(mask: Uint8Array, photo: Photo): Uint8Array {
+  const { data, height, width } = photo, whole = photo.long ?? Math.max(width, height), by = Math.max(1, Math.round(whole / SIDE));
   if (by === 1) return settleAt(mask, photo);
   const w = Math.ceil(width / by), h = Math.ceil(height / by), small = new Uint8Array(w * h), colors = new Uint8Array(w * h * 4);
   for (let y = 0, at = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, at += 1) {
@@ -89,7 +96,7 @@ export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
     small[at] = Math.round(much / count);
     colors[at * 4] = Math.round(r / count); colors[at * 4 + 1] = Math.round(g / count); colors[at * 4 + 2] = Math.round(b / count); colors[at * 4 + 3] = Math.round(a / count);
   }
-  const read = settleAt(small, { width: w, height: h, data: colors });
+  const read = settleAt(small, { width: w, height: h, data: colors, long: Math.ceil(whole / by) });
   if (read === small) return mask;
   const out = mask.slice(), stays = (at: number) => small[at]! > 0 ? read[at]! / small[at]! : 1;
   // Where each row was changed, first and last.
@@ -110,7 +117,7 @@ export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
 }
 
 function settleAt(mask: Uint8Array, photo: Photo): Uint8Array {
-  const { data, height, width } = photo, long = Math.max(width, height);
+  const { data, height, width } = photo, long = photo.long ?? Math.max(width, height);
   const deep = Math.max(DEEP_LEAST, Math.min(DEEP_MOST, Math.round(long * DEEP)));
   let left = width, right = -1, top = height, foot = -1;
   for (let y = 0; y < height; y += 1) {

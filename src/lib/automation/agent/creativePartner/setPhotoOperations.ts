@@ -109,8 +109,8 @@ function wholeCast(operations: Operations, stats: PhotoStatistics): Operations |
   const red = stats.safeRedHighlightByte, blue = stats.safeBlueHighlightByte, top = stats.safeHighlightByte;
   if (!cast || !red || !blue || !top) return null;
   const t = cast.temperaturePermille / 1000, n = cast.tintPermille / 1000;
-  // Green has no reading of its own; the brightest channel bounds it.
-  const channels = [[red, 1 + 0.3 * t + 0.06 * n], [top, 1 - 0.12 * n], [blue, 1 - 0.3 * t + 0.06 * n]] as const;
+  // Read as the brightest channel instead, green would leave a warm photo's white paper gray: that one is red.
+  const channels = [[red, 1 + 0.3 * t + 0.06 * n], [stats.safeGreenHighlightByte || top, 1 - 0.12 * n], [blue, 1 - 0.3 * t + 0.06 * n]] as const;
   const room = Math.min(1, ...channels.map(([level, gain]) => gain > 1 ? TOP_BYTE / (level * gain) : 1));
   if (room < MOST_ROOM) return null;
   const wanted = light?.exposureMilliEv ?? 0, after = Math.min(255, Math.ceil(Math.max(...channels.map(([level, gain]) => level * gain * room))));

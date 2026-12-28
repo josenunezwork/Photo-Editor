@@ -14,6 +14,8 @@ const TILE_SIZE = 256;
 export interface LazyBackupEntry {
   readonly sourceId: string;
   readonly kind: DrawableKind;
+  /** Set for a copy History already holds, made again after an Undo or Redo (`layerExchange.ts`). */
+  readonly held?: true;
   readonly width: number;
   readonly height: number;
   readonly tilesX: number;
@@ -115,4 +117,12 @@ export function blitLazyBackupTileRuns(
     gl.deleteFramebuffer(readFbo);
     gl.deleteFramebuffer(drawFbo);
   }
+}
+
+/** The copies still filled from `sourceId`: all, or those of one drawable, or with `strokes` only those of a brush stroke. */
+export function lazyBackupsOf(
+  entries: ReadonlyMap<string, LazyBackupEntry> | undefined, sourceId: string, kind?: DrawableKind, strokes = false,
+): string[] {
+  return [...entries ?? []].filter(([, lazy]) => lazy.sourceId === sourceId && (kind === undefined || lazy.kind === kind) && !(strokes && lazy.held))
+    .map(([id]) => id);
 }

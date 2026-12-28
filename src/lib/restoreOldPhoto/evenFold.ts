@@ -85,6 +85,24 @@ export function evenFold({ width, height, data }: RestoreImage, points: readonly
     for (let u = Math.max(inner, from - room); u <= Math.min(reach, from + room); u += 1) { sum += raw[reach + to * u]!; count += 1; }
     return sum / count * Math.min(1, (reach - Math.abs(t)) / (reach * 0.25));
   });
+  /**
+   * The shade read another way: how the light changes from each distance to the next, in the middle of all places, added up from the ground inwards. What the
+   * picture has in one place cancels out there without the ground under the shade being known. Tones that are cut off tell nothing.
+   */
+  const fromChanges = (): number[] => {
+    const shade = new Array<number>(across).fill(0), cutOff = Math.log(WHITE + 6);
+    for (const to of [-1, 1] as const) {
+      const changes = Array.from({ length: out - 1 }, (_, u) => {
+        const from = Math.max(inner, u - 1), some: number[] = [];
+        for (let row = 0; u >= inner && row < rows; row += 1) { const a = lightAt(row, to * from), b = lightAt(row, to * (u + 1)); if (a < cutOff && b < cutOff) some.push((b - a) / (u + 1 - from)); }
+        return some.length > rows / 8 ? middleOf(some) : 0;
+      });
+      // The picture's own slope, as it is on the ground, is not shade.
+      const own = changes.slice(reach).reduce((sum, value) => sum + value, 0) / Math.max(1, changes.length - reach);
+      for (let u = reach, sum = 0; u >= inner; u -= 1) { sum -= changes[u]! - own; shade[reach + to * u] = sum; }
+    }
+    return shade;
+  };
   /** How strong the shade is at each place on one side, one number for all it covers, by how well it explains what lies there, and how sure that is. */
   const strengthOf = (profile: readonly number[], to: 1 | -1): { readonly found: Float64Array; readonly sure: Float64Array } => {
     const found = new Float64Array(rows), sure = new Float64Array(rows), usual = Array.from({ length: reach - inner }, (_, i) => profile[reach + to * (inner + i)]!), all = usual.reduce((sum, value) => sum + value * value, 0);
@@ -115,6 +133,8 @@ export function evenFold({ width, height, data }: RestoreImage, points: readonly
     }
     profile = profileOf(raw);
   }
+  // Both readings are wrong in different places, so that their mean is nearer to the shade.
+  profile = profileOf(fromChanges()).map((value, k) => (value + profile[k]!) / 2);
   const depth = [-1, 1].map((to) => Math.max(...Array.from({ length: reach - inner }, (_, i) => Math.abs(profile[reach + to * (inner + i)]!))));
   if (Math.max(...depth) < LEAST) return null;
 

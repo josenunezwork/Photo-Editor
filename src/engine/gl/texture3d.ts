@@ -1,3 +1,4 @@
+import { noteDeletedHandle } from './keptGlState';
 import { assertValidTextureDimensions } from './texture';
 
 /** Minimal owned WebGL2 3D texture. LUT payloads are linear RGB float triples. */
@@ -39,5 +40,6 @@ export class Texture3D {
 
   destroy(): void {
     this.gl.deleteTexture(this.handle);
+    noteDeletedHandle(this.handle);
   }
 }

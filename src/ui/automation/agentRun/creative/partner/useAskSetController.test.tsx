@@ -148,6 +148,13 @@ describe('whole-set controller', () => {
     expect(result.current.view.engineStarted).toBe(false);
     generalImageSessionSetup.clear();
   });
+  it('sends a wish for photos that look alike to the project’s page, not to an engine', async () => {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    rememberProjectPhotoSelection(project.id, project.documents.map(photo => photo.id));
+    await act(() => result.current.startSetDraft(compile('match the light of all photos')));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.matchedInProject, false, expect.any(String));
+  });
   it('leaves an engine-only set without drafts and lets the next request start a new on-device draft', async () => {
     const apply = vi.fn();
     const reply = vi.fn();
@@ -1883,4 +1890,43 @@ it('refuses an out-of-range reference photo match with the project count instead
   await act(() => result.current.startSetDraft(compile('match them to photo 0'), undefined, reply));
   expect(reply).toHaveBeenLastCalledWith(SET_MATCH_COPY.noPattern(3), false);
   expect(result.current.view.tiles).toBe(openTiles);
+});
+
+it('releases standalone whole-set wishes after a failed or stopped set with no ready drafts', async () => {
+  const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockRejectedValue(new Error('boom'));
+  try {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+    expect(result.current.view.open).toBe(true);
+    expect(result.current.view.tiles.every(tile => tile.status === 'error')).toBe(true);
+    expect(result.current.draftCounts().drafts).toBe(0);
+    // Standalone whole-set wish must start a fresh set rather than steering dead error tiles.
+    expect(result.current.takesWords('make it brighter')).toBe(false);
+    await expect(act(() => result.current.handleFollowUp('make it brighter', reply))).resolves.toBe(false);
+  } finally {
+    renderSpy.mockRestore();
+  }
+
+  // Cancelled/stopped mid-preparation with 0 ready drafts also releases standalone wishes.
+  let releasePending!: () => void;
+  const gate = new Promise<void>(resolve => { releasePending = resolve; });
+  const slowSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async () => {
+    await gate;
+    throw new DOMException('Aborted', 'AbortError');
+  });
+  try {
+    const reply = vi.fn();
+    const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+    act(() => { void result.current.startSetDraft(compile('make all photos warmer')); });
+    await waitFor(() => expect(result.current.view.preparing).toBe(true));
+    act(() => { result.current.stop(); });
+    releasePending();
+    await waitFor(() => expect(result.current.view.preparing).toBe(false));
+    expect(result.current.draftCounts().drafts).toBe(0);
+    expect(result.current.takesWords('make it brighter')).toBe(false);
+    await expect(act(() => result.current.handleFollowUp('make it brighter', reply))).resolves.toBe(false);
+  } finally {
+    slowSpy.mockRestore();
+  }
 });

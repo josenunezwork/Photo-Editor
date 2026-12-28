@@ -116,7 +116,7 @@ import {
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
-import { offsetKeepingWordsOnPhoto } from './textKeptOnPhoto';
+import { offsetKeepingWordsOnPhoto, wordsKeptOnPhoto } from './textKeptOnPhoto';
 import { centerTextLayerOnCanvas, selectTextLayerInk } from './textLayerInk';
 import { isSameUniformTextPlan, planUniformTextScale } from './textUniformScale';
 import {
@@ -200,7 +200,7 @@ import { codeLayerNameAfterEdit } from '@/model/VectorCode';
 import { fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerAlphaReader, setLayerMaskBoundsReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentCorners, layerHasLockedAncestry, layerRotationCenter, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -857,6 +857,7 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
   toolOptions: ToolOptionsState;
   cloneSource: CloneSource | null;
   textFontSizeAutomatic: boolean;
+  textFontSizeSetOn: number | null;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelOrder: readonly PanelColumnId[];
@@ -5546,6 +5547,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
           if (inheritedResources?.freshStartContext) set({ documentStartContext: inheritedResources.freshStartContext });
         },
+        // The pixels it brings back are held on.
+        ...(inheritedResources ? { memoryBytes: top?.memoryBytes, structuralSnapshot: top?.structuralSnapshot } : {}),
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
@@ -6015,6 +6018,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         flushPendingRasterCommit();
       }
       setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
+      setLayerMaskBoundsReader(bridge?.readLayerMaskBounds ?? null);
       setLayerAlphaReader(bridge?.readLayerAlphaNear ?? null);
       set({ resourceBridge: bridge });
       refreshMaskTokens(get().document, bridge);
@@ -7454,9 +7458,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          const text = textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
-            textBoxReachV1(current, get().resourceBridge ? document : null).bottom);
-          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
+          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
+            textBoxReachV1(current, get().resourceBridge ? document : null).bottom), document);
+          return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize && text.fontFamily === current.text.fontFamily ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
       );

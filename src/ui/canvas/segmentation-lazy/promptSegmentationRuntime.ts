@@ -182,7 +182,10 @@ interface Compiled { module: PromptLiteRtModule; encoder: CompiledModel; decoder
 interface Embedding { outputs: Tensor[]; byShape: Map<string, Tensor> }
 interface ZoomEmbedding extends Embedding { window: PromptZoomWindow; width: number; height: number }
 interface Resident extends Embedding {
-  sampleKey: string;
+  /** Every name the photo was given in with the very same pixels: a selection makes a new revision of a document, and Ask and Quick Selection name it each for itself. */
+  readonly names: Set<string>;
+  /** What was encoded. */
+  readonly frame: PromptFrame;
   /** The photo for zoom windows, at most PROMPT_ZOOM_SOURCE_EDGE on its long edge; null once released. */
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
   /** The encoded frame, kept until a zoom window first needs `source` (most marks never do, so the downscale waits). */
@@ -346,11 +349,11 @@ export class PromptSegmentationRuntime {
     return this.enqueue(async () => { signal?.throwIfAborted(); await this.ready(signal, onProgress, mayDownload); });
   }
 
-  /** Encodes `frame` under `sampleKey`, replacing any other resident photo. The same key again is free. */
+  /** Encodes `frame` under `sampleKey`, replacing any other resident photo. The same key again is free, and so are the same pixels under another one, which then both name it. */
   encode(sampleKey: string, frame: PromptFrame, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void, mayDownload?: boolean): Promise<{ encodeMs: number; reused: boolean }> {
     return this.enqueue(async () => {
       signal?.throwIfAborted();
-      if (this.resident?.sampleKey === sampleKey) return { encodeMs: 0, reused: true };
+      if (this.resident && (this.resident.names.has(sampleKey) || (this.compiled && !this.broken && isSameFrame(this.resident.frame, frame)))) { this.resident.names.add(sampleKey); return { encodeMs: 0, reused: true }; }
       const state = await this.ready(signal, onProgress, mayDownload);
       signal?.throwIfAborted();
       const input = preprocessForPromptObject(frame.rgba, frame.width, frame.height);
@@ -360,7 +363,7 @@ export class PromptSegmentationRuntime {
       const embedding = await this.embed(state, input);
       this.stats.encodes++;
       // A caller that gave up while the encoder ran still leaves a usable resident photo for its next click.
-      this.resident = { sampleKey, ...embedding, source: null, pendingSource: frame, sourceAsked: false, zooms: new Map() };
+      this.resident = { names: new Set([sampleKey]), frame, ...embedding, source: null, pendingSource: frame, sourceAsked: false, zooms: new Map() };
       return { encodeMs: this.now() - started, reused: false };
     });
   }
@@ -427,7 +430,7 @@ export class PromptSegmentationRuntime {
       signal?.throwIfAborted();
       if (points.length === 0 || !(output.width >= 1 && output.height >= 1)) throw new PromptSegmentationUnavailableError('failed', 'The object selector needs a point and an output size.');
       const resident = this.resident;
-      if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      if (!resident?.names.has(sampleKey) || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
       const state = await this.ready(signal);
       const prompts = mode === 'stroke' ? this.math.strokePoints(points, output.width, output.height) : points.slice(0, 1);
       const decodes: { point: PromptPoint; points: readonly PromptPoint[]; logits: Float32Array; iou: Float32Array }[] = [];
@@ -497,7 +500,7 @@ export class PromptSegmentationRuntime {
       signal?.throwIfAborted();
       if (!(mask.width >= 1 && mask.height >= 1) || mask.alpha.length !== mask.width * mask.height) throw new PromptSegmentationUnavailableError('failed', 'The mark to refine has no size.');
       const resident = this.resident;
-      if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      if (!resident?.names.has(sampleKey) || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
       const state = await this.ready(signal);
       const started = this.now();
       if (readSource && !resident.sourceAsked) await this.upgradeSource(resident, readSource, signal);
@@ -539,14 +542,14 @@ export class PromptSegmentationRuntime {
       fillSmallHoles(merged, width, height);
       removeSmallIslands(merged, width, height);
       signal?.throwIfAborted();
-      const alpha = settleStrands(snapMaskEdge(merged, source.rgba, width, height), { width, height, data: source.rgba });
+      const alpha = await settleStrands(snapMaskEdge(merged, source.rgba, width, height), { width, height, data: source.rgba });
       return { width, height, alpha, tiles: tiles.length, accepted: answers.length, refineMs: this.now() - started };
     });
   }
 
   /** The encoded photo's own pixels, for the look for its things; throws when `sampleKey` is not resident. */
   residentFrame(sampleKey: string): PromptFrame {
-    const resident = this.resident?.sampleKey === sampleKey ? this.resident : null;
+    const resident = this.resident?.names.has(sampleKey) ? this.resident : null;
     const frame = resident?.pendingSource ?? resident?.source;
     if (!frame) throw new PromptSegmentationUnavailableError('not-encoded');
     return frame;
@@ -559,7 +562,7 @@ export class PromptSegmentationRuntime {
    */
   decodeMany(sampleKey: string, points: readonly PromptPoint[], width: number, height: number, read: ReadOutlines, signal?: AbortSignal): Promise<void> {
     return this.decodeInTurns(() => {
-      if (this.resident?.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      if (!this.resident?.names.has(sampleKey) || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
       return this.resident;
     }, points, width, height, read, signal);
   }
@@ -600,6 +603,10 @@ export class PromptSegmentationRuntime {
     if (this.disposed) return;
     void this.enqueue(async () => this.releaseAll()).then(() => { this.disposed = true; this.cancelIdle(); });
   }
+}
+
+function isSameFrame(a: PromptFrame, b: PromptFrame): boolean {
+  return a.width === b.width && a.height === b.height && a.rgba.length === b.rgba.length && a.rgba.every((v, i) => v === b.rgba[i]);
 }
 
 function allFinite(values: Float32Array): boolean {

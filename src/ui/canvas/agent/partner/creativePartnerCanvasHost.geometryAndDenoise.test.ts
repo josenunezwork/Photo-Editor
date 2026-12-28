@@ -260,6 +260,7 @@ function createRealSessionHarness(options: {
       uploadPixels(layer.id, w, h, data);
       return true;
     }),
+    installLayerPixelsCheckedAsync: async (...args: Parameters<Compositor['installLayerPixelsChecked']>) => renderer.installLayerPixelsChecked(...args),
     disposeLayerResource: vi.fn((layerId: string) => {
       layerStore.delete(layerId);
       maskStore.delete(layerId);

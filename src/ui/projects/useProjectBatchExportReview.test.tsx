@@ -140,3 +140,27 @@ it('asks about unsaved edits before an export, and goes on only once none are le
   await user.click(screen.getByRole('button', { name: 'Export as Saved' }));
   expect(await screen.findByRole('combobox', { name: COPY.scopeLabel })).toBeTruthy();
 });
+
+it('a photo kept while the window is open is exported as kept, not as it was when the window opened', async () => {
+  const photo = (id: string, tileDocumentId: string) => ({
+    id, title: id + '.png', addedAt: 1, width: 80, height: 60, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId, fidelity: 'editable' as const },
+  });
+  const documents: LibraryProject['documents'] = [photo('a', 'a-before'), photo('b', 'b')];
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 100, updatedAt: 100, documents };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
+  const onConfirm = vi.fn();
+  function ExportAll() {
+    const { review, dialog } = useProjectBatchExportReview(project.id, project.name);
+    return <><button type="button" onClick={() => void review({ documents, namingUniverse: documents, scope: 'All', lookStates: new Map(),
+      scopeOptions: [{ id: 'all', documents }] }).then(onConfirm)}>Start</button>{dialog}</>;
+  }
+  render(<ExportAll />, { wrapper: TooltipPrimitive.Provider });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Start' }));
+  await screen.findByRole('button', { name: COPY.confirm(2) });
+  const kept = photo('a', 'a-kept');
+  act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: 101, documents: [kept, documents[1]!] }] }));
+  await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+  expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ documents: [kept, documents[1]] }));
+});
