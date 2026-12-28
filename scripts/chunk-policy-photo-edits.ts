@@ -205,6 +205,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // Which layer holds the photo that a cut-out or a new background is for, and the color of its edge: on demand, for
+  // Replace Background, Ask, Fill and All Photos.
+  'menu-rare-photo-mask': ['src/lib/selection/cutoutEdgeColor.ts', 'src/ui/canvas/photoMask.ts'],
+  // Which layers show the photo: the tools above and All Photos, Smooth Skin and the hand ask it.
+  'menu-rare-photo-layers': ['src/lib/selection/photoLayers.ts'],
+  // Loose hair strand by strand. The finder's edge and the color of a cut-out's edge read it, and neither needs the other.
+  'menu-rare-soft-strands': ['src/lib/selection/softStrands.ts'],
   // How soft a photo is, read from parts of it: for "make it sharp" in Ask and for Recover Detail.
   'menu-rare-photo-softness': ['src/ui/canvas/pixelOps/photoSoftnessParts.ts'],
   // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
@@ -242,6 +249,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // File ▸ Join into a Panorama: its window, and the host of its worker.
   'menu-rare-panorama': [
+    'src/lib/text/changeWords/boxDownsample.ts',
     'src/lib/panorama/panoramaProtocol.ts',
     'src/lib/panorama/panoramaWorkerClient.ts',
     'src/ui/dialogs/PanoramaDialog.tsx',
