@@ -96,8 +96,8 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { answerWithoutAnEdit, askCompoundHandoffs, askToolsFor, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
-import { hasNothingOfAsksToUndo, offerThatAnswersAll, useAskToolOffer } from './useAskToolOffer';
+import { answerWithoutAnEdit, askCompoundHandoffs, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
+import { hasNothingOfAsksToUndo, offerThatAnswersAll, readFreeTools, retouchOrFallbackTools, useAskToolOffer } from './useAskToolOffer';
 import { pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
 import { ASK_TAKE_BACK_COPY, isOnDeviceFollowUpSentence, readTakeBackFollowUp } from '@/lib/command/steps/takeBackFollowUp';
@@ -566,10 +566,8 @@ export function AskExperience(props: AskExperienceProps) {
   if (toolWords.length === 0 && (nativeSpotRequest || onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
   const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
-  const retouchAndFallbackTools = retouchTarget !== null || !view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords) !== null
-    ? askToolsFor(props.editorCommands ?? [], retouchWords, latestWords) : null;
-  // Where the plan with the image engine names no tool, the ones that come closest are looked for as for any other wish.
-  const retouchTools = retouchTarget === null && retouchAndFallbackTools?.length === 0 ? null : retouchAndFallbackTools;
+  const retouchTools = retouchTarget !== null || !view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords) !== null
+    ? retouchOrFallbackTools(props.editorCommands ?? [], retouchWords, latestWords, retouchTarget !== null) : null;
   const draftedNow = latestMessage?.replyDrafted === true || view.currentDraft !== null && view.reply?.kind === 'draft';
   const readOffer = takeBackTurn ? null : toolsAnswerAll ? fullOffer : requestParts || retouchTools ? null : readAskToolOffer(props.editorCommands ?? [], toolWords, latestWords, draftedNow, lastPressed);
   const { offer: toolOffer, held: heldOffer } = useAskToolOffer(readOffer, latestMessage?.id, view.refusal === null && !view.reply && !view.currentDraft && !draftedNow && !engineRouted, props.editorCommands ?? []);
@@ -578,9 +576,7 @@ export function AskExperience(props: AskExperienceProps) {
   const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : requestParts ? [] : toolOffer?.commands ?? retouchTools ?? [];
-  // The tools that only come closest stand before the paid way, which stays below them.
-  const areNearest = toolOffer?.nearest === true, opensWindow = toolCommands[0]?.opensWindow === true, areFree = areNearest || opensWindow;
-  const editorToolsLine = toolOffer?.numbered ? ASK_COPY.editorToolsInOrder : areFree ? ASK_COPY.freeTools(toolCommands.length) : ASK_COPY.editorTools;
+  const { areNearest, opensWindow, areFree, line: editorToolsLine } = readFreeTools(toolOffer, toolCommands);
   const protectionQuestion = view.refusal === 'needs-clarification'
     ? view.brief?.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording : null;
   // A menu command would change the part that was to be left out as well.

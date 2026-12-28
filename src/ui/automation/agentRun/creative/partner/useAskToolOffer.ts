@@ -34,6 +34,18 @@ export function hasFreeToolBeforeCard(commands: readonly PaletteCommand[], text:
   return lastRead.comesFirst;
 }
 
+/** The tools that only come closest, or a window: they stand before the paid way, under a line that says they are free. */
+export function readFreeTools(offer: AskToolOffer | null, commands: readonly PaletteCommand[]) {
+  const areNearest = offer?.nearest === true, opensWindow = commands[0]?.opensWindow === true, areFree = areNearest || opensWindow;
+  return { areNearest, opensWindow, areFree, line: offer?.numbered ? ASK_COPY.editorToolsInOrder : areFree ? ASK_COPY.freeTools(commands.length) : ASK_COPY.editorTools };
+}
+
+/** Null where a plan with the image engine names no tool: the ones that come closest are then looked for as for any other wish. */
+export function retouchOrFallbackTools(commands: readonly PaletteCommand[], words: string, message: string, isRetouch: boolean): readonly PaletteCommand[] | null {
+  const tools = askToolsFor(commands, words, message);
+  return !isRetouch && tools.length === 0 ? null : tools;
+}
+
 /** Ask has made nothing to undo: the session says so in its hint, or the host at once, on the message itself. */
 export function hasNothingOfAsksToUndo(view: AskExperienceProps['view'], reply: string | null | undefined): boolean {
   return view.reply?.kind === 'hint' && view.reply.reason === 'nothing-to-undo' || reply === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo;

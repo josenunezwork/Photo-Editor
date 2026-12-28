@@ -1,7 +1,7 @@
 import { sentencesOfMessage } from '@/lib/automation/agent/creativePartner/messageSentences';
 import { normalizeMindGerundV1 } from '@/lib/command/requestNormalizer';
 
-const WHO = "(?:(?:you|u|we|someone|somebody|some one|anyone|anybody|any one|one of you|any of you|i|there)(?: (?!(?:please|pls|kindly|maybe|possibly|just|also|be|have|get|help|edit|fix|remove|make|change|put|turn|take|add)\\b)\\p{L}+(?= (?:please|be able|edit|fix|remove|make|change|put|turn|take|add)\\b))?)";
+const WHO = '(?:(?:you|u|we|someone|somebody|some one|anyone|anybody|any one|one of you|any of you|i|there)(?: (?!(?:please|pls|kindly|maybe|possibly|just|also|be|have|get|help|edit|fix|remove|make|change|put|turn|take|add)\\b)\\p{L}+(?= (?:please|be able|edit|fix|remove|make|change|put|turn|take|add)\\b))?)';
 const SOFTLY = '(?: (?:please|pls|plz|kindly|maybe|possibly|perhaps|just|also|be (?:so |very )?(?:kind|good|nice)(?: enough)?(?: (?:to|and|as to))?|be (?:able|willing) to|have (?:a go|the time) (?:to|at)|mind|try to|help(?: (?:me|us))?(?: out)?(?: (?:to|by|with))?))*';
 /** What opens a wish said to somebody: "would anyone be able to", "is it possible for someone to", "can the date be", "please". "How are you" opens none. */
 const TO_SOMEBODY = new RegExp(`^.*?\\b(?:${[

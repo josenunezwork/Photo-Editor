@@ -28,7 +28,7 @@ import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommandEx
 import { commandWordsWithoutArticles } from '@/lib/command/commandAliases';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { areSeveralJobs, isHeardIn, isProbablyAJob, likeliestCommand, LIMITS, meansOneCommand, nearestInsteadOfACard, settleOffer, surelyMeansACommand, surelyNoJob, withoutLearnedReader } from '@/lib/command/learned/learnedCommands';
-import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from '@/lib/command/learned/nearestFreeTools';
+import { asksSomebodyForAJob, clearlyMeantInstead, nearestFreeTools } from './nearestFreeTools';
 import { windowsWishedFor } from '@/lib/command/windowWishes';
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { commandKnowsAWord, commandKnowsEveryWord, saysCommandName } from '@/lib/command/commandSentence';

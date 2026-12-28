@@ -3,7 +3,7 @@ import { commandKnowsAWord } from '@/lib/command/commandSentence';
 import { asksForNewPicture } from '@/lib/automation/generalImage/newPictureRequest';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { readBareWish } from './bareWish';
-import { catalogId, readShares } from './learnedCommands';
+import { catalogId, readShares } from '@/lib/command/learned/learnedCommands';
 
 /** Set on 200 wishes strangers wrote; 60 others, sealed before, were the proof. */
 const LIMITS = {
