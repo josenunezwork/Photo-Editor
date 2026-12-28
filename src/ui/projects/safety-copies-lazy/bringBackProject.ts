@@ -2,7 +2,7 @@ import { ingestFilesToProject, ingestSaveFailureSentence } from '@/lib/library/b
 import { IMPORTED_ORIGINALS_DIRECTORY } from '@/lib/library/importedOriginals';
 import { discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import { photoKey, type CopiedProject } from '@/lib/library/safetyCopies/copyProject';
-import { readStoredPhoto, writeWhole, type SafetyCopy, type SafetyCopyFolder, type SafetyCopyPhoto } from '@/lib/library/safetyCopies/safetyCopyFolder';
+import { FolderSilentError, readStoredPhoto, writeWhole, type SafetyCopy, type SafetyCopyFolder, type SafetyCopyPhoto } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
 import { importProjectArchive, type ImportProjectArchiveResult } from '@/lib/project/projectArchive';
 import { createId } from '@/model/Layer';
@@ -26,8 +26,23 @@ export interface BroughtBack {
   readonly known: CopiedProject | null;
 }
 
+const AFTER_STOP_MS = 3_000;
+class StoppedError extends Error {}
+
+/** After Stop, a file that is slow to come is not waited for. */
+function readUnlessStopped<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => { timer = setTimeout(() => reject(new StoppedError(SAFETY_COPIES_COPY.stopped)), AFTER_STOP_MS); };
+    if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+    read.then(resolve, reject).finally(() => { clearTimeout(timer); signal.removeEventListener('abort', stop); });
+  });
+}
+
 /** Adds the copy as a project beside those that are here. Nothing is replaced. */
-export async function bringBackProject(folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void): Promise<BroughtBack> {
+export async function bringBackProject(
+  folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void, signal: AbortSignal,
+): Promise<BroughtBack> {
   const { manifest, unread } = copy;
   const byEntry = new Map(Object.values(copy.photos).map(photo => [photo.entry, photo]));
   const photos: Record<string, SafetyCopyPhoto> = {};
@@ -37,7 +52,7 @@ export async function bringBackProject(folder: SafetyCopyFolder, copy: SafetyCop
     manifest, unread,
     readEntry: async path => {
       const photo = byEntry.get(path);
-      const bytes = photo ? await readStoredPhoto(folder, photo) : null;
+      const bytes = photo ? await readUnlessStopped(readStoredPhoto(folder, photo), signal) : null;
       if (!bytes) throw new Error(SAFETY_COPIES_COPY.photoGone);
       return bytes;
     },
@@ -62,7 +77,9 @@ export async function bringBackProject(folder: SafetyCopyFolder, copy: SafetyCop
     discardSnapshot: async saved => {
       await discardFreshProjectDocumentSnapshotV1(saved as Parameters<typeof discardFreshProjectDocumentSnapshotV1>[0]);
     },
-    storageFullSentence: ingestSaveFailureSentence,
+    // Ends the project here: with the folder silent, each further photo would wait its full time for nothing.
+    storageFullSentence: async error => error instanceof FolderSilentError ? SAFETY_COPIES_COPY.silentFolder
+      : error instanceof StoppedError ? error.message : ingestSaveFailureSentence(error),
     ingestFiles: async (sources, projectId) => {
       const source = sources[0]!;
       const { handle, discard } = await keepOriginal(source.file);

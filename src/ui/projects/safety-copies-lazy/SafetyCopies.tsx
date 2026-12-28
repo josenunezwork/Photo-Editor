@@ -4,9 +4,9 @@ import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess'
 import { useLibraryStore } from '@/state/libraryStore';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { showSafetyCopies, useSafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
-import { SAFETY_COPIES_COPY as COPY, copiedText, copyingText, problemText } from './safetyCopiesCopy';
+import { SAFETY_COPIES_COPY as COPY, copiedText, copyingText, lookingText, problemText } from './safetyCopiesCopy';
 import { SafetyCopiesDialog } from './SafetyCopiesDialog';
-import { allowFolderAgain, copyNow, keepCopiesIn, loadSafetyCopies, useSafetyCopies } from './safetyCopiesStore';
+import { allowFolderAgain, copyNowForPerson, keepCopiesIn, loadSafetyCopies, useSafetyCopies } from './safetyCopiesStore';
 
 const OFFER_KEY = 'gimpshop.safetyCopies.offerClosedAt';
 const REMIND_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -26,7 +26,7 @@ export async function chooseCopiesFolder(): Promise<void> {
 
 /** The state in one line, with the one thing to do about it. */
 export function useSafetyCopiesLine(): { text: string; action: { label: string; run: () => Promise<void> } | null; problem: boolean } | null {
-  const { folder, copying, problem, uncopied } = useSafetyCopies();
+  const { folder, copying, looking, problem, uncopied } = useSafetyCopies();
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
@@ -35,9 +35,10 @@ export function useSafetyCopiesLine(): { text: string; action: { label: string; 
   if (!folder?.on) return null;
   const { name } = folder.handle;
   if (copying) return { text: copyingText(name, copying.name, copying.done, copying.total), action: null, problem: false };
-  if (problem === null) return { text: copiedText(name, folder.copiedAt, uncopied.length), action: null, problem: false };
+  if (looking) return { text: lookingText(name), action: null, problem: false };
+  if (problem === null) return { text: copiedText(name, folder.copiedAt, uncopied), action: null, problem: false };
   const action = problem === 'permission' ? { label: COPY.allow, run: allowFolderAgain }
-    : problem === 'unreachable' ? { label: COPY.changeFolder, run: chooseCopiesFolder } : { label: COPY.tryAgain, run: copyNow };
+    : problem === 'unreachable' ? { label: COPY.changeFolder, run: chooseCopiesFolder } : { label: COPY.tryAgain, run: copyNowForPerson };
   return { text: problemText(problem, name), action, problem: true };
 }
 

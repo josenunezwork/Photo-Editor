@@ -5,6 +5,10 @@ export class Disk {
   room = Infinity;
   /** How often a file's contents were read. */
   reads = 0;
+  /** Files whose contents cannot be read now, as a cloud file while offline. */
+  readonly unreadable = new Set<string>();
+  /** The drive answers nothing any more. */
+  silent = false;
   private readonly dates = new Map<string, number>();
   private readonly folders = new Set<string>(['']);
   private clock = 1;
@@ -28,7 +32,10 @@ export class Disk {
         if (!bytes) throw missing();
         const found = new File([bytes as Uint8Array<ArrayBuffer>], name, { lastModified: this.dates.get(at(name)) ?? 0 });
         const read = found.arrayBuffer.bind(found);
-        found.arrayBuffer = () => { this.reads += 1; return read(); };
+        const readText = found.text.bind(found);
+        const refuse = () => Promise.reject(new DOMException('Offline.', 'NotReadableError'));
+        found.arrayBuffer = () => { this.reads += 1; return this.unreadable.has(at(name)) ? refuse() : read(); };
+        found.text = () => this.unreadable.has(at(name)) ? refuse() : readText();
         return found;
       },
       createWritable: async () => {
@@ -48,11 +55,13 @@ export class Disk {
         yield* new Set(inside);
       },
       getDirectoryHandle: async (name: string, options?: { create?: boolean }) => {
+        if (this.silent) await new Promise(() => undefined);
         if (this.files.has(at(name))) throw otherKind();
         if (!this.folders.has(at(name))) { if (!options?.create) throw missing(); this.folders.add(at(name)); }
         return this.directory(at(name));
       },
       getFileHandle: async (name: string, options?: { create?: boolean }) => {
+        if (this.silent) await new Promise(() => undefined);
         if (this.folders.has(at(name))) throw otherKind();
         if (!this.files.has(at(name))) { if (!options?.create) throw missing(); this.write(at(name), new Uint8Array()); }
         return file(name);
