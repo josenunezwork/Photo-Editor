@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 
 import type { Document } from '@/model/Document';
-import { createRasterLayer, createTextContent, findLayerById, startingTextFontSize, type Layer, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import { textFontSizeOnPhoto } from '@/state/textFontSizeOnPhoto';
+import { createRasterLayer, createTextContent, findLayerById, type Layer, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -293,7 +294,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const y = Math.max(0, Math.min(document.height - 1, Math.round(rect.y)));
     const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
     const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
-    const fontSize = state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize;
+    const fontSize = textFontSizeOnPhoto(state, document);
     // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two,
     // where the words will be: round the point when they are centred, and back from an edge they will step away from.
     const w = Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width);

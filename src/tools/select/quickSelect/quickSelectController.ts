@@ -42,6 +42,7 @@ export interface QuickSelectPorts {
   /** What the brush samples now, or null when there is nothing it can read. */
   readonly source: (document: Document) => QuickSelectSource | null;
   readonly preview: (selection: Selection | null) => void;
+  /** For a click, null says that no patch could be claimed there. */
   readonly commit: (selection: Selection | null, gesture: QuickSelectGesture) => void;
   readonly failed: () => void;
 }
@@ -113,8 +114,8 @@ export async function createQuickSelectController(ports: QuickSelectPorts, spawn
       const reply = await ask({ kind: 'finish', key, stroke, target });
       if (over()) return;
       if (reply.kind !== 'mask') { ports.failed(); return; }
-      // Painted beside the photo, or only where nothing could be claimed.
-      if (!reply.bounds) return;
+      // Painted beside the photo, or only where nothing could be claimed. A click still means the thing there, however small the leaf it hit.
+      if (!reply.bounds) { if (gesture.click) ports.commit(null, gesture); return; }
       const { width, height } = document;
       const painted = createSelectionFromNormalizedMask(width, height, new Float32Array(reply.mask), 0, reply.bounds);
       attachSelectionBlockSummary(painted, { width, height, cols: reply.blocks.cols, rows: reply.blocks.rows, states: new Uint8Array(reply.blocks.states) });

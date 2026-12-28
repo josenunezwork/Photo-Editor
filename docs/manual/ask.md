@@ -49,13 +49,14 @@ moods.
 | Words you put on the photo | "make the words black", "the text is too small", "2140, not 2410", "move the date to the bottom right" |
 
 Amounts work too: "20 percent brighter", "contrast 25", "half a stop darker", "cinematic look at 60 percent". You can put several into one sentence: they
-become one draft, with one **Keep** and one **Undo**. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
+become one draft, with one **Keep** and one **Undo**. Or write as you would to a friend, in several sentences: Ask picks out
+the wishes and leaves out the story around them. "Drop it" puts the draft away. A mood changes light and color; it does not add a sun or rain.
 
 Before it removes JPEG squares, Ask looks whether the photo has any. A clean photo stays as it is and Ask says so; a badly saved
 picture inside a good photo is cleaned alone.
 
-Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so and
-changes nothing. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
+Say what to leave out and Ask keeps to it: "more contrast, not in the face". If it cannot find that part, it says so: a change
+of light or color is still drafted, and a removal waits for your answer. You can also ask why: "why is it so gray?" gets a short answer from the photo itself, with a button for the
 change.
 
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
@@ -75,7 +76,9 @@ part that finds objects (97 MB, once). It runs on your computer. With **Not Now*
 
 "Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
 around it. For "the lamp and the mug" you click each. If a piece stays, press **Click What Is Left**; **Undo** brings it
-back. This works on your computer. Thin or see-through things often need the brush.
+back. This works on your computer, best with the part that finds objects: Ask offers that download at your first click.
+With **Not Now** Ask goes by color and edges, and changes nothing where it cannot tell the thing from what is around it.
+Thin or see-through things often need the brush.
 
 **Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
 the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
@@ -127,6 +130,8 @@ Ask tells you when it cannot do something, and does not do something else instea
   When two or three tools could be meant, Ask shows them side by side, the likeliest first.
 - **A place to mark.** If Ask does not know where something is, such as "the napkin on the right", it names the thing and
   asks you to drag over it. Then only that place changes.
+  In a message with several wishes Ask does the others first and asks "Where is the marble? Tap it.": one tap on the
+  photo, or the number of a thing, adds that wish to the same draft, and **Skip** leaves it out.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that

@@ -40,7 +40,7 @@ Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background
 **Strictness** when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click
 or draw a box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
 
-Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
+Subject works best on one clear thing against a different background. In front of a plain wall or sky, loose hair keeps its single strands. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.
 
 ## The bar on the photo

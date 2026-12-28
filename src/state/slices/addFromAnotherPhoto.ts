@@ -44,11 +44,14 @@ export function hasVisibleCutPixels({ data, mask }: CutPixels): boolean {
 }
 export interface DrawnLayer { readonly layer: Layer; readonly data: Uint8Array; readonly mask?: Float32Array }
 
+/** How a step goes into History: a later one with the same key becomes part of it. */
+interface DrawnStep { readonly label: string; readonly coalesceKey?: string }
+
 export interface AddFromAnotherPhotoSlice {
   /** Puts a cut-out over the current layer, with its shadow under it. False when nothing was changed; a lack of memory has been said then. */
   addFromAnotherPhoto: (source: Document, cutOut: Layer, pixels: CutPixels, fit: PlaceFit) => boolean;
   /** Puts layers with their pixels at place `at` in the stack, the lowest first, in one step that chooses the last and lets go of the selection. False as above. */
-  addDrawnLayers: (source: Document, label: string, drawn: readonly DrawnLayer[], at: number) => boolean;
+  addDrawnLayers: (source: Document, step: DrawnStep, drawn: readonly DrawnLayer[], at: number) => boolean;
   /**
    * Fits such a thing to where it stands now; its new shadow has as many pixels as the old one. What the person set
    * stays: the strength of the light, and a shadow taken away.
@@ -66,7 +69,7 @@ interface AddFromAnotherPhotoPorts {
     resourceUndo?: () => void,
     backupIds?: string[],
     memoryBytes?: number,
-    options?: undefined,
+    options?: { readonly coalesceKey?: string },
     selectAfter?: () => readonly string[],
   ) => void;
   readonly admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
@@ -131,7 +134,7 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
     }
   };
   /** The step from `before` to `after`, where `drawn` came in and `chosen` are selected. */
-  const layIn = (label: string, before: Document, after: Document, drawn: readonly DrawnLayer[], chosen: readonly DrawnLayer[], assetBytes = 0): boolean => {
+  const layIn = ({ label, ...options }: DrawnStep, before: Document, after: Document, drawn: readonly DrawnLayer[], chosen: readonly DrawnLayer[], assetBytes = 0): boolean => {
     if (!admitDocumentGrowthOrWarn(before, after)) return false;
     const install = () => {
       const live = canvas();
@@ -151,7 +154,7 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
     const bytes = drawn.reduce((sum, { data, mask }) => sum + data.byteLength + (mask?.byteLength ?? 0), assetBytes);
     return hadRoom(() => {
       runDocumentCommand(label, () => after, install, () => { for (const { layer } of drawn) get().resourceBridge?.disposeLayer(layer.id); },
-        undefined, bytes, undefined, () => chosen.map(({ layer }) => layer.id));
+        undefined, bytes, options, () => chosen.map(({ layer }) => layer.id));
     }) && (get().document?.layers.some(({ id }) => id === after.activeLayerId) ?? false);
   };
 
@@ -172,13 +175,13 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
       const parts = shadow ? [shadow, thing] : [thing];
       // The light last: a document drops the ones that no layer in it uses.
       const after = withLutAsset(withLayers(before, parts, insertionIndexAboveActive(before, cutOut.parentId)), fit.light);
-      return layIn('Add from another photo', before, after, parts, parts, lutAssetByteLength(fit.light));
+      return layIn({ label: 'Add from another photo' }, before, after, parts, parts, lutAssetByteLength(fit.light));
     },
 
-    addDrawnLayers: (source, label, drawn, at) => {
+    addDrawnLayers: (source, step, drawn, at) => {
       settlePendingStroke();
       const { document: before, resourceBridge } = get();
-      return before === source && resourceBridge !== null && layIn(label, before, withLayers({ ...before, selection: null }, drawn, at), drawn, drawn.slice(-1));
+      return before === source && resourceBridge !== null && layIn(step, before, withLayers({ ...before, selection: null }, drawn, at), drawn, drawn.slice(-1));
     },
 
     matchPlaceAgain: (source, layerId, given) => {

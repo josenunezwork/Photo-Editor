@@ -1,9 +1,14 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { softFade } from '@/lib/fill/softFade';
+import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import { combineSelectionsOwned, createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 
 /** Cells along the photo's longer side: enough for a fade, and done in a few milliseconds. */
 export const FADE_EDGE = 512;
+
+/** The soft rim of a thing goes with it: this share of the photo's longer side. */
+const RIM = 1 / 300;
+export const withSoftRim = (thing: Selection): Selection => growSelectionRound(thing, Math.max(2, Math.round(Math.max(thing.width, thing.height) * RIM)));
 
 /** The thing with the soft fade that lies around it in the small `picture` of the photo; the thing alone where none is seen. */
 export function withFadeAround(thing: Selection, picture: ReadbackPixels): Selection {

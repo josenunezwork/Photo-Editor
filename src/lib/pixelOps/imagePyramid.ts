@@ -17,6 +17,7 @@
  * There was nothing to share.
  */
 
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { RgbaImage } from './rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
@@ -29,6 +30,18 @@ import {
 
 /** Exact `byte / 255` lookup stored as f32 (matches Float32Array writes bit-for-bit). */
 const BYTE_TO_UNIT_F32 = Float32Array.from({ length: 256 }, (_, v) => v / 255);
+
+/** Shared sRGB <-> linear-light LUTs for all photographic-merge kernels in this chunk. */
+export const SRGB_TO_LIN = Float32Array.from({ length: 256 }, (_, v) => srgbToLinearChannel(v / 255));
+const LIN_LUT_SIZE = 8192;
+const LIN_TO_SRGB = Uint8Array.from({ length: LIN_LUT_SIZE + 1 }, (_, i) =>
+  Math.round(linearToSrgbChannel(i / LIN_LUT_SIZE) * 255));
+
+export function linToSrgbByte(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 1) return 255;
+  return LIN_TO_SRGB[(v * LIN_LUT_SIZE + 0.5) | 0]!;
+}
 
 /** A single-channel float image plane. Values are unconstrained (Laplacian levels are signed). */
 export interface FloatPlane {

@@ -549,7 +549,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/thingFromCloseLook', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/thingFromTwoLooks', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/cutoutLastLook', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/paperOfPhoto', 'automation/agent/creativePartner/regions/productShare', 'automation/agent/creativePartner/regions/relightPaper', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/thingFromCloseLook', 'selection/paleOnPaper', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/thingCloser', 'selection/finderHoles', 'selection/openingsByGround', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` as const })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -599,6 +599,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/promptObjectModel.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
+  // Read by the page beside the finder and by the cutout worker.
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
@@ -1510,6 +1511,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
+    'CatalogueNeedYouRuns.tsx',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.

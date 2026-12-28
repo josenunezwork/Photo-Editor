@@ -461,8 +461,9 @@ export function CircleItCandidateHost({
     if (!binding || !bindingStillCurrent(binding)) { setStatus('stale'); return; }
     const { candidate: found, kind } = chosenCandidate;
     if (found instanceof Uint8Array) {
-      const candidate = selectionPlaneAtSize(found, binding.width, binding.height, width, height);
-      const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate, width, height, featherPx });
+      // The search has held it to the ring already and lets a corner reach just over it: cut at the ring, the corner would be lost.
+      const thing = selectionPlaneAtSize(found, binding.width, binding.height, width, height);
+      const preview = circleItPreviewSelectionV1({ ring: thing, candidate: null, width, height, featherPx });
       if (!preview) { setStatus('stale'); return; }
       acceptRef.current(preview, CIRCLE_IT_CANDIDATE_LABELS[kind]);
       return;

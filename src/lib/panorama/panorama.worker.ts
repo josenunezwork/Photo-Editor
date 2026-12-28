@@ -7,7 +7,7 @@
  */
 
 import { createBitmapPixelReader } from './bitmapPixelReader';
-import { parseExifFocalLength, readExifFocalLength } from './exifFocalLength';
+import { parseExifFocalLength, readPhotoHeaderPrefix } from './exifFocalLength';
 import {
   computeGlobalColorGains,
   computePanoramaSeamMap,
@@ -21,19 +21,24 @@ import {
 import {
   extractPanoramaFeatures,
   matchFeaturePair,
+  matchPairDenseFallback,
   rgbaToLuminance,
   type FeatureSet,
   type GrayFloatImage,
   type PairwiseMatchResult,
 } from './panoramaFeatures';
 import {
+  classifyExcludedPhoto,
   computePanoramaBounds,
+  placeManualPanoramaShot,
   solvePanoramaGeometry,
   type PanoramaCanvasBounds,
   type ShotDimensions,
   type SolvedPanoramaGeometry,
 } from './panoramaGeometry';
 import type {
+  ExcludedPanoramaPhoto,
+  ManualShotPlacement,
   PanoramaLimits,
   PanoramaOutputSizeInfo,
   PanoramaPhotoInput,
@@ -42,14 +47,13 @@ import type {
   PanoramaWorkerRequest,
 } from './panoramaProtocol';
 
-const FEATURE_MAX_EDGE = 1280;
+const FEATURE_MAX_EDGE = 1120;
 const ZNCC_GRAY_MAX_EDGE = 420;
 const PREVIEW_SRC_MAX_EDGE = 640;
 const FAST_PREVIEW_MAX_W = 560;
 const SHARP_PREVIEW_MAX_W = 1280;
-const FULL_TILE_W = 384;
-const FULL_TILE_H = 384;
-const FULL_TILE_PAD = 64;
+const FULL_TILE_W = 768;
+const FULL_TILE_H = 768;
 const FULL_PYRAMID_LEVELS = 5;
 
 interface StoredPanoramaShot {
@@ -64,6 +68,12 @@ interface StoredPanoramaShot {
 
 interface PanoramaSession {
   readonly shots: readonly StoredPanoramaShot[];
+  readonly shotDims: readonly ShotDimensions[];
+  readonly features: readonly FeatureSet[];
+  readonly pairs: readonly PairwiseMatchResult[];
+  readonly unreadableNames: readonly string[];
+  /** Committed base geometry before any uncommitted live manual placement preview. */
+  readonly baseGeometry: SolvedPanoramaGeometry;
   readonly geometry: SolvedPanoramaGeometry;
   readonly untiltedBounds: PanoramaCanvasBounds;
   readonly gains: readonly RgbGain[];
@@ -74,7 +84,8 @@ interface PanoramaSession {
 
 /** What the last photos were found to be: the pictures below are all made from it. */
 let session: PanoramaSession | null = null;
-const tileAnswers = new Map<number, (proceed: boolean) => void>();
+const MAX_TILES_IN_FLIGHT = 2;
+const tileFlow = new Map<number, { inFlight: number; proceed: boolean; wake: (() => void) | null }>();
 
 const workerScope = self as unknown as {
   postMessage: (message: PanoramaWorkerReply, transfer: Transferable[]) => void;
@@ -91,7 +102,7 @@ function fitEdge(w: number, h: number, maxEdge: number): { readonly w: number; r
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
-async function decodeBitmap(file: File, resize?: { readonly width: number; readonly height: number }): Promise<ImageBitmap> {
+async function decodeBitmap(file: File, resize?: { readonly width: number; readonly height: number; readonly quality?: ResizeQuality }): Promise<ImageBitmap> {
   const base: ImageBitmapOptions = {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
@@ -99,7 +110,7 @@ async function decodeBitmap(file: File, resize?: { readonly width: number; reado
   };
   if (resize) {
     try {
-      return await createImageBitmap(file, { ...base, resizeWidth: resize.width, resizeHeight: resize.height, resizeQuality: 'high' });
+      return await createImageBitmap(file, { ...base, resizeWidth: resize.width, resizeHeight: resize.height, resizeQuality: resize.quality ?? 'high' });
     } catch { /* Fall back to full-size decode when resize options are unsupported. */ }
   }
   try {
@@ -149,24 +160,29 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
   const readScaled = (bitmap: ImageBitmap, outW: number, outH: number) => readPixels(bitmap, 0, 0, bitmap.width, bitmap.height, outW, outH);
   const report = (fraction: number, step: string) => post({ kind: 'progress', requestId, fraction, step });
 
-  // 1. Decode photos strictly ONE AT A TIME, releasing each full-size bitmap at once.
+  // 1. Decode photos strictly ONE AT A TIME, pre-scaling large photos directly to feature size via probed display size.
+  const featMaxEdge = inputs.length >= 5 ? 960 : FEATURE_MAX_EDGE;
+  const maxFeatures = inputs.length >= 5 ? 600 : 880;
   for (const [i, input] of inputs.entries()) {
     report((i / inputs.length) * 0.42, 'Lining up the photos…');
-    const bitmap = await decodeBitmap(input.file).catch(() => null);
+    const headerBytes = input.exifHeader ? new Uint8Array(input.exifHeader) : await readPhotoHeaderPrefix(input.file);
+    const probed = input.fullWidth && input.fullHeight ? { width: input.fullWidth, height: input.fullHeight } : null;
+    const preResize = probed && Math.max(probed.width, probed.height) > featMaxEdge
+      ? fitEdge(probed.width, probed.height, featMaxEdge)
+      : undefined;
+    const bitmap = await decodeBitmap(input.file, preResize ? { width: preResize.w, height: preResize.h, quality: 'low' } : undefined).catch(() => null);
     if (!bitmap) {
       unreadableNames.push(stripExtension(input.name));
       continue;
     }
     try {
-      const fullW = bitmap.width;
-      const fullH = bitmap.height;
-      const exif = input.exifHeader
-        ? parseExifFocalLength(new Uint8Array(input.exifHeader), fullW, fullH)
-        : await readExifFocalLength(input.file, fullW, fullH);
+      const fullW = preResize ? probed!.width : bitmap.width;
+      const fullH = preResize ? probed!.height : bitmap.height;
+      const exif = headerBytes ? parseExifFocalLength(headerBytes, fullW, fullH) : null;
 
-      const featSize = fitEdge(fullW, fullH, FEATURE_MAX_EDGE);
+      const featSize = fitEdge(fullW, fullH, featMaxEdge);
       const featRgba = readScaled(bitmap, featSize.w, featSize.h);
-      features.push(extractPanoramaFeatures(rgbaToLuminance(featRgba, featSize.w, featSize.h), featRgba, 880));
+      features.push(extractPanoramaFeatures(rgbaToLuminance(featRgba, featSize.w, featSize.h), featRgba, maxFeatures));
 
       // Two small copies stay: one to compare the photos with each other, one to draw the preview from.
       const prevSize = fitEdge(fullW, fullH, PREVIEW_SRC_MAX_EDGE);
@@ -216,9 +232,52 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
 
   // 3. All cameras together: direction, length and bend of the lens, a level horizon, curved or flat.
   report(0.74, 'Lining up the photos…');
-  const geometry = solvePanoramaGeometry(shotDims, features, pairs);
+  let geometry = solvePanoramaGeometry(shotDims, features, pairs);
+
+  // Coarse-to-fine signed-gradient fallback ONLY for disconnected shots (low-texture walls / bokeh end frames).
+  const disconnected = geometry.ok ? geometry.excludedIndices : shots.length === 2 ? [1] : [];
+  const mainComp = geometry.ok ? geometry.orderedIndices : shots.length === 2 ? [0] : [];
+  if (disconnected.length > 0 && mainComp.length > 0) {
+    const normFOf = (idx: number, fallback: number) => (
+      shotDims[idx]!.exifFocalFullPx !== null ? shotDims[idx]!.exifFocalFullPx! / Math.max(shotDims[idx]!.fullWidth, shotDims[idx]!.fullHeight) : fallback
+    );
+    const refNormF = geometry.ok
+      ? geometry.outputFocalFullPx / Math.max(shots[mainComp[0]!]!.fullWidth, shots[mainComp[0]!]!.fullHeight)
+      : normFOf(0, 1);
+    let rescued = false;
+    for (const disc of disconnected) {
+      let best: PairwiseMatchResult | null = null;
+      for (const anchor of mainComp) {
+        const i = Math.min(disc, anchor), j = Math.max(disc, anchor);
+        const cand = matchPairDenseFallback(i, j, features[i]!, features[j]!, matchGrays[i]!, matchGrays[j]!, normFOf(i, refNormF), normFOf(j, refNormF));
+        if (cand.matched && (!best || cand.inliers.length > best.inliers.length)) best = cand;
+      }
+      if (best) {
+        const idx = pairs.findIndex((p) => p.i === best!.i && p.j === best!.j);
+        if (idx >= 0) pairs[idx] = best; else pairs.push(best);
+        rescued = true;
+      }
+    }
+    if (rescued) geometry = solvePanoramaGeometry(shotDims, features, pairs);
+  }
   if (!geometry.ok) throw new Error(geometry.message);
 
+  const built = buildSessionFromGeometry(shots, shotDims, features, pairs, unreadableNames, geometry, geometry, limits, report);
+  session = built;
+  post({ kind: 'analyzed', requestId, ...describeFound(built) });
+}
+
+function buildSessionFromGeometry(
+  shots: readonly StoredPanoramaShot[],
+  shotDims: readonly ShotDimensions[],
+  features: readonly FeatureSet[],
+  pairs: readonly PairwiseMatchResult[],
+  unreadableNames: readonly string[],
+  baseGeometry: SolvedPanoramaGeometry,
+  geometry: SolvedPanoramaGeometry,
+  limits: PanoramaLimits,
+  report?: (fraction: number, step: string) => void,
+): PanoramaSession {
   const untiltedBounds = computePanoramaBounds(geometry, 0);
   const previewsByCamera = geometry.cameras.map((cam): RgbaSourceImage => {
     const shot = shots[cam.shotIndex]!;
@@ -232,22 +291,47 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
       scaleY: shot.previewHeight / shot.fullHeight,
     };
   });
-
-  // 4. Even out brightness and white balance in linear light, then lead the seams around whatever moved.
-  report(0.82, 'Evening out light and color…');
+  report?.(0.82, 'Evening out light and color…');
   const gains = computeGlobalColorGains(geometry, untiltedBounds, previewsByCamera);
-  report(0.88, 'Evening out light and color…');
+  report?.(0.88, 'Evening out light and color…');
   const seamGrid = computePanoramaSeamMap(geometry, untiltedBounds, previewsByCamera, gains);
+  return { shots, shotDims, features, pairs, unreadableNames, baseGeometry, geometry, untiltedBounds, gains, seamGrid, previewsByCamera, limits };
+}
 
-  session = { shots, geometry, untiltedBounds, gains, seamGrid, previewsByCamera, limits };
-  post({
-    kind: 'analyzed',
-    requestId,
-    matchedCount: geometry.orderedIndices.length,
-    excludedNames: geometry.excludedIndices.map((index) => stripExtension(shots[index]!.name)),
-    unreadableNames,
-    firstName: stripExtension(shots[geometry.orderedIndices[0]!]!.name),
+function describeFound(made: PanoramaSession) {
+  const firstName = stripExtension(made.shots[made.geometry.orderedIndices[0]!]!.name);
+  const lastName = stripExtension(made.shots[made.geometry.orderedIndices[made.geometry.orderedIndices.length - 1]!]!.name);
+  const excludedPhotos: ExcludedPanoramaPhoto[] = made.geometry.excludedIndices.map((shotIndex) => {
+    const { reason, suggestedSide } = classifyExcludedPhoto(shotIndex, made.geometry, made.features, made.pairs);
+    return {
+      shotIndex,
+      name: stripExtension(made.shots[shotIndex]!.name),
+      reason,
+      suggestedSide,
+      neighborName: suggestedSide === 'left' ? firstName : lastName,
+    };
   });
+  return {
+    matchedCount: made.geometry.orderedIndices.length,
+    excludedNames: excludedPhotos.map((p) => p.name),
+    excludedPhotos,
+    unreadableNames: made.unreadableNames,
+    firstName,
+    lastName,
+    needsHorizonRefine: Boolean(made.geometry.needsHorizonRefine),
+    horizonRefineMode: made.geometry.horizonRefineMode ?? 'none',
+    isVertical: Boolean(made.geometry.isVertical),
+  };
+}
+
+function applyManualPlacement(requestId: number, made: PanoramaSession, placement: ManualShotPlacement | null): void {
+  const nextGeometry = placement
+    ? placeManualPanoramaShot(made.baseGeometry, placement.shotIndex, made.shotDims[placement.shotIndex]!, placement.side, placement.overlapFrac, placement.shiftYFrac)
+    : made.baseGeometry;
+  const nextBase = placement?.commit ? nextGeometry : made.baseGeometry;
+  const updated = buildSessionFromGeometry(made.shots, made.shotDims, made.features, made.pairs, made.unreadableNames, nextBase, nextGeometry, made.limits);
+  session = updated;
+  post({ kind: 'analyzed', requestId, ...describeFound(updated) });
 }
 
 /** The whole picture in the size of the window: a quick one while the horizon is moved, a sharp one when it rests. */
@@ -289,15 +373,17 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
   const outH = sizeInfo.finalHeight;
   const fullUnitsPerOutPx = sizeInfo.nativeWidth / outW;
 
+  const pyramidLevels = outW >= 3600 && geom.cameras.length <= 2 ? 6 : FULL_PYRAMID_LEVELS;
+  const tilePad = Math.min(128, Math.max(24, (1 << pyramidLevels) * 2));
   const tiles: TilePlan[] = [];
   for (let tx = 0; tx < outW; tx += FULL_TILE_W) {
     const tw = Math.min(FULL_TILE_W, outW - tx);
     for (let ty = 0; ty < outH; ty += FULL_TILE_H) {
       const th = Math.min(FULL_TILE_H, outH - ty);
-      const px0 = Math.max(0, tx - FULL_TILE_PAD);
-      const py0 = Math.max(0, ty - FULL_TILE_PAD);
-      const px1 = Math.min(outW, tx + tw + FULL_TILE_PAD);
-      const py1 = Math.min(outH, ty + th + FULL_TILE_PAD);
+      const px0 = Math.max(0, tx - tilePad);
+      const py0 = Math.max(0, ty - tilePad);
+      const px1 = Math.min(outW, tx + tw + tilePad);
+      const py1 = Math.min(outH, ty + th + tilePad);
       const camBounds = new Map<number, { readonly x: number; readonly y: number; readonly w: number; readonly h: number }>();
       let maxCam = -1;
       for (let c = 0; c < geom.cameras.length; c += 1) {
@@ -330,9 +416,9 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
     }
   }
 
-  // Where the result has to be smaller than the photos, decode each photo once at ~1.25x output density: still crisp,
-  // half the bitmap memory, and 1:1 tile reads without re-downscaling every overlapping tile strip.
-  const srcReadScale = fullUnitsPerOutPx > 1.35 ? Math.min(1, 1.25 / fullUnitsPerOutPx) : 1;
+  // Where the result has to be smaller than the photos, decode each photo once at ~1.08x output density: crisp
+  // sampling with far less decode time and bitmap memory on 6 x 24 MP sets.
+  const srcReadScale = fullUnitsPerOutPx > 1.15 ? Math.min(1, 1.08 / fullUnitsPerOutPx) : 1;
   const readPixels = createBitmapPixelReader();
   const readSource = (bitmap: ImageBitmap, shot: StoredPanoramaShot, x: number, y: number, w: number, h: number): RgbaSourceImage => {
     const bmpScaleX = bitmap.width / shot.fullWidth;
@@ -352,74 +438,91 @@ async function build(requestId: number, made: PanoramaSession, view: PanoramaVie
     const scaleY = height / h;
     return { data: readPixels(bitmap, x, y, w, h, width, height), width, height, originX: x * scaleX, originY: y * scaleY, scaleX, scaleY };
   };
-
+  const flow = { inFlight: 0, proceed: true, wake: null as (() => void) | null };
+  tileFlow.set(requestId, flow);
   const scratch = createPanoramaBlendScratch();
   const strips = new Map<number, RgbaSourceImage>();
   let tileIndex = 0;
-  // From the first photo to the last: each is decoded once, and only the strip that the next ones overlap is kept.
-  for (let c = 0; c < geom.cameras.length; c += 1) {
-    const readyTiles = tiles.filter((t) => t.maxCam === c);
-    const futureTiles = tiles.filter((t) => t.maxCam > c && t.camBounds.has(c));
-    if (readyTiles.length === 0 && futureTiles.length === 0) continue;
+  try {
+    // From the first photo to the last: each is decoded once, and only the strip that the next ones overlap is kept.
+    for (let c = 0; c < geom.cameras.length; c += 1) {
+      const readyTiles = tiles.filter((t) => t.maxCam === c);
+      const futureTiles = tiles.filter((t) => t.maxCam > c && t.camBounds.has(c));
+      if (readyTiles.length === 0 && futureTiles.length === 0) continue;
 
-    const shot = made.shots[geom.cameras[c]!.shotIndex]!;
-    const resize = srcReadScale < 0.95
-      ? { width: Math.max(4, Math.round(shot.fullWidth * srcReadScale)), height: Math.max(4, Math.round(shot.fullHeight * srcReadScale)) }
-      : undefined;
-    const bitmap = await decodeBitmap(shot.file, resize);
-    try {
-      for (const tile of readyTiles) {
-        const sources = geom.cameras.map((_, camIdx): RgbaSourceImage | null => {
-          const sb = tile.camBounds.get(camIdx);
-          if (!sb) return null;
-          return camIdx === c ? readSource(bitmap, shot, sb.x, sb.y, sb.w, sb.h) : strips.get(camIdx) ?? null;
-        });
-        const { x, y, w, h } = tile;
-        const rgba = new Uint8Array(w * h * 4);
-        renderPanoramaRegion(rgba, geom, made.seamGrid, made.gains, sources, {
-          outWidth: outW,
-          outHeight: outH,
-          tileX: x,
-          tileY: y,
-          tileW: w,
-          tileH: h,
-          panOriginX,
-          panOriginY,
-          fullUnitsPerOutPx,
-          horizonTiltDeg,
-          pyramidLevels: FULL_PYRAMID_LEVELS,
-          bicubic: true,
-          dstIsTileLocal: true,
-          scratch,
-        });
-        const answered = new Promise<boolean>((resolve) => { tileAnswers.set(requestId, resolve); });
-        post({ kind: 'tile', requestId, tileIndex, tileCount: tiles.length, x, y, w, h, rgba: rgba.buffer }, [rgba.buffer]);
-        tileIndex += 1;
-        if (!await answered) return;
-      }
+      const shot = made.shots[geom.cameras[c]!.shotIndex]!;
+      const resize = srcReadScale < 0.95
+        ? { width: Math.max(4, Math.round(shot.fullWidth * srcReadScale)), height: Math.max(4, Math.round(shot.fullHeight * srcReadScale)), quality: 'medium' as const }
+        : undefined;
+      const bitmap = await decodeBitmap(shot.file, resize);
+      try {
+        for (const tile of readyTiles) {
+          while (flow.inFlight >= MAX_TILES_IN_FLIGHT && flow.proceed) {
+            await new Promise<void>((resolve) => { flow.wake = resolve; });
+          }
+          if (!flow.proceed) return;
+          const sources = geom.cameras.map((_, camIdx): RgbaSourceImage | null => {
+            const sb = tile.camBounds.get(camIdx);
+            if (!sb) return null;
+            return camIdx === c ? readSource(bitmap, shot, sb.x, sb.y, sb.w, sb.h) : strips.get(camIdx) ?? null;
+          });
+          const { x, y, w, h } = tile;
+          const rgba = new Uint8Array(w * h * 4);
+          renderPanoramaRegion(rgba, geom, made.seamGrid, made.gains, sources, {
+            outWidth: outW,
+            outHeight: outH,
+            tileX: x,
+            tileY: y,
+            tileW: w,
+            tileH: h,
+            panOriginX,
+            panOriginY,
+            fullUnitsPerOutPx,
+            horizonTiltDeg,
+            pyramidLevels,
+            bicubic: true,
+            dstIsTileLocal: true,
+            scratch,
+          });
+          flow.inFlight += 1;
+          post({ kind: 'tile', requestId, tileIndex, tileCount: tiles.length, x, y, w, h, rgba: rgba.buffer }, [rgba.buffer]);
+          tileIndex += 1;
+        }
 
-      // Strips no later photo needs go first, so that the memory for the next one is free.
-      for (const before of strips.keys()) {
-        if (lastNeededCamStep[before]! <= c) strips.delete(before);
+        // Strips no later photo needs go first, so that the memory for the next one is free.
+        for (const before of strips.keys()) {
+          if (lastNeededCamStep[before]! <= c) strips.delete(before);
+        }
+        if (futureTiles.length > 0) {
+          const needed = futureTiles.map((tile) => tile.camBounds.get(c)!);
+          const left = Math.min(...needed.map(({ x }) => x));
+          const top = Math.min(...needed.map(({ y }) => y));
+          const right = Math.max(...needed.map(({ x, w }) => x + w));
+          const bottom = Math.max(...needed.map(({ y, h }) => y + h));
+          if (right > left && bottom > top) strips.set(c, readSource(bitmap, shot, left, top, right - left, bottom - top));
+        }
+      } finally {
+        bitmap.close();
       }
-      if (futureTiles.length > 0) {
-        const needed = futureTiles.map((tile) => tile.camBounds.get(c)!);
-        const left = Math.min(...needed.map(({ x }) => x));
-        const top = Math.min(...needed.map(({ y }) => y));
-        const right = Math.max(...needed.map(({ x, w }) => x + w));
-        const bottom = Math.max(...needed.map(({ y, h }) => y + h));
-        if (right > left && bottom > top) strips.set(c, readSource(bitmap, shot, left, top, right - left, bottom - top));
-      }
-    } finally {
-      bitmap.close();
     }
+    while (flow.inFlight > 0 && flow.proceed) {
+      await new Promise<void>((resolve) => { flow.wake = resolve; });
+    }
+  } finally {
+    tileFlow.delete(requestId);
   }
 }
 
 async function answer(request: PanoramaWorkerRequest): Promise<void> {
   if (request.kind === 'tile-done') {
-    tileAnswers.get(request.requestId)?.(request.proceed);
-    tileAnswers.delete(request.requestId);
+    const flow = tileFlow.get(request.requestId);
+    if (flow) {
+      flow.inFlight = Math.max(0, flow.inFlight - 1);
+      if (!request.proceed) flow.proceed = false;
+      const wake = flow.wake;
+      flow.wake = null;
+      wake?.();
+    }
     return;
   }
   const { requestId } = request;
@@ -431,6 +534,10 @@ async function answer(request: PanoramaWorkerRequest): Promise<void> {
     if (!session) throw new Error('Something went wrong. Try again.');
     if (request.kind === 'preview') {
       preview(requestId, session, request.view, request.sharp);
+      return;
+    }
+    if (request.kind === 'place-manual') {
+      applyManualPlacement(requestId, session, request.placement);
       return;
     }
     await build(requestId, session, request.view);

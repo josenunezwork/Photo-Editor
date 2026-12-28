@@ -69,6 +69,8 @@ export interface AskComposerProps {
    * without becoming sendable.
    */
   readonly holdSendWhileReloading?: boolean | 'active';
+  /** A send was held because the photo had changed: Ask goes on from the photo as it is, so that the words can go. */
+  readonly onSendHeld?: () => void;
   /**
    * The photo a reference image is attached for. Left out, it is the open document; null offers no attachment.
    */
@@ -131,7 +133,7 @@ const DEVICE_IMAGE_USES = ['insert'] as const;
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, onSendHeld, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, stopsEngine = false, sendRoute, onPlaceImage, placeholder: situationPlaceholder, onePicture = null,
   ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
@@ -410,6 +412,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (!sendable) {
       heldSend.current = holdSendWhileReloading && text.trim().length > 0
         ? { text, at: Date.now(), afterRead: false, active: holdSendWhileReloading === 'active', settling: false } : null;
+      if (heldSend.current) onSendHeld?.();
       mirrorHeld();
       // Words that cannot go and are not held: the button says so with a nudge instead of doing nothing.
       if (heldSend.current === null && text.trim().length > 0) setNudge(count => count + 1);

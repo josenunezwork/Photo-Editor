@@ -62,6 +62,11 @@ export interface SolvedPanoramaGeometry {
   readonly cameras: readonly CameraModel[];
   /** Focal length / cylinder radius in full-res output pixels (1 output px ~= 1 source px near center). */
   readonly outputFocalFullPx: number;
+  /** True when camera-motion horizon leveling is under-constrained (2-view, narrow 3-view, or 2×2 grid). */
+  readonly needsHorizonRefine?: boolean;
+  readonly horizonRefineMode?: 'none' | 'sure' | 'full';
+  /** True when the matched photos form a vertical stack rather than a horizontal row. */
+  readonly isVertical?: boolean;
 }
 
 /** Why the photos cannot be joined, in one sentence for the person. */
@@ -224,13 +229,13 @@ function centerHomography(H: Homography, wI: number, hI: number, wJ: number, hJ:
  * Estimates normalized focal length `f / max(W, H)` from a centered homography using Brown & Lowe / Shum & Szeliski
  * orthogonality equations on `R ~ K^{-1} H K`. Returns candidate estimates (may be empty if motion is near pure shift).
  */
-function estimateFocalCandidatesFromCenteredH(H: Homography, normS: number): number[] {
+function estimateFocalCandidatesFromCenteredH(H: Homography, normS: number, maxNormF = 5.0): number[] {
   const [h0, h1, h2, h3, h4, h5, h6, h7] = H;
   const out: number[] = [];
   const accept = (f2: number) => {
     if (!Number.isFinite(f2) || f2 <= 0) return;
     const fNorm = Math.sqrt(f2) / normS;
-    if (fNorm >= 0.4 && fNorm <= 5.0) out.push(fNorm);
+    if (fNorm >= 0.50 && fNorm <= maxNormF) out.push(fNorm);
   };
   // Row orthogonality: h0*h3 + h1*h4 + h2*h5 / f^2 = 0
   const d1 = h0 * h3 + h1 * h4;
@@ -319,9 +324,27 @@ function runRotationBundleAdjustment(
 
   // Total 2D residuals (bidirectional: a->b and b->a for each correspondence).
   let totalPairs = 0;
-  for (const e of sampledEdges) totalPairs += e.pts.length;
+  let outerInliers = 0;
+  for (const e of sampledEdges) {
+    totalPairs += e.pts.length;
+    const sA = baShots[e.a]!;
+    const sB = baShots[e.b]!;
+    const cxA = sA.workW * 0.5, cyA = sA.workH * 0.5;
+    const cxB = sB.workW * 0.5, cyB = sB.workH * 0.5;
+    const rThreshA = 0.55 * sA.halfDiag;
+    const rThreshB = 0.55 * sB.halfDiag;
+    for (const p of e.pts) {
+      if (Math.hypot(p.x1 - cxA, p.y1 - cyA) > rThreshA || Math.hypot(p.x2 - cxB, p.y2 - cyB) > rThreshB) {
+        outerInliers += 1;
+      }
+    }
+  }
   const nRes = totalPairs * 4;
   if (nRes < 8) return { rotations: R, normF, k1, rmsPx: 0 };
+  // Lock k1 = 0 on 2-view no-EXIF pairs (f, k1, and yaw are collinear) or when inliers lack peripheral radial spread.
+  const unlockK1 = (M > 2 || hasExifPrior) && outerInliers >= 24;
+  const kPriorW = hasExifPrior ? 12.0 : 28.0;
+  const twoViewNoExif = M <= 2 && !hasExifPrior;
 
   const sigma = 2.0;
   const sigma2 = sigma * sigma;
@@ -379,11 +402,14 @@ function runRotationBundleAdjustment(
         validCount += 2;
       }
     }
-    // Gentle priors on k1 (near 0) and on focal length if EXIF is known.
-    cost += 8.0 * kVal * kVal;
+    // Gentle priors on k1 (near 0) and on focal length if EXIF is known or 2-view no-EXIF.
+    cost += kPriorW * kVal * kVal;
     if (hasExifPrior) {
       const df = (fNorm - initNormF) / Math.max(0.2, initNormF);
       cost += 24.0 * df * df;
+    } else if (twoViewNoExif) {
+      const logF = Math.log(Math.max(0.2, fNorm) / Math.max(0.55, initNormF));
+      cost += 6.0 * logF * logF;
     } else {
       const logF = Math.log(Math.max(0.2, fNorm) / 1.15);
       cost += 0.25 * logF * logF;
@@ -419,8 +445,12 @@ function runRotationBundleAdjustment(
     }
     evalResiduals(R, normF + epsF, k1, rPert);
     for (let k = 0; k < nRes; k += 1) J[k * nParams + fParamIdx] = (rPert[k]! - r0[k]!) / epsF;
-    evalResiduals(R, normF, k1 + epsK, rPert);
-    for (let k = 0; k < nRes; k += 1) J[k * nParams + kParamIdx] = (rPert[k]! - r0[k]!) / epsK;
+    if (unlockK1) {
+      evalResiduals(R, normF, k1 + epsK, rPert);
+      for (let k = 0; k < nRes; k += 1) J[k * nParams + kParamIdx] = (rPert[k]! - r0[k]!) / epsK;
+    } else {
+      for (let k = 0; k < nRes; k += 1) J[k * nParams + kParamIdx] = 0;
+    }
 
     JTJ.fill(0);
     JTr.fill(0);
@@ -444,12 +474,16 @@ function runRotationBundleAdjustment(
     }
 
     // Add prior gradient/Hessian for k1 and focal length.
-    JTJ[kParamIdx * nParams + kParamIdx] = JTJ[kParamIdx * nParams + kParamIdx]! + 16.0;
-    JTr[kParamIdx] = JTr[kParamIdx]! - 16.0 * k1;
+    JTJ[kParamIdx * nParams + kParamIdx] = JTJ[kParamIdx * nParams + kParamIdx]! + 2 * kPriorW;
+    JTr[kParamIdx] = JTr[kParamIdx]! - 2 * kPriorW * k1;
     if (hasExifPrior) {
       const invS2 = 48.0 / (Math.max(0.2, initNormF) ** 2);
       JTJ[fParamIdx * nParams + fParamIdx] = JTJ[fParamIdx * nParams + fParamIdx]! + invS2;
       JTr[fParamIdx] = JTr[fParamIdx]! - invS2 * (normF - initNormF);
+    } else if (twoViewNoExif) {
+      const targetF = Math.max(0.55, initNormF);
+      JTJ[fParamIdx * nParams + fParamIdx] = JTJ[fParamIdx * nParams + fParamIdx]! + 12.0 / Math.max(0.2, normF * normF);
+      JTr[fParamIdx] = JTr[fParamIdx]! - 12.0 * Math.log(Math.max(0.2, normF) / targetF) / Math.max(0.2, normF);
     } else {
       JTJ[fParamIdx * nParams + fParamIdx] = JTJ[fParamIdx * nParams + fParamIdx]! + 0.5 / Math.max(0.2, normF * normF);
       JTr[fParamIdx] = JTr[fParamIdx]! - 0.5 * Math.log(Math.max(0.2, normF) / 1.15) / Math.max(0.2, normF);
@@ -472,8 +506,8 @@ function runRotationBundleAdjustment(
       maxStep = Math.max(maxStep, Math.abs(wx), Math.abs(wy), Math.abs(wz));
       nextR[rotIndices[pi]!] = orthonormalizeSO3(mat3Mul(R[rotIndices[pi]!]!, rodrigues(wx, wy, wz)));
     }
-    const nextF = Math.max(0.45, Math.min(4.5, normF + Math.max(-0.4, Math.min(0.4, delta[fParamIdx]!))));
-    const nextK = Math.max(-0.18, Math.min(0.18, k1 + Math.max(-0.04, Math.min(0.04, delta[kParamIdx]!))));
+    const nextF = Math.max(0.50, Math.min(twoViewNoExif ? 2.2 : 4.5, normF + Math.max(-0.4, Math.min(0.4, delta[fParamIdx]!))));
+    const nextK = unlockK1 ? Math.max(-0.18, Math.min(0.18, k1 + Math.max(-0.04, Math.min(0.04, delta[kParamIdx]!)))) : 0;
     maxStep = Math.max(maxStep, Math.abs(nextF - normF) * 0.2, Math.abs(nextK - k1));
 
     const candRes = new Float64Array(nRes);
@@ -500,8 +534,9 @@ function runRotationBundleAdjustment(
  * finds the world-down axis `u` orthogonal to all camera right-axes `x_i`, centers the panorama on the mean
  * viewing direction `z_c`, and builds `R_level` mapping old world coords into leveled panorama world coords.
  */
-function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
+function computeHorizonLevelRotation(rotations: readonly Mat3[]): { readonly Rlevel: Mat3; readonly needsHorizonRefine: boolean; readonly horizonRefineMode: 'none' | 'sure' | 'full' } {
   const n = rotations.length;
+  let horizonRefineMode: 'none' | 'sure' | 'full' = n <= 2 ? 'full' : 'none';
   // Mean camera-down (y) and mean camera-forward (z).
   let myX = 0, myY = 0, myZ = 0;
   let mzX = 0, mzY = 0, mzZ = 0;
@@ -588,6 +623,7 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
     const horizSpan = Math.sqrt(maxHorizSq);
     const isSingleRow = horizSpan > 0.35 && maxVert / horizSpan < 0.16;
     if (isSingleRow) {
+      if (horizSpan < 0.88) horizonRefineMode = 'full';
       // Largest eigenvector of centered Zc (= smallest eigenvector of -Zc) gives the horizontal pan axis `p`.
       const [px, py, pz] = smallestEigenvector3x3(negZc);
       const alongDown = Math.abs(px * myX + py * myY + pz * myZ);
@@ -603,6 +639,7 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
         }
       }
     } else if (n >= 4 && horizSpan >= 0.25 && sumGridWeight > 0.01) {
+      if (n <= 4) horizonRefineMode = 'sure';
       const scaleGrid = 11;
       for (let k = 0; k < 9; k += 1) C[k] = C[k]! + scaleGrid * H[k]!;
     }
@@ -633,7 +670,7 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
   const xz = uy * zy - uy1 * zx;
 
   // R_level has rows [x_c^T; u^T; z_c^T] so R_level * x_c = (1,0,0), R_level * u = (0,1,0), R_level * z_c = (0,0,1).
-  return orthonormalizeSO3([xx, xy, xz, uy, uy1, uy2, zx, zy, zz]);
+  return { Rlevel: orthonormalizeSO3([xx, xy, xz, uy, uy1, uy2, zx, zy, zz]), needsHorizonRefine: horizonRefineMode !== 'none', horizonRefineMode };
 }
 
 /** Evaluates RMS reprojection error of a planar homography chain relative to root (used to detect flat walls). */
@@ -792,17 +829,19 @@ export function solvePanoramaGeometry(
     initNormF = exifNorms[Math.floor(exifNorms.length * 0.5)]!;
   } else {
     const focalCands: number[] = [];
+    const maxCandF = activePairs.length <= 2 ? 2.2 : 4.5;
     for (const p of activePairs) {
       const sI = shots[p.i]!;
       const sJ = shots[p.j]!;
       const hc = centerHomography(p.hIJ!, sI.workWidth, sI.workHeight, sJ.workWidth, sJ.workHeight);
       const normS = 0.5 * (Math.max(sI.workWidth, sI.workHeight) + Math.max(sJ.workWidth, sJ.workHeight));
-      focalCands.push(...estimateFocalCandidatesFromCenteredH(hc, normS));
+      focalCands.push(...estimateFocalCandidatesFromCenteredH(hc, normS, maxCandF));
     }
     if (focalCands.length > 0) {
       focalCands.sort((a, b) => a - b);
       initNormF = focalCands[Math.floor(focalCands.length * 0.5)]!;
     }
+    if (M <= 2) initNormF = Math.max(0.70, Math.min(1.85, initNormF));
   }
   initNormF = Math.max(0.55, Math.min(3.5, initNormF));
 
@@ -857,7 +896,7 @@ export function solvePanoramaGeometry(
   const ba = runRotationBundleAdjustment(baShots, baEdges, initR, rootLocal, initNormF, usedExifFocal);
 
   // 6. Straighten horizon (Brown & Lowe wave correction).
-  const Rlevel = computeHorizonLevelRotation(ba.rotations);
+  const { Rlevel, needsHorizonRefine, horizonRefineMode } = computeHorizonLevelRotation(ba.rotations);
   const leveledR = ba.rotations.map((R) => orthonormalizeSO3(mat3Mul(Rlevel, R)));
 
   // 7. Compute yaw & pitch angles of each camera to order cleanly and measure horizontal FOV.
@@ -1105,6 +1144,9 @@ export function solvePanoramaGeometry(
     projection,
     cameras,
     outputFocalFullPx,
+    needsHorizonRefine,
+    horizonRefineMode,
+    isVertical: isVerticalPan,
   };
 }
 
@@ -1386,4 +1428,64 @@ export function computePanoramaBounds(
   const cropH = Math.max(1, Math.min(uncroppedFullH - cropY, Math.floor(rect.h * stepY)));
 
   return { minX, minY, uncroppedFullW, uncroppedFullH, cropX, cropY, cropW, cropH };
+}
+
+export type ExcludedPhotoReason = 'low-detail' | 'too-little-overlap' | 'different-scene';
+
+/** Classifies why a shot was left out and which end of the panorama it resembles most closely. */
+export function classifyExcludedPhoto(
+  shotIndex: number,
+  geometry: SolvedPanoramaGeometry,
+  features: readonly FeatureSet[],
+  pairs: readonly PairwiseMatchResult[],
+): { readonly reason: ExcludedPhotoReason; readonly suggestedSide: 'left' | 'right' } {
+  const leftSim = histogramSimilarity(features[shotIndex]!.hist, features[geometry.orderedIndices[0]!]!.hist);
+  const rightSim = histogramSimilarity(features[shotIndex]!.hist, features[geometry.orderedIndices[geometry.orderedIndices.length - 1]!]!.hist);
+  const suggestedSide: 'left' | 'right' = leftSim >= rightSim ? 'left' : 'right';
+  if (pairs.some((p) => (p.i === shotIndex || p.j === shotIndex) && p.rejectReason === 'too-little-overlap')) {
+    return { reason: 'too-little-overlap', suggestedSide };
+  }
+  const kpCount = features[shotIndex]!.keypoints.length;
+  const bestSim = Math.max(leftSim, rightSim);
+  let b1 = 0;
+  let b2 = 0;
+  let b3 = 0;
+  const hist = features[shotIndex]!.hist;
+  for (let k = 0; k < 16; k += 1) {
+    const v = hist[k]!;
+    if (v >= b1) { b3 = b2; b2 = b1; b1 = v; }
+    else if (v >= b2) { b3 = b2; b2 = v; }
+    else if (v > b3) { b3 = v; }
+  }
+  const isLowDetail = bestSim >= 0.60 && (kpCount < 220 || b1 + b2 + b3 >= 0.72);
+  return { reason: isLowDetail ? 'low-detail' : 'different-scene', suggestedSide };
+}
+
+/** Places an excluded photo by hand beside the left/right (or above/below for vertical stacks) neighbor camera. */
+export function placeManualPanoramaShot(
+  geometry: SolvedPanoramaGeometry,
+  shotIndex: number,
+  shot: ShotDimensions,
+  side: 'left' | 'right',
+  overlapFrac: number,
+  shiftYFrac: number,
+): SolvedPanoramaGeometry {
+  const ov = Math.max(0.05, Math.min(0.65, overlapFrac));
+  const shift = Math.max(-0.35, Math.min(0.35, shiftYFrac));
+  const nb = side === 'left' ? geometry.cameras[0]! : geometry.cameras[geometry.cameras.length - 1]!;
+  const focalFullPx = shot.exifFocalFullPx ?? (nb.focalFullPx / Math.max(nb.fullWidth, nb.fullHeight)) * Math.max(shot.fullWidth, shot.fullHeight);
+  let R: Mat3;
+  if (geometry.isVertical) {
+    const stepPitch = (Math.atan((nb.fullHeight * 0.5) / nb.focalFullPx) + Math.atan((shot.fullHeight * 0.5) / focalFullPx)) * (1 - ov);
+    const shiftYaw = shift * 2 * Math.atan((shot.fullWidth * 0.5) / focalFullPx);
+    R = orthonormalizeSO3(mat3Mul(rodrigues(side === 'left' ? -stepPitch : stepPitch, 0, 0), mat3Mul(rodrigues(0, shiftYaw, 0), nb.R)));
+  } else {
+    const stepYaw = (Math.atan((nb.fullWidth * 0.5) / nb.focalFullPx) + Math.atan((shot.fullWidth * 0.5) / focalFullPx)) * (1 - ov);
+    const shiftPitch = shift * 2 * Math.atan((shot.fullHeight * 0.5) / focalFullPx);
+    R = orthonormalizeSO3(mat3Mul(rodrigues(0, side === 'left' ? -stepYaw : stepYaw, 0), mat3Mul(rodrigues(shiftPitch, 0, 0), nb.R)));
+  }
+  const cam: CameraModel = { shotIndex, fullWidth: shot.fullWidth, fullHeight: shot.fullHeight, R, Rt: mat3Transpose(R), focalFullPx, k1: nb.k1, planarBackH: null };
+  const cameras = side === 'left' ? [cam, ...geometry.cameras] : [...geometry.cameras, cam];
+  const orderedIndices = side === 'left' ? [shotIndex, ...geometry.orderedIndices] : [...geometry.orderedIndices, shotIndex];
+  return { ...geometry, orderedIndices, excludedIndices: geometry.excludedIndices.filter((i) => i !== shotIndex), projection: 'cylindrical', cameras: cameras.map((c) => ({ ...c, planarBackH: null })) };
 }

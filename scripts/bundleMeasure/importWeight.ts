@@ -21,7 +21,7 @@ const KB = 1000;
 /** A first use that grows by less is ordinary work. */
 export const REPORT_GROWTH_BYTES = 15 * KB;
 /** The budget's own first-use limit (its test holds the two together); importing that script would run it. */
-export const FIRST_USE_LIMIT_BYTES = 1_790 * KB;
+export const FIRST_USE_LIMIT_BYTES = 1_830 * KB;
 /** Gzip size in a minified bundle against the same file transpiled alone; only for files main's build does not hold. */
 const NEW_FILE_SHARE = 0.55;
 

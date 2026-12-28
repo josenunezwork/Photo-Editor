@@ -330,7 +330,7 @@ describe('raw GPU texture snapshots', () => {
       expect(state.packAlignment).toBe(8);
       expect(state.viewport).toEqual([7, 8, 9, 10]);
       expect(gl.deleteBuffer).toHaveBeenCalledTimes(2);
-      expect(gl.deleteSync).toHaveBeenCalledTimes(1);
+      expect(gl.deleteSync).toHaveBeenCalledTimes(vi.mocked(gl.fenceSync).mock.calls.length);
     } finally { clock.mockRestore(); vi.useRealTimers(); }
   });
 
@@ -417,7 +417,7 @@ describe('raw GPU texture snapshots', () => {
     expect(Array.from(snapshot.data)).toEqual(Array.from(values));
     expect(pboGl.readPixels).toHaveBeenCalledWith(0, 0, 1, 2, gl.RGBA, gl.FLOAT, 0);
     expect(pboGl.deleteBuffer).toHaveBeenCalledTimes(1);
-    expect(pboGl.deleteSync).toHaveBeenCalledTimes(1);
+    expect(pboGl.deleteSync).toHaveBeenCalledTimes(pboGl.fenceSync.mock.calls.length);
 
     pboGl.clientWaitSync = vi.fn(() => {
       generation += 1;

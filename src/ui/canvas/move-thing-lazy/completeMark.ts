@@ -89,3 +89,29 @@ export function completeMark(mark: Float32Array, photo: PhotoPixels): Float32Arr
   }
   return out;
 }
+
+/** Cells to each side of the outline that are compared, the least step of light there that is an edge, how much more often the thing has a color than the ground, and most of the outline that may cut through it. */
+const BESIDE = 4, NO_EDGE = 0.15, OWN = 1.5, CUT_THROUGH = 0.16;
+
+/** Whether the outline of `on` (1 on the thing, as large as `photo`, a small copy) runs through the thing's own colors with no edge there: only a part of it was found. */
+export function isTorn(on: Uint8Array, { data, height, width }: PhotoPixels): boolean {
+  let left = width, right = -1, top = height, foot = -1;
+  for (let i = 0; i < on.length; i += 1) if (on[i]) { const x = i % width, y = (i - x) / width; left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); foot = Math.max(foot, y); }
+  const room = Math.round(Math.max(right - left, foot - top) * ROOM), thing = new Float32Array(BINS ** 3), ground = new Float32Array(BINS ** 3), step = 256 / BINS;
+  const binOf = (r: number, g: number, b: number) => (Math.floor(r / step) * BINS + Math.floor(g / step)) * BINS + Math.floor(b / step);
+  let own = 0, other = 0, all = 0, through = 0;
+  for (let y = Math.max(0, top - room); y < Math.min(height, foot + room); y += 1) for (let x = Math.max(0, left - room); x < Math.min(width, right + room); x += 1) {
+    const i = y * width + x, bin = binOf(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!);
+    if (on[i]) { thing[bin]! += 1; own += 1; } else { ground[bin]! += 1; other += 1; }
+  }
+  const mean = (at: number) => [0, 1, 2].map((c) => { let sum = 0; for (const row of [-width, 0, width]) for (const by of [-1, 0, 1]) sum += data[(at + row + by) * 4 + c]!; return sum / 9; }) as [number, number, number];
+  const far = BESIDE * 2;
+  for (let y = far; y < height - far; y += 1) for (let x = far; x < width - far; x += 1) if (on[y * width + x]) for (const to of [1, -1, width, -width]) {
+    const i = y * width + x;
+    if (on[i + to]) continue;
+    const within = mean(i - to * BESIDE), beyond = mean(i + to * (BESIDE + 1)), bin = binOf(...beyond);
+    all += 1;
+    if (within.every((v, c) => Math.abs(v - beyond[c]!) < NO_EDGE * (Math.max(v, beyond[c]!) + 20)) && thing[bin]! * other > OWN * ground[bin]! * own) through += 1;
+  }
+  return through > all * CUT_THROUGH;
+}

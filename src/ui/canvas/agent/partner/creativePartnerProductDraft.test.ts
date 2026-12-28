@@ -294,7 +294,8 @@ function setupLargeBlurredPhoto() {
   const renderer = {
     captureCompositeSample: (_: Document, edge: number) => draw(Math.min(edge, width)),
     captureCompositeSampleAsync: async (_: Document, edge: number) => draw(Math.min(edge, width)),
-    readLayerPixelsSrgb: () => full, installLayerPixelsChecked: () => true, uploadPixelsToLayer: vi.fn(),
+    readLayerPixelsSrgb: () => full, readLayerPixelsSrgbAsync: async () => full, whenGpuIdle: async () => undefined, installLayerPixelsChecked: () => true,
+    installLayerPixelsCheckedAsync: async () => true, uploadPixelsToLayer: vi.fn(),
     disposeLayerResource: vi.fn(), layerResourceAbsent: () => true, invalidate: vi.fn(), isContextLost: () => false,
   } as unknown as Compositor;
   const context = { getWorking: async () => working, getFullAlpha: async () => full.alpha };

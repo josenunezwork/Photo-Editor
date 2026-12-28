@@ -279,6 +279,7 @@ import {
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
+import { keepMaskBounds } from '@/ui/canvas/keptMaskBounds';
 import { keepPixelBounds } from '@/ui/canvas/keptPixelBounds';
 import { EDIT_AFTER_LOST_CLICK_NOTICE, holdKeyForNextPhoto, isEditAfterLostClick, isPasteChord, notePhotoLeaving, PRESS_REFUSED_POLICY, pressKeyHeldForNextPhoto, pressRefusedNotice } from '@/ui/canvas/keyHeldForNextPhoto';
 import { graphicsCaughtUp, noteEngineCanvas } from '@/ui/canvas/hooks/graphicsCaughtUp';
@@ -434,7 +435,8 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasGuideStrips, CanvasViewBar, CloseDocumentDialog, SelectionBar } from './overlay/lazyPhotoControls';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
-import { moveOutlines } from './hooks/gestureGeometry';
+import { shownFramePicture } from './hooks/shownFramePicture';
+import { shownOutlines } from './hooks/shownOutlines';
 import { drawCropFrame, drawCropGrid, drawCropShield, drawHorizonLine } from './overlay/cropFramePainters';
 import { drawGradientLine } from './overlay/gradientLinePainter';
 import { drawGuides, drawSymmetryAxes } from './overlay/guidePainters';
@@ -1663,10 +1665,8 @@ export function CanvasView() {
    * 1. Record that this exact lease was **presented**. One frozen record per
    *    lease, not per tick: a repaint of the same frame must not invalidate a
    *    readback token a caller is already holding.
-   * 2. Service a queued one-shot readback. `captureCompositeSample` reuses the
-   *    accumulator that was just presented only because we are still in the
-   *    same call stack as the render that produced it; deferring this by even
-   *    one task would let it composite a merely *associated* document instead.
+   * 2. Service a queued one-shot readback, from the document this frame drew and
+   *    only while the same lease is presented (`shownFramePicture`).
    */
   const notePresentedTransientFrame = useCallback((
     preview: TransientDocumentPreview,
@@ -1705,20 +1705,9 @@ export function CanvasView() {
     const live = presentedTransientFrameRef.current;
     if (!live || pending.frame.lease !== live.lease) return;
     pendingDisplayedFrameCaptureRef.current = null;
-    try {
-      const sampled = readPixelOnlyDocumentOutput(
-        'agent-observation-preview',
-        renderedDocument,
-        (target) => preview.presentation.previewAtViewport
-          ? compositor.captureDraftPreviewSample(pending.maxEdge, pending.scope === 'rect' ? pending.rect ?? undefined : undefined)
-          : (pending.scope === 'rect' && pending.rect
-          ? compositor.captureCompositeRectSample(target, pending.rect, 65_536)
-          : compositor.captureCompositeSample(target, pending.maxEdge)),
-      );
-      pending.settle(pending.isBounded(sampled) ? sampled : null);
-    } catch {
-      pending.settle(null);
-    }
+    void shownFramePicture(compositor, renderedDocument, Boolean(preview.presentation.previewAtViewport), pending.maxEdge,
+      pending.scope === 'rect' ? pending.rect : null, () => presentedTransientFrameRef.current === live)
+      .then((sampled) => { pending.settle(sampled && pending.isBounded(sampled) ? sampled : null); });
   }, []);
 
   /**
@@ -2629,6 +2618,7 @@ export function CanvasView() {
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
+        readLayerMaskBounds: keepMaskBounds(compositor, sourceDocumentEditIsActive, () => tabOperationBusyRef.current),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerPixelsAsync: async (layer) => {
@@ -2688,13 +2678,13 @@ export function CanvasView() {
             )
             : null;
         },
-        captureCompositeSampleAsync: async (maxEdge, signal) => {
+        captureCompositeSampleAsync: async (maxEdge, signal, averaged) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument
             ? readPixelOnlyDocumentOutput(
               'editor-composite-readback',
               currentDocument,
-              (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal),
+              (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal, undefined, averaged),
             )
             : null;
         },
@@ -3026,7 +3016,7 @@ export function CanvasView() {
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
-        && !documentTrimmedHidden()
+        && !documentTrimmedHidden() && !compositor.detailDraftIsDrawing()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
@@ -3553,6 +3543,9 @@ export function CanvasView() {
       ? null : pickedSource;
     const tracksCursor = overlayUsesLiveCursor(activeTool, interaction?.type ?? null);
 
+    const outlinesOf = (shown: EditorDocument, ids: readonly string[]) => compositorRef.current
+      ? shownOutlines(compositorRef.current, shown, ids, () => { paintedOverlaySignature = null; }) : [];
+
     const draw = () => {
       /*
         PERF/F10 — read every live input this frame could draw from, then skip
@@ -3900,11 +3893,11 @@ export function CanvasView() {
         } else {
           const selectedLayerIds = idsToFrame(document, framed, useEditorStore.getState().selectedLayerIds);
           const hovered = liveSignature.moveHover;
-          drawMoveOutlines(context, toScreen, moveOutlines(framed, selectedLayerIds), canvasInk);
-          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(framed, [hovered]), canvasInk, { hover: true });
+          drawMoveOutlines(context, toScreen, outlinesOf(framed, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, outlinesOf(framed, [hovered]), canvasInk, { hover: true });
         }
       } else if (framed && liveSignature.moveHover) {
-        drawMoveOutlines(context, toScreen, moveOutlines(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
+        drawMoveOutlines(context, toScreen, outlinesOf(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
       }
 
       const typedMarks = textMoveMarks();
@@ -7536,7 +7529,7 @@ export function CanvasView() {
         let result;
         try {
           await hydrateDocumentResources(renderer, document);
-          result = previewAskSetLook(renderer, document, look, mode);
+          result = await previewAskSetLook(renderer, document, look, mode);
         } finally {
           try { await pageInactiveDocument(renderer, document); }
           finally { try { await refreshPagedTabBytes(); } finally { release(); } }
@@ -7548,7 +7541,7 @@ export function CanvasView() {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
         const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
-        const result = previewAskSetLook(renderer, document);
+        const result = await previewAskSetLook(renderer, document);
         if ('before' in result) throw new Error('Statistics unavailable');
         return result;
       },

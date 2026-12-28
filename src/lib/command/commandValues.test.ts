@@ -15,6 +15,14 @@ const photo = { width: 4000, height: 3000, dpi: 254 };
 const read = (entry: PaletteCommand, words: string) => readCommandValues(entry, words, photo, all);
 
 describe('the figures of a sentence', () => {
+  it('keep names typed with capitals as words to write, with how they look, and leave things alone', () => {
+    const wish = 'put Happy Birthday in the middle, big and white';
+    expect(readSaidWords(wish, 'Add Text Layer').words).toBe('Happy Birthday');
+    expect(splitWishes(wish)).toEqual(['put happy birthday in the middle, big and white']);
+    expect(readSaidWords('put Layer 2 on top', 'Add Text Layer').words).toBeUndefined();
+    expect(splitWishes('make it bright, and white')).toHaveLength(2);
+  });
+
   it('fill a size without ever stretching the photo', () => {
     expect(read(size, 'shrink it to 640 by 480')?.window).toMatchObject({ width: 640, height: 480 });
     expect(read(size, 'make the picture 20 cm wide')?.window).toMatchObject({ width: 2000, height: 1500, unit: 'cm' });
@@ -27,6 +35,8 @@ describe('the figures of a sentence', () => {
     const tooLarge = read(size, '90000 wide');
     expect(tooLarge?.window).toBeUndefined();
     expect(tooLarge?.note).toBeTruthy();
+    expect(read(file, 'make a small one for e-mail')?.export).toMatchObject({ format: 'jpeg', longEdge: 2048 });
+    expect(read(file, 'a png for email, 1200 wide')?.export).toMatchObject({ format: 'png', longEdge: 1200 });
     const enlarged = read(file, 'export a png 9000 wide');
     expect(enlarged?.export).toMatchObject({ format: 'png', longEdge: undefined });
     expect(enlarged?.note).toBeTruthy();

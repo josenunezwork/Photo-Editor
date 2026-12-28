@@ -48,7 +48,9 @@ import {
   projectMethodSource,
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { shownOutlineEvidence } from '@/lib/automation/project/jobs/shownOutlineEvidence';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { readShownOutline } from '@/lib/library/shownOutlineStore';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   faceGridIsProductMarkV1,
@@ -637,7 +639,10 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           : undefined;
         const sourceWithMark = markEvidence ? { ...verifiedSource, markEvidence } : verifiedSource;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
-        const evidence = pointRetry
+        // An outline the person showed stands before every route that would look for one, as in the run itself.
+        const shown = pointRetry ? null
+          : await readShownOutline({ projectId: project.id, projectCreatedAt: project.createdAt, photoId: target.documentRefId }, witness).catch(() => null);
+        const evidence = shown ? shownOutlineEvidence(verifiedSource, witness.pixelDigest, shown) : pointRetry
           ? await pointCutoutEvidence(verifiedSource, witness.pixelDigest, pointRetry.point, pointRetry.signal,
             personFlagHoldOnPlainBackdrop(item.methodFailureJson, project.documents.find(doc => doc.id === target.documentRefId)))
           : await (

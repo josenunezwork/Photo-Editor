@@ -2,7 +2,7 @@
 // mixture of the two colours beside it: smooth where the product is smooth, and without a rim of the old ground. Where
 // they are nearly alike no mixture can be read, and the outline runs along the photo's faint edge as one even line.
 
-interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; /** The longer side of the photo, where this is only a part of one. */ readonly long?: number }
 
 /** Half width of the edge that is drawn anew, as a share of the photo's longer side, and its least, in pixels. */
 const BAND = 0.002, LEAST_BAND = 3;
@@ -27,7 +27,7 @@ const SAME_GROUND = 14, PLAIN = 60, GAP_BANDS = 3, LEAST_GAP = 10;
 
 /** Most pixels that are worked on in one piece, and the side of the squares a larger photo is done in. */
 export const WHOLE = 6_000_000;
-const TILE = 1024;
+const TILE = 1024, EDGE_TILE = 256;
 
 /** The product's outline as one even line, 0 to 255, at any size. */
 export interface SubjectLine { readonly width: number; readonly height: number; readonly data: Uint8Array }
@@ -131,23 +131,30 @@ function dropShade(data: Photo['data'], out: Uint8Array, lined: Float32Array, gr
 }
 
 /**
- * `mask` (0 to 255) with its edge drawn anew from `photo`, both at one size. When `line` is `trusted`, shade of the ground that lies outside it goes.
+ * `mask` (0 to 255) with its edge drawn anew from `photo`, both at one size. When `line` is `trusted`, shade of the ground that lies outside it goes. `onlyEdge`: bites and slivers are mended already, and only the squares the edge runs through are worked on.
  */
-export function settleSubjectEdge(mask: Uint8Array, photo: Photo, line: SubjectLine, trusted: boolean): Uint8Array {
-  const { width, height } = photo, band = Math.max(LEAST_BAND, Math.round(Math.max(width, height) * BAND));
+export function settleSubjectEdge(mask: Uint8Array, photo: Photo, line: SubjectLine, trusted: boolean, onlyEdge = false): Uint8Array {
+  const { width, height } = photo, band = Math.max(LEAST_BAND, Math.round((photo.long ?? Math.max(width, height)) * BAND));
   let left = width, right = -1, top = height, bottom = -1;
   for (let y = 0; y < height; y += 1) for (let x = 0, i = y * width; x < width; x += 1, i += 1) if (mask[i]) {
     if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; bottom = y;
   }
   if (right < 0) return mask;
   const pad = band * 5, out = mask.slice(), x0 = Math.max(0, left - pad), y0 = Math.max(0, top - pad), x1 = Math.min(width, right + pad + 1), y1 = Math.min(height, bottom + pad + 1);
-  if ((x1 - x0) * (y1 - y0) <= WHOLE) { drawEdge(mask, photo, line, trusted, band, out, x0, y0, x1 - x0, y1 - y0, 0, true); return out; }
+  if (!onlyEdge && (x1 - x0) * (y1 - y0) <= WHOLE) { drawEdge(mask, photo, line, trusted, band, out, x0, y0, x1 - x0, y1 - y0, 0, true); return out; }
   // A very large photo comes with its bites and slivers already mended at a smaller size; only the edge itself is left, square by square.
-  for (let y = y0; y < y1; y += TILE) for (let x = x0; x < x1; x += TILE) {
-    const fromX = Math.max(0, x - pad), fromY = Math.max(0, y - pad);
-    drawEdge(mask, photo, line, trusted, band, out, fromX, fromY, Math.min(width, x + TILE + pad) - fromX, Math.min(height, y + TILE + pad) - fromY, pad, false);
+  const tile = onlyEdge ? EDGE_TILE : TILE;
+  for (let y = y0; y < y1; y += tile) for (let x = x0; x < x1; x += tile) {
+    const fromX = Math.max(0, x - pad), fromY = Math.max(0, y - pad), w = Math.min(width, x + tile + pad) - fromX, h = Math.min(height, y + tile + pad) - fromY;
+    if (!onlyEdge || hasEdge(mask, width, fromX, fromY, w, h)) drawEdge(mask, photo, line, trusted, band, out, fromX, fromY, w, h, pad, false);
   }
   return out;
+}
+
+function hasEdge(mask: Uint8Array, width: number, x0: number, y0: number, w: number, h: number): boolean {
+  const first = mask[y0 * width + x0]! >= 128;
+  for (let y = y0; y < y0 + h; y += 1) for (let x = x0, i = y * width + x0; x < x0 + w; x += 1, i += 1) if (mask[i]! >= 128 !== first) return true;
+  return false;
 }
 
 function drawEdge(mask: Uint8Array, { data, height, width }: Photo, { data: line, height: lineHeight, width: lineWidth }: SubjectLine, trusted: boolean, band: number, out: Uint8Array,
@@ -188,7 +195,7 @@ function drawEdge(mask: Uint8Array, { data, height, width }: Photo, { data: line
     const x = i % w, y = (i - x) / w, from = groundAt(x, y), p = ((y + y0) * width + x + x0) * 4;
     return from ? Math.hypot(data[p]! - from[0], data[p + 1]! - from[1], data[p + 2]! - from[2]) : 0;
   });
-  const small = Math.max(1, band >> 1), smooth = evenOut(evenOut(solid, w, h, small), w, h, small), field = evenOut(evenOut(solid, w, h, band), w, h, band);
+  const small = Math.max(1, band >> 1), smooth = evenOut(evenOut(solid, w, h, small), w, h, small), field = trusted && whole ? evenOut(evenOut(solid, w, h, band), w, h, band) : wide;
   const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < w && y < h;
   const cells: number[] = [], mixture: number[] = [], sure = new Float32Array(w * h), known = new Float32Array(w * h);
   const front = new Float32Array(12), back = new Float32Array(12);
@@ -220,7 +227,7 @@ function drawEdge(mask: Uint8Array, { data, height, width }: Photo, { data: line
     for (let a = 0; a < fronts; a += 1) for (let c = 0; c < backs; c += 1) {
       const br = back[c * 3]!, bg = back[c * 3 + 1]!, bb = back[c * 3 + 2]!, dr = front[a * 3]! - br, dg = front[a * 3 + 1]! - bg, db = front[a * 3 + 2]! - bb;
       const apart = dr * dr + dg * dg + db * db, mix = ((r - br) * dr + (g - bg) * dg + (b - bb) * db) / Math.max(1, apart), at = Math.max(0, Math.min(1, mix));
-      const off = Math.hypot(r - br - at * dr, g - bg - at * dg, b - bb - at * db) + a + c;
+      const er = r - br - at * dr, eg = g - bg - at * dg, eb = b - bb - at * db, off = Math.sqrt(er * er + eg * eg + eb * eb) + a + c;
       if (off < best) { best = off; share = at; contrast = Math.sqrt(apart); }
     }
     // A colour that is neither: product, unless it is the ground's.

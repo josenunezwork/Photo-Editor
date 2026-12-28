@@ -13,7 +13,7 @@ export interface ExposureSpec {
   readonly order: readonly [number, number, number];
   /** Sensor noise strength (relative to a phone camera: ~0.45 is realistic shadow noise). */
   readonly noise: number;
-  /** Optional moving object cut out from `pickOutlines.json` (same half), placed in 0 EV at `at` and shifted in other shots. */
+  /** Optional moving object cut out from `pickLines.json` (same half), placed in 0 EV at `at` and shifted in other shots. */
   readonly moving?: Readonly<{
     readonly thing: string;
     readonly share: number;

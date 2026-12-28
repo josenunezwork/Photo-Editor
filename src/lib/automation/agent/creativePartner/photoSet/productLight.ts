@@ -165,8 +165,11 @@ export function productLight(own: { tones: readonly Rgb[]; paper: Rgb }, wanted:
   return best.beyond || best.paper || Math.hypot(...after.map((value, c) => value - paper.wanted[c]!)) <= SEEN_PAPER ? best : { ...best, paper: true };
 }
 
-/** A glint with less color than this is white to the eye; and so much of its color must go for the one reading to beat the other. */
-const WHITE = 4, CLEARER = 0.55;
+/**
+ * A glint with less color than this is white to the eye, on a cream product too once the tint is out of the light; and so
+ * much of its color must go for the one reading to beat the other.
+ */
+const WHITE = 4, CREAM = 5, CLEARER = 0.55;
 /**
  * Whether a tinted paper is a colored paper or a white one in tinted light, as its product tells: what shines on a product
  * is the light itself. Null where nothing on the product is white either way, as on a red mug.
@@ -174,7 +177,7 @@ const WHITE = 4, CLEARER = 0.55;
 export function tintIsLight(glint: Rgb, paper: Rgb, untinted: Rgb): boolean | null {
   const color = (rgb: Rgb) => { const [, a, b] = labOf(rgb); return Math.hypot(a, b); }, level = (rgb: Rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
   const gain = level(paper) / level(untinted), asItIs = color(glint), without = color(glint.map((value, c) => Math.min(255, value * untinted[c]! / Math.max(1, paper[c]!) * gain)) as Triple);
-  return without < WHITE && without < asItIs * CLEARER ? true : asItIs < WHITE && asItIs < without * CLEARER ? false : null;
+  return without < CREAM && without < asItIs * CLEARER ? true : asItIs < WHITE && asItIs < without * CLEARER ? false : null;
 }
 
 /** The tones after `operations`, as the editor would show them. */
