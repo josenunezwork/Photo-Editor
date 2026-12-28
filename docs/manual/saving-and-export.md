@@ -113,6 +113,7 @@ A list of what will change appears before the file is made.
 
 ## Many pictures
 
+- **Many photos in another format, a smaller size, renamed, or without location:** **File ▸ Make from Photos ▸ Convert Photos…** takes files from disk or your open photos and saves them into one folder or ZIP.
 - **Every open photo with the same settings:** open **File ▸ Export Image…** and press **Export All … Photos** beside Export.
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
   [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes). While they are open, **Export

@@ -250,6 +250,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const settled = done === photos.length;
   const isOpenTabPhoto = (photo: PhotoToConvert) => tabByFileRef.current.has(photo.file);
   const allFromOpenTabs = photos.length > 0 && photos.every(isOpenTabPhoto);
+  const hasDiskPhotos = photos.some((photo) => !isOpenTabPhoto(photo));
   const madeHasOpenTabs = made.some(isOpenTabPhoto);
   const mixedCameraMissing = !allFromOpenTabs && settings.keepCameraData && carriesCameraData(format);
   const before = sum(made.map((photo) => photo.file.size));
@@ -368,7 +369,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         rail?.toggleAttribute('inert', locked);
         if (dropped) start.current = rail?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null;
       }}>
-        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); clearReceipt(); }} openTabsOnly={allFromOpenTabs} settings={settings} />
+        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); clearReceipt(); }} openTabsOnly={allFromOpenTabs || (photos.length === 0 && openReading !== null)} settings={settings} />
       </section>
       <div className="relative isolate flex min-h-0 min-w-0 flex-1">
         {dragging ? <div aria-hidden="true" className="absolute -inset-2 -z-10 animate-fade-in rounded-floating border-2 border-accent bg-accent-surface" /> : null}
@@ -380,7 +381,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
             <div className="flex shrink-0 items-center gap-2 border-b border-hairline pb-2 pl-2">
               <h3 className="text-[13px] font-medium tabular-nums text-primary">{countNoun(photos.length, 'photo')}</h3>
               <p className="min-w-0 flex-1 truncate text-[12px] text-secondary" role="status" title={note}>{openReading ? COPY.readingOpen(openReading.current, openReading.total) : reading ? COPY.reading : note}</p>
-              {remainingOpenTabs.length > 0 && actions?.photoLayouts ? (
+              {remainingOpenTabs.length > 0 && actions?.photoLayouts && !openReading ? (
                 <button className={BUTTON_SECONDARY} data-convert-add-open="" {...busyRefusal(locked || reading, addOpenPhotos)} type="button">{COPY.addOpen(remainingOpenTabs.length)}</button>
               ) : null}
               <button className={BUTTON_SECONDARY} {...busyRefusal(locked || openReading !== null, choose)} type="button">{COPY.add}</button>
@@ -388,16 +389,16 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
             <ul aria-label={COPY.list} className="min-h-0 flex-1 overflow-y-auto" ref={list}>
               {photos.map((photo) => {
                 const fromOpenTab = isOpenTabPhoto(photo);
-                return <ConvertPhotoRow bytes={bytesOf(photo)} cameraDataMissing={fromOpenTab && mixedCameraMissing} flat={plan.format === 'jpeg'} fromOpenTab={fromOpenTab} key={photo.id} locked={locked} longEdge={plan.longEdge} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />;
+                return <ConvertPhotoRow alignChangeColumn={hasDiskPhotos} bytes={bytesOf(photo)} cameraDataMissing={fromOpenTab && mixedCameraMissing} flat={plan.format === 'jpeg'} fromOpenTab={fromOpenTab} key={photo.id} locked={locked} longEdge={plan.longEdge} maxBytes={maxBytes} name={nameOf.get(photo.id) ?? photo.file.name} onLook={look} onRemove={remove} photo={photo} />;
               })}
             </ul>
           </> : reading ? <WaitRows name={COPY.title} rowClassName="h-12" rows={6} status={openReading ? COPY.readingOpen(openReading.current, openReading.total) : COPY.reading} />
             : <div className={`grid flex-1 place-items-center rounded-floating border border-dashed ${dragging ? 'border-transparent' : 'border-control'}`}>
               <DialogEmptyState action={(
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button className={BUTTON_SECONDARY_LARGE} onClick={choose} ref={(button) => { if (!dropped) start.current = button; }} type="button">{COPY.choose}</button>
+                  <button className={BUTTON_SECONDARY_LARGE} onClick={choose} ref={(button) => { if (!dropped && !(remainingOpenTabs.length > 0 && actions?.photoLayouts)) start.current = button; }} type="button">{COPY.choose}</button>
                   {remainingOpenTabs.length > 0 && actions?.photoLayouts ? (
-                    <button className={BUTTON_PRIMARY_LARGE} data-convert-use-open="" onClick={addOpenPhotos} type="button">{COPY.openPhotos(remainingOpenTabs.length)}</button>
+                    <button className={BUTTON_PRIMARY_LARGE} data-convert-use-open="" onClick={addOpenPhotos} ref={(button) => { if (!dropped) start.current = button; }} type="button">{COPY.openPhotos(remainingOpenTabs.length)}</button>
                   ) : null}
                 </div>
               )} message={note || COPY.drop} spot="photoDrop" />

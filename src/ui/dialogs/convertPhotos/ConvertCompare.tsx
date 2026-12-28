@@ -25,7 +25,7 @@ function useOriginal(file: File): Blob | false | null {
   return original;
 }
 
-function Pictures({ photo, name, view }: { readonly photo: PhotoToConvert; readonly name: string; readonly view: ExportPreviewView }) {
+function Pictures({ photo, name, sourceName, view }: { readonly photo: PhotoToConvert; readonly name: string; readonly sourceName: string; readonly view: ExportPreviewView }) {
   const { file, made, settled } = photo;
   const original = useOriginal(file);
   const before = useBlobUrl(original || null);
@@ -33,7 +33,7 @@ function Pictures({ photo, name, view }: { readonly photo: PhotoToConvert; reado
   // Both are drawn at the size of the new file, so the same place is under the same point.
   const size = made && { width: made.width, height: made.height };
   return <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
-    <ExportPreviewViewport alt={`${COPY.before}, ${file.name}`} backdrop="transparent" label={COPY.before} size={size} src={before} view={view}>
+    <ExportPreviewViewport alt={`${COPY.before}, ${sourceName}`} backdrop="transparent" label={COPY.before} size={size} src={before} view={view}>
       <PreviewBusy active={original === null} label={COPY.reading} />
       {original === false ? <p className="absolute inset-x-4 top-1/3 text-center text-[12px] text-secondary">{COPY.noOriginal}</p> : null}
     </ExportPreviewViewport>
@@ -56,7 +56,8 @@ export function ConvertCompare({ photo, name, bytes, position, fromOpenTab = fal
 }) {
   const [view] = useState(createExportPreviewView);
   const { file, made, settled } = photo;
-  return <section aria-label={file.name} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2" data-convert-compare="true">
+  const sourceName = fromOpenTab ? file.name.replace(/\.png$/i, '') : file.name;
+  return <section aria-label={sourceName} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2" data-convert-compare="true">
     <div className="flex items-center gap-2">
       <button autoFocus className={`${BUTTON_GHOST} -ml-2`} onClick={onBack} type="button"><ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />{COPY.back}</button>
       <h3 className="min-w-0 flex-1 truncate text-center text-[13px] font-medium text-primary" title={name}>{name}</h3>
@@ -66,7 +67,7 @@ export function ConvertCompare({ photo, name, bytes, position, fromOpenTab = fal
         <TooltipIconButton disabled={!onStep.next} label={COPY.next} onClick={() => onStep.next?.()} side="top" size="sm" tooltip={COPY.next}><ChevronRight aria-hidden="true" className="h-4 w-4" /></TooltipIconButton>
       </span>
     </div>
-    <Pictures key={photo.id} name={name} photo={photo} view={view} />
+    <Pictures key={photo.id} name={name} photo={photo} sourceName={sourceName} view={view} />
     <div className="numeric grid grid-cols-2 gap-2 text-[12px] tabular-nums text-secondary">
       <p>{COPY.before} <span className="ml-1 font-medium text-primary">{fromOpenTab ? COPY.openPhotoSource : formatExportBytes(file.size)}</span></p>
       <p className={settled ? '' : 'opacity-50'}>{COPY.after}{bytes === null || !made ? null : <>

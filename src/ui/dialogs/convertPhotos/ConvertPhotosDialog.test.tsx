@@ -132,8 +132,8 @@ it('streams open tabs one at a time, strips double extensions, recovers from fai
   expect(cameraSwitch.checked).toBe(false);
   expect(screen.queryByText(/−\d+%/)).toBeNull();
 
-  // Removing sunset re-enables sunset (now 2 remaining open tabs: broken + sunset), proving tab tracking did not shift.
-  fireEvent.click(screen.getByRole('button', { name: 'Remove sunset.png' }));
+  // Removing sunset uses the photo's own title (no synthetic .png) and re-enables sunset (now 2 remaining open tabs: broken + sunset), proving tab tracking did not shift.
+  fireEvent.click(screen.getByRole('button', { name: 'Remove sunset' }));
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'Add 2 Open Photos' })).toBeTruthy();
   });

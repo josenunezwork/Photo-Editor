@@ -31,7 +31,7 @@ function detail({ file, made, failure, settled }: PhotoToConvert, flat: boolean,
 }
 
 /** One photo: what it was, what it becomes, and what a person has to know about it. */
-export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, longEdge, locked, fromOpenTab = false, cameraDataMissing = false, onLook, onRemove }: {
+export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, bytes, flat, maxBytes, longEdge, locked, fromOpenTab = false, alignChangeColumn = false, cameraDataMissing = false, onLook, onRemove }: {
   readonly photo: PhotoToConvert;
   readonly name: string;
   /** The size of the file it becomes; null until there is one. */
@@ -42,11 +42,14 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
   readonly longEdge?: number;
   readonly locked: boolean;
   readonly fromOpenTab?: boolean;
+  /** Keep output sizes lined up with disk-photo rows that also show a percentage change column. */
+  readonly alignChangeColumn?: boolean;
   readonly cameraDataMissing?: boolean;
   readonly onLook: (id: number) => void;
   readonly onRemove: (id: number) => void;
 }) {
   const { id, file, made, failure, settled } = photo;
+  const sourceName = fromOpenTab ? file.name.replace(/\.png$/i, '') : file.name;
   const thumb = useBlobUrl(made?.thumb ?? null);
   const Mark = failure ? TriangleAlert : settled ? Check : null;
   return <li className="group relative border-b border-hairline [contain-intrinsic-size:auto_57px] [content-visibility:auto]" data-convert-photo={failure ? 'failed' : settled ? 'done' : 'waiting'}>
@@ -64,15 +67,15 @@ export const ConvertPhotoRow = memo(function ConvertPhotoRow({ photo, name, byte
         {bytes === null ? null : <>
           {fromOpenTab ? null : <span aria-hidden="true">→</span>}
           <span className="min-w-16 text-right text-[13px] font-medium text-primary">{formatExportBytes(bytes)}</span>
-          {fromOpenTab ? null : <span className="w-12 text-right">{changeText(file.size, bytes)}</span>}
+          {fromOpenTab ? (alignChangeColumn ? <span aria-hidden="true" className="w-12" /> : null) : <span className="w-12 text-right">{changeText(file.size, bytes)}</span>}
         </>}
       </span>
     </button>
     {/* The mark gives its place to the button under the pointer. */}
     <span className="absolute inset-y-0 right-1.5 grid w-7 place-items-center">
       {Mark ? <Mark aria-hidden="true" className={`col-start-1 row-start-1 h-3.5 w-3.5 animate-fade-in ${failure ? 'text-danger' : 'text-muted'} ${locked ? '' : 'group-focus-within:invisible group-hover:invisible'}`} /> : null}
-      {locked ? null : <TooltipIconButton className="col-start-1 row-start-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100" label={COPY.remove(file.name)}
-        onClick={() => onRemove(id)} side="left" size="sm" tooltip={COPY.remove(file.name)}><X aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>}
+      {locked ? null : <TooltipIconButton className="col-start-1 row-start-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100" label={COPY.remove(sourceName)}
+        onClick={() => onRemove(id)} side="left" size="sm" tooltip={COPY.remove(sourceName)}><X aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>}
     </span>
   </li>;
 });
