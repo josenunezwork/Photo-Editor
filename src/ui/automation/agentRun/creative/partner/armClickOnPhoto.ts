@@ -3,7 +3,6 @@ import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { bindAskSpotPoint, type AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
-import { getAskAreaThings } from './area/askAreaThings';
 
 /** A thing that covers more of the photo than this is the ground around the thing that was meant. */
 export const MOST_OF_THE_PHOTO = 0.4;
@@ -32,8 +31,8 @@ export async function thingUnderClick(port: AskClickCanvasPort, document: Docume
 }
 
 /** The outlines of the things that were found in this photo, on their own small grid. */
-function foundThings({ id, width, height }: Document): { readonly width: number; readonly height: number; readonly alphas: readonly Uint8Array[] } | null {
-  const things = getAskAreaThings();
+async function foundThings({ id, width, height }: Document): Promise<{ readonly width: number; readonly height: number; readonly alphas: readonly Uint8Array[] } | null> {
+  const { getAskAreaThings } = await import('./area/askAreaThings'), things = getAskAreaThings();
   return things?.documentId === id && things.docWidth === width && things.docHeight === height ? { width: things.width, height: things.height, alphas: things.list.map(({ alpha }) => alpha) } : null;
 }
 
@@ -41,7 +40,7 @@ function foundThings({ id, width, height }: Document): { readonly width: number;
 export async function surfaceUnderClick(port: AskClickCanvasPort, document: Document, { x, y }: Readonly<{ x: number; y: number }>, signal: AbortSignal): Promise<Float32Array | null> {
   const [{ surfaceAtClick }, photo] = await Promise.all([import('@/ui/canvas/segmentation-lazy/surfaceAtClick'), port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, READ_EDGE, signal, undefined, true)]);
   port.redraw();
-  return photo && !signal.aborted ? surfaceAtClick(photo, { x: x / document.width, y: y / document.height }, foundThings(document), document.width, document.height) : null;
+  return photo && !signal.aborted ? surfaceAtClick(photo, { x: x / document.width, y: y / document.height }, await foundThings(document), document.width, document.height) : null;
 }
 
 /** A place with the soft fade of its shadow, read from a small picture of the photo. */
@@ -54,7 +53,7 @@ export async function fadeAround(port: AskClickCanvasPort, document: Document, p
 
 /** A thing with its soft rim, its fade and the dark line where it touches the ground: all of it that has to go, but nothing of what stands beside it. */
 export async function wholeToTakeOut(port: AskClickCanvasPort, document: Document, thing: Selection, signal: AbortSignal): Promise<Float32Array> {
-  const { width, height } = document, rim = growSelectionRound(thing, Math.max(2, Math.round(Math.max(width, height) * WIDE_RIM))), place = Float32Array.from((await fadeAround(port, document, rim, signal)).data), things = foundThings(document);
+  const { width, height } = document, rim = growSelectionRound(thing, Math.max(2, Math.round(Math.max(width, height) * WIDE_RIM))), place = Float32Array.from((await fadeAround(port, document, rim, signal)).data), things = await foundThings(document);
   if (!things) return place;
   const covers = things.alphas.map(alpha => { let own = 0, all = 0; for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) { all += 1; own += Number(thing.data[Math.floor((Math.floor(i / things.width) + 0.5) * height / things.height) * width + Math.floor((i % things.width + 0.5) * width / things.width)]! >= 0.5); } return own / all; });
   const others = things.alphas.filter((_, at) => covers[at]! < 0.1);

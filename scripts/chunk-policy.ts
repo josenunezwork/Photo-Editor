@@ -487,7 +487,6 @@ const STRAY_SOURCE_HOMES = [
   ['project-method', 'src/lib/automation/project/jobs/heldOutlineReceipt.ts'],
   ['project-method', 'src/lib/automation/project/jobs/shownOutlineEvidence.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/surfaceAtClick.ts'],
-  ['agent-ask-surfaces', 'src/ui/automation/agentRun/creative/partner/askTapHears.ts'],
   ['project-method', 'src/lib/library/shownOutlineStore.ts'],
   ['local-segmentation', 'src/lib/fill/softFade.ts'],
   ['local-segmentation', 'src/ui/canvas/segmentation-lazy/fadeAroundThing.ts'],
