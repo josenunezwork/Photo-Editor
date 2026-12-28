@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { ObjectOutline } from './objectMark';
+import { joinLooks } from './subjectFinish';
 import { sharperStretches, takeLooks, thingIn } from './thingFromCloseLook';
 
 const W = 160, H = 120, GROUND = [150, 110, 80], RED = [200, 60, 50], SHADE = [126, 92, 67];
@@ -29,7 +30,17 @@ it('leaves alone what only touches the thing: a wheel behind it', () => {
   expect(thingFromCloseLook(mask(whole), mask(whole), mask(both))).toEqual(mask(whole));
 });
 
-it('opens a large hole the close look filled, where color and edge show the ground in it', () => {
+it('adds nothing by color and edge to a clicked thing, but tells that it may be part of more', async () => {
+  const beside = box(15, 32, 50, 88), both = (x: number, y: number) => whole(x, y) || beside(x, y);
+  const near = { width: W, height: H, data: Uint8Array.from(Array.from({ length: W * H }, (_, i) => { const x = i % W, y = Math.floor(i / W); return [...(whole(x, y) ? RED : beside(x, y) ? [185, 70, 60] : GROUND), 255]; }).flat()) };
+  const look = (alpha: Uint8Array): ObjectOutline => ({ alpha, width: W, height: H }), thing = look(mask(whole)), ports = { full: async () => near };
+  const clicked = await joinLooks(look(mask(both)), thing, thing, W, H, near, ports), subject = await joinLooks(look(mask(both)), thing, thing, W, H, near, ports, true);
+  const at = 60 * W + 30;
+  expect(clicked).toMatchObject({ inLarger: true });
+  expect([clicked!.thing[at], clicked!.thing[60 * W + 70], subject!.thing[at]]).toEqual([0, 255, 255]);
+});
+
+it('opens a large hole the close look filled, where the subject shows the ground in it', () => {
   const by = 6, wide = W * by;
   seen = { width: wide, height: H * by, data: Uint8Array.from({ length: wide * H * by * 4 }, (_, k) => { const i = k >> 2; return photo.data[(Math.floor(i / wide / by) * W + Math.floor(i % wide / by)) * 4 + (k & 3)]!; }) };
   const filled = mask((x, y) => cup(x, y) || ear(x, y));

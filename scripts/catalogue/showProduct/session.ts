@@ -13,7 +13,7 @@ import { startBrowserColorDecoder } from '../../marketplaceBatch/decode';
 import { openLocalObjectModel } from '../../marketplaceBatch/localObjectModel';
 import { batchJson, batchRead, batchWrite, missing, refuseHeldOutPath } from '../batchJournal';
 import { hash } from '../identity';
-import { runMethodFiles, type MethodRunRow } from '../methodRun';
+import { runMethodFiles, type MethodRunOptions, type MethodRunRow } from '../methodRun';
 import { executeMethodWork } from '../methodWorker';
 import { decodeSourceSrgbOrRaw } from '../rawSource';
 import { readReleaseWork } from '../releaseReuse';
@@ -30,7 +30,7 @@ import { placesToName } from './places';
 import { readReleaseLookDigest, readShownProducts, SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord, type ShownPhotoRecord } from './record';
 
 /** As in the app's window: the longer side of the copy that outlines are drawn on. */
-const EDGE = 1536;
+export const SHOWN_EDGE = 1536;
 const STATE = 'show.json', SCHEMA = 'method-show-v1';
 
 /** `seen`: the outline looks torn there; whoever goes on with --finish after this place was named has answered for it. */
@@ -42,6 +42,11 @@ interface State {
   readonly steps: readonly Step[];
   /** The finished picture of the last step. A later step takes it away, so that nobody keeps what they did not look at. */
   readonly finished: { readonly step: number; readonly files: readonly { readonly path: string; readonly sha256: string }[] } | null;
+}
+/** The color a look lays behind the product, null where it keeps the photo's own. */
+export function lookBackground(look: unknown) {
+  const method = parseStoredGeneralImageMethodDefinition(look);
+  return method?.schema === 'general-image-method-v6' && method.artifact.helpers.some(({ op }) => op === 'background-fill') ? parseHexBackgroundColor(method.artifact.targetProfile.background) : null;
 }
 export type ShowGesture = { readonly kind: 'box'; readonly box: ShownBox } | { readonly kind: 'number'; readonly number: number }
   | { readonly kind: 'add' | 'remove'; readonly at: { readonly x: number; readonly y: number } | { readonly name: string } };
@@ -134,7 +139,7 @@ export async function openShow(options: { readonly out: string; readonly source:
   const rawLook = await lookForPhoto(run, photo);
   const method = parseStoredGeneralImageMethodDefinition(rawLook);
   if (method?.schema !== 'general-image-method-v6') throw new Error('The look of this run cannot be read, so no picture can be made with it.');
-  const { artifact } = method, bytes = await batchRead(photo.original);
+  const bytes = await batchRead(photo.original);
   if (hash(bytes) !== photo.sourceSha256) throw new Error('The photo changed since the run. Run it again first.');
   let decoder = null as ReturnType<typeof startBrowserColorDecoder> | null, model = null as ReturnType<typeof openLocalObjectModel> | null;
   const getDecoder = () => decoder ??= startBrowserColorDecoder();
@@ -142,8 +147,8 @@ export async function openShow(options: { readonly out: string; readonly source:
   try {
     const decoded = await decodeSourceSrgbOrRaw(bytes, getDecoder);
     if (!decoded.ok) throw new Error(`The photo cannot be read: ${decoded.reason}`);
-    const { source: full } = decoded, small = localMethodWorkingSource(full, EDGE), copy: ShownPhoto = { width: small.width, height: small.height, rgba: small.data };
-    const background = artifact.helpers.some(({ op }) => op === 'background-fill') ? parseHexBackgroundColor(artifact.targetProfile.background) : null;
+    const { source: full } = decoded, small = localMethodWorkingSource(full, SHOWN_EDGE), copy: ShownPhoto = { width: small.width, height: small.height, rgba: small.data };
+    const background = lookBackground(method);
     const find: FindObject = options.find ?? (piece => (model ??= openLocalObjectModel()).segmentObject(piece as Parameters<typeof model.segmentObject>[0]).then(({ alpha }) => { const side = Math.sqrt(alpha.length); return { alpha, width: side, height: side }; }));
     const save = async (next: State) => { await writeFile(join(dir, STATE), json(next)); state = next; };
     const mask = async (file: string) => new Uint8Array(gunzipSync(await readFile(join(dir, file))));
@@ -256,19 +261,24 @@ function middleOf(box: ShownBox, thing: Uint8Array | null, { width, height }: Sh
   return best;
 }
 
-/** The photo alone, with every setting of the finished run. Marks and captions are learned again only where the run had found some. */
+/** What to learn again for a photo that a finished run made before: marks and captions only where that run had found some. */
+export function learnedAsIn(binding: Record<string, unknown>, { brandMarks: marks }: Record<string, unknown>, everySource: readonly string[]): Pick<MethodRunOptions, 'witnessSources' | 'keepCaptions' | 'brandMarks'> {
+  const captions = binding.recurringCaptions, found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
+  return { ...(found ? { witnessSources: everySource } : {}), ...(captions ? {} : { keepCaptions: true }),
+    brandMarks: isRecord(marks) && marks.mode === 'file' ? String(marks.source) : isRecord(marks) && Number(marks.templates) > 0 ? 'auto' : 'off' };
+}
+
+/** The photo alone, with every setting of the finished run. */
 async function makeAgain(run: ReviewRun, photo: ReviewPhoto, out: string, execute: NonNullable<Parameters<typeof runMethodFiles>[0]['execute']>, method: unknown): Promise<MethodRunRow> {
   const localSource = localSourceOf(run, photo);
   const methodDir = run.kind === 'release' ? await releaseMethodDir(photo, localSource) : run.root;
   const read = async (name: string) => { const value: unknown = JSON.parse((await batchRead(join(methodDir, name))).toString('utf8')); if (!isRecord(value)) throw new Error(`${name} of this run cannot be read.`); return value; };
-  const [binding, receipt] = [await read('run.json'), await read('receipt.json')], marks = receipt.brandMarks, captions = binding.recurringCaptions;
-  const found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
+  const [binding, receipt] = [await read('run.json'), await read('receipt.json')];
   const input = typeof binding.input === 'string' ? binding.input : dirname(photo.original);
   const witnessSources = run.photos.filter(item => item.folder === photo.folder).map(item => localSourceOf(run, item));
   const { rows } = await runMethodFiles({
     method, input, out, sources: [localSource], parameters: binding.parameters as Parameters<typeof runMethodFiles>[0]['parameters'], execute,
-    ...(found ? { witnessSources } : {}), ...(captions ? {} : { keepCaptions: true }),
-    brandMarks: isRecord(marks) && marks.mode === 'file' ? String(marks.source) : isRecord(marks) && Number(marks.templates) > 0 ? 'auto' : 'off',
+    ...learnedAsIn(binding, receipt, witnessSources),
     ...(binding.allowSmaller ? { allowSmaller: true } : {}), ...(isRecord(binding.answers) ? { answers: binding.answers } : {}),
     ...(typeof binding.baseline === 'number' ? { baseline: binding.baseline } : {}), ...(binding.catalogueRelease ? { catalogueRelease: true } : {}),
   });

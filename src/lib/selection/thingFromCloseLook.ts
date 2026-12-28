@@ -1,7 +1,8 @@
 // The thing as the finder outlines it on a second look from close by. That line is the most exact there is, but it still
-// lets go of small places: the seam of a cushion, the handle of a basket. What two other looks have there, the finder's
-// first answer drawn along the photo's edges and the thing by color and edge, is taken place by place, where it ends in
-// the sharper line. They only ever add: what the close look has and they lack belonged to the thing nearly every time.
+// lets go of small places: the seam of a cushion, the handle of a basket. What the finder's first answer, drawn along the
+// photo's edges, has there is taken place by place, where it ends in the sharper line. It only ever adds: what the close
+// look has and it lacks belonged to the thing nearly every time. The photo's subject (`own`) is held against a finished
+// thing in the same way.
 
 import type { ObjectOutline } from './objectMark';
 import { groundOf } from './finderHoles';
@@ -12,9 +13,9 @@ export interface PhotoPart { readonly x: number; readonly y: number; readonly w:
 
 /** Smaller places than this share of the photo are left as they are. */
 const LEAST = 3e-5;
-/** How much sharper the line round a place must be than the one that cuts it off, where one look has it, and where both have it. */
-const SHARPER = 1.1, BOTH = 0.7;
-/** What only color and edge have ends in a line at least this sharp beside the thing's whole one: the shade at the foot of a mug does not. */
+/** How much sharper the line round a place must be than the one that cuts it off. */
+const SHARPER = 1.1;
+/** What only the subject has ends in a line at least this sharp beside the thing's whole one: the shade at the foot of a mug does not. */
 const PLAIN = 0.7;
 /** The light on the ground in the shadow a thing throws, as a share of that beside it. */
 const IN_SHADOW = 0.2;
@@ -90,10 +91,8 @@ export function takeLooks(close: ObjectOutline, drawn: ObjectOutline, own: Objec
   add(byDrawing, 1, ({ outer }, cells) => !outer && !isOpening(cells));
   if (byColor) {
     const isShade = groundOf(small, isOutside, undefined, IN_SHADOW);
-    // A hole that neither of the others has, and that does not show the ground, is none.
-    add(byDrawing.map((on, i) => on & byColor[i]!), 1, ({ innerStep, outer, outerStep }, cells) => (outer ? outerStep >= innerStep * BOTH && !mostly(cells, isGround) : !isOpening(cells)));
     add(byColor, 2, ({ inner, innerStep, outer, outerStep }, cells) => outer > 0 && inner >= (inner + outer) * TOUCHES && outerStep >= Math.max(innerStep * SHARPER, mean * PLAIN) && !mostly(cells, isShade));
-    // The other way round, a large gap that color and edge leave open, as in a mug's handle, stays open where it shows the ground: small ones are found by `openToGround`.
+    // The other way round, a large gap that the subject leaves open, as in a mug's handle, stays open where it shows the ground: small ones are found by `openToGround`.
     const anyGround = groundOf(small, isOutside);
     for (const cells of placesBetween(now, byColor, w, least)) {
       if (byColor[cells[0]!] || cells.length <= LARGE || !mostly(cells, anyGround)) continue;

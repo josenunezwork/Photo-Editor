@@ -48,7 +48,8 @@ result should not be used.
 The command is strict, and made for catalog photos: a plain backdrop with even light. Of photos with a styled or textured
 background it holds most back. A [project](project-hub.md) in the app copes with more of those.
 
-A held photo often has a draft on the review page. Accept it there if it is good. `release/report.json` has the reason for
+A held photo often has a draft on the review page. Accept it there if it is good. Where the product could not be found, the
+draft shows the likeliest thing in the photo; if something else is sold, the card has the command to pick it. `release/report.json` has the reason for
 each photo, and `npm run catalogue:holds -- --report release` counts them.
 
 Files that are not photos, and formats that cannot be read, are listed and left out.
